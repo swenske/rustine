@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/proto", "crates/hub"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+repository = "https://gitlab.sw-servers.net/swenske/rustine"
+publish = false
+
+[workspace.dependencies]
+rustine-proto = { path = "crates/proto" }
+anyhow = "1.0.104"
+btleplug = "0.13.5"
+clap = { version = "4.6.7", features = ["derive"] }
+futures = "0.3.34"
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "fs", "io-util"] }
+uuid = "1.29.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
