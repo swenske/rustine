@@ -89,11 +89,14 @@ fn zwift_message(m: &zwift::Message<'_>) -> String {
 }
 
 fn ride_state(s: &zwift::RideState) -> String {
-    let mut parts = Vec::new();
-    let bits = s.pressed_bits();
-    if !bits.is_empty() {
-        parts.push(format!("buttons {bits:?}"));
-    }
+    let mut parts: Vec<String> = s
+        .pressed_bits()
+        .into_iter()
+        .map(|bit| match zwift::RideButton::from_bit(bit) {
+            Some(button) => button.label().to_string(),
+            None => format!("bit {bit}"),
+        })
+        .collect();
     parts.extend(
         s.active_analog()
             .map(|a| format!("paddle {}={}", a.slot, a.value)),
@@ -122,7 +125,12 @@ mod tests {
     fn zwift_messages() {
         let pressed = [0x23, 0x08, 0xfd, 0xff, 0xff, 0xff, 0x0f];
         let ride = annotate(&zwift::ASYNC_CHARACTERISTIC, &pressed);
-        assert_eq!(ride.as_deref(), Some("Ride: buttons [1]"));
+        assert_eq!(ride.as_deref(), Some("Ride: up"));
+        let shift_and_paddle = [
+            0x23, 0x08, 0xff, 0xdf, 0xff, 0xff, 0x0f, 0x1a, 0x05, 0x08, 0x01, 0x10, 0xc8, 0x01,
+        ];
+        let ride = annotate(&zwift::ASYNC_CHARACTERISTIC, &shift_and_paddle);
+        assert_eq!(ride.as_deref(), Some("Ride: right shifter 1, paddle 1=100"));
         let released = [0x23, 0x08, 0xff, 0xff, 0xff, 0xff, 0x0f];
         let ride = annotate(&zwift::ASYNC_CHARACTERISTIC, &released);
         assert_eq!(ride.as_deref(), Some("Ride: released"));

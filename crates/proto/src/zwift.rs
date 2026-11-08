@@ -203,6 +203,98 @@ impl RideState {
     pub fn active_analog(&self) -> impl Iterator<Item = &AnalogInput> {
         self.analog.iter().filter(|a| a.value != 0)
     }
+
+    /// The named buttons being held, in bit order. Bits 16–31 have never
+    /// been seen set; [`Self::pressed_bits`] still reports them.
+    pub fn buttons(&self) -> Vec<RideButton> {
+        self.pressed_bits()
+            .into_iter()
+            .filter_map(RideButton::from_bit)
+            .collect()
+    }
+}
+
+/// A Zwift Ride button, valued by its bit in [`RideState::pressed`].
+/// Mapped by pressing each button of a Ride V1 (firmware 1.2.0) in turn.
+/// Each hood has two shifters on its inner side and a button on the drop;
+/// the Zwift button also wakes the controller up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum RideButton {
+    /// D-pad, left controller.
+    Left = 0,
+    Up = 1,
+    Right = 2,
+    Down = 3,
+    /// Face buttons, right controller.
+    A = 4,
+    B = 5,
+    Y = 6,
+    Z = 7,
+    LeftShift1 = 8,
+    LeftShift2 = 9,
+    LeftDrop = 10,
+    LeftZwift = 11,
+    RightShift1 = 12,
+    RightShift2 = 13,
+    RightDrop = 14,
+    RightZwift = 15,
+}
+
+impl RideButton {
+    /// Every button, in bit order.
+    pub const ALL: [Self; 16] = [
+        Self::Left,
+        Self::Up,
+        Self::Right,
+        Self::Down,
+        Self::A,
+        Self::B,
+        Self::Y,
+        Self::Z,
+        Self::LeftShift1,
+        Self::LeftShift2,
+        Self::LeftDrop,
+        Self::LeftZwift,
+        Self::RightShift1,
+        Self::RightShift2,
+        Self::RightDrop,
+        Self::RightZwift,
+    ];
+
+    pub fn bit(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_bit(bit: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(bit)).copied()
+    }
+
+    /// Which controller the button is on.
+    pub fn is_left(self) -> bool {
+        matches!(self.bit(), 0..=3 | 8..=11)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Up => "up",
+            Self::Right => "right",
+            Self::Down => "down",
+            Self::A => "A",
+            Self::B => "B",
+            Self::Y => "Y",
+            Self::Z => "Z",
+            Self::LeftShift1 => "left shifter 1",
+            Self::LeftShift2 => "left shifter 2",
+            Self::LeftDrop => "left drop",
+            Self::LeftZwift => "left Zwift button",
+            Self::RightShift1 => "right shifter 1",
+            Self::RightShift2 => "right shifter 2",
+            Self::RightDrop => "right drop",
+            Self::RightZwift => "right Zwift button",
+        }
+    }
 }
 
 /// A message received from a controller, split but not interpreted further.
@@ -387,6 +479,30 @@ mod tests {
             ride("23 08 ff ff fd ff 0f 1a 04 08 00 10 00 1a 04 08 01 10 00").pressed_bits(),
             vec![15]
         );
+    }
+
+    #[test]
+    fn ride_button_names() {
+        for button in RideButton::ALL {
+            assert_eq!(RideButton::from_bit(button.bit()), Some(button));
+        }
+        assert_eq!(RideButton::from_bit(16), None);
+        // The order the d-pad was pressed in while mapping: up, right, down, left.
+        let up = ride("23 08 fd ff ff ff 0f");
+        let right = ride("23 08 fb ff ff ff 0f");
+        let down = ride("23 08 f7 ff ff ff 0f");
+        let left = ride("23 08 fe ff ff ff 0f");
+        assert_eq!(up.buttons(), vec![RideButton::Up]);
+        assert_eq!(right.buttons(), vec![RideButton::Right]);
+        assert_eq!(down.buttons(), vec![RideButton::Down]);
+        assert_eq!(left.buttons(), vec![RideButton::Left]);
+        // Right controller, relayed by the left one.
+        assert_eq!(ride("23 08 bf ff ff ff 0f").buttons(), vec![RideButton::Y]);
+        assert_eq!(
+            ride("23 08 ff df ff ff 0f").buttons(),
+            vec![RideButton::RightShift1]
+        );
+        assert!(RideButton::LeftDrop.is_left() && !RideButton::RightDrop.is_left());
     }
 
     #[test]
