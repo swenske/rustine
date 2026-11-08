@@ -108,6 +108,10 @@ pub enum MessageType {
     ClickButtons,
     /// Sent by the Click V2; meaning unknown.
     ClickV2Unknown,
+    /// Status report, field 1 = 3 in every capture so far. Ride controllers
+    /// put their connection parameters in it; the KICKR CORE sends its
+    /// firmware log lines as text (see [`Message::report_text`]).
+    Report,
     Disconnect,
     Unknown(u8),
 }
@@ -119,11 +123,85 @@ impl MessageType {
             0x15 => Self::Idle,
             0x19 => Self::BatteryLevel,
             0x23 => Self::RideButtons,
+            0x2a => Self::Report,
             0x37 => Self::ClickButtons,
             0x3c => Self::ClickV2Unknown,
             0xfe => Self::Disconnect,
             other => Self::Unknown(other),
         }
+    }
+}
+
+/// One analog input of a Zwift Ride: the paddles behind the brake hoods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnalogInput {
+    /// Which input: 0 = left paddle, 1 = right paddle. The left controller
+    /// reports slots 0 to 3, the right one 0 and 1.
+    pub slot: u32,
+    /// -100 (left paddle fully pressed) to 100 (right paddle fully pressed),
+    /// 0 at rest.
+    pub value: i32,
+}
+
+/// Button and paddle state carried by a [`MessageType::RideButtons`]
+/// message.
+///
+/// On the wire, field 1 is a 32-bit map with every bit set at rest and a
+/// bit cleared while its button is held; field 3 repeats one
+/// `{1: slot, 2: sint32 value}` group per analog input. Bits 0–3 and 8–11
+/// belong to the left controller, 4–7 and 12–15 to the right one. The left
+/// controller relays the right one's buttons and paddle, so connecting to
+/// it alone sees everything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RideState {
+    /// Bit `n` set while button `n` is held.
+    pub pressed: u32,
+    pub analog: Vec<AnalogInput>,
+}
+
+impl RideState {
+    /// Decodes the payload of a Ride buttons message (type byte removed).
+    pub fn parse(payload: &[u8]) -> Option<Self> {
+        use crate::pb::{Value, fields};
+        let mut map = None;
+        let mut analog = Vec::new();
+        for field in fields(payload).ok()? {
+            match (field.number, field.value) {
+                (1, Value::Varint(v)) => map = Some(v as u32),
+                (3, Value::Bytes(group)) => {
+                    let (mut slot, mut value) = (0, 0);
+                    for f in fields(group).ok()? {
+                        match (f.number, f.value) {
+                            (1, Value::Varint(v)) => slot = u32::try_from(v).ok()?,
+                            (2, Value::Varint(v)) => {
+                                value = i32::try_from(crate::pb::zigzag(v)).ok()?
+                            }
+                            _ => {}
+                        }
+                    }
+                    analog.push(AnalogInput { slot, value });
+                }
+                _ => {}
+            }
+        }
+        Some(Self {
+            pressed: !map?,
+            analog,
+        })
+    }
+
+    pub fn is_pressed(&self, bit: u8) -> bool {
+        bit < 32 && self.pressed & (1 << bit) != 0
+    }
+
+    /// The bits of the buttons being held, lowest first.
+    pub fn pressed_bits(&self) -> Vec<u8> {
+        (0..32).filter(|&b| self.is_pressed(b)).collect()
+    }
+
+    /// Analog inputs away from rest.
+    pub fn active_analog(&self) -> impl Iterator<Item = &AnalogInput> {
+        self.analog.iter().filter(|a| a.value != 0)
     }
 }
 
@@ -159,9 +237,50 @@ impl<'a> Message<'a> {
         })
     }
 
+    /// Button and paddle state, for a [`MessageType::RideButtons`] message.
+    pub fn ride_state(&self) -> Option<RideState> {
+        match self {
+            Self::Typed {
+                kind: MessageType::RideButtons,
+                payload,
+            } => RideState::parse(payload),
+            _ => None,
+        }
+    }
+
+    /// Text carried by a [`MessageType::Report`] message (field 2, then
+    /// field 4, NUL-terminated), as the KICKR CORE sends its log lines.
+    pub fn report_text(&self) -> Option<String> {
+        use crate::pb::{Value, fields};
+        let Self::Typed {
+            kind: MessageType::Report,
+            payload,
+        } = self
+        else {
+            return None;
+        };
+        let inner = fields(payload).ok()?.into_iter().find_map(|f| match f {
+            crate::pb::Field {
+                number: 2,
+                value: Value::Bytes(b),
+            } => Some(b),
+            _ => None,
+        })?;
+        let text = fields(inner).ok()?.into_iter().find_map(|f| match f {
+            crate::pb::Field {
+                number: 4,
+                value: Value::Bytes(b),
+            } => Some(b),
+            _ => None,
+        })?;
+        let text = text.strip_suffix(&[0]).unwrap_or(text);
+        String::from_utf8(text.to_vec())
+            .ok()
+            .filter(|s| !s.chars().any(char::is_control))
+    }
+
     /// Battery percentage carried by a [`MessageType::BatteryLevel`] message
-    /// (protobuf field 1 or 2, whichever is present; to be confirmed against
-    /// captures).
+    /// (field 2 on the Zwift Ride; the first varint up to 100 is taken).
     pub fn battery_level(&self) -> Option<u8> {
         let Self::Typed {
             kind: MessageType::BatteryLevel,
@@ -224,6 +343,100 @@ mod tests {
         let msg = Message::parse(&[0x19, 0x08, 0x50]).unwrap();
         assert_eq!(msg.battery_level(), Some(80));
         assert_eq!(Message::parse(&[0x15]).unwrap().battery_level(), None);
+    }
+
+    /// Parses a capture frame written as hex, e.g. `"23 08 ff"`.
+    fn frame(hex: &str) -> Vec<u8> {
+        hex.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    }
+
+    fn ride(hex: &str) -> RideState {
+        Message::parse(&frame(hex)).unwrap().ride_state().unwrap()
+    }
+
+    // Frames below come from captures of a Zwift Ride V1, firmware 1.2.0.
+    const LEFT_AT_REST: &str = "23 08 ff ff ff ff 0f 1a 04 08 00 10 00 1a 04 08 01 10 00 \
+                                1a 04 08 02 10 00 1a 04 08 03 10 00";
+
+    #[test]
+    fn ride_at_rest() {
+        let state = ride(LEFT_AT_REST);
+        assert_eq!(state.pressed, 0);
+        assert_eq!(state.analog.len(), 4);
+        assert_eq!(state.active_analog().count(), 0);
+    }
+
+    #[test]
+    fn ride_buttons_are_active_low() {
+        // Left controller, its own button (bit 1).
+        assert_eq!(
+            ride("23 08 fd ff ff ff 0f 1a 04 08 00 10 00 1a 04 08 01 10 00").pressed_bits(),
+            vec![1]
+        );
+        // Right controller button as relayed by the left one (bit 12).
+        let relayed = ride(
+            "23 08 ff df ff ff 0f 1a 04 08 00 10 00 1a 04 08 01 10 00 \
+             1a 04 08 02 10 00 1a 04 08 03 10 00",
+        );
+        assert_eq!(relayed.pressed_bits(), vec![12]);
+        assert!(relayed.is_pressed(12) && !relayed.is_pressed(13));
+        // Right controller power button, pressed to wake it (bit 15).
+        assert_eq!(
+            ride("23 08 ff ff fd ff 0f 1a 04 08 00 10 00 1a 04 08 01 10 00").pressed_bits(),
+            vec![15]
+        );
+    }
+
+    #[test]
+    fn ride_paddles_are_signed() {
+        let left = ride(
+            "23 08 ff ff ff ff 0f 1a 05 08 00 10 c7 01 1a 04 08 01 10 00 \
+             1a 04 08 02 10 00 1a 04 08 03 10 00",
+        );
+        assert_eq!(
+            left.active_analog().copied().collect::<Vec<_>>(),
+            vec![AnalogInput {
+                slot: 0,
+                value: -100
+            }]
+        );
+        let right = ride("23 08 ff ff ff ff 0f 1a 04 08 00 10 00 1a 05 08 01 10 c8 01");
+        assert_eq!(
+            right.active_analog().copied().collect::<Vec<_>>(),
+            vec![AnalogInput {
+                slot: 1,
+                value: 100
+            }]
+        );
+        assert_eq!(
+            ride("23 08 ff ff ff ff 0f 1a 04 08 00 10 2f").analog[0].value,
+            -24
+        );
+    }
+
+    #[test]
+    fn ride_battery() {
+        assert_eq!(
+            Message::parse(&frame("19 10 5f")).unwrap().battery_level(),
+            Some(95)
+        );
+    }
+
+    #[test]
+    fn trainer_report_text() {
+        let trainer = frame(
+            "2a 08 03 12 27 22 25 67 61 70 5f 70 61 72 61 6d 73 5f 63 68 61 6e 67 65 28 32 29 \
+             3a 20 34 38 2c 20 34 38 2c 20 30 2c 20 39 36 30 00",
+        );
+        assert_eq!(
+            Message::parse(&trainer).unwrap().report_text().as_deref(),
+            Some("gap_params_change(2): 48, 48, 0, 960")
+        );
+        // A Ride report carries numbers, not text.
+        let ride_report = frame("2a 08 03 12 10 12 0e 08 18 10 00 18 90 03 22 05 ff ff ff ff 1f");
+        assert_eq!(Message::parse(&ride_report).unwrap().report_text(), None);
     }
 
     #[test]

@@ -1,12 +1,15 @@
 //! Thin layer over btleplug: adapter selection and discovery.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use btleplug::api::{
-    BDAddr, Central, CharPropFlags, Manager as _, Peripheral as _, PeripheralProperties, ScanFilter,
+    BDAddr, Central, CentralEvent, CharPropFlags, Manager as _, Peripheral as _,
+    PeripheralProperties, ScanFilter,
 };
 use btleplug::platform::{Adapter, Manager, Peripheral};
+use futures::StreamExt;
 use rustine_proto::DeviceKind;
 
 pub async fn adapter(index: usize) -> Result<Adapter> {
@@ -69,24 +72,54 @@ impl Found {
 }
 
 /// Listens for advertisements for `duration`, then returns the peripherals
-/// heard during that time, strongest signal first. BlueZ also reports
-/// devices it merely remembers; those have no RSSI and are left out.
+/// heard during that time, strongest signal first, plus those already
+/// connected (a connected peripheral stops advertising). Devices BlueZ
+/// merely remembers are left out.
+///
+/// Properties are read before the scan stops: BlueZ only exposes a
+/// device's RSSI while discovery is running.
 pub async fn discover(adapter: &Adapter, duration: Duration) -> Result<Vec<Found>> {
+    let mut events = adapter
+        .events()
+        .await
+        .context("cannot listen to Bluetooth events")?;
     adapter
         .start_scan(ScanFilter::default())
         .await
         .context("cannot start scanning")?;
-    tokio::time::sleep(duration).await;
-    adapter.stop_scan().await.context("cannot stop scanning")?;
+
+    let mut heard = HashSet::new();
+    let deadline = tokio::time::sleep(duration);
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            _ = &mut deadline => break,
+            event = events.next() => match event {
+                Some(
+                    CentralEvent::DeviceDiscovered(id)
+                    | CentralEvent::DeviceUpdated(id)
+                    | CentralEvent::ManufacturerDataAdvertisement { id, .. }
+                    | CentralEvent::ServiceDataAdvertisement { id, .. }
+                    | CentralEvent::ServicesAdvertisement { id, .. }
+                    | CentralEvent::RssiUpdate { id, .. },
+                ) => {
+                    heard.insert(id);
+                }
+                Some(_) => {}
+                None => break,
+            },
+        }
+    }
 
     let mut found = Vec::new();
     for peripheral in adapter.peripherals().await? {
+        let connected = peripheral.is_connected().await.unwrap_or(false);
+        if !connected && !heard.contains(&peripheral.id()) {
+            continue;
+        }
         let Some(props) = peripheral.properties().await? else {
             continue;
         };
-        if props.rssi.is_none() {
-            continue;
-        }
         let kind = DeviceKind::classify(&props.manufacturer_data, &props.services);
         found.push(Found {
             peripheral,
@@ -94,6 +127,7 @@ pub async fn discover(adapter: &Adapter, duration: Duration) -> Result<Vec<Found
             kind,
         });
     }
+    adapter.stop_scan().await.context("cannot stop scanning")?;
     found.sort_by_key(|f| std::cmp::Reverse(f.props.rssi));
     Ok(found)
 }

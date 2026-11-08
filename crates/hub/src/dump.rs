@@ -6,12 +6,12 @@
 //! (unless `--no-handshake`). Trainers are only read and listened to.
 
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use btleplug::api::{Central, CharPropFlags, Peripheral as _, WriteType};
-use btleplug::platform::Adapter;
+use btleplug::api::{Central, CharPropFlags, Peripheral as _, ScanFilter, WriteType};
+use btleplug::platform::{Adapter, Peripheral};
 use futures::StreamExt;
 use rustine_proto::{DeviceKind, gatt, hex, zwift};
 use serde_json::{Value, json};
@@ -29,7 +29,51 @@ pub struct Options {
     pub verbose: bool,
 }
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_ATTEMPTS: u32 = 3;
+/// Covers the link and the whole GATT discovery that btleplug waits for
+/// (BlueZ "ServicesResolved"). On a weak link discovery alone can take tens
+/// of seconds; it is much faster once BlueZ has the device in its cache.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
+/// Scan run before a new connection attempt. BlueZ forgets a device it has
+/// not heard from for about 30 s once discovery stops ("Method Connect
+/// doesn't exist"); hearing it again brings it back.
+const REFRESH_SCAN: Duration = Duration::from_secs(4);
+
+/// Connects, retrying. When an attempt times out with the link up, GATT
+/// discovery is still running: the next attempt keeps the link and waits
+/// for it. Only a device that is not connected gets a refresh scan first.
+async fn connect(adapter: &Adapter, p: &Peripheral) -> Result<()> {
+    if p.is_connected().await.unwrap_or(false) {
+        return Ok(());
+    }
+    let mut attempt = 1;
+    loop {
+        match p.connect_with_timeout(CONNECT_TIMEOUT).await {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt < CONNECT_ATTEMPTS => {
+                if p.is_connected().await.unwrap_or(false) {
+                    eprintln!(
+                        "  attempt {attempt}/{CONNECT_ATTEMPTS}: linked, still discovering services…"
+                    );
+                } else {
+                    eprintln!("  attempt {attempt}/{CONNECT_ATTEMPTS} failed: {e}");
+                    if adapter.start_scan(ScanFilter::default()).await.is_ok() {
+                        tokio::time::sleep(REFRESH_SCAN).await;
+                        let _ = adapter.stop_scan().await;
+                    }
+                }
+                attempt += 1;
+            }
+            Err(e) => {
+                // A timed-out attempt can still complete inside BlueZ later
+                // and leave the device connected to nobody: cancel it.
+                let _ = p.disconnect().await;
+                return Err(e).context(format!("connect ({CONNECT_ATTEMPTS} attempts)"));
+            }
+        }
+    }
+}
 
 /// Something a device sent, forwarded from its notification task.
 enum Incoming {
@@ -74,13 +118,38 @@ fn default_output() -> Result<PathBuf> {
     Ok(PathBuf::from(format!("captures/dump-{unix}.jsonl")))
 }
 
+/// Creates the capture file without ever overwriting one: if `path` exists,
+/// `name-2.jsonl`, `name-3.jsonl`… are tried instead.
+fn create_new(path: &Path) -> Result<(PathBuf, std::fs::File)> {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("dump");
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("jsonl");
+    for n in 1..1000 {
+        let candidate = if n == 1 {
+            path.to_path_buf()
+        } else {
+            path.with_file_name(format!("{stem}-{n}.{ext}"))
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                return Err(e).with_context(|| format!("cannot create {}", candidate.display()));
+            }
+        }
+    }
+    bail!("too many captures named like {}", path.display())
+}
+
 pub async fn run(adapter: &Adapter, options: Options) -> Result<()> {
-    let path = match options.out {
+    let wanted = match options.out {
         Some(path) => path,
         None => default_output()?,
     };
-    let file = std::fs::File::create(&path)
-        .with_context(|| format!("cannot create {}", path.display()))?;
+    let (path, file) = create_new(&wanted)?;
     let mut rec = Recorder {
         file: std::io::BufWriter::new(file),
         start: Instant::now(),
@@ -94,7 +163,7 @@ pub async fn run(adapter: &Adapter, options: Options) -> Result<()> {
         options.scan.as_secs()
     );
     let filters: Vec<String> = options.only.iter().map(|f| f.to_lowercase()).collect();
-    let devices: Vec<Found> = ble::discover(adapter, options.scan)
+    let mut devices: Vec<Found> = ble::discover(adapter, options.scan)
         .await?
         .into_iter()
         .filter(|f| f.kind.is_some())
@@ -105,13 +174,22 @@ pub async fn run(adapter: &Adapter, options: Options) -> Result<()> {
             "no controller, trainer or sensor found (are they awake? see `rustine-hub scan --all`)"
         );
     }
+    // Zwift controllers stop advertising soon after they wake up: connect
+    // to them before anything slower to set up. The sort is stable, so the
+    // strongest signal still comes first within each group.
+    devices.sort_by_key(|f| !matches!(f.kind, Some(DeviceKind::ZwiftController(_))));
 
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut connected = Vec::new();
     for (index, device) in devices.iter().enumerate() {
         rec.record("device", describe_device(device))?;
-        eprintln!("→ {} ({})", device.label(), device.address());
-        match setup(device, index, &tx, options.handshake, &mut rec).await {
+        let rssi = device
+            .props
+            .rssi
+            .map(|r| format!("{r} dBm"))
+            .unwrap_or_else(|| "? dBm".to_string());
+        eprintln!("→ {} ({}, {rssi})", device.label(), device.address());
+        match setup(adapter, device, index, &tx, options.handshake, &mut rec).await {
             Ok(()) => connected.push(index),
             Err(e) => {
                 eprintln!("  ✗ {e:#}");
@@ -201,6 +279,7 @@ fn describe_device(d: &Found) -> Value {
 /// subscribes to everything that notifies or indicates, and opens the Zwift
 /// session when asked.
 async fn setup(
+    adapter: &Adapter,
     device: &Found,
     index: usize,
     tx: &mpsc::UnboundedSender<Incoming>,
@@ -209,10 +288,8 @@ async fn setup(
 ) -> Result<()> {
     let p = &device.peripheral;
     let addr = device.address().to_string();
-    p.connect_with_timeout(CONNECT_TIMEOUT)
-        .await
-        .context("connect")?;
-    p.discover_services_with_timeout(CONNECT_TIMEOUT)
+    connect(adapter, p).await?;
+    p.discover_services_with_timeout(DISCOVER_TIMEOUT)
         .await
         .context("discover services")?;
 
@@ -278,8 +355,9 @@ async fn setup(
 
     let mut subscribed = 0;
     for c in characteristics.iter().filter(|c| {
-        c.properties
-            .intersects(CharPropFlags::NOTIFY | CharPropFlags::INDICATE)
+        c.uuid != gatt::SERVICE_CHANGED
+            && c.properties
+                .intersects(CharPropFlags::NOTIFY | CharPropFlags::INDICATE)
     }) {
         match p.subscribe(c).await {
             Ok(()) => subscribed += 1,

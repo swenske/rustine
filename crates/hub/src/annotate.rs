@@ -74,10 +74,34 @@ fn zwift_message(m: &zwift::Message<'_>) -> String {
                 public_key.len()
             )
         }
-        zwift::Message::Typed { kind, payload } => match m.battery_level() {
-            Some(level) => format!("battery {level} %"),
-            None => format!("{kind:?} {}", pb::describe(payload)),
-        },
+        zwift::Message::Typed { kind, payload } => {
+            if let Some(level) = m.battery_level() {
+                format!("battery {level} %")
+            } else if let Some(state) = m.ride_state() {
+                ride_state(&state)
+            } else if let Some(text) = m.report_text() {
+                format!("report: {text}")
+            } else {
+                format!("{kind:?} {}", pb::describe(payload))
+            }
+        }
+    }
+}
+
+fn ride_state(s: &zwift::RideState) -> String {
+    let mut parts = Vec::new();
+    let bits = s.pressed_bits();
+    if !bits.is_empty() {
+        parts.push(format!("buttons {bits:?}"));
+    }
+    parts.extend(
+        s.active_analog()
+            .map(|a| format!("paddle {}={}", a.slot, a.value)),
+    );
+    if parts.is_empty() {
+        "Ride: released".to_string()
+    } else {
+        format!("Ride: {}", parts.join(", "))
     }
 }
 
@@ -96,8 +120,12 @@ mod tests {
 
     #[test]
     fn zwift_messages() {
-        let ride = annotate(&zwift::ASYNC_CHARACTERISTIC, &[0x23, 0x08, 0x01]);
-        assert_eq!(ride.as_deref(), Some("RideButtons 1=1"));
+        let pressed = [0x23, 0x08, 0xfd, 0xff, 0xff, 0xff, 0x0f];
+        let ride = annotate(&zwift::ASYNC_CHARACTERISTIC, &pressed);
+        assert_eq!(ride.as_deref(), Some("Ride: buttons [1]"));
+        let released = [0x23, 0x08, 0xff, 0xff, 0xff, 0xff, 0x0f];
+        let ride = annotate(&zwift::ASYNC_CHARACTERISTIC, &released);
+        assert_eq!(ride.as_deref(), Some("Ride: released"));
         assert!(is_zwift_idle(&zwift::ASYNC_CHARACTERISTIC, &[0x15]));
         assert!(!is_zwift_idle(&ftms::INDOOR_BIKE_DATA, &[0x15]));
     }

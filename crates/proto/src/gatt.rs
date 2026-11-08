@@ -28,6 +28,10 @@ pub const MANUFACTURER_NAME: Uuid = sig(0x2a29);
 pub const BATTERY_SERVICE: Uuid = sig(0x180f);
 pub const BATTERY_LEVEL: Uuid = sig(0x2a19);
 
+/// Service Changed, handled by the Bluetooth stack itself (Windows refuses
+/// applications that subscribe to it).
+pub const SERVICE_CHANGED: Uuid = sig(0x2a05);
+
 /// Characteristics that are safe and useful to read when dumping a device.
 pub const DESCRIBE_READS: [Uuid; 7] = [
     MANUFACTURER_NAME,
