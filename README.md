@@ -123,3 +123,14 @@ Rustine is an independent interoperability project, not affiliated with or
 endorsed by Zwift, Inc., Wahoo Fitness, Strava, Garmin or GoPro. Product
 names belong to their owners and are used only to say what Rustine works
 with.
+
+## License
+
+Copyright © 2026 Sébastien Wenske.
+
+Rustine is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.

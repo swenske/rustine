@@ -39,6 +39,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the app stops or the trainer disconnects (KICKR CORE firmware 1.5.36 fixed
   a bug where it stayed on).
 
+## Licence
+
+Rustine is GPL-3.0-or-later (`LICENSE`, `license.workspace = true` in every
+crate). Dependencies and any third-party code must be GPL-3.0 compatible:
+MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, LGPL and the like are fine;
+GPL-2.0-only, proprietary or non-commercial licences are not.
+
 ## Protocol sources
 
 Protocol facts may come from public community work (see the README) and
