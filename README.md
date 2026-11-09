@@ -15,8 +15,8 @@ records what they send. Everything else is a plan.
 
 | Device | Firmware | Status |
 |---|---|---|
-| Zwift Ride controllers (V1) | 1.2.0 | target, being captured |
-| Wahoo KICKR CORE (Zwift One, Zwift Cog) | 1.5.36 | target, being captured |
+| Zwift Ride controllers (V1) | 1.2.0 | buttons and paddles decoded |
+| Wahoo KICKR CORE (Zwift One, Zwift Cog) | 1.5.36 | power, cadence and speed read |
 | Any FTMS trainer, BLE power meter, BLE heart rate strap | – | standard profiles, decoded |
 
 > **Do not update your Zwift Ride controllers past firmware 1.2.0** (nor use a
@@ -50,8 +50,8 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
-The resulting `.exe` only depends on Windows system libraries. It has not
-been run against real hardware on Windows yet.
+The resulting `.exe` only depends on Windows system libraries and has been
+used with the hardware above.
 
 ## Usage
 
@@ -77,8 +77,9 @@ are only read and listened to.
 
 ## Roadmap
 
-1. **Devices** *(in progress)*: decode the Ride controllers and read the
-   trainer, tested against real captures.
+1. **Devices** *(done)*: Ride controllers decoded (buttons, paddles,
+   battery) and trainer read (power, cadence, speed), tested against real
+   captures, on Linux and Windows.
 2. **Riding**: rider physics and virtual shifting on the trainer, through
    FTMS simulation first, then Zwift's own trainer protocol, which handles
    gear changes in the trainer itself.
@@ -96,6 +97,17 @@ are only read and listened to.
    real topography (GPX, elevation models, OpenStreetMap).
 6. **Rides with friends**: a small server relaying positions, with drafting.
 
+Later:
+
+- **Route editor**, like a game's map editor: draw a route on a map (snapped
+  to OpenStreetMap roads, elevation from terrain models), tune a procedural
+  one (seed, parameters, hand edits), trim and align a video route.
+- **Federation**: Rustine servers listed in a public directory and connected
+  to each other. Riders of other instances show up on the same routes,
+  every instance can ride the others' routes, and riders follow each other
+  across instances. ActivityPub is a candidate for the social side (follows,
+  ride summaries); live positions stay on Rustine's own protocol.
+
 ## Design
 
 - **A route is a profile**: distance → elevation, grade, coordinates. How it
@@ -103,6 +115,11 @@ are only read and listened to.
   trainer, physics, multiplayer and FIT export never look at it.
 - **The engine stays at the edge**: protocols, physics and world generation
   are plain crates shared by the client and the server.
+- **Ready for federation from the start**: routes have a versioned file
+  format and a global ID derived from their content, so the same route is
+  recognised on every instance; riders are `name@instance`; servers talk to
+  each other over a protocol separate from the client one, with signed
+  messages.
 
 ```
 crates/
