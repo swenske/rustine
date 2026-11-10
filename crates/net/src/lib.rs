@@ -1,0 +1,8 @@
+//! Messages exchanged between Rustine clients and servers, so both sides
+//! share one definition. No I/O.
+
+pub mod api;
+pub mod rules;
+
+/// Port a Rustine server listens on unless told otherwise.
+pub const DEFAULT_PORT: u16 = 7425;

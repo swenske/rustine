@@ -1,0 +1,220 @@
+//! The ride: power in, speed out, the rider moving round the velodrome.
+//!
+//! Power comes from the trainer when one is connected. Without one, the
+//! arrow keys set it (or it is simulated in demo mode). Outside a ride the
+//! rider keeps circling at an easy pace, as a backdrop for the menus.
+//! The trainer is only read: its resistance is not controlled yet.
+
+use std::f32::consts::TAU;
+
+use bevy::prelude::*;
+use rustine_sim::{Motion, Rider};
+
+use crate::devices::Devices;
+use crate::rider::{self, Crank, Leg, RiderRoot, Wheel};
+use crate::velodrome::{self, LAP_M, RIDING_LINE_M};
+use crate::{Args, Screen};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerSource {
+    Trainer,
+    Keyboard,
+    Simulated,
+}
+
+#[derive(Resource)]
+pub struct RideSession {
+    pub motion: Motion,
+    pub rider: Rider,
+    pub power_w: f32,
+    pub cadence_rpm: f32,
+    pub heart_rate: Option<u16>,
+    pub source: PowerSource,
+    pub keyboard_power_w: f32,
+    crank_angle: f32,
+    wheel_angle: f32,
+    /// Distance driving the rider's position (the menu backdrop keeps its
+    /// own, so a ride always starts on the line).
+    backdrop_m: f64,
+}
+
+impl Default for RideSession {
+    fn default() -> Self {
+        Self {
+            motion: Motion::default(),
+            rider: Rider {
+                // Velodrome boards roll better than asphalt.
+                crr: 0.0025,
+                ..Rider::default()
+            },
+            power_w: 0.0,
+            cadence_rpm: 0.0,
+            heart_rate: None,
+            source: PowerSource::Keyboard,
+            keyboard_power_w: 0.0,
+            crank_angle: 0.0,
+            wheel_angle: 0.0,
+            backdrop_m: f64::from(velodrome::finish_line_m()) - 60.0,
+        }
+    }
+}
+
+impl RideSession {
+    pub fn laps(&self) -> u32 {
+        (self.motion.distance_m / f64::from(LAP_M)) as u32
+    }
+}
+
+/// Where the rider is, for the camera.
+#[derive(Resource, Default, Clone, Copy)]
+pub struct RiderPose {
+    pub position: Vec3,
+    pub forward: Vec3,
+    pub outward: Vec3,
+}
+
+pub struct RidePlugin;
+
+impl Plugin for RidePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<RideSession>()
+            .init_resource::<RiderPose>()
+            .add_systems(OnEnter(Screen::Ride), start_ride)
+            .add_systems(Update, (advance, place_rider).chain())
+            .add_systems(Update, leave_ride.run_if(in_state(Screen::Ride)));
+    }
+}
+
+fn start_ride(mut session: ResMut<RideSession>) {
+    let rider = session.rider;
+    *session = RideSession {
+        rider,
+        motion: Motion {
+            // Start a little before the finish line.
+            distance_m: 0.0,
+            ..Motion::default()
+        },
+        ..RideSession::default()
+    };
+}
+
+fn advance(
+    time: Res<Time>,
+    real: Res<Time<Real>>,
+    screen: Res<State<Screen>>,
+    args: Res<Args>,
+    devices: Res<Devices>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut session: ResMut<RideSession>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    let now = real.elapsed_secs_f64();
+    if *screen.get() != Screen::Ride {
+        // Menu backdrop: an easy spin round the track.
+        let speed = 8.5;
+        session.backdrop_m += f64::from(speed * dt);
+        session.cadence_rpm = 82.0;
+        session.motion.speed_mps = speed;
+    } else {
+        if keys.just_pressed(KeyCode::ArrowUp) {
+            session.keyboard_power_w = (session.keyboard_power_w + 10.0).min(1500.0);
+        }
+        if keys.just_pressed(KeyCode::ArrowDown) {
+            session.keyboard_power_w = (session.keyboard_power_w - 10.0).max(0.0);
+        }
+        let t = session.motion.elapsed_s as f32;
+        let (power, cadence, source) = match (devices.power_w(now), args.demo) {
+            (Some(p), _) => (
+                p,
+                devices.cadence_rpm(now).unwrap_or(0.0),
+                PowerSource::Trainer,
+            ),
+            (None, true) => {
+                let p = args.demo_power + 30.0 * (t / 9.0).sin() + 12.0 * (t / 2.3).sin();
+                (
+                    p.max(0.0),
+                    88.0 + 4.0 * (t / 5.0).sin(),
+                    PowerSource::Simulated,
+                )
+            }
+            (None, false) => {
+                let p = session.keyboard_power_w;
+                (p, if p > 0.0 { 85.0 } else { 0.0 }, PowerSource::Keyboard)
+            }
+        };
+        session.power_w = power;
+        session.cadence_rpm = cadence;
+        session.source = source;
+        session.heart_rate = devices.heart_rate(now);
+        let rider = session.rider;
+        session.motion.step(&rider, power, 0.0, dt);
+    }
+    let cadence = session.cadence_rpm;
+    let speed = session.motion.speed_mps;
+    session.crank_angle = (session.crank_angle + cadence / 60.0 * TAU * dt) % TAU;
+    session.wheel_angle = (session.wheel_angle - speed / rider::WHEEL_RADIUS * dt) % TAU;
+}
+
+fn place_rider(
+    time: Res<Time>,
+    screen: Res<State<Screen>>,
+    session: Res<RideSession>,
+    mut pose: ResMut<RiderPose>,
+    mut root: Query<
+        &mut Transform,
+        (
+            With<RiderRoot>,
+            Without<Wheel>,
+            Without<Crank>,
+            Without<Leg>,
+        ),
+    >,
+    mut wheels: Query<&mut Transform, (With<Wheel>, Without<Crank>, Without<Leg>)>,
+    mut cranks: Query<&mut Transform, (With<Crank>, Without<Wheel>, Without<Leg>)>,
+    mut legs: Query<(&Leg, &mut Transform), (Without<Wheel>, Without<Crank>)>,
+) {
+    let distance = if *screen.get() == Screen::Ride {
+        session.motion.distance_m + f64::from(velodrome::finish_line_m()) - 20.0
+    } else {
+        session.backdrop_m
+    };
+    let s = (distance % f64::from(LAP_M)) as f32;
+    let station = velodrome::station(s);
+    // A slight weave, so the rider does not look glued to a rail.
+    let weave = 0.08 * (time.elapsed_secs() * 0.7).sin();
+    let (position, normal) = velodrome::surface(s, RIDING_LINE_M + weave);
+    let rotation = Transform::IDENTITY
+        .looking_to(station.forward, normal)
+        .rotation;
+    if let Ok(mut t) = root.single_mut() {
+        t.translation = position;
+        t.rotation = rotation;
+    }
+    *pose = RiderPose {
+        position,
+        forward: station.forward,
+        outward: station.outward,
+    };
+    rider::animate(
+        session.crank_angle,
+        session.wheel_angle,
+        &mut wheels,
+        &mut cranks,
+        &mut legs,
+    );
+}
+
+fn leave_ride(
+    keys: Res<ButtonInput<KeyCode>>,
+    args: Res<Args>,
+    mut next: ResMut<NextState<Screen>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if keys.just_pressed(KeyCode::Escape) {
+        if args.demo {
+            exit.write(AppExit::Success);
+        } else {
+            next.set(Screen::Menu);
+        }
+    }
+}

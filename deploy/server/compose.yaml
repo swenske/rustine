@@ -1,0 +1,20 @@
+# Development server. From this directory: docker compose up -d --build
+# The setup code for the first (administrator) account is in the log:
+#   docker compose logs rustine-server
+services:
+  rustine-server:
+    build:
+      context: ../..
+      dockerfile: deploy/server/Dockerfile
+    image: rustine-server:dev
+    restart: unless-stopped
+    ports:
+      - "7425:7425"
+    volumes:
+      - rustine-data:/data
+    environment:
+      RUSTINE_NAME: "Rustine (dev)"
+      RUST_LOG: info
+
+volumes:
+  rustine-data:

@@ -132,6 +132,51 @@ pub async fn discover(adapter: &Adapter, duration: Duration) -> Result<Vec<Found
     Ok(found)
 }
 
+pub const CONNECT_ATTEMPTS: u32 = 3;
+/// Covers the link and the whole GATT discovery that btleplug waits for
+/// (BlueZ "ServicesResolved"). On a weak link discovery alone can take tens
+/// of seconds; it is much faster once BlueZ has the device in its cache.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Scan run before a new connection attempt. BlueZ forgets a device it has
+/// not heard from for about 30 s once discovery stops ("Method Connect
+/// doesn't exist"); hearing it again brings it back.
+const REFRESH_SCAN: Duration = Duration::from_secs(4);
+
+/// Connects, retrying. When an attempt times out with the link up, GATT
+/// discovery is still running: the next attempt keeps the link and waits
+/// for it. Only a device that is not connected gets a refresh scan first.
+pub async fn connect(adapter: &Adapter, p: &Peripheral, progress: &dyn Fn(String)) -> Result<()> {
+    if p.is_connected().await.unwrap_or(false) {
+        return Ok(());
+    }
+    let mut attempt = 1;
+    loop {
+        match p.connect_with_timeout(CONNECT_TIMEOUT).await {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt < CONNECT_ATTEMPTS => {
+                if p.is_connected().await.unwrap_or(false) {
+                    progress(format!(
+                        "attempt {attempt}/{CONNECT_ATTEMPTS}: linked, still discovering services…"
+                    ));
+                } else {
+                    progress(format!("attempt {attempt}/{CONNECT_ATTEMPTS} failed: {e}"));
+                    if adapter.start_scan(ScanFilter::default()).await.is_ok() {
+                        tokio::time::sleep(REFRESH_SCAN).await;
+                        let _ = adapter.stop_scan().await;
+                    }
+                }
+                attempt += 1;
+            }
+            Err(e) => {
+                // A timed-out attempt can still complete inside BlueZ later
+                // and leave the device connected to nobody: cancel it.
+                let _ = p.disconnect().await;
+                return Err(e).context(format!("connect ({CONNECT_ATTEMPTS} attempts)"));
+            }
+        }
+    }
+}
+
 /// `READ | NOTIFY` as `["read", "notify"]`.
 pub fn flag_names(flags: CharPropFlags) -> Vec<&'static str> {
     [

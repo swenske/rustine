@@ -1,0 +1,153 @@
+//! The world, its light and the camera.
+//!
+//! Art direction: low-poly and flat-shaded, a warm late-afternoon sun with
+//! soft shadows, a warm haze in the distance, and a high three-quarter
+//! camera with a shallow depth of field that makes the scene look like a
+//! model.
+
+use bevy::anti_alias::taa::TemporalAntiAliasing;
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::light::{AmbientLight, CascadeShadowConfigBuilder};
+use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
+use bevy::post_process::bloom::Bloom;
+use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
+use bevy::prelude::*;
+use bevy::render::view::Msaa;
+
+use crate::ride::RiderPose;
+use crate::{Args, Screen, environment, rider, velodrome};
+
+/// Sky and haze colour.
+const SKY: u32 = 0xf2dcb3;
+
+#[derive(Component)]
+pub struct MainCamera;
+
+pub struct ScenePlugin;
+
+impl Plugin for ScenePlugin {
+    fn build(&self, app: &mut App) {
+        let [_, r, g, b] = SKY.to_be_bytes();
+        app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)))
+            .add_systems(Startup, (spawn_world, spawn_camera))
+            .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+    }
+}
+
+fn spawn_world(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    // One material for everything: the colour lives in the vertices.
+    let material = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.92,
+        reflectance: 0.2,
+        ..default()
+    });
+    let mat = MeshMaterial3d(material.clone());
+
+    for mesh in [
+        velodrome::track_mesh(&velodrome::Palette::default()),
+        velodrome::stand_mesh(),
+        environment::ground_mesh(),
+        environment::trees_mesh(),
+    ] {
+        commands.spawn((Mesh3d(meshes.add(mesh.build())), mat.clone()));
+    }
+    rider::spawn(&mut commands, &mut meshes, &material);
+
+    // Low, warm sun from the south-west.
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(1.0, 0.9, 0.76),
+            illuminance: 11_000.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        Transform::from_xyz(-120.0, 90.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder {
+            num_cascades: 3,
+            first_cascade_far_bound: 30.0,
+            maximum_distance: 260.0,
+            ..default()
+        }
+        .build(),
+    ));
+}
+
+fn spawn_camera(mut commands: Commands, args: Res<Args>) {
+    let [_, r, g, b] = SKY.to_be_bytes();
+    let haze = Color::srgb_u8(r, g, b);
+    let mut camera = commands.spawn((
+        MainCamera,
+        Camera3d::default(),
+        Tonemapping::TonyMcMapface,
+        Bloom::NATURAL,
+        AmbientLight {
+            color: Color::srgb(0.75, 0.82, 1.0),
+            brightness: 900.0,
+            ..default()
+        },
+        DistanceFog {
+            color: haze,
+            directional_light_color: Color::srgba(1.0, 0.85, 0.6, 0.35),
+            directional_light_exponent: 20.0,
+            falloff: FogFalloff::Linear {
+                start: 140.0,
+                end: 900.0,
+            },
+        },
+        Transform::from_xyz(80.0, 40.0, 80.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    if args.low {
+        camera.insert(Msaa::Sample4);
+    } else {
+        camera.insert((
+            Msaa::Off,
+            TemporalAntiAliasing::default(),
+            ScreenSpaceAmbientOcclusion::default(),
+            DepthOfField {
+                mode: DepthOfFieldMode::Gaussian,
+                focal_distance: 14.0,
+                aperture_f_stops: 1.0 / 2.0,
+                ..default()
+            },
+        ));
+    }
+}
+
+/// Chase camera during a ride, slow orbit over the menus.
+fn follow(
+    time: Res<Time>,
+    screen: Res<State<Screen>>,
+    pose: Res<RiderPose>,
+    mut camera: Query<(&mut Transform, Option<&mut DepthOfField>), With<MainCamera>>,
+) {
+    let Ok((mut t, dof)) = camera.single_mut() else {
+        return;
+    };
+    let dt = time.delta_secs().min(0.1);
+    let (target, wanted) = if *screen.get() == Screen::Ride {
+        let target = pose.position + Vec3::Y * 1.0;
+        let wanted = target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0;
+        (target, wanted)
+    } else {
+        let a = time.elapsed_secs() * 0.04;
+        let target = Vec3::new(0.0, 2.0, 0.0);
+        (target, Vec3::new(a.cos() * 95.0, 42.0, a.sin() * 70.0))
+    };
+    // Glide towards the wanted spot rather than snapping to it.
+    let k = 1.0 - (-3.0 * dt).exp();
+    t.translation = t.translation.lerp(wanted, k);
+    t.look_at(target, Vec3::Y);
+    if let Some(mut dof) = dof {
+        dof.focal_distance = t.translation.distance(target);
+        dof.aperture_f_stops = if *screen.get() == Screen::Ride {
+            0.6
+        } else {
+            1.2
+        };
+    }
+}

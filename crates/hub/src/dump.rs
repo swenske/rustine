@@ -10,15 +10,15 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use btleplug::api::{Central, CharPropFlags, Peripheral as _, ScanFilter, WriteType};
-use btleplug::platform::{Adapter, Peripheral};
+use btleplug::api::{Central, CharPropFlags, Peripheral as _, WriteType};
+use btleplug::platform::Adapter;
 use futures::StreamExt;
 use rustine_proto::{DeviceKind, gatt, hex, zwift};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use crate::annotate::{annotate, is_zwift_idle};
-use crate::ble::{self, Found, flag_names, uuid_label};
+use rustine_hub::ble::{self, Found, flag_names, uuid_label};
 
 pub struct Options {
     pub scan: Duration,
@@ -29,51 +29,7 @@ pub struct Options {
     pub verbose: bool,
 }
 
-const CONNECT_ATTEMPTS: u32 = 3;
-/// Covers the link and the whole GATT discovery that btleplug waits for
-/// (BlueZ "ServicesResolved"). On a weak link discovery alone can take tens
-/// of seconds; it is much faster once BlueZ has the device in its cache.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const DISCOVER_TIMEOUT: Duration = Duration::from_secs(15);
-/// Scan run before a new connection attempt. BlueZ forgets a device it has
-/// not heard from for about 30 s once discovery stops ("Method Connect
-/// doesn't exist"); hearing it again brings it back.
-const REFRESH_SCAN: Duration = Duration::from_secs(4);
-
-/// Connects, retrying. When an attempt times out with the link up, GATT
-/// discovery is still running: the next attempt keeps the link and waits
-/// for it. Only a device that is not connected gets a refresh scan first.
-async fn connect(adapter: &Adapter, p: &Peripheral) -> Result<()> {
-    if p.is_connected().await.unwrap_or(false) {
-        return Ok(());
-    }
-    let mut attempt = 1;
-    loop {
-        match p.connect_with_timeout(CONNECT_TIMEOUT).await {
-            Ok(()) => return Ok(()),
-            Err(e) if attempt < CONNECT_ATTEMPTS => {
-                if p.is_connected().await.unwrap_or(false) {
-                    eprintln!(
-                        "  attempt {attempt}/{CONNECT_ATTEMPTS}: linked, still discovering services…"
-                    );
-                } else {
-                    eprintln!("  attempt {attempt}/{CONNECT_ATTEMPTS} failed: {e}");
-                    if adapter.start_scan(ScanFilter::default()).await.is_ok() {
-                        tokio::time::sleep(REFRESH_SCAN).await;
-                        let _ = adapter.stop_scan().await;
-                    }
-                }
-                attempt += 1;
-            }
-            Err(e) => {
-                // A timed-out attempt can still complete inside BlueZ later
-                // and leave the device connected to nobody: cancel it.
-                let _ = p.disconnect().await;
-                return Err(e).context(format!("connect ({CONNECT_ATTEMPTS} attempts)"));
-            }
-        }
-    }
-}
 
 /// Something a device sent, forwarded from its notification task.
 enum Incoming {
@@ -288,7 +244,7 @@ async fn setup(
 ) -> Result<()> {
     let p = &device.peripheral;
     let addr = device.address().to_string();
-    connect(adapter, p).await?;
+    ble::connect(adapter, p, &|msg| eprintln!("  {msg}")).await?;
     p.discover_services_with_timeout(DISCOVER_TIMEOUT)
         .await
         .context("discover services")?;

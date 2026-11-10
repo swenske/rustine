@@ -7,7 +7,7 @@ use btleplug::api::Central;
 use btleplug::platform::Adapter;
 use rustine_proto::hex;
 
-use crate::ble::{self, uuid_label};
+use rustine_hub::ble::{self, uuid_label};
 
 pub async fn run(adapter: &Adapter, duration: Duration, all: bool) -> Result<()> {
     eprintln!(

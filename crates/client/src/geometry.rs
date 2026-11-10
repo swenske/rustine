@@ -1,0 +1,304 @@
+//! Faceted meshes: every triangle carries its own normal and colour, which
+//! gives the flat-shaded low-poly look. Everything in the world is built
+//! with [`FlatMesh`] and drawn with one vertex-coloured material.
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Mesh, PrimitiveTopology};
+use bevy::prelude::*;
+
+/// An sRGB colour given as `0xRRGGBB`, converted to the linear RGBA that
+/// vertex colours use.
+pub fn rgb(hex: u32) -> [f32; 4] {
+    let [_, r, g, b] = hex.to_be_bytes();
+    Color::srgb_u8(r, g, b).to_linear().to_f32_array()
+}
+
+/// Mixes two linear colours.
+pub fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+#[derive(Default, Clone)]
+pub struct FlatMesh {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
+}
+
+impl FlatMesh {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[cfg(test)]
+    pub fn triangle_count(&self) -> usize {
+        self.positions.len() / 3
+    }
+
+    /// Adds a triangle as given: counter-clockwise seen from the front.
+    pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 4]) {
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        if n == Vec3::ZERO {
+            return;
+        }
+        for p in [a, b, c] {
+            self.positions.push(p.to_array());
+            self.normals.push(n.to_array());
+            self.colors.push(color);
+        }
+    }
+
+    /// Adds a triangle facing `toward` (a direction).
+    pub fn tri_facing(&mut self, a: Vec3, b: Vec3, c: Vec3, toward: Vec3, color: [f32; 4]) {
+        if (b - a).cross(c - a).dot(toward) >= 0.0 {
+            self.tri(a, b, c, color);
+        } else {
+            self.tri(a, c, b, color);
+        }
+    }
+
+    /// Adds a triangle facing away from `inside` (a point).
+    pub fn tri_outward(&mut self, a: Vec3, b: Vec3, c: Vec3, inside: Vec3, color: [f32; 4]) {
+        let centroid = (a + b + c) / 3.0;
+        self.tri_facing(a, b, c, centroid - inside, color);
+    }
+
+    /// Adds the quad `a b c d` (a closed loop) facing `toward`.
+    pub fn quad_facing(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        c: Vec3,
+        d: Vec3,
+        toward: Vec3,
+        color: [f32; 4],
+    ) {
+        self.tri_facing(a, b, c, toward, color);
+        self.tri_facing(a, c, d, toward, color);
+    }
+
+    /// Adds the quad on both sides, for thin walls seen from either side.
+    pub fn quad_both(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, toward: Vec3, color: [f32; 4]) {
+        self.quad_facing(a, b, c, d, toward, color);
+        self.quad_facing(a, b, c, d, -toward, color);
+    }
+
+    /// A box with half sizes `half`, rotated then moved to `center`.
+    pub fn cuboid(&mut self, center: Vec3, half: Vec3, rotation: Quat, color: [f32; 4]) {
+        let corner = |x: f32, y: f32, z: f32| center + rotation * (half * Vec3::new(x, y, z));
+        let faces = [
+            [(-1., -1., 1.), (1., -1., 1.), (1., 1., 1.), (-1., 1., 1.)],
+            [
+                (-1., -1., -1.),
+                (-1., 1., -1.),
+                (1., 1., -1.),
+                (1., -1., -1.),
+            ],
+            [(1., -1., -1.), (1., 1., -1.), (1., 1., 1.), (1., -1., 1.)],
+            [
+                (-1., -1., -1.),
+                (-1., -1., 1.),
+                (-1., 1., 1.),
+                (-1., 1., -1.),
+            ],
+            [(-1., 1., -1.), (-1., 1., 1.), (1., 1., 1.), (1., 1., -1.)],
+            [
+                (-1., -1., -1.),
+                (1., -1., -1.),
+                (1., -1., 1.),
+                (-1., -1., 1.),
+            ],
+        ];
+        for face in faces {
+            let [a, b, c, d] = face.map(|(x, y, z)| corner(x, y, z));
+            self.tri_outward(a, b, c, center, color);
+            self.tri_outward(a, c, d, center, color);
+        }
+    }
+
+    /// A box whose long axis runs from `from` to `to`, `thickness` wide.
+    pub fn beam(&mut self, from: Vec3, to: Vec3, thickness: f32, color: [f32; 4]) {
+        let axis = to - from;
+        let len = axis.length();
+        if len < 1e-4 {
+            return;
+        }
+        let rotation = Quat::from_rotation_arc(Vec3::Y, axis / len);
+        let half = Vec3::new(thickness / 2.0, len / 2.0, thickness / 2.0);
+        self.cuboid((from + to) / 2.0, half, rotation, color);
+    }
+
+    /// A cone standing on `base`, `sides` faces around.
+    pub fn cone(
+        &mut self,
+        base: Vec3,
+        radius: f32,
+        height: f32,
+        sides: u32,
+        turn: f32,
+        color: [f32; 4],
+    ) {
+        let apex = base + Vec3::Y * height;
+        let inside = base + Vec3::Y * (height / 3.0);
+        let ring: Vec<Vec3> = (0..sides)
+            .map(|i| {
+                let a = turn + i as f32 / sides as f32 * std::f32::consts::TAU;
+                base + Vec3::new(a.cos() * radius, 0.0, a.sin() * radius)
+            })
+            .collect();
+        for i in 0..ring.len() {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+            self.tri_outward(p, q, apex, inside, color);
+            self.tri_facing(p, q, base, Vec3::NEG_Y, color);
+        }
+    }
+
+    /// An icosahedron (20 faces) scaled by `scale`, shaded per face with
+    /// `color` lightened on top.
+    pub fn icosahedron(&mut self, center: Vec3, scale: Vec3, color: [f32; 4], top: [f32; 4]) {
+        let t = (1.0 + 5f32.sqrt()) / 2.0;
+        let v = [
+            (-1., t, 0.),
+            (1., t, 0.),
+            (-1., -t, 0.),
+            (1., -t, 0.),
+            (0., -1., t),
+            (0., 1., t),
+            (0., -1., -t),
+            (0., 1., -t),
+            (t, 0., -1.),
+            (t, 0., 1.),
+            (-t, 0., -1.),
+            (-t, 0., 1.),
+        ]
+        .map(|(x, y, z)| center + Vec3::new(x, y, z).normalize() * scale);
+        let faces = [
+            (0, 11, 5),
+            (0, 5, 1),
+            (0, 1, 7),
+            (0, 7, 10),
+            (0, 10, 11),
+            (1, 5, 9),
+            (5, 11, 4),
+            (11, 10, 2),
+            (10, 7, 6),
+            (7, 1, 8),
+            (3, 9, 4),
+            (3, 4, 2),
+            (3, 2, 6),
+            (3, 6, 8),
+            (3, 8, 9),
+            (4, 9, 5),
+            (2, 4, 11),
+            (6, 2, 10),
+            (8, 6, 7),
+            (9, 8, 1),
+        ];
+        for (a, b, c) in faces {
+            let (a, b, c) = (v[a], v[b], v[c]);
+            let up = (((a + b + c) / 3.0 - center).y / scale.y).clamp(-1.0, 1.0);
+            let shade = mix(color, top, (up * 0.5 + 0.5).powf(1.5));
+            self.tri_outward(a, b, c, center, shade);
+        }
+    }
+
+    /// A ring (torus) around the X axis: a wheel.
+    pub fn ring_x(
+        &mut self,
+        center: Vec3,
+        radius: f32,
+        tube: f32,
+        segments: u32,
+        sides: u32,
+        color: [f32; 4],
+    ) {
+        use std::f32::consts::TAU;
+        let point = |i: u32, j: u32| {
+            let a = i as f32 / segments as f32 * TAU;
+            let b = j as f32 / sides as f32 * TAU;
+            let r = radius + tube * b.cos();
+            center + Vec3::new(tube * b.sin(), r * a.cos(), r * a.sin())
+        };
+        for i in 0..segments {
+            let mid = (i as f32 + 0.5) / segments as f32 * TAU;
+            let tube_center = center + Vec3::new(0.0, radius * mid.cos(), radius * mid.sin());
+            for j in 0..sides {
+                let (a, b, c, d) = (
+                    point(i, j),
+                    point(i + 1, j),
+                    point(i + 1, j + 1),
+                    point(i, j + 1),
+                );
+                self.tri_outward(a, b, c, tube_center, color);
+                self.tri_outward(a, c, d, tube_center, color);
+            }
+        }
+    }
+
+    pub fn build(self) -> Mesh {
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn normals(m: &FlatMesh) -> Vec<Vec3> {
+        m.normals
+            .iter()
+            .step_by(3)
+            .map(|n| Vec3::from_array(*n))
+            .collect()
+    }
+
+    #[test]
+    fn cuboid_faces_point_outwards() {
+        let mut m = FlatMesh::new();
+        let center = Vec3::new(1.0, 2.0, 3.0);
+        m.cuboid(
+            center,
+            Vec3::new(1.0, 0.5, 2.0),
+            Quat::from_rotation_y(0.3),
+            rgb(0xffffff),
+        );
+        assert_eq!(m.triangle_count(), 12);
+        for (i, n) in normals(&m).iter().enumerate() {
+            let p = Vec3::from_array(m.positions[i * 3]);
+            assert!(n.dot(p - center) > 0.0);
+        }
+    }
+
+    #[test]
+    fn facing_flips_when_needed() {
+        let mut m = FlatMesh::new();
+        let (a, b, c) = (Vec3::ZERO, Vec3::X, Vec3::Z);
+        m.tri_facing(a, b, c, Vec3::Y, rgb(0));
+        m.tri_facing(a, c, b, Vec3::Y, rgb(0));
+        assert!(normals(&m).iter().all(|n| n.y > 0.99));
+    }
+
+    #[test]
+    fn closed_shapes_have_outward_normals() {
+        let mut m = FlatMesh::new();
+        m.icosahedron(Vec3::ZERO, Vec3::ONE, rgb(0x00ff00), rgb(0xffffff));
+        m.ring_x(Vec3::ZERO, 0.34, 0.03, 12, 4, rgb(0));
+        assert_eq!(m.triangle_count(), 20 + 12 * 4 * 2);
+        for (i, n) in normals(&m).iter().take(20).enumerate() {
+            assert!(n.dot(Vec3::from_array(m.positions[i * 3])) > 0.0);
+        }
+    }
+
+    #[test]
+    fn colours_are_linear() {
+        assert_eq!(rgb(0xffffff), [1.0, 1.0, 1.0, 1.0]);
+        let mid = rgb(0x808080)[0];
+        assert!(mid > 0.2 && mid < 0.23);
+    }
+}

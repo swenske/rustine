@@ -1,0 +1,43 @@
+//! What the game remembers between runs: the server and the session.
+//! Stored as JSON in the user's configuration directory
+//! (`%APPDATA%\Rustine\config` on Windows, `~/.config/rustine` on Linux).
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use bevy::prelude::Resource;
+use directories::ProjectDirs;
+use serde::{Deserialize, Serialize};
+
+#[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// Session token of the logged-in user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+}
+
+fn path() -> Option<PathBuf> {
+    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("config.json"))
+}
+
+impl Config {
+    pub fn load() -> Self {
+        path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let path = path().context("no configuration directory")?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(self)?)
+            .with_context(|| format!("cannot write {}", path.display()))
+    }
+}

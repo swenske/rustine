@@ -20,9 +20,19 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Every decoder has unit tests, ideally built from real captures.
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
   Windows), tokio, and the `rustine-hub` CLI.
-- Coming crates follow the README: `sim` (physics, gears, drafting), `world`
-  (routes and their sources), `net`, `server`, `client` (Bevy). Shared logic
-  goes in engine-independent crates; Bevy only appears in `client`.
+- `crates/sim`: physics shared by client and server. No I/O.
+- `crates/net`: API types and the rules both sides enforce (user names,
+  passwords). No I/O. The server answers in English; the client words the
+  same errors in French.
+- `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
+  tokens are stored as SHA-256 hashes; the first account needs the one-time
+  setup code printed in the log. Docker files in `deploy/server/`.
+- `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
+  built in code with `geometry::FlatMesh` (one colour per face, one shared
+  vertex-coloured material); no art assets yet.
+- Coming crates follow the README: `world` (routes and their sources).
+  Shared logic goes in engine-independent crates; Bevy only appears in
+  `client`.
 - A route is a profile (distance → elevation, grade, coordinates). Video,
   procedural 3D and real topography are interchangeable ways of showing it.
 - Linux and Windows are both first-class: no platform-only dependency in a
@@ -67,9 +77,14 @@ cargo test
 cargo build --target x86_64-pc-windows-gnu   # Windows must keep building
 ```
 
+To see what the game looks like without a person in front of it, run it
+with `--demo --screenshot shot.png` (add `--server <addr>` instead of
+`--demo` to capture the menus) and look at the image.
+
 ## Conventions
 
-- English for code, comments, docs and commit messages.
+- English for code, comments, docs and commit messages. Text the player
+  reads in the game is French for now (translations later).
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
   `chore:`).
 - Dependencies are declared once in the root `Cargo.toml`

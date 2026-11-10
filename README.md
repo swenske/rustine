@@ -7,9 +7,18 @@ friends, and send your rides to Strava.
 
 > *Rustine* is French for the patch you glue on a punctured inner tube.
 
-**Status: very early.** What exists today is `rustine-hub`, a command-line
-tool that finds the controllers, trainers and sensors around the bike and
-records what they send. Everything else is a plan.
+**Status: early.** What exists today:
+
+- **the game** (`rustine`, Windows and Linux): log in to a Rustine server,
+  then ride an open-air velodrome with your trainer's power, in a
+  low-poly, flat-shaded world;
+- **the server** (`rustine-server`): accounts, the first one becoming the
+  administrator with a one-time setup code;
+- **`rustine-hub`**, a command-line tool that finds the controllers, trainers
+  and sensors around the bike and records what they send.
+
+The trainer is only read for now: its resistance does not follow the game
+yet.
 
 ## Hardware
 
@@ -32,10 +41,12 @@ Bluetooth LE API. Nothing in the shared crates may depend on one platform.
 
 ## Build
 
-On Linux, Rust (stable) plus the D-Bus headers BlueZ is reached through:
+On Linux, Rust (stable) plus the D-Bus headers BlueZ is reached through,
+and the audio, input and window libraries the game uses:
 
 ```sh
-sudo apt install pkg-config libdbus-1-dev bluez
+sudo apt install pkg-config libdbus-1-dev bluez \
+    libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 cargo build --release
 ```
 
@@ -54,6 +65,33 @@ The resulting `.exe` only depends on Windows system libraries and has been
 used with the hardware above.
 
 ## Usage
+
+### Server
+
+```sh
+cd deploy/server && docker compose up -d --build
+docker compose logs rustine-server   # shows the one-time setup code
+```
+
+The server listens on port 7425 and keeps its SQLite database in a volume.
+Until an administrator exists, every start prints a new setup code; the game
+asks for it to create the administrator account (Argon2 password hashes,
+30-day session tokens stored hashed). API: `rustine_net::api`.
+
+### Game
+
+```sh
+rustine --server rustine.example.org        # setup, login, then the menu
+rustine --demo                              # straight to the velodrome, no server
+rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
+```
+
+Without a trainer, the arrow keys set the power (`--demo` simulates it).
+`--low` turns off ambient occlusion, depth of field and TAA for weaker GPUs;
+`--no-bluetooth` skips device discovery. The server address and session are
+remembered in the user's configuration directory.
+
+### Devices
 
 ```sh
 # What is around? Press a button on each controller, pedal to wake the trainer.
@@ -80,7 +118,8 @@ are only read and listened to.
 1. **Devices** *(done)*: Ride controllers decoded (buttons, paddles,
    battery) and trainer read (power, cadence, speed), tested against real
    captures, on Linux and Windows.
-2. **Riding**: rider physics and virtual shifting on the trainer, through
+2. **Riding** *(physics done)*: speed from power on any grade; next,
+   virtual shifting on the trainer, through
    FTMS simulation first, then Zwift's own trainer protocol, which handles
    gear changes in the trainer itself.
 3. **Rides out**: FIT export marked as a virtual ride, and upload to Strava.
@@ -93,9 +132,11 @@ are only read and listened to.
    track into a route (elevation from a terrain model, not from the GPS;
    stops removed) and play the video back at the rider's pace. Faces and
    number plates must be blurred before a video route is shared publicly.
-5. **3D worlds**: a Bevy client, seeded procedural roads and terrain, then
-   real topography (GPX, elevation models, OpenStreetMap).
-6. **Rides with friends**: a small server relaying positions, with drafting.
+5. **3D worlds** *(started)*: the Bevy client and its first world, an
+   open-air velodrome; next, seeded procedural roads and terrain, then real
+   topography (GPX, elevation models, OpenStreetMap).
+6. **Rides with friends** *(accounts done)*: a small server relaying
+   positions, with drafting.
 
 Later:
 
@@ -115,6 +156,10 @@ Later:
   trainer, physics, multiplayer and FIT export never look at it.
 - **The engine stays at the edge**: protocols, physics and world generation
   are plain crates shared by the client and the server.
+- **Art direction**: low-poly and flat-shaded, a warm low sun with soft
+  shadows and ambient occlusion, a haze in the distance, a high
+  three-quarter camera with a shallow depth of field. All geometry is built
+  in code with one colour per face and a single vertex-coloured material.
 - **Ready for federation from the start**: routes have a versioned file
   format and a global ID derived from their content, so the same route is
   recognised on every instance; riders are `name@instance`; servers talk to
@@ -124,7 +169,12 @@ Later:
 ```
 crates/
 ├─ proto/   wire formats: Zwift controllers, FTMS, cycling power, heart rate (no I/O)
-└─ hub/     Bluetooth LE through btleplug + the rustine-hub CLI
+├─ hub/     Bluetooth LE through btleplug: the device feed + the rustine-hub CLI
+├─ sim/     rider physics, shared by client and server (no I/O)
+├─ net/     client/server messages and the rules both enforce (no I/O)
+├─ server/  rustine-server: axum, SQLite, Argon2
+└─ client/  rustine, the game: Bevy, egui menus
+deploy/server/  Dockerfile and compose file for the server
 ```
 
 ## Protocol notes and credits

@@ -3,7 +3,6 @@
 //! Rustine.
 
 mod annotate;
-mod ble;
 mod dump;
 mod scan;
 
@@ -12,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use rustine_hub::ble;
 
 #[derive(Parser)]
 #[command(name = "rustine-hub", version, about)]
