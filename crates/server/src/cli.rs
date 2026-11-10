@@ -112,6 +112,14 @@ pub struct Options {
         global = true
     )]
     pub registration: RegistrationArg,
+    /// The short name of this instance, as in lea@rustine: lowercase
+    /// letters, digits, ".", "_" and "-".
+    #[arg(long, env = "RUSTINE_HANDLE", global = true)]
+    pub handle: Option<String>,
+    /// Keep a directory of instances: this one, and those its
+    /// administrators accept. Needs --handle and --public-url.
+    #[arg(long, env = "RUSTINE_DIRECTORY", global = true)]
+    pub directory: bool,
 }
 
 impl Options {

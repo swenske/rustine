@@ -6,6 +6,7 @@ mod app;
 mod auth;
 mod cli;
 mod db;
+mod directory;
 mod error;
 mod extract;
 mod mail;
@@ -90,6 +91,32 @@ async fn serve(options: Options) -> Result<()> {
         }
     };
 
+    let handle = match options.handle.as_deref().map(str::trim) {
+        Some(handle) => {
+            if rustine_net::rules::validate_username(handle).is_err() {
+                bail!(
+                    "the handle takes lowercase letters, digits, '.', '_' and '-', 3 to 32 of them"
+                );
+            }
+            Some(handle.to_string())
+        }
+        None => None,
+    };
+    if options.directory {
+        // A directory lists at least the server that keeps it.
+        let (Some(handle), Some(site)) = (&handle, &site) else {
+            bail!("a directory needs --handle and --public-url: it lists this server first");
+        };
+        let own = rustine_net::directory::Instance {
+            handle: handle.clone(),
+            name: options.name.clone(),
+            url: site.to_ascii_lowercase(),
+            description: String::new(),
+        };
+        db::list_own_instance(&conn, &own)?;
+        tracing::info!(%handle, "directory of instances kept here");
+    }
+
     let settings = Settings {
         name: options.name,
         trusted_proxies: options.trusted_proxies,
@@ -99,6 +126,8 @@ async fn serve(options: Options) -> Result<()> {
         failure_delay: Duration::from_millis(500),
         public_url: site,
         registration,
+        handle,
+        directory: options.directory,
     };
     let state = AppState::new(conn, setup, settings, mailer)?;
     maintenance::spawn(state.clone(), backups);

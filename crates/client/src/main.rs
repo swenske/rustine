@@ -69,7 +69,7 @@ pub struct Args {
     pub no_update: bool,
     /// Open on a screen that otherwise takes a server and an account in
     /// the right state to reach, to look at it: `update`, `register`,
-    /// `unverified` or `pending`. Development builds only.
+    /// `unverified`, `pending` or `directory`. Development builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,

@@ -1,0 +1,45 @@
+// The directory of instances, when this server keeps one: the list for
+// everyone, and a form to propose an instance for whoever is logged in.
+"use strict";
+
+async function start() {
+  const answer = await directory("GET", "/instances");
+  if (answer.status !== 200) return show("none");
+  const list = document.getElementById("instances");
+  list.replaceChildren();
+  for (const instance of answer.body) {
+    const item = element("li");
+    const title = element("p", "who");
+    title.append(element("strong", null, `@${instance.handle}`), ` · ${instance.name}`);
+    item.append(title);
+    // Only ever a link to an https address, shown for what it is.
+    if (/^https:\/\/[a-z0-9.:-]+$/.test(instance.url)) {
+      const link = element("a", null, instance.url.replace("https://", ""));
+      link.href = instance.url;
+      link.rel = "noopener";
+      const line = element("p", "meta");
+      line.append(link);
+      item.append(line);
+    }
+    if (instance.description) item.append(element("p", null, instance.description));
+    list.append(item);
+  }
+  show("directory");
+  const me = await api("GET", "/me");
+  show(me.status === 200 ? "propose" : "need-login");
+}
+
+onSubmit(document.getElementById("propose"), async (form) => {
+  const answer = await directory("POST", "/instances", {
+    handle: form.get("handle").trim().toLowerCase(),
+    name: form.get("name").trim(),
+    url: form.get("url").trim().replace(/\/+$/, ""),
+    description: form.get("description").trim(),
+  });
+  if (answer.status !== 201) return refusal(answer);
+  hide("propose");
+  show("proposed");
+  return null;
+});
+
+start().catch(() => show("none"));

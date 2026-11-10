@@ -11,6 +11,7 @@ use axum::routing::get;
 use rustine_net::api::PREFIX;
 
 use crate::api;
+use crate::directory;
 use crate::extract::ClientIp;
 use crate::state::AppState;
 use crate::web;
@@ -33,6 +34,9 @@ pub fn app(state: AppState) -> Router {
         .route(HEALTH_PATH, get(health));
     if let Some(dir) = &state.settings().download_dir {
         router = router.nest("/download", web::downloads(dir));
+    }
+    if state.settings().directory {
+        router = router.nest(rustine_net::directory::PREFIX, directory::router());
     }
     router
         .fallback(web::site)

@@ -113,6 +113,13 @@ included: enough to try things out. `rustine-server mail-test ADDRESS`
 sends a test mail, and `rustine-server reset-link USER` prints a link to
 choose a new password, for someone whose mail does not arrive.
 
+`--handle` gives the instance its short name: its riders are
+`name@handle`. With `--directory`, the server also keeps a directory of
+instances (`rustine_net::directory`, the website's `/annuaire`): itself,
+and those its players propose and its administrators accept. A game built
+with `RUSTINE_DIRECTORY_URL` offers that list instead of asking for an
+address.
+
 The database is copied to `data/backups/` once a day (14 copies kept) and
 before every schema migration; `rustine-server backup FILE` writes a copy
 on demand, with the server running or not. Every option is also an
@@ -199,9 +206,9 @@ are only read and listened to.
 6. **Rides with friends** *(started)*: a public server with its website,
    a Windows installer, the game updating itself, and accounts asked for
    with a verified e-mail address and the administrator's approval
-   *(done)*, from the game or the website; next,
-   a directory of servers, a rider you dress yourself, then the server
-   relaying positions, and drafting.
+   *(done)*, from the game or the website, and a directory of servers
+   to choose from *(done)*; next, a rider you dress yourself, then the
+   server relaying positions, and drafting.
 
 Later:
 
@@ -236,7 +243,7 @@ crates/
 ├─ proto/   wire formats: Zwift controllers, FTMS, cycling power, heart rate (no I/O)
 ├─ hub/     Bluetooth LE through btleplug: the device feed + the rustine-hub CLI
 ├─ sim/     rider physics, shared by client and server (no I/O)
-├─ net/     client/server messages and the rules both enforce (no I/O)
+├─ net/     client/server messages, the directory's, and the rules both enforce (no I/O)
 ├─ server/  rustine-server: axum, SQLite, Argon2
 └─ client/  rustine, the game: Bevy, egui menus
 installer/  the Windows installer (NSIS)

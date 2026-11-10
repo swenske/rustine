@@ -20,6 +20,9 @@ pub struct Config {
     pub token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
+    /// The server's short name, as in `lea@rustine`, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
     /// Lighter graphics, for modest computers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_graphics: bool,

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Annuaire · Rustine</title>
+  <meta name="description" content="Les serveurs Rustine connus de cet annuaire.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/site.js" defer></script>
+  <script src="/annuaire.js" defer></script>
+</head>
+<body>
+  <nav class="top">
+    <a class="brand" href="/">Rustine</a>
+    <a href="/telecharger">Télécharger</a>
+    <a href="/annuaire">Annuaire</a>
+    <a href="/inscription">Créer un compte</a>
+    <a href="/compte">Mon compte</a>
+  </nav>
+  <main class="card wide">
+    <h1>Annuaire</h1>
+    <p class="note" id="none" hidden>Ce serveur ne tient pas d'annuaire.</p>
+    <div id="directory" hidden>
+      <p>
+        Les serveurs Rustine connus ici. Chacun a ses joueurs, son
+        administrateur et ses règles ; dans le jeu, « Changer de serveur »
+        en propose la liste.
+      </p>
+      <ul class="people" id="instances"></ul>
+
+      <h2>Proposer un serveur</h2>
+      <p class="note" id="need-login" hidden>
+        Tu héberges un serveur Rustine ? <a href="/compte">Connecte-toi</a>
+        pour le proposer ; un administrateur de cet annuaire l'acceptera.
+      </p>
+      <form id="propose" hidden>
+        <p>Un administrateur de cet annuaire acceptera ta proposition, ou non.</p>
+        <label>Son nom court, comme dans « lea@nom »
+          <input name="handle" autocapitalize="none" spellcheck="false" minlength="3" maxlength="32"
+                 placeholder="minuscules, chiffres, « . », « _ », « - »" required>
+        </label>
+        <label>Son nom
+          <input name="name" maxlength="64" required>
+        </label>
+        <label>Son adresse
+          <input name="url" type="url" maxlength="200" placeholder="https://rustine.example.org" required>
+        </label>
+        <label>En une phrase (facultatif)
+          <input name="description" maxlength="300">
+        </label>
+        <p class="error" hidden></p>
+        <p><button class="button" type="submit">Proposer ce serveur</button></p>
+      </form>
+      <p class="note good" id="proposed" hidden>
+        Proposition envoyée : ce serveur apparaîtra ici quand un
+        administrateur l'aura accepté.
+      </p>
+    </div>
+    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+  </main>
+  <footer>
+    <a href="/mentions-legales">Mentions légales</a>
+    <a href="/confidentialite">Confidentialité</a>
+    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
+  </footer>
+</body>
+</html>

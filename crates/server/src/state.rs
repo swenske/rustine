@@ -42,6 +42,10 @@ pub struct Settings {
     pub public_url: Option<String>,
     /// Whether accounts can be asked for.
     pub registration: Registration,
+    /// The short name of this instance, as in `lea@rustine`.
+    pub handle: Option<String>,
+    /// Whether this server keeps a directory of instances.
+    pub directory: bool,
 }
 
 #[derive(Clone)]

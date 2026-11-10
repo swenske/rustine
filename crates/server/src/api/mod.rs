@@ -54,7 +54,7 @@ async fn not_found() -> ApiError {
 }
 
 /// A user name as typed, checked.
-fn username(input: &str) -> ApiResult<String> {
+pub(crate) fn username(input: &str) -> ApiResult<String> {
     let name = input.trim().to_string();
     rules::validate_username(&name)
         .map_err(|e| ApiError::bad_request(ErrorCode::InvalidUsername, e.to_string()))?;
@@ -76,7 +76,7 @@ fn email(input: &str) -> ApiResult<String> {
 
 /// Text from outside, made fit to store and show: no control characters,
 /// no more than `max` characters; nothing when nothing is left.
-fn clean(input: Option<&str>, max: usize) -> Option<String> {
+pub(crate) fn clean(input: Option<&str>, max: usize) -> Option<String> {
     let text: String = input?.chars().filter(|c| !c.is_control()).collect();
     let text: String = text.trim().chars().take(max).collect();
     (!text.is_empty()).then_some(text)

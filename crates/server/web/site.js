@@ -1,15 +1,15 @@
 // What the pages share: talking to the server, showing and hiding.
 "use strict";
 
-// Calls the API. Resolves with { status, body } whatever the status; the
+// Calls the server. Resolves with { status, body } whatever the status; the
 // session, when there is one, travels in a cookie scripts cannot read.
-async function api(method, path, body) {
+async function call(method, url, body) {
   const options = { method, credentials: "same-origin", headers: {} };
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  const response = await fetch("/api/v1" + path, options);
+  const response = await fetch(url, options);
   let answer = null;
   try {
     answer = await response.json();
@@ -17,6 +17,18 @@ async function api(method, path, body) {
     // No body (204), or not JSON.
   }
   return { status: response.status, body: answer };
+}
+
+// The accounts' API, and the directory of instances a server may keep.
+const api = (method, path, body) => call(method, "/api/v1" + path, body);
+const directory = (method, path, body) => call(method, "/directory/v1" + path, body);
+
+// An element holding text: what people typed is never read as HTML.
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
 }
 
 function show(...ids) {
@@ -52,7 +64,10 @@ const REFUSALS = {
   registration_closed: "Ce serveur ne prend pas de nouveaux comptes.",
   forbidden: "Tu n'as pas le droit de faire ça.",
   last_admin: "Le serveur doit garder un administrateur.",
-  wrong_state: "Ce compte a changé entre-temps : recharge la page.",
+  wrong_state: "Cela a changé entre-temps : recharge la page.",
+  invalid_url: "L'adresse doit ressembler à https://rustine.example.org, sans rien après.",
+  handle_taken: "Ce nom court ou cette adresse est déjà dans l'annuaire.",
+  not_logged_in: "Connecte-toi d'abord.",
 };
 
 function refusal(answer) {

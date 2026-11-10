@@ -22,11 +22,12 @@ check:
 server-image:
 	docker build -f deploy/server/Dockerfile -t rustine-server:$(VERSION) .
 
-# Three variables, read when the game is compiled, make a build an
+# A few variables, read when the game is compiled, make a build an
 # instance's own (docs/release.md): RUSTINE_DEFAULT_SERVER, the server
-# proposed at the first start; RUSTINE_UPDATE_URL and RUSTINE_UPDATE_KEYS,
-# where its releases are announced and the keys that sign them. Without the
-# last two a build never updates itself.
+# proposed at the first start; RUSTINE_DIRECTORY_URL, the server whose
+# directory of instances is offered to choose from; RUSTINE_UPDATE_URL and
+# RUSTINE_UPDATE_KEYS, where its releases are announced and the keys that
+# sign them. Without the last two a build never updates itself.
 client-windows:
 	cargo build --release --locked -p rustine-client --target $(WINDOWS)
 

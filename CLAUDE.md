@@ -42,6 +42,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   only this site's own pages can use (`extract.rs`). The mails are French
   plain text, in `mail.rs`. Web pages put what people typed in the page
   as text (`textContent`), never as HTML.
+  `directory.rs` is the directory of instances (`--directory`): read by
+  anyone, proposed to by this server's players, decided by its
+  administrators. It never fetches an address it is given.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. Bevy's features are listed

@@ -318,6 +318,24 @@ impl Texts<'_> {
         )
     }
 
+    /// To an administrator of the directory: an instance was proposed.
+    pub fn instance_proposed(&self, to: &str, handle: &str, url: &str, by: &str) -> Mail {
+        self.mail(
+            to,
+            &format!("@{handle} demande à entrer dans l'annuaire"),
+            &[
+                "Bonjour,",
+                "",
+                &format!(
+                    "« {by} » propose le serveur @{handle} ({url}) pour l'annuaire de « {} ».",
+                    self.instance
+                ),
+                "",
+                &format!("Pour l'accepter ou le refuser : {}/admin", self.site),
+            ],
+        )
+    }
+
     pub fn test(&self, to: &str) -> Mail {
         self.mail(
             to,

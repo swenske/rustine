@@ -17,6 +17,8 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         initialized,
         min_client: settings.min_client.map(|v| v.to_string()),
         registration: settings.registration,
+        handle: settings.handle.clone(),
+        directory: settings.directory,
     }))
 }
 

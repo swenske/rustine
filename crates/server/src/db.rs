@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustine_net::api::{AccountState, AdminUser, UserInfo};
+use rustine_net::directory::{Instance, Listing, ListingState};
 
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
@@ -51,6 +52,22 @@ const MIGRATIONS: &[&str] = &[
         expires_at INTEGER NOT NULL
     );
     CREATE INDEX email_tokens_user ON email_tokens(user_id, purpose);
+",
+    // The directory of instances, for a server that keeps one. An entry
+    // without an owner is the server's own.
+    r"
+    CREATE TABLE directory_instances (
+        id          INTEGER PRIMARY KEY,
+        handle      TEXT NOT NULL UNIQUE,
+        name        TEXT NOT NULL,
+        url         TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        owner_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        state       TEXT NOT NULL DEFAULT 'pending'
+            CHECK (state IN ('pending', 'listed', 'rejected', 'suspended')),
+        created_at  INTEGER NOT NULL,
+        decided_at  INTEGER
+    );
 ",
 ];
 
@@ -444,6 +461,134 @@ pub fn take_token(
 
 pub fn purge_expired_tokens(conn: &Connection) -> Result<usize> {
     Ok(conn.execute("DELETE FROM email_tokens WHERE expires_at <= ?1", [now()])?)
+}
+
+fn listing_state_str(state: ListingState) -> &'static str {
+    match state {
+        ListingState::Listed => "listed",
+        ListingState::Rejected => "rejected",
+        ListingState::Suspended => "suspended",
+        ListingState::Pending | ListingState::Unknown => "pending",
+    }
+}
+
+const LISTING_COLUMNS: &str =
+    "d.id, d.handle, d.name, d.url, d.description, d.state, u.username, d.created_at";
+
+fn listing_from(row: &Row<'_>) -> rusqlite::Result<Listing> {
+    let state = match row.get::<_, String>(5)?.as_str() {
+        "listed" => ListingState::Listed,
+        "rejected" => ListingState::Rejected,
+        "suspended" => ListingState::Suspended,
+        _ => ListingState::Pending,
+    };
+    Ok(Listing {
+        id: row.get(0)?,
+        instance: Instance {
+            handle: row.get(1)?,
+            name: row.get(2)?,
+            url: row.get(3)?,
+            description: row.get(4)?,
+        },
+        state,
+        proposed_by: row.get(6)?,
+        created_at: row.get(7)?,
+    })
+}
+
+/// The directory as its administrators see it: every entry, the latest
+/// first, or only the listed ones, in the order they came.
+pub fn directory(conn: &Connection, listed_only: bool) -> Result<Vec<Listing>> {
+    let filter = if listed_only {
+        "WHERE d.state = 'listed' ORDER BY d.created_at, d.id"
+    } else {
+        "ORDER BY d.created_at DESC, d.id DESC"
+    };
+    let mut query = conn.prepare(&format!(
+        "SELECT {LISTING_COLUMNS} FROM directory_instances d
+         LEFT JOIN users u ON u.id = d.owner_id {filter}"
+    ))?;
+    let rows = query.query_map([], listing_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn listing(conn: &Connection, id: i64) -> Result<Option<Listing>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {LISTING_COLUMNS} FROM directory_instances d
+                 LEFT JOIN users u ON u.id = d.owner_id WHERE d.id = ?1"
+            ),
+            [id],
+            listing_from,
+        )
+        .optional()?)
+}
+
+/// Whether the directory already knows this handle or this address.
+pub fn listing_exists(conn: &Connection, instance: &Instance) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM directory_instances WHERE handle = ?1 OR url = ?2)",
+        params![instance.handle, instance.url],
+        |r| r.get(0),
+    )?)
+}
+
+/// How many instances proposed by this user still wait for a decision.
+pub fn pending_listings_of(conn: &Connection, owner_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM directory_instances WHERE owner_id = ?1 AND state = 'pending'",
+        [owner_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Records an instance proposed by a user: it waits for an administrator.
+pub fn propose_instance(conn: &Connection, instance: &Instance, owner_id: i64) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO directory_instances (handle, name, url, description, owner_id, state, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+        params![
+            instance.handle,
+            instance.name,
+            instance.url,
+            instance.description,
+            owner_id,
+            now()
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Lists the server's own instance, or brings its entry up to date.
+pub fn list_own_instance(conn: &Connection, instance: &Instance) -> Result<()> {
+    conn.execute(
+        "INSERT INTO directory_instances (handle, name, url, description, state, created_at)
+         VALUES (?1, ?2, ?3, ?4, 'listed', ?5)
+         ON CONFLICT(handle) DO UPDATE SET name = ?2, url = ?3, description = ?4, state = 'listed'",
+        params![
+            instance.handle,
+            instance.name,
+            instance.url,
+            instance.description,
+            now()
+        ],
+    )
+    .with_context(|| format!("cannot list this server as @{}", instance.handle))?;
+    Ok(())
+}
+
+pub fn set_listing_state(conn: &Connection, id: i64, state: ListingState) -> Result<()> {
+    conn.execute(
+        "UPDATE directory_instances SET state = ?2, decided_at = ?3 WHERE id = ?1",
+        params![id, listing_state_str(state), now()],
+    )?;
+    Ok(())
+}
+
+pub fn delete_listing(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM directory_instances WHERE id = ?1", [id])?;
+    Ok(())
 }
 
 pub fn create_session(conn: &Connection, token_hash: &str, user_id: i64) -> Result<()> {

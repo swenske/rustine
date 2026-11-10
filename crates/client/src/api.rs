@@ -6,6 +6,7 @@ use rustine_net::api::{
     AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
 };
+use rustine_net::directory::{self, Instance};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -239,6 +240,17 @@ impl Client {
             // An error always has a body: let it speak.
             Self::answer::<AccountStatus>(resp).map(|_| ())
         }
+    }
+
+    /// The instances this server's directory lists, if it keeps one.
+    pub fn directory(&self) -> Result<Vec<Instance>, ApiError> {
+        let url = format!("{}{}/instances", self.base, directory::PREFIX);
+        Self::answer(
+            self.agent
+                .get(&url)
+                .call()
+                .map_err(|e| ApiError::Network(e.to_string()))?,
+        )
     }
 
     /// The accounts waiting for an administrator.

@@ -52,6 +52,15 @@ pub struct ServerInfo {
     /// Whether one can ask for an account here.
     #[serde(default)]
     pub registration: Registration,
+    /// The short name this instance gives itself, as in `lea@rustine`.
+    /// For display only: what a directory says of an instance is what
+    /// counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    /// Whether this server also keeps a directory of instances
+    /// (`rustine_net::directory`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub directory: bool,
 }
 
 /// How a server takes new players.
@@ -233,6 +242,10 @@ pub enum ErrorCode {
     LastAdmin,
     /// The account is not in a state this applies to.
     WrongState,
+    /// Not an address an instance can be reached at.
+    InvalidUrl,
+    /// This handle, or this address, is already in the directory.
+    HandleTaken,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

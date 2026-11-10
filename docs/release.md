@@ -27,7 +27,7 @@ minisign -G -W -p update-spare.pub -s update-spare.key   # a spare, kept somewhe
 
 ## Building
 
-Three variables, read when the game is compiled, make a build your
+A few variables, read when the game is compiled, make a build your
 instance's:
 
 | Variable | What it is |
@@ -35,6 +35,7 @@ instance's:
 | `RUSTINE_DEFAULT_SERVER` | the server proposed at the first start, e.g. `rustine.example.org` |
 | `RUSTINE_UPDATE_URL` | where releases are announced, e.g. `https://rustine.example.org/download` |
 | `RUSTINE_UPDATE_KEYS` | the public keys releases may be signed with (the last line of each `.pub` file) |
+| `RUSTINE_DIRECTORY_URL` | the server whose directory of instances the game offers to choose from, e.g. `https://rustine.example.org` (a server started with `--directory`) |
 
 ```sh
 make check

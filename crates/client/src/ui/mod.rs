@@ -18,6 +18,7 @@ use rustine_net::api::{
     AccountState, AccountStatus, LoginRequest, Registration, ServerInfo, Session, SetupRequest,
     UserInfo,
 };
+use rustine_net::directory::{Instance, validate_url};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::version::Version;
 
@@ -38,6 +39,11 @@ const EXAMPLE_SERVER: &str = "rustine.example.org";
 /// game is built for the players of an instance, absent otherwise.
 const DEFAULT_SERVER: Option<&str> = option_env!("RUSTINE_DEFAULT_SERVER");
 
+/// The server whose directory of instances the game offers to choose from,
+/// e.g. `https://rustine.example.org`: set when the game is built, absent
+/// otherwise (the address is then typed).
+const DIRECTORY: Option<&str> = option_env!("RUSTINE_DIRECTORY_URL");
+
 /// Answers from background calls.
 enum Reply {
     Server(String, Result<ServerInfo, ApiError>),
@@ -50,6 +56,8 @@ enum Reply {
     Resent(Result<(), ApiError>),
     /// How many accounts wait for this administrator.
     Requests(Result<usize, ApiError>),
+    /// The instances the directory lists.
+    Directory(Result<Vec<Instance>, ApiError>),
 }
 
 /// What the menus remember while the player types.
@@ -73,6 +81,13 @@ pub struct Ui {
     account_state: Option<AccountState>,
     /// Accounts waiting for this administrator.
     requests: usize,
+    /// The instances to choose from, once the directory answered.
+    directory: Vec<Instance>,
+    directory_asked: bool,
+    /// The player would rather type an address than choose from the list.
+    other_server: bool,
+    /// The handle of the instance picked in the list, until it answers.
+    picked: Option<String>,
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
     styled: bool,
 }
@@ -155,6 +170,20 @@ fn first_screen(
     }
     #[cfg(debug_assertions)]
     if let Some(screen) = args.preview.as_deref() {
+        if screen == "directory" {
+            let instance = |handle: &str, name: &str, description: &str| Instance {
+                handle: handle.to_string(),
+                name: name.to_string(),
+                url: format!("https://{handle}.example.org"),
+                description: description.to_string(),
+            };
+            ui.directory = vec![
+                instance("rustine", "Rustine", "Le serveur du projet."),
+                instance("copains", "Les Copains", "Un serveur entre amis, à Lyon."),
+            ];
+            ui.directory_asked = true;
+            return;
+        }
         let state = match screen {
             "register" => None,
             "unverified" => Some(AccountState::Unverified),
@@ -187,6 +216,21 @@ fn first_screen(
     }
 }
 
+/// The entries of a directory the game will offer: those with an address
+/// it would connect to, each handle once.
+fn usable(instances: Vec<Instance>) -> Vec<Instance> {
+    let mut kept: Vec<Instance> = Vec::new();
+    for instance in instances {
+        let fine = validate_url(&instance.url).is_ok()
+            && rules::validate_username(&instance.handle).is_ok()
+            && !kept.iter().any(|k| k.handle == instance.handle);
+        if fine {
+            kept.push(instance);
+        }
+    }
+    kept
+}
+
 /// The version a server asks for, when this build is older.
 fn newer_game_needed(info: &ServerInfo, ours: &str) -> Option<Version> {
     let needed = Version::parse(info.min_client.as_deref()?)?;
@@ -210,6 +254,8 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
                 config.token = None;
             }
             config.server = Some(server.clone());
+            // Its short name: the directory's word for it, else its own.
+            config.handle = ui.picked.take().or_else(|| info.handle.clone());
             let _ = config.save();
             let ours = env!("CARGO_PKG_VERSION");
             let needed = newer_game_needed(&info, ours);
@@ -229,8 +275,16 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             }
         }
         Reply::Server(_, Err(e)) => {
+            ui.picked = None;
             ui.error = Some(e.message());
             next.set(Screen::Connect);
+        }
+        Reply::Directory(Ok(instances)) => {
+            ui.directory = usable(instances);
+        }
+        Reply::Directory(Err(e)) => {
+            // The address can still be typed.
+            warn!("directory: {}", e.message());
         }
         Reply::Session(Ok(session)) => {
             config.token = Some(session.token.clone());
@@ -361,12 +415,18 @@ fn draw(
         _ => None,
     };
     let action = match here {
-        Screen::Connect => card(
-            ctx,
-            "Choisir un serveur",
-            "Adresse du serveur Rustine où ton compte vit.",
-            &footer,
-            |ui| {
+        Screen::Connect => {
+            if let Some(directory) = DIRECTORY.filter(|_| !ui_state.directory_asked && !busy) {
+                ui_state.directory_asked = true;
+                ui_state.run(move || Reply::Directory(Client::new(directory).directory()));
+            }
+            let listed = !ui_state.directory.is_empty() && !ui_state.other_server;
+            let subtitle = if listed {
+                "Ton compte vit sur l'un d'eux."
+            } else {
+                "Adresse du serveur Rustine où ton compte vit."
+            };
+            card(ctx, "Choisir un serveur", subtitle, &footer, |ui| {
                 update::notice(ui, newer);
                 if crashed.0 {
                     ui.label(
@@ -376,17 +436,35 @@ fn draw(
                         .color(MUTED),
                     );
                 }
-                let r = field(ui, "Serveur", &mut ui_state.server, false, EXAMPLE_SERVER);
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                show_error(ui, &ui_state.error);
-                if (primary(
-                    ui,
-                    "Se connecter",
-                    !busy && !ui_state.server.trim().is_empty(),
-                ) || enter)
-                    && !busy
-                {
-                    ui_state.check_server();
+                if listed {
+                    for instance in ui_state.directory.clone() {
+                        let label = format!("@{}  ·  {}", instance.handle, instance.name);
+                        let choice = egui::Button::new(RichText::new(label).strong())
+                            .min_size(egui::vec2(ui.available_width(), 40.0));
+                        if ui.add_enabled(!busy, choice).clicked() {
+                            ui_state.server = instance.url.clone();
+                            ui_state.picked = Some(instance.handle.clone());
+                            ui_state.check_server();
+                        }
+                        if !instance.description.is_empty() {
+                            ui.label(RichText::new(&instance.description).small().color(MUTED));
+                        }
+                    }
+                    show_error(ui, &ui_state.error);
+                } else {
+                    let r = field(ui, "Serveur", &mut ui_state.server, false, EXAMPLE_SERVER);
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    show_error(ui, &ui_state.error);
+                    if (primary(
+                        ui,
+                        "Se connecter",
+                        !busy && !ui_state.server.trim().is_empty(),
+                    ) || enter)
+                        && !busy
+                    {
+                        ui_state.picked = None;
+                        ui_state.check_server();
+                    }
                 }
                 if busy {
                     ui.horizontal(|ui| {
@@ -394,12 +472,25 @@ fn draw(
                         ui.label("Connexion…");
                     });
                 }
-                if try_without_account(ui) {
-                    *origin = RideOrigin(here);
-                    next.set(Screen::Ride);
-                }
-            },
-        ),
+                ui.horizontal(|ui| {
+                    if try_without_account(ui) {
+                        *origin = RideOrigin(here);
+                        next.set(Screen::Ride);
+                    }
+                    if listed {
+                        if ui.link("Autre serveur…").clicked() {
+                            ui_state.other_server = true;
+                            ui_state.error = None;
+                        }
+                    } else if !ui_state.directory.is_empty()
+                        && ui.link("Revenir à la liste").clicked()
+                    {
+                        ui_state.other_server = false;
+                        ui_state.error = None;
+                    }
+                });
+            })
+        }
         Screen::Setup => {
             let name = ui_state
                 .server_info
@@ -560,11 +651,14 @@ fn draw(
                 .as_ref()
                 .map(|u| u.display_name.clone())
                 .unwrap_or_default();
+            // Riders are name@instance: its handle when it has one.
+            let home = config
+                .handle
+                .clone()
+                .unwrap_or_else(|| host(&ui_state.server));
             let role = match &user {
-                Some(u) if u.is_admin => {
-                    format!("{}@{} · administrateur", u.username, host(&ui_state.server))
-                }
-                Some(u) => format!("{}@{}", u.username, host(&ui_state.server)),
+                Some(u) if u.is_admin => format!("{}@{home} · administrateur", u.username),
+                Some(u) => format!("{}@{home}", u.username),
                 None => String::new(),
             };
             let token = config.token.clone();
@@ -696,6 +790,26 @@ mod tests {
     }
 
     #[test]
+    fn only_usable_instances_are_offered() {
+        let instance = |handle: &str, url: &str| Instance {
+            handle: handle.to_string(),
+            name: handle.to_uppercase(),
+            url: url.to_string(),
+            description: String::new(),
+        };
+        let offered = usable(vec![
+            instance("rustine", "https://rustine.example.org"),
+            instance("plain", "http://plain.example.org"),
+            instance("Bad Handle", "https://bad.example.org"),
+            instance("rustine", "https://impostor.example.net"),
+            instance("copains", "https://velo.example.net:8443"),
+        ]);
+        let handles: Vec<&str> = offered.iter().map(|i| i.handle.as_str()).collect();
+        assert_eq!(handles, ["rustine", "copains"]);
+        assert_eq!(offered[0].url, "https://rustine.example.org");
+    }
+
+    #[test]
     fn servers_can_ask_for_a_newer_game() {
         let info = |min_client: Option<&str>| ServerInfo {
             name: "Test".into(),
@@ -703,6 +817,8 @@ mod tests {
             initialized: true,
             min_client: min_client.map(str::to_string),
             registration: Default::default(),
+            handle: None,
+            directory: false,
         };
         assert_eq!(newer_game_needed(&info(None), "0.1.0"), None);
         assert_eq!(
