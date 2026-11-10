@@ -15,6 +15,13 @@ use crate::rider::{self, Crank, Leg, RiderRoot, Wheel};
 use crate::velodrome::{self, LAP_M, RIDING_LINE_M};
 use crate::{Args, Screen};
 
+/// Fastest sideways move with a paddle fully pressed, m/s.
+const LATERAL_SPEED: f32 = 1.6;
+/// Closest to the inner edge (just above the measurement line).
+const LATERAL_MIN: f32 = 0.35;
+/// Room left below the outer wall.
+const LATERAL_MARGIN: f32 = 0.6;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerSource {
     Trainer,
@@ -31,6 +38,13 @@ pub struct RideSession {
     pub heart_rate: Option<u16>,
     pub source: PowerSource,
     pub keyboard_power_w: f32,
+    /// Distance from the inner edge of the track, metres: the rider's line.
+    pub lateral_m: f32,
+    /// Brakes applied, 0 to 1.
+    pub brake: f32,
+    /// Cadence the legs are drawn at: follows the real one smoothly, and
+    /// gets the legs going as soon as power arrives.
+    leg_cadence_rpm: f32,
     crank_angle: f32,
     wheel_angle: f32,
     /// Distance driving the rider's position (the menu backdrop keeps its
@@ -52,6 +66,9 @@ impl Default for RideSession {
             heart_rate: None,
             source: PowerSource::Keyboard,
             keyboard_power_w: 0.0,
+            lateral_m: RIDING_LINE_M,
+            brake: 0.0,
+            leg_cadence_rpm: 0.0,
             crank_angle: 0.0,
             wheel_angle: 0.0,
             backdrop_m: f64::from(velodrome::finish_line_m()) - 60.0,
@@ -146,10 +163,41 @@ fn advance(
         session.cadence_rpm = cadence;
         session.source = source;
         session.heart_rate = devices.heart_rate(now);
+        // Paddles: pushed in, they brake (so does Space); pulled out, they
+        // move the rider's line: left paddle (or the Left key) down towards
+        // the inside, right paddle (or Right) up the banking, faster the
+        // further they are pulled.
+        let paddles = devices.paddles();
+        let mut brake = paddles.push;
+        if keys.pressed(KeyCode::Space) {
+            brake = 1.0;
+        }
+        session.brake = brake;
         let rider = session.rider;
-        session.motion.step(&rider, power, 0.0, dt);
+        session.motion.step_braking(&rider, power, 0.0, brake, dt);
+
+        let mut steer = paddles.right_pull - paddles.left_pull;
+        if keys.pressed(KeyCode::ArrowRight) {
+            steer += 1.0;
+        }
+        if keys.pressed(KeyCode::ArrowLeft) {
+            steer -= 1.0;
+        }
+        session.lateral_m = (session.lateral_m + steer.clamp(-1.0, 1.0) * LATERAL_SPEED * dt)
+            .clamp(LATERAL_MIN, velodrome::WIDTH_M - LATERAL_MARGIN);
     }
-    let cadence = session.cadence_rpm;
+    // Legs: the real cadence when there is one; while the trainer has not
+    // sent one yet, a plausible one as soon as the rider pushes.
+    let wanted = if session.cadence_rpm > 0.0 {
+        session.cadence_rpm
+    } else if session.power_w > 15.0 {
+        80.0
+    } else {
+        0.0
+    };
+    let k = 1.0 - (-4.0 * dt).exp();
+    session.leg_cadence_rpm += (wanted - session.leg_cadence_rpm) * k;
+    let cadence = session.leg_cadence_rpm;
     let speed = session.motion.speed_mps;
     session.crank_angle = (session.crank_angle + cadence / 60.0 * TAU * dt) % TAU;
     session.wheel_angle = (session.wheel_angle - speed / rider::WHEEL_RADIUS * dt) % TAU;
@@ -182,7 +230,12 @@ fn place_rider(
     let station = velodrome::station(s);
     // A slight weave, so the rider does not look glued to a rail.
     let weave = 0.08 * (time.elapsed_secs() * 0.7).sin();
-    let (position, normal) = velodrome::surface(s, RIDING_LINE_M + weave);
+    let line = if *screen.get() == Screen::Ride {
+        session.lateral_m
+    } else {
+        RIDING_LINE_M
+    };
+    let (position, normal) = velodrome::surface(s, line + weave);
     let rotation = Transform::IDENTITY
         .looking_to(station.forward, normal)
         .rotation;

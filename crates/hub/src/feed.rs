@@ -235,7 +235,9 @@ async fn attach(
         .context("discover services")?;
 
     let wanted: &[uuid::Uuid] = match device.kind {
-        DeviceKind::FtmsTrainer => &[ftms::INDOOR_BIKE_DATA],
+        // Both: FTMS for power and speed, the power service for its crank
+        // data, which gives a cadence that reacts at the first strokes.
+        DeviceKind::FtmsTrainer => &[ftms::INDOOR_BIKE_DATA, sensors::CYCLING_POWER_MEASUREMENT],
         DeviceKind::CyclingPower => &[sensors::CYCLING_POWER_MEASUREMENT],
         DeviceKind::HeartRate => &[sensors::HEART_RATE_MEASUREMENT],
         DeviceKind::ZwiftController(_) => {
@@ -269,8 +271,11 @@ async fn attach(
     let closed = closed.clone();
     let from = device.address;
     tokio::spawn(async move {
+        let mut decoder = Decoder::new(from);
+        let start = std::time::Instant::now();
         while let Some(n) = notifications.next().await {
-            if let Some(event) = decode(from, &n.uuid, &n.value) {
+            let now_s = start.elapsed().as_secs_f64();
+            if let Some(event) = decoder.decode(&n.uuid, &n.value, now_s) {
                 if tx.send(event).is_err() {
                     return;
                 }
@@ -281,30 +286,65 @@ async fn attach(
     Ok(())
 }
 
-/// Turns one notification into an event, when it carries something the
-/// game uses.
-pub fn decode(from: BDAddr, characteristic: &uuid::Uuid, value: &[u8]) -> Option<Event> {
-    match *characteristic {
-        ftms::INDOOR_BIKE_DATA => {
-            let d = ftms::IndoorBikeData::parse(value)?;
-            Some(Event::Trainer(TrainerData {
-                power_w: d.power_w,
-                cadence_rpm: d.cadence_rpm,
-                speed_kmh: d.speed_kmh,
-            }))
+/// Turns one device's notifications into events, when they carry something
+/// the game uses. Keeps the per-device state cadence needs.
+pub struct Decoder {
+    from: BDAddr,
+    crank: sensors::CrankCadence,
+    /// Once crank data has been seen, cadence comes only from it: the FTMS
+    /// cadence field of some trainers lags behind for seconds.
+    crank_seen: bool,
+}
+
+impl Decoder {
+    pub fn new(from: BDAddr) -> Self {
+        Self {
+            from,
+            crank: sensors::CrankCadence::default(),
+            crank_seen: false,
         }
-        sensors::CYCLING_POWER_MEASUREMENT => Some(Event::Trainer(TrainerData {
-            power_w: Some(sensors::cycling_power_w(value)?),
-            ..TrainerData::default()
-        })),
-        sensors::HEART_RATE_MEASUREMENT => Some(Event::HeartRate {
-            bpm: sensors::heart_rate_bpm(value)?,
-        }),
-        zwift::ASYNC_CHARACTERISTIC => {
-            let state = zwift::Message::parse(value)?.ride_state()?;
-            Some(Event::Ride { from, state })
+    }
+
+    /// `now_s` is the caller's clock, in seconds.
+    pub fn decode(
+        &mut self,
+        characteristic: &uuid::Uuid,
+        value: &[u8],
+        now_s: f64,
+    ) -> Option<Event> {
+        match *characteristic {
+            ftms::INDOOR_BIKE_DATA => {
+                let d = ftms::IndoorBikeData::parse(value)?;
+                Some(Event::Trainer(TrainerData {
+                    power_w: d.power_w,
+                    cadence_rpm: d.cadence_rpm.filter(|_| !self.crank_seen),
+                    speed_kmh: d.speed_kmh,
+                }))
+            }
+            sensors::CYCLING_POWER_MEASUREMENT => {
+                let m = sensors::CyclingPower::parse(value)?;
+                let cadence_rpm = m.crank.map(|crank| {
+                    self.crank_seen = true;
+                    self.crank.update(crank, now_s)
+                });
+                Some(Event::Trainer(TrainerData {
+                    power_w: Some(m.power_w),
+                    cadence_rpm,
+                    speed_kmh: None,
+                }))
+            }
+            sensors::HEART_RATE_MEASUREMENT => Some(Event::HeartRate {
+                bpm: sensors::heart_rate_bpm(value)?,
+            }),
+            zwift::ASYNC_CHARACTERISTIC => {
+                let state = zwift::Message::parse(value)?.ride_state()?;
+                Some(Event::Ride {
+                    from: self.from,
+                    state,
+                })
+            }
+            _ => None,
         }
-        _ => None,
     }
 }
 
@@ -314,11 +354,11 @@ mod tests {
 
     #[test]
     fn decodes_trainer_and_ride() {
-        let from = BDAddr::default();
-        let trainer = decode(
-            from,
+        let mut decoder = Decoder::new(BDAddr::default());
+        let trainer = decoder.decode(
             &ftms::INDOOR_BIKE_DATA,
             &[0x44, 0x00, 0x28, 0x0a, 0xb4, 0x00, 0xc8, 0x00],
+            0.0,
         );
         assert_eq!(
             trainer,
@@ -328,15 +368,55 @@ mod tests {
                 speed_kmh: Some(26.0),
             }))
         );
-        let ride = decode(
-            from,
+        let ride = decoder.decode(
             &zwift::ASYNC_CHARACTERISTIC,
             &[0x23, 0x08, 0xfd, 0xff, 0xff, 0xff, 0x0f],
+            0.0,
         );
         let Some(Event::Ride { state, .. }) = ride else {
             panic!("{ride:?}")
         };
         assert_eq!(state.buttons(), vec![zwift::RideButton::Up]);
-        assert_eq!(decode(from, &zwift::ASYNC_CHARACTERISTIC, &[0x15]), None);
+        assert_eq!(
+            decoder.decode(&zwift::ASYNC_CHARACTERISTIC, &[0x15], 0.0),
+            None
+        );
+    }
+
+    fn frame(hex: &str) -> Vec<u8> {
+        hex.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn crank_cadence_replaces_the_ftms_one() {
+        let mut decoder = Decoder::new(BDAddr::default());
+        let power = sensors::CYCLING_POWER_MEASUREMENT;
+        decoder.decode(
+            &power,
+            &frame("34 00 70 03 ce d8 b6 03 00 00 10 52 38 a8 60 b6"),
+            0.0,
+        );
+        let event = decoder.decode(
+            &power,
+            &frame("34 00 a7 02 4d e9 bb 03 00 00 2d 5a 3a a8 88 bb"),
+            1.0,
+        );
+        let Some(Event::Trainer(data)) = event else {
+            panic!("{event:?}")
+        };
+        assert_eq!(data.power_w, Some(679));
+        assert!((data.cadence_rpm.unwrap() - 93.1).abs() < 0.1);
+        // FTMS keeps power and speed but its cadence is dropped from now on.
+        let ftms = decoder.decode(
+            &ftms::INDOOR_BIKE_DATA,
+            &[0x44, 0x00, 0x28, 0x0a, 0x14, 0x00, 0xc8, 0x00],
+            1.5,
+        );
+        let Some(Event::Trainer(data)) = ftms else {
+            panic!("{ftms:?}")
+        };
+        assert_eq!((data.power_w, data.cadence_rpm), (Some(200), None));
     }
 }

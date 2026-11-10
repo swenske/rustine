@@ -132,15 +132,42 @@ impl MessageType {
     }
 }
 
-/// One analog input of a Zwift Ride: the paddles behind the brake hoods.
+/// One analog input of a Zwift Ride: the paddles behind the brake hoods,
+/// which can be pushed in (towards the bike) or pulled out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnalogInput {
     /// Which input: 0 = left paddle, 1 = right paddle. The left controller
     /// reports slots 0 to 3, the right one 0 and 1.
     pub slot: u32,
-    /// -100 (left paddle fully pressed) to 100 (right paddle fully pressed),
-    /// 0 at rest.
+    /// -100 to 100, 0 at rest; the sign is the direction the paddle moves,
+    /// positive to the rider's right. So the left paddle reads +100 pushed
+    /// in and -100 pulled out, the right paddle -100 pushed in and +100
+    /// pulled out.
     pub value: i32,
+}
+
+impl AnalogInput {
+    pub const LEFT_PADDLE: u32 = 0;
+    pub const RIGHT_PADDLE: u32 = 1;
+
+    /// Which way "out" is for this paddle, as a sign of `value`.
+    fn outward(&self) -> i32 {
+        if self.slot == Self::LEFT_PADDLE {
+            -1
+        } else {
+            1
+        }
+    }
+
+    /// How far the paddle is pulled out, 0 to 1.
+    pub fn pull(&self) -> f32 {
+        (self.value * self.outward()).clamp(0, 100) as f32 / 100.0
+    }
+
+    /// How far the paddle is pushed in, 0 to 1.
+    pub fn push(&self) -> f32 {
+        (-self.value * self.outward()).clamp(0, 100) as f32 / 100.0
+    }
 }
 
 /// Button and paddle state carried by a [`MessageType::RideButtons`]
@@ -530,6 +557,36 @@ mod tests {
             ride("23 08 ff ff ff ff 0f 1a 04 08 00 10 2f").analog[0].value,
             -24
         );
+    }
+
+    #[test]
+    fn paddles_push_and_pull() {
+        // Each paddle pushed in, then pulled out, as the left controller
+        // (left paddle) and the right one (right paddle) report it.
+        let paddle = |hex: &str| *ride(hex).active_analog().next().unwrap();
+        let left_push = paddle(
+            "23 08 ff ff ff ff 0f 1a 05 08 00 10 c8 01 1a 04 08 01 10 00 \
+             1a 04 08 02 10 00 1a 04 08 03 10 00",
+        );
+        let left_pull = paddle(
+            "23 08 ff ff ff ff 0f 1a 05 08 00 10 c7 01 1a 04 08 01 10 00 \
+             1a 04 08 02 10 00 1a 04 08 03 10 00",
+        );
+        let right_push = paddle("23 08 ff ff ff ff 0f 1a 04 08 00 10 00 1a 05 08 01 10 c7 01");
+        let right_pull = paddle("23 08 ff ff ff ff 0f 1a 04 08 00 10 00 1a 05 08 01 10 c8 01");
+        assert_eq!((left_push.value, left_pull.value), (100, -100));
+        assert_eq!((right_push.value, right_pull.value), (-100, 100));
+        for push in [left_push, right_push] {
+            assert_eq!((push.push(), push.pull()), (1.0, 0.0));
+        }
+        for pull in [left_pull, right_pull] {
+            assert_eq!((pull.push(), pull.pull()), (0.0, 1.0));
+        }
+        let half = AnalogInput {
+            slot: AnalogInput::RIGHT_PADDLE,
+            value: -50,
+        };
+        assert_eq!((half.push(), half.pull()), (0.5, 0.0));
     }
 
     #[test]

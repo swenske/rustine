@@ -299,7 +299,6 @@ fn draw(
     config: Res<Config>,
     devices: Res<Devices>,
     session: Res<RideSession>,
-    real: Res<Time<Real>>,
     args: Res<Args>,
     mut exit: MessageWriter<AppExit>,
 ) -> Result {
@@ -491,7 +490,7 @@ fn draw(
                 });
             });
         }
-        Screen::Ride => hud(ctx, &session, &devices, real.elapsed_secs_f64(), args.demo),
+        Screen::Ride => hud(ctx, &session, &devices, args.demo),
     }
     Ok(())
 }
@@ -531,7 +530,7 @@ fn devices_panel(ui: &mut egui::Ui, devices: &Devices) {
         });
 }
 
-fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, now: f64, demo: bool) {
+fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, demo: bool) {
     let panel = |fill_alpha: u8| {
         egui::Frame::new()
             .fill(Color32::from_rgba_unmultiplied(
@@ -584,6 +583,12 @@ fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, now: f64, 
                             });
                         });
                     }
+                    if session.brake > 0.05 {
+                        ui.vertical(|ui| {
+                            ui.label(label(""));
+                            ui.label(RichText::new("FREIN").size(26.0).strong().color(ACCENT));
+                        });
+                    }
                 });
             });
         });
@@ -633,13 +638,14 @@ fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, now: f64, 
             devices.trainer.clone().unwrap_or_default()
         ),
         PowerSource::Simulated => "Démo : puissance simulée".to_string(),
-        PowerSource::Keyboard => "Pas de home-trainer : ↑ / ↓ règlent la puissance".to_string(),
+        PowerSource::Keyboard => {
+            "Pas de home-trainer : touches haut / bas pour la puissance".to_string()
+        }
     };
-    let _ = (devices.power_w(now), devices.ride_pressed());
     let hint = if demo {
-        "Échap : quitter"
+        "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : quitter"
     } else {
-        "Échap : menu"
+        "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : menu"
     };
     egui::Area::new(egui::Id::new("hud-bottom"))
         .anchor(Align2::CENTER_BOTTOM, [0.0, -20.0])

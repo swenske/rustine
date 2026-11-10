@@ -7,13 +7,21 @@ use std::sync::Mutex;
 use bevy::prelude::*;
 use rustine_hub::feed::{Event, Feed};
 use rustine_proto::DeviceKind;
-use rustine_proto::zwift::RideState;
+use rustine_proto::zwift::{AnalogInput, RideState};
 
 use crate::Args;
 
 /// Readings older than this are treated as gone (the trainer stopped
 /// talking).
 const STALE_S: f64 = 3.0;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Paddles {
+    pub left_pull: f32,
+    pub right_pull: f32,
+    /// The harder of the two paddles pushed in.
+    pub push: f32,
+}
 
 #[derive(Resource, Default)]
 pub struct Devices {
@@ -45,9 +53,22 @@ impl Devices {
         Self::fresh(self.heart_rate, now)
     }
 
-    /// Bits of every Ride button held, on any controller.
-    pub fn ride_pressed(&self) -> u32 {
-        self.ride.values().fold(0, |acc, s| acc | s.pressed)
+    /// The paddles: how far each is pulled out and how hard any is pushed
+    /// in, 0 to 1. The left controller relays the right paddle, so each
+    /// paddle keeps its strongest report across controllers.
+    pub fn paddles(&self) -> Paddles {
+        let mut p = Paddles::default();
+        for state in self.ride.values() {
+            for a in &state.analog {
+                match a.slot {
+                    AnalogInput::LEFT_PADDLE => p.left_pull = p.left_pull.max(a.pull()),
+                    AnalogInput::RIGHT_PADDLE => p.right_pull = p.right_pull.max(a.pull()),
+                    _ => continue,
+                }
+                p.push = p.push.max(a.push());
+            }
+        }
+        p
     }
 }
 

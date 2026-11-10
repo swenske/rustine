@@ -59,6 +59,9 @@ impl Rider {
 /// already rolled at it, so that power can start the bike from rest.
 const MIN_PROPULSION_SPEED: f32 = 0.5;
 
+/// Deceleration of full braking, m/s²: firm, well short of a skid.
+pub const MAX_BRAKING: f32 = 3.5;
+
 /// Longest physics step; longer frames are cut into several steps.
 const MAX_STEP_S: f32 = 1.0 / 120.0;
 
@@ -76,6 +79,12 @@ impl Motion {
     /// Advances by `dt` seconds with the rider pushing `power_w` on
     /// `grade`. The rider never rolls backwards.
     pub fn step(&mut self, rider: &Rider, power_w: f32, grade: f32, dt: f32) {
+        self.step_braking(rider, power_w, grade, 0.0, dt);
+    }
+
+    /// Like [`Motion::step`], with the brakes applied: `brake` from 0
+    /// (released) to 1 (full braking, [`MAX_BRAKING`] m/s²).
+    pub fn step_braking(&mut self, rider: &Rider, power_w: f32, grade: f32, brake: f32, dt: f32) {
         if dt.is_nan() || dt <= 0.0 {
             return;
         }
@@ -85,7 +94,12 @@ impl Motion {
         for _ in 0..steps as u32 {
             let v = self.speed_mps;
             let drive = power / v.max(MIN_PROPULSION_SPEED);
-            let accel = (drive - rider.resistance_n(v, grade)) / rider.mass_kg;
+            let braking = if v > 0.0 {
+                brake.clamp(0.0, 1.0) * MAX_BRAKING
+            } else {
+                0.0
+            };
+            let accel = (drive - rider.resistance_n(v, grade)) / rider.mass_kg - braking;
             let next = (v + accel * h).max(0.0);
             // Rolling resistance alone cannot push a stopped bike
             // backwards, nor start it moving.
@@ -153,6 +167,30 @@ mod tests {
         assert!(m.speed_mps < 0.5);
         let mut m = Motion::default();
         m.step(&rider, 0.0, 0.05, 1.0);
+        assert_eq!(m.speed_mps, 0.0);
+    }
+
+    #[test]
+    fn braking_stops_the_bike() {
+        let rider = Rider::default();
+        let stop_time = |brake: f32| {
+            let mut m = Motion {
+                speed_mps: 10.0,
+                ..Motion::default()
+            };
+            let mut t = 0.0;
+            while m.speed_mps > 0.0 && t < 60.0 {
+                m.step_braking(&rider, 0.0, 0.0, brake, 1.0 / 60.0);
+                t += 1.0 / 60.0;
+            }
+            t
+        };
+        let full = stop_time(1.0);
+        assert!((2.0..3.0).contains(&full), "{full} s at full brake");
+        assert!(stop_time(0.4) > full * 1.8);
+        // Braking does not push a stopped bike backwards.
+        let mut m = Motion::default();
+        m.step_braking(&rider, 0.0, 0.0, 1.0, 1.0);
         assert_eq!(m.speed_mps, 0.0);
     }
 

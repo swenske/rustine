@@ -68,8 +68,8 @@ pub fn knee(hip: Vec3, foot: Vec3, toward: Vec3) -> Vec3 {
     hip + dir * along + side * up
 }
 
-/// Pedal position for a crank angle (0 = crank pointing forward,
-/// increasing as the rider pedals).
+/// Pedal position for a crank angle (0 = right crank pointing forward,
+/// increasing as the rider pedals: forward, down, back, up).
 pub fn pedal(angle: f32, side: f32) -> Vec3 {
     let a = angle
         + if side > 0.0 {
@@ -77,7 +77,7 @@ pub fn pedal(angle: f32, side: f32) -> Vec3 {
         } else {
             std::f32::consts::PI
         };
-    BOTTOM_BRACKET + Vec3::new(side * PEDAL_SIDE, a.sin() * CRANK, -a.cos() * CRANK)
+    BOTTOM_BRACKET + Vec3::new(side * PEDAL_SIDE, -a.sin() * CRANK, -a.cos() * CRANK)
 }
 
 fn frame_mesh(c: &Colors) -> FlatMesh {
@@ -282,7 +282,9 @@ pub fn animate(
         t.rotation = Quat::from_rotation_x(wheel_angle);
     }
     for mut t in cranks.iter_mut() {
-        t.rotation = Quat::from_rotation_x(crank_angle);
+        // The crank mesh is built at angle 0; turning it about +X by a
+        // negative angle brings the forward pedal down, like `pedal`.
+        t.rotation = Quat::from_rotation_x(-crank_angle);
     }
     for (leg, mut t) in legs.iter_mut() {
         let hip = HIP + Vec3::X * leg.side * HIP_SIDE;
@@ -313,6 +315,21 @@ mod tests {
                 assert!(k.z < hip.z, "knee behind the hip at {a}");
             }
         }
+    }
+
+    #[test]
+    fn pedals_go_forward_then_down() {
+        // Seen from the right, the right pedal goes from the front to the
+        // bottom, then to the back: clockwise, the way a bike moves forward.
+        let front = pedal(0.0, 1.0);
+        let bottom = pedal(std::f32::consts::FRAC_PI_2, 1.0);
+        let back = pedal(std::f32::consts::PI, 1.0);
+        assert!(front.z < BOTTOM_BRACKET.z && (front.y - BOTTOM_BRACKET.y).abs() < 1e-5);
+        assert!(bottom.y < BOTTOM_BRACKET.y - 0.1);
+        assert!(back.z > BOTTOM_BRACKET.z);
+        // The crank mesh, turned the same way, puts its pedal at the same spot.
+        let mesh_pedal = Quat::from_rotation_x(-0.7) * (pedal(0.0, 1.0) - BOTTOM_BRACKET);
+        assert!((BOTTOM_BRACKET + mesh_pedal).distance(pedal(0.7, 1.0)) < 1e-4);
     }
 
     #[test]
