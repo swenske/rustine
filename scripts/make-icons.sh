@@ -1,0 +1,18 @@
+#!/bin/sh
+# Regenerates the icons from crates/client/assets/icon/rustine.svg: the PNG
+# the game gives its window, the .ico of the Windows executable and of the
+# installer, and the website's favicon. The results are committed, so that
+# building needs neither tool. Needs rsvg-convert (librsvg2-bin) and icotool
+# (icoutils).
+set -eu
+cd "$(dirname "$0")/../crates/client/assets/icon"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for size in 16 24 32 48 64 128 256; do
+    rsvg-convert -w "$size" -h "$size" rustine.svg -o "$tmp/$size.png"
+done
+cp "$tmp/64.png" rustine-64.png
+# The 256 px image is stored as a PNG, as Windows expects of large icons.
+icotool -c -o rustine.ico "$tmp/16.png" "$tmp/24.png" "$tmp/32.png" "$tmp/48.png" "$tmp/64.png" "$tmp/128.png" --raw="$tmp/256.png"
+cp rustine.svg ../../../server/web/favicon.svg
+ls -l rustine-64.png rustine.ico

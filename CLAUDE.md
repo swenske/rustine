@@ -35,7 +35,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   tables). Docker files in `deploy/server/`.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
-  vertex-coloured material); no art assets yet.
+  vertex-coloured material); no art assets yet. Bevy's features are listed
+  one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
+  feature to add there, and megabytes in every download.
+- `installer/windows/rustine.nsi`: the Windows installer, per user, without
+  administrator rights; `/S /UPDATE` is what the game will run to update
+  itself. `crates/client/assets/icon/` holds the logo and what
+  `scripts/make-icons.sh` makes of it.
 - Coming crates follow the README: `world` (routes and their sources).
   Shared logic goes in engine-independent crates; Bevy only appears in
   `client`.
@@ -74,7 +80,7 @@ protocol (`HubCommand`, `SimulationParam`, `PhysicalParam.GearRatioX10000`,
 
 ## Checks
 
-All of these must pass before a commit:
+All of these must pass before a commit (`make check` runs them):
 
 ```sh
 cargo fmt --check
@@ -82,6 +88,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --target x86_64-pc-windows-gnu   # Windows must keep building
 ```
+
+A new dependency also goes through `make notices`, which fails on a licence
+`about.toml` does not accept.
 
 To see what the game looks like without a person in front of it, run it
 with `--demo --screenshot shot.png` (add `--server <addr>` instead of

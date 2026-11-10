@@ -17,15 +17,20 @@ use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::version::Version;
 
 use self::hud::hud;
-use self::theme::{MUTED, card, field, primary, show_error, style};
+use self::theme::{Footer, FooterAction, MUTED, card, field, primary, show_error, style};
 use crate::api::{ApiError, Client, is_unencrypted};
 use crate::config::Config;
 use crate::devices::Devices;
-use crate::ride::RideSession;
+use crate::logfile::{self, LastRunCrashed};
+use crate::ride::{RideOrigin, RideSession};
 use crate::{Args, Screen};
 
 /// Shown as an example in the server field.
 const EXAMPLE_SERVER: &str = "rustine.example.org";
+
+/// The server a build proposes until the player chooses one: set when the
+/// game is built for the players of an instance, absent otherwise.
+const DEFAULT_SERVER: Option<&str> = option_env!("RUSTINE_DEFAULT_SERVER");
 
 /// Answers from background calls.
 enum Reply {
@@ -105,9 +110,13 @@ fn first_screen(
             config.token = None;
         }
     }
-    ui.server = config.server.clone().unwrap_or_default();
+    ui.server = config
+        .server
+        .clone()
+        .or_else(|| DEFAULT_SERVER.map(str::to_string))
+        .unwrap_or_default();
     ui.username = config.username.clone().unwrap_or_default();
-    if config.server.is_some() {
+    if !ui.server.trim().is_empty() {
         ui.check_server();
     }
 }
@@ -219,10 +228,12 @@ fn draw(
     screen: Res<State<Screen>>,
     mut next: ResMut<NextState<Screen>>,
     mut ui_state: ResMut<Ui>,
-    config: Res<Config>,
+    mut config: ResMut<Config>,
     devices: Res<Devices>,
     session: Res<RideSession>,
     args: Res<Args>,
+    crashed: Res<LastRunCrashed>,
+    mut origin: ResMut<RideOrigin>,
     mut exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -232,12 +243,26 @@ fn draw(
     }
     let ui_state = &mut *ui_state;
     let busy = ui_state.busy();
-    match screen.get() {
+    let footer = Footer {
+        low_graphics: config.low_graphics,
+        low_graphics_forced: args.low,
+    };
+    let here = *screen.get();
+    let action = match here {
         Screen::Connect => card(
             ctx,
             "Choisir un serveur",
             "Adresse du serveur Rustine où ton compte vit.",
+            &footer,
             |ui| {
+                if crashed.0 {
+                    ui.label(
+                        RichText::new(
+                            "Le jeu s'est arrêté brutalement la dernière fois. Ce qui s'est passé est dans « Journaux », en bas.",
+                        )
+                        .color(MUTED),
+                    );
+                }
                 let r = field(ui, "Serveur", &mut ui_state.server, false, EXAMPLE_SERVER);
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 show_error(ui, &ui_state.error);
@@ -256,6 +281,10 @@ fn draw(
                         ui.label("Connexion…");
                     });
                 }
+                if try_without_account(ui) {
+                    *origin = RideOrigin(here);
+                    next.set(Screen::Ride);
+                }
             },
         ),
         Screen::Setup => {
@@ -270,6 +299,7 @@ fn draw(
                 &format!(
                     "« {name} » n'a pas encore d'administrateur. Le code d'installation est affiché dans le journal du serveur."
                 ),
+                &footer,
                 |ui| {
                     field(
                         ui,
@@ -345,7 +375,7 @@ fn draw(
                         next.set(Screen::Connect);
                     }
                 },
-            );
+            )
         }
         Screen::Login => {
             let name = ui_state
@@ -353,28 +383,40 @@ fn draw(
                 .as_ref()
                 .map(|i| i.name.clone())
                 .unwrap_or_else(|| ui_state.server.clone());
-            card(ctx, "Connexion", &format!("Sur « {name} »"), |ui| {
-                field(ui, "Nom d'utilisateur", &mut ui_state.username, false, "");
-                let r = field(ui, "Mot de passe", &mut ui_state.password, true, "");
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                unencrypted_notice(ui, &ui_state.server);
-                show_error(ui, &ui_state.error);
-                let ready = !ui_state.username.trim().is_empty() && !ui_state.password.is_empty();
-                if (primary(ui, "Se connecter", ready && !busy) || (enter && ready)) && !busy {
-                    let server = ui_state.server.clone();
-                    let req = LoginRequest {
-                        username: ui_state.username.trim().to_lowercase(),
-                        password: ui_state.password.clone(),
-                    };
-                    ui_state.run(move || Reply::Session(Client::new(&server).login(&req)));
-                }
-                if busy {
-                    ui.spinner();
-                }
-                if ui.link("Changer de serveur").clicked() {
-                    next.set(Screen::Connect);
-                }
-            });
+            card(
+                ctx,
+                "Connexion",
+                &format!("Sur « {name} »"),
+                &footer,
+                |ui| {
+                    field(ui, "Nom d'utilisateur", &mut ui_state.username, false, "");
+                    let r = field(ui, "Mot de passe", &mut ui_state.password, true, "");
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    unencrypted_notice(ui, &ui_state.server);
+                    show_error(ui, &ui_state.error);
+                    let ready =
+                        !ui_state.username.trim().is_empty() && !ui_state.password.is_empty();
+                    if (primary(ui, "Se connecter", ready && !busy) || (enter && ready)) && !busy {
+                        let server = ui_state.server.clone();
+                        let req = LoginRequest {
+                            username: ui_state.username.trim().to_lowercase(),
+                            password: ui_state.password.clone(),
+                        };
+                        ui_state.run(move || Reply::Session(Client::new(&server).login(&req)));
+                    }
+                    if busy {
+                        ui.spinner();
+                    }
+                    ui.horizontal(|ui| {
+                        if try_without_account(ui) {
+                            *origin = RideOrigin(here);
+                            next.set(Screen::Ride);
+                        } else if ui.link("Changer de serveur").clicked() {
+                            next.set(Screen::Connect);
+                        }
+                    });
+                },
+            )
         }
         Screen::Menu => {
             let user = ui_state.user.clone();
@@ -389,8 +431,10 @@ fn draw(
                 Some(u) => format!("{}@{}", u.username, host(&ui_state.server)),
                 None => String::new(),
             };
-            card(ctx, &format!("Salut {display} !"), &role, |ui| {
+            let token = config.token.clone();
+            card(ctx, &format!("Salut {display} !"), &role, &footer, |ui| {
                 if primary(ui, "Rouler au vélodrome", true) {
+                    *origin = RideOrigin(Screen::Menu);
                     next.set(Screen::Ride);
                 }
                 ui.add_space(4.0);
@@ -402,7 +446,7 @@ fn draw(
                         .clicked()
                     {
                         let server = ui_state.server.clone();
-                        if let Some(token) = config.token.clone() {
+                        if let Some(token) = token.clone() {
                             ui_state.run(move || {
                                 let _ = Client::new(&server).logout(&token);
                                 Reply::LoggedOut
@@ -413,11 +457,28 @@ fn draw(
                         exit.write(AppExit::Success);
                     }
                 });
-            });
+            })
         }
-        Screen::Ride => hud(ctx, &session, &devices, args.demo),
+        Screen::Ride => {
+            hud(ctx, &session, &devices, args.demo);
+            None
+        }
+    };
+    match action {
+        Some(FooterAction::OpenLogs) => logfile::open_dir(),
+        Some(FooterAction::SetLowGraphics(low)) => {
+            config.low_graphics = low;
+            let _ = config.save();
+        }
+        None => {}
     }
     Ok(())
+}
+
+/// The way into a ride without an account: the trainer if there is one,
+/// the keyboard otherwise, and back to the same screen afterwards.
+fn try_without_account(ui: &mut egui::Ui) -> bool {
+    ui.button("Essayer sans compte").clicked()
 }
 
 /// Says so when the password is about to travel in clear.

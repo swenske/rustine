@@ -106,6 +106,16 @@ impl RideSession {
     }
 }
 
+/// The screen a ride was started from, and goes back to.
+#[derive(Resource, Clone, Copy)]
+pub struct RideOrigin(pub Screen);
+
+impl Default for RideOrigin {
+    fn default() -> Self {
+        Self(Screen::Menu)
+    }
+}
+
 /// Where the rider is, for the camera.
 #[derive(Resource, Default, Clone, Copy)]
 pub struct RiderPose {
@@ -120,6 +130,7 @@ impl Plugin for RidePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RideSession>()
             .init_resource::<RiderPose>()
+            .init_resource::<RideOrigin>()
             .add_systems(OnEnter(Screen::Ride), start_ride)
             .add_systems(Update, (advance, place_rider).chain())
             .add_systems(Update, leave_ride.run_if(in_state(Screen::Ride)));
@@ -294,6 +305,7 @@ fn place_rider(
 fn leave_ride(
     keys: Res<ButtonInput<KeyCode>>,
     args: Res<Args>,
+    origin: Res<RideOrigin>,
     mut next: ResMut<NextState<Screen>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -301,7 +313,7 @@ fn leave_ride(
         if args.demo {
             exit.write(AppExit::Success);
         } else {
-            next.set(Screen::Menu);
+            next.set(origin.0);
         }
     }
 }

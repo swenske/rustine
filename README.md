@@ -10,10 +10,12 @@ friends, and send your rides to Strava.
 **Status: early.** What exists today:
 
 - **the game** (`rustine`, Windows and Linux): log in to a Rustine server,
-  then ride an open-air velodrome with your trainer's power, in a
-  low-poly, flat-shaded world;
+  or try it without an account, then ride an open-air velodrome with your
+  trainer's power, in a low-poly, flat-shaded world; on Windows it comes as
+  an installer that needs no administrator rights;
 - **the server** (`rustine-server`): accounts, the first one becoming the
-  administrator with a one-time setup code;
+  administrator with a one-time setup code, and the website the game is
+  downloaded from;
 - **`rustine-hub`**, a command-line tool that finds the controllers, trainers
   and sensors around the bike and records what they send.
 
@@ -64,6 +66,12 @@ cargo build --release --target x86_64-pc-windows-gnu
 The resulting `.exe` only depends on Windows system libraries and has been
 used with the hardware above.
 
+`make check` runs what every commit must pass. `make installer` builds the
+Windows installer into `dist/` (it needs NSIS's `makensis`, and
+[cargo-about](https://github.com/EmbarkStudios/cargo-about) for the notices
+of third-party licences it ships); `make manifest BASE_URL=…` writes the
+`latest.json` the download page reads.
+
 ## Usage
 
 ### Server
@@ -103,6 +111,9 @@ rustine --demo                              # straight to the velodrome, no serv
 rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 ```
 
+Without an account, "Essayer sans compte" on the first screens starts a
+ride at once, with the trainer if one is found and the keyboard otherwise.
+
 Riding: power comes from the trainer; without one, the Up and Down keys
 set it (`--demo` simulates it, `--simulate-power` does even with a trainer
 connected, to try the controllers without pedalling). Pull a Zwift Ride
@@ -110,10 +121,18 @@ paddle out to change line (left: down towards the inside, right: up the
 banking), push one in to brake; on a keyboard, Left/Right and Space.
 
 `--low` turns off ambient occlusion, depth of field and TAA for weaker GPUs;
-`--no-bluetooth` skips device discovery. The server address and session are
-remembered in the user's configuration directory. A server named without a
+so does "Mode léger" at the bottom of the menus, which is remembered.
+`--no-bluetooth` skips device discovery. The window is 1600x900 unless the
+screen is smaller or `--size` says otherwise. The server address and
+session are remembered in the user's configuration directory. A server named without a
 port is reached over HTTPS; with a port, it is one on the local network,
 without encryption.
+
+The game keeps a log of its current and previous runs, crashes included
+(`%LOCALAPPDATA%\Rustine\data\logs` on Windows,
+`~/.local/share/rustine/logs` on Linux); "Journaux" at the bottom of the
+menus opens that directory. On Windows it is installed for the current user
+only, in `%LOCALAPPDATA%\Programs\Rustine`.
 
 ### Devices
 
@@ -159,8 +178,11 @@ are only read and listened to.
 5. **3D worlds** *(started)*: the Bevy client and its first world, an
    open-air velodrome; next, seeded procedural roads and terrain, then real
    topography (GPX, elevation models, OpenStreetMap).
-6. **Rides with friends** *(accounts done)*: a small server relaying
-   positions, with drafting.
+6. **Rides with friends** *(started)*: a public server with its website
+   and a Windows installer *(done)*; next, the game updating itself,
+   sign-up with a verified e-mail address and the administrator's approval,
+   a directory of servers, a rider you dress yourself, then the server
+   relaying positions, and drafting.
 
 Later:
 
@@ -198,6 +220,8 @@ crates/
 ├─ net/     client/server messages and the rules both enforce (no I/O)
 ├─ server/  rustine-server: axum, SQLite, Argon2
 └─ client/  rustine, the game: Bevy, egui menus
+installer/  the Windows installer (NSIS)
+deploy/     the server's Docker files
 deploy/server/  Dockerfile and compose file for the server
 ```
 

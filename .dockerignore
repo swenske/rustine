@@ -2,3 +2,4 @@ target/
 captures/
 .git/
 CLAUDE.local.md
+dist/

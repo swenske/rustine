@@ -10,6 +10,8 @@ mod config;
 mod devices;
 mod environment;
 mod geometry;
+mod icon;
+mod logfile;
 mod ride;
 mod rider;
 mod scene;
@@ -19,8 +21,9 @@ mod velodrome;
 
 use std::path::PathBuf;
 
+use bevy::log::LogPlugin;
 use bevy::prelude::*;
-use bevy::window::WindowResolution;
+use bevy::window::{Monitor, PrimaryMonitor, PrimaryWindow, WindowResolution};
 use bevy_egui::EguiPlugin;
 use clap::Parser;
 
@@ -56,10 +59,15 @@ pub struct Args {
     /// Lighter graphics: no ambient occlusion, depth of field nor TAA.
     #[arg(long)]
     pub low: bool,
-    /// Window size, as WIDTHxHEIGHT.
-    #[arg(long, default_value = "1600x900")]
-    pub size: String,
+    /// Window size, as WIDTHxHEIGHT. Without it: 1600x900, or less on a
+    /// screen too small for that.
+    #[arg(long)]
+    pub size: Option<String>,
 }
+
+const DEFAULT_SIZE: (u32, u32) = (1600, 900);
+/// Share of the screen the default window may take.
+const SCREEN_SHARE: f32 = 0.9;
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
@@ -76,19 +84,72 @@ fn parse_size(s: &str) -> Option<(u32, u32)> {
     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
 }
 
+/// The largest size no bigger than `wanted` that fits in `available`, with
+/// the same proportions.
+fn fitted(wanted: (f32, f32), available: (f32, f32)) -> (f32, f32) {
+    let k = (available.0 / wanted.0)
+        .min(available.1 / wanted.1)
+        .min(1.0);
+    ((wanted.0 * k).floor(), (wanted.1 * k).floor())
+}
+
+/// Shrinks the default window on a screen too small for it, once the
+/// screen is known. A size asked for with `--size` is left alone.
+fn fit_window(
+    args: Res<Args>,
+    monitor: Query<&Monitor, With<PrimaryMonitor>>,
+    mut window: Query<&mut Window, With<PrimaryWindow>>,
+    mut done: Local<bool>,
+) {
+    if *done || args.size.is_some() {
+        return;
+    }
+    let (Ok(monitor), Ok(mut window)) = (monitor.single(), window.single_mut()) else {
+        return;
+    };
+    *done = true;
+    let scale = monitor.scale_factor as f32;
+    let available = (
+        monitor.physical_width as f32 / scale * SCREEN_SHARE,
+        monitor.physical_height as f32 / scale * SCREEN_SHARE,
+    );
+    let wanted = (window.width(), window.height());
+    let size = fitted(wanted, available);
+    if size != wanted {
+        info!(
+            "window {}x{} for a {}x{} screen",
+            size.0, size.1, monitor.physical_width, monitor.physical_height
+        );
+        window.resolution.set(size.0, size.1);
+    }
+}
+
 fn main() {
     let args = Args::parse();
-    let (width, height) = parse_size(&args.size).unwrap_or((1600, 900));
+    let crashed = logfile::start();
+    let (width, height) = args
+        .size
+        .as_deref()
+        .and_then(parse_size)
+        .unwrap_or(DEFAULT_SIZE);
     App::new()
         .insert_resource(args)
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Rustine".to_string(),
-                resolution: WindowResolution::new(width, height),
-                ..default()
-            }),
-            ..default()
-        }))
+        .insert_resource(crashed)
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Rustine".to_string(),
+                        resolution: WindowResolution::new(width, height),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(LogPlugin {
+                    custom_layer: logfile::layer,
+                    ..default()
+                }),
+        )
         .add_plugins(EguiPlugin::default())
         .init_state::<Screen>()
         .add_plugins((
@@ -97,7 +158,9 @@ fn main() {
             devices::DevicesPlugin,
             ride::RidePlugin,
             screenshot::ScreenshotPlugin,
+            icon::IconPlugin,
         ))
+        .add_systems(Update, fit_window)
         .run();
 }
 
@@ -110,5 +173,15 @@ mod tests {
         assert_eq!(parse_size("1600x900"), Some((1600, 900)));
         assert_eq!(parse_size("1280X720"), Some((1280, 720)));
         assert_eq!(parse_size("big"), None);
+    }
+
+    #[test]
+    fn the_default_window_fits_small_screens() {
+        // A full HD screen has room for it.
+        assert_eq!(fitted((1600.0, 900.0), (1728.0, 972.0)), (1600.0, 900.0));
+        // A smaller screen: smaller, same proportions.
+        assert_eq!(fitted((1600.0, 900.0), (1280.0, 760.0)), (1280.0, 720.0));
+        // A tall narrow screen is limited by its width.
+        assert_eq!(fitted((1600.0, 900.0), (800.0, 2000.0)), (800.0, 450.0));
     }
 }

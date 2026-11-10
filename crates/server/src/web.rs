@@ -177,6 +177,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_built_in_page_is_served_and_obeys_the_policy() {
+        let server = TestServer::new();
+        let mut pages = 0;
+        for file in SITE.files() {
+            let name = file.path().to_str().unwrap();
+            let Some(page) = name.strip_suffix(".html") else {
+                continue;
+            };
+            pages += 1;
+            let html = file.contents_utf8().unwrap();
+            // The content security policy allows neither inline scripts
+            // nor inline styles: they would silently not apply.
+            assert!(!html.contains("<script>"), "{name}: inline script");
+            assert!(!html.contains("<style"), "{name}: inline style sheet");
+            assert!(!html.contains("style=\""), "{name}: inline style");
+            assert!(!html.contains(" onclick="), "{name}: inline handler");
+            if page != "404" && page != "index" {
+                let answer = server.get(&format!("/{page}")).await;
+                assert_eq!(answer.status, StatusCode::OK, "{name}");
+                assert_eq!(answer.body, file.contents(), "{name}");
+            }
+            // What a page loads from this site exists.
+            for (attribute, _) in html
+                .match_indices("src=\"/")
+                .chain(html.match_indices("href=\"/"))
+            {
+                let rest = &html[attribute..];
+                let start = rest.find('"').unwrap() + 1;
+                let end = start + rest[start..].find('"').unwrap();
+                let target = &rest[start..end];
+                if target.starts_with("/download/") {
+                    continue;
+                }
+                let answer = server.get(target).await;
+                assert_eq!(answer.status, StatusCode::OK, "{name} links to {target}");
+            }
+        }
+        assert!(pages >= 3);
+    }
+
+    #[tokio::test]
     async fn unknown_pages_get_the_not_found_page() {
         let server = TestServer::new();
         for path in ["/no-such-page", "/../Cargo.toml", "/.git/config"] {

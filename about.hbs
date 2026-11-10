@@ -1,0 +1,24 @@
+Rustine is free software, under the GNU General Public License, version 3
+or later: see LICENSE. Its source code is at
+https://gitlab.sw-servers.net/swenske/rustine
+
+It is built from the following third-party software. Each licence is given
+once, followed by what is under it.
+
+The menus use the fonts that come with egui: Ubuntu Light (Ubuntu Font
+Licence 1.0), Hack (MIT), Noto Emoji (SIL Open Font License 1.1) and
+emoji-icon-font (MIT).
+
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{{id}}})
+================================================================================
+
+Used by:
+{{#each used_by}}
+  - {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

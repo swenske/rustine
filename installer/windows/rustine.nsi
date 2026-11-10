@@ -1,0 +1,174 @@
+; Rustine for Windows: a per-user installer, built with NSIS (makensis) on
+; Linux or Windows. See the Makefile's "installer" target.
+;
+;   makensis -INPUTCHARSET UTF8 -DVERSION=0.3.0 -DROOT=/path/to/repository \
+;            -DEXE=/path/rustine.exe -DOUT=/path/setup.exe \
+;            [-DNOTICES=/path/THIRD-PARTY-NOTICES.txt] rustine.nsi
+;
+; Nothing here needs administrator rights: the game goes to
+; %LOCALAPPDATA%\Programs\Rustine and its uninstall entry to the user's own
+; registry. That is also what lets the game update itself:
+;
+;   rustine-setup.exe /S /UPDATE
+;
+; installs silently over a game that is still closing (it waits for the
+; executable to be released), leaves the desktop alone and starts the game
+; again.
+
+Unicode true
+Target amd64-unicode
+ManifestDPIAware true
+SetCompressor /SOLID lzma
+RequestExecutionLevel user
+
+!ifndef VERSION
+  !error "VERSION is not set: makensis -DVERSION=x.y.z ..."
+!endif
+!ifndef EXE
+  !error "EXE is not set: makensis -DEXE=/path/to/rustine.exe ..."
+!endif
+!ifndef OUT
+  !define OUT "rustine-setup-${VERSION}.exe"
+!endif
+; The repository, for the icon and the licence.
+!ifndef ROOT
+  !define ROOT "../.."
+!endif
+
+!define APP "Rustine"
+!define ICON "${ROOT}/crates/client/assets/icon/rustine.ico"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
+!define SETTINGS_KEY "Software\${APP}"
+; How long an update waits for the running game to close, in half seconds.
+!define CLOSE_TRIES 60
+
+Name "${APP}"
+OutFile "${OUT}"
+InstallDir "$LOCALAPPDATA\Programs\${APP}"
+InstallDirRegKey HKCU "${SETTINGS_KEY}" "InstallDir"
+BrandingText "${APP} ${VERSION}"
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "${APP}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "Installation de ${APP}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
+
+!include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
+!define MUI_ABORTWARNING
+!define MUI_FINISHPAGE_RUN "$INSTDIR\rustine.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Lancer ${APP}"
+
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "French"
+
+Var Update
+
+Function .onInit
+  ; /UPDATE: the game is updating itself.
+  StrCpy $Update "0"
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $Update "1"
+  ${EndIf}
+FunctionEnd
+
+; Waits until rustine.exe can be written: a running game holds it.
+Function WaitForGame
+  StrCpy $1 0
+  ${Do}
+    ${IfNot} ${FileExists} "$INSTDIR\rustine.exe"
+      ${ExitDo}
+    ${EndIf}
+    ClearErrors
+    FileOpen $0 "$INSTDIR\rustine.exe" a
+    ${IfNot} ${Errors}
+      FileClose $0
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    ${If} $1 > ${CLOSE_TRIES}
+      ; Nobody to ask during a silent update: give up, the game will try
+      ; again at its next start.
+      ${If} ${Silent}
+        SetErrorLevel 2
+        Abort "${APP} est encore ouvert."
+      ${EndIf}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} est encore ouvert. Ferme le jeu, puis réessaie." IDRETRY +3
+      SetErrorLevel 2
+      Abort "${APP} est encore ouvert."
+      StrCpy $1 0
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+FunctionEnd
+
+Section "${APP}"
+  Call WaitForGame
+  SetOutPath "$INSTDIR"
+  File "/oname=rustine.exe" "${EXE}"
+  File "/oname=LICENSE.txt" "${ROOT}/LICENSE"
+!ifdef NOTICES
+  File "/oname=THIRD-PARTY-NOTICES.txt" "${NOTICES}"
+!endif
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  CreateDirectory "$SMPROGRAMS\${APP}"
+  CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\rustine.exe"
+  ; For a computer the full graphics are too much for.
+  CreateShortcut "$SMPROGRAMS\${APP}\${APP} (mode léger).lnk" "$INSTDIR\rustine.exe" "--low"
+  ${If} $Update == "0"
+    CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\rustine.exe"
+  ${EndIf}
+
+  WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${APP}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\rustine.exe"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  IntFmt $0 "0x%08X" $0
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
+SectionEnd
+
+Function .onInstSuccess
+  ; An update started from the game goes back to the game.
+  ${If} $Update == "1"
+    Exec '"$INSTDIR\rustine.exe"'
+  ${EndIf}
+FunctionEnd
+
+; The player's settings and logs (%APPDATA%\Rustine, %LOCALAPPDATA%\Rustine)
+; are theirs: uninstalling leaves them.
+Section "Uninstall"
+  Delete "$INSTDIR\rustine.exe"
+  Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
+  Delete "$SMPROGRAMS\${APP}\${APP} (mode léger).lnk"
+  RMDir "$SMPROGRAMS\${APP}"
+  Delete "$DESKTOP\${APP}.lnk"
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  DeleteRegKey HKCU "${SETTINGS_KEY}"
+SectionEnd

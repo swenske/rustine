@@ -6,14 +6,17 @@
 //! model.
 
 use bevy::anti_alias::taa::TemporalAntiAliasing;
+use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{AmbientLight, CascadeShadowConfigBuilder};
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::post_process::bloom::Bloom;
 use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
 use bevy::prelude::*;
+use bevy::render::camera::{MipBias, TemporalJitter};
 use bevy::render::view::Msaa;
 
+use crate::config::Config;
 use crate::ride::RiderPose;
 use crate::{Args, Screen, environment, rider, velodrome};
 
@@ -30,6 +33,7 @@ impl Plugin for ScenePlugin {
         let [_, r, g, b] = SKY.to_be_bytes();
         app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)))
             .add_systems(Startup, (spawn_world, spawn_camera))
+            .add_systems(Update, apply_quality)
             .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
     }
 }
@@ -77,10 +81,10 @@ fn spawn_world(
     ));
 }
 
-fn spawn_camera(mut commands: Commands, args: Res<Args>) {
+fn spawn_camera(mut commands: Commands) {
     let [_, r, g, b] = SKY.to_be_bytes();
     let haze = Color::srgb_u8(r, g, b);
-    let mut camera = commands.spawn((
+    commands.spawn((
         MainCamera,
         Camera3d::default(),
         Tonemapping::TonyMcMapface,
@@ -101,8 +105,40 @@ fn spawn_camera(mut commands: Commands, args: Res<Args>) {
         },
         Transform::from_xyz(80.0, 40.0, 80.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    if args.low {
-        camera.insert(Msaa::Sample4);
+}
+
+/// Full graphics add temporal anti-aliasing, ambient occlusion and depth
+/// of field; the lighter mode (`--low`, or the setting in the menus) does
+/// without them. Applied at start and whenever the setting changes.
+fn apply_quality(
+    mut commands: Commands,
+    args: Res<Args>,
+    config: Res<Config>,
+    camera: Query<Entity, With<MainCamera>>,
+) {
+    if !config.is_changed() {
+        return;
+    }
+    let Ok(camera) = camera.single() else {
+        return;
+    };
+    let mut camera = commands.entity(camera);
+    if args.low || config.low_graphics {
+        // The effects and what they brought along (jitter, prepasses),
+        // named one by one: removing "with requires" would also take the
+        // camera's link to the render world.
+        camera
+            .remove::<(
+                TemporalAntiAliasing,
+                TemporalJitter,
+                MipBias,
+                ScreenSpaceAmbientOcclusion,
+                DepthOfField,
+                DepthPrepass,
+                NormalPrepass,
+                MotionVectorPrepass,
+            )>()
+            .insert(Msaa::Sample4);
     } else {
         camera.insert((
             Msaa::Off,

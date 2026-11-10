@@ -49,7 +49,29 @@ pub fn style(ctx: &egui::Context) {
     });
 }
 
-pub fn card(ctx: &egui::Context, title: &str, subtitle: &str, body: impl FnOnce(&mut egui::Ui)) {
+/// What the last line of a card shows besides the version.
+pub struct Footer {
+    pub low_graphics: bool,
+    /// Lighter graphics were asked for on the command line: not a choice
+    /// to make here.
+    pub low_graphics_forced: bool,
+}
+
+/// What the player asked for in a card's last line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FooterAction {
+    OpenLogs,
+    SetLowGraphics(bool),
+}
+
+pub fn card(
+    ctx: &egui::Context,
+    title: &str,
+    subtitle: &str,
+    footer: &Footer,
+    body: impl FnOnce(&mut egui::Ui),
+) -> Option<FooterAction> {
+    let mut action = None;
     egui::Area::new(egui::Id::new("card"))
         .anchor(Align2::LEFT_CENTER, [72.0, 0.0])
         .show(ctx, |ui| {
@@ -72,13 +94,29 @@ pub fn card(ctx: &egui::Context, title: &str, subtitle: &str, body: impl FnOnce(
                     }
                     ui.add_space(8.0);
                     body(ui);
-                    ui.label(
-                        RichText::new(concat!("Version ", env!("CARGO_PKG_VERSION")))
-                            .size(12.0)
-                            .color(MUTED),
-                    );
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 14.0;
+                        let small = |text: &str| RichText::new(text).size(12.0);
+                        ui.label(
+                            small(concat!("Version ", env!("CARGO_PKG_VERSION"))).color(MUTED),
+                        );
+                        if ui.link(small("Journaux")).clicked() {
+                            action = Some(FooterAction::OpenLogs);
+                        }
+                        let mut low = footer.low_graphics || footer.low_graphics_forced;
+                        let toggle = egui::Checkbox::new(&mut low, small("Mode léger"));
+                        if ui
+                            .add_enabled(!footer.low_graphics_forced, toggle)
+                            .on_hover_text("Graphismes allégés, pour les ordinateurs modestes.")
+                            .changed()
+                        {
+                            action = Some(FooterAction::SetLowGraphics(low));
+                        }
+                    });
                 });
         });
+    action
 }
 
 pub fn field(
