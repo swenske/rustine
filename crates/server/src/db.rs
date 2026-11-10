@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustine_net::api::{AccountState, AdminUser, UserInfo};
+use rustine_net::appearance::Appearance;
 use rustine_net::directory::{Instance, Listing, ListingState};
 
 /// Sessions last 30 days.
@@ -69,6 +70,10 @@ const MIGRATIONS: &[&str] = &[
         decided_at  INTEGER
     );
 ",
+    // The rider's colours, as JSON (`rustine_net::appearance`).
+    r"
+    ALTER TABLE users ADD COLUMN appearance TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +85,8 @@ pub struct User {
     /// Verified, except while the account is `Unverified`.
     pub email: Option<String>,
     pub state: AccountState,
+    /// The rider's colours, once chosen.
+    pub appearance: Option<Appearance>,
 }
 
 impl User {
@@ -90,6 +97,7 @@ impl User {
             display_name: self.display_name.clone(),
             is_admin: self.is_admin,
             email: self.email.clone(),
+            appearance: self.appearance,
         }
     }
 }
@@ -144,7 +152,8 @@ fn parse_state(text: &str) -> AccountState {
     }
 }
 
-const USER_COLUMNS: &str = "u.id, u.username, u.display_name, u.is_admin, u.email, u.state";
+const USER_COLUMNS: &str =
+    "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, u.appearance";
 
 fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
@@ -154,6 +163,10 @@ fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
         is_admin: row.get(3)?,
         email: row.get(4)?,
         state: parse_state(&row.get::<_, String>(5)?),
+        // What does not read as an appearance is none: the defaults show.
+        appearance: row
+            .get::<_, Option<String>>(6)?
+            .and_then(|json| serde_json::from_str(&json).ok()),
     })
 }
 
@@ -275,6 +288,7 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
         is_admin: new.is_admin,
         email: new.email.map(str::to_string),
         state: new.state,
+        appearance: None,
     })
 }
 
@@ -284,7 +298,7 @@ pub fn find_user(conn: &Connection, username: &str) -> Result<Option<(User, Stri
         .query_row(
             &format!("SELECT {USER_COLUMNS}, u.password_hash FROM users u WHERE u.username = ?1"),
             [username],
-            |r| Ok((user_from(r)?, r.get(6)?)),
+            |r| Ok((user_from(r)?, r.get(7)?)),
         )
         .optional()?)
 }
@@ -330,6 +344,22 @@ pub fn set_password(conn: &Connection, id: i64, password_hash: &str) -> Result<(
     conn.execute(
         "UPDATE users SET password_hash = ?2 WHERE id = ?1",
         params![id, password_hash],
+    )?;
+    Ok(())
+}
+
+pub fn set_display_name(conn: &Connection, id: i64, display_name: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET display_name = ?2 WHERE id = ?1",
+        params![id, display_name],
+    )?;
+    Ok(())
+}
+
+pub fn set_appearance(conn: &Connection, id: i64, appearance: &Appearance) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET appearance = ?2 WHERE id = ?1",
+        params![id, serde_json::to_string(appearance)?],
     )?;
     Ok(())
 }

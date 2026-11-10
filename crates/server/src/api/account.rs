@@ -3,10 +3,10 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use rustine_net::api::{DeleteAccount, EmailChange, ErrorCode, PasswordChange, UserInfo};
+use rustine_net::api::{DeleteAccount, EmailChange, ErrorCode, PasswordChange, Profile, UserInfo};
 
 use super::register::VERIFY_SECONDS;
-use super::{confirm_password, email, password};
+use super::{clean, confirm_password, email, password};
 use crate::auth;
 use crate::db::{self, Purpose};
 use crate::error::{ApiError, ApiResult};
@@ -15,6 +15,23 @@ use crate::state::AppState;
 
 pub async fn me(auth: Auth) -> Json<UserInfo> {
     Json(auth.user.info())
+}
+
+/// Changes how others see the player: their name, their rider's colours.
+pub async fn update_profile(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(req): Json<Profile>,
+) -> ApiResult<Json<UserInfo>> {
+    let conn = state.db();
+    if let Some(name) = clean(req.display_name.as_deref(), 64) {
+        db::set_display_name(&conn, auth.user.id, &name)?;
+    }
+    if let Some(appearance) = &req.appearance {
+        db::set_appearance(&conn, auth.user.id, appearance)?;
+    }
+    let user = db::user_by_id(&conn, auth.user.id)?.ok_or_else(ApiError::not_logged_in)?;
+    Ok(Json(user.info()))
 }
 
 pub async fn change_password(

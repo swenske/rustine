@@ -47,7 +47,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   administrators. It never fetches an address it is given.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
-  vertex-coloured material); no art assets yet. Bevy's features are listed
+  vertex-coloured material); no art assets yet. A rider (`rider.rs`) has
+  its own meshes, recoloured in place, and moves from its own `Rig`: there
+  can be several. Bevy's features are listed
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without

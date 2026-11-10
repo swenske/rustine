@@ -136,6 +136,9 @@ rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 
 Without an account, "Essayer sans compte" on the first screens starts a
 ride at once, with the trainer if one is found and the keyboard otherwise.
+With one, the menu's "Vestiaire" is where the rider gets its colours (kept
+with the account: others will see them) and the cyclist their weight (kept
+on the computer, and what the physics moves, with the bike).
 
 Riding: power comes from the trainer; without one, the Up and Down keys
 set it (`--demo` simulates it, `--simulate-power` does even with a trainer
@@ -207,8 +210,8 @@ are only read and listened to.
    a Windows installer, the game updating itself, and accounts asked for
    with a verified e-mail address and the administrator's approval
    *(done)*, from the game or the website, and a directory of servers
-   to choose from *(done)*; next, a rider you dress yourself, then the
-   server relaying positions, and drafting.
+   to choose from, and a rider you dress yourself *(done)*; next, the
+   server relaying positions, then drafting.
 
 Later:
 

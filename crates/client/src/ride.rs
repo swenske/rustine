@@ -10,8 +10,9 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use rustine_sim::{Motion, Rider};
 
+use crate::config::Config;
 use crate::devices::Devices;
-use crate::rider::{self, Crank, Leg, RiderRoot, Wheel};
+use crate::rider::{self, Rig};
 use crate::velodrome::{self, LAP_M, RIDING_LINE_M};
 use crate::{Args, Screen};
 
@@ -116,6 +117,13 @@ impl Default for RideOrigin {
     }
 }
 
+/// The player's own rider, among those on the track.
+#[derive(Component)]
+pub struct LocalRider;
+
+/// The bike's share of what the physics moves, kg.
+const BIKE_KG: f32 = 8.0;
+
 /// Where the rider is, for the camera.
 #[derive(Resource, Default, Clone, Copy)]
 pub struct RiderPose {
@@ -132,13 +140,16 @@ impl Plugin for RidePlugin {
             .init_resource::<RiderPose>()
             .init_resource::<RideOrigin>()
             .add_systems(OnEnter(Screen::Ride), start_ride)
-            .add_systems(Update, (advance, place_rider).chain())
+            .add_systems(Update, (advance, place_rider, rider::animate).chain())
             .add_systems(Update, leave_ride.run_if(in_state(Screen::Ride)));
     }
 }
 
-fn start_ride(mut session: ResMut<RideSession>) {
-    let rider = session.rider;
+fn start_ride(mut session: ResMut<RideSession>, config: Res<Config>) {
+    let mut rider = session.rider;
+    if let Some(weight) = config.weight_kg {
+        rider.mass_kg = weight + BIKE_KG;
+    }
     *session = RideSession {
         rider,
         motion: Motion {
@@ -246,18 +257,7 @@ fn place_rider(
     screen: Res<State<Screen>>,
     session: Res<RideSession>,
     mut pose: ResMut<RiderPose>,
-    mut root: Query<
-        &mut Transform,
-        (
-            With<RiderRoot>,
-            Without<Wheel>,
-            Without<Crank>,
-            Without<Leg>,
-        ),
-    >,
-    mut wheels: Query<&mut Transform, (With<Wheel>, Without<Crank>, Without<Leg>)>,
-    mut cranks: Query<&mut Transform, (With<Crank>, Without<Wheel>, Without<Leg>)>,
-    mut legs: Query<(&Leg, &mut Transform), (Without<Wheel>, Without<Crank>)>,
+    mut rider: Query<(&mut Transform, &mut Rig), With<LocalRider>>,
 ) {
     let distance = if *screen.get() == Screen::Ride {
         session.motion.distance_m + f64::from(velodrome::finish_line_m()) - 20.0
@@ -284,22 +284,17 @@ fn place_rider(
     let up_the_track = station.outward * cos_b + Vec3::Y * sin_b;
     let facing = station.forward * heading.cos() + up_the_track * heading.sin();
     let rotation = Transform::IDENTITY.looking_to(facing, normal).rotation;
-    if let Ok(mut t) = root.single_mut() {
+    if let Ok((mut t, mut rig)) = rider.single_mut() {
         t.translation = position;
         t.rotation = rotation;
+        rig.crank_angle = session.crank_angle;
+        rig.wheel_angle = session.wheel_angle;
     }
     *pose = RiderPose {
         position,
         forward: station.forward,
         outward: station.outward,
     };
-    rider::animate(
-        session.crank_angle,
-        session.wheel_angle,
-        &mut wheels,
-        &mut cranks,
-        &mut legs,
-    );
 }
 
 fn leave_ride(

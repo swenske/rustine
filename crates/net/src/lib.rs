@@ -2,6 +2,7 @@
 //! share one definition. No I/O.
 
 pub mod api;
+pub mod appearance;
 pub mod directory;
 pub mod rules;
 pub mod version;

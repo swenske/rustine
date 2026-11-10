@@ -738,6 +738,50 @@ async fn a_player_manages_their_own_account() {
 }
 
 #[tokio::test]
+async fn a_rider_is_dressed_and_stays_so() {
+    let server = open_server();
+    let admin = server.admin().await;
+    assert_eq!(admin.user.appearance, None);
+    let kit = json!({ "appearance": { "jersey": "#264653", "helmet": "#e9c46a" } });
+    let (status, me) = server
+        .call("PUT", "/me/profile", Some(&admin.token), Some(kit))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let me: UserInfo = parse(me);
+    let look = me.appearance.unwrap();
+    assert_eq!(look.jersey.to_string(), "#264653");
+    assert_eq!(look.helmet.to_string(), "#e9c46a");
+    // What was not chosen keeps its default; the name is untouched.
+    assert_eq!(
+        look.frame,
+        rustine_net::appearance::Appearance::default().frame
+    );
+    assert_eq!(me.display_name, "seb");
+
+    // It comes back at every login, and a name can change without it.
+    let (_, session) = server.login("seb", PASSWORD).await;
+    assert_eq!(parse::<Session>(session).user.appearance, Some(look));
+    let rename = json!({ "display_name": " Séb\u{0007} " });
+    let (_, me) = server
+        .call("PUT", "/me/profile", Some(&admin.token), Some(rename))
+        .await;
+    let me: UserInfo = parse(me);
+    assert_eq!(me.display_name, "Séb");
+    assert_eq!(me.appearance, Some(look));
+
+    // Colours only: anything else is refused whole.
+    let bad = json!({ "appearance": { "jersey": "url(https://example.net/x)" } });
+    let (status, _) = server
+        .call("PUT", "/me/profile", Some(&admin.token), Some(bad))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = server
+        .call("PUT", "/me/profile", None, Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn the_website_logs_in_with_a_cookie_its_own_pages_only_can_use() {
     let server = open_server();
     server.admin().await;

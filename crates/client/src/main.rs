@@ -69,7 +69,8 @@ pub struct Args {
     pub no_update: bool,
     /// Open on a screen that otherwise takes a server and an account in
     /// the right state to reach, to look at it: `update`, `register`,
-    /// `unverified`, `pending` or `directory`. Development builds only.
+    /// `unverified`, `pending`, `directory` or `locker`. Development
+    /// builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
@@ -90,6 +91,8 @@ pub enum Screen {
     /// Where an account that cannot log in yet stands.
     Account,
     Menu,
+    /// The Vestiaire: the rider's colours and the cyclist's weight.
+    Locker,
     Ride,
 }
 

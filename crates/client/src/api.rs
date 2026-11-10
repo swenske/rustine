@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use rustine_net::api::{
-    AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX,
+    AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
 };
 use rustine_net::directory::{self, Instance};
@@ -240,6 +240,19 @@ impl Client {
             // An error always has a body: let it speak.
             Self::answer::<AccountStatus>(resp).map(|_| ())
         }
+    }
+
+    /// Changes how others see the player.
+    pub fn update_profile(&self, token: &str, profile: &Profile) -> Result<UserInfo, ApiError> {
+        let json = serde_json::to_string(profile).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/profile"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
     }
 
     /// The instances this server's directory lists, if it keeps one.

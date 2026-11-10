@@ -17,7 +17,8 @@ use bevy::render::camera::{MipBias, TemporalJitter};
 use bevy::render::view::Msaa;
 
 use crate::config::Config;
-use crate::ride::RiderPose;
+use crate::ride::{LocalRider, RiderPose};
+use crate::rider::{Colors, RiderMeshes};
 use crate::{Args, Screen, environment, rider, velodrome};
 
 /// Sky and haze colour.
@@ -33,7 +34,7 @@ impl Plugin for ScenePlugin {
         let [_, r, g, b] = SKY.to_be_bytes();
         app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)))
             .add_systems(Startup, (spawn_world, spawn_camera))
-            .add_systems(Update, apply_quality)
+            .add_systems(Update, (apply_quality, dress_rider))
             .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
     }
 }
@@ -42,6 +43,7 @@ fn spawn_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    config: Res<Config>,
 ) {
     // One material for everything: the colour lives in the vertices.
     let material = materials.add(StandardMaterial {
@@ -60,7 +62,9 @@ fn spawn_world(
     ] {
         commands.spawn((Mesh3d(meshes.add(mesh.build())), mat.clone()));
     }
-    rider::spawn(&mut commands, &mut meshes, &material);
+    let look = config.appearance.unwrap_or_default();
+    let own = rider::spawn(&mut commands, &mut meshes, &material, &Colors::from(&look));
+    commands.entity(own).insert(LocalRider);
 
     // Low, warm sun from the south-west.
     commands.spawn((
@@ -115,15 +119,18 @@ fn apply_quality(
     args: Res<Args>,
     config: Res<Config>,
     camera: Query<Entity, With<MainCamera>>,
+    mut applied: Local<Option<bool>>,
 ) {
-    if !config.is_changed() {
+    let low = args.low || config.low_graphics;
+    if *applied == Some(low) {
         return;
     }
     let Ok(camera) = camera.single() else {
         return;
     };
+    *applied = Some(low);
     let mut camera = commands.entity(camera);
-    if args.low || config.low_graphics {
+    if low {
         // The effects and what they brought along (jitter, prepasses),
         // named one by one: removing "with requires" would also take the
         // camera's link to the render world.
@@ -154,7 +161,26 @@ fn apply_quality(
     }
 }
 
-/// Chase camera during a ride, slow orbit over the menus.
+/// Gives the player's rider the colours of the configuration, whenever
+/// they change: at login, and at each choice in the Vestiaire.
+fn dress_rider(
+    config: Res<Config>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    rider: Query<&RiderMeshes, With<LocalRider>>,
+    mut dressed: Local<Option<rustine_net::appearance::Appearance>>,
+) {
+    let look = config.appearance.unwrap_or_default();
+    if *dressed == Some(look) {
+        return;
+    }
+    if let Ok(own) = rider.single() {
+        rider::recolor(&mut meshes, own, &Colors::from(&look));
+        *dressed = Some(look);
+    }
+}
+
+/// Chase camera during a ride, a turn around the rider in the Vestiaire,
+/// slow orbit over the menus.
 fn follow(
     time: Res<Time>,
     screen: Res<State<Screen>>,
@@ -165,6 +191,24 @@ fn follow(
         return;
     };
     let dt = time.delta_secs().min(0.1);
+    if *screen.get() == Screen::Locker {
+        // Close, level with the rider and turning around it. The card
+        // covers the left of the screen: the camera looks a little to the
+        // rider's left, so that the rider stands on the right. No gliding:
+        // the rider is moving, and must stay in frame.
+        let a = time.elapsed_secs() * 0.35;
+        let target = pose.position + Vec3::Y * 0.9;
+        let around = pose.forward * a.cos() + pose.outward * a.sin();
+        let eye = target + around * 3.6 + Vec3::Y * 0.5;
+        let right = (target - eye).cross(Vec3::Y).normalize_or(Vec3::X);
+        t.translation = eye;
+        t.look_at(target - right * 0.9, Vec3::Y);
+        if let Some(mut dof) = dof {
+            dof.focal_distance = eye.distance(target);
+            dof.aperture_f_stops = 2.0;
+        }
+        return;
+    }
     let (target, wanted) = if *screen.get() == Screen::Ride {
         let target = pose.position + Vec3::Y * 1.0;
         let wanted = target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0;

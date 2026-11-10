@@ -1,10 +1,12 @@
-//! The rider: a low-poly bike and cyclist. Wheels and cranks turn, legs
-//! follow the pedals.
+//! A rider: a low-poly bike and cyclist. Wheels and cranks turn, legs
+//! follow the pedals. There can be several; each has its own colours and
+//! its own meshes, and moves from its own [`Rig`].
 //!
 //! Local frame of the bike: forward is -Z, up is +Y, right is +X; the
 //! origin is on the ground between the wheels.
 
 use bevy::prelude::*;
+use rustine_net::appearance::Appearance;
 
 use crate::geometry::{FlatMesh, rgb};
 
@@ -18,30 +20,51 @@ const HIP_SIDE: f32 = 0.1;
 const THIGH: f32 = 0.46;
 const SHIN: f32 = 0.47;
 
+/// A rider's colours, as the meshes take them.
 pub struct Colors {
     pub frame: [f32; 4],
     pub wheel: [f32; 4],
     pub jersey: [f32; 4],
+    pub sleeves: [f32; 4],
     pub shorts: [f32; 4],
     pub skin: [f32; 4],
     pub helmet: [f32; 4],
 }
 
-impl Default for Colors {
-    fn default() -> Self {
+impl From<&Appearance> for Colors {
+    fn from(look: &Appearance) -> Self {
         Self {
-            frame: rgb(0x2a9d8f),
-            wheel: rgb(0x264653),
-            jersey: rgb(0xe76f51),
-            shorts: rgb(0x2b2d42),
-            skin: rgb(0xe9c4a6),
-            helmet: rgb(0xf4f1de),
+            frame: rgb(look.frame.0),
+            wheel: rgb(look.wheels.0),
+            jersey: rgb(look.jersey.0),
+            sleeves: rgb(look.sleeves.0),
+            shorts: rgb(look.shorts.0),
+            skin: rgb(look.skin.0),
+            helmet: rgb(look.helmet.0),
         }
     }
 }
 
 #[derive(Component)]
 pub struct RiderRoot;
+
+/// What moves a rider's wheels, cranks and legs; on its root.
+#[derive(Component, Default, Clone, Copy)]
+pub struct Rig {
+    pub crank_angle: f32,
+    pub wheel_angle: f32,
+}
+
+/// A rider's own meshes, on its root: recolouring rebuilds them in place.
+#[derive(Component)]
+pub struct RiderMeshes {
+    frame: Handle<Mesh>,
+    body: Handle<Mesh>,
+    wheel: Handle<Mesh>,
+    crank: Handle<Mesh>,
+    thigh: Handle<Mesh>,
+    shin: Handle<Mesh>,
+}
 
 #[derive(Component)]
 pub struct Wheel;
@@ -197,37 +220,54 @@ fn body_mesh(c: &Colors) -> FlatMesh {
         let s = Vec3::new(side * 0.17, 0.0, 0.0);
         let h = Vec3::new(side * 0.2, 0.0, 0.0);
         let elbow = (shoulders + s + hands + h) / 2.0 + Vec3::new(side * 0.04, 0.02, 0.06);
-        m.beam(shoulders + s, elbow, 0.08, c.jersey);
+        m.beam(shoulders + s, elbow, 0.08, c.sleeves);
         m.beam(elbow, hands + h, 0.065, c.skin);
     }
     m
 }
 
-/// Spawns the rider and returns its root entity.
+fn thigh_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.beam(Vec3::ZERO, Vec3::Y, 1.0, c.shorts);
+    m
+}
+
+fn shin_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.beam(Vec3::ZERO, Vec3::Y, 1.0, c.skin);
+    m
+}
+
+/// Spawns a rider in these colours and returns its root entity.
 pub fn spawn(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     material: &Handle<StandardMaterial>,
+    c: &Colors,
 ) -> Entity {
-    let c = Colors::default();
-    let mesh = |m: FlatMesh, meshes: &mut Assets<Mesh>| Mesh3d(meshes.add(m.build()));
-    let frame = mesh(frame_mesh(&c), meshes);
-    let body = mesh(body_mesh(&c), meshes);
-    let wheel = meshes.add(wheel_mesh(&c).build());
-    let crank = mesh(crank_mesh(&c), meshes);
-    let mut thigh = FlatMesh::new();
-    thigh.beam(Vec3::ZERO, Vec3::Y, 1.0, c.shorts);
-    let thigh = meshes.add(thigh.build());
-    let mut shin = FlatMesh::new();
-    shin.beam(Vec3::ZERO, Vec3::Y, 1.0, c.skin);
-    let shin = meshes.add(shin.build());
+    let own = RiderMeshes {
+        frame: meshes.add(frame_mesh(c).build()),
+        body: meshes.add(body_mesh(c).build()),
+        wheel: meshes.add(wheel_mesh(c).build()),
+        crank: meshes.add(crank_mesh(c).build()),
+        thigh: meshes.add(thigh_mesh(c).build()),
+        shin: meshes.add(shin_mesh(c).build()),
+    };
     let mat = MeshMaterial3d(material.clone());
+    let (frame, body, wheel) = (own.frame.clone(), own.body.clone(), own.wheel.clone());
+    let (crank, thigh, shin) = (own.crank.clone(), own.thigh.clone(), own.shin.clone());
 
     commands
-        .spawn((RiderRoot, Transform::default(), Visibility::default()))
+        .spawn((
+            RiderRoot,
+            Rig::default(),
+            own,
+            Transform::default(),
+            Visibility::default(),
+        ))
         .with_children(|p| {
-            p.spawn((frame, mat.clone()));
-            p.spawn((body, mat.clone()));
+            p.spawn((Mesh3d(frame), mat.clone()));
+            p.spawn((Mesh3d(body), mat.clone()));
             for z in [WHEELBASE_HALF, -WHEELBASE_HALF] {
                 p.spawn((
                     Wheel,
@@ -238,7 +278,7 @@ pub fn spawn(
             }
             p.spawn((
                 Crank,
-                crank,
+                Mesh3d(crank),
                 mat.clone(),
                 Transform::from_translation(BOTTOM_BRACKET),
             ));
@@ -260,6 +300,23 @@ pub fn spawn(
         .id()
 }
 
+/// Gives a rider other colours: its meshes are rebuilt where they are.
+pub fn recolor(meshes: &mut Assets<Mesh>, own: &RiderMeshes, c: &Colors) {
+    let parts = [
+        (&own.frame, frame_mesh(c)),
+        (&own.body, body_mesh(c)),
+        (&own.wheel, wheel_mesh(c)),
+        (&own.crank, crank_mesh(c)),
+        (&own.thigh, thigh_mesh(c)),
+        (&own.shin, shin_mesh(c)),
+    ];
+    for (handle, mesh) in parts {
+        if let Some(mut target) = meshes.get_mut(handle) {
+            *target = mesh.build();
+        }
+    }
+}
+
 /// Places a unit beam (0..1 along Y) between two points.
 fn segment(from: Vec3, to: Vec3, thickness: f32) -> Transform {
     let axis = to - from;
@@ -270,31 +327,38 @@ fn segment(from: Vec3, to: Vec3, thickness: f32) -> Transform {
     }
 }
 
-/// Turns wheels and cranks and bends the legs for the current angles.
+/// Turns the wheels and cranks and bends the legs of every rider, each
+/// from its own rig.
 pub fn animate(
-    crank_angle: f32,
-    wheel_angle: f32,
-    wheels: &mut Query<&mut Transform, (With<Wheel>, Without<Crank>, Without<Leg>)>,
-    cranks: &mut Query<&mut Transform, (With<Crank>, Without<Wheel>, Without<Leg>)>,
-    legs: &mut Query<(&Leg, &mut Transform), (Without<Wheel>, Without<Crank>)>,
+    rigs: Query<&Rig>,
+    mut parts: Query<(
+        &ChildOf,
+        &mut Transform,
+        Option<&Wheel>,
+        Option<&Crank>,
+        Option<&Leg>,
+    )>,
 ) {
-    for mut t in wheels.iter_mut() {
-        t.rotation = Quat::from_rotation_x(wheel_angle);
-    }
-    for mut t in cranks.iter_mut() {
-        // The crank mesh is built at angle 0; turning it about +X by a
-        // negative angle brings the forward pedal down, like `pedal`.
-        t.rotation = Quat::from_rotation_x(-crank_angle);
-    }
-    for (leg, mut t) in legs.iter_mut() {
-        let hip = HIP + Vec3::X * leg.side * HIP_SIDE;
-        let foot = pedal(crank_angle, leg.side) + Vec3::new(leg.side * 0.02, 0.03, 0.0);
-        let knee = knee(hip, foot, Vec3::new(0.0, 0.35, -1.0));
-        *t = if leg.upper {
-            segment(hip, knee, 0.13)
-        } else {
-            segment(knee, foot, 0.1)
+    for (child_of, mut t, wheel, crank, leg) in &mut parts {
+        let Ok(rig) = rigs.get(child_of.parent()) else {
+            continue;
         };
+        if wheel.is_some() {
+            t.rotation = Quat::from_rotation_x(rig.wheel_angle);
+        } else if crank.is_some() {
+            // The crank mesh is built at angle 0; turning it about +X by a
+            // negative angle brings the forward pedal down, like `pedal`.
+            t.rotation = Quat::from_rotation_x(-rig.crank_angle);
+        } else if let Some(leg) = leg {
+            let hip = HIP + Vec3::X * leg.side * HIP_SIDE;
+            let foot = pedal(rig.crank_angle, leg.side) + Vec3::new(leg.side * 0.02, 0.03, 0.0);
+            let knee = knee(hip, foot, Vec3::new(0.0, 0.35, -1.0));
+            *t = if leg.upper {
+                segment(hip, knee, 0.13)
+            } else {
+                segment(knee, foot, 0.1)
+            };
+        }
     }
 }
 

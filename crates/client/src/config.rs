@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use bevy::prelude::Resource;
 use directories::ProjectDirs;
+use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
 use crate::update::Attempt;
@@ -26,6 +27,13 @@ pub struct Config {
     /// Lighter graphics, for modest computers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_graphics: bool,
+    /// The rider's colours: the account's when logged in, kept here so
+    /// that the rider looks the same before the server answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
+    /// The cyclist's weight, kg: what the physics moves, with the bike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_kg: Option<f32>,
     /// The update tried last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_attempt: Option<Attempt>,

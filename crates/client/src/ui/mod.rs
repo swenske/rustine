@@ -5,6 +5,7 @@
 
 mod account;
 mod hud;
+mod locker;
 mod theme;
 mod update;
 
@@ -58,6 +59,8 @@ enum Reply {
     Requests(Result<usize, ApiError>),
     /// The instances the directory lists.
     Directory(Result<Vec<Instance>, ApiError>),
+    /// The rider's colours were saved with the account.
+    Profile(Result<UserInfo, ApiError>),
 }
 
 /// What the menus remember while the player types.
@@ -170,6 +173,10 @@ fn first_screen(
     }
     #[cfg(debug_assertions)]
     if let Some(screen) = args.preview.as_deref() {
+        if screen == "locker" {
+            next.set(Screen::Locker);
+            return;
+        }
         if screen == "directory" {
             let instance = |handle: &str, name: &str, description: &str| Instance {
                 handle: handle.to_string(),
@@ -213,6 +220,15 @@ fn first_screen(
     ui.username = config.username.clone().unwrap_or_default();
     if !ui.server.trim().is_empty() {
         ui.check_server();
+    }
+}
+
+/// Dresses the rider as the account says, when it says: the server's
+/// word is the one others see.
+fn wear(config: &mut Config, user: &UserInfo) {
+    if user.appearance.is_some() && config.appearance != user.appearance {
+        config.appearance = user.appearance;
+        let _ = config.save();
     }
 }
 
@@ -279,6 +295,11 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             ui.error = Some(e.message());
             next.set(Screen::Connect);
         }
+        Reply::Profile(Ok(user)) => {
+            ui.user = Some(user);
+            ui.notice = Some("Enregistré.".to_string());
+        }
+        Reply::Profile(Err(e)) => ui.error = Some(e.message()),
         Reply::Directory(Ok(instances)) => {
             ui.directory = usable(instances);
         }
@@ -291,6 +312,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             config.username = Some(session.user.username.clone());
             let _ = config.save();
             let is_admin = session.user.is_admin;
+            wear(&mut config, &session.user);
             ui.user = Some(session.user);
             ui.password.clear();
             ui.password_again.clear();
@@ -313,6 +335,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
         },
         Reply::Me(Ok(user)) => {
             let is_admin = user.is_admin;
+            wear(&mut config, &user);
             ui.user = Some(user);
             next.set(Screen::Menu);
             if let Some(token) = config.token.clone().filter(|_| is_admin) {
@@ -592,6 +615,7 @@ fn draw(
                 },
             )
         }
+        Screen::Locker => locker::locker(ctx, ui_state, &mut config, &footer, &mut next),
         Screen::Register => account::register(ctx, ui_state, &footer, &mut next),
         Screen::Account => account::status(ctx, ui_state, &footer, &mut next),
         Screen::Login => {
@@ -666,6 +690,10 @@ fn draw(
                 if primary(ui, "Rouler au vélodrome", true) {
                     *origin = RideOrigin(Screen::Menu);
                     next.set(Screen::Ride);
+                }
+                if ui.button("Vestiaire").clicked() {
+                    ui_state.notice = None;
+                    next.set(Screen::Locker);
                 }
                 ui.add_space(4.0);
                 devices_panel(ui, &devices);

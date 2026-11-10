@@ -15,6 +15,7 @@
 //! | POST   | `/me/password`       | [`PasswordChange`]   | 204 (session)          |
 //! | POST   | `/me/email`          | [`EmailChange`]      | 204 (session)          |
 //! | POST   | `/me/delete`         | [`DeleteAccount`]    | 204 (session)          |
+//! | PUT    | `/me/profile`        | [`Profile`]          | [`UserInfo`] (session) |
 //! | POST   | `/web/login`         | [`LoginRequest`]     | [`UserInfo`] + cookie  |
 //! | POST   | `/web/logout`        | –                    | 204                    |
 //! | GET    | `/admin/users`       | `?state=`            | `[`[`AdminUser`]`]`    |
@@ -34,6 +35,8 @@
 //! newer server before it updates itself.
 
 use serde::{Deserialize, Serialize};
+
+use crate::appearance::Appearance;
 
 pub const PREFIX: &str = "/api/v1";
 
@@ -198,6 +201,19 @@ pub struct UserInfo {
     /// The account's verified address; only ever told to its owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// The rider's colours, once chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
+}
+
+/// What a player changes of how others see them; what is absent stays as
+/// it is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
 }
 
 /// Answer to a successful setup or login.
@@ -281,6 +297,7 @@ mod tests {
             serde_json::from_str(r#"{"username":"seb","display_name":"Seb","is_admin":true}"#)
                 .unwrap();
         assert_eq!(user.email, None);
+        assert_eq!(user.appearance, None);
         let body: ErrorBody = serde_json::from_str(r#"{"error":"wrong setup code"}"#).unwrap();
         assert_eq!(body.code, None);
     }

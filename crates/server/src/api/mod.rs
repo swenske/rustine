@@ -13,7 +13,7 @@ pub use register::UNVERIFIED_SECONDS;
 
 use axum::Router;
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use rustine_net::api::ErrorCode;
 use rustine_net::rules;
 
@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/me/password", post(account::change_password))
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
+        .route("/me/profile", put(account::update_profile))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))
