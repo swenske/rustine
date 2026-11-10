@@ -19,12 +19,15 @@ pub struct Auth {
     pub user: User,
     /// Identifies the session, e.g. to end it.
     pub token_hash: String,
+    /// Logged in by the website's cookie, not by the game's token.
+    pub by_cookie: bool,
 }
 
 impl FromRequestParts<AppState> for Auth {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let by_cookie = bearer(&parts.headers).is_none();
         let token = match bearer(&parts.headers) {
             Some(token) => token.to_string(),
             None => {
@@ -41,7 +44,11 @@ impl FromRequestParts<AppState> for Auth {
         let token_hash = auth::token_hash(&token);
         let user =
             db::session_user(&state.db(), &token_hash)?.ok_or_else(ApiError::not_logged_in)?;
-        Ok(Self { user, token_hash })
+        Ok(Self {
+            user,
+            token_hash,
+            by_cookie,
+        })
     }
 }
 

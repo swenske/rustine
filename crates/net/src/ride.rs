@@ -1,0 +1,193 @@
+//! Riding together: the live channel between a game and its server.
+//!
+//! A WebSocket at [`PATH`] under the API's prefix, opened with the
+//! session's bearer token. Messages are JSON text frames. The game says
+//! where its rider is a few times a second ([`ClientMessage`]); the server
+//! says who is on the track and where the others are ([`ServerMessage`]).
+//! The server relays, it does not simulate: each game moves its own rider,
+//! and draws the others where they said they were, a moment later.
+
+use serde::{Deserialize, Serialize};
+
+use crate::appearance::Appearance;
+
+/// Under `rustine_net::api::PREFIX`.
+pub const PATH: &str = "/ride/ws";
+
+/// What a game sends its state at, and the server relays everyone's, per
+/// second.
+pub const STATES_PER_SECOND: u32 = 5;
+
+/// Where a rider is and what it is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct RiderState {
+    /// Where the rider is along the track's measurement line, metres from
+    /// the track's origin; laps add up.
+    pub distance_m: f64,
+    /// The rider's line: metres from the inner edge of the track.
+    pub lateral_m: f32,
+    /// Angle of the bike to the track, radians, positive up the banking.
+    pub heading: f32,
+    pub speed_mps: f32,
+    pub power_w: f32,
+    pub cadence_rpm: f32,
+}
+
+impl RiderState {
+    /// The state with every value brought back to what a bike can do: what
+    /// a server relays is never taken at a stranger's word.
+    pub fn bounded(self) -> Self {
+        let finite = |value: f32, max: f32| {
+            if value.is_finite() {
+                value.clamp(0.0, max)
+            } else {
+                0.0
+            }
+        };
+        Self {
+            distance_m: if self.distance_m.is_finite() {
+                self.distance_m.clamp(0.0, 1.0e9)
+            } else {
+                0.0
+            },
+            lateral_m: finite(self.lateral_m, 20.0),
+            heading: if self.heading.is_finite() {
+                self.heading.clamp(-0.5, 0.5)
+            } else {
+                0.0
+            },
+            speed_mps: finite(self.speed_mps, 40.0),
+            power_w: finite(self.power_w, 3000.0),
+            cadence_rpm: finite(self.cadence_rpm, 250.0),
+        }
+    }
+}
+
+/// Someone on the track.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rider {
+    /// Names this rider for as long as it stays connected.
+    pub id: u64,
+    pub username: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub appearance: Appearance,
+}
+
+/// A rider's state, with whose it is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    pub id: u64,
+    #[serde(flatten)]
+    pub state: RiderState,
+}
+
+/// From the game to the server.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientMessage {
+    /// Where this game's rider is now.
+    State(RiderState),
+}
+
+/// From the server to the game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ServerMessage {
+    /// First message: the id of this game's rider, and who else is there.
+    Welcome {
+        you: u64,
+        riders: Vec<Rider>,
+    },
+    Joined {
+        rider: Rider,
+    },
+    Left {
+        id: u64,
+    },
+    /// Where the others are, a few times a second.
+    States {
+        riders: Vec<Position>,
+    },
+    /// A message this build does not know: the server is newer.
+    #[serde(other)]
+    Unknown,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> RiderState {
+        RiderState {
+            distance_m: 1234.5,
+            lateral_m: 1.2,
+            heading: 0.05,
+            speed_mps: 11.0,
+            power_w: 230.0,
+            cadence_rpm: 88.0,
+        }
+    }
+
+    #[test]
+    fn messages_on_the_wire() {
+        let json = serde_json::to_string(&ClientMessage::State(state())).unwrap();
+        assert!(
+            json.starts_with(r#"{"type":"state","distance_m":1234.5,"#),
+            "{json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<ClientMessage>(&json).unwrap(),
+            ClientMessage::State(state())
+        );
+        let states = ServerMessage::States {
+            riders: vec![Position {
+                id: 7,
+                state: state(),
+            }],
+        };
+        let json = serde_json::to_string(&states).unwrap();
+        assert!(
+            json.starts_with(r#"{"type":"states","riders":[{"id":7,"distance_m":1234.5,"#),
+            "{json}"
+        );
+        assert_eq!(
+            serde_json::from_str::<ServerMessage>(&json).unwrap(),
+            states
+        );
+        // A rider without colours wears the defaults; a newer server's
+        // message is skipped, not an error.
+        let joined: ServerMessage = serde_json::from_str(
+            r#"{"type":"joined","rider":{"id":3,"username":"lea","display_name":"Léa"}}"#,
+        )
+        .unwrap();
+        let ServerMessage::Joined { rider } = joined else {
+            panic!("not a joined message");
+        };
+        assert_eq!(rider.appearance, Appearance::default());
+        assert_eq!(
+            serde_json::from_str::<ServerMessage>(r#"{"type":"fireworks","at":3}"#).unwrap(),
+            ServerMessage::Unknown
+        );
+    }
+
+    #[test]
+    fn states_are_brought_back_to_what_a_bike_can_do() {
+        let wild = RiderState {
+            distance_m: f64::NAN,
+            lateral_m: -3.0,
+            heading: 9.0,
+            speed_mps: f32::INFINITY,
+            power_w: 1.0e9,
+            cadence_rpm: -1.0,
+        }
+        .bounded();
+        assert_eq!(wild.distance_m, 0.0);
+        assert_eq!(wild.lateral_m, 0.0);
+        assert_eq!(wild.heading, 0.5);
+        assert_eq!(wild.speed_mps, 0.0);
+        assert_eq!(wild.power_w, 3000.0);
+        assert_eq!(wild.cadence_rpm, 0.0);
+        assert_eq!(state().bounded(), state());
+    }
+}

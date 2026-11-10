@@ -29,6 +29,7 @@ use crate::api::{ApiError, Client, is_unencrypted, normalize_server};
 use crate::config::Config;
 use crate::devices::Devices;
 use crate::logfile::{self, LastRunCrashed};
+use crate::presence::Presence;
 use crate::ride::{RideOrigin, RideSession};
 use crate::update::{Stage, Updater};
 use crate::{Args, Screen};
@@ -155,6 +156,23 @@ impl Plugin for UiPlugin {
             .add_systems(Startup, first_screen)
             .add_systems(Update, receive)
             .add_systems(EguiPrimaryContextPass, draw);
+        #[cfg(debug_assertions)]
+        app.add_systems(Update, preview_ride);
+    }
+}
+
+/// `--preview ride`: from the menu straight to the track, to look at a
+/// ride with an account without a hand on the mouse.
+#[cfg(debug_assertions)]
+fn preview_ride(
+    args: Res<Args>,
+    screen: Res<State<Screen>>,
+    mut next: ResMut<NextState<Screen>>,
+    mut done: Local<bool>,
+) {
+    if !*done && args.preview.as_deref() == Some("ride") && *screen.get() == Screen::Menu {
+        *done = true;
+        next.set(Screen::Ride);
     }
 }
 
@@ -172,7 +190,7 @@ fn first_screen(
         return;
     }
     #[cfg(debug_assertions)]
-    if let Some(screen) = args.preview.as_deref() {
+    if let Some(screen) = args.preview.as_deref().filter(|screen| *screen != "ride") {
         if screen == "locker" {
             next.set(Screen::Locker);
             return;
@@ -403,6 +421,7 @@ fn draw(
     mut config: ResMut<Config>,
     devices: Res<Devices>,
     session: Res<RideSession>,
+    presence: Res<Presence>,
     args: Res<Args>,
     crashed: Res<LastRunCrashed>,
     mut origin: ResMut<RideOrigin>,
@@ -732,7 +751,7 @@ fn draw(
             })
         }
         Screen::Ride => {
-            hud(ctx, &session, &devices, args.demo);
+            hud(ctx, &session, &devices, &presence, args.demo);
             None
         }
     };

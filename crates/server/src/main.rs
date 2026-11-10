@@ -11,6 +11,7 @@ mod error;
 mod extract;
 mod mail;
 mod maintenance;
+mod presence;
 mod ratelimit;
 mod state;
 #[cfg(test)]
@@ -131,14 +132,19 @@ async fn serve(options: Options) -> Result<()> {
     };
     let state = AppState::new(conn, setup, settings, mailer)?;
     maintenance::spawn(state.clone(), backups);
+    presence::spawn(state.clone());
 
     let listener = tokio::net::TcpListener::bind(options.listen)
         .await
         .with_context(|| format!("cannot listen on {}", options.listen))?;
     tracing::info!(listen = %options.listen, version = env!("CARGO_PKG_VERSION"), "rustine-server ready");
-    let service = app::app(state).into_make_service_with_connect_info::<SocketAddr>();
+    let service = app::app(state.clone()).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
-        .with_graceful_shutdown(shutdown())
+        .with_graceful_shutdown(async move {
+            shutdown().await;
+            // Riders' connections would otherwise keep the server up.
+            state.room().close();
+        })
         .await?;
     tracing::info!("stopped");
     Ok(())

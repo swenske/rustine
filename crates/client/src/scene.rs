@@ -27,6 +27,11 @@ const SKY: u32 = 0xf2dcb3;
 #[derive(Component)]
 pub struct MainCamera;
 
+/// The one material everything is drawn with, for the riders that come
+/// later.
+#[derive(Resource)]
+pub struct RiderMaterial(pub Handle<StandardMaterial>);
+
 pub struct ScenePlugin;
 
 impl Plugin for ScenePlugin {
@@ -53,6 +58,7 @@ fn spawn_world(
         ..default()
     });
     let mat = MeshMaterial3d(material.clone());
+    commands.insert_resource(RiderMaterial(material.clone()));
 
     for mesh in [
         velodrome::track_mesh(&velodrome::Palette::default()),

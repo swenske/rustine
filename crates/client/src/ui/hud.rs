@@ -4,9 +4,30 @@ use bevy_egui::egui::{self, Align2, Color32, CornerRadius, RichText};
 
 use super::theme::ACCENT;
 use crate::devices::Devices;
+use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 
-pub fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, demo: bool) {
+/// Riders named in the list of who is on the track.
+const RIDERS_SHOWN: usize = 8;
+
+/// Where another rider is, in words.
+fn gap_text(gap_m: f32) -> String {
+    if gap_m.abs() < 2.0 {
+        "à ta hauteur".to_string()
+    } else if gap_m > 0.0 {
+        format!("{gap_m:.0} m devant")
+    } else {
+        format!("{:.0} m derrière", -gap_m)
+    }
+}
+
+pub fn hud(
+    ctx: &egui::Context,
+    session: &RideSession,
+    devices: &Devices,
+    presence: &Presence,
+    demo: bool,
+) {
     let panel = |fill_alpha: u8| {
         egui::Frame::new()
             .fill(Color32::from_rgba_unmultiplied(
@@ -107,6 +128,53 @@ pub fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, demo: 
                 });
             });
         });
+
+    // The others on the track, or why there are none to see.
+    let others = presence.others(session.track_m());
+    let word = match presence.link() {
+        Link::Off => None,
+        Link::Connecting => Some("Connexion à la piste…"),
+        Link::Lost => Some("Connexion perdue : nouvel essai…"),
+        Link::Unsupported => Some("Ce serveur ne fait pas encore rouler à plusieurs."),
+        Link::Refused => Some("Session expirée : reconnecte-toi pour rouler à plusieurs."),
+        Link::Online if others.is_empty() => Some("Seul sur la piste pour l'instant."),
+        Link::Online => None,
+    };
+    if word.is_some() || !others.is_empty() {
+        egui::Area::new(egui::Id::new("hud-riders"))
+            .anchor(Align2::RIGHT_TOP, [-24.0, 130.0])
+            .show(ctx, |ui| {
+                panel(190).show(ui, |ui| {
+                    if let Some(word) = word {
+                        ui.label(unit(word));
+                        return;
+                    }
+                    ui.label(label("SUR LA PISTE"));
+                    egui::Grid::new("hud-riders-grid")
+                        .num_columns(3)
+                        .spacing([18.0, 4.0])
+                        .show(ui, |ui| {
+                            for other in others.iter().take(RIDERS_SHOWN) {
+                                ui.label(
+                                    RichText::new(&other.name)
+                                        .size(16.0)
+                                        .strong()
+                                        .color(Color32::WHITE),
+                                );
+                                ui.label(unit(&gap_text(other.gap_m)));
+                                ui.label(unit(&format!("{:.0} km/h", other.speed_kmh)));
+                                ui.end_row();
+                            }
+                        });
+                    if others.len() > RIDERS_SHOWN {
+                        ui.label(label(&format!(
+                            "et {} de plus",
+                            others.len() - RIDERS_SHOWN
+                        )));
+                    }
+                });
+            });
+    }
 
     if devices.bluetooth_on() && devices.controllers.is_empty() {
         egui::Area::new(egui::Id::new("hud-controllers"))

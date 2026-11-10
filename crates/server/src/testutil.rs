@@ -70,6 +70,17 @@ impl TestServer {
         }
     }
 
+    /// Serves this server on a real local port, for what `oneshot` cannot
+    /// do: WebSockets. Positions are relayed as in production.
+    pub async fn listen(&self) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let service = app(self.state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        crate::presence::spawn(self.state.clone());
+        addr
+    }
+
     /// The mails sent since the last call.
     pub fn new_mails(&self) -> Vec<Mail> {
         std::mem::take(&mut *self.mails.lock().unwrap())

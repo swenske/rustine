@@ -98,6 +98,7 @@ pub async fn delete(
         return Err(last_admin());
     }
     db::delete_user(&conn, auth.user.id)?;
+    state.room().remove_user(auth.user.id);
     tracing::info!(username = %auth.user.username, "account deleted by its owner");
     Ok(StatusCode::NO_CONTENT)
 }

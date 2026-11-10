@@ -12,6 +12,7 @@ mod environment;
 mod geometry;
 mod icon;
 mod logfile;
+mod presence;
 mod ride;
 mod rider;
 mod scene;
@@ -69,8 +70,8 @@ pub struct Args {
     pub no_update: bool,
     /// Open on a screen that otherwise takes a server and an account in
     /// the right state to reach, to look at it: `update`, `register`,
-    /// `unverified`, `pending`, `directory` or `locker`. Development
-    /// builds only.
+    /// `unverified`, `pending`, `directory` or `locker`; `ride` starts a
+    /// ride as soon as the menu is reached. Development builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
@@ -184,6 +185,7 @@ fn main() {
             ui::UiPlugin,
             devices::DevicesPlugin,
             ride::RidePlugin,
+            presence::PresencePlugin,
             screenshot::ScreenshotPlugin,
             icon::IconPlugin,
             update::UpdatePlugin,

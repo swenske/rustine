@@ -45,11 +45,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `directory.rs` is the directory of instances (`--directory`): read by
   anyone, proposed to by this server's players, decided by its
   administrators. It never fetches an address it is given.
+  `presence.rs` is riding together (`rustine_net::ride`, a WebSocket):
+  the server relays where each game says its rider is, bounded, and
+  simulates nothing; one seat per account.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. A rider (`rider.rs`) has
   its own meshes, recoloured in place, and moves from its own `Rig`: there
-  can be several. Bevy's features are listed
+  can be several. `presence.rs` draws the others: a thread holds the
+  connection during a ride, and each rider is carried from its last word
+  to now (`Drawn::follow`). Looking at it takes two games logged in as two
+  riders: debug builds go straight to a ride with `--preview ride`. Bevy's
+  features are listed
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without

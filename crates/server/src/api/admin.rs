@@ -108,6 +108,7 @@ pub async fn disable(
     not_self_nor_last_admin(&state, admin.id, id)?;
     let user = change(&state, id, &[AccountState::Active], AccountState::Disabled)?;
     db::delete_sessions(&state.db(), id, None)?;
+    state.room().remove_user(id);
     tracing::info!(username = %user.username, by = %admin.username, "account disabled");
     Ok(Json(user))
 }
@@ -136,6 +137,7 @@ pub async fn delete(
     let conn = state.db();
     let user = db::admin_user(&conn, id)?.ok_or_else(ApiError::not_found)?;
     db::delete_user(&conn, id)?;
+    state.room().remove_user(id);
     tracing::info!(username = %user.username, by = %admin.username, "account deleted");
     Ok(StatusCode::NO_CONTENT)
 }

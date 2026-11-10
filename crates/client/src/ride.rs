@@ -8,6 +8,7 @@
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
+use rustine_net::ride::RiderState;
 use rustine_sim::{Motion, Rider};
 
 use crate::config::Config;
@@ -105,6 +106,51 @@ impl RideSession {
     pub fn laps(&self) -> u32 {
         (self.motion.distance_m / f64::from(LAP_M)) as u32
     }
+
+    /// Where the rider is along the track's measurement line, metres;
+    /// laps add up.
+    pub fn track_m(&self) -> f64 {
+        self.motion.distance_m + start_m()
+    }
+
+    /// What the others on the track are told.
+    pub fn state(&self) -> RiderState {
+        RiderState {
+            distance_m: self.track_m(),
+            lateral_m: self.lateral_m,
+            heading: self.heading,
+            speed_mps: self.motion.speed_mps,
+            power_w: self.power_w,
+            cadence_rpm: self.cadence_rpm,
+        }
+    }
+}
+
+/// Where a ride starts on the track: a little before the finish line.
+fn start_m() -> f64 {
+    f64::from(velodrome::finish_line_m()) - 20.0
+}
+
+/// The line a ride starts on when `already_there` riders are on the
+/// track: side by side rather than in each other. Alone, the usual line.
+pub fn start_line(already_there: usize) -> f32 {
+    const PLACES: usize = 5;
+    const APART_M: f32 = 0.9;
+    RIDING_LINE_M + (already_there % PLACES) as f32 * APART_M
+}
+
+/// Where a bike stands on the track, and how it is turned: `distance_m`
+/// along the measurement line (laps add up), `lateral_m` from the inner
+/// edge, `heading` to the track, within its surface.
+pub fn on_track(distance_m: f64, lateral_m: f32, heading: f32) -> (Vec3, Quat, velodrome::Station) {
+    let s = distance_m.rem_euclid(f64::from(LAP_M)) as f32;
+    let station = velodrome::station(s);
+    let (position, normal) = velodrome::surface(s, lateral_m);
+    let (sin_b, cos_b) = station.bank.sin_cos();
+    let up_the_track = station.outward * cos_b + Vec3::Y * sin_b;
+    let facing = station.forward * heading.cos() + up_the_track * heading.sin();
+    let rotation = Transform::IDENTITY.looking_to(facing, normal).rotation;
+    (position, rotation, station)
 }
 
 /// The screen a ride was started from, and goes back to.
@@ -161,7 +207,7 @@ fn start_ride(mut session: ResMut<RideSession>, config: Res<Config>) {
     };
 }
 
-fn advance(
+pub fn advance(
     time: Res<Time>,
     real: Res<Time<Real>>,
     screen: Res<State<Screen>>,
@@ -259,31 +305,14 @@ fn place_rider(
     mut pose: ResMut<RiderPose>,
     mut rider: Query<(&mut Transform, &mut Rig), With<LocalRider>>,
 ) {
-    let distance = if *screen.get() == Screen::Ride {
-        session.motion.distance_m + f64::from(velodrome::finish_line_m()) - 20.0
+    let (distance, line, heading) = if *screen.get() == Screen::Ride {
+        (session.track_m(), session.lateral_m, session.heading)
     } else {
-        session.backdrop_m
+        (session.backdrop_m, RIDING_LINE_M, 0.0)
     };
-    let s = (distance % f64::from(LAP_M)) as f32;
-    let station = velodrome::station(s);
     // A slight weave, so the rider does not look glued to a rail.
     let weave = 0.08 * (time.elapsed_secs() * 0.7).sin();
-    let line = if *screen.get() == Screen::Ride {
-        session.lateral_m
-    } else {
-        RIDING_LINE_M
-    };
-    let (position, normal) = velodrome::surface(s, line + weave);
-    // Turned by the heading, within the track's surface.
-    let heading = if *screen.get() == Screen::Ride {
-        session.heading
-    } else {
-        0.0
-    };
-    let (sin_b, cos_b) = station.bank.sin_cos();
-    let up_the_track = station.outward * cos_b + Vec3::Y * sin_b;
-    let facing = station.forward * heading.cos() + up_the_track * heading.sin();
-    let rotation = Transform::IDENTITY.looking_to(facing, normal).rotation;
+    let (position, rotation, station) = on_track(distance, line + weave, heading);
     if let Ok((mut t, mut rig)) = rider.single_mut() {
         t.translation = position;
         t.rotation = rotation;
@@ -336,6 +365,21 @@ mod tests {
         // Released, the bike straightens within a second.
         let (_, heading) = hold(0.0, 10.0, 1.0, (line, heading));
         assert!(heading.abs() < 0.03 * MAX_HEADING);
+    }
+
+    #[test]
+    fn riders_start_side_by_side() {
+        assert_eq!(start_line(0), RIDING_LINE_M);
+        let lines: Vec<f32> = (0..5).map(start_line).collect();
+        for pair in lines.windows(2) {
+            assert!(pair[1] - pair[0] > 0.8, "{lines:?}");
+        }
+        let top = velodrome::WIDTH_M - LATERAL_MARGIN;
+        assert!(lines.iter().all(|line| (LATERAL_MIN..=top).contains(line)));
+        // Where a line leads on the track is where the rider is put.
+        let (low, _, _) = on_track(0.0, lines[0], 0.0);
+        let (high, _, _) = on_track(0.0, lines[1], 0.0);
+        assert!((low.distance(high) - 0.9).abs() < 0.05);
     }
 
     #[test]

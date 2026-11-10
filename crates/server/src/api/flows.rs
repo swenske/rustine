@@ -1,12 +1,19 @@
 //! The API as its users meet it: whole journeys, through the real router,
 //! with the mails the server sends.
 
+use std::net::SocketAddr;
+use std::time::Duration;
+
 use axum::http::StatusCode;
+use futures::{SinkExt, StreamExt};
 use rustine_net::api::{
     AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, Registration, ServerInfo,
     Session, UserInfo,
 };
+use rustine_net::ride::ServerMessage;
 use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message as Frame};
 
 use crate::mail::Mail;
 use crate::state::Settings;
@@ -893,4 +900,192 @@ async fn without_a_public_url_the_cookie_follows_the_host() {
         .request("POST", "/api/v1/web/login", &headers, Some(login))
         .await;
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Asks for the track, as a game does (a token) or as a page would (a
+/// cookie, an origin).
+async fn track(addr: SocketAddr, headers: &[(&'static str, &str)]) -> Result<Socket, WsError> {
+    let mut request = format!("ws://{addr}/api/v1/ride/ws")
+        .into_client_request()
+        .unwrap();
+    for (name, value) in headers {
+        request.headers_mut().insert(*name, value.parse().unwrap());
+    }
+    tokio_tungstenite::connect_async(request)
+        .await
+        .map(|(socket, _)| socket)
+}
+
+/// The status the track was refused with.
+fn refused(answer: Result<Socket, WsError>) -> u16 {
+    match answer {
+        Err(WsError::Http(response)) => response.status().as_u16(),
+        Err(e) => panic!("not an HTTP refusal: {e}"),
+        Ok(_) => panic!("let on the track"),
+    }
+}
+
+/// The next message of the server that `wanted` picks; pings and the rest
+/// are skipped.
+async fn heard(socket: &mut Socket, wanted: impl Fn(&ServerMessage) -> bool) -> ServerMessage {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("a message in time")
+            .expect("an open connection")
+            .expect("a readable frame");
+        if let Frame::Text(text) = frame {
+            let message: ServerMessage = serde_json::from_str(text.as_str()).unwrap();
+            if wanted(&message) {
+                return message;
+            }
+        }
+    }
+}
+
+async fn say(socket: &mut Socket, distance_m: f64) {
+    let state = json!({
+        "type": "state", "distance_m": distance_m, "lateral_m": 1.5, "heading": 0.0,
+        "speed_mps": 11.0, "power_w": 240.0, "cadence_rpm": 90.0,
+    });
+    socket.send(Frame::text(state.to_string())).await.unwrap();
+}
+
+#[tokio::test]
+async fn riders_meet_on_the_track() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let kit = json!({ "appearance": { "jersey": "#3a86ff" } });
+    server
+        .call("PUT", "/me/profile", Some(&lea.token), Some(kit))
+        .await;
+    let addr = server.listen().await;
+    let bearer = |session: &Session| format!("Bearer {}", session.token);
+
+    // No session, no track.
+    assert_eq!(refused(track(addr, &[]).await), 401);
+    assert_eq!(
+        refused(track(addr, &[("authorization", "Bearer nothing")]).await),
+        401
+    );
+
+    let mut seb = track(addr, &[("authorization", &bearer(&admin))])
+        .await
+        .unwrap();
+    let ServerMessage::Welcome {
+        you: seb_id,
+        riders,
+    } = heard(&mut seb, |_| true).await
+    else {
+        panic!("no welcome");
+    };
+    assert!(riders.is_empty());
+
+    let mut lea_socket = track(addr, &[("authorization", &bearer(&lea))])
+        .await
+        .unwrap();
+    let ServerMessage::Welcome {
+        you: lea_id,
+        riders,
+    } = heard(&mut lea_socket, |_| true).await
+    else {
+        panic!("no welcome");
+    };
+    assert_ne!(lea_id, seb_id);
+    assert_eq!(riders.len(), 1);
+    assert_eq!((riders[0].id, riders[0].username.as_str()), (seb_id, "seb"));
+    // Seb learns who came, in her colours.
+    let ServerMessage::Joined { rider } = heard(&mut seb, |_| true).await else {
+        panic!("seb was not told");
+    };
+    assert_eq!((rider.id, rider.username.as_str()), (lea_id, "lea"));
+    assert_eq!(rider.appearance.jersey.to_string(), "#3a86ff");
+
+    // Each says where it is; the other hears it. What does not read as a
+    // message is skipped, and the connection lives.
+    say(&mut seb, 120.0).await;
+    let is_states = |m: &ServerMessage| matches!(m, ServerMessage::States { .. });
+    let ServerMessage::States { riders } = heard(&mut lea_socket, is_states).await else {
+        unreachable!();
+    };
+    assert_eq!(riders.len(), 1);
+    assert_eq!((riders[0].id, riders[0].state.distance_m), (seb_id, 120.0));
+    lea_socket.send(Frame::text("pédale !")).await.unwrap();
+    say(&mut lea_socket, 80.0).await;
+    let ServerMessage::States { riders } = heard(&mut seb, is_states).await else {
+        unreachable!();
+    };
+    assert_eq!((riders[0].id, riders[0].state.distance_m), (lea_id, 80.0));
+    assert_eq!(riders[0].state.power_w, 240.0);
+
+    // Disabled by the administrator, Léa is off the track at once.
+    let id = server.id_of(&admin, "lea").await;
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{id}/disable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let left = heard(&mut seb, |m| matches!(m, ServerMessage::Left { .. })).await;
+    assert_eq!(left, ServerMessage::Left { id: lea_id });
+    let end = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match lea_socket.next().await {
+                None | Some(Err(_)) | Some(Ok(Frame::Close(_))) => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(end.is_ok(), "the connection of a disabled rider stays open");
+    assert_eq!(
+        refused(track(addr, &[("authorization", &bearer(&lea))]).await),
+        401
+    );
+}
+
+#[tokio::test]
+async fn a_cookie_only_opens_the_track_to_this_sites_pages() {
+    let server = open_server();
+    server.admin().await;
+    let login = json!({ "username": "seb", "password": PASSWORD });
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/web/login",
+            &[("origin", SITE)],
+            Some(login),
+        )
+        .await;
+    let cookie = answer
+        .header("set-cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let addr = server.listen().await;
+
+    // Another site's page, in a browser that holds the cookie.
+    let elsewhere = [
+        ("cookie", cookie.as_str()),
+        ("origin", "https://elsewhere.example.net"),
+    ];
+    assert_eq!(refused(track(addr, &elsewhere).await), 403);
+    assert_eq!(
+        refused(track(addr, &[("cookie", cookie.as_str())]).await),
+        403
+    );
+    let ours = [("cookie", cookie.as_str()), ("origin", SITE)];
+    let mut socket = track(addr, &ours).await.unwrap();
+    assert!(matches!(
+        heard(&mut socket, |_| true).await,
+        ServerMessage::Welcome { .. }
+    ));
 }

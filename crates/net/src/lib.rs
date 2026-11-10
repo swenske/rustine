@@ -4,6 +4,7 @@
 pub mod api;
 pub mod appearance;
 pub mod directory;
+pub mod ride;
 pub mod rules;
 pub mod version;
 

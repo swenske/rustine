@@ -138,7 +138,11 @@ Without an account, "Essayer sans compte" on the first screens starts a
 ride at once, with the trainer if one is found and the keyboard otherwise.
 With one, the menu's "Vestiaire" is where the rider gets its colours (kept
 with the account: others will see them) and the cyclist their weight (kept
-on the computer, and what the physics moves, with the bike).
+on the computer, and what the physics moves, with the bike). A ride started
+from that menu is shared: the riders of the same server see each other on
+the track, with their names, and the list of who is there says how far
+ahead or behind each one is. The server only relays positions; each game
+moves its own rider.
 
 Riding: power comes from the trainer; without one, the Up and Down keys
 set it (`--demo` simulates it, `--simulate-power` does even with a trainer
@@ -210,8 +214,8 @@ are only read and listened to.
    a Windows installer, the game updating itself, and accounts asked for
    with a verified e-mail address and the administrator's approval
    *(done)*, from the game or the website, and a directory of servers
-   to choose from, and a rider you dress yourself *(done)*; next, the
-   server relaying positions, then drafting.
+   to choose from, a rider you dress yourself, and the riders of a server
+   seeing each other on the track *(done)*; next, drafting.
 
 Later:
 

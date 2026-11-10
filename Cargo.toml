@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/server", "crates/client"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.85"
 repository = "https://gitlab.sw-servers.net/swenske/rustine"
@@ -17,7 +17,7 @@ rustine-sim = { path = "crates/sim" }
 rustine-net = { path = "crates/net" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 # Only what the game uses: a 3D scene drawn in code, egui for the menus. No
 # audio, glTF, sprites, Bevy UI, text, picking, scenes nor gamepads: with
@@ -41,6 +41,8 @@ lettre = { version = "0.11.23", default-features = false, features = ["builder",
 minisign-verify = "0.3.0"
 getrandom = "0.4.3"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
+# Its provider of cryptography, chosen once for the game: ring, like ureq.
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
@@ -49,6 +51,10 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal",
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
 tracing = "0.1.44"
+# The same as axum's own: one WebSocket library for the server, its tests
+# (tokio-tungstenite) and the game (tungstenite, blocking, in a thread).
+tokio-tungstenite = "0.29.0"
+tungstenite = { version = "0.29.0", features = ["rustls-tls-webpki-roots"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 ureq = "3.5.1"
 uuid = "1.29.0"

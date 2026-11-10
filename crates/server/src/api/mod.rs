@@ -40,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
+        .route(rustine_net::ride::PATH, get(crate::presence::connect))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))

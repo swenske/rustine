@@ -16,6 +16,7 @@ use crate::auth::{self, SetupCode};
 use crate::db::{self, User};
 use crate::error::{ApiError, ApiResult};
 use crate::mail::{Mailer, Texts};
+use crate::presence::Room;
 use crate::ratelimit::Limiter;
 
 /// Argon2 runs at once: each one takes about 19 MiB and a core.
@@ -64,6 +65,7 @@ struct Inner {
     hashing: Semaphore,
     mailer: Mailer,
     limiter: Limiter,
+    room: Room,
 }
 
 impl AppState {
@@ -82,8 +84,14 @@ impl AppState {
                 hashing: Semaphore::new(HASHING_AT_ONCE),
                 mailer,
                 limiter: Limiter::default(),
+                room: Room::default(),
             }),
         })
+    }
+
+    /// The riders on the track.
+    pub fn room(&self) -> &Room {
+        &self.inner.room
     }
 
     pub fn mailer(&self) -> &Mailer {
