@@ -37,6 +37,10 @@ pub struct Args {
     /// Simulated power in demo mode, watts.
     #[arg(long, default_value_t = 230.0)]
     pub demo_power: f32,
+    /// Simulate power even with a trainer connected, e.g. to try the
+    /// controllers without pedalling.
+    #[arg(long)]
+    pub simulate_power: bool,
     /// Do not use Bluetooth.
     #[arg(long)]
     pub no_bluetooth: bool,

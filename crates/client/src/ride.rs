@@ -15,12 +15,33 @@ use crate::rider::{self, Crank, Leg, RiderRoot, Wheel};
 use crate::velodrome::{self, LAP_M, RIDING_LINE_M};
 use crate::{Args, Screen};
 
-/// Fastest sideways move with a paddle fully pressed, m/s.
-const LATERAL_SPEED: f32 = 1.6;
+/// Largest angle between the bike and the track while changing line,
+/// paddle fully pulled.
+const MAX_HEADING: f32 = 10.0 * std::f32::consts::PI / 180.0;
+/// How quickly the bike turns towards the wanted angle, 1/s.
+const HEADING_RATE: f32 = 4.0;
 /// Closest to the inner edge (just above the measurement line).
 const LATERAL_MIN: f32 = 0.35;
 /// Room left below the outer wall.
 const LATERAL_MARGIN: f32 = 0.6;
+
+/// Changing line the way a bike does: the input turns the bike a few
+/// degrees up or down the track, and that angle, at the current speed,
+/// carries it sideways. Returns the new line (metres from the inner edge)
+/// and heading (radians, positive up the banking). `steer` is -1 (down)
+/// to 1 (up).
+fn steer_line(lateral_m: f32, heading: f32, steer: f32, speed_mps: f32, dt: f32) -> (f32, f32) {
+    let (min, max) = (LATERAL_MIN, velodrome::WIDTH_M - LATERAL_MARGIN);
+    let mut target = steer.clamp(-1.0, 1.0) * MAX_HEADING;
+    // At the edge, straighten up rather than ride into it.
+    if (lateral_m <= min + 0.01 && target < 0.0) || (lateral_m >= max - 0.01 && target > 0.0) {
+        target = 0.0;
+    }
+    let k = 1.0 - (-HEADING_RATE * dt).exp();
+    let heading = heading + (target - heading) * k;
+    let lateral = (lateral_m + speed_mps * heading.sin() * dt).clamp(min, max);
+    (lateral, heading)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerSource {
@@ -40,6 +61,8 @@ pub struct RideSession {
     pub keyboard_power_w: f32,
     /// Distance from the inner edge of the track, metres: the rider's line.
     pub lateral_m: f32,
+    /// Angle of the bike to the track, radians, positive up the banking.
+    pub heading: f32,
     /// Brakes applied, 0 to 1.
     pub brake: f32,
     /// Cadence the legs are drawn at: follows the real one smoothly, and
@@ -67,6 +90,7 @@ impl Default for RideSession {
             source: PowerSource::Keyboard,
             keyboard_power_w: 0.0,
             lateral_m: RIDING_LINE_M,
+            heading: 0.0,
             brake: 0.0,
             leg_cadence_rpm: 0.0,
             crank_angle: 0.0,
@@ -140,7 +164,9 @@ fn advance(
             session.keyboard_power_w = (session.keyboard_power_w - 10.0).max(0.0);
         }
         let t = session.motion.elapsed_s as f32;
-        let (power, cadence, source) = match (devices.power_w(now), args.demo) {
+        let trainer_power = devices.power_w(now).filter(|_| !args.simulate_power);
+        let simulate = args.demo || args.simulate_power;
+        let (power, cadence, source) = match (trainer_power, simulate) {
             (Some(p), _) => (
                 p,
                 devices.cadence_rpm(now).unwrap_or(0.0),
@@ -183,8 +209,9 @@ fn advance(
         if keys.pressed(KeyCode::ArrowLeft) {
             steer -= 1.0;
         }
-        session.lateral_m = (session.lateral_m + steer.clamp(-1.0, 1.0) * LATERAL_SPEED * dt)
-            .clamp(LATERAL_MIN, velodrome::WIDTH_M - LATERAL_MARGIN);
+        let speed = session.motion.speed_mps;
+        (session.lateral_m, session.heading) =
+            steer_line(session.lateral_m, session.heading, steer, speed, dt);
     }
     // Legs: the real cadence when there is one; while the trainer has not
     // sent one yet, a plausible one as soon as the rider pushes.
@@ -236,9 +263,16 @@ fn place_rider(
         RIDING_LINE_M
     };
     let (position, normal) = velodrome::surface(s, line + weave);
-    let rotation = Transform::IDENTITY
-        .looking_to(station.forward, normal)
-        .rotation;
+    // Turned by the heading, within the track's surface.
+    let heading = if *screen.get() == Screen::Ride {
+        session.heading
+    } else {
+        0.0
+    };
+    let (sin_b, cos_b) = station.bank.sin_cos();
+    let up_the_track = station.outward * cos_b + Vec3::Y * sin_b;
+    let facing = station.forward * heading.cos() + up_the_track * heading.sin();
+    let rotation = Transform::IDENTITY.looking_to(facing, normal).rotation;
     if let Ok(mut t) = root.single_mut() {
         t.translation = position;
         t.rotation = rotation;
@@ -269,5 +303,47 @@ fn leave_ride(
         } else {
             next.set(Screen::Menu);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hold(steer: f32, speed: f32, seconds: f32, from: (f32, f32)) -> (f32, f32) {
+        let dt = 1.0 / 60.0;
+        let mut state = from;
+        for _ in 0..(seconds / dt) as u32 {
+            state = steer_line(state.0, state.1, steer, speed, dt);
+        }
+        state
+    }
+
+    #[test]
+    fn pulling_turns_then_moves() {
+        // Full pull for a second at 36 km/h: a smooth turn, then about a
+        // metre and a half up the track.
+        let (line, heading) = hold(1.0, 10.0, 1.0, (RIDING_LINE_M, 0.0));
+        assert!(heading > 0.9 * MAX_HEADING && heading <= MAX_HEADING);
+        assert!((1.0..2.5).contains(&(line - RIDING_LINE_M)), "{line}");
+        // Released, the bike straightens within a second.
+        let (_, heading) = hold(0.0, 10.0, 1.0, (line, heading));
+        assert!(heading.abs() < 0.03 * MAX_HEADING);
+    }
+
+    #[test]
+    fn no_speed_no_sideways() {
+        let (line, _) = hold(1.0, 0.0, 2.0, (RIDING_LINE_M, 0.0));
+        assert_eq!(line, RIDING_LINE_M);
+    }
+
+    #[test]
+    fn edges_hold_and_straighten() {
+        let (line, heading) = hold(-1.0, 12.0, 5.0, (RIDING_LINE_M, 0.0));
+        assert_eq!(line, LATERAL_MIN);
+        assert!(heading.abs() < 0.05 * MAX_HEADING, "{heading}");
+        let top = velodrome::WIDTH_M - LATERAL_MARGIN;
+        let (line, _) = hold(1.0, 12.0, 10.0, (RIDING_LINE_M, 0.0));
+        assert_eq!(line, top);
     }
 }

@@ -632,6 +632,24 @@ fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, demo: bool
             });
         });
 
+    if devices.bluetooth_on() && devices.controllers.is_empty() {
+        egui::Area::new(egui::Id::new("hud-controllers"))
+            .anchor(Align2::CENTER_TOP, [0.0, 24.0])
+            .show(ctx, |ui| {
+                panel(200).show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(
+                                "Manettes non connectées : appuie sur un bouton de chaque manette pour les réveiller",
+                            )
+                            .size(15.0)
+                            .color(Color32::from_rgb(0xf4, 0xa2, 0x61)),
+                        )
+                        .extend(),
+                    );
+                });
+            });
+    }
     let source = match session.source {
         PowerSource::Trainer => format!(
             "Home-trainer : {}",

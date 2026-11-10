@@ -53,6 +53,11 @@ impl Devices {
         Self::fresh(self.heart_rate, now)
     }
 
+    /// Whether the game looks for devices at all.
+    pub fn bluetooth_on(&self) -> bool {
+        self.feed.is_some()
+    }
+
     /// The paddles: how far each is pulled out and how hard any is pushed
     /// in, 0 to 1. The left controller relays the right paddle, so each
     /// paddle keeps its strongest report across controllers.

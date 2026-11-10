@@ -86,7 +86,12 @@ rustine --demo                              # straight to the velodrome, no serv
 rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 ```
 
-Without a trainer, the arrow keys set the power (`--demo` simulates it).
+Riding: power comes from the trainer; without one, the Up and Down keys
+set it (`--demo` simulates it, `--simulate-power` does even with a trainer
+connected, to try the controllers without pedalling). Pull a Zwift Ride
+paddle out to change line (left: down towards the inside, right: up the
+banking), push one in to brake; on a keyboard, Left/Right and Space.
+
 `--low` turns off ambient occlusion, depth of field and TAA for weaker GPUs;
 `--no-bluetooth` skips device discovery. The server address and session are
 remembered in the user's configuration directory.
