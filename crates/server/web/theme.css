@@ -64,8 +64,18 @@ footer {
   font-size: 14px;
 }
 
+/* In the middle of the page, both ways. */
 main {
-  margin: auto 0;
+  margin: auto;
+}
+
+/* On a screen with room, so are the way around and the small print; on a
+   phone they start at the edge, like the text. */
+@media (min-width: 720px) {
+  nav.top,
+  footer {
+    align-self: center;
+  }
 }
 
 .card {

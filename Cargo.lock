@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-client"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "bevy",
@@ -4802,7 +4802,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-hub"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "btleplug",
@@ -4816,7 +4816,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-net"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4824,14 +4824,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-proto"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "rustine-server"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4859,7 +4859,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-sim"
-version = "0.8.0"
+version = "0.8.1"
 
 [[package]]
 name = "rustix"
