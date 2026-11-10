@@ -1,0 +1,15 @@
+[package]
+name = "rustine-i18n"
+description = "The languages of Rustine: catalogues of texts, plurals, and which language a player gets. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+toml.workspace = true
+
+[lints]
+workspace = true

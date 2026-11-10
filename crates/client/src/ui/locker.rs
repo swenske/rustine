@@ -11,6 +11,7 @@ use super::{Reply, Ui};
 use crate::Screen;
 use crate::api::Client;
 use crate::config::Config;
+use crate::i18n::t;
 
 /// Colours for the kit and the bike: the game's own palette, and a few
 /// more that sit well next to it.
@@ -24,6 +25,7 @@ const SKIN: &[u32] = &[0xf6d7c3, 0xe9c4a6, 0xd9a47c, 0xb97f55, 0x8d5a3b, 0x5c3a2
 pub const DEFAULT_WEIGHT_KG: f32 = 75.0;
 
 struct Part {
+    /// The key of its name in the catalogues.
     label: &'static str,
     colour: fn(&mut Appearance) -> &mut Rgb,
     palette: &'static [u32],
@@ -31,37 +33,37 @@ struct Part {
 
 const PARTS: [Part; 7] = [
     Part {
-        label: "Maillot",
+        label: "locker.jersey",
         colour: |look| &mut look.jersey,
         palette: KIT,
     },
     Part {
-        label: "Manches",
+        label: "locker.sleeves",
         colour: |look| &mut look.sleeves,
         palette: KIT,
     },
     Part {
-        label: "Cuissard",
+        label: "locker.shorts",
         colour: |look| &mut look.shorts,
         palette: KIT,
     },
     Part {
-        label: "Casque",
+        label: "locker.helmet",
         colour: |look| &mut look.helmet,
         palette: KIT,
     },
     Part {
-        label: "Cadre",
+        label: "locker.frame",
         colour: |look| &mut look.frame,
         palette: KIT,
     },
     Part {
-        label: "Pneus, selle et guidoline",
+        label: "locker.wheels",
         colour: |look| &mut look.wheels,
         palette: KIT,
     },
     Part {
-        label: "Peau",
+        label: "locker.skin",
         colour: |look| &mut look.skin,
         palette: SKIN,
     },
@@ -107,49 +109,37 @@ pub fn locker(
     );
     let (mut look, mut weight) = before;
     let (mut save, mut back) = (false, false);
-    let action = card(
-        ctx,
-        "Vestiaire",
-        "Les couleurs de ton coureur, telles que les autres les verront.",
-        footer,
-        |ui| {
-            // Seven rows of colours: closer together than a form's fields.
-            ui.spacing_mut().item_spacing.y = 6.0;
-            for part in &PARTS {
-                ui.label(RichText::new(part.label).small().color(MUTED));
-                swatches(ui, (part.colour)(&mut look), part.palette);
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Ton poids").small().color(MUTED));
-                ui.add(
-                    egui::DragValue::new(&mut weight)
-                        .range(35.0..=150.0)
-                        .speed(0.25)
-                        .max_decimals(0)
-                        .suffix(" kg"),
-                );
-            });
-            ui.label(
-                RichText::new(
-                    "Il compte dans ta vitesse, surtout quand ça monte. Il reste sur cet ordinateur.",
-                )
-                .small()
-                .color(MUTED),
+    let action = card(ctx, t("locker.title"), t("locker.subtitle"), footer, |ui| {
+        // Seven rows of colours: closer together than a form's fields.
+        ui.spacing_mut().item_spacing.y = 6.0;
+        for part in &PARTS {
+            ui.label(RichText::new(t(part.label)).small().color(MUTED));
+            swatches(ui, (part.colour)(&mut look), part.palette);
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t("locker.weight")).small().color(MUTED));
+            ui.add(
+                egui::DragValue::new(&mut weight)
+                    .range(35.0..=150.0)
+                    .speed(0.25)
+                    .max_decimals(0)
+                    .suffix(" kg"),
             );
-            if let Some(notice) = &state.notice {
-                ui.label(RichText::new(notice).strong());
+        });
+        ui.label(RichText::new(t("locker.weight_note")).small().color(MUTED));
+        if let Some(notice) = &state.notice {
+            ui.label(RichText::new(notice).strong());
+        }
+        show_error(ui, &state.error);
+        save = primary(ui, t("locker.save"), !busy);
+        ui.horizontal(|ui| {
+            back = ui.link(t("common.back")).clicked();
+            if busy {
+                ui.spinner();
             }
-            show_error(ui, &state.error);
-            save = primary(ui, "Enregistrer", !busy);
-            ui.horizontal(|ui| {
-                back = ui.link("Retour").clicked();
-                if busy {
-                    ui.spinner();
-                }
-            });
-        },
-    );
+        });
+    });
     // Tried on at once: the rider wears what is chosen.
     if (look, weight) != before {
         config.appearance = Some(look);
@@ -169,7 +159,7 @@ pub fn locker(
                     Reply::Profile(Client::new(&server).update_profile(&token, &profile))
                 });
             }
-            None => state.notice = Some("Enregistré sur cet ordinateur.".to_string()),
+            None => state.notice = Some(t("locker.saved_here").to_string()),
         }
     }
     if back {

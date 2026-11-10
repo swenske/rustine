@@ -28,6 +28,7 @@ use self::theme::{Footer, FooterAction, MUTED, card, field, primary, show_error,
 use crate::api::{ApiError, Client, is_unencrypted, normalize_server};
 use crate::config::Config;
 use crate::devices::Devices;
+use crate::i18n::{self, t, tr, trn};
 use crate::logfile::{self, LastRunCrashed};
 use crate::presence::Presence;
 use crate::ride::{RideOrigin, RideSession};
@@ -135,7 +136,11 @@ impl Ui {
 
     /// The address of a page of the server's website.
     fn page(&self, path: &str) -> String {
-        format!("{}{path}", normalize_server(&self.server))
+        format!(
+            "{}{path}?lang={}",
+            normalize_server(&self.server),
+            i18n::language().code()
+        )
     }
 
     fn check_server(&mut self) {
@@ -151,8 +156,10 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
+        let config = Config::load();
+        i18n::start(config.language.as_deref());
         app.init_resource::<Ui>()
-            .insert_resource(Config::load())
+            .insert_resource(config)
             .add_systems(Startup, first_screen)
             .add_systems(Update, receive)
             .add_systems(EguiPrimaryContextPass, draw);
@@ -296,9 +303,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             let initialized = info.initialized;
             ui.server_info = Some(info);
             if let Some(needed) = needed {
-                ui.error = Some(format!(
-                    "Cette version de Rustine ({ours}) est trop ancienne pour ce serveur : il faut la {needed} au moins."
-                ));
+                ui.error = Some(tr!("connect.too_old", ours = ours, needed = needed));
                 next.set(Screen::Connect);
             } else if !initialized {
                 next.set(Screen::Setup);
@@ -315,7 +320,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
         }
         Reply::Profile(Ok(user)) => {
             ui.user = Some(user);
-            ui.notice = Some("Enregistré.".to_string());
+            ui.notice = Some(t("locker.saved").to_string());
         }
         Reply::Profile(Err(e)) => ui.error = Some(e.message()),
         Reply::Directory(Ok(instances)) => {
@@ -366,7 +371,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
         }
         Reply::Registered(Err(e)) | Reply::Resent(Err(e)) => ui.error = Some(e.message()),
         Reply::Resent(Ok(())) => {
-            ui.notice = Some("Message renvoyé : regarde ta boîte mail.".to_string());
+            ui.notice = Some(t("account.sent_again").to_string());
         }
         Reply::Requests(Ok(waiting)) => ui.requests = waiting,
         // Not worth a word: the menu simply shows no count.
@@ -392,24 +397,16 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
 
 fn username_problem(name: &str) -> Option<&'static str> {
     rules::validate_username(name).err().map(|e| match e {
-        UsernameError::Length => "Le nom d'utilisateur doit faire de 3 à 32 caractères.",
-        UsernameError::Characters => {
-            "Nom d'utilisateur : minuscules, chiffres, « . », « _ » et « - » seulement."
-        }
-        UsernameError::Start => "Le nom d'utilisateur doit commencer par une lettre ou un chiffre.",
+        UsernameError::Length => t("error.username_length"),
+        UsernameError::Characters => t("error.username_characters"),
+        UsernameError::Start => t("error.username_start"),
     })
 }
 
 fn password_problem(password: &str) -> Option<String> {
     rules::validate_password(password).err().map(|e| match e {
-        PasswordError::TooShort => format!(
-            "Le mot de passe doit faire au moins {} caractères.",
-            rules::PASSWORD_MIN_CHARS
-        ),
-        PasswordError::TooLong => format!(
-            "Le mot de passe doit faire au plus {} caractères.",
-            rules::PASSWORD_MAX_CHARS
-        ),
+        PasswordError::TooShort => tr!("error.password_too_short", n = rules::PASSWORD_MIN_CHARS),
+        PasswordError::TooLong => tr!("error.password_too_long", n = rules::PASSWORD_MAX_CHARS),
     })
 }
 
@@ -464,19 +461,14 @@ fn draw(
             }
             let listed = !ui_state.directory.is_empty() && !ui_state.other_server;
             let subtitle = if listed {
-                "Ton compte vit sur l'un d'eux."
+                t("connect.subtitle_listed")
             } else {
-                "Adresse du serveur Rustine où ton compte vit."
+                t("connect.subtitle_address")
             };
-            card(ctx, "Choisir un serveur", subtitle, &footer, |ui| {
+            card(ctx, t("connect.title"), subtitle, &footer, |ui| {
                 update::notice(ui, newer);
                 if crashed.0 {
-                    ui.label(
-                        RichText::new(
-                            "Le jeu s'est arrêté brutalement la dernière fois. Ce qui s'est passé est dans « Journaux », en bas.",
-                        )
-                        .color(MUTED),
-                    );
+                    ui.label(RichText::new(t("connect.crashed")).color(MUTED));
                 }
                 if listed {
                     for instance in ui_state.directory.clone() {
@@ -494,12 +486,18 @@ fn draw(
                     }
                     show_error(ui, &ui_state.error);
                 } else {
-                    let r = field(ui, "Serveur", &mut ui_state.server, false, EXAMPLE_SERVER);
+                    let r = field(
+                        ui,
+                        t("connect.server"),
+                        &mut ui_state.server,
+                        false,
+                        EXAMPLE_SERVER,
+                    );
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     show_error(ui, &ui_state.error);
                     if (primary(
                         ui,
-                        "Se connecter",
+                        t("common.log_in"),
                         !busy && !ui_state.server.trim().is_empty(),
                     ) || enter)
                         && !busy
@@ -511,7 +509,7 @@ fn draw(
                 if busy {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Connexion…");
+                        ui.label(t("connect.connecting"));
                     });
                 }
                 ui.horizontal(|ui| {
@@ -520,12 +518,12 @@ fn draw(
                         next.set(Screen::Ride);
                     }
                     if listed {
-                        if ui.link("Autre serveur…").clicked() {
+                        if ui.link(t("connect.other_server")).clicked() {
                             ui_state.other_server = true;
                             ui_state.error = None;
                         }
                     } else if !ui_state.directory.is_empty()
-                        && ui.link("Revenir à la liste").clicked()
+                        && ui.link(t("connect.back_to_list")).clicked()
                     {
                         ui_state.other_server = false;
                         ui_state.error = None;
@@ -541,50 +539,48 @@ fn draw(
                 .unwrap_or_default();
             card(
                 ctx,
-                "Créer le compte administrateur",
-                &format!(
-                    "« {name} » n'a pas encore d'administrateur. Le code d'installation est affiché dans le journal du serveur."
-                ),
+                t("setup.title"),
+                &tr!("setup.subtitle", name = name),
                 &footer,
                 |ui| {
                     field(
                         ui,
-                        "Code d'installation",
+                        t("setup.code"),
                         &mut ui_state.code,
                         false,
                         "XXXX-XXXX-XXXX",
                     );
                     field(
                         ui,
-                        "Nom d'utilisateur",
+                        t("common.username"),
                         &mut ui_state.username,
                         false,
-                        "ex. seb",
+                        t("setup.username_hint"),
                     );
                     field(
                         ui,
-                        "Nom affiché (facultatif)",
+                        t("common.display_name_optional"),
                         &mut ui_state.display_name,
                         false,
-                        "ex. Séb",
+                        t("setup.display_name_hint"),
                     );
                     field(
                         ui,
-                        "Adresse e-mail (facultatif)",
+                        t("setup.email_optional"),
                         &mut ui_state.email,
                         false,
-                        "pour être prévenu des demandes de compte",
+                        t("setup.email_hint"),
                     );
                     field(
                         ui,
-                        "Mot de passe",
+                        t("common.password"),
                         &mut ui_state.password,
                         true,
-                        "10 caractères au moins",
+                        t("common.password_hint"),
                     );
                     field(
                         ui,
-                        "Confirmer le mot de passe",
+                        t("common.password_confirm"),
                         &mut ui_state.password_again,
                         true,
                         "",
@@ -597,7 +593,7 @@ fn draw(
                         (!ui_state.password.is_empty()).then_some(p)
                     } else if ui_state.password != ui_state.password_again {
                         (!ui_state.password_again.is_empty())
-                            .then(|| "Les deux mots de passe diffèrent.".to_string())
+                            .then(|| t("error.passwords_differ").to_string())
                     } else {
                         None
                     };
@@ -613,7 +609,7 @@ fn draw(
                         && password_problem(&ui_state.password).is_none()
                         && ui_state.password == ui_state.password_again
                         && address_ok;
-                    if primary(ui, "Créer le compte administrateur", ready && !busy) {
+                    if primary(ui, t("setup.title"), ready && !busy) {
                         let server = ui_state.server.clone();
                         let req = SetupRequest {
                             code: ui_state.code.trim().to_string(),
@@ -628,7 +624,7 @@ fn draw(
                     if busy {
                         ui.spinner();
                     }
-                    if ui.link("Changer de serveur").clicked() {
+                    if ui.link(t("common.change_server")).clicked() {
                         next.set(Screen::Connect);
                     }
                 },
@@ -649,30 +645,32 @@ fn draw(
                 .is_some_and(|i| i.registration == Registration::Approval);
             card(
                 ctx,
-                "Connexion",
-                &format!("Sur « {name} »"),
+                t("login.title"),
+                &tr!("login.subtitle", name = name),
                 &footer,
                 |ui| {
                     update::notice(ui, newer);
-                    field(ui, "Nom d'utilisateur", &mut ui_state.username, false, "");
-                    let r = field(ui, "Mot de passe", &mut ui_state.password, true, "");
+                    field(ui, t("common.username"), &mut ui_state.username, false, "");
+                    let r = field(ui, t("common.password"), &mut ui_state.password, true, "");
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     unencrypted_notice(ui, &ui_state.server);
                     show_error(ui, &ui_state.error);
                     let ready =
                         !ui_state.username.trim().is_empty() && !ui_state.password.is_empty();
-                    if (primary(ui, "Se connecter", ready && !busy) || (enter && ready)) && !busy {
+                    if (primary(ui, t("common.log_in"), ready && !busy) || (enter && ready))
+                        && !busy
+                    {
                         ui_state.login();
                     }
                     if busy {
                         ui.spinner();
                     }
                     ui.horizontal(|ui| {
-                        if takes_accounts && ui.link("Créer un compte").clicked() {
+                        if takes_accounts && ui.link(t("login.create_account")).clicked() {
                             ui_state.error = None;
                             next.set(Screen::Register);
                         }
-                        if ui.link("Mot de passe oublié ?").clicked() {
+                        if ui.link(t("login.forgot")).clicked() {
                             ui.ctx()
                                 .open_url(egui::OpenUrl::new_tab(ui_state.page("/reset")));
                         }
@@ -681,7 +679,7 @@ fn draw(
                         if try_without_account(ui) {
                             *origin = RideOrigin(here);
                             next.set(Screen::Ride);
-                        } else if ui.link("Changer de serveur").clicked() {
+                        } else if ui.link(t("common.change_server")).clicked() {
                             next.set(Screen::Connect);
                         }
                     });
@@ -700,55 +698,62 @@ fn draw(
                 .clone()
                 .unwrap_or_else(|| host(&ui_state.server));
             let role = match &user {
-                Some(u) if u.is_admin => format!("{}@{home} · administrateur", u.username),
+                Some(u) if u.is_admin => {
+                    tr!("menu.administrator", who = format!("{}@{home}", u.username))
+                }
                 Some(u) => format!("{}@{home}", u.username),
                 None => String::new(),
             };
             let token = config.token.clone();
-            card(ctx, &format!("Salut {display} !"), &role, &footer, |ui| {
-                if primary(ui, "Rouler au vélodrome", true) {
-                    *origin = RideOrigin(Screen::Menu);
-                    next.set(Screen::Ride);
-                }
-                if ui.button("Vestiaire").clicked() {
-                    ui_state.notice = None;
-                    next.set(Screen::Locker);
-                }
-                ui.add_space(4.0);
-                devices_panel(ui, &devices);
-                ui.add_space(4.0);
-                if user.as_ref().is_some_and(|u| u.is_admin) {
+            card(
+                ctx,
+                &tr!("menu.hello", name = display),
+                &role,
+                &footer,
+                |ui| {
+                    if primary(ui, t("menu.ride"), true) {
+                        *origin = RideOrigin(Screen::Menu);
+                        next.set(Screen::Ride);
+                    }
+                    if ui.button(t("menu.locker")).clicked() {
+                        ui_state.notice = None;
+                        next.set(Screen::Locker);
+                    }
+                    ui.add_space(4.0);
+                    devices_panel(ui, &devices);
+                    ui.add_space(4.0);
+                    if user.as_ref().is_some_and(|u| u.is_admin) {
+                        ui.horizontal(|ui| {
+                            if ui.button(t("menu.administration")).clicked() {
+                                ui.ctx()
+                                    .open_url(egui::OpenUrl::new_tab(ui_state.page("/admin")));
+                            }
+                            let waiting = match ui_state.requests {
+                                0 => String::new(),
+                                n => trn!("menu.requests", n),
+                            };
+                            ui.label(RichText::new(waiting).strong());
+                        });
+                    }
                     ui.horizontal(|ui| {
-                        if ui.button("Administration").clicked() {
-                            ui.ctx()
-                                .open_url(egui::OpenUrl::new_tab(ui_state.page("/admin")));
+                        if ui
+                            .add_enabled(!busy, egui::Button::new(t("menu.log_out")))
+                            .clicked()
+                        {
+                            let server = ui_state.server.clone();
+                            if let Some(token) = token.clone() {
+                                ui_state.run(move || {
+                                    let _ = Client::new(&server).logout(&token);
+                                    Reply::LoggedOut
+                                });
+                            }
                         }
-                        let waiting = match ui_state.requests {
-                            0 => String::new(),
-                            1 => "1 demande de compte en attente".to_string(),
-                            n => format!("{n} demandes de compte en attente"),
-                        };
-                        ui.label(RichText::new(waiting).strong());
+                        if ui.button(t("menu.quit")).clicked() {
+                            exit.write(AppExit::Success);
+                        }
                     });
-                }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!busy, egui::Button::new("Se déconnecter"))
-                        .clicked()
-                    {
-                        let server = ui_state.server.clone();
-                        if let Some(token) = token.clone() {
-                            ui_state.run(move || {
-                                let _ = Client::new(&server).logout(&token);
-                                Reply::LoggedOut
-                            });
-                        }
-                    }
-                    if ui.button("Quitter").clicked() {
-                        exit.write(AppExit::Success);
-                    }
-                });
-            })
+                },
+            )
         }
         Screen::Ride => {
             hud(ctx, &session, &devices, &presence, args.demo);
@@ -766,6 +771,11 @@ fn apply_footer(action: Option<FooterAction>, config: &mut Config) {
             config.low_graphics = low;
             let _ = config.save();
         }
+        Some(FooterAction::SetLanguage(lang)) => {
+            i18n::set_language(lang);
+            config.language = Some(lang.code().to_string());
+            let _ = config.save();
+        }
         None => {}
     }
 }
@@ -773,17 +783,13 @@ fn apply_footer(action: Option<FooterAction>, config: &mut Config) {
 /// The way into a ride without an account: the trainer if there is one,
 /// the keyboard otherwise, and back to the same screen afterwards.
 fn try_without_account(ui: &mut egui::Ui) -> bool {
-    ui.button("Essayer sans compte").clicked()
+    ui.button(t("connect.try_without_account")).clicked()
 }
 
 /// Says so when the password is about to travel in clear.
 fn unencrypted_notice(ui: &mut egui::Ui, server: &str) {
     if is_unencrypted(server) {
-        ui.label(
-            RichText::new("Connexion non chiffrée : à réserver au réseau local.")
-                .small()
-                .color(MUTED),
-        );
+        ui.label(RichText::new(t("connect.unencrypted")).small().color(MUTED));
     }
 }
 
@@ -807,17 +813,17 @@ fn devices_panel(ui: &mut egui::Ui, devices: &Devices) {
                             RichText::new(format!("● {v}"))
                                 .color(Color32::from_rgb(0x2a, 0x9d, 0x8f)),
                         ),
-                        None => ui.label(RichText::new("○ pas trouvé").color(MUTED)),
+                        None => ui.label(RichText::new(t("devices.not_found")).color(MUTED)),
                     };
                 });
             };
-            line(ui, "Home-trainer", devices.trainer.clone());
+            line(ui, t("devices.trainer"), devices.trainer.clone());
             line(
                 ui,
-                "Manettes",
+                t("devices.controllers"),
                 (!devices.controllers.is_empty()).then(|| devices.controllers.join(", ")),
             );
-            line(ui, "Cardio", devices.heart_strap.clone());
+            line(ui, t("devices.heart"), devices.heart_strap.clone());
             ui.label(RichText::new(&devices.status).small().color(MUTED));
         });
 }

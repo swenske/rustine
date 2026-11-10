@@ -5,6 +5,7 @@ use bevy_egui::egui::{self, RichText};
 use rustine_net::version::Version;
 
 use super::theme::{Footer, FooterAction, MUTED, card, primary, show_error};
+use crate::i18n::{t, tr};
 use crate::update::{Offer, Stage};
 
 /// What the player decided on the update screen.
@@ -14,7 +15,10 @@ pub enum Choice {
 }
 
 fn megabytes(bytes: u64) -> String {
-    format!("{:.0} Mo", bytes as f64 / 1_048_576.0)
+    tr!(
+        "common.megabytes",
+        n = format!("{:.0}", bytes as f64 / 1_048_576.0)
+    )
 }
 
 /// The share of a download that is done, 0 to 1.
@@ -37,8 +41,8 @@ pub fn screen(
     let action = match stage {
         Stage::Downloading { offer, received } => card(
             ctx,
-            "Mise à jour",
-            &format!("Rustine {} arrive.", offer.version),
+            t("update.title"),
+            &tr!("update.arriving", version = offer.version),
             footer,
             |ui| {
                 notes(ui, offer);
@@ -49,10 +53,10 @@ pub fn screen(
                         .corner_radius(9),
                 );
                 ui.label(
-                    RichText::new(format!(
-                        "{} sur {}. Le jeu redémarre tout seul à la fin.",
-                        megabytes(*received),
-                        megabytes(total)
+                    RichText::new(tr!(
+                        "update.progress",
+                        received = megabytes(*received),
+                        total = megabytes(total)
                     ))
                     .color(MUTED),
                 );
@@ -60,27 +64,27 @@ pub fn screen(
         ),
         Stage::Installing(offer) => card(
             ctx,
-            "Mise à jour",
-            &format!("Installation de Rustine {}.", offer.version),
+            t("update.title"),
+            &tr!("update.installing", version = offer.version),
             footer,
             |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Le jeu se ferme et redémarre.");
+                    ui.label(t("update.restarting"));
                 });
             },
         ),
         Stage::Failed { offer, reason } => card(
             ctx,
-            "Mise à jour",
-            &format!("Rustine {} n'a pas pu s'installer.", offer.version),
+            t("update.title"),
+            &tr!("update.failed", version = offer.version),
             footer,
             |ui| {
                 show_error(ui, &Some(reason.clone()));
-                if primary(ui, "Réessayer", true) {
+                if primary(ui, t("update.retry"), true) {
                     choice = Some(Choice::Retry(offer.clone()));
                 }
-                if ui.button("Continuer sans mettre à jour").clicked() {
+                if ui.button(t("update.skip")).clicked() {
                     choice = Some(Choice::Continue);
                 }
             },
@@ -100,12 +104,7 @@ fn notes(ui: &mut egui::Ui, offer: &Offer) {
 /// install by itself.
 pub fn notice(ui: &mut egui::Ui, newer: Option<Version>) {
     if let Some(version) = newer {
-        ui.label(
-            RichText::new(format!(
-                "Rustine {version} est disponible, à télécharger sur le site."
-            ))
-            .color(MUTED),
-        );
+        ui.label(RichText::new(tr!("update.available", version = version)).color(MUTED));
     }
 }
 

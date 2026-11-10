@@ -31,6 +31,7 @@ use sha2::{Digest, Sha256};
 
 use crate::Args;
 use crate::config::Config;
+use crate::i18n::t;
 
 /// Where releases are announced, e.g. `https://rustine.example.org/download`.
 const UPDATE_URL: Option<&str> = option_env!("RUSTINE_UPDATE_URL");
@@ -391,7 +392,7 @@ fn start(args: Res<Args>, mut config: ResMut<Config>, mut updater: ResMut<Update
         updater.stage = Stage::Downloading {
             offer: Offer {
                 version,
-                notes: "Les nouveautés de la version s'affichent ici.".to_string(),
+                notes: t("update.preview_notes").to_string(),
                 asset: Some(asset),
             },
             received: 5_200_000,
@@ -457,7 +458,7 @@ fn follow(
                 } else {
                     updater.stage = Stage::Failed {
                         offer,
-                        reason: "La dernière tentative n'a pas abouti.".to_string(),
+                        reason: t("update.last_try_failed").to_string(),
                     };
                 }
             }
@@ -481,7 +482,7 @@ fn follow(
                         warn!("update to {}: {reason}", offer.version);
                         updater.stage = Stage::Failed {
                             offer,
-                            reason: "Le téléchargement n'a pas abouti.".to_string(),
+                            reason: t("update.download_failed").to_string(),
                         };
                     }
                 }

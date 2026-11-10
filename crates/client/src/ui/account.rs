@@ -10,11 +10,10 @@ use super::theme::{Footer, FooterAction, MUTED, card, field, primary, show_error
 use super::{Reply, Ui, password_problem, unencrypted_notice, username_problem};
 use crate::Screen;
 use crate::api::Client;
+use crate::i18n::{t, tr};
 
 fn email_problem(email: &str) -> Option<&'static str> {
-    rules::validate_email(email)
-        .err()
-        .map(|_| "Cette adresse e-mail n'a pas l'air valable.")
+    rules::validate_email(email).err().map(|_| t("error.email"))
 }
 
 /// What is wrong with the form, for the first field that is filled in and
@@ -37,7 +36,7 @@ fn form_problem(state: &Ui) -> Option<String> {
         }
     }
     if !state.password_again.is_empty() && state.password != state.password_again {
-        return Some("Les deux mots de passe diffèrent.".to_string());
+        return Some(t("error.passwords_differ").to_string());
     }
     None
 }
@@ -65,59 +64,56 @@ pub fn register(
     next: &mut NextState<Screen>,
 ) -> Option<FooterAction> {
     let busy = state.busy();
-    let subtitle = format!(
-        "Sur « {} ». Un administrateur validera ta demande.",
-        server_name(state)
-    );
-    card(ctx, "Créer un compte", &subtitle, footer, |ui| {
+    let subtitle = tr!("register.subtitle", name = server_name(state));
+    card(ctx, t("register.title"), &subtitle, footer, |ui| {
         field(
             ui,
-            "Nom d'utilisateur",
+            t("common.username"),
             &mut state.username,
             false,
-            "ex. lea",
+            t("register.username_hint"),
         );
         field(
             ui,
-            "Nom affiché (facultatif)",
+            t("common.display_name_optional"),
             &mut state.display_name,
             false,
-            "ex. Léa",
+            t("register.display_name_hint"),
         );
         field(
             ui,
-            "Adresse e-mail",
+            t("register.email"),
             &mut state.email,
             false,
-            "un lien y sera envoyé",
+            t("register.email_hint"),
         );
         field(
             ui,
-            "Mot de passe",
+            t("common.password"),
             &mut state.password,
             true,
-            "10 caractères au moins",
+            t("common.password_hint"),
         );
         field(
             ui,
-            "Confirmer le mot de passe",
+            t("common.password_confirm"),
             &mut state.password_again,
             true,
             "",
         );
         field(
             ui,
-            "Un mot pour l'administrateur (facultatif)",
+            t("register.message"),
             &mut state.message,
             false,
-            "ex. je roule avec Seb",
+            t("register.message_hint"),
         );
         if let Some(problem) = form_problem(state) {
             ui.label(RichText::new(problem).color(MUTED));
         }
         unencrypted_notice(ui, &state.server);
         show_error(ui, &state.error);
-        if primary(ui, "Demander mon compte", form_ready(state) && !busy) {
+        if primary(ui, t("register.ask"), form_ready(state) && !busy) {
             let server = state.server.clone();
             let optional = |text: &str| Some(text.trim().to_string()).filter(|t| !t.is_empty());
             let req = RegisterRequest {
@@ -132,7 +128,7 @@ pub fn register(
         if busy {
             ui.spinner();
         }
-        if ui.link("J'ai déjà un compte").clicked() {
+        if ui.link(t("register.have_account")).clicked() {
             next.set(Screen::Login);
         }
     })
@@ -151,40 +147,37 @@ pub fn status(
         ui.label(RichText::new(text).color(MUTED));
     };
     let back = |ui: &mut egui::Ui, next: &mut NextState<Screen>| {
-        if ui.link("Retour à la connexion").clicked() {
+        if ui.link(t("register.back_to_login")).clicked() {
             next.set(Screen::Login);
         }
     };
     match state.account_state {
         Some(AccountState::Unverified) => card(
             ctx,
-            "Regarde ta boîte mail",
-            "Il reste à confirmer ton adresse e-mail.",
+            t("account.unverified_title"),
+            t("account.unverified_subtitle"),
             footer,
             |ui| {
-                ui.label(
-                    "Un message t'a été envoyé : ouvre le lien qu'il contient, puis reviens ici. \
-                     Il est valable 48 heures ; pense à regarder dans les indésirables.",
-                );
+                ui.label(t("account.unverified_text"));
                 if let Some(notice) = &state.notice {
                     ui.label(RichText::new(notice).strong());
                 }
                 show_error(ui, &state.error);
-                if primary(ui, "C'est fait : me connecter", !busy) {
+                if primary(ui, t("account.done_log_in"), !busy) {
                     state.login();
                 }
                 ui.add_space(4.0);
                 field(
                     ui,
-                    "Rien reçu ? Vérifie l'adresse, ou corrige-la",
+                    t("account.nothing_received"),
                     &mut state.email,
                     false,
-                    "l'adresse donnée à l'inscription",
+                    t("account.address_hint"),
                 );
                 let address = state.email.trim().to_string();
                 let sendable = address.is_empty() || email_problem(&address).is_none();
                 ui.horizontal(|ui| {
-                    let again = egui::Button::new("Renvoyer le message");
+                    let again = egui::Button::new(t("account.send_again"));
                     if ui.add_enabled(sendable && !busy, again).clicked() {
                         let server = state.server.clone();
                         let req = ResendRequest {
@@ -203,16 +196,13 @@ pub fn status(
         ),
         Some(AccountState::Pending) => card(
             ctx,
-            "Demande en attente",
-            "Ton adresse e-mail est confirmée.",
+            t("account.pending_title"),
+            t("account.pending_subtitle"),
             footer,
             |ui| {
-                ui.label(
-                    "Un administrateur doit maintenant valider ton compte. \
-                     Tu recevras un e-mail dès que c'est fait.",
-                );
+                ui.label(t("account.pending_text"));
                 show_error(ui, &state.error);
-                if primary(ui, "Réessayer de me connecter", !busy) {
+                if primary(ui, t("account.try_again"), !busy) {
                     state.login();
                 }
                 if busy {
@@ -221,18 +211,12 @@ pub fn status(
                 back(ui, next);
             },
         ),
-        Some(AccountState::Rejected) => card(ctx, "Demande refusée", "", footer, |ui| {
-            muted(
-                ui,
-                "Les administrateurs de ce serveur n'ont pas retenu ta demande de compte.",
-            );
+        Some(AccountState::Rejected) => card(ctx, t("account.rejected_title"), "", footer, |ui| {
+            muted(ui, t("account.rejected_text"));
             back(ui, next);
         }),
-        _ => card(ctx, "Compte désactivé", "", footer, |ui| {
-            muted(
-                ui,
-                "Ce compte a été désactivé par un administrateur du serveur.",
-            );
+        _ => card(ctx, t("account.disabled_title"), "", footer, |ui| {
+            muted(ui, t("account.disabled_text"));
             back(ui, next);
         }),
     }

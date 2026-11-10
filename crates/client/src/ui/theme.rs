@@ -3,6 +3,8 @@
 
 use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, TextStyle};
 
+use crate::i18n::{self, Lang, t, tr};
+
 // Palette for the interface: warm paper, dark ink, a coral accent.
 pub const PAPER: Color32 = Color32::from_rgb(0xfb, 0xf5, 0xea);
 pub const INK: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x42);
@@ -62,6 +64,7 @@ pub struct Footer {
 pub enum FooterAction {
     OpenLogs,
     SetLowGraphics(bool),
+    SetLanguage(Lang),
 }
 
 pub fn card(
@@ -101,20 +104,29 @@ pub fn card(
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;
                         let small = |text: &str| RichText::new(text).size(12.0);
-                        ui.label(
-                            small(concat!("Version ", env!("CARGO_PKG_VERSION"))).color(MUTED),
-                        );
-                        if ui.link(small("Journaux")).clicked() {
+                        let version = tr!("footer.version", version = env!("CARGO_PKG_VERSION"));
+                        ui.label(small(&version).color(MUTED));
+                        if ui.link(small(t("footer.logs"))).clicked() {
                             action = Some(FooterAction::OpenLogs);
                         }
                         let mut low = footer.low_graphics || footer.low_graphics_forced;
-                        let toggle = egui::Checkbox::new(&mut low, small("Mode léger"));
+                        let toggle = egui::Checkbox::new(&mut low, small(t("footer.low_graphics")));
                         if ui
                             .add_enabled(!footer.low_graphics_forced, toggle)
-                            .on_hover_text("Graphismes allégés, pour les ordinateurs modestes.")
+                            .on_hover_text(t("footer.low_graphics_hint"))
                             .changed()
                         {
                             action = Some(FooterAction::SetLowGraphics(low));
+                        }
+                        // The languages, each under its own name.
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for lang in Lang::ALL {
+                            let code = lang.code().to_uppercase();
+                            if lang == i18n::language() {
+                                ui.label(small(&code).strong());
+                            } else if ui.link(small(&code)).on_hover_text(lang.name()).clicked() {
+                                action = Some(FooterAction::SetLanguage(lang));
+                            }
                         }
                     });
                 });

@@ -10,6 +10,7 @@ use rustine_proto::DeviceKind;
 use rustine_proto::zwift::{AnalogInput, RideState};
 
 use crate::Args;
+use crate::i18n::{t, tr};
 
 /// Readings older than this are treated as gone (the trainer stopped
 /// talking).
@@ -89,10 +90,10 @@ impl Plugin for DevicesPlugin {
 
 fn start(args: Res<Args>, mut devices: ResMut<Devices>) {
     if args.no_bluetooth {
-        devices.status = "Bluetooth désactivé".to_string();
+        devices.status = t("devices.bluetooth_off").to_string();
         return;
     }
-    devices.status = "Bluetooth : démarrage…".to_string();
+    devices.status = t("devices.bluetooth_starting").to_string();
     devices.feed = Some(Mutex::new(Feed::start(args.adapter)));
 }
 
@@ -120,7 +121,7 @@ fn drain(time: Res<Time<Real>>, mut devices: ResMut<Devices>) {
         match event {
             Event::Status(s) => devices.status = s,
             Event::Connected { device } => {
-                devices.status = format!("Connecté : {}", device.name);
+                devices.status = tr!("devices.connected", name = device.name);
                 match device.kind {
                     DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
                         devices.trainer = Some(device.name)
@@ -132,7 +133,7 @@ fn drain(time: Res<Time<Real>>, mut devices: ResMut<Devices>) {
                 }
             }
             Event::Disconnected { device } => {
-                devices.status = format!("Déconnecté : {}", device.name);
+                devices.status = tr!("devices.disconnected", name = device.name);
                 match device.kind {
                     DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => devices.trainer = None,
                     DeviceKind::ZwiftController(t) => {

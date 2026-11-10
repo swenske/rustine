@@ -10,6 +10,7 @@ mod config;
 mod devices;
 mod environment;
 mod geometry;
+mod i18n;
 mod icon;
 mod logfile;
 mod presence;

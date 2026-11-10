@@ -34,6 +34,10 @@ pub struct Config {
     /// The cyclist's weight, kg: what the physics moves, with the bike.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_kg: Option<f32>,
+    /// The language chosen in the menus (`fr`, `en`, `de`); without one,
+    /// the computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// The update tried last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_attempt: Option<Attempt>,

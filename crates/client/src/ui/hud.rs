@@ -4,6 +4,7 @@ use bevy_egui::egui::{self, Align2, Color32, CornerRadius, RichText};
 
 use super::theme::ACCENT;
 use crate::devices::Devices;
+use crate::i18n::{number, t, tr, trn};
 use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 
@@ -13,11 +14,11 @@ const RIDERS_SHOWN: usize = 8;
 /// Where another rider is, in words.
 fn gap_text(gap_m: f32) -> String {
     if gap_m.abs() < 2.0 {
-        "à ta hauteur".to_string()
+        t("hud.level").to_string()
     } else if gap_m > 0.0 {
-        format!("{gap_m:.0} m devant")
+        tr!("hud.ahead", m = format!("{gap_m:.0}"))
     } else {
-        format!("{:.0} m derrière", -gap_m)
+        tr!("hud.behind", m = format!("{:.0}", -gap_m))
     }
 }
 
@@ -55,11 +56,15 @@ pub fn hud(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 26.0;
                     for (name, value, u) in [
-                        ("PUISSANCE", format!("{:.0}", session.power_w), "W"),
-                        ("CADENCE", format!("{:.0}", session.cadence_rpm), "tr/min"),
+                        (t("hud.power"), format!("{:.0}", session.power_w), "W"),
                         (
-                            "VITESSE",
-                            format!("{:.1}", session.motion.speed_kmh()),
+                            t("hud.cadence"),
+                            format!("{:.0}", session.cadence_rpm),
+                            t("hud.cadence_unit"),
+                        ),
+                        (
+                            t("hud.speed"),
+                            number(f64::from(session.motion.speed_kmh()), 1),
                             "km/h",
                         ),
                     ] {
@@ -73,7 +78,7 @@ pub fn hud(
                     }
                     if let Some(hr) = session.heart_rate {
                         ui.vertical(|ui| {
-                            ui.label(label("CARDIO"));
+                            ui.label(label(t("hud.heart")));
                             ui.horizontal(|ui| {
                                 ui.label(big(hr.to_string()));
                                 ui.label(unit("bpm"));
@@ -83,7 +88,12 @@ pub fn hud(
                     if session.brake > 0.05 {
                         ui.vertical(|ui| {
                             ui.label(label(""));
-                            ui.label(RichText::new("FREIN").size(26.0).strong().color(ACCENT));
+                            ui.label(
+                                RichText::new(t("hud.brake"))
+                                    .size(26.0)
+                                    .strong()
+                                    .color(ACCENT),
+                            );
                         });
                     }
                 });
@@ -98,14 +108,14 @@ pub fn hud(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 26.0;
                     for (name, value, u) in [
-                        ("TOURS", session.laps().to_string(), ""),
+                        (t("hud.laps"), session.laps().to_string(), ""),
                         (
-                            "DISTANCE",
-                            format!("{:.2}", session.motion.distance_m / 1000.0),
+                            t("hud.distance"),
+                            number(session.motion.distance_m / 1000.0, 2),
                             "km",
                         ),
                         (
-                            "TEMPS",
+                            t("hud.time"),
                             format!(
                                 "{}:{:02}:{:02}",
                                 elapsed / 3600,
@@ -133,11 +143,11 @@ pub fn hud(
     let others = presence.others(session.track_m());
     let word = match presence.link() {
         Link::Off => None,
-        Link::Connecting => Some("Connexion à la piste…"),
-        Link::Lost => Some("Connexion perdue : nouvel essai…"),
-        Link::Unsupported => Some("Ce serveur ne fait pas encore rouler à plusieurs."),
-        Link::Refused => Some("Session expirée : reconnecte-toi pour rouler à plusieurs."),
-        Link::Online if others.is_empty() => Some("Seul sur la piste pour l'instant."),
+        Link::Connecting => Some(t("hud.connecting")),
+        Link::Lost => Some(t("hud.lost")),
+        Link::Unsupported => Some(t("hud.unsupported")),
+        Link::Refused => Some(t("hud.refused")),
+        Link::Online if others.is_empty() => Some(t("hud.alone")),
         Link::Online => None,
     };
     if word.is_some() || !others.is_empty() {
@@ -149,7 +159,7 @@ pub fn hud(
                         ui.label(unit(word));
                         return;
                     }
-                    ui.label(label("SUR LA PISTE"));
+                    ui.label(label(t("hud.riders")));
                     egui::Grid::new("hud-riders-grid")
                         .num_columns(3)
                         .spacing([18.0, 4.0])
@@ -167,10 +177,7 @@ pub fn hud(
                             }
                         });
                     if others.len() > RIDERS_SHOWN {
-                        ui.label(label(&format!(
-                            "et {} de plus",
-                            others.len() - RIDERS_SHOWN
-                        )));
+                        ui.label(label(&trn!("hud.more", others.len() - RIDERS_SHOWN)));
                     }
                 });
             });
@@ -183,11 +190,9 @@ pub fn hud(
                 panel(200).show(ui, |ui| {
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                "Manettes non connectées : appuie sur un bouton de chaque manette pour les réveiller",
-                            )
-                            .size(15.0)
-                            .color(Color32::from_rgb(0xf4, 0xa2, 0x61)),
+                            RichText::new(t("hud.controllers_asleep"))
+                                .size(15.0)
+                                .color(Color32::from_rgb(0xf4, 0xa2, 0x61)),
                         )
                         .extend(),
                     );
@@ -195,19 +200,17 @@ pub fn hud(
             });
     }
     let source = match session.source {
-        PowerSource::Trainer => format!(
-            "Home-trainer : {}",
-            devices.trainer.clone().unwrap_or_default()
+        PowerSource::Trainer => tr!(
+            "hud.source_trainer",
+            name = devices.trainer.clone().unwrap_or_default()
         ),
-        PowerSource::Simulated => "Démo : puissance simulée".to_string(),
-        PowerSource::Keyboard => {
-            "Pas de home-trainer : touches haut / bas pour la puissance".to_string()
-        }
+        PowerSource::Simulated => t("hud.source_simulated").to_string(),
+        PowerSource::Keyboard => t("hud.source_keyboard").to_string(),
     };
     let hint = if demo {
-        "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : quitter"
+        t("hud.hint_quit")
     } else {
-        "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : menu"
+        t("hud.hint_menu")
     };
     egui::Area::new(egui::Id::new("hud-bottom"))
         .anchor(Align2::CENTER_BOTTOM, [0.0, -20.0])

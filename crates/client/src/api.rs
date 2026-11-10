@@ -10,6 +10,8 @@ use rustine_net::directory::{self, Instance};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::i18n::{language, t, tr};
+
 /// Why a call failed, worded for the player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApiError {
@@ -50,8 +52,8 @@ impl ApiError {
 
     pub fn message(&self) -> String {
         match self {
-            Self::Network(e) => format!("Impossible de joindre le serveur ({e})."),
-            Self::NotRustine => "Il n'y a pas de serveur Rustine à cette adresse.".to_string(),
+            Self::Network(e) => tr!("error.network", detail = e),
+            Self::NotRustine => t("error.not_rustine").to_string(),
             // Worded from the code; from the status for servers that send
             // none.
             Self::Refused {
@@ -60,54 +62,32 @@ impl ApiError {
                 message,
             } => match (code, status) {
                 (Some(ErrorCode::WrongCredentials), _) | (None, 401) => {
-                    "Nom d'utilisateur ou mot de passe incorrect.".to_string()
+                    t("error.wrong_credentials").to_string()
                 }
                 (Some(ErrorCode::WrongSetupCode), _) | (None, 403) => {
-                    "Code d'installation incorrect.".to_string()
+                    t("error.wrong_setup_code").to_string()
                 }
                 (Some(ErrorCode::AlreadySetUp), _) | (None, 409) => {
-                    "Ce serveur a déjà son administrateur.".to_string()
+                    t("error.already_set_up").to_string()
                 }
-                (Some(ErrorCode::NotLoggedIn), _) => {
-                    "Ta session a expiré : reconnecte-toi.".to_string()
-                }
-                (Some(ErrorCode::InvalidUsername), _) => {
-                    "Le serveur n'accepte pas ce nom d'utilisateur.".to_string()
-                }
-                (Some(ErrorCode::InvalidPassword), _) => {
-                    "Le serveur n'accepte pas ce mot de passe.".to_string()
-                }
-                (Some(ErrorCode::Internal), _) => {
-                    "Le serveur a eu un problème. Réessaie dans un instant.".to_string()
-                }
-                (Some(ErrorCode::InvalidEmail), _) => {
-                    "Cette adresse e-mail n'a pas l'air valable.".to_string()
-                }
-                (Some(ErrorCode::UsernameTaken), _) => {
-                    "Ce nom d'utilisateur est déjà pris.".to_string()
-                }
+                (Some(ErrorCode::NotLoggedIn), _) => t("error.not_logged_in").to_string(),
+                (Some(ErrorCode::InvalidUsername), _) => t("error.invalid_username").to_string(),
+                (Some(ErrorCode::InvalidPassword), _) => t("error.invalid_password").to_string(),
+                (Some(ErrorCode::Internal), _) => t("error.internal").to_string(),
+                (Some(ErrorCode::InvalidEmail), _) => t("error.email").to_string(),
+                (Some(ErrorCode::UsernameTaken), _) => t("error.username_taken").to_string(),
                 (Some(ErrorCode::RegistrationClosed), _) => {
-                    "Ce serveur ne prend pas de nouveaux comptes.".to_string()
+                    t("error.registration_closed").to_string()
                 }
-                (Some(ErrorCode::NotSetUp), _) => {
-                    "Ce serveur n'a pas encore d'administrateur.".to_string()
-                }
-                (Some(ErrorCode::EmailUnverified), _) => {
-                    "L'adresse e-mail de ce compte n'est pas encore confirmée.".to_string()
-                }
-                (Some(ErrorCode::PendingApproval), _) => {
-                    "Ce compte attend la validation d'un administrateur.".to_string()
-                }
-                (Some(ErrorCode::Rejected), _) => "Ce compte n'a pas été accepté.".to_string(),
-                (Some(ErrorCode::Disabled), _) => "Ce compte est désactivé.".to_string(),
-                (Some(ErrorCode::RateLimited), _) => {
-                    "Trop d'essais. Réessaie plus tard.".to_string()
-                }
-                (Some(ErrorCode::WrongState), _) => {
-                    "L'adresse de ce compte est déjà confirmée.".to_string()
-                }
+                (Some(ErrorCode::NotSetUp), _) => t("error.not_set_up").to_string(),
+                (Some(ErrorCode::EmailUnverified), _) => t("error.email_unverified").to_string(),
+                (Some(ErrorCode::PendingApproval), _) => t("error.pending_approval").to_string(),
+                (Some(ErrorCode::Rejected), _) => t("error.rejected").to_string(),
+                (Some(ErrorCode::Disabled), _) => t("error.disabled").to_string(),
+                (Some(ErrorCode::RateLimited), _) => t("error.rate_limited").to_string(),
+                (Some(ErrorCode::WrongState), _) => t("error.wrong_state").to_string(),
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
-                _ => format!("Le serveur a refusé : {message}"),
+                _ => tr!("error.refused", message = message),
             },
         }
     }
@@ -186,7 +166,10 @@ impl Client {
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str, token: Option<&str>) -> Result<T, ApiError> {
-        let mut req = self.agent.get(&self.url(path));
+        let mut req = self
+            .agent
+            .get(&self.url(path))
+            .header("Accept-Language", language().code());
         if let Some(token) = token {
             req = req.header("Authorization", &format!("Bearer {token}"));
         }
@@ -199,6 +182,7 @@ impl Client {
             .agent
             .post(&self.url(path))
             .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
@@ -232,6 +216,7 @@ impl Client {
             .agent
             .post(&self.url("/email/resend"))
             .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         if resp.status().is_success() {
@@ -250,6 +235,7 @@ impl Client {
             .put(&self.url("/me/profile"))
             .header("Authorization", &format!("Bearer {token}"))
             .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
@@ -332,30 +318,21 @@ mod tests {
         // From the code, whatever the status.
         assert_eq!(
             refused(403, Some(ErrorCode::WrongSetupCode)).message(),
-            "Code d'installation incorrect."
+            t("error.wrong_setup_code")
         );
         assert_eq!(
             refused(401, Some(ErrorCode::NotLoggedIn)).message(),
-            "Ta session a expiré : reconnecte-toi."
+            t("error.not_logged_in")
         );
         // From the status with a server that sends no code.
-        assert_eq!(
-            refused(403, None).message(),
-            "Code d'installation incorrect."
-        );
-        assert_eq!(
-            refused(401, None).message(),
-            "Nom d'utilisateur ou mot de passe incorrect."
-        );
+        assert_eq!(refused(403, None).message(), t("error.wrong_setup_code"));
+        assert_eq!(refused(401, None).message(), t("error.wrong_credentials"));
         // A code this build does not know never borrows another's wording.
         assert_eq!(
             refused(403, Some(ErrorCode::Unknown)).message(),
             "Le serveur a refusé : in English"
         );
-        assert_eq!(
-            refused(404, None).message(),
-            "Il n'y a pas de serveur Rustine à cette adresse."
-        );
+        assert_eq!(refused(404, None).message(), t("error.not_rustine"));
         assert!(refused(401, None).is_unauthorized());
         assert!(!refused(403, None).is_unauthorized());
     }
