@@ -88,10 +88,12 @@ Until an administrator exists, every start prints a new setup code; the game
 asks for it to create the administrator account (Argon2 password hashes,
 30-day session tokens stored hashed). API: `rustine_net::api`.
 
-The same port serves the website (built into the binary; `--web-dir` names
-a directory whose files replace or add to it, such as an instance's legal
-notice), the files of `--download-dir` under `/download/`, and `/healthz`
-for load balancers.
+The same port serves the website (built into the binary: home, download,
+sign-up, account, administration, privacy), the files of `--download-dir`
+under `/download/`, and `/healthz` for load balancers. `--web-dir` names a
+directory whose files replace or add to the built-in pages: that is where
+an instance puts its own legal notice, `mentions-legales.html`, which the
+public repository cannot hold.
 
 A public server sits behind a reverse proxy that terminates TLS:
 `deploy/server/compose.prod.example.yaml` is a starting point. Name the
@@ -197,7 +199,7 @@ are only read and listened to.
 6. **Rides with friends** *(started)*: a public server with its website,
    a Windows installer, the game updating itself, and accounts asked for
    with a verified e-mail address and the administrator's approval
-   *(done)*; next, the rest of the website,
+   *(done)*, from the game or the website; next,
    a directory of servers, a rider you dress yourself, then the server
    relaying positions, and drafting.
 

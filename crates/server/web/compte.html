@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mon compte · Rustine</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/site.js" defer></script>
+  <script src="/compte.js" defer></script>
+</head>
+<body>
+  <nav class="top">
+    <a class="brand" href="/">Rustine</a>
+    <a href="/telecharger">Télécharger</a>
+    <a href="/inscription">Créer un compte</a>
+    <a href="/compte">Mon compte</a>
+  </nav>
+  <main class="card">
+    <h1>Mon compte</h1>
+
+    <form id="login" hidden>
+      <label>Nom d'utilisateur
+        <input name="username" autocomplete="username" autocapitalize="none" required>
+      </label>
+      <label>Mot de passe
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">Se connecter</button></p>
+      <p class="links">
+        <a href="/inscription">Créer un compte</a> ·
+        <a href="/reset">Mot de passe oublié ?</a>
+      </p>
+    </form>
+
+    <div id="account" hidden>
+      <p>
+        <strong id="name"></strong> (<span id="username"></span>)<br>
+        <span class="meta" id="address"></span>
+      </p>
+      <p class="meta">
+        <a href="/admin" id="admin" hidden>Administration</a>
+        <button class="link" id="logout" type="button">Se déconnecter</button>
+      </p>
+
+      <form id="password">
+        <h2>Changer de mot de passe</h2>
+        <label>Mot de passe actuel
+          <input name="current" type="password" autocomplete="current-password" required>
+        </label>
+        <label>Nouveau mot de passe (10 caractères au moins)
+          <input name="new" type="password" autocomplete="new-password" minlength="10" required>
+        </label>
+        <label>Encore une fois
+          <input name="again" type="password" autocomplete="new-password" minlength="10" required>
+        </label>
+        <p class="error" hidden></p>
+        <p class="note good" hidden>Mot de passe changé. Tes autres sessions sont terminées.</p>
+        <p><button class="button quiet" type="submit">Changer mon mot de passe</button></p>
+      </form>
+
+      <form id="email">
+        <h2>Changer d'adresse e-mail</h2>
+        <label>Nouvelle adresse
+          <input name="email" type="email" autocomplete="email" maxlength="254" required>
+        </label>
+        <label>Mot de passe
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <p class="error" hidden></p>
+        <p class="note good" hidden>
+          Un message vient d'être envoyé à la nouvelle adresse : elle
+          remplacera l'actuelle quand tu auras ouvert le lien qu'il contient.
+        </p>
+        <p><button class="button quiet" type="submit">Changer mon adresse</button></p>
+      </form>
+
+      <form id="delete">
+        <h2>Supprimer mon compte</h2>
+        <p>Ton compte et tout ce qui s'y rattache sont effacés tout de suite. C'est définitif.</p>
+        <label>Mot de passe
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <p class="error" hidden></p>
+        <p><button class="button quiet" type="submit">Supprimer mon compte</button></p>
+      </form>
+    </div>
+    <p class="note good" id="deleted" hidden>Ton compte est supprimé. Bonne route !</p>
+    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+  </main>
+  <footer>
+    <a href="/mentions-legales">Mentions légales</a>
+    <a href="/confidentialite">Confidentialité</a>
+    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
+  </footer>
+</body>
+</html>

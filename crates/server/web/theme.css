@@ -22,10 +22,50 @@ body {
   margin: 0;
   min-height: 100vh;
   display: flex;
-  align-items: center;
-  padding: 24px clamp(16px, 5vw, 72px);
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px clamp(16px, 5vw, 72px);
   color: var(--ink);
   font: 18px/1.5 Ubuntu, "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* The way around the site, and the small print. */
+nav.top,
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  align-self: flex-start;
+  padding: 8px 16px;
+  background: var(--paper);
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 16%);
+  font-size: 16px;
+}
+
+nav.top a,
+footer a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+nav.top a:hover,
+footer a:hover {
+  color: var(--accent);
+}
+
+nav.top .brand {
+  color: var(--accent);
+  font-size: 16px;
+}
+
+footer {
+  margin-top: auto;
+  font-size: 14px;
+}
+
+main {
+  margin: auto 0;
 }
 
 .card {
@@ -78,11 +118,6 @@ a:focus-visible {
 
 .card.wide {
   max-width: 680px;
-}
-
-.brand a {
-  color: inherit;
-  text-decoration: none;
 }
 
 h2 {
@@ -229,4 +264,27 @@ button.link {
 .actions .button {
   padding: 6px 14px;
   font-size: 16px;
+}
+
+/* Screenshots of the game */
+.shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 18px 0;
+  border-radius: 12px;
+}
+
+p.actions {
+  margin: 16px 0;
+}
+
+/* A field for robots only: off the page, out of the tab order. */
+.trap {
+  position: absolute;
+  left: -200vw;
+}
+
+form h2 {
+  margin-top: 28px;
 }

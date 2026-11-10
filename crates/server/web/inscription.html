@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Créer un compte · Rustine</title>
+  <meta name="description" content="Demander un compte sur ce serveur Rustine.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/site.js" defer></script>
+  <script src="/inscription.js" defer></script>
+</head>
+<body>
+  <nav class="top">
+    <a class="brand" href="/">Rustine</a>
+    <a href="/telecharger">Télécharger</a>
+    <a href="/inscription">Créer un compte</a>
+    <a href="/compte">Mon compte</a>
+  </nav>
+  <main class="card">
+    <h1>Créer un compte</h1>
+    <p class="note" id="closed" hidden>
+      Ce serveur ne prend pas de nouveaux comptes pour le moment.
+    </p>
+    <form id="ask" hidden>
+      <p>
+        Tu recevras un lien pour confirmer ton adresse e-mail, puis un
+        administrateur validera ta demande.
+      </p>
+      <label>Nom d'utilisateur
+        <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false"
+               minlength="3" maxlength="32" placeholder="minuscules, chiffres, « . », « _ », « - »" required>
+      </label>
+      <label>Nom affiché (facultatif)
+        <input name="display_name" autocomplete="nickname" maxlength="64">
+      </label>
+      <label>Adresse e-mail
+        <input name="email" type="email" autocomplete="email" maxlength="254" required>
+      </label>
+      <label>Mot de passe (10 caractères au moins)
+        <input name="password" type="password" autocomplete="new-password" minlength="10" required>
+      </label>
+      <label>Encore une fois
+        <input name="again" type="password" autocomplete="new-password" minlength="10" required>
+      </label>
+      <label>Un mot pour l'administrateur (facultatif)
+        <input name="message" maxlength="500" placeholder="ex. je roule avec Seb">
+      </label>
+      <label class="trap" aria-hidden="true">Ne remplis pas ce champ
+        <input name="website" tabindex="-1" autocomplete="off">
+      </label>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">Demander mon compte</button></p>
+      <p class="meta">
+        Ce que ce serveur garde de toi : voir <a href="/confidentialite">Confidentialité</a>.
+      </p>
+    </form>
+    <p class="note good" id="sent" hidden>
+      Regarde ta boîte mail : un message vient de t'être envoyé. Ouvre le
+      lien qu'il contient pour confirmer ton adresse (il est valable
+      48 heures ; pense aux indésirables).
+    </p>
+    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+  </main>
+  <footer>
+    <a href="/mentions-legales">Mentions légales</a>
+    <a href="/confidentialite">Confidentialité</a>
+    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
+  </footer>
+</body>
+</html>
