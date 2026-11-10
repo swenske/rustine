@@ -781,6 +781,28 @@ mod tests {
         }
     }
 
+    /// The encrypted way, which nothing local exercises: against a real
+    /// HTTPS server that has no track, the handshake must succeed and the
+    /// refusal be read as an end, not as a lost connection.
+    /// `RUSTINE_TEST_TLS_SERVER=www.example.org cargo test -p rustine-client encrypted -- --ignored`
+    #[test]
+    #[ignore = "needs the network, and a server to name"]
+    fn an_encrypted_server_without_a_track_is_told_apart() {
+        let server = std::env::var("RUSTINE_TEST_TLS_SERVER").expect("RUSTINE_TEST_TLS_SERVER");
+        let url = track_url(&server).unwrap();
+        assert!(url.starts_with("wss://"), "{url}");
+        let (_outgoing, from_game) = mpsc::channel();
+        let (to_game, events) = mpsc::channel();
+        let thread = std::thread::spawn(move || link(&url, "TOKEN", &from_game, &to_game));
+        match events.recv_timeout(Duration::from_secs(30)) {
+            Ok(Event::Ended(link)) => assert!(matches!(link, Link::Unsupported | Link::Refused)),
+            Ok(Event::Lost) => panic!("the connection or its handshake failed"),
+            Ok(Event::Message(_)) => panic!("a track, there?"),
+            Err(_) => panic!("no answer in time"),
+        }
+        thread.join().unwrap();
+    }
+
     #[test]
     fn an_absent_server_is_tried_again_until_the_game_leaves() {
         // Nothing listens there: the port was only just given back.
