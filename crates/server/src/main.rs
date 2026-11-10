@@ -1,47 +1,51 @@
-//! `rustine-server`: accounts today; rides with friends and federation
-//! later.
+//! `rustine-server`: accounts, the website and downloads today; rides with
+//! friends and federation later.
 
 mod api;
+mod app;
 mod auth;
+mod cli;
 mod db;
+mod error;
+mod extract;
+mod maintenance;
+mod state;
+#[cfg(test)]
+mod testutil;
+mod web;
 
-use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
-#[derive(Parser)]
-#[command(name = "rustine-server", version, about)]
-struct Args {
-    /// Address and port to listen on.
-    #[arg(long, env = "RUSTINE_LISTEN", default_value = "0.0.0.0:7425")]
-    listen: SocketAddr,
-    /// Directory holding the database.
-    #[arg(long, env = "RUSTINE_DATA", default_value = "data")]
-    data: PathBuf,
-    /// Name shown to players when they connect.
-    #[arg(long, env = "RUSTINE_NAME", default_value = "Rustine")]
-    name: String,
+use crate::cli::{Cli, Command, Options};
+use crate::state::{AppState, Settings};
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        None | Some(Command::Serve) => serve(cli.options),
+        Some(Command::Healthcheck) => healthcheck(cli.options.listen),
+        Some(Command::Backup { file }) => backup(&cli.options.database(), &file),
+    }
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn serve(options: Options) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
-    let args = Args::parse();
 
-    std::fs::create_dir_all(&args.data)
-        .with_context(|| format!("cannot create {}", args.data.display()))?;
-    let conn = db::open(&args.data.join("rustine.db"))?;
-    let purged = db::purge_expired_sessions(&conn)?;
-    if purged > 0 {
-        tracing::info!(purged, "expired sessions removed");
-    }
+    std::fs::create_dir_all(&options.data)
+        .with_context(|| format!("cannot create {}", options.data.display()))?;
+    let backups = options.backups();
+    let conn = db::open(&options.database(), &backups)?;
     let setup = if db::has_admin(&conn)? {
         None
     } else {
@@ -50,12 +54,23 @@ async fn main() -> Result<()> {
         Some(code)
     };
 
-    let state = api::AppState::new(conn, setup, args.name, Duration::from_millis(500))?;
-    let listener = tokio::net::TcpListener::bind(args.listen)
+    let settings = Settings {
+        name: options.name,
+        trusted_proxies: options.trusted_proxies,
+        web_dir: options.web_dir,
+        download_dir: options.download_dir,
+        min_client: options.min_client,
+        failure_delay: Duration::from_millis(500),
+    };
+    let state = AppState::new(conn, setup, settings)?;
+    maintenance::spawn(state.clone(), backups);
+
+    let listener = tokio::net::TcpListener::bind(options.listen)
         .await
-        .with_context(|| format!("cannot listen on {}", args.listen))?;
-    tracing::info!(listen = %args.listen, version = env!("CARGO_PKG_VERSION"), "rustine-server ready");
-    axum::serve(listener, api::router(state))
+        .with_context(|| format!("cannot listen on {}", options.listen))?;
+    tracing::info!(listen = %options.listen, version = env!("CARGO_PKG_VERSION"), "rustine-server ready");
+    let service = app::app(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service)
         .with_graceful_shutdown(shutdown())
         .await?;
     tracing::info!("stopped");
@@ -92,13 +107,101 @@ async fn shutdown() {
     }
 }
 
+/// Asks the server listening on `listen`, on this machine, whether it can
+/// serve.
+fn healthcheck(listen: SocketAddr) -> Result<()> {
+    let mut target = listen;
+    if target.ip().is_unspecified() {
+        target.set_ip(match target {
+            SocketAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
+            SocketAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
+        });
+    }
+    let timeout = Duration::from_secs(3);
+    let mut stream = TcpStream::connect_timeout(&target, timeout)
+        .with_context(|| format!("no server on {target}"))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
+    // In one write: one packet, and a server that answers and closes after
+    // its first read does not reset the connection.
+    let request = format!(
+        "GET {} HTTP/1.0\r\nHost: localhost\r\n\r\n",
+        app::HEALTH_PATH
+    );
+    stream.write_all(request.as_bytes())?;
+    let mut answer = String::new();
+    stream
+        .take(256)
+        .read_to_string(&mut answer)
+        .context("no answer")?;
+    let status_line = answer.lines().next().unwrap_or_default();
+    if status_line.split(' ').nth(1) != Some("200") {
+        bail!("unhealthy: {status_line}");
+    }
+    Ok(())
+}
+
+fn backup(database: &Path, file: &Path) -> Result<()> {
+    if file.exists() {
+        bail!("{} already exists", file.display());
+    }
+    let conn = db::open_existing(database)?;
+    db::backup_to(&conn, file)?;
+    println!("{} written", file.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use std::net::TcpListener;
+
     use super::*;
+    use crate::testutil::temp_dir;
+
+    /// A one-request HTTP server answering with `status_line`.
+    fn answer_once(status_line: &'static str) -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0u8; 1];
+            while !request.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                request.push(byte[0]);
+            }
+            assert!(request.starts_with(b"GET /healthz HTTP/1.0\r\n"));
+            let answer = format!("{status_line}\r\ncontent-length: 3\r\n\r\nok\n");
+            let _ = stream.write_all(answer.as_bytes());
+        });
+        addr
+    }
 
     #[test]
-    fn default_port_is_the_shared_one() {
-        let args = Args::parse_from(["rustine-server"]);
-        assert_eq!(args.listen.port(), rustine_net::DEFAULT_PORT);
+    fn healthcheck_follows_the_status() {
+        assert!(healthcheck(answer_once("HTTP/1.0 200 OK")).is_ok());
+        assert!(healthcheck(answer_once("HTTP/1.1 200 OK")).is_ok());
+        assert!(healthcheck(answer_once("HTTP/1.1 503 Service Unavailable")).is_err());
+        // Nothing listens there any more.
+        let gone = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert!(healthcheck(gone).is_err());
+    }
+
+    #[test]
+    fn backup_copies_an_existing_database_once() {
+        let dir = temp_dir("cli-backup");
+        let database = dir.join("rustine.db");
+        let copy = dir.join("copy.db");
+        // No database: nothing is created, nothing is copied.
+        assert!(backup(&database, &copy).is_err());
+        assert!(!database.exists() && !copy.exists());
+
+        drop(db::open(&database, &dir.join("backups")).unwrap());
+        backup(&database, &copy).unwrap();
+        assert!(!db::has_admin(&db::open_existing(&copy).unwrap()).unwrap());
+        assert!(backup(&database, &copy).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

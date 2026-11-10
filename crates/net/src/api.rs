@@ -10,6 +10,10 @@
 //!
 //! Errors carry an [`ErrorBody`]. Authenticated calls send
 //! `Authorization: Bearer <token>`.
+//!
+//! The API only grows: new fields are optional and new [`ErrorCode`]s read
+//! as [`ErrorCode::Unknown`] by older builds, because a client meets a
+//! newer server before it updates itself.
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +27,10 @@ pub struct ServerInfo {
     /// False until the administrator account exists: the client then offers
     /// the setup screen, which needs the code printed in the server's log.
     pub initialized: bool,
+    /// Oldest client version this server accepts (`MAJOR.MINOR.PATCH`), if
+    /// it has a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_client: Option<String>,
 }
 
 /// Creates the administrator account on a fresh server.
@@ -58,9 +66,29 @@ pub struct Session {
     pub user: UserInfo,
 }
 
+/// Why a call was refused, for the client to word in the player's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidUsername,
+    InvalidPassword,
+    WrongCredentials,
+    NotLoggedIn,
+    WrongSetupCode,
+    AlreadySetUp,
+    NotFound,
+    Internal,
+    /// A code this build does not know: the server is newer.
+    #[serde(other)]
+    Unknown,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorBody {
+    /// In English, for logs and for clients that do not know the code.
     pub error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<ErrorCode>,
 }
 
 #[cfg(test)]
@@ -73,5 +101,29 @@ mod tests {
         let req: SetupRequest = serde_json::from_str(json).unwrap();
         assert_eq!(req.display_name, None);
         assert_eq!(serde_json::to_string(&req).unwrap(), json);
+    }
+
+    #[test]
+    fn answers_of_an_older_server_still_read() {
+        let info: ServerInfo =
+            serde_json::from_str(r#"{"name":"Old","version":"0.1.0","initialized":true}"#).unwrap();
+        assert_eq!(info.min_client, None);
+        let body: ErrorBody = serde_json::from_str(r#"{"error":"wrong setup code"}"#).unwrap();
+        assert_eq!(body.code, None);
+    }
+
+    #[test]
+    fn error_codes_on_the_wire() {
+        let body = ErrorBody {
+            error: "wrong user name or password".into(),
+            code: Some(ErrorCode::WrongCredentials),
+        };
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            r#"{"error":"wrong user name or password","code":"wrong_credentials"}"#
+        );
+        let newer: ErrorBody =
+            serde_json::from_str(r#"{"error":"…","code":"something_new"}"#).unwrap();
+        assert_eq!(newer.code, Some(ErrorCode::Unknown));
     }
 }

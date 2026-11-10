@@ -3,19 +3,25 @@
 //! Server calls run on a background thread; the screen shows a spinner
 //! and keeps drawing while they run.
 
+mod hud;
+mod theme;
+
 use std::sync::Mutex;
 use std::sync::mpsc;
 
 use bevy::prelude::*;
-use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, RichText, TextStyle};
+use bevy_egui::egui::{self, Color32, CornerRadius, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use rustine_net::api::{LoginRequest, ServerInfo, Session, SetupRequest, UserInfo};
 use rustine_net::rules::{self, PasswordError, UsernameError};
+use rustine_net::version::Version;
 
-use crate::api::{ApiError, Client};
+use self::hud::hud;
+use self::theme::{MUTED, card, field, primary, show_error, style};
+use crate::api::{ApiError, Client, is_unencrypted};
 use crate::config::Config;
 use crate::devices::Devices;
-use crate::ride::{PowerSource, RideSession};
+use crate::ride::RideSession;
 use crate::{Args, Screen};
 
 /// Shown as an example in the server field.
@@ -80,8 +86,9 @@ impl Plugin for UiPlugin {
     }
 }
 
-/// Where the game opens: straight into the velodrome in demo mode, on the
-/// menu with a remembered session, on login or setup otherwise.
+/// Where the game opens: straight into the velodrome in demo mode,
+/// otherwise on what the remembered server allows (see [`receive`]), or on
+/// the choice of a server.
 fn first_screen(
     args: Res<Args>,
     mut config: ResMut<Config>,
@@ -100,11 +107,15 @@ fn first_screen(
     }
     ui.server = config.server.clone().unwrap_or_default();
     ui.username = config.username.clone().unwrap_or_default();
-    match (config.server.clone(), config.token.clone()) {
-        (Some(server), Some(token)) => ui.run(move || Reply::Me(Client::new(&server).me(&token))),
-        (Some(_), None) => ui.check_server(),
-        _ => {}
+    if config.server.is_some() {
+        ui.check_server();
     }
+}
+
+/// The version a server asks for, when this build is older.
+fn newer_game_needed(info: &ServerInfo, ours: &str) -> Option<Version> {
+    let needed = Version::parse(info.min_client.as_deref()?)?;
+    (Version::parse(ours)? < needed).then_some(needed)
 }
 
 fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<NextState<Screen>>) {
@@ -118,14 +129,29 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
     ui.pending = None;
     match reply {
         Reply::Server(server, Ok(info)) => {
-            config.server = Some(server);
+            // A session belongs to the server that gave it: never show its
+            // token to another one.
+            if config.server.as_deref() != Some(server.as_str()) {
+                config.token = None;
+            }
+            config.server = Some(server.clone());
             let _ = config.save();
-            next.set(if info.initialized {
-                Screen::Login
-            } else {
-                Screen::Setup
-            });
+            let ours = env!("CARGO_PKG_VERSION");
+            let needed = newer_game_needed(&info, ours);
+            let initialized = info.initialized;
             ui.server_info = Some(info);
+            if let Some(needed) = needed {
+                ui.error = Some(format!(
+                    "Cette version de Rustine ({ours}) est trop ancienne pour ce serveur : il faut la {needed} au moins."
+                ));
+                next.set(Screen::Connect);
+            } else if !initialized {
+                next.set(Screen::Setup);
+            } else if let Some(token) = config.token.clone() {
+                ui.run(move || Reply::Me(Client::new(&server).me(&token)));
+            } else {
+                next.set(Screen::Login);
+            }
         }
         Reply::Server(_, Err(e)) => {
             ui.error = Some(e.message());
@@ -150,7 +176,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             if e.is_unauthorized() {
                 config.token = None;
                 let _ = config.save();
-                ui.check_server();
+                next.set(Screen::Login);
             } else {
                 ui.error = Some(e.message());
                 next.set(Screen::Connect);
@@ -162,109 +188,6 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             ui.user = None;
             next.set(Screen::Login);
         }
-    }
-}
-
-// Palette for the interface: warm paper, dark ink, a coral accent.
-const PAPER: Color32 = Color32::from_rgb(0xfb, 0xf5, 0xea);
-const INK: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x42);
-const ACCENT: Color32 = Color32::from_rgb(0xe7, 0x6f, 0x51);
-const MUTED: Color32 = Color32::from_rgb(0x8d, 0x86, 0x7a);
-
-fn style(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::light();
-    visuals.window_fill = PAPER;
-    visuals.panel_fill = PAPER;
-    visuals.override_text_color = Some(INK);
-    visuals.window_corner_radius = CornerRadius::same(16);
-    visuals.window_stroke = egui::Stroke::NONE;
-    visuals.selection.bg_fill = ACCENT;
-    visuals.hyperlink_color = ACCENT;
-    for w in [
-        &mut visuals.widgets.inactive,
-        &mut visuals.widgets.hovered,
-        &mut visuals.widgets.active,
-        &mut visuals.widgets.noninteractive,
-    ] {
-        w.corner_radius = CornerRadius::same(10);
-    }
-    visuals.extreme_bg_color = Color32::from_rgb(0xff, 0xfd, 0xf8);
-    // Always the light, warm look, whatever the system theme.
-    ctx.set_theme(egui::Theme::Light);
-    ctx.set_visuals_of(egui::Theme::Light, visuals);
-    ctx.style_mut_of(egui::Theme::Light, |style| {
-        style
-            .text_styles
-            .insert(TextStyle::Heading, FontId::proportional(30.0));
-        style
-            .text_styles
-            .insert(TextStyle::Body, FontId::proportional(18.0));
-        style
-            .text_styles
-            .insert(TextStyle::Button, FontId::proportional(18.0));
-        style
-            .text_styles
-            .insert(TextStyle::Small, FontId::proportional(14.0));
-        style.spacing.item_spacing = egui::vec2(10.0, 10.0);
-        style.spacing.button_padding = egui::vec2(16.0, 9.0);
-        style.spacing.interact_size.y = 34.0;
-    });
-}
-
-fn card(ctx: &egui::Context, title: &str, subtitle: &str, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Area::new(egui::Id::new("card"))
-        .anchor(Align2::LEFT_CENTER, [72.0, 0.0])
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(PAPER)
-                .corner_radius(CornerRadius::same(18))
-                .inner_margin(32)
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 8],
-                    blur: 28,
-                    spread: 0,
-                    color: Color32::from_black_alpha(60),
-                })
-                .show(ui, |ui| {
-                    ui.set_width(440.0);
-                    ui.label(RichText::new("Rustine").size(16.0).color(ACCENT).strong());
-                    ui.heading(title);
-                    if !subtitle.is_empty() {
-                        ui.label(RichText::new(subtitle).color(MUTED));
-                    }
-                    ui.add_space(8.0);
-                    body(ui);
-                });
-        });
-}
-
-fn field(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut String,
-    password: bool,
-    hint: &str,
-) -> egui::Response {
-    ui.label(RichText::new(label).small().color(MUTED));
-    ui.add(
-        egui::TextEdit::singleline(value)
-            .password(password)
-            .hint_text(hint)
-            .desired_width(f32::INFINITY)
-            .margin(egui::vec2(10.0, 8.0)),
-    )
-}
-
-fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
-    let button = egui::Button::new(RichText::new(text).color(Color32::WHITE).strong())
-        .fill(ACCENT)
-        .min_size(egui::vec2(ui.available_width(), 42.0));
-    ui.add_enabled(enabled, button).clicked()
-}
-
-fn show_error(ui: &mut egui::Ui, error: &Option<String>) {
-    if let Some(e) = error {
-        ui.label(RichText::new(e).color(Color32::from_rgb(0xc0, 0x39, 0x2b)));
     }
 }
 
@@ -398,6 +321,7 @@ fn draw(
                     if let Some(p) = &problem {
                         ui.label(RichText::new(p).color(MUTED));
                     }
+                    unencrypted_notice(ui, &ui_state.server);
                     show_error(ui, &ui_state.error);
                     let ready = !ui_state.code.trim().is_empty()
                         && username_problem(ui_state.username.trim()).is_none()
@@ -433,6 +357,7 @@ fn draw(
                 field(ui, "Nom d'utilisateur", &mut ui_state.username, false, "");
                 let r = field(ui, "Mot de passe", &mut ui_state.password, true, "");
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                unencrypted_notice(ui, &ui_state.server);
                 show_error(ui, &ui_state.error);
                 let ready = !ui_state.username.trim().is_empty() && !ui_state.password.is_empty();
                 if (primary(ui, "Se connecter", ready && !busy) || (enter && ready)) && !busy {
@@ -495,6 +420,17 @@ fn draw(
     Ok(())
 }
 
+/// Says so when the password is about to travel in clear.
+fn unencrypted_notice(ui: &mut egui::Ui, server: &str) {
+    if is_unencrypted(server) {
+        ui.label(
+            RichText::new("Connexion non chiffrée : à réserver au réseau local.")
+                .small()
+                .color(MUTED),
+        );
+    }
+}
+
 fn host(server: &str) -> String {
     let s = server.split("://").last().unwrap_or(server);
     s.split([':', '/']).next().unwrap_or(s).to_string()
@@ -530,157 +466,6 @@ fn devices_panel(ui: &mut egui::Ui, devices: &Devices) {
         });
 }
 
-fn hud(ctx: &egui::Context, session: &RideSession, devices: &Devices, demo: bool) {
-    let panel = |fill_alpha: u8| {
-        egui::Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(
-                0x2b, 0x2d, 0x42, fill_alpha,
-            ))
-            .corner_radius(CornerRadius::same(14))
-            .inner_margin(egui::Margin::symmetric(18, 12))
-    };
-    let big = |v: String| RichText::new(v).size(40.0).strong().color(Color32::WHITE);
-    let unit = |v: &str| {
-        RichText::new(v)
-            .size(16.0)
-            .color(Color32::from_rgb(0xe6, 0xdf, 0xd2))
-    };
-    let label = |v: &str| {
-        RichText::new(v)
-            .size(13.0)
-            .color(Color32::from_rgb(0xb8, 0xb2, 0xa6))
-    };
-
-    egui::Area::new(egui::Id::new("hud-left"))
-        .anchor(Align2::LEFT_TOP, [24.0, 24.0])
-        .show(ctx, |ui| {
-            panel(200).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 26.0;
-                    for (name, value, u) in [
-                        ("PUISSANCE", format!("{:.0}", session.power_w), "W"),
-                        ("CADENCE", format!("{:.0}", session.cadence_rpm), "tr/min"),
-                        (
-                            "VITESSE",
-                            format!("{:.1}", session.motion.speed_kmh()),
-                            "km/h",
-                        ),
-                    ] {
-                        ui.vertical(|ui| {
-                            ui.label(label(name));
-                            ui.horizontal(|ui| {
-                                ui.label(big(value));
-                                ui.label(unit(u));
-                            });
-                        });
-                    }
-                    if let Some(hr) = session.heart_rate {
-                        ui.vertical(|ui| {
-                            ui.label(label("CARDIO"));
-                            ui.horizontal(|ui| {
-                                ui.label(big(hr.to_string()));
-                                ui.label(unit("bpm"));
-                            });
-                        });
-                    }
-                    if session.brake > 0.05 {
-                        ui.vertical(|ui| {
-                            ui.label(label(""));
-                            ui.label(RichText::new("FREIN").size(26.0).strong().color(ACCENT));
-                        });
-                    }
-                });
-            });
-        });
-
-    let elapsed = session.motion.elapsed_s as u64;
-    egui::Area::new(egui::Id::new("hud-right"))
-        .anchor(Align2::RIGHT_TOP, [-24.0, 24.0])
-        .show(ctx, |ui| {
-            panel(200).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 26.0;
-                    for (name, value, u) in [
-                        ("TOURS", session.laps().to_string(), ""),
-                        (
-                            "DISTANCE",
-                            format!("{:.2}", session.motion.distance_m / 1000.0),
-                            "km",
-                        ),
-                        (
-                            "TEMPS",
-                            format!(
-                                "{}:{:02}:{:02}",
-                                elapsed / 3600,
-                                elapsed / 60 % 60,
-                                elapsed % 60
-                            ),
-                            "",
-                        ),
-                    ] {
-                        ui.vertical(|ui| {
-                            ui.label(label(name));
-                            ui.horizontal(|ui| {
-                                ui.label(big(value));
-                                if !u.is_empty() {
-                                    ui.label(unit(u));
-                                }
-                            });
-                        });
-                    }
-                });
-            });
-        });
-
-    if devices.bluetooth_on() && devices.controllers.is_empty() {
-        egui::Area::new(egui::Id::new("hud-controllers"))
-            .anchor(Align2::CENTER_TOP, [0.0, 24.0])
-            .show(ctx, |ui| {
-                panel(200).show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(
-                                "Manettes non connectées : appuie sur un bouton de chaque manette pour les réveiller",
-                            )
-                            .size(15.0)
-                            .color(Color32::from_rgb(0xf4, 0xa2, 0x61)),
-                        )
-                        .extend(),
-                    );
-                });
-            });
-    }
-    let source = match session.source {
-        PowerSource::Trainer => format!(
-            "Home-trainer : {}",
-            devices.trainer.clone().unwrap_or_default()
-        ),
-        PowerSource::Simulated => "Démo : puissance simulée".to_string(),
-        PowerSource::Keyboard => {
-            "Pas de home-trainer : touches haut / bas pour la puissance".to_string()
-        }
-    };
-    let hint = if demo {
-        "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : quitter"
-    } else {
-        "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : menu"
-    };
-    egui::Area::new(egui::Id::new("hud-bottom"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -20.0])
-        .show(ctx, |ui| {
-            panel(190).show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!("{source}   ·   {hint}"))
-                            .size(15.0)
-                            .color(Color32::from_rgb(0xf4, 0xef, 0xe6)),
-                    )
-                    .extend(),
-                );
-            });
-        });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,6 +478,25 @@ mod tests {
             "rustine.example.org"
         );
         assert_eq!(host("https://rustine.example.org/"), "rustine.example.org");
+    }
+
+    #[test]
+    fn servers_can_ask_for_a_newer_game() {
+        let info = |min_client: Option<&str>| ServerInfo {
+            name: "Test".into(),
+            version: "0.3.0".into(),
+            initialized: true,
+            min_client: min_client.map(str::to_string),
+        };
+        assert_eq!(newer_game_needed(&info(None), "0.1.0"), None);
+        assert_eq!(
+            newer_game_needed(&info(Some("0.3.0")), "0.2.9"),
+            Some(Version::new(0, 3, 0))
+        );
+        assert_eq!(newer_game_needed(&info(Some("0.3.0")), "0.3.0"), None);
+        assert_eq!(newer_game_needed(&info(Some("0.3.0")), "0.10.0"), None);
+        // A limit this build cannot read is no limit.
+        assert_eq!(newer_game_needed(&info(Some("soon")), "0.1.0"), None);
     }
 
     #[test]

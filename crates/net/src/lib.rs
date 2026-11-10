@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod rules;
+pub mod version;
 
 /// Port a Rustine server listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 7425;

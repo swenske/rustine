@@ -1,0 +1,32 @@
+# A public server behind a reverse proxy that terminates TLS. Copy next to
+# your data, adapt, then: docker compose up -d
+#
+# The setup code for the first (administrator) account is in the log:
+#   docker compose logs rustine-server | grep "Setup code"
+# A copy of the database is written to data/backups every day (14 kept) and
+# before each schema migration; on demand:
+#   docker compose exec rustine-server rustine-server backup /data/backups/now.db
+services:
+  rustine-server:
+    image: rustine-server:0.2.0
+    restart: unless-stopped
+    # The host's network, so that the server sees the proxy's real address;
+    # it listens on RUSTINE_LISTEN. Let only the proxy reach that port.
+    network_mode: host
+    # The owner of ./data, ./download and ./site on the host.
+    user: "10001:10001"
+    volumes:
+      - ./data:/data
+      - ./download:/download:ro
+      - ./site:/site:ro
+    environment:
+      RUSTINE_NAME: "Rustine"
+      RUSTINE_LISTEN: "0.0.0.0:7425"
+      # The proxies whose X-Forwarded-For is believed, comma-separated.
+      RUSTINE_TRUSTED_PROXIES: "192.0.2.10,192.0.2.11"
+      # Installers and the update manifest, served under /download/.
+      RUSTINE_DOWNLOAD_DIR: /download
+      # Pages that replace or add to the built-in website (legal notice…).
+      RUSTINE_WEB_DIR: /site
+      # RUSTINE_MIN_CLIENT: "0.2.0"
+      RUST_LOG: info

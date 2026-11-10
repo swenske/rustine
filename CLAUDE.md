@@ -22,11 +22,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Windows), tokio, and the `rustine-hub` CLI.
 - `crates/sim`: physics shared by client and server. No I/O.
 - `crates/net`: API types and the rules both sides enforce (user names,
-  passwords). No I/O. The server answers in English; the client words the
-  same errors in French.
+  passwords, versions). No I/O. The server answers in English with an
+  `ErrorCode`; the client words the code in French. The API only grows:
+  new fields are optional (`#[serde(default)]`), because a game meets a
+  newer server before it updates.
 - `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
   tokens are stored as SHA-256 hashes; the first account needs the one-time
-  setup code printed in the log. Docker files in `deploy/server/`.
+  setup code printed in the log. It also serves the website from
+  `crates/server/web/` (built into the binary; no inline script or style,
+  the content security policy forbids them), `/download/` and `/healthz`.
+  Schema changes are new entries of `MIGRATIONS` that only add (columns,
+  tables). Docker files in `deploy/server/`.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet.

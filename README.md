@@ -78,10 +78,27 @@ Until an administrator exists, every start prints a new setup code; the game
 asks for it to create the administrator account (Argon2 password hashes,
 30-day session tokens stored hashed). API: `rustine_net::api`.
 
+The same port serves the website (built into the binary; `--web-dir` names
+a directory whose files replace or add to it, such as an instance's legal
+notice), the files of `--download-dir` under `/download/`, and `/healthz`
+for load balancers.
+
+A public server sits behind a reverse proxy that terminates TLS:
+`deploy/server/compose.prod.example.yaml` is a starting point. Name the
+proxies with `--trusted-proxies` so that the log shows the players'
+addresses rather than the proxy's; `X-Forwarded-For` is believed from
+nobody else. `--min-client` turns away games older than a version.
+
+The database is copied to `data/backups/` once a day (14 copies kept) and
+before every schema migration; `rustine-server backup FILE` writes a copy
+on demand, with the server running or not. Every option is also an
+environment variable (`rustine-server --help`).
+
 ### Game
 
 ```sh
 rustine --server rustine.example.org        # setup, login, then the menu
+rustine --server 192.0.2.10:7425            # a server on the local network
 rustine --demo                              # straight to the velodrome, no server
 rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 ```
@@ -94,7 +111,9 @@ banking), push one in to brake; on a keyboard, Left/Right and Space.
 
 `--low` turns off ambient occlusion, depth of field and TAA for weaker GPUs;
 `--no-bluetooth` skips device discovery. The server address and session are
-remembered in the user's configuration directory.
+remembered in the user's configuration directory. A server named without a
+port is reached over HTTPS; with a port, it is one on the local network,
+without encryption.
 
 ### Devices
 

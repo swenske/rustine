@@ -1,0 +1,56 @@
+//! What the server says about itself.
+
+use axum::Json;
+use axum::extract::State;
+use rustine_net::api::ServerInfo;
+
+use crate::db;
+use crate::error::ApiResult;
+use crate::state::AppState;
+
+pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> {
+    let initialized = db::has_admin(&state.db())?;
+    let settings = state.settings();
+    Ok(Json(ServerInfo {
+        name: settings.name.clone(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        initialized,
+        min_client: settings.min_client.map(|v| v.to_string()),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use rustine_net::api::{ErrorBody, ErrorCode};
+    use rustine_net::version::Version;
+
+    use super::*;
+    use crate::state::Settings;
+    use crate::testutil::{TestServer, parse};
+
+    #[tokio::test]
+    async fn says_which_clients_it_accepts() {
+        let server = TestServer::new();
+        let (_, info) = server.call("GET", "/server", None, None).await;
+        assert_eq!(parse::<ServerInfo>(info).min_client, None);
+
+        let server = TestServer::with(Settings {
+            name: "Picky".into(),
+            min_client: Some(Version::new(0, 3, 0)),
+            ..Settings::default()
+        });
+        let (_, info) = server.call("GET", "/server", None, None).await;
+        let info: ServerInfo = parse(info);
+        assert_eq!(info.name, "Picky");
+        assert_eq!(info.min_client.as_deref(), Some("0.3.0"));
+    }
+
+    #[tokio::test]
+    async fn unknown_api_paths_answer_in_json() {
+        let server = TestServer::new();
+        let (status, err) = server.call("GET", "/nothing/here", None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(parse::<ErrorBody>(err).code, Some(ErrorCode::NotFound));
+    }
+}

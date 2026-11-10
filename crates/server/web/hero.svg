@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+  <rect width="1600" height="900" fill="#f2dcb3"/>
+  <polygon points="1150,250 1195,172 1285,172 1330,250 1285,328 1195,328" fill="#f8ecd2"/>
+  <polygon points="0,610 250,440 520,590 800,470 1090,600 1370,450 1600,550 1600,900 0,900" fill="#c9cfa4"/>
+  <polygon points="0,700 310,570 620,690 930,585 1250,700 1600,615 1600,900 0,900" fill="#93b48b"/>
+  <polygon points="0,785 400,690 800,775 1200,695 1600,765 1600,900 0,900" fill="#2a9d8f"/>
+  <polygon points="0,860 1600,805 1600,900 0,900" fill="#264653"/>
+</svg>

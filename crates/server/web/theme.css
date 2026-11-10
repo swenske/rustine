@@ -1,0 +1,81 @@
+/* The game's interface colours: warm paper, dark ink, a coral accent. */
+:root {
+  --paper: #fbf5ea;
+  --ink: #2b2d42;
+  --accent: #e76f51;
+  --muted: #8d867a;
+  --sky: #f2dcb3;
+  --panel: #f3ead9;
+  --green: #2a9d8f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: var(--sky) url("/hero.svg") center bottom / cover no-repeat fixed;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  padding: 24px clamp(16px, 5vw, 72px);
+  color: var(--ink);
+  font: 18px/1.5 Ubuntu, "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.card {
+  width: 100%;
+  max-width: 504px;
+  padding: 32px;
+  background: var(--paper);
+  border-radius: 18px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 24%);
+}
+
+.brand {
+  margin: 0;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+h1 {
+  margin: 4px 0 12px;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0 0 12px;
+}
+
+.lead {
+  color: var(--ink);
+}
+
+.note {
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 10px;
+  color: var(--muted);
+}
+
+.links {
+  margin: 20px 0 0;
+  font-size: 16px;
+}
+
+a {
+  color: var(--accent);
+}
+
+a:hover,
+a:focus-visible {
+  color: var(--ink);
+}
