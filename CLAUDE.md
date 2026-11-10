@@ -123,7 +123,11 @@ with `--demo --screenshot shot.png` (add `--server <addr>` instead of
 ## Conventions
 
 - English for code, comments, docs and commit messages. Text the player
-  reads in the game is French for now (translations later).
+  reads (the game, the website, the mails) is French for now, and is to
+  exist in French, English and German: write it so that a catalogue can
+  take it over, whole sentences with named values, never pieces glued
+  together, and nothing a player reads decided by the server (it sends
+  codes, see `crates/net`).
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
   `chore:`).
 - Dependencies are declared once in the root `Cargo.toml`

@@ -219,6 +219,8 @@ are only read and listened to.
 
 Later:
 
+- **Three languages**: the game, the website and the mails in French,
+  English and German (French only for now).
 - **Route editor**, like a game's map editor: draw a route on a map (snapped
   to OpenStreetMap roads, elevation from terrain models), tune a procedural
   one (seed, parameters, hand edits), trim and align a video route.
