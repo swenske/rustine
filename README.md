@@ -69,8 +69,9 @@ used with the hardware above.
 `make check` runs what every commit must pass. `make installer` builds the
 Windows installer into `dist/` (it needs NSIS's `makensis`, and
 [cargo-about](https://github.com/EmbarkStudios/cargo-about) for the notices
-of third-party licences it ships); `make manifest BASE_URL=…` writes the
-`latest.json` the download page reads.
+of third-party licences it ships). [docs/release.md](docs/release.md) tells
+how a release is built, signed and published so that the game updates
+itself from your server.
 
 ## Usage
 
@@ -122,7 +123,9 @@ banking), push one in to brake; on a keyboard, Left/Right and Space.
 
 `--low` turns off ambient occlusion, depth of field and TAA for weaker GPUs;
 so does "Mode léger" at the bottom of the menus, which is remembered.
-`--no-bluetooth` skips device discovery. The window is 1600x900 unless the
+`--no-bluetooth` skips device discovery, `--no-update` the look for a newer
+version at start (only builds made for an instance update themselves, see
+[docs/release.md](docs/release.md)). The window is 1600x900 unless the
 screen is smaller or `--size` says otherwise. The server address and
 session are remembered in the user's configuration directory. A server named without a
 port is reached over HTTPS; with a port, it is one on the local network,
@@ -178,8 +181,8 @@ are only read and listened to.
 5. **3D worlds** *(started)*: the Bevy client and its first world, an
    open-air velodrome; next, seeded procedural roads and terrain, then real
    topography (GPX, elevation models, OpenStreetMap).
-6. **Rides with friends** *(started)*: a public server with its website
-   and a Windows installer *(done)*; next, the game updating itself,
+6. **Rides with friends** *(started)*: a public server with its website,
+   a Windows installer and the game updating itself *(done)*; next,
    sign-up with a verified e-mail address and the administrator's approval,
    a directory of servers, a rider you dress yourself, then the server
    relaying positions, and drafting.

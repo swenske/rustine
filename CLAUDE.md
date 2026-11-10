@@ -39,8 +39,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without
-  administrator rights; `/S /UPDATE` is what the game will run to update
-  itself. `crates/client/assets/icon/` holds the logo and what
+  administrator rights; `/S /UPDATE` is what the game runs to update itself
+  (`crates/client/src/update.rs`: a minisign-signed manifest, a strictly
+  newer version, a download checked against it). A change to either goes
+  through `make test-self-update` (Wine, two release builds), and
+  `docs/release.md` stays true. `crates/client/assets/icon/` holds the logo and what
   `scripts/make-icons.sh` makes of it.
 - Coming crates follow the README: `world` (routes and their sources).
   Shared logic goes in engine-independent crates; Bevy only appears in

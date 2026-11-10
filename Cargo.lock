@@ -3597,6 +3597,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "minisign-verify"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "871285dc19d8d0ebe0eef3d0e99a205f2a71363b122632cbbfa4a6c370a960ce"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4622,7 +4628,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-client"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "bevy",
@@ -4630,19 +4636,21 @@ dependencies = [
  "clap",
  "directories",
  "embed-resource",
+ "minisign-verify",
  "rustine-hub",
  "rustine-net",
  "rustine-proto",
  "rustine-sim",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
  "winit",
 ]
 
 [[package]]
 name = "rustine-hub"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "btleplug",
@@ -4656,7 +4664,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-net"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4664,14 +4672,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-proto"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "rustine-server"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4696,7 +4704,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-sim"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "rustix"

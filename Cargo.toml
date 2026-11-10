@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/server", "crates/client"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 repository = "https://gitlab.sw-servers.net/swenske/rustine"
@@ -37,6 +37,7 @@ embed-resource = "3.0.12"
 futures = "0.3.34"
 http-body-util = "0.1.5"
 include_dir = "0.7.4"
+minisign-verify = "0.3.0"
 getrandom = "0.4.3"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }

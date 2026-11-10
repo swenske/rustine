@@ -10,7 +10,7 @@ GAME_EXE := target/$(WINDOWS)/release/rustine.exe
 NOTICES := $(DIST)/THIRD-PARTY-NOTICES.txt
 INSTALLER := $(DIST)/rustine-setup-$(VERSION).exe
 
-.PHONY: check server-image client-windows notices installer manifest icons
+.PHONY: check server-image client-windows notices installer manifest icons test-installer test-self-update
 
 # What CLAUDE.md asks of every commit.
 check:
@@ -22,8 +22,11 @@ check:
 server-image:
 	docker build -f deploy/server/Dockerfile -t rustine-server:$(VERSION) .
 
-# RUSTINE_DEFAULT_SERVER, when set, is the server the game proposes at its
-# first start.
+# Three variables, read when the game is compiled, make a build an
+# instance's own (docs/release.md): RUSTINE_DEFAULT_SERVER, the server
+# proposed at the first start; RUSTINE_UPDATE_URL and RUSTINE_UPDATE_KEYS,
+# where its releases are announced and the keys that sign them. Without the
+# last two a build never updates itself.
 client-windows:
 	cargo build --release --locked -p rustine-client --target $(WINDOWS)
 
@@ -47,3 +50,13 @@ manifest: installer
 
 icons:
 	scripts/make-icons.sh
+
+# The installer's own logic under Wine: install, update over a running
+# game, uninstall.
+test-installer: installer
+	installer/windows/test-with-wine.sh $(INSTALLER)
+
+# The whole self-update under Wine, from an installed game to the next
+# version running. Slow: it builds the game twice.
+test-self-update:
+	scripts/test-self-update.sh

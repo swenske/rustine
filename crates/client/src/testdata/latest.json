@@ -1,0 +1,14 @@
+{
+  "app": "rustine",
+  "channel": "stable",
+  "version": "0.4.0",
+  "published_at": "2026-11-10T19:00:00Z",
+  "notes": "Le jeu se met à jour tout seul.",
+  "assets": {
+    "windows-x86_64": {
+      "url": "https://rustine.example.org/download/windows/rustine-setup-0.4.0.exe",
+      "size": 13067535,
+      "sha256": "4b2a7c1e9d3f5a6b8c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b"
+    }
+  }
+}

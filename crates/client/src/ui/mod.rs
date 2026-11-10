@@ -5,6 +5,7 @@
 
 mod hud;
 mod theme;
+mod update;
 
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -23,6 +24,7 @@ use crate::config::Config;
 use crate::devices::Devices;
 use crate::logfile::{self, LastRunCrashed};
 use crate::ride::{RideOrigin, RideSession};
+use crate::update::{Stage, Updater};
 use crate::{Args, Screen};
 
 /// Shown as an example in the server field.
@@ -234,6 +236,7 @@ fn draw(
     args: Res<Args>,
     crashed: Res<LastRunCrashed>,
     mut origin: ResMut<RideOrigin>,
+    mut updater: ResMut<Updater>,
     mut exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -248,6 +251,22 @@ fn draw(
         low_graphics_forced: args.low,
     };
     let here = *screen.get();
+    // An update has the screen until it is done or declined, but never
+    // during a ride.
+    if updater.busy() && here != Screen::Ride {
+        let (choice, action) = update::screen(ctx, &updater.stage, &footer);
+        match choice {
+            Some(update::Choice::Retry(offer)) => updater.install(offer, &mut config),
+            Some(update::Choice::Continue) => updater.dismiss(),
+            None => {}
+        }
+        apply_footer(action, &mut config);
+        return Ok(());
+    }
+    let newer = match &updater.stage {
+        Stage::Available(offer) => Some(offer.version),
+        _ => None,
+    };
     let action = match here {
         Screen::Connect => card(
             ctx,
@@ -255,6 +274,7 @@ fn draw(
             "Adresse du serveur Rustine où ton compte vit.",
             &footer,
             |ui| {
+                update::notice(ui, newer);
                 if crashed.0 {
                     ui.label(
                         RichText::new(
@@ -389,6 +409,7 @@ fn draw(
                 &format!("Sur « {name} »"),
                 &footer,
                 |ui| {
+                    update::notice(ui, newer);
                     field(ui, "Nom d'utilisateur", &mut ui_state.username, false, "");
                     let r = field(ui, "Mot de passe", &mut ui_state.password, true, "");
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -464,6 +485,11 @@ fn draw(
             None
         }
     };
+    apply_footer(action, &mut config);
+    Ok(())
+}
+
+fn apply_footer(action: Option<FooterAction>, config: &mut Config) {
     match action {
         Some(FooterAction::OpenLogs) => logfile::open_dir(),
         Some(FooterAction::SetLowGraphics(low)) => {
@@ -472,7 +498,6 @@ fn draw(
         }
         None => {}
     }
-    Ok(())
 }
 
 /// The way into a ride without an account: the trainer if there is one,

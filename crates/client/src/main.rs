@@ -17,6 +17,7 @@ mod rider;
 mod scene;
 mod screenshot;
 mod ui;
+mod update;
 mod velodrome;
 
 use std::path::PathBuf;
@@ -63,6 +64,13 @@ pub struct Args {
     /// screen too small for that.
     #[arg(long)]
     pub size: Option<String>,
+    /// Do not look for a newer version at start.
+    #[arg(long)]
+    pub no_update: bool,
+    /// Show the update screen as if a version were being downloaded.
+    #[cfg(debug_assertions)]
+    #[arg(long, hide = true)]
+    pub update_preview: bool,
 }
 
 const DEFAULT_SIZE: (u32, u32) = (1600, 900);
@@ -124,6 +132,16 @@ fn fit_window(
     }
 }
 
+/// The first line of the log: which game this is.
+fn say_hello() {
+    info!(
+        "Rustine {} ({}, {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+}
+
 fn main() {
     let args = Args::parse();
     let crashed = logfile::start();
@@ -159,7 +177,9 @@ fn main() {
             ride::RidePlugin,
             screenshot::ScreenshotPlugin,
             icon::IconPlugin,
+            update::UpdatePlugin,
         ))
+        .add_systems(Startup, say_hello)
         .add_systems(Update, fit_window)
         .run();
 }
