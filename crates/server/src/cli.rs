@@ -3,7 +3,8 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use rustine_net::api::Registration;
 use rustine_net::version::Version;
 
 #[derive(Parser)]
@@ -28,6 +29,30 @@ pub enum Command {
         /// Where to write the copy; the file must not exist yet.
         file: PathBuf,
     },
+    /// Send a test mail to ADDRESS through the SMTP server and show its
+    /// answer.
+    MailTest { address: String },
+    /// Print a link that lets USER choose a new password, valid for an
+    /// hour: for an account whose mail does not arrive.
+    ResetLink { username: String },
+}
+
+/// Whether accounts can be asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum RegistrationArg {
+    /// No: accounts exist, none can be asked for.
+    Closed,
+    /// Yes: an e-mail address to verify, then an administrator's approval.
+    Approval,
+}
+
+impl From<RegistrationArg> for Registration {
+    fn from(arg: RegistrationArg) -> Self {
+        match arg {
+            RegistrationArg::Closed => Self::Closed,
+            RegistrationArg::Approval => Self::Approval,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -66,6 +91,27 @@ pub struct Options {
     /// Oldest game version this server accepts, e.g. 0.3.0.
     #[arg(long, env = "RUSTINE_MIN_CLIENT", global = true)]
     pub min_client: Option<Version>,
+    /// Where players reach this server, e.g. https://rustine.example.org:
+    /// the start of every link sent by mail. Needed to take new accounts.
+    #[arg(long, env = "RUSTINE_PUBLIC_URL", global = true)]
+    pub public_url: Option<String>,
+    /// The SMTP server mails go through: smtp://host:25,
+    /// smtp://user:password@host:587?tls=required or smtps://host. Without
+    /// it, mails are written to the log.
+    #[arg(long, env = "RUSTINE_SMTP_URL", global = true)]
+    pub smtp_url: Option<String>,
+    /// Who the mails come from, e.g. "Rustine <rustine@example.org>".
+    #[arg(long, env = "RUSTINE_MAIL_FROM", global = true)]
+    pub mail_from: Option<String>,
+    /// Whether accounts can be asked for.
+    #[arg(
+        long,
+        env = "RUSTINE_REGISTRATION",
+        value_enum,
+        default_value = "closed",
+        global = true
+    )]
+    pub registration: RegistrationArg,
 }
 
 impl Options {
@@ -75,6 +121,30 @@ impl Options {
 
     pub fn backups(&self) -> PathBuf {
         self.data.join("backups")
+    }
+
+    /// The public URL without a trailing slash, checked.
+    pub fn site(&self) -> anyhow::Result<Option<String>> {
+        let Some(url) = self.public_url.as_deref().map(str::trim) else {
+            return Ok(None);
+        };
+        let url = url.trim_end_matches('/');
+        let host = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .unwrap_or_default();
+        if host.is_empty() || host.contains('/') {
+            anyhow::bail!("the public URL must look like https://rustine.example.org, not {url}");
+        }
+        Ok(Some(url.to_string()))
+    }
+
+    /// The name the server gives itself to the SMTP server: its public
+    /// host.
+    pub fn hello(&self) -> anyhow::Result<String> {
+        let site = self.site()?.unwrap_or_default();
+        let host = site.split("://").nth(1).unwrap_or("localhost");
+        Ok(host.split(':').next().unwrap_or(host).to_string())
     }
 }
 
@@ -112,5 +182,35 @@ mod tests {
         assert!(matches!(cli.command, Some(Command::Backup { .. })));
         assert_eq!(cli.options.backups(), PathBuf::from("d/backups"));
         assert!(Cli::try_parse_from(["rustine-server", "--min-client", "new"]).is_err());
+    }
+
+    #[test]
+    fn public_urls() {
+        let with = |url: &str| Cli::parse_from(["rustine-server", "--public-url", url]).options;
+        assert_eq!(
+            with("https://rustine.example.org/")
+                .site()
+                .unwrap()
+                .as_deref(),
+            Some("https://rustine.example.org")
+        );
+        assert_eq!(
+            with("https://rustine.example.org").hello().unwrap(),
+            "rustine.example.org"
+        );
+        assert_eq!(
+            with("http://box.example.net:7425").hello().unwrap(),
+            "box.example.net"
+        );
+        assert!(with("rustine.example.org").site().is_err());
+        assert!(with("https://rustine.example.org/play").site().is_err());
+        let none = Cli::parse_from(["rustine-server"]).options;
+        assert_eq!(none.site().unwrap(), None);
+        assert_eq!(none.registration, RegistrationArg::Closed);
+        let open = Cli::parse_from(["rustine-server", "--registration", "approval"]).options;
+        assert_eq!(
+            Registration::from(open.registration),
+            Registration::Approval
+        );
     }
 }

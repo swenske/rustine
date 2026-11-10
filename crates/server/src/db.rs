@@ -1,18 +1,19 @@
-//! SQLite storage: users and sessions.
+//! SQLite storage: users, their sessions, and the tokens sent by e-mail.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
-use rustine_net::api::UserInfo;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rustine_net::api::{AccountState, AdminUser, UserInfo};
 
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
 
 /// Schema migrations, applied in order; `PRAGMA user_version` records how
-/// many ran.
-const MIGRATIONS: &[&str] = &[r"
+/// many ran. They only ever add: columns, tables, indexes.
+const MIGRATIONS: &[&str] = &[
+    r"
     CREATE TABLE users (
         id            INTEGER PRIMARY KEY,
         username      TEXT NOT NULL UNIQUE,
@@ -28,7 +29,30 @@ const MIGRATIONS: &[&str] = &[r"
         expires_at INTEGER NOT NULL
     );
     CREATE INDEX sessions_user ON sessions(user_id);
-"];
+",
+    // Accounts one asks for: an e-mail address to verify, then an
+    // administrator's approval. Accounts from before stay active, without
+    // an address. `email_key` is the address in lowercase, what makes it
+    // unique. `email_tokens.email` is the address the token was sent to.
+    r"
+    ALTER TABLE users ADD COLUMN email TEXT;
+    ALTER TABLE users ADD COLUMN email_key TEXT;
+    ALTER TABLE users ADD COLUMN state TEXT NOT NULL DEFAULT 'active'
+        CHECK (state IN ('unverified', 'pending', 'active', 'rejected', 'disabled'));
+    ALTER TABLE users ADD COLUMN state_changed_at INTEGER;
+    ALTER TABLE users ADD COLUMN signup_message TEXT;
+    CREATE UNIQUE INDEX users_email_key ON users(email_key) WHERE email_key IS NOT NULL;
+    CREATE TABLE email_tokens (
+        token_hash TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        purpose    TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+        email      TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX email_tokens_user ON email_tokens(user_id, purpose);
+",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
@@ -36,17 +60,84 @@ pub struct User {
     pub username: String,
     pub display_name: String,
     pub is_admin: bool,
+    /// Verified, except while the account is `Unverified`.
+    pub email: Option<String>,
+    pub state: AccountState,
 }
 
 impl User {
-    /// What the API says about this user.
+    /// What the API tells this user about themselves.
     pub fn info(&self) -> UserInfo {
         UserInfo {
             username: self.username.clone(),
             display_name: self.display_name.clone(),
             is_admin: self.is_admin,
+            email: self.email.clone(),
         }
     }
+}
+
+/// An account to create.
+pub struct NewUser<'a> {
+    pub username: &'a str,
+    pub display_name: &'a str,
+    pub password_hash: &'a str,
+    pub is_admin: bool,
+    pub email: Option<&'a str>,
+    pub state: AccountState,
+    pub message: Option<&'a str>,
+}
+
+/// What an e-mailed token is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Proves that an address is read by the account's owner.
+    Verify,
+    /// Lets its holder choose a new password.
+    Reset,
+}
+
+impl Purpose {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Verify => "verify",
+            Self::Reset => "reset",
+        }
+    }
+}
+
+fn state_str(state: AccountState) -> &'static str {
+    match state {
+        AccountState::Unverified => "unverified",
+        AccountState::Pending => "pending",
+        AccountState::Active => "active",
+        AccountState::Rejected => "rejected",
+        // Never stored: the column only takes the five above.
+        AccountState::Disabled | AccountState::Unknown => "disabled",
+    }
+}
+
+fn parse_state(text: &str) -> AccountState {
+    match text {
+        "unverified" => AccountState::Unverified,
+        "pending" => AccountState::Pending,
+        "active" => AccountState::Active,
+        "rejected" => AccountState::Rejected,
+        _ => AccountState::Disabled,
+    }
+}
+
+const USER_COLUMNS: &str = "u.id, u.username, u.display_name, u.is_admin, u.email, u.state";
+
+fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
+    Ok(User {
+        id: row.get(0)?,
+        username: row.get(1)?,
+        display_name: row.get(2)?,
+        is_admin: row.get(3)?,
+        email: row.get(4)?,
+        state: parse_state(&row.get::<_, String>(5)?),
+    })
 }
 
 pub fn now() -> i64 {
@@ -122,23 +213,51 @@ pub fn has_admin(conn: &Connection) -> Result<bool> {
     )?)
 }
 
-pub fn create_user(
-    conn: &Connection,
-    username: &str,
-    display_name: &str,
-    password_hash: &str,
-    is_admin: bool,
-) -> Result<User> {
+/// Administrators who can log in.
+pub fn active_admins(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE is_admin AND state = 'active'",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// The display names and addresses of the administrators to tell about a
+/// new request.
+pub fn admin_mailboxes(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut query = conn.prepare(
+        "SELECT display_name, email FROM users
+         WHERE is_admin AND state = 'active' AND email IS NOT NULL ORDER BY id",
+    )?;
+    let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
+    let now = now();
     conn.execute(
-        "INSERT INTO users (username, display_name, password_hash, is_admin, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![username, display_name, password_hash, is_admin, now()],
+        "INSERT INTO users (username, display_name, password_hash, is_admin, created_at,
+                            email, email_key, state, state_changed_at, signup_message)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?5, ?9)",
+        params![
+            new.username,
+            new.display_name,
+            new.password_hash,
+            new.is_admin,
+            now,
+            new.email,
+            new.email.map(rustine_net::rules::email_key),
+            state_str(new.state),
+            new.message,
+        ],
     )?;
     Ok(User {
         id: conn.last_insert_rowid(),
-        username: username.to_string(),
-        display_name: display_name.to_string(),
-        is_admin,
+        username: new.username.to_string(),
+        display_name: new.display_name.to_string(),
+        is_admin: new.is_admin,
+        email: new.email.map(str::to_string),
+        state: new.state,
     })
 }
 
@@ -146,21 +265,185 @@ pub fn create_user(
 pub fn find_user(conn: &Connection, username: &str) -> Result<Option<(User, String)>> {
     Ok(conn
         .query_row(
-            "SELECT id, username, display_name, is_admin, password_hash FROM users WHERE username = ?1",
+            &format!("SELECT {USER_COLUMNS}, u.password_hash FROM users u WHERE u.username = ?1"),
             [username],
-            |r| {
-                Ok((
-                    User {
-                        id: r.get(0)?,
-                        username: r.get(1)?,
-                        display_name: r.get(2)?,
-                        is_admin: r.get(3)?,
-                    },
-                    r.get(4)?,
-                ))
-            },
+            |r| Ok((user_from(r)?, r.get(6)?)),
         )
         .optional()?)
+}
+
+pub fn user_by_id(conn: &Connection, id: i64) -> Result<Option<User>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {USER_COLUMNS} FROM users u WHERE u.id = ?1"),
+            [id],
+            user_from,
+        )
+        .optional()?)
+}
+
+/// The account an address belongs to, whatever its case.
+pub fn user_by_email(conn: &Connection, email: &str) -> Result<Option<User>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {USER_COLUMNS} FROM users u WHERE u.email_key = ?1"),
+            [rustine_net::rules::email_key(email)],
+            user_from,
+        )
+        .optional()?)
+}
+
+pub fn password_hash(conn: &Connection, id: i64) -> Result<String> {
+    Ok(
+        conn.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+pub fn set_state(conn: &Connection, id: i64, state: AccountState) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET state = ?2, state_changed_at = ?3 WHERE id = ?1",
+        params![id, state_str(state), now()],
+    )?;
+    Ok(())
+}
+
+pub fn set_password(conn: &Connection, id: i64, password_hash: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+        params![id, password_hash],
+    )?;
+    Ok(())
+}
+
+pub fn set_email(conn: &Connection, id: i64, email: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET email = ?2, email_key = ?3 WHERE id = ?1",
+        params![id, email, rustine_net::rules::email_key(email)],
+    )?;
+    Ok(())
+}
+
+/// Removes the account, with its sessions and tokens.
+pub fn delete_user(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM users WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+const ADMIN_COLUMNS: &str =
+    "id, username, display_name, email, state, is_admin, created_at, signup_message";
+
+fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
+    Ok(AdminUser {
+        id: row.get(0)?,
+        username: row.get(1)?,
+        display_name: row.get(2)?,
+        email: row.get(3)?,
+        state: parse_state(&row.get::<_, String>(4)?),
+        is_admin: row.get(5)?,
+        created_at: row.get(6)?,
+        message: row.get(7)?,
+    })
+}
+
+/// Accounts as administrators see them: those in `state`, or all of them,
+/// the latest first.
+pub fn list_users(conn: &Connection, state: Option<AccountState>) -> Result<Vec<AdminUser>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {ADMIN_COLUMNS} FROM users WHERE ?1 IS NULL OR state = ?1
+         ORDER BY created_at DESC, id DESC"
+    ))?;
+    let rows = query.query_map([state.map(state_str)], admin_user_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// One account as administrators see it.
+pub fn admin_user(conn: &Connection, id: i64) -> Result<Option<AdminUser>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {ADMIN_COLUMNS} FROM users WHERE id = ?1"),
+            [id],
+            admin_user_from,
+        )
+        .optional()?)
+}
+
+/// How many accounts wait for something: a verified address or an
+/// administrator.
+pub fn waiting_accounts(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE state IN ('unverified', 'pending')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// Removes the requests whose address was never verified after
+/// `older_than` seconds: their user names become free again.
+pub fn purge_unverified(conn: &Connection, older_than: i64) -> Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM users WHERE state = 'unverified' AND created_at <= ?1",
+        [now() - older_than],
+    )?)
+}
+
+/// Records a token sent to `email`, valid for `seconds`. It replaces the
+/// account's earlier tokens for the same purpose: only the last mail works.
+pub fn put_token(
+    conn: &Connection,
+    token_hash: &str,
+    user_id: i64,
+    purpose: Purpose,
+    email: &str,
+    seconds: i64,
+) -> Result<()> {
+    let now = now();
+    conn.execute(
+        "DELETE FROM email_tokens WHERE user_id = ?1 AND purpose = ?2",
+        params![user_id, purpose.as_str()],
+    )?;
+    conn.execute(
+        "INSERT INTO email_tokens (token_hash, user_id, purpose, email, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            token_hash,
+            user_id,
+            purpose.as_str(),
+            email,
+            now,
+            now + seconds
+        ],
+    )?;
+    Ok(())
+}
+
+/// Uses a token up: the account and the address it was sent to, if it
+/// exists for this purpose and has not expired. It never works twice.
+pub fn take_token(
+    conn: &Connection,
+    token_hash: &str,
+    purpose: Purpose,
+) -> Result<Option<(i64, String)>> {
+    let found = conn
+        .query_row(
+            "SELECT user_id, email FROM email_tokens
+             WHERE token_hash = ?1 AND purpose = ?2 AND expires_at > ?3",
+            params![token_hash, purpose.as_str(), now()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if found.is_some() {
+        conn.execute(
+            "DELETE FROM email_tokens WHERE token_hash = ?1",
+            [token_hash],
+        )?;
+    }
+    Ok(found)
+}
+
+pub fn purge_expired_tokens(conn: &Connection) -> Result<usize> {
+    Ok(conn.execute("DELETE FROM email_tokens WHERE expires_at <= ?1", [now()])?)
 }
 
 pub fn create_session(conn: &Connection, token_hash: &str, user_id: i64) -> Result<()> {
@@ -172,29 +455,32 @@ pub fn create_session(conn: &Connection, token_hash: &str, user_id: i64) -> Resu
     Ok(())
 }
 
-/// The user behind a session token, if the session exists and has not
-/// expired.
+/// The user behind a session token, if the session exists, has not
+/// expired, and the account may still log in.
 pub fn session_user(conn: &Connection, token_hash: &str) -> Result<Option<User>> {
     Ok(conn
         .query_row(
-            "SELECT u.id, u.username, u.display_name, u.is_admin
-             FROM sessions s JOIN users u ON u.id = s.user_id
-             WHERE s.token_hash = ?1 AND s.expires_at > ?2",
+            &format!(
+                "SELECT {USER_COLUMNS} FROM sessions s JOIN users u ON u.id = s.user_id
+                 WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.state = 'active'"
+            ),
             params![token_hash, now()],
-            |r| {
-                Ok(User {
-                    id: r.get(0)?,
-                    username: r.get(1)?,
-                    display_name: r.get(2)?,
-                    is_admin: r.get(3)?,
-                })
-            },
+            user_from,
         )
         .optional()?)
 }
 
 pub fn delete_session(conn: &Connection, token_hash: &str) -> Result<()> {
     conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])?;
+    Ok(())
+}
+
+/// Ends the user's sessions, all of them or all but one.
+pub fn delete_sessions(conn: &Connection, user_id: i64, except: Option<&str>) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND (?2 IS NULL OR token_hash <> ?2)",
+        params![user_id, except],
+    )?;
     Ok(())
 }
 
@@ -206,13 +492,151 @@ pub fn purge_expired_sessions(conn: &Connection) -> Result<usize> {
 mod tests {
     use super::*;
 
+    /// An account as the setup makes it: active, without an address.
+    fn plain(username: &str, is_admin: bool) -> NewUser<'_> {
+        NewUser {
+            username,
+            display_name: "Seb",
+            password_hash: "phc",
+            is_admin,
+            email: None,
+            state: AccountState::Active,
+            message: None,
+        }
+    }
+
+    fn request<'a>(username: &'a str, email: &'a str) -> NewUser<'a> {
+        NewUser {
+            username,
+            display_name: username,
+            password_hash: "phc",
+            is_admin: false,
+            email: Some(email),
+            state: AccountState::Unverified,
+            message: Some("C'est moi."),
+        }
+    }
+
+    #[test]
+    fn accounts_asked_for() {
+        let conn = open_in_memory().unwrap();
+        let admin = create_user(&conn, &plain("seb", true)).unwrap();
+        let lea = create_user(&conn, &request("lea", "Lea@Example.org")).unwrap();
+        assert_eq!(lea.state, AccountState::Unverified);
+        // One account per address, whatever its case.
+        assert!(create_user(&conn, &request("lea2", "lea@example.ORG")).is_err());
+        assert_eq!(
+            user_by_email(&conn, "LEA@example.org").unwrap().unwrap().id,
+            lea.id
+        );
+        assert!(user_by_email(&conn, "other@example.org").unwrap().is_none());
+        // Accounts without an address do not collide.
+        create_user(&conn, &plain("tom", false)).unwrap();
+
+        assert_eq!(waiting_accounts(&conn).unwrap(), 1);
+        let pending = list_users(&conn, Some(AccountState::Unverified)).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].username, "lea");
+        assert_eq!(pending[0].email.as_deref(), Some("Lea@Example.org"));
+        assert_eq!(pending[0].message.as_deref(), Some("C'est moi."));
+        assert_eq!(list_users(&conn, None).unwrap().len(), 3);
+
+        // Only an active account has sessions that count.
+        create_session(&conn, "h", lea.id).unwrap();
+        assert_eq!(session_user(&conn, "h").unwrap(), None);
+        set_state(&conn, lea.id, AccountState::Active).unwrap();
+        assert_eq!(
+            session_user(&conn, "h").unwrap().unwrap().state,
+            AccountState::Active
+        );
+        set_state(&conn, lea.id, AccountState::Disabled).unwrap();
+        assert_eq!(session_user(&conn, "h").unwrap(), None);
+
+        assert_eq!(active_admins(&conn).unwrap(), 1);
+        assert!(admin_mailboxes(&conn).unwrap().is_empty());
+        set_email(&conn, admin.id, "seb@example.org").unwrap();
+        assert_eq!(
+            admin_mailboxes(&conn).unwrap(),
+            vec![("Seb".to_string(), "seb@example.org".to_string())]
+        );
+
+        // Deleting an account takes its sessions and tokens along.
+        put_token(&conn, "t", lea.id, Purpose::Reset, "lea@example.org", 60).unwrap();
+        delete_user(&conn, lea.id).unwrap();
+        assert!(take_token(&conn, "t", Purpose::Reset).unwrap().is_none());
+        assert!(user_by_id(&conn, lea.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn tokens_work_once_for_their_purpose_and_their_time() {
+        let conn = open_in_memory().unwrap();
+        let lea = create_user(&conn, &request("lea", "lea@example.org")).unwrap();
+        put_token(&conn, "old", lea.id, Purpose::Verify, "lea@example.org", 60).unwrap();
+        // A second mail makes the first one's link useless.
+        put_token(&conn, "new", lea.id, Purpose::Verify, "lea@example.org", 60).unwrap();
+        assert!(take_token(&conn, "old", Purpose::Verify).unwrap().is_none());
+        assert!(take_token(&conn, "new", Purpose::Reset).unwrap().is_none());
+        assert_eq!(
+            take_token(&conn, "new", Purpose::Verify).unwrap(),
+            Some((lea.id, "lea@example.org".to_string()))
+        );
+        assert!(take_token(&conn, "new", Purpose::Verify).unwrap().is_none());
+
+        put_token(&conn, "late", lea.id, Purpose::Reset, "lea@example.org", 0).unwrap();
+        assert!(take_token(&conn, "late", Purpose::Reset).unwrap().is_none());
+        assert_eq!(purge_expired_tokens(&conn).unwrap(), 1);
+    }
+
+    #[test]
+    fn requests_never_verified_go_away() {
+        let conn = open_in_memory().unwrap();
+        let lea = create_user(&conn, &request("lea", "lea@example.org")).unwrap();
+        let tom = create_user(&conn, &request("tom", "tom@example.org")).unwrap();
+        set_state(&conn, tom.id, AccountState::Pending).unwrap();
+        conn.execute("UPDATE users SET created_at = created_at - 1000", [])
+            .unwrap();
+        assert_eq!(purge_unverified(&conn, 2000).unwrap(), 0);
+        assert_eq!(purge_unverified(&conn, 500).unwrap(), 1);
+        assert!(user_by_id(&conn, lea.id).unwrap().is_none());
+        assert!(user_by_id(&conn, tom.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_database_from_before_accounts_keeps_its_users() {
+        // What version 0.4 and earlier wrote: the first migration only.
+        let dir = crate::testutil::temp_dir("accounts-migration");
+        let path = dir.join("rustine.db");
+        let conn = prepare(Connection::open(&path).unwrap(), &MIGRATIONS[..1], None).unwrap();
+        conn.execute(
+            "INSERT INTO users (username, display_name, password_hash, is_admin, created_at)
+             VALUES ('seb', 'Seb', 'phc', 1, 100)",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO sessions VALUES ('h', 1, 100, 99999999999)", [])
+            .unwrap();
+        drop(conn);
+
+        let conn = open(&path, &dir.join("backups")).unwrap();
+        let (user, phc) = find_user(&conn, "seb").unwrap().unwrap();
+        assert_eq!(phc, "phc");
+        assert!(user.is_admin);
+        assert_eq!(user.state, AccountState::Active);
+        assert_eq!(user.email, None);
+        // Their session still works.
+        assert_eq!(session_user(&conn, "h").unwrap().unwrap().id, user.id);
+        assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+        drop(conn);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn users_and_sessions() {
         let conn = open_in_memory().unwrap();
         assert!(!has_admin(&conn).unwrap());
-        let admin = create_user(&conn, "seb", "Seb", "phc", true).unwrap();
+        let admin = create_user(&conn, &plain("seb", true)).unwrap();
         assert!(has_admin(&conn).unwrap());
-        assert!(create_user(&conn, "seb", "Other", "phc", false).is_err());
+        assert!(create_user(&conn, &plain("seb", false)).is_err());
 
         let (found, phc) = find_user(&conn, "seb").unwrap().unwrap();
         assert_eq!(found, admin);
@@ -229,7 +653,7 @@ mod tests {
     #[test]
     fn expired_sessions_do_not_count() {
         let conn = open_in_memory().unwrap();
-        let user = create_user(&conn, "seb", "Seb", "phc", false).unwrap();
+        let user = create_user(&conn, &plain("seb", false)).unwrap();
         conn.execute("INSERT INTO sessions VALUES ('old', ?1, 0, 1)", [user.id])
             .unwrap();
         assert_eq!(session_user(&conn, "old").unwrap(), None);

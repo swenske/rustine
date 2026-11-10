@@ -1,0 +1,141 @@
+//! What administrators do: approve or refuse the accounts asked for,
+//! switch accounts off and on, remove them.
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use rustine_net::api::{AccountState, AdminUser, ErrorCode};
+use serde::Deserialize;
+
+use super::account::last_admin;
+use crate::db;
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Admin;
+use crate::state::AppState;
+
+#[derive(Deserialize)]
+pub struct Filter {
+    state: Option<AccountState>,
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    Admin(_): Admin,
+    Query(filter): Query<Filter>,
+) -> ApiResult<Json<Vec<AdminUser>>> {
+    if filter.state == Some(AccountState::Unknown) {
+        return Err(ApiError::bad_request(
+            ErrorCode::WrongState,
+            "unknown account state",
+        ));
+    }
+    Ok(Json(db::list_users(&state.db(), filter.state)?))
+}
+
+fn wrong_state() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        ErrorCode::WrongState,
+        "the account is not in a state this applies to",
+    )
+}
+
+/// Moves an account from one of `from` to `to`, and returns it as it then
+/// is.
+fn change(
+    state: &AppState,
+    id: i64,
+    from: &[AccountState],
+    to: AccountState,
+) -> ApiResult<AdminUser> {
+    let conn = state.db();
+    let user = db::admin_user(&conn, id)?.ok_or_else(ApiError::not_found)?;
+    if !from.contains(&user.state) {
+        return Err(wrong_state());
+    }
+    db::set_state(&conn, id, to)?;
+    Ok(AdminUser { state: to, ..user })
+}
+
+pub async fn approve(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<AdminUser>> {
+    let user = change(&state, id, &[AccountState::Pending], AccountState::Active)?;
+    tracing::info!(username = %user.username, by = %admin.username, "account approved");
+    if let Some(address) = &user.email {
+        let mail = state
+            .texts()
+            .approved(address, &user.display_name, &user.username);
+        state.mailer().send(mail, db::now());
+    }
+    Ok(Json(user))
+}
+
+pub async fn reject(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<AdminUser>> {
+    let user = change(&state, id, &[AccountState::Pending], AccountState::Rejected)?;
+    tracing::info!(username = %user.username, by = %admin.username, "account refused");
+    if let Some(address) = &user.email {
+        let mail = state.texts().rejected(address, &user.display_name);
+        state.mailer().send(mail, db::now());
+    }
+    Ok(Json(user))
+}
+
+/// Refuses to act on oneself, or on the last administrator who can log in.
+fn not_self_nor_last_admin(state: &AppState, admin_id: i64, id: i64) -> ApiResult<()> {
+    if admin_id == id {
+        return Err(ApiError::forbidden());
+    }
+    let conn = state.db();
+    let user = db::admin_user(&conn, id)?.ok_or_else(ApiError::not_found)?;
+    if user.is_admin && user.state == AccountState::Active && db::active_admins(&conn)? <= 1 {
+        return Err(last_admin());
+    }
+    Ok(())
+}
+
+pub async fn disable(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<AdminUser>> {
+    not_self_nor_last_admin(&state, admin.id, id)?;
+    let user = change(&state, id, &[AccountState::Active], AccountState::Disabled)?;
+    db::delete_sessions(&state.db(), id, None)?;
+    tracing::info!(username = %user.username, by = %admin.username, "account disabled");
+    Ok(Json(user))
+}
+
+pub async fn enable(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<AdminUser>> {
+    let user = change(
+        &state,
+        id,
+        &[AccountState::Disabled, AccountState::Rejected],
+        AccountState::Active,
+    )?;
+    tracing::info!(username = %user.username, by = %admin.username, "account enabled");
+    Ok(Json(user))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    not_self_nor_last_admin(&state, admin.id, id)?;
+    let conn = state.db();
+    let user = db::admin_user(&conn, id)?.ok_or_else(ApiError::not_found)?;
+    db::delete_user(&conn, id)?;
+    tracing::info!(username = %user.username, by = %admin.username, "account deleted");
+    Ok(StatusCode::NO_CONTENT)
+}

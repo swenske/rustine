@@ -1,15 +1,20 @@
-//! Creating the administrator, logging in and out.
+//! Creating the administrator, logging in and out: with a token for the
+//! game, with a cookie for the website.
+
+use std::net::IpAddr;
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
-use rustine_net::api::{ErrorCode, LoginRequest, Session, SetupRequest, UserInfo};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use rustine_net::api::{AccountState, ErrorCode, LoginRequest, Session, SetupRequest};
 use rustine_net::rules;
 
+use super::{display_name, email, password, username, wrong_credentials};
 use crate::auth;
-use crate::db;
+use crate::db::{self, NewUser, User};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Auth, ClientIp};
+use crate::extract::{Auth, ClientIp, cookie, same_origin};
 use crate::state::AppState;
 
 fn already_set_up() -> ApiError {
@@ -38,26 +43,19 @@ pub async fn setup(
             "wrong setup code",
         ));
     }
-    let username = req.username.trim().to_string();
-    rules::validate_username(&username).map_err(|e| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            ErrorCode::InvalidUsername,
-            e.to_string(),
-        )
-    })?;
-    rules::validate_password(&req.password).map_err(|e| {
-        ApiError::new(
-            StatusCode::BAD_REQUEST,
-            ErrorCode::InvalidPassword,
-            e.to_string(),
-        )
-    })?;
+    let username = username(&req.username)?;
+    password(&req.password)?;
+    // Whoever holds the setup code runs the server: their address is
+    // taken at their word.
+    let address = match req.email.as_deref().map(str::trim) {
+        Some(address) if !address.is_empty() => Some(email(address)?),
+        _ => None,
+    };
     let display_name = display_name(req.display_name.as_deref(), &username);
 
-    let password = req.password;
+    let secret = req.password;
     let phc = state
-        .hashing(move || auth::hash_password(&password))
+        .hashing(move || auth::hash_password(&secret))
         .await??;
 
     // Take the code for good only now, so two concurrent setups cannot both
@@ -67,7 +65,18 @@ pub async fn setup(
         if code.is_none() {
             return Err(already_set_up());
         }
-        let user = db::create_user(&state.db(), &username, &display_name, &phc, true)?;
+        let user = db::create_user(
+            &state.db(),
+            &NewUser {
+                username: &username,
+                display_name: &display_name,
+                password_hash: &phc,
+                is_admin: true,
+                email: address.as_deref(),
+                state: AccountState::Active,
+                message: None,
+            },
+        )?;
         *code = None;
         user
     };
@@ -75,18 +84,71 @@ pub async fn setup(
     Ok((StatusCode::CREATED, Json(state.new_session(&user)?)))
 }
 
-/// The name shown to other players: what was asked for, without control
-/// characters and cut to 64 characters, or else the user name.
-fn display_name(requested: Option<&str>, username: &str) -> String {
-    let cleaned: String = requested
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect();
-    match cleaned.trim() {
-        "" => username.to_string(),
-        name => name.chars().take(64).collect(),
+/// Why an account with the right password still cannot log in.
+fn not_active(state: AccountState) -> ApiError {
+    let (code, message) = match state {
+        AccountState::Unverified => (
+            ErrorCode::EmailUnverified,
+            "the e-mail address of this account is not verified yet",
+        ),
+        AccountState::Pending => (
+            ErrorCode::PendingApproval,
+            "this account waits for an administrator's approval",
+        ),
+        AccountState::Rejected => (ErrorCode::Rejected, "this account was not accepted"),
+        _ => (ErrorCode::Disabled, "this account is disabled"),
+    };
+    ApiError::new(StatusCode::FORBIDDEN, code, message)
+}
+
+/// Checks a user name and its password, whatever the account's state: the
+/// state is only told to whoever knows the password.
+pub(super) async fn credentials(
+    state: &AppState,
+    ip: IpAddr,
+    name: &str,
+    secret: String,
+) -> ApiResult<User> {
+    state.limit("login", &ip.to_string(), 30, 600)?;
+    let username = name.trim().to_lowercase();
+    // Only a well-formed name is looked up, and logged: people type all
+    // sorts of things in that field, passwords included.
+    let well_formed = rules::validate_username(&username).is_ok();
+    let found = if well_formed {
+        db::find_user(&state.db(), &username)?
+    } else {
+        None
+    };
+    let (user, phc) = match found {
+        Some((user, phc)) => (Some(user), phc),
+        None => (None, state.dummy_hash().to_string()),
+    };
+    let valid = state
+        .hashing(move || auth::verify_password(&secret, &phc))
+        .await?;
+    match user.filter(|_| valid) {
+        Some(user) => Ok(user),
+        None => {
+            if well_formed {
+                tracing::warn!(%username, %ip, "failed login");
+            } else {
+                tracing::warn!(%ip, "failed login, not a user name");
+            }
+            state.fail_slowly().await;
+            Err(wrong_credentials())
+        }
     }
+}
+
+/// The same, for an account that may log in.
+async fn active_user(state: &AppState, ip: IpAddr, req: LoginRequest) -> ApiResult<User> {
+    let user = credentials(state, ip, &req.username, req.password).await?;
+    if user.state != AccountState::Active {
+        tracing::info!(username = %user.username, %ip, state = ?user.state, "login refused");
+        return Err(not_active(user.state));
+    }
+    tracing::info!(username = %user.username, %ip, "login");
+    Ok(user)
 }
 
 pub async fn login(
@@ -94,43 +156,8 @@ pub async fn login(
     ClientIp(ip): ClientIp,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<Session>> {
-    let username = req.username.trim().to_lowercase();
-    // Only a well-formed name is looked up, and logged: people type all
-    // sorts of things in that field, passwords included.
-    let found = match rules::validate_username(&username) {
-        Ok(()) => db::find_user(&state.db(), &username)?,
-        Err(_) => None,
-    };
-    let (user, phc) = match found {
-        Some((user, phc)) => (Some(user), phc),
-        None => (None, state.dummy_hash().to_string()),
-    };
-    let password = req.password;
-    let valid = state
-        .hashing(move || auth::verify_password(&password, &phc))
-        .await?;
-    match user.filter(|_| valid) {
-        Some(user) => {
-            tracing::info!(username = %user.username, %ip, "login");
-            Ok(Json(state.new_session(&user)?))
-        }
-        None => {
-            match rules::validate_username(&username) {
-                Ok(()) => tracing::warn!(%username, %ip, "failed login"),
-                Err(_) => tracing::warn!(%ip, "failed login, not a user name"),
-            }
-            state.fail_slowly().await;
-            Err(ApiError::new(
-                StatusCode::UNAUTHORIZED,
-                ErrorCode::WrongCredentials,
-                "wrong user name or password",
-            ))
-        }
-    }
-}
-
-pub async fn me(auth: Auth) -> Json<UserInfo> {
-    Json(auth.user.info())
+    let user = active_user(&state, ip, req).await?;
+    Ok(Json(state.new_session(&user)?))
 }
 
 pub async fn logout(State(state): State<AppState>, auth: Auth) -> ApiResult<StatusCode> {
@@ -138,112 +165,47 @@ pub async fn logout(State(state): State<AppState>, auth: Auth) -> ApiResult<Stat
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[cfg(test)]
-mod tests {
-    use rustine_net::api::{ErrorBody, ServerInfo};
+/// The cookie holding a website session, or, with an empty token, the one
+/// that removes it. Scripts cannot read it, and browsers only send it with
+/// requests made from this site's own pages.
+fn session_cookie(state: &AppState, token: &str) -> HeaderValue {
+    let age = if token.is_empty() {
+        0
+    } else {
+        db::SESSION_SECONDS
+    };
+    let secure = if state.https() { "; Secure" } else { "" };
+    let cookie = format!(
+        "{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}",
+        state.session_cookie()
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
 
-    use super::*;
-    use crate::testutil::{TestServer, parse};
-
-    #[tokio::test]
-    async fn setup_then_login_then_logout() {
-        let server = TestServer::new();
-        let (status, info) = server.call("GET", "/server", None, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(!parse::<ServerInfo>(info).initialized);
-
-        let setup = |code: &str, username: &str| serde_json::json!({ "code": code, "username": username, "password": "a long password" });
-        let (status, err) = server
-            .call("POST", "/setup", None, Some(setup("AAAA-AAAA-AAAA", "seb")))
-            .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            parse::<ErrorBody>(err).code,
-            Some(ErrorCode::WrongSetupCode)
-        );
-        let (status, err) = server
-            .call(
-                "POST",
-                "/setup",
-                None,
-                Some(setup(&server.code, "Bad Name")),
-            )
-            .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            parse::<ErrorBody>(err).code,
-            Some(ErrorCode::InvalidUsername)
-        );
-
-        let (status, session) = server
-            .call(
-                "POST",
-                "/setup",
-                None,
-                Some(setup(&server.code.to_lowercase(), "seb")),
-            )
-            .await;
-        assert_eq!(status, StatusCode::CREATED);
-        let session: Session = parse(session);
-        assert!(session.user.is_admin);
-        assert_eq!(session.user.display_name, "seb");
-
-        let (status, err) = server
-            .call("POST", "/setup", None, Some(setup(&server.code, "other")))
-            .await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(parse::<ErrorBody>(err).code, Some(ErrorCode::AlreadySetUp));
-        let (_, info) = server.call("GET", "/server", None, None).await;
-        assert!(parse::<ServerInfo>(info).initialized);
-
-        let (status, me) = server.call("GET", "/me", Some(&session.token), None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(parse::<UserInfo>(me).username, "seb");
-        let (status, err) = server.call("GET", "/me", None, None).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert_eq!(parse::<ErrorBody>(err).code, Some(ErrorCode::NotLoggedIn));
-
-        let login = |password: &str| serde_json::json!({ "username": "Seb", "password": password });
-        let (status, _) = server
-            .call("POST", "/login", None, Some(login("wrong password")))
-            .await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let (status, other) = server
-            .call("POST", "/login", None, Some(login("a long password")))
-            .await;
-        assert_eq!(status, StatusCode::OK);
-        let other: Session = parse(other);
-        assert_ne!(other.token, session.token);
-
-        let (status, _) = server
-            .call("POST", "/logout", Some(&other.token), None)
-            .await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = server.call("GET", "/me", Some(&other.token), None).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let (status, _) = server.call("GET", "/me", Some(&session.token), None).await;
-        assert_eq!(status, StatusCode::OK);
+/// Logging in from the website: the session goes into a cookie, and the
+/// page only learns who is logged in.
+pub async fn web_login(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    Json(req): Json<LoginRequest>,
+) -> ApiResult<Response> {
+    if !same_origin(&headers, &state) {
+        return Err(ApiError::forbidden());
     }
+    let user = active_user(&state, ip, req).await?;
+    let session = state.new_session(&user)?;
+    let cookie = session_cookie(&state, &session.token);
+    Ok(([(header::SET_COOKIE, cookie)], Json(session.user)).into_response())
+}
 
-    #[tokio::test]
-    async fn unknown_user_is_refused_like_a_wrong_password() {
-        let server = TestServer::new();
-        for username in ["nobody", "not a user name\nat all"] {
-            let body = serde_json::json!({ "username": username, "password": "whatever123" });
-            let (status, err) = server.call("POST", "/login", None, Some(body)).await;
-            assert_eq!(status, StatusCode::UNAUTHORIZED);
-            let err: ErrorBody = parse(err);
-            assert_eq!(err.error, "wrong user name or password");
-            assert_eq!(err.code, Some(ErrorCode::WrongCredentials));
-        }
+pub async fn web_logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {
+    if !same_origin(&headers, &state) {
+        return Err(ApiError::forbidden());
     }
-
-    #[test]
-    fn display_names() {
-        assert_eq!(display_name(None, "seb"), "seb");
-        assert_eq!(display_name(Some("  "), "seb"), "seb");
-        assert_eq!(display_name(Some(" Séb "), "seb"), "Séb");
-        assert_eq!(display_name(Some("Sé\u{0007}b\n"), "seb"), "Séb");
-        assert_eq!(display_name(Some(&"x".repeat(80)), "seb").len(), 64);
+    if let Some(token) = cookie(&headers, state.session_cookie()) {
+        db::delete_session(&state.db(), &auth::token_hash(token))?;
     }
+    let gone = session_cookie(&state, "");
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, gone)]).into_response())
 }

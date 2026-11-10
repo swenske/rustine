@@ -33,6 +33,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the content security policy forbids them), `/download/` and `/healthz`.
   Schema changes are new entries of `MIGRATIONS` that only add (columns,
   tables). Docker files in `deploy/server/`.
+  Accounts are asked for, verified by e-mail, then approved
+  (`api/register.rs`, `api/admin.rs`; whole journeys tested in
+  `api/flows.rs`). Three rules hold everywhere: a stranger never learns
+  whether an address has an account (same answer, and a mail to its
+  owner); tokens sent by mail sit in the URL fragment and are used by a
+  POST, never by opening the link; the website's session is a cookie that
+  only this site's own pages can use (`extract.rs`). The mails are French
+  plain text, in `mail.rs`. Web pages put what people typed in the page
+  as text (`textContent`), never as HTML.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. Bevy's features are listed

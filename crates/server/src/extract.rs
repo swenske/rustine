@@ -5,15 +5,16 @@ use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use axum::extract::{ConnectInfo, FromRequestParts};
-use axum::http::header;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, Method, header};
 
 use crate::auth;
 use crate::db::{self, User};
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// The logged-in user, from `Authorization: Bearer <token>`.
+/// The logged-in user: the game sends `Authorization: Bearer <token>`, the
+/// website the cookie that logging in gave it.
 pub struct Auth {
     pub user: User,
     /// Identifies the session, e.g. to end it.
@@ -24,17 +25,90 @@ impl FromRequestParts<AppState> for Auth {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.strip_prefix("Bearer "))
-            .map(str::trim)
-            .ok_or_else(ApiError::not_logged_in)?;
-        let token_hash = auth::token_hash(token);
+        let token = match bearer(&parts.headers) {
+            Some(token) => token.to_string(),
+            None => {
+                let token = cookie(&parts.headers, state.session_cookie())
+                    .ok_or_else(ApiError::not_logged_in)?;
+                // A browser sends its cookie with whatever page asks: only
+                // this site's own pages may change anything with it.
+                if !is_read(&parts.method) && !same_origin(&parts.headers, state) {
+                    return Err(ApiError::forbidden());
+                }
+                token.to_string()
+            }
+        };
+        let token_hash = auth::token_hash(&token);
         let user =
             db::session_user(&state.db(), &token_hash)?.ok_or_else(ApiError::not_logged_in)?;
         Ok(Self { user, token_hash })
+    }
+}
+
+/// A logged-in administrator.
+pub struct Admin(pub User);
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let auth = Auth::from_request_parts(parts, state).await?;
+        if auth.user.is_admin {
+            Ok(Self(auth.user))
+        } else {
+            Err(ApiError::forbidden())
+        }
+    }
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+        .map(str::trim)
+}
+
+/// The value of the cookie `name`, among those the request carries.
+pub fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|line| line.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value)
+}
+
+fn is_read(method: &Method) -> bool {
+    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
+
+/// `scheme://host[:port]` of a URL.
+fn origin_of(url: &str) -> Option<&str> {
+    let after_scheme = url.find("://")? + 3;
+    let end = url[after_scheme..]
+        .find('/')
+        .map_or(url.len(), |i| after_scheme + i);
+    Some(&url[..end])
+}
+
+/// Whether the request says it comes from this site's own pages: its
+/// `Origin` is the public URL's, or, when the server was told none
+/// (development), names the host the request was sent to.
+pub fn same_origin(headers: &HeaderMap, state: &AppState) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    match state.settings().public_url.as_deref() {
+        Some(public) => origin_of(public).is_some_and(|ours| ours.eq_ignore_ascii_case(origin)),
+        None => {
+            let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+            let named = origin.split_once("://").map(|(_, host)| host);
+            host.is_some() && named == host
+        }
     }
 }
 
@@ -93,6 +167,29 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn cookies_and_origins() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            header::COOKIE,
+            "a=1; rustine_session=TOKEN ;b=2".parse().unwrap(),
+        );
+        headers.append(header::COOKIE, "c=3".parse().unwrap());
+        assert_eq!(cookie(&headers, "rustine_session"), Some("TOKEN"));
+        assert_eq!(cookie(&headers, "c"), Some("3"));
+        assert_eq!(cookie(&headers, "session"), None);
+
+        assert_eq!(
+            origin_of("https://rustine.example.org"),
+            Some("https://rustine.example.org")
+        );
+        assert_eq!(
+            origin_of("http://box.example.net:7425/some/page"),
+            Some("http://box.example.net:7425")
+        );
+        assert_eq!(origin_of("rustine.example.org"), None);
     }
 
     #[test]

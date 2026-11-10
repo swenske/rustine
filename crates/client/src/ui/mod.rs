@@ -3,6 +3,7 @@
 //! Server calls run on a background thread; the screen shows a spinner
 //! and keeps drawing while they run.
 
+mod account;
 mod hud;
 mod theme;
 mod update;
@@ -13,13 +14,16 @@ use std::sync::mpsc;
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, CornerRadius, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
-use rustine_net::api::{LoginRequest, ServerInfo, Session, SetupRequest, UserInfo};
+use rustine_net::api::{
+    AccountState, AccountStatus, LoginRequest, Registration, ServerInfo, Session, SetupRequest,
+    UserInfo,
+};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::version::Version;
 
 use self::hud::hud;
 use self::theme::{Footer, FooterAction, MUTED, card, field, primary, show_error, style};
-use crate::api::{ApiError, Client, is_unencrypted};
+use crate::api::{ApiError, Client, is_unencrypted, normalize_server};
 use crate::config::Config;
 use crate::devices::Devices;
 use crate::logfile::{self, LastRunCrashed};
@@ -40,6 +44,12 @@ enum Reply {
     Session(Result<Session, ApiError>),
     Me(Result<UserInfo, ApiError>),
     LoggedOut,
+    /// An account was asked for.
+    Registered(Result<AccountStatus, ApiError>),
+    /// The verification mail was asked for again.
+    Resent(Result<(), ApiError>),
+    /// How many accounts wait for this administrator.
+    Requests(Result<usize, ApiError>),
 }
 
 /// What the menus remember while the player types.
@@ -52,8 +62,17 @@ pub struct Ui {
     display_name: String,
     password: String,
     password_again: String,
+    email: String,
+    /// A word for the administrator, when asking for an account.
+    message: String,
     error: Option<String>,
+    /// Good news to show, such as a mail sent again.
+    notice: Option<String>,
     user: Option<UserInfo>,
+    /// Where the account stands, when it cannot log in yet.
+    account_state: Option<AccountState>,
+    /// Accounts waiting for this administrator.
+    requests: usize,
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
     styled: bool,
 }
@@ -70,6 +89,34 @@ impl Ui {
         });
         self.pending = Some(Mutex::new(rx));
         self.error = None;
+        self.notice = None;
+    }
+
+    /// Logs in with what was typed.
+    fn login(&mut self) {
+        let server = self.server.clone();
+        let req = LoginRequest {
+            username: self.username.trim().to_lowercase(),
+            password: self.password.clone(),
+        };
+        self.run(move || Reply::Session(Client::new(&server).login(&req)));
+    }
+
+    /// Asks how many accounts wait for approval, for an administrator.
+    fn count_requests(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run(move || {
+            Reply::Requests(
+                Client::new(&server)
+                    .requests(&token)
+                    .map(|requests| requests.len()),
+            )
+        });
+    }
+
+    /// The address of a page of the server's website.
+    fn page(&self, path: &str) -> String {
+        format!("{}{path}", normalize_server(&self.server))
     }
 
     fn check_server(&mut self) {
@@ -104,6 +151,23 @@ fn first_screen(
 ) {
     if args.demo {
         next.set(Screen::Ride);
+        return;
+    }
+    #[cfg(debug_assertions)]
+    if let Some(screen) = args.preview.as_deref() {
+        let state = match screen {
+            "register" => None,
+            "unverified" => Some(AccountState::Unverified),
+            "pending" => Some(AccountState::Pending),
+            _ => return,
+        };
+        ui.server = "rustine.example.org".to_string();
+        ui.account_state = state;
+        next.set(if state.is_some() {
+            Screen::Account
+        } else {
+            Screen::Register
+        });
         return;
     }
     if let Some(server) = &args.server {
@@ -169,20 +233,49 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             next.set(Screen::Connect);
         }
         Reply::Session(Ok(session)) => {
-            config.token = Some(session.token);
+            config.token = Some(session.token.clone());
             config.username = Some(session.user.username.clone());
             let _ = config.save();
+            let is_admin = session.user.is_admin;
             ui.user = Some(session.user);
             ui.password.clear();
             ui.password_again.clear();
             ui.code.clear();
+            ui.message.clear();
+            ui.account_state = None;
             next.set(Screen::Menu);
+            if is_admin {
+                ui.count_requests(session.token);
+            }
         }
-        Reply::Session(Err(e)) => ui.error = Some(e.message()),
+        Reply::Session(Err(e)) => match e.account_state() {
+            // The password is right: say where the account stands rather
+            // than refuse.
+            Some(state) => {
+                ui.account_state = Some(state);
+                next.set(Screen::Account);
+            }
+            None => ui.error = Some(e.message()),
+        },
         Reply::Me(Ok(user)) => {
+            let is_admin = user.is_admin;
             ui.user = Some(user);
             next.set(Screen::Menu);
+            if let Some(token) = config.token.clone().filter(|_| is_admin) {
+                ui.count_requests(token);
+            }
         }
+        Reply::Registered(Ok(status)) => {
+            ui.account_state = Some(status.state);
+            next.set(Screen::Account);
+        }
+        Reply::Registered(Err(e)) | Reply::Resent(Err(e)) => ui.error = Some(e.message()),
+        Reply::Resent(Ok(())) => {
+            ui.notice = Some("Message renvoyé : regarde ta boîte mail.".to_string());
+        }
+        Reply::Requests(Ok(waiting)) => ui.requests = waiting,
+        // Not worth a word: the menu simply shows no count.
+        Reply::Requests(Err(_)) => {}
         Reply::Me(Err(e)) => {
             if e.is_unauthorized() {
                 config.token = None;
@@ -344,6 +437,13 @@ fn draw(
                     );
                     field(
                         ui,
+                        "Adresse e-mail (facultatif)",
+                        &mut ui_state.email,
+                        false,
+                        "pour être prévenu des demandes de compte",
+                    );
+                    field(
+                        ui,
                         "Mot de passe",
                         &mut ui_state.password,
                         true,
@@ -373,10 +473,13 @@ fn draw(
                     }
                     unencrypted_notice(ui, &ui_state.server);
                     show_error(ui, &ui_state.error);
+                    let address = ui_state.email.trim().to_string();
+                    let address_ok = address.is_empty() || rules::validate_email(&address).is_ok();
                     let ready = !ui_state.code.trim().is_empty()
                         && username_problem(ui_state.username.trim()).is_none()
                         && password_problem(&ui_state.password).is_none()
-                        && ui_state.password == ui_state.password_again;
+                        && ui_state.password == ui_state.password_again
+                        && address_ok;
                     if primary(ui, "Créer le compte administrateur", ready && !busy) {
                         let server = ui_state.server.clone();
                         let req = SetupRequest {
@@ -385,6 +488,7 @@ fn draw(
                             password: ui_state.password.clone(),
                             display_name: Some(ui_state.display_name.trim().to_string())
                                 .filter(|d| !d.is_empty()),
+                            email: Some(address).filter(|a| !a.is_empty()),
                         };
                         ui_state.run(move || Reply::Session(Client::new(&server).setup(&req)));
                     }
@@ -397,12 +501,18 @@ fn draw(
                 },
             )
         }
+        Screen::Register => account::register(ctx, ui_state, &footer, &mut next),
+        Screen::Account => account::status(ctx, ui_state, &footer, &mut next),
         Screen::Login => {
             let name = ui_state
                 .server_info
                 .as_ref()
                 .map(|i| i.name.clone())
                 .unwrap_or_else(|| ui_state.server.clone());
+            let takes_accounts = ui_state
+                .server_info
+                .as_ref()
+                .is_some_and(|i| i.registration == Registration::Approval);
             card(
                 ctx,
                 "Connexion",
@@ -418,16 +528,21 @@ fn draw(
                     let ready =
                         !ui_state.username.trim().is_empty() && !ui_state.password.is_empty();
                     if (primary(ui, "Se connecter", ready && !busy) || (enter && ready)) && !busy {
-                        let server = ui_state.server.clone();
-                        let req = LoginRequest {
-                            username: ui_state.username.trim().to_lowercase(),
-                            password: ui_state.password.clone(),
-                        };
-                        ui_state.run(move || Reply::Session(Client::new(&server).login(&req)));
+                        ui_state.login();
                     }
                     if busy {
                         ui.spinner();
                     }
+                    ui.horizontal(|ui| {
+                        if takes_accounts && ui.link("Créer un compte").clicked() {
+                            ui_state.error = None;
+                            next.set(Screen::Register);
+                        }
+                        if ui.link("Mot de passe oublié ?").clicked() {
+                            ui.ctx()
+                                .open_url(egui::OpenUrl::new_tab(ui_state.page("/reset")));
+                        }
+                    });
                     ui.horizontal(|ui| {
                         if try_without_account(ui) {
                             *origin = RideOrigin(here);
@@ -461,6 +576,20 @@ fn draw(
                 ui.add_space(4.0);
                 devices_panel(ui, &devices);
                 ui.add_space(4.0);
+                if user.as_ref().is_some_and(|u| u.is_admin) {
+                    ui.horizontal(|ui| {
+                        if ui.button("Administration").clicked() {
+                            ui.ctx()
+                                .open_url(egui::OpenUrl::new_tab(ui_state.page("/admin")));
+                        }
+                        let waiting = match ui_state.requests {
+                            0 => String::new(),
+                            1 => "1 demande de compte en attente".to_string(),
+                            n => format!("{n} demandes de compte en attente"),
+                        };
+                        ui.label(RichText::new(waiting).strong());
+                    });
+                }
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(!busy, egui::Button::new("Se déconnecter"))
@@ -573,6 +702,7 @@ mod tests {
             version: "0.3.0".into(),
             initialized: true,
             min_client: min_client.map(str::to_string),
+            registration: Default::default(),
         };
         assert_eq!(newer_game_needed(&info(None), "0.1.0"), None);
         assert_eq!(

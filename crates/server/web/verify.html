@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirmer ton adresse · Rustine</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/site.js" defer></script>
+  <script src="/verify.js" defer></script>
+</head>
+<body>
+  <main class="card">
+    <p class="brand"><a href="/">Rustine</a></p>
+    <h1>Confirmer ton adresse</h1>
+    <form id="ask" hidden>
+      <p>Un clic, et ton adresse e-mail est confirmée.</p>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">Confirmer mon adresse</button></p>
+    </form>
+    <p class="note" id="missing" hidden>
+      Ce lien est incomplet. Ouvre celui du message que tu as reçu, en
+      entier.
+    </p>
+    <p class="note good" id="pending" hidden>
+      Adresse confirmée. Un administrateur doit maintenant valider ton
+      compte : tu recevras un message dès que c'est fait.
+    </p>
+    <p class="note good" id="changed" hidden>
+      Adresse confirmée : c'est désormais celle de ton compte.
+    </p>
+    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+  </main>
+</body>
+</html>

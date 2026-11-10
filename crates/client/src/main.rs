@@ -67,10 +67,12 @@ pub struct Args {
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,
-    /// Show the update screen as if a version were being downloaded.
+    /// Open on a screen that otherwise takes a server and an account in
+    /// the right state to reach, to look at it: `update`, `register`,
+    /// `unverified` or `pending`. Development builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
-    pub update_preview: bool,
+    pub preview: Option<String>,
 }
 
 const DEFAULT_SIZE: (u32, u32) = (1600, 900);
@@ -83,6 +85,10 @@ pub enum Screen {
     Connect,
     Setup,
     Login,
+    /// Asking for an account.
+    Register,
+    /// Where an account that cannot log in yet stands.
+    Account,
     Menu,
     Ride,
 }

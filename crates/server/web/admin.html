@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration · Rustine</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/site.js" defer></script>
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <main class="card wide">
+    <p class="brand"><a href="/">Rustine</a></p>
+    <h1>Administration</h1>
+
+    <form id="login" hidden>
+      <p>Connecte-toi avec ton compte d'administrateur.</p>
+      <label>Nom d'utilisateur
+        <input name="username" autocomplete="username" autocapitalize="none" required>
+      </label>
+      <label>Mot de passe
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">Se connecter</button></p>
+    </form>
+
+    <p class="note" id="denied" hidden>Cette page est réservée aux administrateurs.</p>
+
+    <div id="panel" hidden>
+      <p class="meta">
+        Connecté : <span id="who"></span> ·
+        <button class="link" id="logout" type="button">se déconnecter</button>
+      </p>
+      <p class="error" id="problem" hidden></p>
+
+      <h2>Demandes en attente</h2>
+      <p class="note" id="no-requests" hidden>Aucune demande en attente.</p>
+      <ul class="people" id="requests"></ul>
+
+      <h2>Comptes</h2>
+      <ul class="people" id="accounts"></ul>
+    </div>
+    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+  </main>
+</body>
+</html>

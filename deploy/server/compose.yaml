@@ -14,6 +14,11 @@ services:
       - rustine-data:/data
     environment:
       RUSTINE_NAME: "Rustine (dev)"
+      # Accounts can be asked for; with no SMTP server, the mails and their
+      # links are written to the log. Reached under another name than
+      # localhost? Say so in a compose.override.yaml next to this file.
+      RUSTINE_PUBLIC_URL: "http://localhost:7425"
+      RUSTINE_REGISTRATION: approval
       RUST_LOG: info
 
 volumes:

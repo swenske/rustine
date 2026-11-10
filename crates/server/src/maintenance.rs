@@ -37,6 +37,11 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     if purged > 0 {
         tracing::info!(purged, "expired sessions removed");
     }
+    db::purge_expired_tokens(&state.db())?;
+    let forgotten = db::purge_unverified(&state.db(), crate::api::UNVERIFIED_SECONDS)?;
+    if forgotten > 0 {
+        tracing::info!(forgotten, "accounts asked for and never verified removed");
+    }
     let file = backups.join(format!("rustine-{}.db", date_stamp(now)));
     if !file.exists() {
         db::backup_to(&state.db(), &file)?;

@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use rustine_net::api::{
-    ErrorBody, ErrorCode, LoginRequest, PREFIX, ServerInfo, Session, SetupRequest, UserInfo,
+    AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX,
+    RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -27,6 +28,23 @@ pub enum ApiError {
 impl ApiError {
     pub fn is_unauthorized(&self) -> bool {
         matches!(self, Self::Refused { status: 401, .. })
+    }
+
+    /// The state of an account that has the right password but may not
+    /// log in, when that is why the server refused.
+    pub fn account_state(&self) -> Option<AccountState> {
+        match self {
+            Self::Refused {
+                code: Some(code), ..
+            } => match code {
+                ErrorCode::EmailUnverified => Some(AccountState::Unverified),
+                ErrorCode::PendingApproval => Some(AccountState::Pending),
+                ErrorCode::Rejected => Some(AccountState::Rejected),
+                ErrorCode::Disabled => Some(AccountState::Disabled),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     pub fn message(&self) -> String {
@@ -60,6 +78,32 @@ impl ApiError {
                 }
                 (Some(ErrorCode::Internal), _) => {
                     "Le serveur a eu un problème. Réessaie dans un instant.".to_string()
+                }
+                (Some(ErrorCode::InvalidEmail), _) => {
+                    "Cette adresse e-mail n'a pas l'air valable.".to_string()
+                }
+                (Some(ErrorCode::UsernameTaken), _) => {
+                    "Ce nom d'utilisateur est déjà pris.".to_string()
+                }
+                (Some(ErrorCode::RegistrationClosed), _) => {
+                    "Ce serveur ne prend pas de nouveaux comptes.".to_string()
+                }
+                (Some(ErrorCode::NotSetUp), _) => {
+                    "Ce serveur n'a pas encore d'administrateur.".to_string()
+                }
+                (Some(ErrorCode::EmailUnverified), _) => {
+                    "L'adresse e-mail de ce compte n'est pas encore confirmée.".to_string()
+                }
+                (Some(ErrorCode::PendingApproval), _) => {
+                    "Ce compte attend la validation d'un administrateur.".to_string()
+                }
+                (Some(ErrorCode::Rejected), _) => "Ce compte n'a pas été accepté.".to_string(),
+                (Some(ErrorCode::Disabled), _) => "Ce compte est désactivé.".to_string(),
+                (Some(ErrorCode::RateLimited), _) => {
+                    "Trop d'essais. Réessaie plus tard.".to_string()
+                }
+                (Some(ErrorCode::WrongState), _) => {
+                    "L'adresse de ce compte est déjà confirmée.".to_string()
                 }
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
                 _ => format!("Le serveur a refusé : {message}"),
@@ -175,6 +219,33 @@ impl Client {
         self.get("/me", Some(token))
     }
 
+    /// Asks for an account.
+    pub fn register(&self, req: &RegisterRequest) -> Result<AccountStatus, ApiError> {
+        self.post("/register", req)
+    }
+
+    /// Asks for the verification mail again.
+    pub fn resend(&self, req: &ResendRequest) -> Result<(), ApiError> {
+        let json = serde_json::to_string(req).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/email/resend"))
+            .header("Content-Type", "application/json")
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            // An error always has a body: let it speak.
+            Self::answer::<AccountStatus>(resp).map(|_| ())
+        }
+    }
+
+    /// The accounts waiting for an administrator.
+    pub fn requests(&self, token: &str) -> Result<Vec<AdminUser>, ApiError> {
+        self.get("/admin/users?state=pending", Some(token))
+    }
+
     pub fn logout(&self, token: &str) -> Result<(), ApiError> {
         let resp = self
             .agent
@@ -262,5 +333,34 @@ mod tests {
         );
         assert!(refused(401, None).is_unauthorized());
         assert!(!refused(403, None).is_unauthorized());
+    }
+
+    #[test]
+    fn a_refused_login_may_tell_where_the_account_stands() {
+        assert_eq!(
+            refused(403, Some(ErrorCode::PendingApproval)).account_state(),
+            Some(AccountState::Pending)
+        );
+        assert_eq!(
+            refused(403, Some(ErrorCode::EmailUnverified)).account_state(),
+            Some(AccountState::Unverified)
+        );
+        assert_eq!(
+            refused(403, Some(ErrorCode::WrongSetupCode)).account_state(),
+            None
+        );
+        assert_eq!(refused(403, None).account_state(), None);
+        assert_eq!(ApiError::NotRustine.account_state(), None);
+        // Each of these states has its own words.
+        assert!(
+            refused(403, Some(ErrorCode::PendingApproval))
+                .message()
+                .contains("validation")
+        );
+        assert!(
+            refused(409, Some(ErrorCode::UsernameTaken))
+                .message()
+                .contains("déjà pris")
+        );
     }
 }

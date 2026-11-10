@@ -32,6 +32,22 @@ impl ApiError {
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, ErrorCode::NotFound, "not found")
     }
+
+    pub fn forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, ErrorCode::Forbidden, "not allowed")
+    }
+
+    pub fn bad_request(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, code, message)
+    }
+
+    /// A link from a mail that does not work: used, replaced or too old.
+    pub fn invalid_token() -> Self {
+        Self::bad_request(
+            ErrorCode::InvalidToken,
+            "this link was already used or has expired",
+        )
+    }
 }
 
 impl IntoResponse for ApiError {

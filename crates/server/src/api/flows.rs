@@ -1,0 +1,852 @@
+//! The API as its users meet it: whole journeys, through the real router,
+//! with the mails the server sends.
+
+use axum::http::StatusCode;
+use rustine_net::api::{
+    AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, Registration, ServerInfo,
+    Session, UserInfo,
+};
+use serde_json::{Value, json};
+
+use crate::mail::Mail;
+use crate::state::Settings;
+use crate::testutil::{TestServer, parse};
+
+const SITE: &str = "https://rustine.example.org";
+const PASSWORD: &str = "a long password";
+
+/// A server that takes new accounts.
+fn open_server() -> TestServer {
+    TestServer::with(Settings {
+        name: "Test".into(),
+        public_url: Some(SITE.into()),
+        registration: Registration::Approval,
+        ..Settings::default()
+    })
+}
+
+impl TestServer {
+    /// Creates the administrator, with an address, and logs them in.
+    async fn admin(&self) -> Session {
+        let body = json!({ "code": self.code, "username": "seb", "password": PASSWORD, "email": "seb@example.org" });
+        let (status, session) = self.call("POST", "/setup", None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        parse(session)
+    }
+
+    async fn register(&self, username: &str, email: &str) -> (StatusCode, Value) {
+        let body = json!({ "username": username, "password": PASSWORD, "email": email, "message": "Salut, c'est moi." });
+        self.call("POST", "/register", None, Some(body)).await
+    }
+
+    async fn login(&self, username: &str, password: &str) -> (StatusCode, Value) {
+        let body = json!({ "username": username, "password": password });
+        self.call("POST", "/login", None, Some(body)).await
+    }
+
+    /// Asks for an account, verifies its address and has it approved.
+    async fn player(&self, admin: &Session, username: &str) -> Session {
+        let (status, _) = self
+            .register(username, &format!("{username}@example.org"))
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let token = token_of(&self.new_mails()[0]);
+        let (status, _) = self
+            .call(
+                "POST",
+                "/email/verify",
+                None,
+                Some(json!({ "token": token })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let id = self.id_of(admin, username).await;
+        let (status, _) = self
+            .call(
+                "POST",
+                &format!("/admin/users/{id}/approve"),
+                Some(&admin.token),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        self.new_mails();
+        let (status, session) = self.login(username, PASSWORD).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(session)
+    }
+
+    async fn users(&self, admin: &Session, filter: &str) -> Vec<AdminUser> {
+        let (status, users) = self
+            .call(
+                "GET",
+                &format!("/admin/users{filter}"),
+                Some(&admin.token),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        parse(users)
+    }
+
+    async fn id_of(&self, admin: &Session, username: &str) -> i64 {
+        self.users(admin, "")
+            .await
+            .into_iter()
+            .find(|u| u.username == username)
+            .unwrap()
+            .id
+    }
+}
+
+fn code(answer: Value) -> Option<ErrorCode> {
+    parse::<ErrorBody>(answer).code
+}
+
+/// The token of the link a mail carries.
+fn token_of(mail: &Mail) -> String {
+    let start = mail.body.find("#token=").expect("a link in the mail") + "#token=".len();
+    mail.body[start..].lines().next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn setup_then_login_then_logout() {
+    let server = TestServer::new();
+    let (status, info) = server.call("GET", "/server", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!parse::<ServerInfo>(info).initialized);
+
+    let setup = |code: &str, username: &str| json!({ "code": code, "username": username, "password": PASSWORD });
+    let (status, err) = server
+        .call("POST", "/setup", None, Some(setup("AAAA-AAAA-AAAA", "seb")))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(err), Some(ErrorCode::WrongSetupCode));
+    let (status, err) = server
+        .call(
+            "POST",
+            "/setup",
+            None,
+            Some(setup(&server.code, "Bad Name")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidUsername));
+
+    let (status, session) = server
+        .call(
+            "POST",
+            "/setup",
+            None,
+            Some(setup(&server.code.to_lowercase(), "seb")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let session: Session = parse(session);
+    assert!(session.user.is_admin);
+    assert_eq!(session.user.display_name, "seb");
+    assert_eq!(session.user.email, None);
+
+    let (status, err) = server
+        .call("POST", "/setup", None, Some(setup(&server.code, "other")))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(err), Some(ErrorCode::AlreadySetUp));
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).initialized);
+
+    let (status, me) = server.call("GET", "/me", Some(&session.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<UserInfo>(me).username, "seb");
+    let (status, err) = server.call("GET", "/me", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(code(err), Some(ErrorCode::NotLoggedIn));
+
+    let (status, _) = server.login("Seb", "wrong password").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, other) = server.login("Seb", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+    let other: Session = parse(other);
+    assert_ne!(other.token, session.token);
+
+    let (status, _) = server
+        .call("POST", "/logout", Some(&other.token), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server.call("GET", "/me", Some(&other.token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server.call("GET", "/me", Some(&session.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn unknown_user_is_refused_like_a_wrong_password() {
+    let server = TestServer::new();
+    for username in ["nobody", "not a user name\nat all"] {
+        let (status, err) = server.login(username, "whatever123").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let err: ErrorBody = parse(err);
+        assert_eq!(err.error, "wrong user name or password");
+        assert_eq!(err.code, Some(ErrorCode::WrongCredentials));
+    }
+}
+
+#[tokio::test]
+async fn an_account_is_asked_for_verified_and_approved() {
+    let server = open_server();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert_eq!(
+        parse::<ServerInfo>(info).registration,
+        Registration::Approval
+    );
+    // Nobody to approve anything yet.
+    let (status, err) = server.register("lea", "lea@example.org").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(err), Some(ErrorCode::NotSetUp));
+    let admin = server.admin().await;
+    assert_eq!(admin.user.email.as_deref(), Some("seb@example.org"));
+
+    // The request: a mail to the address, nothing more yet.
+    let (status, answer) = server.register("lea", "Lea@Example.org").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        parse::<AccountStatus>(answer).state,
+        AccountState::Unverified
+    );
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "Lea@Example.org");
+    assert!(mails[0].body.contains(&format!("{SITE}/verify#token=")));
+    let token = token_of(&mails[0]);
+
+    // The password is right, the account is not ready: say which.
+    let (status, err) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(err), Some(ErrorCode::EmailUnverified));
+    // A wrong password learns nothing of the account's state.
+    let (status, err) = server.login("lea", "not the password").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(code(err), Some(ErrorCode::WrongCredentials));
+
+    // The link: wrong, then right, then already used.
+    let verify = |token: &str| json!({ "token": token });
+    let (status, err) = server
+        .call("POST", "/email/verify", None, Some(verify("not-a-token")))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidToken));
+    let (status, answer) = server
+        .call("POST", "/email/verify", None, Some(verify(&token)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<AccountStatus>(answer).state, AccountState::Pending);
+    let (status, err) = server
+        .call("POST", "/email/verify", None, Some(verify(&token)))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidToken));
+
+    // The administrator is told, with what the person wrote.
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "seb@example.org");
+    assert!(mails[0].subject.contains("lea demande un compte"));
+    assert!(mails[0].body.contains("Son message : Salut, c'est moi."));
+    assert!(mails[0].body.contains(&format!("{SITE}/admin")));
+    let (status, err) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(err), Some(ErrorCode::PendingApproval));
+
+    // The administrator's list, then the approval.
+    let pending = server.users(&admin, "?state=pending").await;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].username, "lea");
+    assert_eq!(pending[0].email.as_deref(), Some("Lea@Example.org"));
+    assert_eq!(pending[0].message.as_deref(), Some("Salut, c'est moi."));
+    let approve = format!("/admin/users/{}/approve", pending[0].id);
+    let (status, approved) = server
+        .call("POST", &approve, Some(&admin.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<AdminUser>(approved).state, AccountState::Active);
+    // Approving twice is not a thing.
+    let (status, err) = server
+        .call("POST", &approve, Some(&admin.token), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(err), Some(ErrorCode::WrongState));
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "Lea@Example.org");
+    assert!(mails[0].subject.contains("ton compte est validé"));
+
+    // And in she goes.
+    let (status, session) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+    let session: Session = parse(session);
+    assert!(!session.user.is_admin);
+    assert_eq!(session.user.email.as_deref(), Some("Lea@Example.org"));
+    assert!(server.users(&admin, "?state=pending").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_server_takes_no_accounts_unless_told_to() {
+    let server = TestServer::new();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert_eq!(parse::<ServerInfo>(info).registration, Registration::Closed);
+    let (status, err) = server.register("lea", "lea@example.org").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(err), Some(ErrorCode::RegistrationClosed));
+    assert!(server.new_mails().is_empty());
+}
+
+#[tokio::test]
+async fn what_is_asked_for_is_checked() {
+    let server = open_server();
+    server.admin().await;
+    let ask = |username: &str, email: &str, password: &str| json!({ "username": username, "password": password, "email": email });
+    for (body, expected) in [
+        (
+            ask("Léa", "lea@example.org", PASSWORD),
+            ErrorCode::InvalidUsername,
+        ),
+        (ask("lea", "lea@example", PASSWORD), ErrorCode::InvalidEmail),
+        (
+            ask("lea", "lea@example.org\r\nBcc: x@example.org", PASSWORD),
+            ErrorCode::InvalidEmail,
+        ),
+        (
+            ask("lea", "lea@example.org", "short"),
+            ErrorCode::InvalidPassword,
+        ),
+    ] {
+        let (status, err) = server.call("POST", "/register", None, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(code(err), Some(expected));
+    }
+    assert!(server.new_mails().is_empty());
+
+    // Names that exist, or that read as the server speaking. (Another
+    // server: the refusals above count against the hourly limit.)
+    let server = open_server();
+    let admin = server.admin().await;
+    for taken in ["seb", "admin", "rustine"] {
+        let (status, err) = server.register(taken, "x@example.org").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{taken}");
+        assert_eq!(code(err), Some(ErrorCode::UsernameTaken));
+    }
+    assert!(server.new_mails().is_empty());
+    assert_eq!(server.users(&admin, "").await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_known_address_is_answered_like_an_unknown_one() {
+    let server = open_server();
+    let admin = server.admin().await;
+    server.player(&admin, "lea").await;
+
+    // Asking for a second account with Léa's address: the same answer as
+    // for a new one, no account, and a word to Léa.
+    let (status, answer) = server.register("lea2", "LEA@example.org").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        parse::<AccountStatus>(answer).state,
+        AccountState::Unverified
+    );
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].subject.contains("tu as déjà un compte"));
+    assert!(!mails[0].body.contains("#token="));
+    assert_eq!(server.users(&admin, "").await.len(), 2);
+
+    // "I forgot my password": 204 whatever the address.
+    let forgot = |email: &str| json!({ "email": email });
+    for address in ["nobody@example.org", "not an address", "lea@example.org"] {
+        let (status, _) = server
+            .call("POST", "/password/forgot", None, Some(forgot(address)))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{address}");
+    }
+    // Only Léa's own address got a mail.
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
+    assert!(mails[0].body.contains(&format!("{SITE}/reset#token=")));
+}
+
+#[tokio::test]
+async fn a_forgotten_password_is_replaced_once() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let before = server.player(&admin, "lea").await;
+    let (status, _) = server
+        .call(
+            "POST",
+            "/password/forgot",
+            None,
+            Some(json!({ "email": "lea@example.org" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let token = token_of(&server.new_mails()[0]);
+
+    let reset = |password: &str| json!({ "token": token, "password": password });
+    let (status, err) = server
+        .call("POST", "/password/reset", None, Some(reset("short")))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidPassword));
+    let (status, _) = server
+        .call(
+            "POST",
+            "/password/reset",
+            None,
+            Some(reset("another long password")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // The link is spent.
+    let (status, err) = server
+        .call(
+            "POST",
+            "/password/reset",
+            None,
+            Some(reset("yet another password")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidToken));
+
+    // Sessions from before are over; only the new password works.
+    let (status, _) = server.call("GET", "/me", Some(&before.token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server.login("lea", "another long password").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_verification_mail_can_be_sent_again_to_a_corrected_address() {
+    let server = open_server();
+    server.admin().await;
+    server.register("lea", "lae@example.org").await;
+    let first = token_of(&server.new_mails()[0]);
+
+    let again = |password: &str, email: Option<&str>| json!({ "username": "lea", "password": password, "email": email });
+    let (status, err) = server
+        .call(
+            "POST",
+            "/email/resend",
+            None,
+            Some(again("not the password", None)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(code(err), Some(ErrorCode::WrongCredentials));
+    let (status, _) = server
+        .call(
+            "POST",
+            "/email/resend",
+            None,
+            Some(again(PASSWORD, Some("lea@example.org"))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
+
+    // The first mail's link no longer works, the new one does.
+    let verify = |token: &str| json!({ "token": token });
+    let (status, _) = server
+        .call("POST", "/email/verify", None, Some(verify(&first)))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = server
+        .call(
+            "POST",
+            "/email/verify",
+            None,
+            Some(verify(&token_of(&mails[0]))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Verified: nothing to send again.
+    let (status, err) = server
+        .call("POST", "/email/resend", None, Some(again(PASSWORD, None)))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(err), Some(ErrorCode::WrongState));
+}
+
+#[tokio::test]
+async fn asking_too_often_is_refused() {
+    let server = open_server();
+    server.admin().await;
+    for n in 0..5 {
+        let (status, _) = server
+            .register(&format!("rider{n}"), &format!("r{n}@example.org"))
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (status, err) = server.register("rider5", "r5@example.org").await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(code(err), Some(ErrorCode::RateLimited));
+    assert_eq!(server.new_mails().len(), 5);
+}
+
+#[tokio::test]
+async fn administrators_only_and_never_without_one() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let lea_id = server.id_of(&admin, "lea").await;
+    let admin_id = server.id_of(&admin, "seb").await;
+
+    // A player is not an administrator.
+    for (method, path) in [
+        ("GET", "/admin/users".to_string()),
+        ("POST", format!("/admin/users/{admin_id}/disable")),
+        ("DELETE", format!("/admin/users/{admin_id}")),
+    ] {
+        let (status, err) = server.call(method, &path, Some(&lea.token), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+        assert_eq!(code(err), Some(ErrorCode::Forbidden));
+        let (status, _) = server.call(method, &path, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+    }
+
+    // Switched off: her session ends at once, and logging in says why.
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{lea_id}/disable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = server.call("GET", "/me", Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, err) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(err), Some(ErrorCode::Disabled));
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{lea_id}/enable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The administrator cannot remove themselves from here, nor leave the
+    // server without one.
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{admin_id}/disable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = server
+        .call(
+            "DELETE",
+            &format!("/admin/users/{admin_id}"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, err) = server
+        .call(
+            "POST",
+            "/me/delete",
+            Some(&admin.token),
+            Some(json!({ "password": PASSWORD })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(err), Some(ErrorCode::LastAdmin));
+
+    let (status, _) = server
+        .call(
+            "DELETE",
+            &format!("/admin/users/{lea_id}"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{lea_id}/enable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_refused_request_stays_refused_until_an_administrator_changes_their_mind() {
+    let server = open_server();
+    let admin = server.admin().await;
+    server.register("tom", "tom@example.org").await;
+    let token = token_of(&server.new_mails()[0]);
+    server
+        .call(
+            "POST",
+            "/email/verify",
+            None,
+            Some(json!({ "token": token })),
+        )
+        .await;
+    let id = server.id_of(&admin, "tom").await;
+    server.new_mails();
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{id}/reject"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        server.new_mails()[0]
+            .subject
+            .contains("ta demande de compte")
+    );
+    let (status, err) = server.login("tom", PASSWORD).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(err), Some(ErrorCode::Rejected));
+    // No reset link for an account that cannot log in.
+    server
+        .call(
+            "POST",
+            "/password/forgot",
+            None,
+            Some(json!({ "email": "tom@example.org" })),
+        )
+        .await;
+    assert!(server.new_mails().is_empty());
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{id}/enable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = server.login("tom", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_player_manages_their_own_account() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let (_, other) = server.login("lea", PASSWORD).await;
+    let other: Session = parse(other);
+
+    // A new password needs the current one, and ends the other sessions.
+    let change = |current: &str| json!({ "current": current, "new": "another long password" });
+    let (status, err) = server
+        .call(
+            "POST",
+            "/me/password",
+            Some(&lea.token),
+            Some(change("not the password")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(code(err), Some(ErrorCode::WrongCredentials));
+    let (status, _) = server
+        .call(
+            "POST",
+            "/me/password",
+            Some(&lea.token),
+            Some(change(PASSWORD)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server.call("GET", "/me", Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = server.call("GET", "/me", Some(&other.token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A new address takes effect once its link is opened.
+    let (status, _) = server
+        .call(
+            "POST",
+            "/me/email",
+            Some(&lea.token),
+            Some(json!({ "password": "another long password", "email": "lea@example.net" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, me) = server.call("GET", "/me", Some(&lea.token), None).await;
+    assert_eq!(
+        parse::<UserInfo>(me).email.as_deref(),
+        Some("lea@example.org")
+    );
+    let mails = server.new_mails();
+    assert_eq!(mails[0].to, "lea@example.net");
+    let (status, answer) = server
+        .call(
+            "POST",
+            "/email/verify",
+            None,
+            Some(json!({ "token": token_of(&mails[0]) })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<AccountStatus>(answer).state, AccountState::Active);
+    let (_, me) = server.call("GET", "/me", Some(&lea.token), None).await;
+    assert_eq!(
+        parse::<UserInfo>(me).email.as_deref(),
+        Some("lea@example.net")
+    );
+    // Nobody is told about it but her: no mail to the administrators.
+    assert!(server.new_mails().is_empty());
+
+    // Gone for good, on her word and her password.
+    let (status, _) = server
+        .call(
+            "POST",
+            "/me/delete",
+            Some(&lea.token),
+            Some(json!({ "password": "another long password" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server.call("GET", "/me", Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(server.users(&admin, "").await.len(), 1);
+}
+
+#[tokio::test]
+async fn the_website_logs_in_with_a_cookie_its_own_pages_only_can_use() {
+    let server = open_server();
+    server.admin().await;
+    let login = json!({ "username": "seb", "password": PASSWORD });
+    let origin = ("origin", SITE);
+
+    // Not from this site's pages: refused before the password is looked at.
+    for headers in [vec![], vec![("origin", "https://elsewhere.example.net")]] {
+        let answer = server
+            .request("POST", "/api/v1/web/login", &headers, Some(login.clone()))
+            .await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+        assert_eq!(answer.header("set-cookie"), "");
+    }
+    let answer = server
+        .request("POST", "/api/v1/web/login", &[origin], Some(login.clone()))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let set = answer.header("set-cookie").to_string();
+    assert!(set.starts_with("__Host-rustine_session="), "{set}");
+    for attribute in [
+        "; Path=/",
+        "; HttpOnly",
+        "; SameSite=Strict",
+        "; Secure",
+        "; Max-Age=2592000",
+    ] {
+        assert!(set.contains(attribute), "{set} lacks {attribute}");
+    }
+    // The page learns who is logged in, never the token.
+    let (_, user) = answer.into_parts();
+    assert!(user.get("token").is_none());
+    assert_eq!(parse::<UserInfo>(user).username, "seb");
+    let cookie = set.split(';').next().unwrap().to_string();
+    let with_cookie = ("cookie", cookie.as_str());
+
+    // Reading needs the cookie only; changing something needs the origin.
+    let answer = server
+        .request("GET", "/api/v1/me", &[with_cookie], None)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let answer = server
+        .request("GET", "/api/v1/admin/users", &[with_cookie], None)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let change = json!({ "current": PASSWORD, "new": "another long password" });
+    for headers in [
+        vec![with_cookie],
+        vec![with_cookie, ("origin", "https://elsewhere.example.net")],
+    ] {
+        let answer = server
+            .request(
+                "POST",
+                "/api/v1/me/password",
+                &headers,
+                Some(change.clone()),
+            )
+            .await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    }
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/me/password",
+            &[with_cookie, origin],
+            Some(change),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+
+    // Logging out ends the session and takes the cookie back.
+    let answer = server
+        .request("POST", "/api/v1/web/logout", &[with_cookie, origin], None)
+        .await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+    assert!(answer.header("set-cookie").contains("Max-Age=0"));
+    let answer = server
+        .request("GET", "/api/v1/me", &[with_cookie], None)
+        .await;
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn without_a_public_url_the_cookie_follows_the_host() {
+    // A development server over plain HTTP: no Secure cookie, and the
+    // pages' origin is whatever host they were asked from.
+    let server = TestServer::new();
+    let body = json!({ "code": server.code, "username": "seb", "password": PASSWORD });
+    server.call("POST", "/setup", None, Some(body)).await;
+    let login = json!({ "username": "seb", "password": PASSWORD });
+    let headers = [
+        ("host", "box.example.net:7425"),
+        ("origin", "http://box.example.net:7425"),
+    ];
+    let answer = server
+        .request("POST", "/api/v1/web/login", &headers, Some(login.clone()))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let set = answer.header("set-cookie");
+    assert!(
+        set.starts_with("rustine_session=") && !set.contains("Secure"),
+        "{set}"
+    );
+    let headers = [
+        ("host", "box.example.net:7425"),
+        ("origin", "http://elsewhere.example.net"),
+    ];
+    let answer = server
+        .request("POST", "/api/v1/web/login", &headers, Some(login))
+        .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}

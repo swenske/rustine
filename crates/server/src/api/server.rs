@@ -16,6 +16,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         version: env!("CARGO_PKG_VERSION").to_string(),
         initialized,
         min_client: settings.min_client.map(|v| v.to_string()),
+        registration: settings.registration,
     }))
 }
 

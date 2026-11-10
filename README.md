@@ -14,8 +14,9 @@ friends, and send your rides to Strava.
   trainer's power, in a low-poly, flat-shaded world; on Windows it comes as
   an installer that needs no administrator rights;
 - **the server** (`rustine-server`): accounts, the first one becoming the
-  administrator with a one-time setup code, and the website the game is
-  downloaded from;
+  administrator with a one-time setup code, the others asked for by their
+  owners, with an e-mail address to verify and the administrator's
+  approval; and the website the game is downloaded from;
 - **`rustine-hub`**, a command-line tool that finds the controllers, trainers
   and sensors around the bike and records what they send.
 
@@ -97,6 +98,18 @@ A public server sits behind a reverse proxy that terminates TLS:
 proxies with `--trusted-proxies` so that the log shows the players'
 addresses rather than the proxy's; `X-Forwarded-For` is believed from
 nobody else. `--min-client` turns away games older than a version.
+
+Started with `--registration approval` (and `--public-url`, where players
+reach it), the server takes requests for accounts, from the game or its
+website: the person gives an e-mail address and proves it by opening the
+link sent there, then an administrator approves the account on the
+website's `/admin` page; the game tells administrators how many requests
+wait. Mails go through `--smtp-url` (`smtp://host:25`,
+`smtp://user:password@host:587?tls=required`, `smtps://host`), from
+`--mail-from`. Without an SMTP server they are written to the log, links
+included: enough to try things out. `rustine-server mail-test ADDRESS`
+sends a test mail, and `rustine-server reset-link USER` prints a link to
+choose a new password, for someone whose mail does not arrive.
 
 The database is copied to `data/backups/` once a day (14 copies kept) and
 before every schema migration; `rustine-server backup FILE` writes a copy
@@ -182,8 +195,9 @@ are only read and listened to.
    open-air velodrome; next, seeded procedural roads and terrain, then real
    topography (GPX, elevation models, OpenStreetMap).
 6. **Rides with friends** *(started)*: a public server with its website,
-   a Windows installer and the game updating itself *(done)*; next,
-   sign-up with a verified e-mail address and the administrator's approval,
+   a Windows installer, the game updating itself, and accounts asked for
+   with a verified e-mail address and the administrator's approval
+   *(done)*; next, the rest of the website,
    a directory of servers, a rider you dress yourself, then the server
    relaying positions, and drafting.
 

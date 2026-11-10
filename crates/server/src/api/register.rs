@@ -1,0 +1,291 @@
+//! Asking for an account, proving one's e-mail address, and getting back in
+//! after forgetting a password.
+//!
+//! Nothing here tells a stranger whether an address has an account: asking
+//! for an account with a known address, or for a reset with an unknown one,
+//! answers exactly like the ordinary case, and the address's owner gets a
+//! mail instead.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use rustine_net::api::{
+    AccountState, AccountStatus, ErrorCode, ForgotRequest, RegisterRequest, Registration,
+    ResendRequest, ResetRequest, TokenRequest,
+};
+use rustine_net::rules;
+
+use super::session::credentials;
+use super::{clean, display_name, email, password, username};
+use crate::auth;
+use crate::db::{self, NewUser, Purpose};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::ClientIp;
+use crate::state::AppState;
+
+/// A verification link works for two days, a reset link for an hour.
+pub const VERIFY_SECONDS: i64 = 48 * 3600;
+pub const RESET_SECONDS: i64 = 3600;
+/// Requests never verified are forgotten after a week.
+pub const UNVERIFIED_SECONDS: i64 = 7 * 24 * 3600;
+/// Accounts waiting for a verification or an approval, at most: beyond
+/// that, nobody could review them anyway.
+const MAX_WAITING: i64 = 200;
+
+pub async fn register(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<RegisterRequest>,
+) -> ApiResult<(StatusCode, Json<AccountStatus>)> {
+    if state.settings().registration != Registration::Approval {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::RegistrationClosed,
+            "this server takes no new accounts",
+        ));
+    }
+    if !db::has_admin(&state.db())? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::NotSetUp,
+            "this server has no administrator yet",
+        ));
+    }
+    state.limit("register", &ip.to_string(), 5, 3600)?;
+    let username = username(&req.username)?;
+    password(&req.password)?;
+    let address = email(&req.email)?;
+    let display_name = display_name(req.display_name.as_deref(), &username);
+    let message = clean(req.message.as_deref(), rules::MESSAGE_MAX_CHARS);
+
+    // Hashed whatever comes next, so that every answer takes as long.
+    let secret = req.password;
+    let phc = state
+        .hashing(move || auth::hash_password(&secret))
+        .await??;
+
+    let created = {
+        let conn = state.db();
+        // User names are public: saying one is taken gives nothing away.
+        if rules::is_reserved_username(&username) || db::find_user(&conn, &username)?.is_some() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                ErrorCode::UsernameTaken,
+                "this user name is taken",
+            ));
+        }
+        if db::waiting_accounts(&conn)? >= MAX_WAITING {
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                ErrorCode::RateLimited,
+                "too many accounts are waiting for approval, try again later",
+            ));
+        }
+        if db::user_by_email(&conn, &address)?.is_some() {
+            None
+        } else {
+            let user = db::create_user(
+                &conn,
+                &NewUser {
+                    username: &username,
+                    display_name: &display_name,
+                    password_hash: &phc,
+                    is_admin: false,
+                    email: Some(&address),
+                    state: AccountState::Unverified,
+                    message: message.as_deref(),
+                },
+            )?;
+            let token = auth::new_token()?;
+            db::put_token(
+                &conn,
+                &auth::token_hash(&token),
+                user.id,
+                Purpose::Verify,
+                &address,
+                VERIFY_SECONDS,
+            )?;
+            Some((user, token))
+        }
+    };
+    let texts = state.texts();
+    let mail = match &created {
+        Some((user, token)) => {
+            tracing::info!(username = %user.username, %ip, "account asked for");
+            texts.verify(&address, &user.display_name, token)
+        }
+        None => {
+            tracing::info!(%ip, "account asked for with an address that has one");
+            texts.already_registered(&address)
+        }
+    };
+    state.mailer().send(mail, db::now());
+    Ok((
+        StatusCode::CREATED,
+        Json(AccountStatus {
+            state: AccountState::Unverified,
+        }),
+    ))
+}
+
+/// The link of a verification mail was opened, and its button pressed.
+pub async fn verify(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<TokenRequest>,
+) -> ApiResult<Json<AccountStatus>> {
+    state.limit("token", &ip.to_string(), 30, 600)?;
+    let texts = state.texts();
+    let (state_now, notices) = {
+        let conn = state.db();
+        let hash = auth::token_hash(req.token.trim());
+        let (user_id, address) =
+            db::take_token(&conn, &hash, Purpose::Verify)?.ok_or_else(ApiError::invalid_token)?;
+        let user = db::user_by_id(&conn, user_id)?.ok_or_else(ApiError::invalid_token)?;
+        if user.state == AccountState::Unverified {
+            // A new account: its administrators now have something to do.
+            db::set_state(&conn, user.id, AccountState::Pending)?;
+            tracing::info!(username = %user.username, %ip, "address verified, account waits for approval");
+            let request = db::admin_user(&conn, user.id)?;
+            let message = request.as_ref().and_then(|r| r.message.as_deref());
+            let notices = db::admin_mailboxes(&conn)?
+                .iter()
+                .map(|(_, to)| texts.waiting(to, &user.username, &address, message))
+                .collect();
+            (AccountState::Pending, notices)
+        } else {
+            // A new address for an existing account, unless someone else
+            // took it meanwhile.
+            let taken =
+                db::user_by_email(&conn, &address)?.is_some_and(|other| other.id != user.id);
+            if taken {
+                return Err(ApiError::invalid_token());
+            }
+            db::set_email(&conn, user.id, &address)?;
+            tracing::info!(username = %user.username, %ip, "new address verified");
+            (user.state, Vec::new())
+        }
+    };
+    for mail in notices {
+        state.mailer().send(mail, db::now());
+    }
+    Ok(Json(AccountStatus { state: state_now }))
+}
+
+/// Sends the verification mail again, to a corrected address if one is
+/// given. Needs the password: the account has no other proof of who asks.
+pub async fn resend(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<ResendRequest>,
+) -> ApiResult<StatusCode> {
+    state.limit("resend", &ip.to_string(), 5, 3600)?;
+    let corrected = match req.email.as_deref().map(str::trim) {
+        Some(address) if !address.is_empty() => Some(email(address)?),
+        _ => None,
+    };
+    let user = credentials(&state, ip, &req.username, req.password).await?;
+    if user.state != AccountState::Unverified {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::WrongState,
+            "this account's address is already verified",
+        ));
+    }
+    let texts = state.texts();
+    let mail = {
+        let conn = state.db();
+        let current = user.email.clone().unwrap_or_default();
+        let address = corrected.unwrap_or_else(|| current.clone());
+        let taken = db::user_by_email(&conn, &address)?.is_some_and(|other| other.id != user.id);
+        if taken {
+            // Someone else's address: they are told, the account keeps its own.
+            texts.already_registered(&address)
+        } else {
+            if address != current {
+                db::set_email(&conn, user.id, &address)?;
+            }
+            let token = auth::new_token()?;
+            db::put_token(
+                &conn,
+                &auth::token_hash(&token),
+                user.id,
+                Purpose::Verify,
+                &address,
+                VERIFY_SECONDS,
+            )?;
+            texts.verify(&address, &user.display_name, &token)
+        }
+    };
+    state.mailer().send(mail, db::now());
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// "I forgot my password": always the same answer, and a mail if the
+/// address has an account that can log in.
+pub async fn forgot(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<ForgotRequest>,
+) -> ApiResult<StatusCode> {
+    state.limit("forgot", &ip.to_string(), 5, 3600)?;
+    let address = req.email.trim();
+    if rules::validate_email(address).is_err() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    // One mailbox does not get more than a few of these an hour, whoever
+    // asks.
+    if state
+        .limit("forgot-address", &rules::email_key(address), 3, 3600)
+        .is_err()
+    {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let mail = {
+        let conn = state.db();
+        match db::user_by_email(&conn, address)? {
+            Some(user) if user.state == AccountState::Active => {
+                let token = auth::new_token()?;
+                let to = user.email.clone().unwrap_or_else(|| address.to_string());
+                db::put_token(
+                    &conn,
+                    &auth::token_hash(&token),
+                    user.id,
+                    Purpose::Reset,
+                    &to,
+                    RESET_SECONDS,
+                )?;
+                tracing::info!(username = %user.username, %ip, "password reset asked for");
+                Some(state.texts().reset(&to, &user.display_name, &token))
+            }
+            _ => None,
+        }
+    };
+    if let Some(mail) = mail {
+        state.mailer().send(mail, db::now());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The link of a reset mail was opened and a new password chosen.
+pub async fn reset(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<ResetRequest>,
+) -> ApiResult<StatusCode> {
+    state.limit("token", &ip.to_string(), 30, 600)?;
+    password(&req.password)?;
+    let secret = req.password;
+    let phc = state
+        .hashing(move || auth::hash_password(&secret))
+        .await??;
+    let conn = state.db();
+    let hash = auth::token_hash(req.token.trim());
+    let (user_id, _) =
+        db::take_token(&conn, &hash, Purpose::Reset)?.ok_or_else(ApiError::invalid_token)?;
+    db::set_password(&conn, user_id, &phc)?;
+    // Whoever was logged in with the old password is not any more.
+    db::delete_sessions(&conn, user_id, None)?;
+    tracing::info!(user_id, %ip, "password reset");
+    Ok(StatusCode::NO_CONTENT)
+}

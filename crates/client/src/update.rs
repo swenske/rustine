@@ -379,7 +379,7 @@ fn current_version() -> Version {
 
 fn start(args: Res<Args>, mut config: ResMut<Config>, mut updater: ResMut<Updater>) {
     #[cfg(debug_assertions)]
-    if args.update_preview {
+    if args.preview.as_deref() == Some("update") {
         // To look at the update screen without a release to install.
         let asset = Asset {
             url: String::new(),

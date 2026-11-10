@@ -8,7 +8,9 @@ mod cli;
 mod db;
 mod error;
 mod extract;
+mod mail;
 mod maintenance;
+mod ratelimit;
 mod state;
 #[cfg(test)]
 mod testutil;
@@ -23,7 +25,10 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
+use rustine_net::api::Registration;
+
 use crate::cli::{Cli, Command, Options};
+use crate::mail::Mailer;
 use crate::state::{AppState, Settings};
 
 fn main() -> Result<()> {
@@ -32,6 +37,17 @@ fn main() -> Result<()> {
         None | Some(Command::Serve) => serve(cli.options),
         Some(Command::Healthcheck) => healthcheck(cli.options.listen),
         Some(Command::Backup { file }) => backup(&cli.options.database(), &file),
+        Some(Command::MailTest { address }) => mail_test(&cli.options, &address),
+        Some(Command::ResetLink { username }) => reset_link(&cli.options, &username),
+    }
+}
+
+/// The SMTP server and the sender, when mails are really sent.
+fn smtp(options: &Options) -> Result<Option<(&str, &str)>> {
+    match (options.smtp_url.as_deref(), options.mail_from.as_deref()) {
+        (Some(url), Some(from)) => Ok(Some((url, from))),
+        (Some(_), None) => bail!("an SMTP server needs a sender: --mail-from"),
+        (None, _) => Ok(None),
     }
 }
 
@@ -54,6 +70,26 @@ async fn serve(options: Options) -> Result<()> {
         Some(code)
     };
 
+    let site = options.site()?;
+    let registration = Registration::from(options.registration);
+    if registration == Registration::Approval && site.is_none() {
+        bail!("taking new accounts needs --public-url: the mails link to it");
+    }
+    let mailer = match smtp(&options)? {
+        Some((url, from)) => {
+            if site.is_none() {
+                bail!("sending mail needs --public-url: the mails link to it");
+            }
+            Mailer::smtp(url, from, &options.hello()?)?
+        }
+        None => {
+            if registration == Registration::Approval {
+                tracing::warn!("no SMTP server (--smtp-url): mails are written to this log");
+            }
+            Mailer::log()
+        }
+    };
+
     let settings = Settings {
         name: options.name,
         trusted_proxies: options.trusted_proxies,
@@ -61,8 +97,10 @@ async fn serve(options: Options) -> Result<()> {
         download_dir: options.download_dir,
         min_client: options.min_client,
         failure_delay: Duration::from_millis(500),
+        public_url: site,
+        registration,
     };
-    let state = AppState::new(conn, setup, settings)?;
+    let state = AppState::new(conn, setup, settings, mailer)?;
     maintenance::spawn(state.clone(), backups);
 
     let listener = tokio::net::TcpListener::bind(options.listen)
@@ -138,6 +176,43 @@ fn healthcheck(listen: SocketAddr) -> Result<()> {
     if status_line.split(' ').nth(1) != Some("200") {
         bail!("unhealthy: {status_line}");
     }
+    Ok(())
+}
+
+#[tokio::main]
+async fn mail_test(options: &Options, address: &str) -> Result<()> {
+    let Some((url, from)) = smtp(options)? else {
+        bail!("no SMTP server: --smtp-url and --mail-from");
+    };
+    let site = options.site()?.unwrap_or_default();
+    let texts = mail::Texts {
+        instance: &options.name,
+        site: &site,
+    };
+    let answer = mail::send_now(url, from, &options.hello()?, &texts.test(address)).await?;
+    println!("accepted by the SMTP server: {answer}");
+    Ok(())
+}
+
+fn reset_link(options: &Options, username: &str) -> Result<()> {
+    let Some(site) = options.site()? else {
+        bail!("the link starts with the public URL: --public-url");
+    };
+    let conn = db::open_existing(&options.database())?;
+    let Some((user, _)) = db::find_user(&conn, username)? else {
+        bail!("no account named {username}");
+    };
+    let token = auth::new_token()?;
+    db::put_token(
+        &conn,
+        &auth::token_hash(&token),
+        user.id,
+        db::Purpose::Reset,
+        user.email.as_deref().unwrap_or_default(),
+        3600,
+    )?;
+    println!("{site}/reset#token={token}");
+    println!("valid for an hour, once; give it to {} only", user.username);
     Ok(())
 }
 

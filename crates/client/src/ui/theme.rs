@@ -93,7 +93,10 @@ pub fn card(
                         ui.label(RichText::new(subtitle).color(MUTED));
                     }
                     ui.add_space(8.0);
-                    body(ui);
+                    // A long form on a small screen scrolls rather than
+                    // leaving it.
+                    let room = (ui.ctx().content_rect().height() - 240.0).max(160.0);
+                    egui::ScrollArea::vertical().max_height(room).show(ui, body);
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 14.0;

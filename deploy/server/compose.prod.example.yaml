@@ -8,7 +8,7 @@
 #   docker compose exec rustine-server rustine-server backup /data/backups/now.db
 services:
   rustine-server:
-    image: rustine-server:0.4.0
+    image: rustine-server:0.5.0
     restart: unless-stopped
     # The host's network, so that the server sees the proxy's real address;
     # it listens on RUSTINE_LISTEN. Let only the proxy reach that port.
@@ -29,4 +29,13 @@ services:
       # Pages that replace or add to the built-in website (legal notice…).
       RUSTINE_WEB_DIR: /site
       # RUSTINE_MIN_CLIENT: "0.2.0"
+      # Where players reach the server: the start of the links sent by
+      # mail, and where its website's requests come from.
+      RUSTINE_PUBLIC_URL: "https://rustine.example.org"
+      # Let people ask for an account (an address to verify, then an
+      # administrator's approval), and how the mails leave. Without
+      # RUSTINE_SMTP_URL they are written to the log.
+      # RUSTINE_REGISTRATION: approval
+      # RUSTINE_SMTP_URL: "smtp://mail.example.org:25"
+      # RUSTINE_MAIL_FROM: "Rustine <rustine@example.org>"
       RUST_LOG: info

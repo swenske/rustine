@@ -2,6 +2,7 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::Body;
@@ -14,6 +15,7 @@ use tower::ServiceExt;
 use crate::app::app;
 use crate::auth::SetupCode;
 use crate::db;
+use crate::mail::{Mail, Mailer};
 use crate::state::{AppState, Settings};
 
 pub struct TestServer {
@@ -21,6 +23,8 @@ pub struct TestServer {
     /// The setup code, as the log shows it.
     pub code: String,
     pub state: AppState,
+    /// Every mail the server sent.
+    pub mails: Arc<Mutex<Vec<Mail>>>,
 }
 
 pub struct Answer {
@@ -54,13 +58,21 @@ impl TestServer {
     pub fn with(settings: Settings) -> Self {
         let code = SetupCode::generate().unwrap();
         let shown = code.display();
-        let state = AppState::new(db::open_in_memory().unwrap(), Some(code), settings).unwrap();
+        let (mailer, mails) = Mailer::capture();
+        let state =
+            AppState::new(db::open_in_memory().unwrap(), Some(code), settings, mailer).unwrap();
         let peer: SocketAddr = "203.0.113.9:40000".parse().unwrap();
         Self {
             app: app(state.clone()).layer(MockConnectInfo(peer)),
             code: shown,
             state,
+            mails,
         }
+    }
+
+    /// The mails sent since the last call.
+    pub fn new_mails(&self) -> Vec<Mail> {
+        std::mem::take(&mut *self.mails.lock().unwrap())
     }
 
     pub async fn request(

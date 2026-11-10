@@ -2,3 +2,5 @@
 /captures/
 /dist/
 /CLAUDE.local.md
+# A machine's own settings on top of a compose file.
+compose.override.yaml

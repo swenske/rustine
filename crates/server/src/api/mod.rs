@@ -1,13 +1,25 @@
 //! HTTP API handlers (see `rustine_net::api` for the contract), mounted
 //! under `rustine_net::api::PREFIX`.
 
+mod account;
+mod admin;
+#[cfg(test)]
+mod flows;
+mod register;
 mod server;
 mod session;
 
-use axum::Router;
-use axum::routing::{get, post};
+pub use register::UNVERIFIED_SECONDS;
 
-use crate::error::ApiError;
+use axum::Router;
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
+use rustine_net::api::ErrorCode;
+use rustine_net::rules;
+
+use crate::auth;
+use crate::db::User;
+use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -15,12 +27,103 @@ pub fn router() -> Router<AppState> {
         .route("/server", get(server::info))
         .route("/setup", post(session::setup))
         .route("/login", post(session::login))
-        .route("/me", get(session::me))
         .route("/logout", post(session::logout))
+        .route("/web/login", post(session::web_login))
+        .route("/web/logout", post(session::web_logout))
+        .route("/register", post(register::register))
+        .route("/email/verify", post(register::verify))
+        .route("/email/resend", post(register::resend))
+        .route("/password/forgot", post(register::forgot))
+        .route("/password/reset", post(register::reset))
+        .route("/me", get(account::me))
+        .route("/me/password", post(account::change_password))
+        .route("/me/email", post(account::change_email))
+        .route("/me/delete", post(account::delete))
+        .route("/admin/users", get(admin::list))
+        .route("/admin/users/{id}", delete(admin::delete))
+        .route("/admin/users/{id}/approve", post(admin::approve))
+        .route("/admin/users/{id}/reject", post(admin::reject))
+        .route("/admin/users/{id}/disable", post(admin::disable))
+        .route("/admin/users/{id}/enable", post(admin::enable))
         .fallback(not_found)
 }
 
 /// An unknown API path answers in JSON, not with the website's page.
 async fn not_found() -> ApiError {
     ApiError::not_found()
+}
+
+/// A user name as typed, checked.
+fn username(input: &str) -> ApiResult<String> {
+    let name = input.trim().to_string();
+    rules::validate_username(&name)
+        .map_err(|e| ApiError::bad_request(ErrorCode::InvalidUsername, e.to_string()))?;
+    Ok(name)
+}
+
+fn password(input: &str) -> ApiResult<()> {
+    rules::validate_password(input)
+        .map_err(|e| ApiError::bad_request(ErrorCode::InvalidPassword, e.to_string()))
+}
+
+/// An e-mail address as typed, checked.
+fn email(input: &str) -> ApiResult<String> {
+    let address = input.trim().to_string();
+    rules::validate_email(&address)
+        .map_err(|e| ApiError::bad_request(ErrorCode::InvalidEmail, e.to_string()))?;
+    Ok(address)
+}
+
+/// Text from outside, made fit to store and show: no control characters,
+/// no more than `max` characters; nothing when nothing is left.
+fn clean(input: Option<&str>, max: usize) -> Option<String> {
+    let text: String = input?.chars().filter(|c| !c.is_control()).collect();
+    let text: String = text.trim().chars().take(max).collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The name shown to other players: what was asked for, cleaned and cut to
+/// 64 characters, or else the user name.
+fn display_name(requested: Option<&str>, username: &str) -> String {
+    clean(requested, 64).unwrap_or_else(|| username.to_string())
+}
+
+fn wrong_credentials() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        ErrorCode::WrongCredentials,
+        "wrong user name or password",
+    )
+}
+
+/// Checks the logged-in user's own password again, before something that
+/// cannot be undone by whoever merely found the session open.
+async fn confirm_password(state: &AppState, user: &User, password: String) -> ApiResult<()> {
+    let phc = crate::db::password_hash(&state.db(), user.id)?;
+    let valid = state
+        .hashing(move || auth::verify_password(&password, &phc))
+        .await?;
+    if valid {
+        Ok(())
+    } else {
+        state.fail_slowly().await;
+        Err(wrong_credentials())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_from_outside() {
+        assert_eq!(display_name(None, "seb"), "seb");
+        assert_eq!(display_name(Some("  "), "seb"), "seb");
+        assert_eq!(display_name(Some(" Séb "), "seb"), "Séb");
+        assert_eq!(display_name(Some("Sé\u{0007}b\n"), "seb"), "Séb");
+        assert_eq!(display_name(Some(&"x".repeat(80)), "seb").len(), 64);
+        assert_eq!(clean(Some("a\r\nb\u{0000}c"), 10).as_deref(), Some("abc"));
+        assert_eq!(clean(Some(" \n "), 10), None);
+        assert_eq!(clean(None, 10), None);
+    }
 }

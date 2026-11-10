@@ -71,9 +71,143 @@ pub fn validate_password(password: &str) -> Result<(), PasswordError> {
     }
 }
 
+pub const EMAIL_MAX_BYTES: usize = 254;
+/// Longest message to the administrator when asking for an account.
+pub const MESSAGE_MAX_CHARS: usize = 500;
+
+/// Why an e-mail address is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmailError {
+    Length,
+    Shape,
+}
+
+impl fmt::Display for EmailError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Length => "the e-mail address is too long",
+            Self::Shape => "this does not look like an e-mail address",
+        })
+    }
+}
+
+/// Checks that an address looks like one: `name@domain.tld`, in ASCII. It
+/// does not try to be RFC 5322; the mail sent to the address is the real
+/// test.
+pub fn validate_email(email: &str) -> Result<(), EmailError> {
+    if email.len() > EMAIL_MAX_BYTES {
+        return Err(EmailError::Length);
+    }
+    let Some((local, domain)) = email.split_once('@') else {
+        return Err(EmailError::Shape);
+    };
+    let local_ok = (1..=64).contains(&local.len())
+        && !local.starts_with('.')
+        && !local.ends_with('.')
+        && !local.contains("..")
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-/=?^_`{|}~.".contains(c));
+    let labels: Vec<&str> = domain.split('.').collect();
+    let label_ok = |label: &&str| {
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    let domain_ok = labels.len() >= 2
+        && labels.iter().all(label_ok)
+        && labels
+            .last()
+            .is_some_and(|tld| tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()));
+    if local_ok && domain_ok {
+        Ok(())
+    } else {
+        Err(EmailError::Shape)
+    }
+}
+
+/// What tells two addresses apart: nothing but their case.
+pub fn email_key(email: &str) -> String {
+    email.trim().to_ascii_lowercase()
+}
+
+/// Names nobody gets when asking for an account: they read as the server
+/// speaking.
+const RESERVED_USERNAMES: &[&str] = &[
+    "admin",
+    "administrateur",
+    "administrator",
+    "anonymous",
+    "moderateur",
+    "moderator",
+    "official",
+    "officiel",
+    "root",
+    "rustine",
+    "serveur",
+    "server",
+    "staff",
+    "support",
+    "system",
+];
+
+pub fn is_reserved_username(name: &str) -> bool {
+    RESERVED_USERNAMES.contains(&name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emails() {
+        for good in [
+            "seb@example.org",
+            "prenom.nom+velo@mail.example.co.uk",
+            "a@b.fr",
+            "o'neil_42@sub-domain.example.org",
+        ] {
+            assert_eq!(validate_email(good), Ok(()), "{good}");
+        }
+        for bad in [
+            "",
+            "seb",
+            "seb@",
+            "@example.org",
+            "seb@localhost",
+            "seb@example",
+            "seb@@example.org",
+            "seb@exa mple.org",
+            "se b@example.org",
+            ".seb@example.org",
+            "seb..x@example.org",
+            "seb@-example.org",
+            "seb@example.o",
+            "seb@example.123",
+            "séb@example.org",
+            "seb@example.org\r\nBcc: x@example.org",
+            "<seb@example.org>",
+        ] {
+            assert_eq!(validate_email(bad), Err(EmailError::Shape), "{bad}");
+        }
+        let long = format!("{}@example.org", "a".repeat(250));
+        assert_eq!(validate_email(&long), Err(EmailError::Length));
+        assert_eq!(email_key(" Seb@Example.ORG "), "seb@example.org");
+    }
+
+    #[test]
+    fn reserved_names() {
+        assert!(is_reserved_username("admin"));
+        assert!(is_reserved_username("rustine"));
+        assert!(!is_reserved_username("seb"));
+        // The list is searched as is: keep it lowercase.
+        assert!(
+            RESERVED_USERNAMES
+                .iter()
+                .all(|n| validate_username(n).is_ok())
+        );
+    }
 
     #[test]
     fn usernames() {

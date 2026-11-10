@@ -1,0 +1,94 @@
+//! What a logged-in user does with their own account.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use rustine_net::api::{DeleteAccount, EmailChange, ErrorCode, PasswordChange, UserInfo};
+
+use super::register::VERIFY_SECONDS;
+use super::{confirm_password, email, password};
+use crate::auth;
+use crate::db::{self, Purpose};
+use crate::error::{ApiError, ApiResult};
+use crate::extract::Auth;
+use crate::state::AppState;
+
+pub async fn me(auth: Auth) -> Json<UserInfo> {
+    Json(auth.user.info())
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(req): Json<PasswordChange>,
+) -> ApiResult<StatusCode> {
+    password(&req.new)?;
+    confirm_password(&state, &auth.user, req.current).await?;
+    let secret = req.new;
+    let phc = state
+        .hashing(move || auth::hash_password(&secret))
+        .await??;
+    let conn = state.db();
+    db::set_password(&conn, auth.user.id, &phc)?;
+    // Every other session ends; this one goes on.
+    db::delete_sessions(&conn, auth.user.id, Some(&auth.token_hash))?;
+    tracing::info!(username = %auth.user.username, "password changed");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Asks for a new address: it replaces the current one once the link sent
+/// to it is opened.
+pub async fn change_email(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(req): Json<EmailChange>,
+) -> ApiResult<StatusCode> {
+    let address = email(&req.email)?;
+    confirm_password(&state, &auth.user, req.password).await?;
+    let texts = state.texts();
+    let mail = {
+        let conn = state.db();
+        let taken =
+            db::user_by_email(&conn, &address)?.is_some_and(|other| other.id != auth.user.id);
+        if taken {
+            texts.already_registered(&address)
+        } else {
+            let token = auth::new_token()?;
+            db::put_token(
+                &conn,
+                &auth::token_hash(&token),
+                auth.user.id,
+                Purpose::Verify,
+                &address,
+                VERIFY_SECONDS,
+            )?;
+            texts.new_address(&address, &auth.user.display_name, &token)
+        }
+    };
+    state.mailer().send(mail, db::now());
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes the account and everything attached to it.
+pub async fn delete(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(req): Json<DeleteAccount>,
+) -> ApiResult<StatusCode> {
+    confirm_password(&state, &auth.user, req.password).await?;
+    let conn = state.db();
+    if auth.user.is_admin && db::active_admins(&conn)? <= 1 {
+        return Err(last_admin());
+    }
+    db::delete_user(&conn, auth.user.id)?;
+    tracing::info!(username = %auth.user.username, "account deleted by its owner");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) fn last_admin() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        ErrorCode::LastAdmin,
+        "the server must keep an administrator",
+    )
+}

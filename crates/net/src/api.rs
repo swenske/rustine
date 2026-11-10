@@ -1,15 +1,33 @@
 //! HTTP API, version 1: JSON bodies under [`PREFIX`].
 //!
-//! | Method | Path      | Body             | Answer                     |
-//! |--------|-----------|------------------|----------------------------|
-//! | GET    | `/server` | –                | [`ServerInfo`]             |
-//! | POST   | `/setup`  | [`SetupRequest`] | 201 [`Session`]            |
-//! | POST   | `/login`  | [`LoginRequest`] | [`Session`]                |
-//! | GET    | `/me`     | –                | [`UserInfo`] (bearer)      |
-//! | POST   | `/logout` | –                | 204 (bearer)               |
+//! | Method | Path                 | Body                 | Answer                 |
+//! |--------|----------------------|----------------------|------------------------|
+//! | GET    | `/server`            | –                    | [`ServerInfo`]         |
+//! | POST   | `/setup`             | [`SetupRequest`]     | 201 [`Session`]        |
+//! | POST   | `/login`             | [`LoginRequest`]     | [`Session`]            |
+//! | GET    | `/me`                | –                    | [`UserInfo`] (session) |
+//! | POST   | `/logout`            | –                    | 204 (session)          |
+//! | POST   | `/register`          | [`RegisterRequest`]  | 201 [`AccountStatus`]  |
+//! | POST   | `/email/verify`      | [`TokenRequest`]     | [`AccountStatus`]      |
+//! | POST   | `/email/resend`      | [`ResendRequest`]    | 204                    |
+//! | POST   | `/password/forgot`   | [`ForgotRequest`]    | 204, always            |
+//! | POST   | `/password/reset`    | [`ResetRequest`]     | 204                    |
+//! | POST   | `/me/password`       | [`PasswordChange`]   | 204 (session)          |
+//! | POST   | `/me/email`          | [`EmailChange`]      | 204 (session)          |
+//! | POST   | `/me/delete`         | [`DeleteAccount`]    | 204 (session)          |
+//! | POST   | `/web/login`         | [`LoginRequest`]     | [`UserInfo`] + cookie  |
+//! | POST   | `/web/logout`        | –                    | 204                    |
+//! | GET    | `/admin/users`       | `?state=`            | `[`[`AdminUser`]`]`    |
+//! | POST   | `/admin/users/{id}/{approve,reject,disable,enable}` | – | [`AdminUser`] |
+//! | DELETE | `/admin/users/{id}`  | –                    | 204                    |
 //!
-//! Errors carry an [`ErrorBody`]. Authenticated calls send
-//! `Authorization: Bearer <token>`.
+//! Errors carry an [`ErrorBody`]. The game authenticates with
+//! `Authorization: Bearer <token>`; the website with the cookie that
+//! `/web/login` sets. `/admin/…` needs an administrator.
+//!
+//! A new account goes through three states ([`AccountState`]): its e-mail
+//! address is verified through a link sent to it, then an administrator
+//! approves it, and only then can it log in.
 //!
 //! The API only grows: new fields are optional and new [`ErrorCode`]s read
 //! as [`ErrorCode::Unknown`] by older builds, because a client meets a
@@ -31,6 +49,116 @@ pub struct ServerInfo {
     /// it has a limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_client: Option<String>,
+    /// Whether one can ask for an account here.
+    #[serde(default)]
+    pub registration: Registration,
+}
+
+/// How a server takes new players.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Registration {
+    /// It does not: accounts exist, none can be asked for.
+    #[default]
+    Closed,
+    /// Anyone may ask; an administrator approves each account.
+    Approval,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Where an account stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountState {
+    /// Asked for; its e-mail address is not verified yet.
+    Unverified,
+    /// Address verified; waiting for an administrator.
+    Pending,
+    Active,
+    /// An administrator said no.
+    Rejected,
+    /// Switched off by an administrator.
+    Disabled,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Asks for an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisterRequest {
+    pub username: String,
+    pub password: String,
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// A few words for the administrator who will approve the account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountStatus {
+    pub state: AccountState,
+}
+
+/// A token received by e-mail.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenRequest {
+    pub token: String,
+}
+
+/// Asks for the verification mail again, possibly to a corrected address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResendRequest {
+    pub username: String,
+    pub password: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgotRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetRequest {
+    pub token: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordChange {
+    pub current: String,
+    pub new: String,
+}
+
+/// A new address for the account; it takes effect once verified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailChange {
+    pub password: String,
+    pub email: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteAccount {
+    pub password: String,
+}
+
+/// An account, as its administrators see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdminUser {
+    pub id: i64,
+    pub username: String,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub state: AccountState,
+    pub is_admin: bool,
+    /// Unix time.
+    pub created_at: i64,
+    /// What the person wrote when asking for the account.
+    pub message: Option<String>,
 }
 
 /// Creates the administrator account on a fresh server.
@@ -42,6 +170,9 @@ pub struct SetupRequest {
     pub password: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// Where to tell the administrator about accounts asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +186,9 @@ pub struct UserInfo {
     pub username: String,
     pub display_name: String,
     pub is_admin: bool,
+    /// The account's verified address; only ever told to its owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
 }
 
 /// Answer to a successful setup or login.
@@ -78,6 +212,27 @@ pub enum ErrorCode {
     AlreadySetUp,
     NotFound,
     Internal,
+    InvalidEmail,
+    UsernameTaken,
+    /// This server takes no new accounts.
+    RegistrationClosed,
+    /// The server has no administrator yet.
+    NotSetUp,
+    /// Right password, but the account cannot log in yet, or any more.
+    EmailUnverified,
+    PendingApproval,
+    Rejected,
+    Disabled,
+    /// A link that was already used, or is too old.
+    InvalidToken,
+    /// Too many attempts: wait before trying again.
+    RateLimited,
+    /// Logged in, but not allowed to do this.
+    Forbidden,
+    /// The server must keep an administrator.
+    LastAdmin,
+    /// The account is not in a state this applies to.
+    WrongState,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,
@@ -108,6 +263,11 @@ mod tests {
         let info: ServerInfo =
             serde_json::from_str(r#"{"name":"Old","version":"0.1.0","initialized":true}"#).unwrap();
         assert_eq!(info.min_client, None);
+        assert_eq!(info.registration, Registration::Closed);
+        let user: UserInfo =
+            serde_json::from_str(r#"{"username":"seb","display_name":"Seb","is_admin":true}"#)
+                .unwrap();
+        assert_eq!(user.email, None);
         let body: ErrorBody = serde_json::from_str(r#"{"error":"wrong setup code"}"#).unwrap();
         assert_eq!(body.code, None);
     }
@@ -125,5 +285,23 @@ mod tests {
         let newer: ErrorBody =
             serde_json::from_str(r#"{"error":"…","code":"something_new"}"#).unwrap();
         assert_eq!(newer.code, Some(ErrorCode::Unknown));
+    }
+
+    #[test]
+    fn account_states_on_the_wire() {
+        let status = AccountStatus {
+            state: AccountState::Pending,
+        };
+        assert_eq!(
+            serde_json::to_string(&status).unwrap(),
+            r#"{"state":"pending"}"#
+        );
+        let newer: AccountStatus = serde_json::from_str(r#"{"state":"on_holiday"}"#).unwrap();
+        assert_eq!(newer.state, AccountState::Unknown);
+        let info: ServerInfo = serde_json::from_str(
+            r#"{"name":"N","version":"9.0.0","initialized":true,"registration":"by_invitation"}"#,
+        )
+        .unwrap();
+        assert_eq!(info.registration, Registration::Unknown);
     }
 }

@@ -6,13 +6,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
+use axum::http::StatusCode;
 use rusqlite::Connection;
-use rustine_net::api::Session;
+use rustine_net::api::{ErrorCode, Registration, Session};
 use rustine_net::version::Version;
 use tokio::sync::Semaphore;
 
 use crate::auth::{self, SetupCode};
 use crate::db::{self, User};
+use crate::error::{ApiError, ApiResult};
+use crate::mail::{Mailer, Texts};
+use crate::ratelimit::Limiter;
 
 /// Argon2 runs at once: each one takes about 19 MiB and a core.
 const HASHING_AT_ONCE: usize = 4;
@@ -32,6 +36,12 @@ pub struct Settings {
     pub min_client: Option<Version>,
     /// Slows down wrong passwords and setup codes.
     pub failure_delay: Duration,
+    /// Where players reach this server, e.g. `https://rustine.example.org`,
+    /// without a trailing slash: the start of every link sent by mail, and
+    /// where the website's own requests come from.
+    pub public_url: Option<String>,
+    /// Whether accounts can be asked for.
+    pub registration: Registration,
 }
 
 #[derive(Clone)]
@@ -48,10 +58,17 @@ struct Inner {
     /// takes as long either way.
     dummy_hash: String,
     hashing: Semaphore,
+    mailer: Mailer,
+    limiter: Limiter,
 }
 
 impl AppState {
-    pub fn new(conn: Connection, setup: Option<SetupCode>, settings: Settings) -> Result<Self> {
+    pub fn new(
+        conn: Connection,
+        setup: Option<SetupCode>,
+        settings: Settings,
+        mailer: Mailer,
+    ) -> Result<Self> {
         Ok(Self {
             inner: Arc::new(Inner {
                 db: Mutex::new(conn),
@@ -59,8 +76,60 @@ impl AppState {
                 settings,
                 dummy_hash: auth::hash_password(&auth::new_token()?)?,
                 hashing: Semaphore::new(HASHING_AT_ONCE),
+                mailer,
+                limiter: Limiter::default(),
             }),
         })
+    }
+
+    pub fn mailer(&self) -> &Mailer {
+        &self.inner.mailer
+    }
+
+    /// The words and links of this instance's mails.
+    pub fn texts(&self) -> Texts<'_> {
+        Texts {
+            instance: &self.inner.settings.name,
+            site: self
+                .inner
+                .settings
+                .public_url
+                .as_deref()
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Counts an attempt of `kind` by `who`, and refuses it beyond `max`
+    /// every `window` seconds.
+    pub fn limit(&self, kind: &'static str, who: &str, max: u32, window: i64) -> ApiResult<()> {
+        if self.inner.limiter.allow(kind, who, max, window, db::now()) {
+            Ok(())
+        } else {
+            tracing::warn!(kind, who, "too many attempts");
+            Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                ErrorCode::RateLimited,
+                "too many attempts, try again later",
+            ))
+        }
+    }
+
+    /// The cookie the website's session lives in. Over HTTPS its name
+    /// makes browsers refuse it from anywhere but this very host.
+    pub fn session_cookie(&self) -> &'static str {
+        if self.https() {
+            "__Host-rustine_session"
+        } else {
+            "rustine_session"
+        }
+    }
+
+    pub fn https(&self) -> bool {
+        self.inner
+            .settings
+            .public_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("https://"))
     }
 
     /// The database. The guard cannot be held across an `.await`.
