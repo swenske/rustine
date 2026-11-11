@@ -5,7 +5,7 @@ use bevy_egui::egui::{self, RichText};
 use rustine_net::version::Version;
 
 use super::theme::{Footer, FooterAction, MUTED, card, primary, show_error};
-use crate::i18n::{t, tr};
+use crate::i18n::{language, t, tr};
 use crate::update::{Offer, Stage};
 
 /// What the player decided on the update screen.
@@ -95,8 +95,9 @@ pub fn screen(
 }
 
 fn notes(ui: &mut egui::Ui, offer: &Offer) {
-    if !offer.notes.trim().is_empty() {
-        ui.label(offer.notes.trim());
+    let notes = offer.notes_in(language().code());
+    if !notes.is_empty() {
+        ui.label(notes);
     }
 }
 

@@ -1,38 +1,33 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mon compte · Rustine</title>
+  <title>{{account.title}} · Rustine</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
   <script src="/site.js" defer></script>
   <script src="/compte.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card">
-    <h1>Mon compte</h1>
+    <h1>{{account.title}}</h1>
 
     <form id="login" hidden>
-      <label>Nom d'utilisateur
+      <label>{{common.username}}
         <input name="username" autocomplete="username" autocapitalize="none" required>
       </label>
-      <label>Mot de passe
+      <label>{{common.password}}
         <input name="password" type="password" autocomplete="current-password" required>
       </label>
       <p class="error" hidden></p>
-      <p><button class="button" type="submit">Se connecter</button></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
       <p class="links">
-        <a href="/inscription">Créer un compte</a> ·
-        <a href="/reset">Mot de passe oublié ?</a>
+        <a href="{{base}}/inscription">{{account.register}}</a> ·
+        <a href="{{base}}/reset">{{account.forgot}}</a>
       </p>
     </form>
 
@@ -42,59 +37,52 @@
         <span class="meta" id="address"></span>
       </p>
       <p class="meta">
-        <a href="/admin" id="admin" hidden>Administration</a>
-        <button class="link" id="logout" type="button">Se déconnecter</button>
+        <a href="{{base}}/admin" id="admin" hidden>{{account.administration}}</a>
+        <button class="link" id="logout" type="button">{{account.log_out}}</button>
       </p>
 
       <form id="password">
-        <h2>Changer de mot de passe</h2>
-        <label>Mot de passe actuel
+        <h2>{{account.password_heading}}</h2>
+        <label>{{account.current_password}}
           <input name="current" type="password" autocomplete="current-password" required>
         </label>
-        <label>Nouveau mot de passe (10 caractères au moins)
+        <label>{{common.new_password}}
           <input name="new" type="password" autocomplete="new-password" minlength="10" required>
         </label>
-        <label>Encore une fois
+        <label>{{common.again}}
           <input name="again" type="password" autocomplete="new-password" minlength="10" required>
         </label>
         <p class="error" hidden></p>
-        <p class="note good" hidden>Mot de passe changé. Tes autres sessions sont terminées.</p>
-        <p><button class="button quiet" type="submit">Changer mon mot de passe</button></p>
+        <p class="note good" hidden>{{account.password_changed}}</p>
+        <p><button class="button quiet" type="submit">{{common.change_password}}</button></p>
       </form>
 
       <form id="email">
-        <h2>Changer d'adresse e-mail</h2>
-        <label>Nouvelle adresse
+        <h2>{{account.email_heading}}</h2>
+        <label>{{account.new_email}}
           <input name="email" type="email" autocomplete="email" maxlength="254" required>
         </label>
-        <label>Mot de passe
+        <label>{{common.password}}
           <input name="password" type="password" autocomplete="current-password" required>
         </label>
         <p class="error" hidden></p>
-        <p class="note good" hidden>
-          Un message vient d'être envoyé à la nouvelle adresse : elle
-          remplacera l'actuelle quand tu auras ouvert le lien qu'il contient.
-        </p>
-        <p><button class="button quiet" type="submit">Changer mon adresse</button></p>
+        <p class="note good" hidden>{{account.email_sent}}</p>
+        <p><button class="button quiet" type="submit">{{account.change_email}}</button></p>
       </form>
 
       <form id="delete">
-        <h2>Supprimer mon compte</h2>
-        <p>Ton compte et tout ce qui s'y rattache sont effacés tout de suite. C'est définitif.</p>
-        <label>Mot de passe
+        <h2>{{account.delete_heading}}</h2>
+        <p>{{account.delete_text}}</p>
+        <label>{{common.password}}
           <input name="password" type="password" autocomplete="current-password" required>
         </label>
         <p class="error" hidden></p>
-        <p><button class="button quiet" type="submit">Supprimer mon compte</button></p>
+        <p><button class="button quiet" type="submit">{{account.delete}}</button></p>
       </form>
     </div>
-    <p class="note good" id="deleted" hidden>Ton compte est supprimé. Bonne route !</p>
-    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+    <p class="note good" id="deleted" hidden>{{account.deleted}}</p>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

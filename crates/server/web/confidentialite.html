@@ -1,77 +1,53 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Confidentialité · Rustine</title>
-  <meta name="description" content="Ce qu'un serveur Rustine garde de ses joueurs, et pourquoi.">
+  <title>{{privacy.title}} · Rustine</title>
+  <meta name="description" content="{{privacy.description}}">
+  {{alternates}}
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card wide">
-    <h1>Confidentialité</h1>
-    <p>Ce que ce serveur garde de toi, pourquoi, et comment l'effacer.</p>
+    <h1>{{privacy.title}}</h1>
+    <p>{{privacy.intro}}</p>
 
-    <h2>Ton compte</h2>
+    <h2>{{privacy.account}}</h2>
     <ul>
-      <li>Ton nom d'utilisateur et ton nom affiché, que les autres joueurs
-        verront.</li>
-      <li>Ton adresse e-mail. Elle sert à confirmer ta demande de compte, à
-        te prévenir quand il est validé, et à retrouver l'accès si tu
-        oublies ton mot de passe. Rien d'autre ne t'est envoyé, et seuls
-        les administrateurs du serveur la voient.</li>
-      <li>Une empreinte de ton mot de passe (Argon2), qui permet de le
-        vérifier sans le conserver.</li>
-      <li>Le mot que tu as écrit pour l'administrateur en demandant ton
-        compte, s'il y en a un.</li>
+      <li>{{privacy.account_names}}</li>
+      <li>{{privacy.account_email}}</li>
+      <li>{{privacy.account_password}}</li>
+      <li>{{privacy.account_message}}</li>
+      <li>{{privacy.account_look}}</li>
     </ul>
 
-    <h2>Tes connexions</h2>
+    <h2>{{privacy.connections}}</h2>
     <ul>
-      <li>Pour chaque connexion, une empreinte de son jeton et sa date ;
-        une connexion s'éteint au bout de 30 jours.</li>
-      <li>Le journal du serveur note l'adresse IP et l'heure des requêtes,
-        pour son exploitation et sa sécurité.</li>
-      <li>Le site ne dépose qu'un cookie, quand tu t'y connectes : celui de
-        ta session. Aucun script ne peut le lire.</li>
-      <li>Aucun traceur, aucune publicité, rien de chargé depuis un autre
-        site.</li>
+      <li>{{privacy.connections_sessions}}</li>
+      <li>{{privacy.connections_log}}</li>
+      <li>{{privacy.connections_ride}}</li>
+      <li>{{privacy.connections_cookie}}</li>
+      <li>{{privacy.connections_nothing_else}}</li>
     </ul>
 
-    <h2>Combien de temps</h2>
+    <h2>{{privacy.how_long}}</h2>
     <ul>
-      <li>Une demande de compte dont l'adresse n'est jamais confirmée
-        s'efface au bout de 7 jours.</li>
-      <li>Ton compte est gardé tant que tu ne le supprimes pas.</li>
-      <li>Les copies de sauvegarde quotidiennes de la base sont gardées
-        14 jours : un compte supprimé y disparaît dans ce délai.</li>
+      <li>{{privacy.how_long_unverified}}</li>
+      <li>{{privacy.how_long_account}}</li>
+      <li>{{privacy.how_long_backups}}</li>
     </ul>
 
-    <h2>Effacer</h2>
-    <p>
-      Sur <a href="/compte">Mon compte</a>, « Supprimer mon compte » efface
-      ton compte et ses connexions tout de suite. Tu peux aussi y changer
-      ton adresse et ton mot de passe.
-    </p>
+    <h2>{{privacy.erase}}</h2>
+    <p>{{privacy.erase_text}}</p>
 
-    <h2>Qui en répond</h2>
-    <p>
-      La personne qui exploite ce serveur : voir les
-      <a href="/mentions-legales">mentions légales</a>.
-    </p>
+    <h2>{{privacy.who}}</h2>
+    <p>{{privacy.who_text}}</p>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

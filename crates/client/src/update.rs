@@ -63,6 +63,10 @@ struct Manifest {
     version: String,
     #[serde(default)]
     notes: String,
+    /// The same in other languages, by their code; `notes` is what a game
+    /// reads when its own is not there.
+    #[serde(default)]
+    notes_i18n: BTreeMap<String, String>,
     #[serde(default)]
     assets: BTreeMap<String, Asset>,
 }
@@ -81,9 +85,21 @@ pub struct Asset {
 pub struct Offer {
     pub version: Version,
     pub notes: String,
+    /// The notes in other languages, by their code.
+    pub notes_i18n: BTreeMap<String, String>,
     /// What to install it from, when the release has a file for this
     /// platform.
     pub asset: Option<Asset>,
+}
+
+impl Offer {
+    /// What is new, in this language when the release says it in it.
+    pub fn notes_in(&self, lang: &str) -> &str {
+        self.notes_i18n
+            .get(lang)
+            .map_or(self.notes.as_str(), String::as_str)
+            .trim()
+    }
 }
 
 /// The update tried last, remembered in the configuration so that a
@@ -147,6 +163,7 @@ fn read_manifest(
     Ok(Some(Offer {
         version,
         notes: manifest.notes,
+        notes_i18n: manifest.notes_i18n,
         asset,
     }))
 }
@@ -393,6 +410,7 @@ fn start(args: Res<Args>, mut config: ResMut<Config>, mut updater: ResMut<Update
             offer: Offer {
                 version,
                 notes: t("update.preview_notes").to_string(),
+                notes_i18n: BTreeMap::new(),
                 asset: Some(asset),
             },
             received: 5_200_000,
@@ -527,6 +545,15 @@ mod tests {
         .unwrap();
         assert_eq!(offer.version, Version::new(0, 4, 0));
         assert_eq!(offer.notes, "Le jeu se met à jour tout seul.");
+        // A release that speaks one language only is read in it.
+        assert_eq!(offer.notes_in("de"), "Le jeu se met à jour tout seul.");
+        let mut spoken = offer.clone();
+        spoken.notes_i18n.insert(
+            "de".to_string(),
+            " Das Spiel aktualisiert sich selbst. ".to_string(),
+        );
+        assert_eq!(spoken.notes_in("de"), "Das Spiel aktualisiert sich selbst.");
+        assert_eq!(spoken.notes_in("en"), "Le jeu se met à jour tout seul.");
         let asset = offer.asset.unwrap();
         assert_eq!(asset.size, 13_067_535);
         assert!(asset.url.ends_with("/windows/rustine-setup-0.4.0.exe"));
@@ -610,6 +637,7 @@ mod tests {
         let offer = Offer {
             version: Version::new(0, 4, 0),
             notes: String::new(),
+            notes_i18n: BTreeMap::new(),
             asset: None,
         };
         let attempt = |version: &str, at: i64| Attempt {

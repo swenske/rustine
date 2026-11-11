@@ -1,58 +1,44 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mot de passe · Rustine</title>
+  <title>{{reset.title}} · Rustine</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
   <script src="/site.js" defer></script>
   <script src="/reset.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card">
     <form id="forgot" hidden>
-      <h1>Mot de passe oublié</h1>
-      <p>Indique l'adresse e-mail de ton compte : tu y recevras un lien pour choisir un nouveau mot de passe.</p>
-      <label>Adresse e-mail
+      <h1>{{reset.forgot_heading}}</h1>
+      <p>{{reset.forgot_intro}}</p>
+      <label>{{common.email}}
         <input name="email" type="email" autocomplete="email" required>
       </label>
       <p class="error" hidden></p>
-      <p><button class="button" type="submit">Recevoir le lien</button></p>
+      <p><button class="button" type="submit">{{reset.send}}</button></p>
     </form>
-    <p class="note good" id="sent" hidden>
-      Si cette adresse a un compte, un message vient de lui être envoyé.
-      Le lien qu'il contient est valable une heure.
-    </p>
+    <p class="note good" id="sent" hidden>{{reset.sent}}</p>
 
     <form id="choose" hidden>
-      <h1>Nouveau mot de passe</h1>
-      <label>Nouveau mot de passe (10 caractères au moins)
+      <h1>{{reset.choose_heading}}</h1>
+      <label>{{common.new_password}}
         <input name="password" type="password" autocomplete="new-password" minlength="10" required>
       </label>
-      <label>Encore une fois
+      <label>{{common.again}}
         <input name="again" type="password" autocomplete="new-password" minlength="10" required>
       </label>
       <p class="error" hidden></p>
-      <p><button class="button" type="submit">Changer mon mot de passe</button></p>
+      <p><button class="button" type="submit">{{common.change_password}}</button></p>
     </form>
-    <p class="note good" id="done" hidden>
-      Mot de passe changé. Tu peux te connecter dans le jeu avec le nouveau.
-    </p>
-    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+    <p class="note good" id="done" hidden>{{reset.done}}</p>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

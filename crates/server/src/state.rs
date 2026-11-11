@@ -98,7 +98,8 @@ impl AppState {
         &self.inner.mailer
     }
 
-    /// The words and links of this instance's mails.
+    /// The words and links of this instance's mails; `speaking` gives
+    /// them their reader's language.
     pub fn texts(&self) -> Texts<'_> {
         Texts {
             instance: &self.inner.settings.name,
@@ -108,6 +109,7 @@ impl AppState {
                 .public_url
                 .as_deref()
                 .unwrap_or_default(),
+            lang: crate::i18n::fallback(),
         }
     }
 

@@ -67,6 +67,7 @@ pub async fn approve(
     if let Some(address) = &user.email {
         let mail = state
             .texts()
+            .speaking(db::lang_of(&state.db(), id)?)
             .approved(address, &user.display_name, &user.username);
         state.mailer().send(mail, db::now());
     }
@@ -81,7 +82,10 @@ pub async fn reject(
     let user = change(&state, id, &[AccountState::Pending], AccountState::Rejected)?;
     tracing::info!(username = %user.username, by = %admin.username, "account refused");
     if let Some(address) = &user.email {
-        let mail = state.texts().rejected(address, &user.display_name);
+        let mail = state
+            .texts()
+            .speaking(db::lang_of(&state.db(), id)?)
+            .rejected(address, &user.display_name);
         state.mailer().send(mail, db::now());
     }
     Ok(Json(user))

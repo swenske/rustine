@@ -1,0 +1,325 @@
+# What the server says, in English. Same keys as the French catalogue.
+
+[web.nav]
+download = "Download"
+directory = "Directory"
+register = "Create an account"
+account = "My account"
+
+[web.footer]
+legal = "Legal notice"
+privacy = "Privacy"
+source = "Source code"
+
+[web.common]
+needs_javascript = "This page needs JavaScript."
+username = "User name"
+password = "Password"
+log_in = "Log in"
+again = "Once more"
+email = "E-mail address"
+new_password = "New password (at least 10 characters)"
+change_password = "Change my password"
+username_hint = "lower-case letters, digits, “.”, “_”, “-”"
+
+[web.home]
+description = "Rustine: a free and open-source indoor cycling game, for Linux and Windows."
+heading = "Indoor cycling, only prettier."
+intro = "Rustine is a free and open-source indoor cycling game for Windows and Linux: your smart trainer, a low-poly world, and your friends on the same track."
+download = "Download the game"
+register = "Create an account"
+shot_ride = "Two low-poly cyclists on the wooden track of a velodrome, each in their own colours, the second one's name above them; power, cadence, speed and the list of riders on the track are shown."
+state = "Where the game stands"
+state_velodrome = "A 250-metre open-air velodrome, where your power moves your rider."
+state_devices = "Bluetooth smart trainers (Wahoo KICKR and any FTMS device), power meters and heart-rate sensors, Zwift Ride controllers."
+state_together = "Riding together: the riders of a server see each other on the track, each in their own colours."
+state_next = "Not yet: resistance driven by the game, roads, drafting. That comes next."
+shot_velodrome = "The velodrome seen from above, among low-poly hills and fir trees."
+free = "Free software"
+free_text = "Rustine is free software (GPL-3.0): its code is public, and anyone can host their own server. A “rustine” is the patch you stick on a punctured inner tube."
+
+[web.download]
+title = "Download"
+description = "Download Rustine for Windows."
+heading = "Download the game"
+button = "Download Rustine"
+button_windows = "Download Rustine for Windows"
+soon = "The download will be available here soon."
+needs = "Windows 10 or 11 (64-bit), a graphics card that supports DirectX 12 or Vulkan, and Bluetooth for the trainer."
+no_admin = "Installing needs no administrator rights, and the game then updates itself when it starts."
+unsigned = "The installer is not signed yet: Windows shows “Windows protected your PC”. Click “More info”, then “Run anyway”."
+one_connection = "Close the other applications connected to the trainer (Zwift, the Wahoo app…): it takes one Bluetooth connection at a time."
+no_account = "No account yet? “Try without an account”, on the first screen, lets you ride at once."
+low = "On a modest computer, tick “Light mode” at the foot of the menus, or start “Rustine (light mode)” from the Start menu."
+linux = "No package yet: the game is built from its sources, following the repository's README file."
+licence = "Rustine is free software, under the GPL-3.0 licence:"
+source = "source code"
+
+[web.register]
+title = "Create an account"
+description = "Ask for an account on this Rustine server."
+closed = "This server takes no new accounts for now."
+intro = "You will receive a link to confirm your e-mail address, then an administrator will approve your request."
+display_name = "Display name (optional)"
+password = "Password (at least 10 characters)"
+message = "A word for the administrator (optional)"
+message_hint = "e.g. I ride with Seb"
+trap = "Leave this field empty"
+ask = "Ask for my account"
+privacy = '''What this server keeps about you: see <a href="{base}/confidentialite">Privacy</a>.'''
+sent = "Check your mailbox: a message was just sent to you. Open the link in it to confirm your address (it works for 48 hours; remember your spam folder)."
+
+[web.account]
+title = "My account"
+register = "Create an account"
+forgot = "Forgot your password?"
+administration = "Administration"
+log_out = "Log out"
+password_heading = "Change password"
+current_password = "Current password"
+password_changed = "Password changed. Your other sessions are over."
+email_heading = "Change e-mail address"
+new_email = "New address"
+email_sent = "A message was just sent to the new address: it will replace the current one once you have opened the link in it."
+change_email = "Change my address"
+delete_heading = "Delete my account"
+delete_text = "Your account and everything attached to it are erased at once. This cannot be undone."
+delete = "Delete my account"
+deleted = "Your account is deleted. Ride safe!"
+
+[web.directory]
+title = "Directory"
+description = "The Rustine servers this directory knows."
+none = "This server keeps no directory."
+intro = "The Rustine servers known here. Each has its players, its administrator and its rules; in the game, “Change server” offers the list."
+propose_heading = "Propose a server"
+need_login = '''Do you host a Rustine server? <a href="{base}/compte">Log in</a> to propose it; an administrator of this directory will accept it.'''
+propose_intro = "An administrator of this directory will accept your proposal, or not."
+handle = "Its short name, as in “lea@name”"
+name = "Its name"
+url = "Its address"
+description_field = "In one sentence (optional)"
+propose = "Propose this server"
+proposed = "Proposal sent: this server will show here once an administrator has accepted it."
+
+[web.admin]
+title = "Administration"
+log_in_intro = "Log in with your administrator account."
+denied = "This page is for administrators only."
+logged_in = "Logged in:"
+log_out = "log out"
+requests = "Requests waiting"
+no_requests = "No request waiting."
+accounts = "Accounts"
+directory = "Directory"
+
+[web.reset]
+title = "Password"
+forgot_heading = "Forgotten password"
+forgot_intro = "Give the e-mail address of your account: you will receive a link there to choose a new password."
+send = "Send me the link"
+sent = "If this address has an account, a message was just sent to it. The link in it works for one hour."
+choose_heading = "New password"
+done = "Password changed. You can log in to the game with the new one."
+
+[web.verify]
+title = "Confirm your address"
+intro = "One click, and your e-mail address is confirmed."
+confirm = "Confirm my address"
+missing = "This link is incomplete. Open the one from the message you received, whole."
+pending = "Address confirmed. An administrator now has to approve your account: you will get a message as soon as it is done."
+changed = "Address confirmed: it is now your account's address."
+
+[web.not_found]
+title = "Page not found"
+heading = "This page does not exist."
+text = "Wrong turn, or an outdated link."
+home = "Back to the home page"
+
+[web.legal]
+title = "Legal notice"
+missing = "The legal notice of this server has not been filled in yet by the person who runs it."
+text = '''This is the site of a <a href="https://gitlab.sw-servers.net/swenske/rustine">Rustine</a> server, free software that anyone can host. Each server has its own operator, who answers for what is on it.'''
+
+[web.privacy]
+title = "Privacy"
+description = "What a Rustine server keeps about its players, and why."
+intro = "What this server keeps about you, why, and how to erase it."
+account = "Your account"
+account_names = "Your user name and your display name, which the other players will see."
+account_email = "Your e-mail address. It serves to confirm your request for an account, to tell you when it is approved, and to get back in if you forget your password. Nothing else is sent to you, and only the server's administrators see it."
+account_password = "A hash of your password (Argon2), which lets it be checked without being kept."
+account_message = "The word you wrote for the administrator when asking for your account, if any."
+account_look = "Your rider's colours, which the other players see, and the language the server writes to you in."
+connections = "Your connections"
+connections_sessions = "For each connection, a hash of its token and its date; a connection ends after 30 days."
+connections_log = "The server's log notes the IP address and the time of requests, for running it and keeping it safe."
+connections_ride = "While riding together, your rider's position is passed on to the other players present; it is not kept."
+connections_cookie = "The site sets one cookie only, when you log in to it: your session's. No script can read it."
+connections_nothing_else = "No tracker, no advertising, nothing loaded from another site."
+how_long = "How long"
+how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
+how_long_account = "Your account is kept for as long as you do not delete it."
+how_long_backups = "The daily backup copies of the database are kept 14 days: a deleted account is gone from them within that time."
+erase = "Erasing"
+erase_text = '''On <a href="{base}/compte">My account</a>, “Delete my account” erases your account and its connections at once. You can also change your address and your password there.'''
+who = "Who answers for it"
+who_text = '''The person who runs this server: see the <a href="{base}/mentions-legales">legal notice</a>.'''
+
+[js]
+passwords_differ = "The two passwords differ."
+no_answer = "The server does not answer. Try again in a moment."
+
+[js.refusal]
+wrong_credentials = "Wrong user name or password."
+invalid_password = "The password must have at least 10 characters."
+invalid_email = "This e-mail address does not look valid."
+invalid_username = "User name: 3 to 32 characters, lower-case letters, digits, “.”, “_” and “-”."
+username_taken = "This user name is already taken."
+invalid_token = "This link was already used or has expired."
+rate_limited = "Too many attempts. Try again later."
+email_unverified = "The e-mail address of this account is not confirmed yet."
+pending_approval = "This account is waiting for an administrator's approval."
+rejected = "This account was not accepted."
+disabled = "This account is disabled."
+registration_closed = "This server takes no new accounts."
+forbidden = "You are not allowed to do that."
+last_admin = "The server must keep one administrator."
+wrong_state = "This changed in the meantime: reload the page."
+invalid_url = "The address must look like https://rustine.example.org, with nothing after it."
+handle_taken = "This short name or this address is already in the directory."
+not_logged_in = "Log in first."
+other = "The server refused. Try again in a moment."
+
+[js.download]
+megabytes = "{n} MB"
+button = "Download Rustine {version} ({size})"
+details = "SHA-256 fingerprint: {hash}"
+details_dated = "Version of {date}. SHA-256 fingerprint: {hash}"
+
+[js.account]
+no_email = "No e-mail address."
+confirm_delete = "Delete your account for good?"
+
+[js.admin]
+problem = "{name}: {problem}"
+administrator = " · administrator"
+no_email = "no e-mail address"
+asked_on = "asked on {date}"
+proposed_by = "proposed by {name}"
+this_server = "this server"
+approve = "Approve"
+refuse = "Decline"
+disable = "Disable"
+enable = "Enable again"
+delete = "Delete"
+accept = "Accept"
+suspend = "Suspend"
+confirm_refuse = "Decline the account of {name}?"
+confirm_disable = "Disable the account of {name}?"
+confirm_delete = "Delete the account of {name} for good?"
+confirm_suspend = "Take {name} out of the directory?"
+confirm_delete_listing = "Delete {name} from the directory?"
+
+[js.admin.state]
+unverified = "address to confirm"
+pending = "waiting"
+active = "active"
+rejected = "declined"
+disabled = "disabled"
+
+[js.admin.listing]
+pending = "proposed"
+listed = "in the directory"
+rejected = "declined"
+suspended = "suspended"
+
+[mail.verify]
+subject = "{instance}: confirm your e-mail address"
+body = """
+Hello {name},
+
+You asked for an account on “{instance}”. To confirm that this address is yours, open this link:
+
+{link}
+
+It works for 48 hours. Once the address is confirmed, an administrator will approve your account and you will receive another message.
+
+If you asked for nothing, ignore this message: without a confirmation, the request is erased by itself."""
+
+[mail.already_registered]
+subject = "{instance}: you already have an account"
+body = """
+Hello,
+
+Someone, perhaps you, just asked for an account on “{instance}” with this address. It already has an account: no new one was created.
+
+Forgot your password? {link}
+
+If it was not you, there is nothing to do."""
+
+[mail.waiting]
+subject = "{instance}: {username} asks for an account"
+body = """
+Hello,
+
+“{username}” ({email}) asks for an account on “{instance}” and has confirmed their address.{note}
+
+To approve or decline: {link}"""
+note = "Their message: {message}"
+
+[mail.approved]
+subject = "{instance}: your account is approved"
+body = """
+Hello {name},
+
+Your account “{username}” on “{instance}” is approved: you can log in to the game.
+
+No game yet? {link}
+
+Ride safe!"""
+
+[mail.rejected]
+subject = "{instance}: your request for an account"
+body = """
+Hello {name},
+
+Your request for an account on “{instance}” was not accepted by its administrators."""
+
+[mail.reset]
+subject = "{instance}: choose a new password"
+body = """
+Hello {name},
+
+To choose a new password, open this link:
+
+{link}
+
+It works for one hour and only once. If you asked for nothing, ignore this message: your password does not change."""
+
+[mail.new_address]
+subject = "{instance}: confirm your new address"
+body = """
+Hello {name},
+
+For this address to become your account's, open this link:
+
+{link}
+
+It works for 48 hours. Without a confirmation, your account keeps its current address."""
+
+[mail.instance_proposed]
+subject = "{instance}: @{handle} asks to enter the directory"
+body = """
+Hello,
+
+“{by}” proposes the server @{handle} ({url}) for the directory of “{instance}”.
+
+To accept or decline it: {link}"""
+
+[mail.test]
+subject = "{instance}: sending test"
+body = """
+Hello,
+
+This is a test: if you read this message, the server can send e-mails."""

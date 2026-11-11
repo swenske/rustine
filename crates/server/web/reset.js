@@ -14,11 +14,12 @@ function start() {
 
 onSubmit(document.getElementById("choose"), async (form) => {
   if (form.get("password") !== form.get("again")) {
-    return "Les deux mots de passe diffèrent.";
+    return t("passwords_differ");
   }
   const answer = await api("POST", "/password/reset", { token, password: form.get("password") });
   if (answer.status !== 204) return refusal(answer);
   token = null;
+  forgetToken();
   hide("choose");
   show("done");
   return null;

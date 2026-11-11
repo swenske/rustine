@@ -16,6 +16,7 @@ onSubmit(document.getElementById("ask"), async () => {
   const answer = await api("POST", "/email/verify", { token });
   if (answer.status !== 200) return refusal(answer);
   token = null;
+  forgetToken();
   hide("ask");
   show(answer.body.state === "pending" ? "pending" : "changed");
   return null;

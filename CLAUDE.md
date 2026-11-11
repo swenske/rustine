@@ -21,9 +21,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
   Windows), tokio, and the `rustine-hub` CLI.
 - `crates/sim`: physics shared by client and server. No I/O.
+- `crates/i18n`: the languages (French, English, German) and the
+  catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`
+  forms for a number. No I/O; the game and the server embed their own
+  catalogues (`crates/client/locales/`, `crates/server/locales/`).
 - `crates/net`: API types and the rules both sides enforce (user names,
   passwords, versions). No I/O. The server answers in English with an
-  `ErrorCode`; the client words the code in French. The API only grows:
+  `ErrorCode`; the client words the code in its language. The API only grows:
   new fields are optional (`#[serde(default)]`), because a game meets a
   newer server before it updates.
 - `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
@@ -31,6 +35,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   setup code printed in the log. It also serves the website from
   `crates/server/web/` (built into the binary; no inline script or style,
   the content security policy forbids them), `/download/` and `/healthz`.
+  Its pages are templates rendered in the reader's language (`i18n.rs`:
+  `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
+  (`/de/compte`), else the browser's; `?lang=de` redirects there. A link
+  inside a page starts with `{{base}}`. `users.lang`, set from
+  `Accept-Language` when a user registers or logs in, is the language
+  their mails are written in.
   Schema changes are new entries of `MIGRATIONS` that only add (columns,
   tables). Docker files in `deploy/server/`.
   Accounts are asked for, verified by e-mail, then approved
@@ -122,12 +132,17 @@ with `--demo --screenshot shot.png` (add `--server <addr>` instead of
 
 ## Conventions
 
-- English for code, comments, docs and commit messages. Text the player
-  reads (the game, the website, the mails) is French for now, and is to
-  exist in French, English and German: write it so that a catalogue can
-  take it over, whole sentences with named values, never pieces glued
-  together, and nothing a player reads decided by the server (it sends
-  codes, see `crates/net`).
+- English for code, comments, docs and commit messages. What a player
+  reads exists in French, English and German, and never in the code: a
+  new text is a key in the three catalogues of its crate (`locales/`),
+  a whole sentence with named values, never pieces glued together. The
+  game reads it with `t("…")`, `tr!("…", name = value)` or
+  `trn!("…", n)`; a page of the website with `{{key}}` (`web.key`), its
+  script with `t("key")` (`js.key`); a mail is `mail.<kind>.subject` and
+  `.body`. Tests fail on a key one language lacks, a key asked for that
+  does not exist, and a text nobody uses. Tests read French (the default
+  language there). The server never words anything for the game: it
+  sends codes (`crates/net`).
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
   `chore:`).
 - Dependencies are declared once in the root `Cargo.toml`

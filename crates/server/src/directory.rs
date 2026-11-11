@@ -87,8 +87,13 @@ async fn propose(
         let listing = db::listing(&conn, id)?.ok_or_else(ApiError::not_found)?;
         let notices: Vec<_> = db::admin_mailboxes(&conn)?
             .iter()
-            .map(|(_, to)| {
-                texts.instance_proposed(to, &instance.handle, &instance.url, &auth.user.username)
+            .map(|(_, to, lang)| {
+                texts.speaking(*lang).instance_proposed(
+                    to,
+                    &instance.handle,
+                    &instance.url,
+                    &auth.user.username,
+                )
             })
             .collect();
         (listing, notices)

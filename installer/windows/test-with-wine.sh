@@ -34,7 +34,9 @@ for file in rustine.exe LICENSE.txt THIRD-PARTY-NOTICES.txt uninstall.exe; do
     [ -s "$app/$file" ] || fail "$file is missing from $app"
 done
 [ -f "$menu/Rustine.lnk" ] || fail "no Start menu shortcut"
-[ -f "$menu/Rustine (mode léger).lnk" ] || fail "no lighter-graphics shortcut"
+# Named in the installer's language, which is Wine's: one of the three.
+light=$(find "$menu" -name 'Rustine (*).lnk' | wc -l)
+[ "$light" -eq 1 ] || fail "$light lighter-graphics shortcuts, not one"
 [ -f "$profile/Desktop/Rustine.lnk" ] || fail "no desktop shortcut"
 run wine reg query "$key" /v DisplayVersion | grep -q '[0-9]\.[0-9]' || fail "no uninstall entry"
 run wine reg query "$key" /v DisplayVersion | tr -d '\r' | grep DisplayVersion

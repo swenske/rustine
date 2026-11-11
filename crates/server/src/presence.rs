@@ -316,6 +316,7 @@ mod tests {
             email: None,
             state: AccountState::Active,
             appearance: None,
+            lang: None,
         }
     }
 

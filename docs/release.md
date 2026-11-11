@@ -65,9 +65,14 @@ The server serves its `--download-dir` under `/download/`.
 
    ```sh
    scripts/make-manifest.sh 0.4.0 dist/rustine-setup-0.4.0.exe \
-       https://rustine.example.org/download/windows "What is new, in a line." > latest.json
+       https://rustine.example.org/download/windows \
+       "Ce qui est nouveau, en une ligne." "What is new, in a line." "Was neu ist, in einer Zeile." > latest.json
    minisign -S -s update.key -m latest.json -t "rustine 0.4.0"
    ```
+
+   The notes are what the game shows while it updates: in French first,
+   then in English and in German. A game reads its own language, and the
+   French ones when its own is missing.
 
 3. Copy `latest.json.minisig`, then `latest.json`, to `<download dir>/`.
    The manifest goes last: it is what announces the release.

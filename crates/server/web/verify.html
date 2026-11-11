@@ -1,47 +1,30 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Confirmer ton adresse · Rustine</title>
+  <title>{{verify.title}} · Rustine</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
   <script src="/site.js" defer></script>
   <script src="/verify.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card">
-    <h1>Confirmer ton adresse</h1>
+    <h1>{{verify.title}}</h1>
     <form id="ask" hidden>
-      <p>Un clic, et ton adresse e-mail est confirmée.</p>
+      <p>{{verify.intro}}</p>
       <p class="error" hidden></p>
-      <p><button class="button" type="submit">Confirmer mon adresse</button></p>
+      <p><button class="button" type="submit">{{verify.confirm}}</button></p>
     </form>
-    <p class="note" id="missing" hidden>
-      Ce lien est incomplet. Ouvre celui du message que tu as reçu, en
-      entier.
-    </p>
-    <p class="note good" id="pending" hidden>
-      Adresse confirmée. Un administrateur doit maintenant valider ton
-      compte : tu recevras un message dès que c'est fait.
-    </p>
-    <p class="note good" id="changed" hidden>
-      Adresse confirmée : c'est désormais celle de ton compte.
-    </p>
-    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+    <p class="note" id="missing" hidden>{{verify.missing}}</p>
+    <p class="note good" id="pending" hidden>{{verify.pending}}</p>
+    <p class="note good" id="changed" hidden>{{verify.changed}}</p>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

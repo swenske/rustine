@@ -9,12 +9,14 @@ use std::path::Path;
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware;
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use include_dir::{Dir, include_dir};
 use tower_http::services::ServeDir;
 
+use crate::extract::asked_language;
+use crate::i18n::{self, Lang, Page};
 use crate::state::AppState;
 
 static SITE: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web");
@@ -22,23 +24,87 @@ static SITE: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web");
 const NOT_FOUND_PAGE: &str = "404.html";
 
 /// Serves the page or file a path names; the fallback of the whole service.
-pub async fn site(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
+///
+/// A page comes in the reader's language: the one its address starts with
+/// (`/de/telecharger`), else the one their browser prefers, else the
+/// server's own.
+pub async fn site(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let web_dir = state.settings().web_dir.as_deref();
-    if let Some(file) = site_file(uri.path()) {
-        if let Some(body) = read(web_dir, &file).await {
-            return page(StatusCode::OK, &file, body);
+    let (named, path) = split_language(uri.path());
+    // A language asked for in passing (`?lang=de`, as the game does: a
+    // server from before the languages ignores it) has its own address.
+    if let Some(lang) = uri.query().and_then(asked_in_query) {
+        return Redirect::to(&format!("/{}{path}", lang.code())).into_response();
+    }
+    let lang = named
+        .or_else(|| asked_language(&headers))
+        .unwrap_or_else(i18n::fallback);
+    if let Some(lang) = texts_file(path) {
+        return file(
+            StatusCode::OK,
+            "texts.js",
+            i18n::texts_script(lang).into_bytes(),
+        );
+    }
+    let view = View {
+        lang,
+        named,
+        site: state.settings().public_url.clone(),
+        web_dir: state.settings().web_dir.clone(),
+    };
+    if let Some(name) = site_file(path) {
+        if let Some(body) = read(view.web_dir.as_deref(), &name, lang).await {
+            return view.answer(StatusCode::OK, &name, body).await;
         }
     }
-    let body = read(web_dir, NOT_FOUND_PAGE).await.unwrap_or_default();
-    page(StatusCode::NOT_FOUND, NOT_FOUND_PAGE, body)
+    let body = read(view.web_dir.as_deref(), NOT_FOUND_PAGE, lang)
+        .await
+        .unwrap_or_default();
+    view.answer(StatusCode::NOT_FOUND, NOT_FOUND_PAGE, body)
+        .await
+}
+
+/// The language a path starts with, and the rest of it: `/de/compte` is
+/// German and `/compte`, `/de` is German and `/`.
+fn split_language(path: &str) -> (Option<Lang>, &str) {
+    let Some(rest) = path.strip_prefix('/') else {
+        return (None, path);
+    };
+    let (first, after) = match rest.find('/') {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, "/"),
+    };
+    match Lang::ALL.into_iter().find(|lang| lang.code() == first) {
+        Some(lang) => (Some(lang), after),
+        None => (None, path),
+    }
+}
+
+/// The language a query names with `lang=`, among ours.
+fn asked_in_query(query: &str) -> Option<Lang> {
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("lang="))
+        .and_then(|code| Lang::ALL.into_iter().find(|lang| lang.code() == code))
+}
+
+/// The language of a `/texts-<lang>.js` path.
+fn texts_file(path: &str) -> Option<Lang> {
+    let code = path.strip_prefix("/texts-")?.strip_suffix(".js")?;
+    Lang::ALL.into_iter().find(|lang| lang.code() == code)
 }
 
 /// The file a request path names: `/` is `index.html`, `/a/b.css` is
 /// `a/b.css` and `/a/b` is `a/b.html`. Anything that is not made of plain
-/// names (dot files, `..`, encoded characters) names nothing.
+/// names (dot files, `..`, encoded characters) names nothing, nor do the
+/// parts of pages (`_nav.html`).
 fn site_file(path: &str) -> Option<String> {
     let path = path.strip_prefix('/')?;
     if path.is_empty() {
@@ -46,7 +112,7 @@ fn site_file(path: &str) -> Option<String> {
     }
     let plain = |part: &str| {
         !part.is_empty()
-            && !part.starts_with('.')
+            && !part.starts_with(['.', '_'])
             && part
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
@@ -62,18 +128,83 @@ fn site_file(path: &str) -> Option<String> {
     })
 }
 
-async fn read(web_dir: Option<&Path>, file: &str) -> Option<Vec<u8>> {
+/// A file of the site. The web directory comes first, and for a page its
+/// version in the reader's language (`mentions-legales.de.html`) before
+/// the one for everybody.
+async fn read(web_dir: Option<&Path>, name: &str, lang: Lang) -> Option<Vec<u8>> {
     if let Some(dir) = web_dir {
-        if let Ok(body) = tokio::fs::read(dir.join(file)).await {
+        if let Some(stem) = name.strip_suffix(".html") {
+            let own = dir.join(format!("{stem}.{}.html", lang.code()));
+            if let Ok(body) = tokio::fs::read(own).await {
+                return Some(body);
+            }
+        }
+        if let Ok(body) = tokio::fs::read(dir.join(name)).await {
             return Some(body);
         }
     }
-    SITE.get_file(file).map(|f| f.contents().to_vec())
+    SITE.get_file(name).map(|f| f.contents().to_vec())
 }
 
-fn page(status: StatusCode, file: &str, body: Vec<u8>) -> Response {
+/// Who a page is rendered for.
+struct View {
+    lang: Lang,
+    /// The language the address named, if it did.
+    named: Option<Lang>,
+    site: Option<String>,
+    web_dir: Option<std::path::PathBuf>,
+}
+
+impl View {
+    /// A file as it is, a page rendered from its template.
+    async fn answer(&self, status: StatusCode, name: &str, body: Vec<u8>) -> Response {
+        let Some(stem) = name.strip_suffix(".html") else {
+            return file(status, name, body);
+        };
+        let part = |name: &'static str| async move {
+            let bytes = read(self.web_dir.as_deref(), name, self.lang).await;
+            String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned()
+        };
+        let (nav, footer) = (part("_nav.html").await, part("_footer.html").await);
+        let base = self
+            .named
+            .map(|lang| format!("/{}", lang.code()))
+            .unwrap_or_default();
+        // The page's own address, from its file: what the request said
+        // never goes into a link. A missing page offers the home page.
+        let path = match stem {
+            _ if status != StatusCode::OK => "/".to_string(),
+            "index" => "/".to_string(),
+            stem => format!("/{stem}"),
+        };
+        let html = i18n::render(
+            &String::from_utf8_lossy(&body),
+            &Page {
+                lang: self.lang,
+                base: &base,
+                path: &path,
+                site: self.site.as_deref(),
+                nav: &nav,
+                footer: &footer,
+            },
+        );
+        let mut response = file(status, name, html.into_bytes());
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_LANGUAGE,
+            HeaderValue::from_static(self.lang.code()),
+        );
+        if self.named.is_none() {
+            // The same address, another page for another reader.
+            headers.insert(header::VARY, HeaderValue::from_static("Accept-Language"));
+        }
+        response
+    }
+}
+
+fn file(status: StatusCode, name: &str, body: Vec<u8>) -> Response {
     // Pages change with each release; the rest may be kept a few minutes.
-    let cache = if file.ends_with(".html") {
+    let cache = if name.ends_with(".html") {
         "no-cache"
     } else {
         "public, max-age=300"
@@ -81,7 +212,7 @@ fn page(status: StatusCode, file: &str, body: Vec<u8>) -> Response {
     (
         status,
         [
-            (header::CONTENT_TYPE, content_type(file)),
+            (header::CONTENT_TYPE, content_type(name)),
             (header::CACHE_CONTROL, cache),
         ],
         body,
@@ -177,7 +308,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_built_in_page_is_served_and_obeys_the_policy() {
+    async fn every_built_in_page_is_served_in_every_language_and_obeys_the_policy() {
         let server = TestServer::new();
         let mut pages = 0;
         for file in SITE.files() {
@@ -185,36 +316,167 @@ mod tests {
             let Some(page) = name.strip_suffix(".html") else {
                 continue;
             };
-            pages += 1;
-            let html = file.contents_utf8().unwrap();
-            // The content security policy allows neither inline scripts
-            // nor inline styles: they would silently not apply.
-            assert!(!html.contains("<script>"), "{name}: inline script");
-            assert!(!html.contains("<style"), "{name}: inline style sheet");
-            assert!(!html.contains("style=\""), "{name}: inline style");
-            assert!(!html.contains(" onclick="), "{name}: inline handler");
-            if page != "404" && page != "index" {
-                let answer = server.get(&format!("/{page}")).await;
-                assert_eq!(answer.status, StatusCode::OK, "{name}");
-                assert_eq!(answer.body, file.contents(), "{name}");
+            // The parts every page shares are not pages.
+            if page.starts_with('_') {
+                let answer = server.get(&format!("/{name}")).await;
+                assert_eq!(answer.status, StatusCode::NOT_FOUND, "{name}");
+                continue;
             }
-            // What a page loads from this site exists.
-            for (attribute, _) in html
-                .match_indices("src=\"/")
-                .chain(html.match_indices("href=\"/"))
-            {
-                let rest = &html[attribute..];
-                let start = rest.find('"').unwrap() + 1;
-                let end = start + rest[start..].find('"').unwrap();
-                let target = &rest[start..end];
-                if target.starts_with("/download/") {
-                    continue;
+            pages += 1;
+            for lang in Lang::ALL {
+                let code = lang.code();
+                let (path, expected) = match page {
+                    "index" => (format!("/{code}/"), StatusCode::OK),
+                    "404" => (format!("/{code}/no-such-page"), StatusCode::NOT_FOUND),
+                    page => (format!("/{code}/{page}"), StatusCode::OK),
+                };
+                let answer = server.get(&path).await;
+                assert_eq!(answer.status, expected, "{path}");
+                assert_eq!(answer.header("content-language"), code, "{path}");
+                let html = String::from_utf8(answer.body.clone()).unwrap();
+                // Nothing of the template is left, and the page says its
+                // language and where its addresses start.
+                assert!(!html.contains("{{") && !html.contains('⟦'), "{path}");
+                let opening = format!("<html lang=\"{code}\" data-base=\"/{code}\">");
+                assert!(html.contains(&opening), "{path}");
+                // The content security policy allows neither inline
+                // scripts nor inline styles: they would silently not apply.
+                assert!(!html.contains("<script>"), "{path}: inline script");
+                assert!(!html.contains("<style"), "{path}: inline style sheet");
+                assert!(!html.contains("style=\""), "{path}: inline style");
+                assert!(!html.contains(" onclick="), "{path}: inline handler");
+                // What a page loads from this site, or leads to, exists.
+                for (attribute, _) in html
+                    .match_indices("src=\"/")
+                    .chain(html.match_indices("href=\"/"))
+                {
+                    let rest = &html[attribute..];
+                    let start = rest.find('"').unwrap() + 1;
+                    let end = start + rest[start..].find('"').unwrap();
+                    let target = &rest[start..end];
+                    if target.starts_with("/download/") {
+                        continue;
+                    }
+                    let answer = server.get(target).await;
+                    assert_eq!(answer.status, StatusCode::OK, "{path} links to {target}");
                 }
-                let answer = server.get(target).await;
-                assert_eq!(answer.status, StatusCode::OK, "{name} links to {target}");
             }
         }
-        assert!(pages >= 3);
+        assert!(pages >= 10);
+    }
+
+    #[tokio::test]
+    async fn pages_come_in_the_readers_language() {
+        let server = TestServer::new();
+        let text =
+            |answer: &crate::testutil::Answer| String::from_utf8(answer.body.clone()).unwrap();
+        // The browser's language, at the usual address: links stay there,
+        // and a cache is told the page depends on who asks.
+        let german = [("accept-language", "de-DE,de;q=0.9,en;q=0.8")];
+        let page = server.request("GET", "/telecharger", &german, None).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert_eq!(page.header("content-language"), "de");
+        assert_eq!(page.header("vary"), "Accept-Language");
+        let html = text(&page);
+        assert!(html.contains("<h1>Spiel herunterladen</h1>"), "{html}");
+        assert!(html.contains("<html lang=\"de\" data-base=\"\">"), "{html}");
+        assert!(
+            html.contains("<a href=\"/compte\">Mein Konto</a>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<script src=\"/texts-de.js\" defer></script>"),
+            "{html}"
+        );
+        // Nobody's language of ours: the server's own.
+        let page = server
+            .request("GET", "/telecharger", &[("accept-language", "es")], None)
+            .await;
+        assert_eq!(page.header("content-language"), i18n::fallback().code());
+
+        // A language in the address wins, and links keep it.
+        let page = server
+            .request("GET", "/en/telecharger", &german, None)
+            .await;
+        assert_eq!(page.header("content-language"), "en");
+        assert_eq!(page.header("vary"), "");
+        let html = text(&page);
+        assert!(html.contains("<h1>Download the game</h1>"), "{html}");
+        assert!(
+            html.contains("<a href=\"/en/compte\">My account</a>"),
+            "{html}"
+        );
+        assert!(html.contains("<strong>EN</strong>"), "{html}");
+        assert!(
+            html.contains("<a href=\"/de/telecharger\" hreflang=\"de\""),
+            "{html}"
+        );
+        for home in ["/de", "/de/"] {
+            let page = server.get(home).await;
+            assert_eq!(page.status, StatusCode::OK, "{home}");
+            assert!(
+                text(&page).contains("Rollentraining, nur schöner."),
+                "{home}"
+            );
+        }
+
+        // A language asked for in passing leads to its address.
+        for (asked, leads_to) in [
+            ("/admin?lang=de", "/de/admin"),
+            ("/?lang=en", "/en/"),
+            ("/fr/reset?lang=de", "/de/reset"),
+            ("/verify?x=1&lang=fr", "/fr/verify"),
+        ] {
+            let answer = server.get(asked).await;
+            assert_eq!(answer.status, StatusCode::SEE_OTHER, "{asked}");
+            assert_eq!(answer.header("location"), leads_to, "{asked}");
+        }
+        // One of ours only: anything else is not a language.
+        assert_eq!(server.get("/admin?lang=xx").await.status, StatusCode::OK);
+        assert_eq!(server.get("/xx/admin").await.status, StatusCode::NOT_FOUND);
+
+        // The words of the scripts.
+        let script = server.get("/texts-de.js").await;
+        assert_eq!(script.status, StatusCode::OK);
+        assert_eq!(
+            script.header("content-type"),
+            "text/javascript; charset=utf-8"
+        );
+        assert!(text(&script).starts_with("window.RUSTINE_TEXTS = {"));
+        assert!(text(&script).contains("Benutzername oder Passwort falsch."));
+        assert_eq!(
+            server.get("/texts-xx.js").await.status,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn the_web_directory_may_hold_a_page_per_language() {
+        let dir = temp_dir("web-languages");
+        std::fs::write(
+            dir.join("mentions-legales.html"),
+            "<p>Mentions</p>{{>footer}}",
+        )
+        .unwrap();
+        std::fs::write(dir.join("mentions-legales.de.html"), "<p>Impressum</p>").unwrap();
+        let server = TestServer::with(Settings {
+            web_dir: Some(dir.clone()),
+            ..Settings::default()
+        });
+        let text = |answer: crate::testutil::Answer| String::from_utf8(answer.body).unwrap();
+        assert_eq!(
+            text(server.get("/de/mentions-legales").await),
+            "<p>Impressum</p>"
+        );
+        // The others get the one for everybody, with this site's words in
+        // their language.
+        let english = text(server.get("/en/mentions-legales").await);
+        assert!(english.starts_with("<p>Mentions</p>"), "{english}");
+        assert!(
+            english.contains("<a href=\"/en/confidentialite\">Privacy</a>"),
+            "{english}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

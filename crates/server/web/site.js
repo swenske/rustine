@@ -1,10 +1,34 @@
 // What the pages share: talking to the server, showing and hiding.
 "use strict";
 
+// The page's language, and where this site's addresses start in it (`/de`,
+// or nothing when the language was the browser's own choice): the server
+// wrote both on the page.
+const LANG = document.documentElement.lang || "en";
+const BASE = document.documentElement.dataset.base || "";
+// For dates and numbers.
+const LOCALE = LANG === "en" ? "en-GB" : LANG;
+
+// A text in the page's language (texts-<lang>.js), with its values:
+// `{name}` in the text is `values.name`. A text about a number has two
+// forms, chosen from `values.n`: none or one is singular in French, one
+// only in English and German.
+function t(key, values) {
+  let text = (window.RUSTINE_TEXTS || {})[key];
+  if (text === undefined) return key;
+  if (typeof text === "object") {
+    const n = values ? values.n : 0;
+    text = (LANG === "fr" ? n < 2 : n === 1) ? text.one : text.other;
+  }
+  return text.replace(/\{(\w+)\}/g, (whole, name) =>
+    values && name in values ? String(values[name]) : whole);
+}
+
 // Calls the server. Resolves with { status, body } whatever the status; the
 // session, when there is one, travels in a cookie scripts cannot read.
 async function call(method, url, body) {
-  const options = { method, credentials: "same-origin", headers: {} };
+  // The language the server should answer and write in: the page's.
+  const options = { method, credentials: "same-origin", headers: { "Accept-Language": LANG } };
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
@@ -45,34 +69,30 @@ function linkToken() {
   const match = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash);
   if (!match) return null;
   history.replaceState(null, "", location.pathname);
+  linkedToken = match[1];
   return match[1];
 }
 
+// The token of the link that led here, once out of the address bar: it
+// goes along when the reader changes language, until it has served.
+let linkedToken = null;
+
+function forgetToken() {
+  linkedToken = null;
+}
+
+for (const link of document.querySelectorAll(".languages a")) {
+  link.addEventListener("click", () => {
+    if (linkedToken) link.hash = "token=" + linkedToken;
+  });
+}
+
 // What the server's refusals mean, for the forms.
-const REFUSALS = {
-  wrong_credentials: "Nom d'utilisateur ou mot de passe incorrect.",
-  invalid_password: "Le mot de passe doit faire au moins 10 caractères.",
-  invalid_email: "Cette adresse e-mail n'a pas l'air valable.",
-  invalid_username: "Nom d'utilisateur : 3 à 32 caractères, minuscules, chiffres, « . », « _ » et « - ».",
-  username_taken: "Ce nom d'utilisateur est déjà pris.",
-  invalid_token: "Ce lien a déjà servi ou a expiré.",
-  rate_limited: "Trop d'essais. Réessaie plus tard.",
-  email_unverified: "L'adresse e-mail de ce compte n'est pas encore confirmée.",
-  pending_approval: "Ce compte attend la validation d'un administrateur.",
-  rejected: "Ce compte n'a pas été accepté.",
-  disabled: "Ce compte est désactivé.",
-  registration_closed: "Ce serveur ne prend pas de nouveaux comptes.",
-  forbidden: "Tu n'as pas le droit de faire ça.",
-  last_admin: "Le serveur doit garder un administrateur.",
-  wrong_state: "Cela a changé entre-temps : recharge la page.",
-  invalid_url: "L'adresse doit ressembler à https://rustine.example.org, sans rien après.",
-  handle_taken: "Ce nom court ou cette adresse est déjà dans l'annuaire.",
-  not_logged_in: "Connecte-toi d'abord.",
-};
 
 function refusal(answer) {
   const code = answer.body && answer.body.code;
-  return REFUSALS[code] || "Le serveur a refusé. Réessaie dans un instant.";
+  const key = "refusal." + code;
+  return code && (window.RUSTINE_TEXTS || {})[key] !== undefined ? t(key) : t("refusal.other");
 }
 
 // Runs a form's action once per click, with its button disabled meanwhile
@@ -92,7 +112,7 @@ function onSubmit(form, action) {
       }
     } catch {
       if (error) {
-        error.textContent = "Le serveur ne répond pas. Réessaie dans un instant.";
+        error.textContent = t("no_answer");
         error.hidden = false;
       }
     }

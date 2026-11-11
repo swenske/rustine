@@ -1,72 +1,52 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Télécharger · Rustine</title>
-  <meta name="description" content="Télécharger Rustine pour Windows.">
+  <title>{{download.title}} · Rustine</title>
+  <meta name="description" content="{{download.description}}">
+  {{alternates}}
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
   <script src="/telecharger.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card wide">
-    <h1>Télécharger le jeu</h1>
+    <h1>{{download.heading}}</h1>
 
     <section id="windows">
       <h2>Windows</h2>
       <p id="release" hidden>
-        <a class="button" id="installer" href="/download/windows/rustine-setup.exe">Télécharger Rustine</a>
+        <a class="button" id="installer" href="/download/windows/rustine-setup.exe">{{download.button}}</a>
       </p>
       <p class="meta" id="details" hidden></p>
-      <p class="note" id="none">Le téléchargement sera bientôt disponible ici.</p>
+      <p class="note" id="none">{{download.soon}}</p>
       <noscript>
-        <p><a class="button" href="/download/windows/rustine-setup.exe">Télécharger Rustine pour Windows</a></p>
+        <p><a class="button" href="/download/windows/rustine-setup.exe">{{download.button_windows}}</a></p>
       </noscript>
       <ul>
-        <li>Windows 10 ou 11 (64 bits), une carte graphique compatible
-          DirectX 12 ou Vulkan, et le Bluetooth pour le home trainer.</li>
-        <li>L'installation ne demande pas de droits d'administrateur, et le
-          jeu se met ensuite à jour tout seul, à son lancement.</li>
-        <li>L'installeur n'est pas encore signé : Windows affiche
-          « Windows a protégé votre ordinateur ». Clique sur
-          « Informations complémentaires », puis sur « Exécuter quand
-          même ».</li>
-        <li>Ferme les autres applications reliées au home trainer (Zwift,
-          l'application Wahoo…) : il n'accepte qu'une connexion Bluetooth à
-          la fois.</li>
-        <li>Pas encore de compte ? « Essayer sans compte », sur le premier
-          écran, permet de rouler tout de suite.</li>
-        <li>Sur un ordinateur modeste, coche « Mode léger » en bas des
-          menus, ou lance « Rustine (mode léger) » depuis le menu
-          Démarrer.</li>
+        <li>{{download.needs}}</li>
+        <li>{{download.no_admin}}</li>
+        <li>{{download.unsigned}}</li>
+        <li>{{download.one_connection}}</li>
+        <li>{{download.no_account}}</li>
+        <li>{{download.low}}</li>
       </ul>
     </section>
 
     <section>
       <h2>Linux</h2>
-      <p>
-        Pas encore de paquet : le jeu se compile depuis ses sources, en
-        suivant le fichier README du dépôt.
-      </p>
+      <p>{{download.linux}}</p>
     </section>
 
     <p class="links">
-      Rustine est un logiciel libre, sous licence GPL-3.0 :
-      <a id="source" href="https://gitlab.sw-servers.net/swenske/rustine">code source</a>.
+      {{download.licence}}
+      <a id="source" href="https://gitlab.sw-servers.net/swenske/rustine">{{download.source}}</a>.
     </p>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

@@ -9,7 +9,7 @@ async function start() {
 
 onSubmit(document.getElementById("ask"), async (form) => {
   if (form.get("password") !== form.get("again")) {
-    return "Les deux mots de passe diffèrent.";
+    return t("passwords_differ");
   }
   // A field people never see: whatever fills it in is not a person, and
   // is told what a person would be.

@@ -1,59 +1,39 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Rustine</title>
-  <meta name="description" content="Rustine : un jeu de home trainer libre, pour Linux et Windows.">
+  <meta name="description" content="{{home.description}}">
+  {{alternates}}
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card wide">
-    <h1>Le home trainer, en plus joli.</h1>
-    <p>
-      Rustine est un jeu de vélo d'intérieur libre, pour Windows et Linux :
-      ton home trainer connecté, un monde en low-poly, et tes amis sur la
-      même piste.
-    </p>
+    <h1>{{home.heading}}</h1>
+    <p>{{home.intro}}</p>
     <p class="actions">
-      <a class="button" href="/telecharger">Télécharger le jeu</a>
-      <a class="button quiet" href="/inscription">Créer un compte</a>
+      <a class="button" href="{{base}}/telecharger">{{home.download}}</a>
+      <a class="button quiet" href="{{base}}/inscription">{{home.register}}</a>
     </p>
     <img class="shot" src="/img/sortie.webp" width="1240" height="698"
-         alt="Deux cyclistes en low-poly sur la piste en bois d'un vélodrome, chacun à ses couleurs, le nom du second au-dessus de lui ; la puissance, la cadence, la vitesse et la liste des coureurs présents sont affichées.">
-    <h2>Où en est le jeu</h2>
+         alt="{{home.shot_ride}}">
+    <h2>{{home.state}}</h2>
     <ul>
-      <li>Un vélodrome de 250 mètres, à ciel ouvert, où ta puissance fait
-        avancer ton coureur.</li>
-      <li>Les home trainers Bluetooth (Wahoo KICKR et tout appareil au
-        standard FTMS), les capteurs de puissance et de cardio, les
-        manettes Zwift Ride.</li>
-      <li>Les sorties à plusieurs : les coureurs d'un même serveur se
-        voient sur la piste, chacun à ses couleurs.</li>
-      <li>Pas encore : la résistance pilotée par le jeu, les routes,
-        l'aspiration. C'est la suite.</li>
+      <li>{{home.state_velodrome}}</li>
+      <li>{{home.state_devices}}</li>
+      <li>{{home.state_together}}</li>
+      <li>{{home.state_next}}</li>
     </ul>
     <img class="shot" src="/img/velodrome.webp" width="1240" height="697"
-         alt="Le vélodrome vu de haut, entouré de collines et de sapins en low-poly.">
-    <h2>Libre</h2>
-    <p>
-      Rustine est un logiciel libre (GPL-3.0) : son code est public, et
-      chacun peut héberger son propre serveur. Une rustine, c'est ce qu'on
-      colle sur une chambre à air percée.
-    </p>
+         alt="{{home.shot_velodrome}}">
+    <h2>{{home.free}}</h2>
+    <p>{{home.free_text}}</p>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

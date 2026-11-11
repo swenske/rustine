@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, Method, header};
 use crate::auth;
 use crate::db::{self, User};
 use crate::error::ApiError;
+use crate::i18n::Lang;
 use crate::state::AppState;
 
 /// The logged-in user: the game sends `Authorization: Bearer <token>`, the
@@ -50,6 +51,26 @@ impl FromRequestParts<AppState> for Auth {
             by_cookie,
         })
     }
+}
+
+/// The language a request asks for (`Accept-Language`), among ours: the
+/// game's, or the page's the request comes from.
+pub struct Language(pub Option<Lang>);
+
+impl<S: Send + Sync> FromRequestParts<S> for Language {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(Self(asked_language(&parts.headers)))
+    }
+}
+
+/// The same, from the headers.
+pub fn asked_language(headers: &HeaderMap) -> Option<Lang> {
+    headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(Lang::accepted)
 }
 
 /// A logged-in administrator.

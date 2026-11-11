@@ -1,6 +1,6 @@
 //! The mails the server sends: an address to verify, an account approved,
-//! a password to reset. Plain text, in French like everything the players
-//! read.
+//! a password to reset. Plain text, in the language of whoever reads them
+//! (`locales/`, the `mail` texts).
 //!
 //! Mails go through a queue and are sent in the background, a few tries
 //! each. Without an SMTP server (development), they are written to the log
@@ -17,6 +17,9 @@ use lettre::message::header::ContentType;
 use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use tokio::sync::mpsc;
+
+use crate::i18n::{self, Lang};
+use rustine_i18n::Value;
 
 /// Mails waiting to be sent; more are dropped.
 const QUEUE: usize = 200;
@@ -173,22 +176,49 @@ pub async fn send_now(url: &str, from: &str, hello: &str, mail: &Mail) -> Result
     Ok(answer.message().collect::<Vec<_>>().join(" "))
 }
 
-/// What the mails are about, and the words they share.
+/// What the mails are about, and the language they are written in.
+#[derive(Clone, Copy)]
 pub struct Texts<'a> {
     /// The instance's name, as players know it.
     pub instance: &'a str,
     /// Where its website is, without a trailing slash.
     pub site: &'a str,
+    /// The reader's language.
+    pub lang: Lang,
+}
+
+/// A value of a mail: its name in the text, and what to write.
+fn value<'a>(name: &'a str, text: &'a dyn std::fmt::Display) -> Value<'a> {
+    (name, text)
 }
 
 impl Texts<'_> {
-    fn mail(&self, to: &str, subject: &str, lines: &[&str]) -> Mail {
+    /// The same, for a reader of this language: the server's own when they
+    /// never said which they read.
+    pub fn speaking(self, lang: Option<Lang>) -> Self {
+        Self {
+            lang: lang.unwrap_or_else(i18n::fallback),
+            ..self
+        }
+    }
+
+    /// A page of the website, in the reader's language.
+    fn page(&self, path: &str) -> String {
+        format!("{}/{}{path}", self.site, self.lang.code())
+    }
+
+    /// The mail the catalogue calls `kind` (`mail.<kind>.subject` and
+    /// `.body`), with its values.
+    fn mail(&self, to: &str, kind: &str, values: &[Value<'_>]) -> Mail {
+        let mut all = vec![value("instance", &self.instance)];
+        all.extend_from_slice(values);
+        let text = |part: &str| i18n::format(self.lang, &format!("mail.{kind}.{part}"), &all);
         Mail {
             to: to.to_string(),
-            subject: format!("{} : {subject}", self.instance),
+            subject: text("subject"),
             body: format!(
                 "{}\n\n-- \n{} · {}\n",
-                lines.join("\n"),
+                text("body"),
                 self.instance,
                 self.site
             ),
@@ -197,155 +227,92 @@ impl Texts<'_> {
 
     /// The link that proves an address is read by whoever asked.
     pub fn verify(&self, to: &str, name: &str, token: &str) -> Mail {
-        let link = format!("{}/verify#token={token}", self.site);
-        self.mail(
-            to,
-            "confirme ton adresse e-mail",
-            &[
-                &format!("Bonjour {name},"),
-                "",
-                &format!("Tu as demandé un compte sur « {} ». Pour confirmer que cette adresse est bien la tienne, ouvre ce lien :", self.instance),
-                "",
-                &link,
-                "",
-                "Il est valable 48 heures. Une fois l'adresse confirmée, un administrateur validera ton compte et tu recevras un autre message.",
-                "",
-                "Si tu n'as rien demandé, ignore ce message : sans confirmation, la demande s'efface toute seule.",
-            ],
-        )
+        let link = format!("{}#token={token}", self.page("/verify"));
+        self.mail(to, "verify", &[value("name", &name), value("link", &link)])
     }
 
     /// To the owner of an address someone tried to register again.
     pub fn already_registered(&self, to: &str) -> Mail {
-        self.mail(
-            to,
-            "tu as déjà un compte",
-            &[
-                "Bonjour,",
-                "",
-                &format!("Quelqu'un, peut-être toi, vient de demander un compte sur « {} » avec cette adresse. Or elle a déjà un compte : aucun nouveau n'a été créé.", self.instance),
-                "",
-                &format!("Mot de passe oublié ? {}/reset", self.site),
-                "",
-                "Si ce n'était pas toi, tu n'as rien à faire.",
-            ],
-        )
+        let link = self.page("/reset");
+        self.mail(to, "already_registered", &[value("link", &link)])
     }
 
     /// To an administrator: an account waits for a decision.
     pub fn waiting(&self, to: &str, username: &str, email: &str, message: Option<&str>) -> Mail {
-        let mut lines = vec![
-            "Bonjour,".to_string(),
-            String::new(),
-            format!(
-                "« {username} » ({email}) demande un compte sur « {} » et a confirmé son adresse.",
-                self.instance
-            ),
-        ];
-        if let Some(message) = message.filter(|m| !m.trim().is_empty()) {
-            lines.push(String::new());
-            lines.push(format!("Son message : {}", message.trim()));
-        }
-        lines.push(String::new());
-        lines.push(format!("Pour valider ou refuser : {}/admin", self.site));
-        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-        self.mail(to, &format!("{username} demande un compte"), &lines)
+        let note = message
+            .map(str::trim)
+            .filter(|message| !message.is_empty())
+            .map(|message| {
+                let line = i18n::format(
+                    self.lang,
+                    "mail.waiting.note",
+                    &[value("message", &message)],
+                );
+                format!("\n\n{line}")
+            })
+            .unwrap_or_default();
+        let link = self.page("/admin");
+        self.mail(
+            to,
+            "waiting",
+            &[
+                value("username", &username),
+                value("email", &email),
+                value("note", &note),
+                value("link", &link),
+            ],
+        )
     }
 
     pub fn approved(&self, to: &str, name: &str, username: &str) -> Mail {
+        let link = self.page("/telecharger");
         self.mail(
             to,
-            "ton compte est validé",
+            "approved",
             &[
-                &format!("Bonjour {name},"),
-                "",
-                &format!("Ton compte « {username} » sur « {} » est validé : tu peux te connecter dans le jeu.", self.instance),
-                "",
-                &format!("Pas encore le jeu ? {}/telecharger", self.site),
-                "",
-                "Bonne route !",
+                value("name", &name),
+                value("username", &username),
+                value("link", &link),
             ],
         )
     }
 
     pub fn rejected(&self, to: &str, name: &str) -> Mail {
-        self.mail(
-            to,
-            "ta demande de compte",
-            &[
-                &format!("Bonjour {name},"),
-                "",
-                &format!(
-                    "Ta demande de compte sur « {} » n'a pas été retenue par ses administrateurs.",
-                    self.instance
-                ),
-            ],
-        )
+        self.mail(to, "rejected", &[value("name", &name)])
     }
 
     pub fn reset(&self, to: &str, name: &str, token: &str) -> Mail {
-        let link = format!("{}/reset#token={token}", self.site);
-        self.mail(
-            to,
-            "choisir un nouveau mot de passe",
-            &[
-                &format!("Bonjour {name},"),
-                "",
-                "Pour choisir un nouveau mot de passe, ouvre ce lien :",
-                "",
-                &link,
-                "",
-                "Il est valable une heure et ne sert qu'une fois. Si tu n'as rien demandé, ignore ce message : ton mot de passe ne change pas.",
-            ],
-        )
+        let link = format!("{}#token={token}", self.page("/reset"));
+        self.mail(to, "reset", &[value("name", &name), value("link", &link)])
     }
 
     /// The link that proves a new address before it replaces the old one.
     pub fn new_address(&self, to: &str, name: &str, token: &str) -> Mail {
-        let link = format!("{}/verify#token={token}", self.site);
+        let link = format!("{}#token={token}", self.page("/verify"));
         self.mail(
             to,
-            "confirme ta nouvelle adresse",
-            &[
-                &format!("Bonjour {name},"),
-                "",
-                "Pour que cette adresse devienne celle de ton compte, ouvre ce lien :",
-                "",
-                &link,
-                "",
-                "Il est valable 48 heures. Sans confirmation, ton compte garde son adresse actuelle.",
-            ],
+            "new_address",
+            &[value("name", &name), value("link", &link)],
         )
     }
 
     /// To an administrator of the directory: an instance was proposed.
     pub fn instance_proposed(&self, to: &str, handle: &str, url: &str, by: &str) -> Mail {
+        let link = self.page("/admin");
         self.mail(
             to,
-            &format!("@{handle} demande à entrer dans l'annuaire"),
+            "instance_proposed",
             &[
-                "Bonjour,",
-                "",
-                &format!(
-                    "« {by} » propose le serveur @{handle} ({url}) pour l'annuaire de « {} ».",
-                    self.instance
-                ),
-                "",
-                &format!("Pour l'accepter ou le refuser : {}/admin", self.site),
+                value("handle", &handle),
+                value("url", &url),
+                value("by", &by),
+                value("link", &link),
             ],
         )
     }
 
     pub fn test(&self, to: &str) -> Mail {
-        self.mail(
-            to,
-            "essai d'envoi",
-            &[
-                "Bonjour,",
-                "",
-                "Ceci est un essai : si tu lis ce message, le serveur sait envoyer des e-mails.",
-            ],
-        )
+        self.mail(to, "test", &[])
     }
 }
 
@@ -356,7 +323,59 @@ mod tests {
     const TEXTS: Texts<'static> = Texts {
         instance: "Rustine",
         site: "https://rustine.example.org",
+        lang: Lang::Fr,
     };
+
+    #[test]
+    fn every_mail_is_whole_in_every_language() {
+        for lang in Lang::ALL {
+            let texts = TEXTS.speaking(Some(lang));
+            let to = "lea@example.org";
+            let mails = [
+                texts.verify(to, "Léa", "T"),
+                texts.already_registered(to),
+                texts.waiting(to, "lea", to, Some("Coucou")),
+                texts.waiting(to, "lea", to, None),
+                texts.approved(to, "Léa", "lea"),
+                texts.rejected(to, "Léa"),
+                texts.reset(to, "Léa", "T"),
+                texts.new_address(to, "Léa", "T"),
+                texts.instance_proposed(to, "copains", "https://velo.example.net", "lea"),
+                texts.test(to),
+            ];
+            for mail in mails {
+                // No text missing, no value left to fill, and the links
+                // lead to the pages in the reader's language.
+                for part in [&mail.subject, &mail.body] {
+                    assert!(!part.contains(['⟦', '{', '}']), "{}: {part}", lang.code());
+                }
+                assert!(mail.subject.starts_with("Rustine"), "{}", mail.subject);
+                assert!(!mail.subject.contains('\n'), "{}", mail.subject);
+                assert!(!mail.body.contains("example.org/verify"), "{}", mail.body);
+            }
+            let link = format!(
+                "https://rustine.example.org/{}/reset#token=T\n",
+                lang.code()
+            );
+            assert!(texts.reset(to, "Léa", "T").body.contains(&link));
+        }
+        let german = TEXTS
+            .speaking(Some(Lang::De))
+            .approved("lea@example.org", "Léa", "lea");
+        assert_eq!(german.subject, "Rustine: Dein Konto ist freigegeben");
+        assert!(
+            german
+                .body
+                .starts_with("Hallo Léa,\n\ndein Konto „lea“ auf „Rustine“ ist freigegeben")
+        );
+        assert!(
+            german
+                .body
+                .contains("https://rustine.example.org/de/telecharger")
+        );
+        // Who never said their language is written to in the server's own.
+        assert_eq!(TEXTS.speaking(None).lang, i18n::fallback());
+    }
 
     #[test]
     fn mails_carry_their_links() {
@@ -366,7 +385,7 @@ mod tests {
         // In the fragment: it reaches the page, never a server's log.
         assert!(
             mail.body
-                .contains("https://rustine.example.org/verify#token=TOKEN\n")
+                .contains("https://rustine.example.org/fr/verify#token=TOKEN\n")
         );
         assert!(mail.body.starts_with("Bonjour Léa,\n"));
         assert!(
@@ -377,7 +396,7 @@ mod tests {
             TEXTS
                 .reset("lea@example.org", "Léa", "T2")
                 .body
-                .contains("https://rustine.example.org/reset#token=T2\n")
+                .contains("https://rustine.example.org/fr/reset#token=T2\n")
         );
         let waiting = TEXTS.waiting(
             "seb@example.org",
@@ -387,7 +406,11 @@ mod tests {
         );
         assert_eq!(waiting.subject, "Rustine : lea demande un compte");
         assert!(waiting.body.contains("Son message : Coucou\n"));
-        assert!(waiting.body.contains("https://rustine.example.org/admin"));
+        assert!(
+            waiting
+                .body
+                .contains("https://rustine.example.org/fr/admin")
+        );
         assert!(
             !TEXTS
                 .waiting("seb@example.org", "lea", "lea@example.org", None)

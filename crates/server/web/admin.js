@@ -5,16 +5,13 @@
 // never as HTML.
 "use strict";
 
-const STATES = {
-  unverified: "adresse à confirmer",
-  pending: "en attente",
-  active: "actif",
-  rejected: "refusé",
-  disabled: "désactivé",
-};
+// A state in the reader's words, or as the server names it when this page
+// does not know it yet.
+const named = (prefix, state) =>
+  (window.RUSTINE_TEXTS || {})[prefix + state] !== undefined ? t(prefix + state) : state;
 
 function when(seconds) {
-  return new Date(seconds * 1000).toLocaleDateString("fr-FR", { dateStyle: "medium" });
+  return new Date(seconds * 1000).toLocaleDateString(LOCALE, { dateStyle: "medium" });
 }
 
 // A button doing one thing to one account or one instance, then showing
@@ -30,7 +27,7 @@ function button(label, className, name, request, confirmation) {
       const answer = await request();
       if (answer.status >= 400) {
         const problem = document.getElementById("problem");
-        problem.textContent = `${name} : ${refusal(answer)}`;
+        problem.textContent = t("admin.problem", { name, problem: refusal(answer) });
         show("problem");
       }
     } catch {
@@ -47,7 +44,6 @@ const action = (label, className, user, method, path, confirmation) =>
 const listingAction = (label, className, listing, method, path, confirmation) =>
   button(label, className, `@${listing.handle}`, () => directory(method, `/admin/instances/${listing.id}${path}`), confirmation);
 
-const LISTINGS = { pending: "proposé", listed: "dans l'annuaire", rejected: "refusé", suspended: "suspendu" };
 
 // The directory's entries, when this server keeps one.
 async function instances() {
@@ -62,16 +58,16 @@ async function instances() {
     const title = element("p", "who");
     title.append(element("strong", null, `@${listing.handle}`), ` · ${listing.name}`);
     item.append(title);
-    const by = listing.proposed_by ? `proposé par ${listing.proposed_by}` : "ce serveur";
-    item.append(element("p", "meta", `${listing.url} · ${by} · ${LISTINGS[listing.state] || listing.state}`));
+    const by = listing.proposed_by ? t("admin.proposed_by", { name: listing.proposed_by }) : t("admin.this_server");
+    item.append(element("p", "meta", `${listing.url} · ${by} · ${named("admin.listing.", listing.state)}`));
     if (listing.description) item.append(element("p", "message", listing.description));
     const row = [];
-    if (listing.state !== "listed") row.push(listingAction("Accepter", "button", listing, "POST", "/accept"));
-    if (listing.state === "pending") row.push(listingAction("Refuser", "button quiet", listing, "POST", "/reject"));
+    if (listing.state !== "listed") row.push(listingAction(t("admin.accept"), "button", listing, "POST", "/accept"));
+    if (listing.state === "pending") row.push(listingAction(t("admin.refuse"), "button quiet", listing, "POST", "/reject"));
     if (listing.state === "listed") {
-      row.push(listingAction("Suspendre", "button quiet", listing, "POST", "/suspend", `Retirer @${listing.handle} de l'annuaire ?`));
+      row.push(listingAction(t("admin.suspend"), "button quiet", listing, "POST", "/suspend", t("admin.confirm_suspend", { name: `@${listing.handle}` })));
     }
-    row.push(listingAction("Supprimer", "button quiet", listing, "DELETE", "", `Supprimer @${listing.handle} de l'annuaire ?`));
+    row.push(listingAction(t("admin.delete"), "button quiet", listing, "DELETE", "", t("admin.confirm_delete_listing", { name: `@${listing.handle}` })));
     item.append(buttons(...row));
     list.append(item);
   }
@@ -81,9 +77,9 @@ function person(user) {
   const item = element("li");
   const title = element("p", "who");
   title.append(element("strong", null, user.display_name), ` (${user.username})`);
-  if (user.is_admin) title.append(" · administrateur");
+  if (user.is_admin) title.append(t("admin.administrator"));
   item.append(title);
-  const details = [user.email || "sans adresse e-mail", `demandé le ${when(user.created_at)}`];
+  const details = [user.email || t("admin.no_email"), t("admin.asked_on", { date: when(user.created_at) })];
   item.append(element("p", "meta", details.join(" · ")));
   if (user.message) item.append(element("p", "message", user.message));
   return item;
@@ -112,8 +108,8 @@ async function lists() {
     const item = person(user);
     item.append(
       buttons(
-        action("Valider", "button", user, "POST", "/approve"),
-        action("Refuser", "button quiet", user, "POST", "/reject", `Refuser le compte de ${user.username} ?`),
+        action(t("admin.approve"), "button", user, "POST", "/approve"),
+        action(t("admin.refuse"), "button quiet", user, "POST", "/reject", t("admin.confirm_refuse", { name: user.username })),
       ),
     );
     requests.append(item);
@@ -124,16 +120,16 @@ async function lists() {
   accounts.replaceChildren();
   for (const user of users.filter((u) => u.state !== "pending")) {
     const item = person(user);
-    item.querySelector(".meta").append(` · ${STATES[user.state] || user.state}`);
+    item.querySelector(".meta").append(` · ${named("admin.state.", user.state)}`);
     const row = [];
     if (user.state === "active") {
-      row.push(action("Désactiver", "button quiet", user, "POST", "/disable", `Désactiver le compte de ${user.username} ?`));
+      row.push(action(t("admin.disable"), "button quiet", user, "POST", "/disable", t("admin.confirm_disable", { name: user.username })));
     }
     if (user.state === "disabled" || user.state === "rejected") {
-      row.push(action("Réactiver", "button quiet", user, "POST", "/enable"));
+      row.push(action(t("admin.enable"), "button quiet", user, "POST", "/enable"));
     }
     row.push(
-      action("Supprimer", "button quiet", user, "DELETE", "", `Supprimer définitivement le compte de ${user.username} ?`),
+      action(t("admin.delete"), "button quiet", user, "DELETE", "", t("admin.confirm_delete", { name: user.username })),
     );
     item.append(buttons(...row));
     accounts.append(item);

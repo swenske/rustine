@@ -11,7 +11,7 @@ async function start() {
   if (me.status !== 200) return show("login");
   section("name").textContent = me.body.display_name;
   section("username").textContent = me.body.username;
-  section("address").textContent = me.body.email || "Pas d'adresse e-mail.";
+  section("address").textContent = me.body.email || t("account.no_email");
   section("admin").hidden = !me.body.is_admin;
   show("account");
 }
@@ -47,7 +47,7 @@ section("logout").addEventListener("click", async () => {
 });
 
 accountForm("password", async (form) => {
-  if (form.get("new") !== form.get("again")) return "Les deux mots de passe diffèrent.";
+  if (form.get("new") !== form.get("again")) return t("passwords_differ");
   const answer = await api("POST", "/me/password", { current: form.get("current"), new: form.get("new") });
   return answer.status === 204 ? null : refusal(answer);
 });
@@ -58,7 +58,7 @@ accountForm("email", async (form) => {
 });
 
 accountForm("delete", async (form) => {
-  if (!confirm("Supprimer définitivement ton compte ?")) return null;
+  if (!confirm(t("account.confirm_delete"))) return null;
   const answer = await api("POST", "/me/delete", { password: form.get("password") });
   if (answer.status !== 204) return refusal(answer);
   hide("account");

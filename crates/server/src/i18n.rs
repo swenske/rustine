@@ -1,0 +1,343 @@
+//! The server's words: its website and its mails, in French, English and
+//! German (`locales/`, one catalogue per language).
+//!
+//! The pages of `web/` are templates. `{{register.title}}` is the text
+//! `web.register.title` in the reader's language, put in as HTML;
+//! `{{lang}}`, `{{base}}` and `{{path}}` are the page's language, the
+//! start of this site's addresses in it and the page's own address;
+//! `{{>nav}}` and `{{>footer}}` are the parts every page shares;
+//! `{{languages}}` are the links to the page in the other languages and
+//! `{{alternates}}` the same for search engines. The scripts of the pages
+//! get the `js` texts from `/texts-<lang>.js`.
+
+use std::sync::LazyLock;
+
+pub use rustine_i18n::Lang;
+use rustine_i18n::{Catalogue, Entry, Value};
+
+static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
+    Catalogue::parse(&[
+        (Lang::Fr, include_str!("../locales/fr.toml")),
+        (Lang::En, include_str!("../locales/en.toml")),
+        (Lang::De, include_str!("../locales/de.toml")),
+    ])
+    .expect("the server's catalogues, which its tests read")
+});
+
+/// The language of whoever named none. Tests read French: what they
+/// expect is written in it.
+pub fn fallback() -> Lang {
+    if cfg!(test) {
+        Lang::Fr
+    } else {
+        Lang::default()
+    }
+}
+
+/// A text with its values.
+pub fn format(lang: Lang, key: &str, values: &[Value<'_>]) -> String {
+    CATALOGUE.format(lang, key, values)
+}
+
+/// What a page is rendered for.
+pub struct Page<'a> {
+    pub lang: Lang,
+    /// The start of this site's addresses in that language: `/de`, or
+    /// nothing when the language is the browser's own choice.
+    pub base: &'a str,
+    /// The page's own address, without the language: `/telecharger`, `/`.
+    /// Ours, never what the request said: it goes into links.
+    pub path: &'a str,
+    /// Where the site is, when the server was told.
+    pub site: Option<&'a str>,
+    pub nav: &'a str,
+    pub footer: &'a str,
+}
+
+/// A page from its template.
+pub fn render(template: &str, page: &Page<'_>) -> String {
+    expand(template, page, true)
+}
+
+fn expand(template: &str, page: &Page<'_>, parts: bool) -> String {
+    let mut out = String::with_capacity(template.len() * 2);
+    let mut rest = template;
+    while let Some(open) = rest.find("{{") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        let Some(close) = after.find("}}") else {
+            out.push_str("{{");
+            rest = after;
+            continue;
+        };
+        let name = after[..close].trim();
+        match name {
+            "lang" => out.push_str(page.lang.code()),
+            "base" => out.push_str(page.base),
+            "path" => out.push_str(page.path),
+            "languages" => out.push_str(&languages(page)),
+            "alternates" => out.push_str(&alternates(page)),
+            ">nav" if parts => out.push_str(&expand(page.nav, page, false)),
+            ">footer" if parts => out.push_str(&expand(page.footer, page, false)),
+            key => {
+                let key = format!("web.{key}");
+                if CATALOGUE.has(&key) {
+                    out.push_str(&CATALOGUE.format(page.lang, &key, &[("base", &page.base)]));
+                } else {
+                    // Not ours: left as written.
+                    out.push_str("{{");
+                    out.push_str(&after[..close]);
+                    out.push_str("}}");
+                }
+            }
+        }
+        rest = &after[close + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The page in each language: the reader's in bold, the others as links.
+fn languages(page: &Page<'_>) -> String {
+    Lang::ALL
+        .map(|lang| {
+            let (code, shown) = (lang.code(), lang.code().to_uppercase());
+            if lang == page.lang {
+                format!("<strong>{shown}</strong>")
+            } else {
+                format!(
+                    r#"<a href="/{code}{}" hreflang="{code}" lang="{code}" title="{}">{shown}</a>"#,
+                    page.path,
+                    lang.name()
+                )
+            }
+        })
+        .join(" ")
+}
+
+/// The same for search engines, when the site knows its own address.
+fn alternates(page: &Page<'_>) -> String {
+    let Some(site) = page.site else {
+        return String::new();
+    };
+    let mut links: Vec<String> = Lang::ALL
+        .iter()
+        .map(|lang| {
+            let code = lang.code();
+            format!(
+                r#"<link rel="alternate" hreflang="{code}" href="{site}/{code}{}">"#,
+                page.path
+            )
+        })
+        .collect();
+    links.push(format!(
+        r#"<link rel="alternate" hreflang="x-default" href="{site}{}">"#,
+        page.path
+    ));
+    links.join("\n  ")
+}
+
+/// The texts the scripts of the pages put in: `/texts-<lang>.js`.
+pub fn texts_script(lang: Lang) -> String {
+    let texts: serde_json::Map<String, serde_json::Value> = CATALOGUE
+        .entries(lang, "js.")
+        .map(|(key, entry)| {
+            let value = match entry {
+                Entry::Plain(text) => serde_json::Value::from(text),
+                Entry::Forms { one, other } => serde_json::json!({ "one": one, "other": other }),
+            };
+            (key.to_string(), value)
+        })
+        .collect();
+    format!(
+        "window.RUSTINE_TEXTS = {};\n",
+        serde_json::Value::Object(texts)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use rustine_i18n::literals_after;
+
+    use super::*;
+
+    /// The files of `web/` with this extension, as one text.
+    fn web(extension: &str) -> String {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+        let mut all = String::new();
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == extension) {
+                all.push_str(&std::fs::read_to_string(&path).unwrap());
+            }
+        }
+        all
+    }
+
+    fn page<'a>(lang: Lang, base: &'a str, path: &'a str) -> Page<'a> {
+        Page {
+            lang,
+            base,
+            path,
+            site: Some("https://rustine.example.org"),
+            nav: r#"<nav><a href="{{base}}/compte">{{nav.account}}</a> {{languages}}</nav>"#,
+            footer: "<footer>{{footer.privacy}}</footer>",
+        }
+    }
+
+    #[test]
+    fn the_three_languages_say_the_same_things() {
+        assert_eq!(CATALOGUE.problems(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn pages_and_scripts_ask_for_texts_that_exist_and_none_is_left_over() {
+        let (pages, scripts) = (web("html"), web("js"));
+        let special = [
+            "lang",
+            "base",
+            "path",
+            "languages",
+            "alternates",
+            ">nav",
+            ">footer",
+        ];
+        let mut asked = 0;
+        for key in pages
+            .split("{{")
+            .skip(1)
+            .filter_map(|rest| rest.split("}}").next())
+        {
+            if !special.contains(&key) {
+                assert!(
+                    CATALOGUE.has(&format!("web.{key}")),
+                    "no text for {{{{{key}}}}}"
+                );
+                asked += 1;
+            }
+        }
+        for key in literals_after(&scripts, "t(\"") {
+            assert!(
+                CATALOGUE.has(&format!("js.{key}")),
+                "no text for t(\"{key}\")"
+            );
+            asked += 1;
+        }
+        assert!(asked > 150, "only {asked} keys found");
+        // Texts chosen by a code or a state the server sends are asked for
+        // by their start.
+        let by_start = ["js.refusal.", "js.admin.state.", "js.admin.listing."];
+        for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
+            let used = if let Some(page_key) = key.strip_prefix("web.") {
+                pages.contains(&format!("{{{{{page_key}}}}}"))
+            } else if let Some(script_key) = key.strip_prefix("js.") {
+                by_start.iter().any(|start| key.starts_with(start))
+                    || scripts.contains(&format!("\"{script_key}\""))
+            } else {
+                // The mails: `mail.rs` writes each of them in its tests.
+                key.starts_with("mail.")
+            };
+            assert!(used, "{key} is not used");
+        }
+    }
+
+    #[test]
+    fn texts_are_safe_where_they_go() {
+        for lang in Lang::ALL {
+            // A page's text may be put in an attribute: only those that
+            // are HTML on purpose hold a quote or a tag.
+            for (key, entry) in CATALOGUE.entries(lang, "web.") {
+                let Entry::Plain(text) = entry else {
+                    panic!("{key}: pages have no texts about numbers");
+                };
+                if !text.contains("<a href=") {
+                    assert!(
+                        !text.contains(['"', '<', '>', '&']),
+                        "{key} in {}",
+                        lang.code()
+                    );
+                }
+            }
+            // The scripts put theirs in as text; a mail is plain text.
+            for (key, entry) in CATALOGUE.entries(lang, "js.") {
+                if let Entry::Plain(text) = entry {
+                    assert!(!text.contains('<'), "{key} in {}", lang.code());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_is_rendered_in_its_language() {
+        let template = "<html lang=\"{{lang}}\" data-base=\"{{base}}\">{{alternates}}{{>nav}}<p>{{register.privacy}}</p>{{>footer}}{{nothing.here}}{{";
+        let german = render(template, &page(Lang::De, "/de", "/inscription"));
+        assert!(
+            german.starts_with("<html lang=\"de\" data-base=\"/de\">"),
+            "{german}"
+        );
+        // Links stay in the language; the page's other languages are offered.
+        assert!(
+            german.contains(r#"<a href="/de/compte">Mein Konto</a>"#),
+            "{german}"
+        );
+        assert!(
+            german.contains(r#"<a href="/de/confidentialite">Datenschutz</a>"#),
+            "{german}"
+        );
+        assert!(german.contains("<strong>DE</strong>"), "{german}");
+        assert!(
+            german.contains(
+                r#"<a href="/fr/inscription" hreflang="fr" lang="fr" title="Français">FR</a>"#
+            ),
+            "{german}"
+        );
+        assert!(
+            german.contains(r#"<link rel="alternate" hreflang="en" href="https://rustine.example.org/en/inscription">"#),
+            "{german}"
+        );
+        assert!(
+            german.contains(
+                r#"hreflang="x-default" href="https://rustine.example.org/inscription">"#
+            ),
+            "{german}"
+        );
+        assert!(german.contains("<footer>Datenschutz</footer>"), "{german}");
+        // What is not ours is left as written.
+        assert!(german.ends_with("{{nothing.here}}{{"), "{german}");
+
+        // The browser's own language: addresses without a prefix.
+        let french = render(template, &page(Lang::Fr, "", "/"));
+        assert!(
+            french.contains(r#"<a href="/compte">Mon compte</a>"#),
+            "{french}"
+        );
+        assert!(
+            french.contains(r#"<a href="/en/" hreflang="en""#),
+            "{french}"
+        );
+        // A part does not bring parts in.
+        let looping = Page {
+            nav: "{{>nav}}{{>footer}}",
+            ..page(Lang::Fr, "", "/")
+        };
+        assert_eq!(render("{{>nav}}", &looping), "{{>nav}}{{>footer}}");
+    }
+
+    #[test]
+    fn scripts_get_their_texts() {
+        let script = texts_script(Lang::De);
+        let json = script
+            .strip_prefix("window.RUSTINE_TEXTS = ")
+            .and_then(|s| s.strip_suffix(";\n"))
+            .unwrap();
+        let texts: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(texts["refusal.forbidden"], "Das darfst du nicht.");
+        assert_eq!(
+            texts["download.button"],
+            "Rustine {version} herunterladen ({size})"
+        );
+        assert!(texts.get("nav.download").is_none());
+    }
+}

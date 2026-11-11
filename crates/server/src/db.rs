@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rustine_i18n::Lang;
 use rustine_net::api::{AccountState, AdminUser, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::directory::{Instance, Listing, ListingState};
@@ -74,6 +75,11 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE users ADD COLUMN appearance TEXT;
 ",
+    // The language to write to a user in: the one their game or their
+    // browser asked for last. Without one, the server's own.
+    r"
+    ALTER TABLE users ADD COLUMN lang TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +93,9 @@ pub struct User {
     pub state: AccountState,
     /// The rider's colours, once chosen.
     pub appearance: Option<Appearance>,
+    /// The language to write to them in, once their game or their browser
+    /// said one.
+    pub lang: Option<Lang>,
 }
 
 impl User {
@@ -111,6 +120,7 @@ pub struct NewUser<'a> {
     pub email: Option<&'a str>,
     pub state: AccountState,
     pub message: Option<&'a str>,
+    pub lang: Option<Lang>,
 }
 
 /// What an e-mailed token is for.
@@ -152,8 +162,10 @@ fn parse_state(text: &str) -> AccountState {
     }
 }
 
+/// How many columns `USER_COLUMNS` names: where what a query adds starts.
+const USER_COLUMN_COUNT: usize = 8;
 const USER_COLUMNS: &str =
-    "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, u.appearance";
+    "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, u.appearance, u.lang";
 
 fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
@@ -167,7 +179,12 @@ fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
         appearance: row
             .get::<_, Option<String>>(6)?
             .and_then(|json| serde_json::from_str(&json).ok()),
+        lang: lang_from(row.get(7)?),
     })
+}
+
+fn lang_from(code: Option<String>) -> Option<Lang> {
+    code.as_deref().and_then(Lang::from_tag)
 }
 
 pub fn now() -> i64 {
@@ -254,12 +271,12 @@ pub fn active_admins(conn: &Connection) -> Result<i64> {
 
 /// The display names and addresses of the administrators to tell about a
 /// new request.
-pub fn admin_mailboxes(conn: &Connection) -> Result<Vec<(String, String)>> {
+pub fn admin_mailboxes(conn: &Connection) -> Result<Vec<(String, String, Option<Lang>)>> {
     let mut query = conn.prepare(
-        "SELECT display_name, email FROM users
+        "SELECT display_name, email, lang FROM users
          WHERE is_admin AND state = 'active' AND email IS NOT NULL ORDER BY id",
     )?;
-    let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, lang_from(r.get(2)?))))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -267,8 +284,8 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
     let now = now();
     conn.execute(
         "INSERT INTO users (username, display_name, password_hash, is_admin, created_at,
-                            email, email_key, state, state_changed_at, signup_message)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?5, ?9)",
+                            email, email_key, state, state_changed_at, signup_message, lang)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?5, ?9, ?10)",
         params![
             new.username,
             new.display_name,
@@ -279,6 +296,7 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
             new.email.map(rustine_net::rules::email_key),
             state_str(new.state),
             new.message,
+            new.lang.map(Lang::code),
         ],
     )?;
     Ok(User {
@@ -289,6 +307,7 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
         email: new.email.map(str::to_string),
         state: new.state,
         appearance: None,
+        lang: new.lang,
     })
 }
 
@@ -298,7 +317,8 @@ pub fn find_user(conn: &Connection, username: &str) -> Result<Option<(User, Stri
         .query_row(
             &format!("SELECT {USER_COLUMNS}, u.password_hash FROM users u WHERE u.username = ?1"),
             [username],
-            |r| Ok((user_from(r)?, r.get(7)?)),
+            // The hash comes after the user's own columns.
+            |r| Ok((user_from(r)?, r.get(USER_COLUMN_COUNT)?)),
         )
         .optional()?)
 }
@@ -354,6 +374,24 @@ pub fn set_display_name(conn: &Connection, id: i64, display_name: &str) -> Resul
         params![id, display_name],
     )?;
     Ok(())
+}
+
+/// Remembers the language to write to a user in.
+pub fn set_lang(conn: &Connection, id: i64, lang: Lang) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET lang = ?2 WHERE id = ?1",
+        params![id, lang.code()],
+    )?;
+    Ok(())
+}
+
+/// The language to write to a user in, if they said one.
+pub fn lang_of(conn: &Connection, id: i64) -> Result<Option<Lang>> {
+    let code = conn
+        .query_row("SELECT lang FROM users WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .flatten();
+    Ok(lang_from(code))
 }
 
 pub fn set_appearance(conn: &Connection, id: i64, appearance: &Appearance) -> Result<()> {
@@ -677,6 +715,7 @@ mod tests {
             email: None,
             state: AccountState::Active,
             message: None,
+            lang: None,
         }
     }
 
@@ -689,6 +728,7 @@ mod tests {
             email: Some(email),
             state: AccountState::Unverified,
             message: Some("C'est moi."),
+            lang: None,
         }
     }
 
@@ -732,7 +772,7 @@ mod tests {
         set_email(&conn, admin.id, "seb@example.org").unwrap();
         assert_eq!(
             admin_mailboxes(&conn).unwrap(),
-            vec![("Seb".to_string(), "seb@example.org".to_string())]
+            vec![("Seb".to_string(), "seb@example.org".to_string(), None)]
         );
 
         // Deleting an account takes its sessions and tokens along.

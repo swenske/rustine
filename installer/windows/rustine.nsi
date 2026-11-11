@@ -53,7 +53,7 @@ ShowUninstDetails nevershow
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileDescription" "Installation de ${APP}"
+VIAddVersionKey "FileDescription" "${APP} setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 
@@ -65,14 +65,40 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 !define MUI_UNICON "${ICON}"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\rustine.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Lancer ${APP}"
+!define MUI_FINISHPAGE_RUN_TEXT "$(RunGame)"
 
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
+; The installer speaks the language of Windows when it is one of these, and
+; the first of them otherwise.
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "French"
+!insertmacro MUI_LANGUAGE "German"
+
+LangString RunGame ${LANG_ENGLISH} "Start ${APP}"
+LangString RunGame ${LANG_FRENCH} "Lancer ${APP}"
+LangString RunGame ${LANG_GERMAN} "${APP} starten"
+LangString StillOpen ${LANG_ENGLISH} "${APP} is still open."
+LangString StillOpen ${LANG_FRENCH} "${APP} est encore ouvert."
+LangString StillOpen ${LANG_GERMAN} "${APP} ist noch geöffnet."
+LangString CloseThenRetry ${LANG_ENGLISH} "${APP} is still open. Close the game, then try again."
+LangString CloseThenRetry ${LANG_FRENCH} "${APP} est encore ouvert. Ferme le jeu, puis réessaie."
+LangString CloseThenRetry ${LANG_GERMAN} "${APP} ist noch geöffnet. Schließe das Spiel und versuch es dann noch einmal."
+; The name of the lighter-graphics shortcut; the website names it too.
+LangString LightMode ${LANG_ENGLISH} "light mode"
+LangString LightMode ${LANG_FRENCH} "mode léger"
+LangString LightMode ${LANG_GERMAN} "leichter Modus"
+
+; That shortcut under each of its names: an update may run in another
+; language than the installation did.
+!macro DeleteLightShortcuts
+  Delete "$SMPROGRAMS\${APP}\${APP} (light mode).lnk"
+  Delete "$SMPROGRAMS\${APP}\${APP} (mode léger).lnk"
+  Delete "$SMPROGRAMS\${APP}\${APP} (leichter Modus).lnk"
+!macroend
 
 Var Update
 
@@ -106,11 +132,11 @@ Function WaitForGame
       ; again at its next start.
       ${If} ${Silent}
         SetErrorLevel 2
-        Abort "${APP} est encore ouvert."
+        Abort "$(StillOpen)"
       ${EndIf}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${APP} est encore ouvert. Ferme le jeu, puis réessaie." IDRETRY +3
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseThenRetry)" IDRETRY +3
       SetErrorLevel 2
-      Abort "${APP} est encore ouvert."
+      Abort "$(StillOpen)"
       StrCpy $1 0
     ${EndIf}
     Sleep 500
@@ -130,7 +156,8 @@ Section "${APP}"
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\rustine.exe"
   ; For a computer the full graphics are too much for.
-  CreateShortcut "$SMPROGRAMS\${APP}\${APP} (mode léger).lnk" "$INSTDIR\rustine.exe" "--low"
+  !insertmacro DeleteLightShortcuts
+  CreateShortcut "$SMPROGRAMS\${APP}\${APP} ($(LightMode)).lnk" "$INSTDIR\rustine.exe" "--low"
   ${If} $Update == "0"
     CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\rustine.exe"
   ${EndIf}
@@ -166,7 +193,7 @@ Section "Uninstall"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"
-  Delete "$SMPROGRAMS\${APP}\${APP} (mode léger).lnk"
+  !insertmacro DeleteLightShortcuts
   RMDir "$SMPROGRAMS\${APP}"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"

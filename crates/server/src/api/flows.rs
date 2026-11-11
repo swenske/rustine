@@ -223,7 +223,7 @@ async fn an_account_is_asked_for_verified_and_approved() {
     let mails = server.new_mails();
     assert_eq!(mails.len(), 1);
     assert_eq!(mails[0].to, "Lea@Example.org");
-    assert!(mails[0].body.contains(&format!("{SITE}/verify#token=")));
+    assert!(mails[0].body.contains(&format!("{SITE}/fr/verify#token=")));
     let token = token_of(&mails[0]);
 
     // The password is right, the account is not ready: say which.
@@ -259,7 +259,7 @@ async fn an_account_is_asked_for_verified_and_approved() {
     assert_eq!(mails[0].to, "seb@example.org");
     assert!(mails[0].subject.contains("lea demande un compte"));
     assert!(mails[0].body.contains("Son message : Salut, c'est moi."));
-    assert!(mails[0].body.contains(&format!("{SITE}/admin")));
+    assert!(mails[0].body.contains(&format!("{SITE}/fr/admin")));
     let (status, err) = server.login("lea", PASSWORD).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(code(err), Some(ErrorCode::PendingApproval));
@@ -378,7 +378,7 @@ async fn a_known_address_is_answered_like_an_unknown_one() {
     let mails = server.new_mails();
     assert_eq!(mails.len(), 1);
     assert_eq!(mails[0].to, "lea@example.org");
-    assert!(mails[0].body.contains(&format!("{SITE}/reset#token=")));
+    assert!(mails[0].body.contains(&format!("{SITE}/fr/reset#token=")));
 }
 
 #[tokio::test]
@@ -900,6 +900,75 @@ async fn without_a_public_url_the_cookie_follows_the_host() {
         .request("POST", "/api/v1/web/login", &headers, Some(login))
         .await;
     assert_eq!(answer.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_player_is_written_to_in_their_language() {
+    let server = open_server();
+    // The administrator named no language: the server's own.
+    let admin = server.admin().await;
+    // Léa asks from a page in German.
+    let german = [("accept-language", "de-DE,de;q=0.9,en;q=0.5")];
+    let ask = json!({ "username": "lea", "password": PASSWORD, "email": "lea@example.org" });
+    let answer = server
+        .request("POST", "/api/v1/register", &german, Some(ask))
+        .await;
+    assert_eq!(answer.status, StatusCode::CREATED);
+    let mails = server.new_mails();
+    assert_eq!(mails[0].subject, "Test: Bestätige deine E-Mail-Adresse");
+    assert!(mails[0].body.contains(&format!("{SITE}/de/verify#token=")));
+
+    // Each reads their own language: the administrator's notice is not
+    // in German.
+    let token = token_of(&mails[0]);
+    let verify = json!({ "token": token });
+    let (status, _) = server
+        .call("POST", "/email/verify", None, Some(verify))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let notices = server.new_mails();
+    assert_eq!(notices[0].to, "seb@example.org");
+    assert_eq!(notices[0].subject, "Test : lea demande un compte");
+    let id = server.id_of(&admin, "lea").await;
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{id}/approve"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let mails = server.new_mails();
+    assert_eq!(mails[0].subject, "Test: Dein Konto ist freigegeben");
+    assert!(mails[0].body.contains(&format!("{SITE}/de/telecharger")));
+
+    // She then logs in from a game set to English: English from now on.
+    let login = json!({ "username": "lea", "password": PASSWORD });
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/login",
+            &[("accept-language", "en")],
+            Some(login.clone()),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let forgot = json!({ "email": "lea@example.org" });
+    let (status, _) = server
+        .call("POST", "/password/forgot", None, Some(forgot.clone()))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let mails = server.new_mails();
+    assert_eq!(mails[0].subject, "Test: choose a new password");
+    assert!(mails[0].body.contains(&format!("{SITE}/en/reset#token=")));
+    // A login that names no language changes nothing.
+    let (status, _) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+    server
+        .call("POST", "/password/forgot", None, Some(forgot))
+        .await;
+    assert_eq!(server.new_mails()[0].subject, "Test: choose a new password");
 }
 
 type Socket =

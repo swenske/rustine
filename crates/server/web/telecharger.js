@@ -4,7 +4,7 @@
 "use strict";
 
 const megabytes = (bytes) =>
-  (bytes / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " Mo";
+  t("download.megabytes", { n: (bytes / 1048576).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) });
 
 async function showRelease() {
   const response = await fetch("/download/latest.json", { cache: "no-cache" });
@@ -20,12 +20,14 @@ async function showRelease() {
 
   const link = document.getElementById("installer");
   link.href = url.pathname;
-  link.textContent = `Télécharger Rustine ${release.version} (${megabytes(asset.size)})`;
+  link.textContent = t("download.button", { version: release.version, size: megabytes(asset.size) });
 
   const details = document.getElementById("details");
   const date = new Date(release.published_at);
-  const when = isNaN(date) ? "" : `Version du ${date.toLocaleDateString("fr-FR", { dateStyle: "long" })}. `;
-  details.textContent = `${when}Empreinte SHA-256 : ${asset.sha256}`;
+  const hash = asset.sha256;
+  details.textContent = isNaN(date)
+    ? t("download.details", { hash })
+    : t("download.details_dated", { date: date.toLocaleDateString(LOCALE, { dateStyle: "long" }), hash });
 
   // The source of exactly this version, as the licence asks.
   if (/^\d+\.\d+\.\d+$/.test(release.version)) {

@@ -62,7 +62,7 @@ pub async fn change_email(
 ) -> ApiResult<StatusCode> {
     let address = email(&req.email)?;
     confirm_password(&state, &auth.user, req.password).await?;
-    let texts = state.texts();
+    let texts = state.texts().speaking(auth.user.lang);
     let mail = {
         let conn = state.db();
         let taken =

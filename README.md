@@ -125,6 +125,15 @@ before every schema migration; `rustine-server backup FILE` writes a copy
 on demand, with the server running or not. Every option is also an
 environment variable (`rustine-server --help`).
 
+The website and the mails speak French, English and German. A page comes
+in the language its address names (`/en/telecharger`, `/de/telecharger`),
+else in the one the reader's browser prefers, else in English; a mail in
+the language its reader last used the game or the website in. An
+instance's own pages (`--web-dir`) may come one per language
+(`mentions-legales.de.html` next to `mentions-legales.html`) and use the
+site's own parts and words (`{{>nav}}`, `{{>footer}}`, `{{base}}`,
+`{{footer.privacy}}`…).
+
 ### Game
 
 ```sh
@@ -134,9 +143,12 @@ rustine --demo                              # straight to the velodrome, no serv
 rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 ```
 
-Without an account, "Essayer sans compte" on the first screens starts a
+The game speaks French, English and German: the computer's language at
+first, then whichever is picked at the foot of a menu (FR · EN · DE).
+
+Without an account, "Try without an account" on the first screens starts a
 ride at once, with the trainer if one is found and the keyboard otherwise.
-With one, the menu's "Vestiaire" is where the rider gets its colours (kept
+With one, the menu's locker room is where the rider gets its colours (kept
 with the account: others will see them) and the cyclist their weight (kept
 on the computer, and what the physics moves, with the bike). A ride started
 from that menu is shared: the riders of the same server see each other on
@@ -219,8 +231,6 @@ are only read and listened to.
 
 Later:
 
-- **Three languages**: the game, the website and the mails in French,
-  English and German (French only for now).
 - **Route editor**, like a game's map editor: draw a route on a map (snapped
   to OpenStreetMap roads, elevation from terrain models), tune a procedural
   one (seed, parameters, hand edits), trim and align a video route.

@@ -14,7 +14,8 @@ use super::{display_name, email, password, username, wrong_credentials};
 use crate::auth;
 use crate::db::{self, NewUser, User};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Auth, ClientIp, cookie, same_origin};
+use crate::extract::{Auth, ClientIp, Language, asked_language, cookie, same_origin};
+use crate::i18n::Lang;
 use crate::state::AppState;
 
 fn already_set_up() -> ApiError {
@@ -28,6 +29,7 @@ fn already_set_up() -> ApiError {
 pub async fn setup(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    Language(lang): Language,
     Json(req): Json<SetupRequest>,
 ) -> ApiResult<(StatusCode, Json<Session>)> {
     let code_ok = match state.setup_code().as_ref() {
@@ -75,6 +77,7 @@ pub async fn setup(
                 email: address.as_deref(),
                 state: AccountState::Active,
                 message: None,
+                lang,
             },
         )?;
         *code = None;
@@ -151,12 +154,23 @@ async fn active_user(state: &AppState, ip: IpAddr, req: LoginRequest) -> ApiResu
     Ok(user)
 }
 
+/// Remembers the language a user's game or browser asks for: the one to
+/// write to them in from now on.
+fn speaks(state: &AppState, user: &User, lang: Option<Lang>) -> ApiResult<()> {
+    if let Some(lang) = lang.filter(|lang| user.lang != Some(*lang)) {
+        db::set_lang(&state.db(), user.id, lang)?;
+    }
+    Ok(())
+}
+
 pub async fn login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    Language(lang): Language,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<Session>> {
     let user = active_user(&state, ip, req).await?;
+    speaks(&state, &user, lang)?;
     Ok(Json(state.new_session(&user)?))
 }
 
@@ -194,6 +208,7 @@ pub async fn web_login(
         return Err(ApiError::forbidden());
     }
     let user = active_user(&state, ip, req).await?;
+    speaks(&state, &user, asked_language(&headers))?;
     let session = state.new_session(&user)?;
     let cookie = session_cookie(&state, &session.token);
     Ok(([(header::SET_COOKIE, cookie)], Json(session.user)).into_response())

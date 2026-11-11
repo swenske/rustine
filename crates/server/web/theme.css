@@ -54,6 +54,20 @@ footer a:hover {
   color: var(--accent);
 }
 
+/* The languages, at the end of the way around: the reader's in bold. */
+nav.top .languages {
+  display: flex;
+  gap: 8px;
+  padding-left: 14px;
+  border-left: 1px solid #e3d9c6;
+  font-size: 14px;
+  align-items: center;
+}
+
+nav.top .languages a {
+  color: var(--muted);
+}
+
 nav.top .brand {
   color: var(--accent);
   font-size: 16px;

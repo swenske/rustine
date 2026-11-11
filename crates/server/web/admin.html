@@ -1,65 +1,56 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Administration · Rustine</title>
+  <title>{{admin.title}} · Rustine</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
   <script src="/site.js" defer></script>
   <script src="/admin.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card wide">
-    <h1>Administration</h1>
+    <h1>{{admin.title}}</h1>
 
     <form id="login" hidden>
-      <p>Connecte-toi avec ton compte d'administrateur.</p>
-      <label>Nom d'utilisateur
+      <p>{{admin.log_in_intro}}</p>
+      <label>{{common.username}}
         <input name="username" autocomplete="username" autocapitalize="none" required>
       </label>
-      <label>Mot de passe
+      <label>{{common.password}}
         <input name="password" type="password" autocomplete="current-password" required>
       </label>
       <p class="error" hidden></p>
-      <p><button class="button" type="submit">Se connecter</button></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
     </form>
 
-    <p class="note" id="denied" hidden>Cette page est réservée aux administrateurs.</p>
+    <p class="note" id="denied" hidden>{{admin.denied}}</p>
 
     <div id="panel" hidden>
       <p class="meta">
-        Connecté : <span id="who"></span> ·
-        <button class="link" id="logout" type="button">se déconnecter</button>
+        {{admin.logged_in}} <span id="who"></span> ·
+        <button class="link" id="logout" type="button">{{admin.log_out}}</button>
       </p>
       <p class="error" id="problem" hidden></p>
 
-      <h2>Demandes en attente</h2>
-      <p class="note" id="no-requests" hidden>Aucune demande en attente.</p>
+      <h2>{{admin.requests}}</h2>
+      <p class="note" id="no-requests" hidden>{{admin.no_requests}}</p>
       <ul class="people" id="requests"></ul>
 
-      <h2>Comptes</h2>
+      <h2>{{admin.accounts}}</h2>
       <ul class="people" id="accounts"></ul>
 
       <div id="directory" hidden>
-        <h2>Annuaire</h2>
+        <h2>{{admin.directory}}</h2>
         <ul class="people" id="listings"></ul>
       </div>
     </div>
-    <noscript><p class="note">Cette page a besoin de JavaScript.</p></noscript>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

@@ -20,7 +20,7 @@ use super::{clean, display_name, email, password, username};
 use crate::auth;
 use crate::db::{self, NewUser, Purpose};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::ClientIp;
+use crate::extract::{ClientIp, Language};
 use crate::state::AppState;
 
 /// A verification link works for two days, a reset link for an hour.
@@ -35,6 +35,7 @@ const MAX_WAITING: i64 = 200;
 pub async fn register(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
+    Language(lang): Language,
     Json(req): Json<RegisterRequest>,
 ) -> ApiResult<(StatusCode, Json<AccountStatus>)> {
     if state.settings().registration != Registration::Approval {
@@ -94,6 +95,7 @@ pub async fn register(
                     email: Some(&address),
                     state: AccountState::Unverified,
                     message: message.as_deref(),
+                    lang,
                 },
             )?;
             let token = auth::new_token()?;
@@ -108,7 +110,7 @@ pub async fn register(
             Some((user, token))
         }
     };
-    let texts = state.texts();
+    let texts = state.texts().speaking(lang);
     let mail = match &created {
         Some((user, token)) => {
             tracing::info!(username = %user.username, %ip, "account asked for");
@@ -150,7 +152,11 @@ pub async fn verify(
             let message = request.as_ref().and_then(|r| r.message.as_deref());
             let notices = db::admin_mailboxes(&conn)?
                 .iter()
-                .map(|(_, to)| texts.waiting(to, &user.username, &address, message))
+                .map(|(_, to, lang)| {
+                    texts
+                        .speaking(*lang)
+                        .waiting(to, &user.username, &address, message)
+                })
                 .collect();
             (AccountState::Pending, notices)
         } else {
@@ -192,7 +198,7 @@ pub async fn resend(
             "this account's address is already verified",
         ));
     }
-    let texts = state.texts();
+    let texts = state.texts().speaking(user.lang);
     let mail = {
         let conn = state.db();
         let current = user.email.clone().unwrap_or_default();
@@ -256,7 +262,12 @@ pub async fn forgot(
                     RESET_SECONDS,
                 )?;
                 tracing::info!(username = %user.username, %ip, "password reset asked for");
-                Some(state.texts().reset(&to, &user.display_name, &token))
+                Some(
+                    state
+                        .texts()
+                        .speaking(user.lang)
+                        .reset(&to, &user.display_name, &token),
+                )
             }
             _ => None,
         }

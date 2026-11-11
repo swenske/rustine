@@ -1,0 +1,331 @@
+# What the server says, in French: its website (`web`), the scripts of the
+# pages (`js`) and its mails (`mail`). The English and German catalogues
+# hold the same keys; a test compares them.
+#
+# `web` texts go into the pages as HTML, and may hold links: `{base}` is
+# the start of this site's addresses in the reader's language. `js` texts
+# are put in the page as plain text by the scripts. `{name}` is a value.
+
+[web.nav]
+download = "Télécharger"
+directory = "Annuaire"
+register = "Créer un compte"
+account = "Mon compte"
+
+[web.footer]
+legal = "Mentions légales"
+privacy = "Confidentialité"
+source = "Code source"
+
+[web.common]
+needs_javascript = "Cette page a besoin de JavaScript."
+username = "Nom d'utilisateur"
+password = "Mot de passe"
+log_in = "Se connecter"
+again = "Encore une fois"
+email = "Adresse e-mail"
+new_password = "Nouveau mot de passe (10 caractères au moins)"
+change_password = "Changer mon mot de passe"
+username_hint = "minuscules, chiffres, « . », « _ », « - »"
+
+[web.home]
+description = "Rustine : un jeu de home trainer libre, pour Linux et Windows."
+heading = "Le home trainer, en plus joli."
+intro = "Rustine est un jeu de vélo d'intérieur libre, pour Windows et Linux : ton home trainer connecté, un monde en low-poly, et tes amis sur la même piste."
+download = "Télécharger le jeu"
+register = "Créer un compte"
+shot_ride = "Deux cyclistes en low-poly sur la piste en bois d'un vélodrome, chacun à ses couleurs, le nom du second au-dessus de lui ; la puissance, la cadence, la vitesse et la liste des coureurs présents sont affichées."
+state = "Où en est le jeu"
+state_velodrome = "Un vélodrome de 250 mètres, à ciel ouvert, où ta puissance fait avancer ton coureur."
+state_devices = "Les home trainers Bluetooth (Wahoo KICKR et tout appareil au standard FTMS), les capteurs de puissance et de cardio, les manettes Zwift Ride."
+state_together = "Les sorties à plusieurs : les coureurs d'un même serveur se voient sur la piste, chacun à ses couleurs."
+state_next = "Pas encore : la résistance pilotée par le jeu, les routes, l'aspiration. C'est la suite."
+shot_velodrome = "Le vélodrome vu de haut, entouré de collines et de sapins en low-poly."
+free = "Libre"
+free_text = "Rustine est un logiciel libre (GPL-3.0) : son code est public, et chacun peut héberger son propre serveur. Une rustine, c'est ce qu'on colle sur une chambre à air percée."
+
+[web.download]
+title = "Télécharger"
+description = "Télécharger Rustine pour Windows."
+heading = "Télécharger le jeu"
+button = "Télécharger Rustine"
+button_windows = "Télécharger Rustine pour Windows"
+soon = "Le téléchargement sera bientôt disponible ici."
+needs = "Windows 10 ou 11 (64 bits), une carte graphique compatible DirectX 12 ou Vulkan, et le Bluetooth pour le home trainer."
+no_admin = "L'installation ne demande pas de droits d'administrateur, et le jeu se met ensuite à jour tout seul, à son lancement."
+unsigned = "L'installeur n'est pas encore signé : Windows affiche « Windows a protégé votre ordinateur ». Clique sur « Informations complémentaires », puis sur « Exécuter quand même »."
+one_connection = "Ferme les autres applications reliées au home trainer (Zwift, l'application Wahoo…) : il n'accepte qu'une connexion Bluetooth à la fois."
+no_account = "Pas encore de compte ? « Essayer sans compte », sur le premier écran, permet de rouler tout de suite."
+low = "Sur un ordinateur modeste, coche « Mode léger » en bas des menus, ou lance « Rustine (mode léger) » depuis le menu Démarrer."
+linux = "Pas encore de paquet : le jeu se compile depuis ses sources, en suivant le fichier README du dépôt."
+licence = "Rustine est un logiciel libre, sous licence GPL-3.0 :"
+source = "code source"
+
+[web.register]
+title = "Créer un compte"
+description = "Demander un compte sur ce serveur Rustine."
+closed = "Ce serveur ne prend pas de nouveaux comptes pour le moment."
+intro = "Tu recevras un lien pour confirmer ton adresse e-mail, puis un administrateur validera ta demande."
+display_name = "Nom affiché (facultatif)"
+password = "Mot de passe (10 caractères au moins)"
+message = "Un mot pour l'administrateur (facultatif)"
+message_hint = "ex. je roule avec Seb"
+trap = "Ne remplis pas ce champ"
+ask = "Demander mon compte"
+privacy = '''Ce que ce serveur garde de toi : voir <a href="{base}/confidentialite">Confidentialité</a>.'''
+sent = "Regarde ta boîte mail : un message vient de t'être envoyé. Ouvre le lien qu'il contient pour confirmer ton adresse (il est valable 48 heures ; pense aux indésirables)."
+
+[web.account]
+title = "Mon compte"
+register = "Créer un compte"
+forgot = "Mot de passe oublié ?"
+administration = "Administration"
+log_out = "Se déconnecter"
+password_heading = "Changer de mot de passe"
+current_password = "Mot de passe actuel"
+password_changed = "Mot de passe changé. Tes autres sessions sont terminées."
+email_heading = "Changer d'adresse e-mail"
+new_email = "Nouvelle adresse"
+email_sent = "Un message vient d'être envoyé à la nouvelle adresse : elle remplacera l'actuelle quand tu auras ouvert le lien qu'il contient."
+change_email = "Changer mon adresse"
+delete_heading = "Supprimer mon compte"
+delete_text = "Ton compte et tout ce qui s'y rattache sont effacés tout de suite. C'est définitif."
+delete = "Supprimer mon compte"
+deleted = "Ton compte est supprimé. Bonne route !"
+
+[web.directory]
+title = "Annuaire"
+description = "Les serveurs Rustine connus de cet annuaire."
+none = "Ce serveur ne tient pas d'annuaire."
+intro = "Les serveurs Rustine connus ici. Chacun a ses joueurs, son administrateur et ses règles ; dans le jeu, « Changer de serveur » en propose la liste."
+propose_heading = "Proposer un serveur"
+need_login = '''Tu héberges un serveur Rustine ? <a href="{base}/compte">Connecte-toi</a> pour le proposer ; un administrateur de cet annuaire l'acceptera.'''
+propose_intro = "Un administrateur de cet annuaire acceptera ta proposition, ou non."
+handle = "Son nom court, comme dans « lea@nom »"
+name = "Son nom"
+url = "Son adresse"
+description_field = "En une phrase (facultatif)"
+propose = "Proposer ce serveur"
+proposed = "Proposition envoyée : ce serveur apparaîtra ici quand un administrateur l'aura accepté."
+
+[web.admin]
+title = "Administration"
+log_in_intro = "Connecte-toi avec ton compte d'administrateur."
+denied = "Cette page est réservée aux administrateurs."
+logged_in = "Connecté :"
+log_out = "se déconnecter"
+requests = "Demandes en attente"
+no_requests = "Aucune demande en attente."
+accounts = "Comptes"
+directory = "Annuaire"
+
+[web.reset]
+title = "Mot de passe"
+forgot_heading = "Mot de passe oublié"
+forgot_intro = "Indique l'adresse e-mail de ton compte : tu y recevras un lien pour choisir un nouveau mot de passe."
+send = "Recevoir le lien"
+sent = "Si cette adresse a un compte, un message vient de lui être envoyé. Le lien qu'il contient est valable une heure."
+choose_heading = "Nouveau mot de passe"
+done = "Mot de passe changé. Tu peux te connecter dans le jeu avec le nouveau."
+
+[web.verify]
+title = "Confirmer ton adresse"
+intro = "Un clic, et ton adresse e-mail est confirmée."
+confirm = "Confirmer mon adresse"
+missing = "Ce lien est incomplet. Ouvre celui du message que tu as reçu, en entier."
+pending = "Adresse confirmée. Un administrateur doit maintenant valider ton compte : tu recevras un message dès que c'est fait."
+changed = "Adresse confirmée : c'est désormais celle de ton compte."
+
+[web.not_found]
+title = "Page introuvable"
+heading = "Cette page n'existe pas."
+text = "Mauvaise route, ou lien périmé."
+home = "Revenir à l'accueil"
+
+[web.legal]
+title = "Mentions légales"
+missing = "Les mentions légales de ce serveur n'ont pas encore été renseignées par la personne qui l'exploite."
+text = '''Ce site est celui d'un serveur <a href="https://gitlab.sw-servers.net/swenske/rustine">Rustine</a>, un logiciel libre que chacun peut héberger. Chaque serveur a son propre exploitant, responsable de ce qui s'y trouve.'''
+
+[web.privacy]
+title = "Confidentialité"
+description = "Ce qu'un serveur Rustine garde de ses joueurs, et pourquoi."
+intro = "Ce que ce serveur garde de toi, pourquoi, et comment l'effacer."
+account = "Ton compte"
+account_names = "Ton nom d'utilisateur et ton nom affiché, que les autres joueurs verront."
+account_email = "Ton adresse e-mail. Elle sert à confirmer ta demande de compte, à te prévenir quand il est validé, et à retrouver l'accès si tu oublies ton mot de passe. Rien d'autre ne t'est envoyé, et seuls les administrateurs du serveur la voient."
+account_password = "Une empreinte de ton mot de passe (Argon2), qui permet de le vérifier sans le conserver."
+account_message = "Le mot que tu as écrit pour l'administrateur en demandant ton compte, s'il y en a un."
+account_look = "Les couleurs de ton coureur, que les autres joueurs voient, et la langue dans laquelle le serveur t'écrit."
+connections = "Tes connexions"
+connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa date ; une connexion s'éteint au bout de 30 jours."
+connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, pour son exploitation et sa sécurité."
+connections_ride = "Pendant une sortie à plusieurs, la position de ton coureur est transmise aux autres joueurs présents ; elle n'est pas conservée."
+connections_cookie = "Le site ne dépose qu'un cookie, quand tu t'y connectes : celui de ta session. Aucun script ne peut le lire."
+connections_nothing_else = "Aucun traceur, aucune publicité, rien de chargé depuis un autre site."
+how_long = "Combien de temps"
+how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
+how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
+how_long_backups = "Les copies de sauvegarde quotidiennes de la base sont gardées 14 jours : un compte supprimé y disparaît dans ce délai."
+erase = "Effacer"
+erase_text = '''Sur <a href="{base}/compte">Mon compte</a>, « Supprimer mon compte » efface ton compte et ses connexions tout de suite. Tu peux aussi y changer ton adresse et ton mot de passe.'''
+who = "Qui en répond"
+who_text = '''La personne qui exploite ce serveur : voir les <a href="{base}/mentions-legales">mentions légales</a>.'''
+
+[js]
+passwords_differ = "Les deux mots de passe diffèrent."
+no_answer = "Le serveur ne répond pas. Réessaie dans un instant."
+
+[js.refusal]
+wrong_credentials = "Nom d'utilisateur ou mot de passe incorrect."
+invalid_password = "Le mot de passe doit faire au moins 10 caractères."
+invalid_email = "Cette adresse e-mail n'a pas l'air valable."
+invalid_username = "Nom d'utilisateur : 3 à 32 caractères, minuscules, chiffres, « . », « _ » et « - »."
+username_taken = "Ce nom d'utilisateur est déjà pris."
+invalid_token = "Ce lien a déjà servi ou a expiré."
+rate_limited = "Trop d'essais. Réessaie plus tard."
+email_unverified = "L'adresse e-mail de ce compte n'est pas encore confirmée."
+pending_approval = "Ce compte attend la validation d'un administrateur."
+rejected = "Ce compte n'a pas été accepté."
+disabled = "Ce compte est désactivé."
+registration_closed = "Ce serveur ne prend pas de nouveaux comptes."
+forbidden = "Tu n'as pas le droit de faire ça."
+last_admin = "Le serveur doit garder un administrateur."
+wrong_state = "Cela a changé entre-temps : recharge la page."
+invalid_url = "L'adresse doit ressembler à https://rustine.example.org, sans rien après."
+handle_taken = "Ce nom court ou cette adresse est déjà dans l'annuaire."
+not_logged_in = "Connecte-toi d'abord."
+other = "Le serveur a refusé. Réessaie dans un instant."
+
+[js.download]
+megabytes = "{n} Mo"
+button = "Télécharger Rustine {version} ({size})"
+details = "Empreinte SHA-256 : {hash}"
+details_dated = "Version du {date}. Empreinte SHA-256 : {hash}"
+
+[js.account]
+no_email = "Pas d'adresse e-mail."
+confirm_delete = "Supprimer définitivement ton compte ?"
+
+[js.admin]
+problem = "{name} : {problem}"
+administrator = " · administrateur"
+no_email = "sans adresse e-mail"
+asked_on = "demandé le {date}"
+proposed_by = "proposé par {name}"
+this_server = "ce serveur"
+approve = "Valider"
+refuse = "Refuser"
+disable = "Désactiver"
+enable = "Réactiver"
+delete = "Supprimer"
+accept = "Accepter"
+suspend = "Suspendre"
+confirm_refuse = "Refuser le compte de {name} ?"
+confirm_disable = "Désactiver le compte de {name} ?"
+confirm_delete = "Supprimer définitivement le compte de {name} ?"
+confirm_suspend = "Retirer {name} de l'annuaire ?"
+confirm_delete_listing = "Supprimer {name} de l'annuaire ?"
+
+[js.admin.state]
+unverified = "adresse à confirmer"
+pending = "en attente"
+active = "actif"
+rejected = "refusé"
+disabled = "désactivé"
+
+[js.admin.listing]
+pending = "proposé"
+listed = "dans l'annuaire"
+rejected = "refusé"
+suspended = "suspendu"
+
+[mail.verify]
+subject = "{instance} : confirme ton adresse e-mail"
+body = """
+Bonjour {name},
+
+Tu as demandé un compte sur « {instance} ». Pour confirmer que cette adresse est bien la tienne, ouvre ce lien :
+
+{link}
+
+Il est valable 48 heures. Une fois l'adresse confirmée, un administrateur validera ton compte et tu recevras un autre message.
+
+Si tu n'as rien demandé, ignore ce message : sans confirmation, la demande s'efface toute seule."""
+
+[mail.already_registered]
+subject = "{instance} : tu as déjà un compte"
+body = """
+Bonjour,
+
+Quelqu'un, peut-être toi, vient de demander un compte sur « {instance} » avec cette adresse. Or elle a déjà un compte : aucun nouveau n'a été créé.
+
+Mot de passe oublié ? {link}
+
+Si ce n'était pas toi, tu n'as rien à faire."""
+
+[mail.waiting]
+subject = "{instance} : {username} demande un compte"
+body = """
+Bonjour,
+
+« {username} » ({email}) demande un compte sur « {instance} » et a confirmé son adresse.{note}
+
+Pour valider ou refuser : {link}"""
+note = "Son message : {message}"
+
+[mail.approved]
+subject = "{instance} : ton compte est validé"
+body = """
+Bonjour {name},
+
+Ton compte « {username} » sur « {instance} » est validé : tu peux te connecter dans le jeu.
+
+Pas encore le jeu ? {link}
+
+Bonne route !"""
+
+[mail.rejected]
+subject = "{instance} : ta demande de compte"
+body = """
+Bonjour {name},
+
+Ta demande de compte sur « {instance} » n'a pas été retenue par ses administrateurs."""
+
+[mail.reset]
+subject = "{instance} : choisir un nouveau mot de passe"
+body = """
+Bonjour {name},
+
+Pour choisir un nouveau mot de passe, ouvre ce lien :
+
+{link}
+
+Il est valable une heure et ne sert qu'une fois. Si tu n'as rien demandé, ignore ce message : ton mot de passe ne change pas."""
+
+[mail.new_address]
+subject = "{instance} : confirme ta nouvelle adresse"
+body = """
+Bonjour {name},
+
+Pour que cette adresse devienne celle de ton compte, ouvre ce lien :
+
+{link}
+
+Il est valable 48 heures. Sans confirmation, ton compte garde son adresse actuelle."""
+
+[mail.instance_proposed]
+subject = "{instance} : @{handle} demande à entrer dans l'annuaire"
+body = """
+Bonjour,
+
+« {by} » propose le serveur @{handle} ({url}) pour l'annuaire de « {instance} ».
+
+Pour l'accepter ou le refuser : {link}"""
+
+[mail.test]
+subject = "{instance} : essai d'envoi"
+body = """
+Bonjour,
+
+Ceci est un essai : si tu lis ce message, le serveur sait envoyer des e-mails."""

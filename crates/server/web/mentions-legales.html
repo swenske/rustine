@@ -1,37 +1,22 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{lang}}" data-base="{{base}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mentions légales · Rustine</title>
+  <title>{{legal.title}} · Rustine</title>
   <meta name="robots" content="noindex">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
 </head>
 <body>
-  <nav class="top">
-    <a class="brand" href="/">Rustine</a>
-    <a href="/telecharger">Télécharger</a>
-    <a href="/annuaire">Annuaire</a>
-    <a href="/inscription">Créer un compte</a>
-    <a href="/compte">Mon compte</a>
-  </nav>
+{{>nav}}
   <main class="card">
-    <h1>Mentions légales</h1>
-    <p class="note">
-      Les mentions légales de ce serveur n'ont pas encore été renseignées
-      par la personne qui l'exploite.
-    </p>
-    <p>
-      Ce site est celui d'un serveur <a href="https://gitlab.sw-servers.net/swenske/rustine">Rustine</a>,
-      un logiciel libre que chacun peut héberger. Chaque serveur a son
-      propre exploitant, responsable de ce qui s'y trouve.
-    </p>
+    <h1>{{legal.title}}</h1>
+    <p class="note">{{legal.missing}}</p>
+    <p>{{legal.text}}</p>
   </main>
-  <footer>
-    <a href="/mentions-legales">Mentions légales</a>
-    <a href="/confidentialite">Confidentialité</a>
-    <a href="https://gitlab.sw-servers.net/swenske/rustine">Code source</a>
-  </footer>
+{{>footer}}
 </body>
 </html>

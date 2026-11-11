@@ -9,6 +9,7 @@ mod db;
 mod directory;
 mod error;
 mod extract;
+mod i18n;
 mod mail;
 mod maintenance;
 mod presence;
@@ -223,6 +224,7 @@ async fn mail_test(options: &Options, address: &str) -> Result<()> {
     let texts = mail::Texts {
         instance: &options.name,
         site: &site,
+        lang: i18n::fallback(),
     };
     let answer = mail::send_now(url, from, &options.hello()?, &texts.test(address)).await?;
     println!("accepted by the SMTP server: {answer}");
