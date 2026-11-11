@@ -101,6 +101,25 @@ pub fn surface(s: f32, d: f32) -> (Vec3, Vec3) {
     (st.inner + across * d, normal)
 }
 
+/// Where the velodrome is said to be: Lurenberg, in Listenbourg, a country
+/// on no map. Latitude and longitude, degrees: out in the Atlantic, west of
+/// Portugal, where the story has it.
+pub const LURENBERG: (f64, f64) = (40.9, -11.6);
+
+/// Where on Earth a rider `s` metres along the track and `d` metres out
+/// from its inner edge is said to be: latitude and longitude, degrees. A
+/// ride on the track draws its laps there.
+pub fn position(s: f64, d: f32) -> (f64, f64) {
+    const METRES_A_DEGREE: f64 = 111_320.0;
+    let (at, _) = surface(s.rem_euclid(f64::from(LAP_M)) as f32, d);
+    // North is -z in the game's world, east is x.
+    let (north, east) = (-f64::from(at.z), f64::from(at.x));
+    (
+        LURENBERG.0 + north / METRES_A_DEGREE,
+        LURENBERG.1 + east / (METRES_A_DEGREE * LURENBERG.0.to_radians().cos()),
+    )
+}
+
 /// Distances where the track mesh is cut: few on the straights, many in
 /// the bends.
 fn samples() -> Vec<f32> {
@@ -319,6 +338,26 @@ pub fn stand_mesh() -> FlatMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lap_draws_its_250_metres_at_lurenberg() {
+        const METRES_A_DEGREE: f64 = 111_320.0;
+        let east = METRES_A_DEGREE * LURENBERG.0.to_radians().cos();
+        let metres = |a: (f64, f64), b: (f64, f64)| {
+            ((b.0 - a.0) * METRES_A_DEGREE).hypot((b.1 - a.1) * east)
+        };
+        // Along the measurement line, metre by metre: the lap's length.
+        let lap: f64 = (0..250)
+            .map(|k| metres(position(f64::from(k), 0.0), position(f64::from(k + 1), 0.0)))
+            .sum();
+        assert!((lap - 250.0).abs() < 1.0, "{lap}");
+        // The second lap is over the first, and nobody leaves the place.
+        assert!(metres(position(10.0, 0.6), position(260.0, 0.6)) < 0.01);
+        for k in 0..250 {
+            let at = position(f64::from(k), WIDTH_M);
+            assert!(metres(at, LURENBERG) < 100.0, "{k}");
+        }
+    }
 
     #[test]
     fn the_lap_closes() {

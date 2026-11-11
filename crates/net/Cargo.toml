@@ -9,6 +9,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+rustine-proto.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

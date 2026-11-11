@@ -1,6 +1,7 @@
 //! Messages exchanged between Rustine clients and servers, so both sides
 //! share one definition. No I/O.
 
+pub mod activity;
 pub mod api;
 pub mod appearance;
 pub mod directory;

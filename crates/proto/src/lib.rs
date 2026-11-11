@@ -1,9 +1,12 @@
-//! Wire formats spoken by the devices Rustine talks to.
+//! Wire formats spoken by the devices Rustine talks to, and the format
+//! rides are exchanged in.
 //!
 //! This crate does no I/O: it names services and characteristics, recognises
 //! devices from what they advertise, and decodes the bytes they send. The
-//! Bluetooth plumbing lives in `rustine-hub`.
+//! Bluetooth plumbing lives in `rustine-hub`. [`fit`] writes a ride as a
+//! FIT activity file.
 
+pub mod fit;
 pub mod ftms;
 pub mod gatt;
 pub mod pb;

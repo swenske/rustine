@@ -43,9 +43,9 @@ fn country_key(code: Option<&str>) -> &'static str {
     whole.or_else(country).map_or(ELSEWHERE, |(_, key)| key)
 }
 
-/// What a line of the list says: a name, and under it, smaller, how long
-/// and how steep.
-fn line(name: &str, detail: &str) -> egui::text::LayoutJob {
+/// What a line of a list says: a name, and under it, smaller, what there
+/// is to know about it.
+pub(super) fn line(name: &str, detail: &str) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let text = |size: f32, color| egui::TextFormat {
         font_id: egui::FontId::proportional(size),

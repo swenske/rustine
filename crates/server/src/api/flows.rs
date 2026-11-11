@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use futures::{SinkExt, StreamExt};
+use rustine_net::activity::{ActivityDetail, ActivitySummary, NewActivity, Samples, Source};
 use rustine_net::api::{
     AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, Registration, ServerInfo,
     Session, UserInfo,
@@ -1157,4 +1158,237 @@ async fn a_cookie_only_opens_the_track_to_this_sites_pages() {
         heard(&mut socket, |_| true).await,
         ServerMessage::Welcome { .. }
     ));
+}
+
+/// A ride of so many seconds at 9 m/s and 200 W, under its own name.
+fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
+    let count = seconds as usize;
+    NewActivity {
+        id: format!("{name:032x}"),
+        started_at,
+        utc_offset_s: Some(3600),
+        title: " Sortie\u{0007} du soir ".to_string(),
+        route: Some("Le tour".to_string()),
+        country: Some("FR".to_string()),
+        source: Source::Trainer,
+        samples: Samples {
+            distance_dm: (1..=seconds).map(|k| k * 90).collect(),
+            speed_cms: vec![900; count],
+            power_w: vec![200; count],
+            cadence_rpm: vec![90; count],
+            heart_bpm: vec![140; count],
+            altitude_dm: vec![1000; count],
+            lat_e7: vec![485_000_000; count],
+            lon_e7: vec![22_500_000; count],
+        },
+    }
+}
+
+fn sent(ride: &NewActivity) -> Option<Value> {
+    Some(serde_json::to_value(ride).unwrap())
+}
+
+#[tokio::test]
+async fn a_ride_is_kept_listed_given_back_and_forgotten() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).activities);
+    let now = crate::db::now();
+
+    // A ride needs a rider.
+    let first = ride(1, now - 7200, 120);
+    let (status, _) = server.call("POST", "/activities", None, sent(&first)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Kept: what it adds up to is the server's own sum, its title is text.
+    let (status, kept) = server
+        .call("POST", "/activities", Some(&lea.token), sent(&first))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let kept: ActivitySummary = parse(kept);
+    assert_eq!(kept.title, "Sortie du soir");
+    assert_eq!((kept.elapsed_s, kept.moving_s), (120, 120));
+    assert_eq!((kept.distance_m, kept.avg_power_w), (1080.0, Some(200)));
+    assert_eq!(kept.route.as_deref(), Some("Le tour"));
+    assert_eq!(kept.source, Source::Trainer);
+    assert!(kept.has_position);
+
+    // Sent again (the answer was lost): the same ride, kept once.
+    let (status, again) = server
+        .call("POST", "/activities", Some(&lea.token), sent(&first))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<ActivitySummary>(again).id, kept.id);
+
+    // A later ride comes first in the list; a page ends where asked.
+    let second = ride(2, now - 3600, 300);
+    let (status, later) = server
+        .call("POST", "/activities", Some(&lea.token), sent(&second))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let later: ActivitySummary = parse(later);
+    let (_, list) = server
+        .call("GET", "/activities", Some(&lea.token), None)
+        .await;
+    let list: Vec<ActivitySummary> = parse(list);
+    assert_eq!(
+        list.iter().map(|a| a.id).collect::<Vec<_>>(),
+        [later.id, kept.id]
+    );
+    let (_, page) = server
+        .call("GET", "/activities?limit=1", Some(&lea.token), None)
+        .await;
+    assert_eq!(
+        parse::<Vec<ActivitySummary>>(page),
+        std::slice::from_ref(&later)
+    );
+    let before = format!("/activities?before={}", later.started_at);
+    let (_, page) = server.call("GET", &before, Some(&lea.token), None).await;
+    assert_eq!(
+        parse::<Vec<ActivitySummary>>(page),
+        std::slice::from_ref(&kept)
+    );
+
+    // Given back whole, as it was sent.
+    let path = format!("/activities/{}", kept.id);
+    let (status, detail) = server.call("GET", &path, Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let detail: ActivityDetail = parse(detail);
+    assert_eq!(detail.summary, kept);
+    assert_eq!(detail.samples, first.samples);
+
+    // And as a file to save.
+    let bearer = format!("Bearer {}", lea.token);
+    let file = server
+        .request(
+            "GET",
+            &format!("/api/v1/activities/{}/fit", kept.id),
+            &[("authorization", &bearer)],
+            None,
+        )
+        .await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert_eq!(file.header("content-type"), "application/vnd.ant.fit");
+    assert!(
+        file.header("content-disposition")
+            .starts_with("attachment;")
+    );
+    assert_eq!(&file.body[8..12], b".FIT");
+    assert_eq!(rustine_net::activity::fit(&detail, true), file.body);
+
+    // Somebody else's ride is not there, administrators included.
+    for (method, what) in [("GET", ""), ("DELETE", ""), ("GET", "/fit")] {
+        let (status, _) = server
+            .call(method, &format!("{path}{what}"), Some(&admin.token), None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {what}");
+    }
+    let (_, theirs) = server
+        .call("GET", "/activities", Some(&admin.token), None)
+        .await;
+    assert!(parse::<Vec<ActivitySummary>>(theirs).is_empty());
+
+    // What is not a ride is refused, and says so.
+    let mut unnamed = ride(3, now, 120);
+    unnamed.id = "mine".to_string();
+    let mut uneven = ride(3, now, 120);
+    uneven.samples.power_w.pop();
+    let mut ancient = ride(3, 1_000_000_000, 120);
+    ancient.title = "x".to_string();
+    let mut untitled = ride(3, now, 120);
+    untitled.title = " \u{0007} ".to_string();
+    for bad in [unnamed, uneven, ancient, untitled, ride(3, now, 30)] {
+        let (status, answer) = server
+            .call("POST", "/activities", Some(&lea.token), sent(&bad))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(code(answer), Some(ErrorCode::InvalidActivity));
+    }
+
+    // Forgotten when asked; a second time, there is nothing to forget.
+    let (status, _) = server.call("DELETE", &path, Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server.call("DELETE", &path, Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let count = |table: &str| -> i64 {
+        server
+            .state
+            .db()
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!((count("activities"), count("activity_samples")), (1, 1));
+
+    // An account that goes takes its rides with it.
+    let (status, _) = server
+        .call(
+            "POST",
+            "/me/delete",
+            Some(&lea.token),
+            Some(json!({ "password": PASSWORD })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!((count("activities"), count("activity_samples")), (0, 0));
+}
+
+#[tokio::test]
+async fn a_long_ride_fits_where_nothing_else_that_large_does() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let now = crate::db::now();
+    // Twelve hours: megabytes of JSON, far more than any other request.
+    let long = ride(1, now - 50_000, 12 * 3600);
+    let body = serde_json::to_vec(&long).unwrap();
+    assert!(body.len() > 1 << 20, "{}", body.len());
+    let (status, kept) = server
+        .call("POST", "/activities", Some(&admin.token), sent(&long))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let kept: ActivitySummary = parse(kept);
+    assert_eq!(kept.elapsed_s, 12 * 3600);
+    // It is kept much smaller than it came.
+    let stored: i64 = server
+        .state
+        .db()
+        .query_row("SELECT LENGTH(data) FROM activity_samples", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert!(stored < body.len() as i64 / 10, "{stored}");
+    let (_, detail) = server
+        .call(
+            "GET",
+            &format!("/activities/{}", kept.id),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(parse::<ActivityDetail>(detail).samples, long.samples);
+
+    // One second more is no ride, and a body past the route's own limit
+    // never reaches it.
+    let (status, _) = server
+        .call(
+            "POST",
+            "/activities",
+            Some(&admin.token),
+            sent(&ride(2, now - 50_000, 12 * 3600 + 1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut heavy = ride(3, now, 120);
+    heavy.title = "x".repeat(5 << 20);
+    let bearer = format!("Bearer {}", admin.token);
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/activities",
+            &[("authorization", &bearer)],
+            sent(&heavy),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
 }

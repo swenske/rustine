@@ -1,0 +1,474 @@
+//! Rides kept by a server: what a game sends when a ride ends, and what a
+//! server gives back.
+//!
+//! | Method | Path                     | Body            | Answer                         |
+//! |--------|--------------------------|-----------------|--------------------------------|
+//! | POST   | `/activities`            | [`NewActivity`] | 201 [`ActivitySummary`]; 200 when it was already there |
+//! | GET    | `/activities`            | `?limit=&before=` | `[`[`ActivitySummary`]`]`, the latest first |
+//! | GET    | `/activities/{id}`       | –               | [`ActivityDetail`]             |
+//! | DELETE | `/activities/{id}`       | –               | 204                            |
+//! | GET    | `/activities/{id}/fit`   | –               | the ride as a FIT file         |
+//!
+//! All of them need a session, and a rider only ever sees their own rides:
+//! somebody else's is not found. A ride is a column of numbers per thing
+//! measured, one number a second, as whole numbers: a ride of three hours
+//! is half a megabyte of JSON.
+//!
+//! The game gives each ride an identifier of its own before sending it, so
+//! that a ride sent twice (the answer got lost) is kept once. What a ride
+//! adds up to is worked out by whoever holds the samples, never taken from
+//! the other side: [`Samples::totals`].
+
+use rustine_proto::fit;
+use serde::{Deserialize, Serialize};
+
+/// The longest ride kept: twelve hours, a sample a second.
+pub const MAX_SAMPLES: usize = 12 * 3600;
+/// A ride shorter than this, in seconds or in metres, is not worth keeping.
+pub const MIN_SECONDS: usize = 60;
+pub const MIN_METRES: f32 = 200.0;
+/// Slower than this, a rider is not moving, cm/s.
+const MOVING_CMS: u16 = 50;
+
+/// Where the power of a ride came from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// A trainer: real legs.
+    Trainer,
+    /// The arrow keys.
+    Keyboard,
+    /// Made up by the game.
+    Simulated,
+    /// Something a newer build knows.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl Source {
+    /// As it goes on the wire and in a database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Trainer => "trainer",
+            Self::Keyboard => "keyboard",
+            Self::Simulated => "simulated",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_text(text: &str) -> Self {
+        match text {
+            "trainer" => Self::Trainer,
+            "keyboard" => Self::Keyboard,
+            "simulated" => Self::Simulated,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// A ride, second by second: the same number of values in every column
+/// that is there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Samples {
+    /// Decimetres ridden since the start.
+    pub distance_dm: Vec<u32>,
+    /// Centimetres a second.
+    pub speed_cms: Vec<u16>,
+    pub power_w: Vec<u16>,
+    pub cadence_rpm: Vec<u8>,
+    /// Beats a minute; 0 where the strap said nothing. Empty without a strap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heart_bpm: Vec<u8>,
+    /// Decimetres above sea level. Empty where the ground has no height
+    /// (a velodrome).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub altitude_dm: Vec<i32>,
+    /// Latitude and longitude, in ten-millionths of a degree. Empty when
+    /// the road is nowhere on Earth.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lat_e7: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lon_e7: Vec<i32>,
+}
+
+/// What a ride adds up to.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Totals {
+    pub elapsed_s: u32,
+    /// The seconds spent moving.
+    pub moving_s: u32,
+    pub distance_m: f32,
+    pub climb_m: f32,
+    pub avg_power_w: Option<u16>,
+    pub max_power_w: Option<u16>,
+    pub avg_heart_bpm: Option<u8>,
+    pub max_heart_bpm: Option<u8>,
+    /// Over the seconds the legs turned.
+    pub avg_cadence_rpm: Option<u8>,
+    /// The work put in the pedals.
+    pub energy_kj: u32,
+}
+
+impl Samples {
+    /// How many seconds the ride has.
+    pub fn len(&self) -> usize {
+        self.distance_dm.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.distance_dm.is_empty()
+    }
+
+    /// Whether the ride says where on Earth it went.
+    pub fn has_position(&self) -> bool {
+        !self.lat_e7.is_empty()
+    }
+
+    /// What is wrong with the samples, if anything: columns of different
+    /// lengths, a ride too long, numbers no bike gives.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let count = self.len();
+        if count == 0 {
+            return Err("no samples");
+        }
+        if count > MAX_SAMPLES {
+            return Err("too many samples");
+        }
+        let whole = [
+            self.speed_cms.len(),
+            self.power_w.len(),
+            self.cadence_rpm.len(),
+        ];
+        let optional = [
+            self.heart_bpm.len(),
+            self.altitude_dm.len(),
+            self.lat_e7.len(),
+            self.lon_e7.len(),
+        ];
+        if whole.iter().any(|len| *len != count)
+            || optional.iter().any(|len| *len != 0 && *len != count)
+            || self.lat_e7.len() != self.lon_e7.len()
+        {
+            return Err("columns of different lengths");
+        }
+        if self.distance_dm.windows(2).any(|pair| pair[1] < pair[0]) {
+            return Err("a distance that goes backwards");
+        }
+        let plausible = self.speed_cms.iter().all(|v| *v <= 4000)
+            && self.power_w.iter().all(|v| *v <= 3000)
+            && self.cadence_rpm.iter().all(|v| *v <= 250)
+            && self
+                .altitude_dm
+                .iter()
+                .all(|v| (-5000..=90_000).contains(v))
+            && self.lat_e7.iter().all(|v| v.abs() <= 900_000_000)
+            && self.lon_e7.iter().all(|v| v.abs() <= 1_800_000_000);
+        if !plausible {
+            return Err("a value no bike gives");
+        }
+        Ok(())
+    }
+
+    /// What the ride adds up to.
+    pub fn totals(&self) -> Totals {
+        let count = self.len();
+        let mean = |sum: u64, over: usize| (over > 0).then(|| (sum as f64 / over as f64).round());
+        let work_j: u64 = self.power_w.iter().map(|w| u64::from(*w)).sum();
+        let turning: Vec<u64> = self
+            .cadence_rpm
+            .iter()
+            .filter(|rpm| **rpm > 0)
+            .map(|rpm| u64::from(*rpm))
+            .collect();
+        let beats: Vec<u8> = self.heart_bpm.iter().copied().filter(|b| *b > 0).collect();
+        let climb_dm: i64 = self
+            .altitude_dm
+            .windows(2)
+            .map(|pair| i64::from((pair[1] - pair[0]).max(0)))
+            .sum();
+        Totals {
+            elapsed_s: count as u32,
+            moving_s: self.speed_cms.iter().filter(|v| **v >= MOVING_CMS).count() as u32,
+            distance_m: self.distance_dm.last().map_or(0.0, |dm| *dm as f32 / 10.0),
+            climb_m: climb_dm as f32 / 10.0,
+            avg_power_w: mean(work_j, count).map(|w| w as u16),
+            max_power_w: self.power_w.iter().copied().max(),
+            avg_heart_bpm: mean(
+                beats.iter().map(|b| u64::from(*b)).sum::<u64>(),
+                beats.len(),
+            )
+            .map(|b| b as u8),
+            max_heart_bpm: beats.iter().copied().max(),
+            avg_cadence_rpm: mean(turning.iter().sum::<u64>(), turning.len()).map(|rpm| rpm as u8),
+            energy_kj: (work_j as f64 / 1000.0).round() as u32,
+        }
+    }
+
+    /// Whether the ride is long enough to keep.
+    pub fn worth_keeping(&self) -> bool {
+        self.len() >= MIN_SECONDS
+            && self
+                .distance_dm
+                .last()
+                .is_some_and(|dm| *dm as f32 / 10.0 >= MIN_METRES)
+    }
+}
+
+/// A ride as a game sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewActivity {
+    /// The game's own name for this ride: 32 hexadecimal digits, drawn once.
+    pub id: String,
+    /// When it started: Unix time, seconds.
+    pub started_at: i64,
+    /// How far east of UTC the rider's clock was then, seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_offset_s: Option<i32>,
+    /// What the rider's game calls it, in the rider's language.
+    pub title: String,
+    /// The name of the route; none on the velodrome.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// The code of the country the route is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub source: Source,
+    pub samples: Samples,
+}
+
+/// A ride as a list shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActivitySummary {
+    /// The server's number for it.
+    pub id: i64,
+    pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_offset_s: Option<i32>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub source: Source,
+    pub elapsed_s: u32,
+    pub moving_s: u32,
+    pub distance_m: f32,
+    pub climb_m: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_power_w: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_power_w: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_heart_bpm: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_heart_bpm: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_cadence_rpm: Option<u8>,
+    #[serde(default)]
+    pub energy_kj: u32,
+    /// Whether it says where on Earth it went.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_position: bool,
+}
+
+/// A ride with its samples.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActivityDetail {
+    #[serde(flatten)]
+    pub summary: ActivitySummary,
+    pub samples: Samples,
+}
+
+/// The ride as a FIT file, with or without where it went.
+pub fn fit(detail: &ActivityDetail, position: bool) -> Vec<u8> {
+    let s = &detail.samples;
+    let position = position && s.has_position();
+    let records: Vec<fit::Record> = (0..s.len())
+        .map(|k| fit::Record {
+            elapsed_s: k as u32,
+            distance_m: f64::from(s.distance_dm[k]) / 10.0,
+            speed_mps: f32::from(s.speed_cms[k]) / 100.0,
+            power_w: s.power_w[k],
+            cadence_rpm: s.cadence_rpm[k],
+            heart_bpm: s.heart_bpm.get(k).copied().filter(|bpm| *bpm > 0),
+            altitude_m: s.altitude_dm.get(k).map(|dm| *dm as f32 / 10.0),
+            position: position
+                .then(|| (f64::from(s.lat_e7[k]) / 1e7, f64::from(s.lon_e7[k]) / 1e7)),
+        })
+        .collect();
+    fit::encode(&fit::Activity {
+        started_at: detail.summary.started_at,
+        utc_offset_s: detail.summary.utc_offset_s.unwrap_or(0),
+        // Two rides never start at the same second on the same account.
+        serial: (detail.summary.started_at as u32) ^ (detail.summary.id as u32).rotate_left(16),
+        records: &records,
+    })
+}
+
+/// Whether a ride's own identifier is one: 32 hexadecimal digits.
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two minutes at 9 m/s and 200 W, climbing a decimetre a second for
+    /// the first minute.
+    pub(crate) fn ride() -> Samples {
+        let seconds = 120u32;
+        Samples {
+            distance_dm: (1..=seconds).map(|k| k * 90).collect(),
+            speed_cms: vec![900; seconds as usize],
+            power_w: (0..seconds)
+                .map(|k| if k < 60 { 180 } else { 220 })
+                .collect(),
+            cadence_rpm: (0..seconds).map(|k| if k < 100 { 90 } else { 0 }).collect(),
+            heart_bpm: (0..seconds).map(|k| if k == 0 { 0 } else { 140 }).collect(),
+            altitude_dm: (0..seconds as i32).map(|k| 1000 + k.min(60)).collect(),
+            lat_e7: (0..seconds as i32).map(|k| 485_000_000 + k * 800).collect(),
+            lon_e7: vec![22_500_000; seconds as usize],
+        }
+    }
+
+    #[test]
+    fn a_ride_adds_up() {
+        let samples = ride();
+        assert_eq!(samples.check(), Ok(()));
+        assert!(samples.worth_keeping() && samples.has_position());
+        let totals = samples.totals();
+        assert_eq!((totals.elapsed_s, totals.moving_s), (120, 120));
+        assert_eq!(totals.distance_m, 1080.0);
+        assert_eq!(totals.climb_m, 6.0);
+        assert_eq!(
+            (totals.avg_power_w, totals.max_power_w),
+            (Some(200), Some(220))
+        );
+        // The strap missed the first second; the legs stopped for the last twenty.
+        assert_eq!(
+            (totals.avg_heart_bpm, totals.max_heart_bpm),
+            (Some(140), Some(140))
+        );
+        assert_eq!(totals.avg_cadence_rpm, Some(90));
+        assert_eq!(totals.energy_kj, 24);
+        // The velodrome, without a strap: what is not measured is not zero.
+        let bare = Samples {
+            heart_bpm: Vec::new(),
+            altitude_dm: Vec::new(),
+            lat_e7: Vec::new(),
+            lon_e7: Vec::new(),
+            ..ride()
+        };
+        assert_eq!(bare.check(), Ok(()));
+        let totals = bare.totals();
+        assert_eq!((totals.avg_heart_bpm, totals.climb_m), (None, 0.0));
+        assert!(!bare.has_position());
+    }
+
+    #[test]
+    fn what_is_not_a_ride_is_refused() {
+        assert!(Samples::default().check().is_err());
+        let mut short = ride();
+        short.power_w.pop();
+        assert!(short.check().is_err());
+        let mut half = ride();
+        half.lon_e7.clear();
+        assert!(half.check().is_err());
+        let mut back = ride();
+        back.distance_dm[50] = 0;
+        assert!(back.check().is_err());
+        let mut rocket = ride();
+        rocket.speed_cms[3] = 9000;
+        assert!(rocket.check().is_err());
+        let mut long = ride();
+        long.distance_dm = vec![0; MAX_SAMPLES + 1];
+        assert!(long.check().is_err());
+        // Thirty seconds, or a hundred metres, is not a ride to keep.
+        let mut brief = ride();
+        brief.distance_dm.truncate(30);
+        assert!(!brief.worth_keeping());
+        let mut slow = ride();
+        slow.distance_dm = (1..=120).collect();
+        assert!(!slow.worth_keeping());
+        assert!(valid_id("0123456789abcdef0123456789ABCDEF"));
+        assert!(!valid_id("0123456789abcdef") && !valid_id(&"g".repeat(32)));
+    }
+
+    #[test]
+    fn rides_on_the_wire() {
+        let new = NewActivity {
+            id: "00112233445566778899aabbccddeeff".to_string(),
+            started_at: 1_794_400_000,
+            utc_offset_s: Some(3600),
+            title: "Sortie".to_string(),
+            route: None,
+            country: None,
+            source: Source::Trainer,
+            samples: Samples {
+                heart_bpm: Vec::new(),
+                ..ride()
+            },
+        };
+        let json = serde_json::to_string(&new).unwrap();
+        // Columns nobody filled, and what has no value, are not sent.
+        assert!(!json.contains("heart_bpm") && !json.contains("route"));
+        assert!(json.contains(r#""source":"trainer""#));
+        assert_eq!(serde_json::from_str::<NewActivity>(&json).unwrap(), new);
+        // A source a newer game knows reads as unknown, and a detail is a
+        // summary with its samples beside it.
+        let summary: ActivitySummary = serde_json::from_str(
+            r#"{"id":7,"started_at":1,"title":"x","source":"rollers","elapsed_s":2,"moving_s":2,
+                "distance_m":10.0,"climb_m":0.0}"#,
+        )
+        .unwrap();
+        assert_eq!(summary.source, Source::Unknown);
+        assert!(!summary.has_position);
+        let detail = ActivityDetail {
+            summary,
+            samples: ride(),
+        };
+        let json = serde_json::to_string(&detail).unwrap();
+        assert!(json.contains(r#""id":7"#) && json.contains(r#""samples":{"#));
+        assert_eq!(
+            serde_json::from_str::<ActivityDetail>(&json).unwrap(),
+            detail
+        );
+    }
+
+    #[test]
+    fn a_ride_becomes_a_file_with_or_without_where_it_went() {
+        let detail = ActivityDetail {
+            summary: ActivitySummary {
+                id: 7,
+                started_at: 1_794_400_000,
+                utc_offset_s: Some(3600),
+                title: "Sortie".to_string(),
+                route: None,
+                country: None,
+                source: Source::Trainer,
+                elapsed_s: 120,
+                moving_s: 120,
+                distance_m: 1080.0,
+                climb_m: 6.0,
+                avg_power_w: Some(200),
+                max_power_w: Some(220),
+                avg_heart_bpm: Some(140),
+                max_heart_bpm: Some(140),
+                avg_cadence_rpm: Some(90),
+                energy_kj: 24,
+                has_position: true,
+            },
+            samples: ride(),
+        };
+        let (with, without) = (fit(&detail, true), fit(&detail, false));
+        assert_eq!(&with[8..12], b".FIT");
+        assert_eq!(rustine_proto::fit::crc(&with), 0);
+        // Eight bytes of position a second, and their definition.
+        assert_eq!(with.len() - without.len(), 120 * 8 + 6);
+        assert_eq!(fit(&detail, true), with);
+    }
+}

@@ -6,6 +6,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod api;
+mod clock;
 mod config;
 mod devices;
 mod environment;
@@ -14,6 +15,7 @@ mod i18n;
 mod icon;
 mod logfile;
 mod presence;
+mod recorder;
 mod ride;
 mod rider;
 mod route;
@@ -84,9 +86,10 @@ pub struct Args {
     pub no_update: bool,
     /// Open on a screen that otherwise takes a server and an account in
     /// the right state to reach, to look at it: `update`, `register`,
-    /// `unverified`, `pending`, `directory`, `locker` or `routes`; `ride`
-    /// starts a ride as soon as the menu is reached. Development builds
-    /// only.
+    /// `unverified`, `pending`, `directory`, `locker`, `routes`, `rides`
+    /// (the menu of somebody who rode) or `activity`; `ride` starts a ride
+    /// as soon as the menu is reached, `latest` opens the latest ride.
+    /// Development builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
@@ -112,6 +115,8 @@ pub enum Screen {
     Routes,
     /// The Vestiaire: the rider's colours and the cyclist's weight.
     Locker,
+    /// One of the rider's rides, looked at closely.
+    Activity,
     Ride,
 }
 
@@ -204,6 +209,7 @@ fn main() {
             devices::DevicesPlugin,
             ride::RidePlugin,
             presence::PresencePlugin,
+            recorder::RecorderPlugin,
             route::RoutePlugin,
             screenshot::ScreenshotPlugin,
             icon::IconPlugin,

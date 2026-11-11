@@ -4,6 +4,7 @@
 //! and keeps drawing while they run.
 
 mod account;
+mod activities;
 mod hud;
 mod locker;
 mod routes;
@@ -11,11 +12,13 @@ mod theme;
 mod update;
 
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, CornerRadius, RichText};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
+use rustine_net::activity::{ActivityDetail, ActivitySummary};
 use rustine_net::api::{
     AccountState, AccountStatus, LoginRequest, Registration, ServerInfo, Session, SetupRequest,
     UserInfo,
@@ -32,6 +35,7 @@ use crate::devices::Devices;
 use crate::i18n::{self, t, tr, trn};
 use crate::logfile::{self, LastRunCrashed};
 use crate::presence::Presence;
+use crate::recorder::Recorder;
 use crate::ride::{RideOrigin, RideSession};
 use crate::route::Course;
 use crate::update::{Stage, Updater};
@@ -65,6 +69,12 @@ enum Reply {
     Directory(Result<Vec<Instance>, ApiError>),
     /// The rider's colours were saved with the account.
     Profile(Result<UserInfo, ApiError>),
+    /// The rider's latest rides.
+    Rides(Result<Vec<ActivitySummary>, ApiError>),
+    /// One of them, second by second.
+    Ride(i64, Result<ActivityDetail, ApiError>),
+    /// One of them was to be forgotten.
+    RideDeleted(i64, Result<(), ApiError>),
 }
 
 /// What the menus remember while the player types.
@@ -99,7 +109,13 @@ pub struct Ui {
     /// from the choice of a road; none in demo mode, and none for who
     /// comes to that choice from the menu.
     tried_from: Option<Screen>,
+    /// What was ridden, as far as the server said.
+    rides: activities::Rides,
+    /// The call the screen waits for: one at a time.
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
+    /// Calls nothing waits for: their answers change what a screen shows
+    /// when they come. They belong to a session, and go with it.
+    quiet: Vec<Mutex<mpsc::Receiver<Reply>>>,
     styled: bool,
 }
 
@@ -128,16 +144,62 @@ impl Ui {
         self.run(move || Reply::Session(Client::new(&server).login(&req)));
     }
 
+    /// Runs a call nobody waits for: no spinner, and what the screen says
+    /// stays.
+    fn run_quietly(&mut self, job: impl FnOnce() -> Reply + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.quiet.push(Mutex::new(rx));
+    }
+
     /// Asks how many accounts wait for approval, for an administrator.
     fn count_requests(&mut self, token: String) {
         let server = self.server.clone();
-        self.run(move || {
+        self.run_quietly(move || {
             Reply::Requests(
                 Client::new(&server)
                     .requests(&token)
                     .map(|requests| requests.len()),
             )
         });
+    }
+
+    /// Whether this server keeps its players' rides: an older one does
+    /// not, and nothing is recorded for it.
+    pub fn keeps_rides(&self) -> bool {
+        self.server_info
+            .as_ref()
+            .is_some_and(|info| info.activities)
+    }
+
+    /// Asks for the rider's latest rides.
+    fn fetch_rides(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Rides(Client::new(&server).activities(&token, activities::LATEST))
+        });
+    }
+
+    /// Opens a ride of the list, and asks for its seconds.
+    fn open_ride(&mut self, ride: ActivitySummary, token: Option<String>) {
+        let (server, id) = (self.server.clone(), ride.id);
+        self.rides.shown = Some(activities::Shown::new(ride));
+        self.error = None;
+        if let Some(token) = token {
+            self.run_quietly(move || Reply::Ride(id, Client::new(&server).activity(&token, id)));
+        }
+    }
+
+    /// What the menus knew of a session is not the next one's.
+    fn forget_session(&mut self) {
+        self.quiet.clear();
+        self.rides = activities::Rides {
+            sent_seen: self.rides.sent_seen,
+            ..Default::default()
+        };
+        self.requests = 0;
     }
 
     /// The address of a page of the server's website.
@@ -170,7 +232,7 @@ impl Plugin for UiPlugin {
             .add_systems(Update, receive)
             .add_systems(EguiPrimaryContextPass, draw);
         #[cfg(debug_assertions)]
-        app.add_systems(Update, preview_ride);
+        app.add_systems(Update, (preview_ride, preview_latest));
     }
 }
 
@@ -186,6 +248,28 @@ fn preview_ride(
     if !*done && args.preview.as_deref() == Some("ride") && *screen.get() == Screen::Menu {
         *done = true;
         next.set(Screen::Ride);
+    }
+}
+
+/// `--preview latest`: from the menu to the rider's latest ride, as soon
+/// as the server has said which it is.
+#[cfg(debug_assertions)]
+fn preview_latest(
+    args: Res<Args>,
+    screen: Res<State<Screen>>,
+    config: Res<Config>,
+    mut ui: ResMut<Ui>,
+    mut next: ResMut<NextState<Screen>>,
+    mut done: Local<bool>,
+) {
+    if *done || args.preview.as_deref() != Some("latest") || *screen.get() != Screen::Menu {
+        return;
+    }
+    let latest = ui.rides.latest.as_ref().and_then(|rides| rides.first());
+    if let Some(ride) = latest.cloned() {
+        *done = true;
+        ui.open_ride(ride, config.token.clone());
+        next.set(Screen::Activity);
     }
 }
 
@@ -209,7 +293,11 @@ fn first_screen(
         return;
     }
     #[cfg(debug_assertions)]
-    if let Some(screen) = args.preview.as_deref().filter(|screen| *screen != "ride") {
+    if let Some(screen) = args
+        .preview
+        .as_deref()
+        .filter(|screen| !matches!(*screen, "ride" | "latest"))
+    {
         if screen == "locker" {
             next.set(Screen::Locker);
             return;
@@ -234,6 +322,24 @@ fn first_screen(
             ];
             ui.tried_from = Some(Screen::Connect);
             next.set(Screen::Routes);
+            return;
+        }
+        if screen == "rides" || screen == "activity" {
+            // Somebody who rode, on a server that kept it.
+            ui.rides = activities::preview();
+            ui.user =
+                serde_json::from_str(r#"{"username":"lea","display_name":"Léa","is_admin":false}"#)
+                    .ok();
+            ui.server_info = serde_json::from_str(
+                r#"{"name":"Rustine","version":"0","initialized":true,"activities":true}"#,
+            )
+            .ok();
+            ui.server = "rustine.example.org".to_string();
+            next.set(if screen == "rides" {
+                Screen::Menu
+            } else {
+                Screen::Activity
+            });
             return;
         }
         if screen == "directory" {
@@ -312,15 +418,69 @@ fn newer_game_needed(info: &ServerInfo, ours: &str) -> Option<Version> {
     (Version::parse(ours)? < needed).then_some(needed)
 }
 
-fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<NextState<Screen>>) {
-    let Some(reply) = ui
+fn receive(
+    mut ui: ResMut<Ui>,
+    mut config: ResMut<Config>,
+    mut next: ResMut<NextState<Screen>>,
+    recorder: Res<Recorder>,
+) {
+    let mut replies = Vec::new();
+    let waited = ui
         .pending
         .as_ref()
-        .and_then(|rx| rx.lock().ok().and_then(|rx| rx.try_recv().ok()))
+        .and_then(|rx| rx.lock().ok().and_then(|rx| rx.try_recv().ok()));
+    if let Some(reply) = waited {
+        ui.pending = None;
+        replies.push(reply);
+    }
+    if !ui.quiet.is_empty() {
+        // An answer is taken, a call that died is forgotten, the others
+        // are still on their way.
+        ui.quiet
+            .retain(|rx| match rx.lock().ok().map(|rx| rx.try_recv()) {
+                Some(Ok(reply)) => {
+                    replies.push(reply);
+                    false
+                }
+                Some(Err(mpsc::TryRecvError::Empty)) => true,
+                _ => false,
+            });
+    }
+    for reply in replies {
+        answer(reply, &mut ui, &mut config, &mut next, &recorder);
+    }
+    // A ride reached the server: the list on the menu is no longer the
+    // latest.
+    let sent = recorder.sent.load(Ordering::SeqCst);
+    if sent != ui.rides.sent_seen {
+        ui.rides.sent_seen = sent;
+        if let Some(token) = config.token.clone().filter(|_| ui.user.is_some()) {
+            ui.fetch_rides(token);
+        }
+    }
+}
+
+/// A session starts: the rides this computer still holds for it go to the
+/// server, and the menu asks for the latest.
+fn rides_of_the_session(ui: &mut Ui, config: &Config, recorder: &Recorder) {
+    let (Some(server), Some(token), Some(username)) =
+        (&config.server, &config.token, &config.username)
     else {
         return;
     };
-    ui.pending = None;
+    if ui.keeps_rides() {
+        ui.fetch_rides(token.clone());
+        recorder.send_waiting(server, token, username);
+    }
+}
+
+fn answer(
+    reply: Reply,
+    ui: &mut Ui,
+    config: &mut Config,
+    next: &mut NextState<Screen>,
+    recorder: &Recorder,
+) {
     match reply {
         Reply::Server(server, Ok(info)) => {
             // A session belongs to the server that gave it: never show its
@@ -369,7 +529,8 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             config.username = Some(session.user.username.clone());
             let _ = config.save();
             let is_admin = session.user.is_admin;
-            wear(&mut config, &session.user);
+            wear(config, &session.user);
+            ui.forget_session();
             ui.user = Some(session.user);
             ui.password.clear();
             ui.password_again.clear();
@@ -377,6 +538,7 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             ui.message.clear();
             ui.account_state = None;
             next.set(Screen::Menu);
+            rides_of_the_session(ui, config, recorder);
             if is_admin {
                 ui.count_requests(session.token);
             }
@@ -392,9 +554,11 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
         },
         Reply::Me(Ok(user)) => {
             let is_admin = user.is_admin;
-            wear(&mut config, &user);
+            wear(config, &user);
+            ui.forget_session();
             ui.user = Some(user);
             next.set(Screen::Menu);
+            rides_of_the_session(ui, config, recorder);
             if let Some(token) = config.token.clone().filter(|_| is_admin) {
                 ui.count_requests(token);
             }
@@ -410,7 +574,37 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
         Reply::Requests(Ok(waiting)) => ui.requests = waiting,
         // Not worth a word: the menu simply shows no count.
         Reply::Requests(Err(_)) => {}
+        Reply::Rides(Ok(rides)) => {
+            ui.rides.latest = Some(rides);
+            ui.rides.failed = false;
+        }
+        Reply::Rides(Err(e)) => {
+            warn!("rides: {}", e.message());
+            ui.rides.failed = ui.rides.latest.is_none();
+        }
+        // Answers about a ride no longer looked at are nobody's.
+        Reply::Ride(id, answer) => {
+            if let Some(shown) = ui.rides.shown.as_mut().filter(|s| s.summary.id == id) {
+                match answer {
+                    Ok(detail) => shown.detail = Some(detail),
+                    Err(e) => shown.failed = Some(e.message()),
+                }
+            }
+        }
+        Reply::RideDeleted(id, Ok(())) => {
+            if let Some(latest) = &mut ui.rides.latest {
+                latest.retain(|ride| ride.id != id);
+            }
+            ui.rides.shown = None;
+            next.set(Screen::Menu);
+            // The list has room for an older one.
+            if let Some(token) = config.token.clone() {
+                ui.fetch_rides(token);
+            }
+        }
+        Reply::RideDeleted(_, Err(e)) => ui.error = Some(e.message()),
         Reply::Me(Err(e)) => {
+            ui.forget_session();
             if e.is_unauthorized() {
                 config.token = None;
                 let _ = config.save();
@@ -424,6 +618,8 @@ fn receive(mut ui: ResMut<Ui>, mut config: ResMut<Config>, mut next: ResMut<Next
             config.token = None;
             let _ = config.save();
             ui.user = None;
+            ui.forget_session();
+            recorder.forget_session();
             next.set(Screen::Login);
         }
     }
@@ -458,6 +654,7 @@ fn draw(
     crashed: Res<LastRunCrashed>,
     mut origin: ResMut<RideOrigin>,
     mut updater: ResMut<Updater>,
+    recorder: Res<Recorder>,
     mut exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -667,6 +864,7 @@ fn draw(
             )
         }
         Screen::Locker => locker::locker(ctx, ui_state, &mut config, &footer, &mut next),
+        Screen::Activity => activities::activity(ctx, ui_state, &config, &footer, &mut next),
         Screen::Register => account::register(ctx, ui_state, &footer, &mut next),
         Screen::Account => account::status(ctx, ui_state, &footer, &mut next),
         Screen::Login => {
@@ -752,26 +950,24 @@ fn draw(
                         ui_state.tried_from = None;
                         next.set(Screen::Routes);
                     }
-                    if ui.button(t("menu.locker")).clicked() {
-                        ui_state.notice = None;
-                        next.set(Screen::Locker);
-                    }
-                    ui.add_space(4.0);
-                    devices_panel(ui, &devices);
-                    ui.add_space(4.0);
-                    if user.as_ref().is_some_and(|u| u.is_admin) {
-                        ui.horizontal(|ui| {
-                            if ui.button(t("menu.administration")).clicked() {
-                                ui.ctx()
-                                    .open_url(egui::OpenUrl::new_tab(ui_state.page("/admin")));
-                            }
-                            let waiting = match ui_state.requests {
-                                0 => String::new(),
-                                n => trn!("menu.requests", n),
-                            };
+                    let is_admin = user.as_ref().is_some_and(|u| u.is_admin);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(t("menu.locker")).clicked() {
+                            ui_state.notice = None;
+                            next.set(Screen::Locker);
+                        }
+                        if is_admin && ui.button(t("menu.administration")).clicked() {
+                            ui.ctx()
+                                .open_url(egui::OpenUrl::new_tab(ui_state.page("/admin")));
+                        }
+                        if is_admin && ui_state.requests > 0 {
+                            let waiting = trn!("menu.requests", ui_state.requests);
                             ui.label(RichText::new(waiting).strong());
-                        });
-                    }
+                        }
+                    });
+                    devices_panel(ui, &devices);
+                    // The way out before the rides: on a small screen the
+                    // end of their list is below what shows.
                     ui.horizontal(|ui| {
                         if ui
                             .add_enabled(!busy, egui::Button::new(t("menu.log_out")))
@@ -789,6 +985,13 @@ fn draw(
                             exit.write(AppExit::Success);
                         }
                     });
+                    if ui_state.keeps_rides() {
+                        let waiting = recorder.waiting.load(Ordering::SeqCst);
+                        if let Some(ride) = activities::latest(ui, &ui_state.rides, waiting) {
+                            ui_state.open_ride(ride, token.clone());
+                            next.set(Screen::Activity);
+                        }
+                    }
                 },
             )
         }
@@ -933,6 +1136,7 @@ mod tests {
             registration: Default::default(),
             handle: None,
             directory: false,
+            activities: false,
         };
         assert_eq!(newer_game_needed(&info(None), "0.1.0"), None);
         assert_eq!(

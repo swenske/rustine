@@ -156,6 +156,18 @@ the track, with their names, and the list of who is there says how far
 ahead or behind each one is. The server only relays positions; each game
 moves its own rider.
 
+A ride started from that menu is also kept: a line a second (power,
+cadence, heart rate, speed, distance, altitude, position) goes to a journal
+on the computer, then to the server when the ride ends, or the next time
+the game starts if the window was closed in the middle. The menu lists the
+latest rides; a ride opens on what it adds up to and how it went, can be
+saved as a FIT file (a virtual ride, as Strava, Garmin Connect and most
+training sites import them; in the downloads directory) and deleted. A ride
+on a route says where the road really is; one on the velodrome draws its
+laps at Lurenberg, out in the Atlantic. Rides under a minute or 200 m are
+not kept, nor is anything ridden without an account. A rider's rides are
+shown to nobody else.
+
 Riding: power comes from the trainer; without one, the Up and Down keys
 set it (`--demo` simulates it, `--simulate-power` does even with a trainer
 connected, to try the controllers without pedalling). Pull a Zwift Ride
@@ -258,7 +270,8 @@ are only read and listened to.
    virtual shifting on the trainer, through
    FTMS simulation first, then Zwift's own trainer protocol, which handles
    gear changes in the trainer itself.
-3. **Rides out**: FIT export marked as a virtual ride, and upload to Strava.
+3. **Rides out** *(started)*: rides kept with the account and saved as FIT
+   files marked as virtual rides *(done)*; next, upload to Strava.
    Strava's OAuth needs a client secret that an open-source app cannot ship,
    so the token exchange goes through the Rustine server. Garmin Connect
    offers no upload API to independent apps today: rides are imported there

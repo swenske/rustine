@@ -157,12 +157,15 @@ connections_log = "Das Protokoll des Servers hält IP-Adresse und Uhrzeit der An
 connections_ride = "Beim gemeinsamen Fahren wird die Position deines Fahrers an die anderen anwesenden Spieler weitergegeben; sie wird nicht gespeichert."
 connections_cookie = "Die Website setzt nur ein Cookie, wenn du dich dort anmeldest: das deiner Sitzung. Kein Skript kann es lesen."
 connections_nothing_else = "Kein Tracker, keine Werbung, nichts, was von einer anderen Website geladen wird."
+rides = "Deine Fahrten"
+rides_what = "Wenn eine Fahrt endet, schickt dein Spiel sie an den Server, der sie aufbewahrt: ihr Datum, die Strecke und für jede Sekunde die Distanz, die Geschwindigkeit, die Leistung, die Trittfrequenz, die Herzfrequenz, wenn du einen Brustgurt trägst, die Höhe und die Position auf der Strecke."
+rides_who = "Sie werden nur dir gezeigt. Du kannst eine Fahrt jederzeit im Spiel löschen."
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
-how_long_backups = "Die täglichen Sicherungskopien der Datenbank werden 14 Tage aufbewahrt: Ein gelöschtes Konto verschwindet daraus innerhalb dieser Frist."
+how_long_backups = "Die täglichen Sicherungskopien der Datenbank werden 14 Tage aufbewahrt: Ein gelöschtes Konto oder eine gelöschte Fahrt verschwindet daraus innerhalb dieser Frist."
 erase = "Löschen"
-erase_text = '''Unter <a href="{base}/compte">Mein Konto</a> löscht „Mein Konto löschen“ dein Konto und seine Anmeldungen sofort. Dort kannst du auch deine Adresse und dein Passwort ändern.'''
+erase_text = '''Unter <a href="{base}/compte">Mein Konto</a> löscht „Mein Konto löschen“ dein Konto, seine Anmeldungen und seine Fahrten sofort. Dort kannst du auch deine Adresse und dein Passwort ändern.'''
 who = "Wer dafür verantwortlich ist"
 who_text = '''Die Person, die diesen Server betreibt: siehe <a href="{base}/mentions-legales">Impressum</a>.'''
 

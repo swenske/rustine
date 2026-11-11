@@ -157,12 +157,15 @@ connections_log = "The server's log notes the IP address and the time of request
 connections_ride = "While riding together, your rider's position is passed on to the other players present; it is not kept."
 connections_cookie = "The site sets one cookie only, when you log in to it: your session's. No script can read it."
 connections_nothing_else = "No tracker, no advertising, nothing loaded from another site."
+rides = "Your rides"
+rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route."
+rides_who = "They are shown to you only. You can delete one from the game at any time."
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
-how_long_backups = "The daily backup copies of the database are kept 14 days: a deleted account is gone from them within that time."
+how_long_backups = "The daily backup copies of the database are kept 14 days: a deleted account or ride is gone from them within that time."
 erase = "Erasing"
-erase_text = '''On <a href="{base}/compte">My account</a>, “Delete my account” erases your account and its connections at once. You can also change your address and your password there.'''
+erase_text = '''On <a href="{base}/compte">My account</a>, “Delete my account” erases your account, its connections and its rides at once. You can also change your address and your password there.'''
 who = "Who answers for it"
 who_text = '''The person who runs this server: see the <a href="{base}/mentions-legales">legal notice</a>.'''
 

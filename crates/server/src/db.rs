@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustine_i18n::Lang;
+use rustine_net::activity::{ActivitySummary, NewActivity, Source, Totals};
 use rustine_net::api::{AccountState, AdminUser, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::directory::{Instance, Listing, ListingState};
@@ -79,6 +80,43 @@ const MIGRATIONS: &[&str] = &[
     // browser asked for last. Without one, the server's own.
     r"
     ALTER TABLE users ADD COLUMN lang TEXT;
+",
+    // Rides (`rustine_net::activity`): what one adds up to, worked out by
+    // the server, and beside it its samples, compressed: a list of rides
+    // never reads them. `client_id` is the game's own name for the ride,
+    // so that one sent twice is kept once.
+    r"
+    CREATE TABLE activities (
+        id              INTEGER PRIMARY KEY,
+        user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_id       TEXT NOT NULL,
+        started_at      INTEGER NOT NULL,
+        utc_offset_s    INTEGER,
+        title           TEXT NOT NULL,
+        route           TEXT,
+        country         TEXT,
+        source          TEXT NOT NULL,
+        elapsed_s       INTEGER NOT NULL,
+        moving_s        INTEGER NOT NULL,
+        distance_m      REAL NOT NULL,
+        climb_m         REAL NOT NULL,
+        avg_power_w     INTEGER,
+        max_power_w     INTEGER,
+        avg_heart_bpm   INTEGER,
+        max_heart_bpm   INTEGER,
+        avg_cadence_rpm INTEGER,
+        energy_kj       INTEGER NOT NULL DEFAULT 0,
+        has_position    INTEGER NOT NULL DEFAULT 0,
+        created_at      INTEGER NOT NULL,
+        UNIQUE (user_id, client_id)
+    );
+    CREATE INDEX activities_user_time ON activities(user_id, started_at DESC, id DESC);
+    CREATE TABLE activity_samples (
+        activity_id INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        -- 1: the JSON of the samples, zlib-compressed.
+        format      INTEGER NOT NULL,
+        data        BLOB NOT NULL
+    );
 ",
 ];
 
@@ -414,6 +452,162 @@ pub fn set_email(conn: &Connection, id: i64, email: &str) -> Result<()> {
 pub fn delete_user(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM users WHERE id = ?1", [id])?;
     Ok(())
+}
+
+const ACTIVITY_COLUMNS: &str = "id, started_at, utc_offset_s, title, route, country, source, \
+     elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, avg_heart_bpm, \
+     max_heart_bpm, avg_cadence_rpm, energy_kj, has_position";
+
+fn activity_from(row: &Row) -> rusqlite::Result<ActivitySummary> {
+    Ok(ActivitySummary {
+        id: row.get(0)?,
+        started_at: row.get(1)?,
+        utc_offset_s: row.get(2)?,
+        title: row.get(3)?,
+        route: row.get(4)?,
+        country: row.get(5)?,
+        source: Source::from_text(&row.get::<_, String>(6)?),
+        elapsed_s: row.get(7)?,
+        moving_s: row.get(8)?,
+        distance_m: row.get(9)?,
+        climb_m: row.get(10)?,
+        avg_power_w: row.get(11)?,
+        max_power_w: row.get(12)?,
+        avg_heart_bpm: row.get(13)?,
+        max_heart_bpm: row.get(14)?,
+        avg_cadence_rpm: row.get(15)?,
+        energy_kj: row.get(16)?,
+        has_position: row.get(17)?,
+    })
+}
+
+/// How the samples of a ride are kept: their JSON, zlib-compressed.
+pub const SAMPLES_ZLIB_JSON: i64 = 1;
+
+/// The ride a game already sent under this name, if it did.
+pub fn activity_sent(
+    conn: &Connection,
+    user_id: i64,
+    client_id: &str,
+) -> Result<Option<ActivitySummary>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {ACTIVITY_COLUMNS} FROM activities WHERE user_id = ?1 AND client_id = ?2"
+            ),
+            params![user_id, client_id],
+            activity_from,
+        )
+        .optional()?)
+}
+
+pub fn count_activities(conn: &Connection, user_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM activities WHERE user_id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Keeps a ride: what it adds up to, and its samples as `data`.
+pub fn keep_activity(
+    conn: &Connection,
+    user_id: i64,
+    ride: &NewActivity,
+    totals: &Totals,
+    data: &[u8],
+) -> Result<ActivitySummary> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
+         country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
+         avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
+         ?18, ?19, ?20)",
+        params![
+            user_id,
+            ride.id.to_lowercase(),
+            ride.started_at,
+            ride.utc_offset_s,
+            ride.title,
+            ride.route,
+            ride.country,
+            ride.source.as_str(),
+            totals.elapsed_s,
+            totals.moving_s,
+            f64::from(totals.distance_m),
+            f64::from(totals.climb_m),
+            totals.avg_power_w,
+            totals.max_power_w,
+            totals.avg_heart_bpm,
+            totals.max_heart_bpm,
+            totals.avg_cadence_rpm,
+            totals.energy_kj,
+            ride.samples.has_position(),
+            now(),
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO activity_samples (activity_id, format, data) VALUES (?1, ?2, ?3)",
+        params![id, SAMPLES_ZLIB_JSON, data],
+    )?;
+    let kept = tx.query_row(
+        &format!("SELECT {ACTIVITY_COLUMNS} FROM activities WHERE id = ?1"),
+        [id],
+        activity_from,
+    )?;
+    tx.commit()?;
+    Ok(kept)
+}
+
+/// A rider's rides, the latest first: at most `limit`, started before
+/// `before` when it is given.
+pub fn activities(
+    conn: &Connection,
+    user_id: i64,
+    before: Option<i64>,
+    limit: i64,
+) -> Result<Vec<ActivitySummary>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {ACTIVITY_COLUMNS} FROM activities \
+         WHERE user_id = ?1 AND (?2 IS NULL OR started_at < ?2) \
+         ORDER BY started_at DESC, id DESC LIMIT ?3"
+    ))?;
+    let rows = query.query_map(params![user_id, before, limit], activity_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// One ride of a rider's, with how its samples are kept and the samples.
+pub fn activity(
+    conn: &Connection,
+    user_id: i64,
+    id: i64,
+) -> Result<Option<(ActivitySummary, i64, Vec<u8>)>> {
+    let summary = conn
+        .query_row(
+            &format!("SELECT {ACTIVITY_COLUMNS} FROM activities WHERE user_id = ?1 AND id = ?2"),
+            params![user_id, id],
+            activity_from,
+        )
+        .optional()?;
+    let Some(summary) = summary else {
+        return Ok(None);
+    };
+    let (format, data) = conn.query_row(
+        "SELECT format, data FROM activity_samples WHERE activity_id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(Some((summary, format, data)))
+}
+
+/// Forgets a ride of a rider's. False when there was none.
+pub fn delete_activity(conn: &Connection, user_id: i64, id: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM activities WHERE user_id = ?1 AND id = ?2",
+        params![user_id, id],
+    )? > 0)
 }
 
 const ADMIN_COLUMNS: &str =

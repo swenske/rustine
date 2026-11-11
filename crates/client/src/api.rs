@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use rustine_net::activity::{ActivityDetail, ActivitySummary, NewActivity};
 use rustine_net::api::{
     AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
@@ -86,6 +87,10 @@ impl ApiError {
                 (Some(ErrorCode::Disabled), _) => t("error.disabled").to_string(),
                 (Some(ErrorCode::RateLimited), _) => t("error.rate_limited").to_string(),
                 (Some(ErrorCode::WrongState), _) => t("error.wrong_state").to_string(),
+                (Some(ErrorCode::InvalidActivity), _) => t("error.invalid_activity").to_string(),
+                (Some(ErrorCode::TooManyActivities), _) => {
+                    t("error.too_many_activities").to_string()
+                }
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
                 _ => tr!("error.refused", message = message),
             },
@@ -126,9 +131,19 @@ pub struct Client {
 
 impl Client {
     pub fn new(server: &str) -> Self {
+        Self::within(server, Duration::from_secs(10))
+    }
+
+    /// For what nobody waits in front of: a long ride on a slow line
+    /// takes more than the few seconds a menu may.
+    pub fn patient(server: &str) -> Self {
+        Self::within(server, Duration::from_secs(90))
+    }
+
+    fn within(server: &str, timeout: Duration) -> Self {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(10)))
+            .timeout_global(Some(timeout))
             .build()
             .into();
         Self {
@@ -255,6 +270,51 @@ impl Client {
     /// The accounts waiting for an administrator.
     pub fn requests(&self, token: &str) -> Result<Vec<AdminUser>, ApiError> {
         self.get("/admin/users?state=pending", Some(token))
+    }
+
+    /// Has the server keep a ride. Sent twice, it is kept once.
+    pub fn keep_activity(
+        &self,
+        token: &str,
+        ride: &NewActivity,
+    ) -> Result<ActivitySummary, ApiError> {
+        let json = serde_json::to_string(ride).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/activities"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// The rider's latest rides, the most recent first.
+    pub fn activities(&self, token: &str, limit: usize) -> Result<Vec<ActivitySummary>, ApiError> {
+        self.get(&format!("/activities?limit={limit}"), Some(token))
+    }
+
+    /// One ride, second by second.
+    pub fn activity(&self, token: &str, id: i64) -> Result<ActivityDetail, ApiError> {
+        self.get(&format!("/activities/{id}"), Some(token))
+    }
+
+    /// Has the server forget a ride.
+    pub fn delete_activity(&self, token: &str, id: i64) -> Result<(), ApiError> {
+        let resp = self
+            .agent
+            .delete(&self.url(&format!("/activities/{id}")))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept-Language", language().code())
+            .call()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            // An error always has a body: let it speak.
+            Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
+        }
     }
 
     pub fn logout(&self, token: &str) -> Result<(), ApiError> {

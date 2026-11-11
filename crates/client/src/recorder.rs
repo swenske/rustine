@@ -1,0 +1,763 @@
+//! What is kept of a ride with an account: a line a second, written to a
+//! journal as the ride goes, then sent to the server.
+//!
+//! The journal is what is sent: when a ride ends, at the next login, or
+//! when the game starts again after a window closed in the middle of a
+//! ride. A journal stays on this computer until its server has taken it;
+//! it is tied to the account and the server it was ridden for, and is not
+//! sent to another.
+//!
+//! A ride starts being kept when the rider first moves, and what it keeps
+//! ends when the rider last moved: waiting at the roadside is not riding.
+//! Time is the ride's own (a slow computer stretches it, it does not skip
+//! seconds), one line for each of its seconds.
+
+use std::collections::hash_map::RandomState;
+use std::fs::{self, File, TryLockError};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use bevy::prelude::*;
+use directories::ProjectDirs;
+use rustine_net::activity::{NewActivity, Samples, Source};
+use serde::{Deserialize, Serialize};
+
+use crate::api::{ApiError, Client};
+use crate::config::Config;
+use crate::i18n::t;
+use crate::ride::{PowerSource, RideOrigin, RideSession};
+use crate::route::Course;
+use crate::ui::Ui;
+use crate::{Args, Screen, clock, velodrome};
+
+/// The first line of a journal: whose ride it is, and what it is called.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Head {
+    server: String,
+    username: String,
+    id: String,
+    started_at: i64,
+    utc_offset_s: i32,
+    title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
+}
+
+/// One second of a ride, as a journal's line holds it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Second {
+    distance_dm: u32,
+    speed_cms: u16,
+    power_w: u16,
+    cadence_rpm: u8,
+    heart_bpm: Option<u8>,
+    altitude_dm: Option<i32>,
+    position: Option<(i32, i32)>,
+    source: Source,
+}
+
+impl Second {
+    fn line(&self) -> String {
+        let or_nothing = |value: Option<i64>| value.map_or(String::new(), |v| v.to_string());
+        format!(
+            "{},{},{},{},{},{},{},{},{}",
+            self.distance_dm,
+            self.speed_cms,
+            self.power_w,
+            self.cadence_rpm,
+            or_nothing(self.heart_bpm.map(i64::from)),
+            or_nothing(self.altitude_dm.map(i64::from)),
+            or_nothing(self.position.map(|p| i64::from(p.0))),
+            or_nothing(self.position.map(|p| i64::from(p.1))),
+            self.source.as_str(),
+        )
+    }
+
+    fn read(line: &str) -> Option<Self> {
+        let parts: Vec<&str> = line.split(',').collect();
+        if parts.len() != 9 {
+            return None;
+        }
+        let number = |k: usize| parts[k].parse::<i64>().ok();
+        let position = match (number(6), number(7)) {
+            (Some(lat), Some(lon)) => Some((i32::try_from(lat).ok()?, i32::try_from(lon).ok()?)),
+            _ => None,
+        };
+        Some(Self {
+            distance_dm: u32::try_from(number(0)?).ok()?,
+            speed_cms: u16::try_from(number(1)?).ok()?,
+            power_w: u16::try_from(number(2)?).ok()?,
+            cadence_rpm: u8::try_from(number(3)?).ok()?,
+            heart_bpm: number(4).and_then(|v| u8::try_from(v).ok()),
+            altitude_dm: number(5).and_then(|v| i32::try_from(v).ok()),
+            position,
+            source: Source::from_text(parts[8]),
+        })
+    }
+
+    /// Not riding: stopped, and not pushing.
+    fn still(&self) -> bool {
+        self.speed_cms < 50 && self.power_w == 0
+    }
+}
+
+/// A ride being kept.
+struct Recording {
+    head: Head,
+    journal: Option<File>,
+    path: PathBuf,
+    /// The seconds written so far.
+    written: usize,
+    /// Where the rider was, and what the ride's clock said, at the first.
+    from_m: f64,
+    from_s: f64,
+}
+
+#[derive(Resource, Default)]
+pub struct Recorder {
+    ride: Option<Recording>,
+    /// How many rides reached the server since the game started: the menu
+    /// reads its list again when this changes.
+    pub sent: Arc<AtomicUsize>,
+    /// How many rides of the account logged in this computer still held
+    /// when it last tried to send them: the menu says so.
+    pub waiting: Arc<AtomicUsize>,
+}
+
+/// Where the journals are: `%LOCALAPPDATA%\Rustine\data\rides` on Windows,
+/// `~/.local/share/rustine/rides` on Linux.
+fn dir() -> Option<PathBuf> {
+    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("rides"))
+}
+
+/// A name for a ride that no other ride has: 32 hexadecimal digits, from
+/// what the standard library uses to key its tables.
+fn new_id() -> String {
+    let draw = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", draw(), draw())
+}
+
+/// What a file of the journals' directory holds.
+#[derive(Debug, PartialEq)]
+enum Journal {
+    /// A ride ready to send, and whose it is.
+    Ride(Head, Box<NewActivity>),
+    /// A ride still being written, by this game or by another window.
+    Going,
+    /// Nothing to send: not a journal, or too short a ride.
+    Nothing,
+}
+
+// File locks are newer than the Rust the workspace names; the game's
+// engine asks for a newer one still.
+#[allow(clippy::incompatible_msrv)]
+fn read_journal(path: &Path) -> Journal {
+    let Ok(file) = File::open(path) else {
+        return Journal::Nothing;
+    };
+    // A ride being written holds its journal (see `record`).
+    if matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)) {
+        return Journal::Going;
+    }
+    match ride_of(file) {
+        Some((head, ride)) => Journal::Ride(head, Box::new(ride)),
+        None => Journal::Nothing,
+    }
+}
+
+/// A journal's ride, without the seconds spent standing at its end. None
+/// for what is not a journal, or a ride too short to keep.
+fn ride_of(file: File) -> Option<(Head, NewActivity)> {
+    let mut lines = BufReader::new(file).lines();
+    let head: Head = serde_json::from_str(&lines.next()?.ok()?).ok()?;
+    // A line cut short by a crash ends the ride where it was whole.
+    let mut seconds: Vec<Second> = lines
+        .map_while(Result::ok)
+        .map_while(|line| Second::read(&line))
+        .collect();
+    while seconds.last().is_some_and(Second::still) {
+        seconds.pop();
+    }
+    // A strap may miss a beat; a road has a height and a place all along,
+    // or has none.
+    let with_heart = seconds.iter().any(|s| s.heart_bpm.is_some());
+    let with_altitude = seconds.iter().all(|s| s.altitude_dm.is_some());
+    let with_position = seconds.iter().all(|s| s.position.is_some());
+    let column = |with: bool, value: fn(&Second) -> i32| -> Vec<i32> {
+        if with {
+            seconds.iter().map(value).collect()
+        } else {
+            Vec::new()
+        }
+    };
+    let samples = Samples {
+        distance_dm: seconds.iter().map(|s| s.distance_dm).collect(),
+        speed_cms: seconds.iter().map(|s| s.speed_cms).collect(),
+        power_w: seconds.iter().map(|s| s.power_w).collect(),
+        cadence_rpm: seconds.iter().map(|s| s.cadence_rpm).collect(),
+        heart_bpm: if with_heart {
+            seconds.iter().map(|s| s.heart_bpm.unwrap_or(0)).collect()
+        } else {
+            Vec::new()
+        },
+        altitude_dm: column(with_altitude, |s| s.altitude_dm.unwrap_or(0)),
+        lat_e7: column(with_position, |s| s.position.map_or(0, |p| p.0)),
+        lon_e7: column(with_position, |s| s.position.map_or(0, |p| p.1)),
+    };
+    if samples.check().is_err() || !samples.worth_keeping() {
+        return None;
+    }
+    // Where the power came from: where most of its seconds did.
+    let count = |source: Source| seconds.iter().filter(|s| s.source == source).count();
+    let source = [Source::Trainer, Source::Keyboard, Source::Simulated]
+        .into_iter()
+        .max_by_key(|source| count(*source))
+        .unwrap_or_default();
+    let ride = NewActivity {
+        id: head.id.clone(),
+        started_at: head.started_at,
+        utc_offset_s: Some(head.utc_offset_s),
+        title: head.title.clone(),
+        route: head.route.clone(),
+        country: head.country.clone(),
+        source,
+        samples,
+    };
+    Some((head, ride))
+}
+
+/// Whose journals to send, and where.
+struct Errand {
+    dir: PathBuf,
+    server: String,
+    token: String,
+    username: String,
+    sent: Arc<AtomicUsize>,
+    waiting: Arc<AtomicUsize>,
+}
+
+/// Only one sending at a time: a ride that ends while the journals of the
+/// last run are still going does not send them twice. What is asked
+/// meanwhile waits in `NEXT`, the latest word only: the thread at work
+/// takes it when it is done.
+static SENDING: AtomicBool = AtomicBool::new(false);
+static NEXT: Mutex<Option<Errand>> = Mutex::new(None);
+
+/// What a look through the journals did.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Pass {
+    /// Rides the server took.
+    sent: usize,
+    /// Rides of this account still here: not taken this time.
+    waiting: usize,
+}
+
+/// What becomes of a journal once the server has answered.
+#[derive(Debug, PartialEq, Eq)]
+enum Fate {
+    /// Kept by the server: the journal has done its work.
+    Sent,
+    /// Refused as it is, for good: set aside, not tried again.
+    Refused,
+    /// Not now (no network, a server in trouble, a session to renew).
+    Later,
+}
+
+fn fate(answer: &Result<(), ApiError>) -> Fate {
+    match answer {
+        Ok(()) => Fate::Sent,
+        Err(ApiError::Refused {
+            status: 400 | 409 | 413 | 422,
+            ..
+        }) => Fate::Refused,
+        Err(_) => Fate::Later,
+    }
+}
+
+/// Sends the journals of this account on this server, each through
+/// `send`, and tidies up after each.
+fn send_journals(
+    dir: &Path,
+    server: &str,
+    username: &str,
+    send: impl Fn(&NewActivity) -> Result<(), ApiError>,
+) -> Pass {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "rec"))
+        .collect();
+    files.sort();
+    let mut pass = Pass::default();
+    // Once the server could not be asked, the rest only gets counted.
+    let mut reachable = true;
+    for path in files {
+        let (head, ride) = match read_journal(&path) {
+            Journal::Ride(head, ride) => (head, ride),
+            Journal::Going => continue,
+            Journal::Nothing => {
+                // Nothing worth sending, whoever it was for.
+                let _ = fs::remove_file(&path);
+                continue;
+            }
+        };
+        if head.server != server || head.username != username {
+            continue;
+        }
+        if !reachable {
+            pass.waiting += 1;
+            continue;
+        }
+        match fate(&send(&ride)) {
+            Fate::Sent => {
+                let _ = fs::remove_file(&path);
+                pass.sent += 1;
+            }
+            Fate::Refused => {
+                warn!("ride {} refused by the server: set aside", head.id);
+                let _ = fs::rename(&path, path.with_extension("rejected"));
+            }
+            Fate::Later => {
+                reachable = false;
+                pass.waiting += 1;
+            }
+        }
+    }
+    pass
+}
+
+impl Errand {
+    fn run(self) {
+        let client = Client::patient(&self.server);
+        let pass = send_journals(&self.dir, &self.server, &self.username, |ride| {
+            client.keep_activity(&self.token, ride).map(|kept| {
+                info!("ride kept by the server as number {}", kept.id);
+            })
+        });
+        self.waiting.store(pass.waiting, Ordering::SeqCst);
+        self.sent.fetch_add(pass.sent, Ordering::SeqCst);
+    }
+}
+
+/// The thread that sends: one errand after the other, until none is left.
+fn errands() {
+    loop {
+        let next = NEXT.lock().ok().and_then(|mut next| next.take());
+        match next {
+            Some(errand) => errand.run(),
+            None => {
+                SENDING.store(false, Ordering::SeqCst);
+                // Asked for between that look and that word? Then this
+                // thread goes on, unless another already took over.
+                let asked = NEXT.lock().is_ok_and(|next| next.is_some());
+                if !asked || SENDING.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+impl Recorder {
+    /// Sends, behind the player's back, the rides this computer still
+    /// holds for this account.
+    pub fn send_waiting(&self, server: &str, token: &str, username: &str) {
+        let Some(dir) = dir() else {
+            return;
+        };
+        let errand = Errand {
+            dir,
+            server: server.to_string(),
+            token: token.to_string(),
+            username: username.to_string(),
+            sent: self.sent.clone(),
+            waiting: self.waiting.clone(),
+        };
+        match NEXT.lock() {
+            Ok(mut next) => *next = Some(errand),
+            Err(_) => return,
+        }
+        if SENDING.swap(true, Ordering::SeqCst) {
+            // The thread at work takes it when it is done.
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("rides".to_string())
+            .spawn(errands);
+        if spawned.is_err() {
+            SENDING.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Another session: what waited was the last one's.
+    pub fn forget_session(&self) {
+        self.waiting.store(0, Ordering::SeqCst);
+    }
+}
+
+/// Where the power of a second comes from.
+fn source_of(source: PowerSource) -> Source {
+    match source {
+        PowerSource::Trainer => Source::Trainer,
+        PowerSource::Keyboard => Source::Keyboard,
+        PowerSource::Simulated => Source::Simulated,
+    }
+}
+
+/// A ride with an account on a server that keeps rides is kept; a demo,
+/// or a try without an account, is not.
+fn start(
+    mut recorder: ResMut<Recorder>,
+    args: Res<Args>,
+    origin: Res<RideOrigin>,
+    config: Res<Config>,
+    ui: Res<Ui>,
+    course: Res<Course>,
+) {
+    recorder.ride = None;
+    let (Some(server), Some(username), Some(dir)) = (&config.server, &config.username, dir())
+    else {
+        return;
+    };
+    if args.demo || origin.0 != Screen::Menu || config.token.is_none() || !ui.keeps_rides() {
+        return;
+    }
+    let id = new_id();
+    let now = clock::now();
+    let route = course.route.as_ref();
+    recorder.ride = Some(Recording {
+        head: Head {
+            server: server.clone(),
+            username: username.clone(),
+            id: id.clone(),
+            started_at: now,
+            utc_offset_s: clock::local_offset_s(now),
+            // In the rider's own language: the route's name, or the track's.
+            title: route.map_or_else(|| t("routes.velodrome").to_string(), |r| r.name.clone()),
+            route: route.map(|r| r.name.clone()),
+            country: route.map_or(Some(rustine_world::LISTENBOURG.to_string()), |r| {
+                r.country.clone()
+            }),
+        },
+        journal: None,
+        path: dir.join(format!("{id}.rec")),
+        written: 0,
+        from_m: 0.0,
+        from_s: 0.0,
+    });
+}
+
+/// Writes the second that has just gone by.
+#[allow(clippy::incompatible_msrv)]
+fn record(mut recorder: ResMut<Recorder>, session: Res<RideSession>, course: Res<Course>) {
+    let recorder = &mut *recorder;
+    let Some(ride) = &mut recorder.ride else {
+        return;
+    };
+    if ride.written >= rustine_net::activity::MAX_SAMPLES {
+        return;
+    }
+    let (at_m, at_s) = (session.motion.distance_m, session.motion.elapsed_s);
+    if ride.journal.is_none() {
+        // Nothing to keep until the rider moves; the ride starts then.
+        if session.motion.speed_mps < 0.5 && session.power_w <= 0.0 {
+            return;
+        }
+        let opened = ride
+            .path
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| File::create(&ride.path));
+        let Ok(mut file) = opened else {
+            warn!("cannot keep this ride in {}", ride.path.display());
+            recorder.ride = None;
+            return;
+        };
+        let now = clock::now();
+        ride.head.started_at = now;
+        ride.head.utc_offset_s = clock::local_offset_s(now);
+        let head = serde_json::to_string(&ride.head).unwrap_or_default();
+        let _ = writeln!(file, "{head}");
+        // Held for as long as the ride goes: nothing sends it meanwhile.
+        let _ = file.try_lock();
+        ride.journal = Some(file);
+        (ride.from_m, ride.from_s) = (at_m, at_s);
+    }
+    // One line for each second of the ride's own clock.
+    if (at_s - ride.from_s).floor() < ride.written as f64 {
+        return;
+    }
+    let (altitude_dm, position) = match &course.route {
+        Some(route) => (
+            Some((route.altitude(at_m) * 10.0).round() as i32),
+            route.position(at_m),
+        ),
+        None => (
+            None,
+            Some(velodrome::position(session.track_m(), session.lateral_m)),
+        ),
+    };
+    let second = Second {
+        distance_dm: ((at_m - ride.from_m).max(0.0) * 10.0).round() as u32,
+        speed_cms: (session.motion.speed_mps.clamp(0.0, 40.0) * 100.0).round() as u16,
+        power_w: session.power_w.clamp(0.0, 3000.0).round() as u16,
+        cadence_rpm: session.cadence_rpm.clamp(0.0, 250.0).round() as u8,
+        heart_bpm: session.heart_rate.map(|bpm| bpm.min(250) as u8),
+        altitude_dm,
+        position: position
+            .map(|(lat, lon)| ((lat * 1e7).round() as i32, (lon * 1e7).round() as i32)),
+        source: source_of(session.source),
+    };
+    if let Some(file) = &mut ride.journal {
+        let _ = writeln!(file, "{}", second.line());
+        // On the disk every ten seconds: a window that closes loses little.
+        if ride.written % 10 == 9 {
+            let _ = file.flush();
+            let _ = file.sync_data();
+        }
+    }
+    ride.written += 1;
+}
+
+/// Back on the menu with rides the server has not taken: another try.
+fn retry(recorder: Res<Recorder>, config: Res<Config>) {
+    if recorder.waiting.load(Ordering::SeqCst) == 0 {
+        return;
+    }
+    if let (Some(server), Some(token), Some(username)) =
+        (&config.server, &config.token, &config.username)
+    {
+        recorder.send_waiting(server, token, username);
+    }
+}
+
+/// The ride is over: its journal is closed, and sent.
+fn finish(mut recorder: ResMut<Recorder>, config: Res<Config>) {
+    let Some(ride) = recorder.ride.take() else {
+        return;
+    };
+    if let Some(mut file) = ride.journal {
+        let _ = file.flush();
+        let _ = file.sync_data();
+    }
+    if let (Some(server), Some(token), Some(username)) =
+        (&config.server, &config.token, &config.username)
+    {
+        recorder.send_waiting(server, token, username);
+    }
+}
+
+pub struct RecorderPlugin;
+
+impl Plugin for RecorderPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Recorder>()
+            .add_systems(OnEnter(Screen::Ride), start.after(crate::ride::start_ride))
+            .add_systems(
+                Update,
+                record
+                    .after(crate::ride::advance)
+                    .run_if(in_state(Screen::Ride)),
+            )
+            .add_systems(OnExit(Screen::Ride), finish)
+            .add_systems(OnEnter(Screen::Menu), retry);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    fn head(username: &str) -> Head {
+        Head {
+            server: "https://rustine.example.org".to_string(),
+            username: username.to_string(),
+            id: new_id(),
+            started_at: 1_794_400_000,
+            utc_offset_s: 3600,
+            title: "Le tour".to_string(),
+            route: Some("Le tour".to_string()),
+            country: Some("FR".to_string()),
+        }
+    }
+
+    /// A journal of so many seconds at 9 m/s, then so many standing.
+    fn journal(dir: &Path, head: &Head, riding: u32, standing: u32, ended: bool) -> PathBuf {
+        fs::create_dir_all(dir).unwrap();
+        let path = dir.join(format!("{}.rec", head.id));
+        let mut text = serde_json::to_string(head).unwrap() + "\n";
+        for k in 0..riding + standing {
+            let moving = k < riding;
+            let second = Second {
+                distance_dm: k.min(riding) * 90,
+                speed_cms: if moving { 900 } else { 0 },
+                power_w: if moving { 200 } else { 0 },
+                cadence_rpm: if moving { 90 } else { 0 },
+                heart_bpm: (k % 7 != 0).then_some(140),
+                altitude_dm: Some(1000 + k as i32),
+                position: Some((485_000_000 + k as i32, 22_500_000)),
+                source: if k < 10 {
+                    Source::Keyboard
+                } else {
+                    Source::Trainer
+                },
+            };
+            text += &(second.line() + "\n");
+        }
+        if !ended {
+            // The window closed in the middle of a line.
+            text += "1234,90";
+        }
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rustine-rides-{name}-{}", new_id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_second_goes_to_a_line_and_back() {
+        let whole = Second {
+            distance_dm: 12_345,
+            speed_cms: 912,
+            power_w: 245,
+            cadence_rpm: 88,
+            heart_bpm: Some(151),
+            altitude_dm: Some(-12),
+            position: Some((485_012_345, -22_500_001)),
+            source: Source::Trainer,
+        };
+        assert_eq!(
+            whole.line(),
+            "12345,912,245,88,151,-12,485012345,-22500001,trainer"
+        );
+        assert_eq!(Second::read(&whole.line()), Some(whole));
+        let bare = Second {
+            heart_bpm: None,
+            altitude_dm: None,
+            position: None,
+            source: Source::Simulated,
+            ..whole
+        };
+        assert_eq!(bare.line(), "12345,912,245,88,,,,,simulated");
+        assert_eq!(Second::read(&bare.line()), Some(bare));
+        for broken in [
+            "",
+            "1,2,3",
+            "x,912,245,88,,,,,trainer",
+            "1,2,3,999,,,,,trainer",
+        ] {
+            assert_eq!(Second::read(broken), None, "{broken}");
+        }
+        assert_eq!(new_id().len(), 32);
+        assert_ne!(new_id(), new_id());
+    }
+
+    #[test]
+    fn a_journal_becomes_a_ride_without_its_last_standing() {
+        let dir = scratch("read");
+        let path = journal(&dir, &head("lea"), 120, 45, true);
+        let Journal::Ride(read, ride) = read_journal(&path) else {
+            panic!("not a ride");
+        };
+        assert_eq!(read.username, "lea");
+        assert_eq!(ride.samples.len(), 120);
+        assert_eq!(ride.samples.check(), Ok(()));
+        assert_eq!(ride.title, "Le tour");
+        assert_eq!(ride.utc_offset_s, Some(3600));
+        // Ten seconds on the keys, the rest on the trainer: a trainer ride.
+        assert_eq!(ride.source, Source::Trainer);
+        // The strap missed a beat now and then: 0 there, not a hole.
+        assert_eq!(ride.samples.heart_bpm.len(), 120);
+        assert_eq!(ride.samples.heart_bpm[0], 0);
+        assert!(ride.samples.has_position());
+        // Cut short by a closed window: whole up to the last whole line.
+        let cut = journal(&dir, &head("lea"), 90, 0, false);
+        let Journal::Ride(_, whole) = read_journal(&cut) else {
+            panic!("not a ride");
+        };
+        assert_eq!(whole.samples.len(), 90);
+        // Half a minute is not a ride; nor is a file of something else.
+        let brief = journal(&dir, &head("lea"), 30, 0, true);
+        assert_eq!(read_journal(&brief), Journal::Nothing);
+        fs::write(dir.join("other.rec"), "not a journal").unwrap();
+        assert_eq!(read_journal(&dir.join("other.rec")), Journal::Nothing);
+        assert_eq!(read_journal(&dir.join("none.rec")), Journal::Nothing);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn journals_are_sent_to_whom_they_are_for_and_kept_until_taken() {
+        let dir = scratch("send");
+        let server = "https://rustine.example.org";
+        let mine = journal(&dir, &head("lea"), 120, 0, true);
+        let theirs = journal(&dir, &head("tom"), 120, 0, true);
+        let brief = journal(&dir, &head("lea"), 20, 0, true);
+        let seen = RefCell::new(Vec::new());
+        let take = |ride: &NewActivity| {
+            seen.borrow_mut().push(ride.id.clone());
+            Ok(())
+        };
+        // No network: everything stays for later.
+        let down = |_: &NewActivity| Err(ApiError::Network("down".to_string()));
+        let waits = Pass {
+            sent: 0,
+            waiting: 1,
+        };
+        assert_eq!(send_journals(&dir, server, "lea", down), waits);
+        assert!(mine.exists() && theirs.exists());
+        // A ride still going, here or in another window, is left alone.
+        let going = File::options().append(true).open(&mine).unwrap();
+        going.try_lock().unwrap();
+        assert_eq!(read_journal(&mine), Journal::Going);
+        assert_eq!(send_journals(&dir, server, "lea", take), Pass::default());
+        assert!(mine.exists() && seen.borrow().is_empty());
+        drop(going);
+        // What was no ride is gone already, whoever looked.
+        assert!(!brief.exists());
+        // The server takes Léa's ride; Tom's waits for Tom.
+        let taken = Pass {
+            sent: 1,
+            waiting: 0,
+        };
+        assert_eq!(send_journals(&dir, server, "lea", take), taken);
+        assert_eq!(seen.borrow().len(), 1);
+        assert!(!mine.exists() && theirs.exists());
+        // Nor is it sent to another server under the same name.
+        assert_eq!(
+            send_journals(&dir, "https://elsewhere.example.org", "tom", take),
+            Pass::default()
+        );
+        assert!(theirs.exists());
+        // Refused for good: set aside, not tried at every start.
+        let no = |_: &NewActivity| {
+            Err(ApiError::Refused {
+                status: 400,
+                code: None,
+                message: String::new(),
+            })
+        };
+        assert_eq!(send_journals(&dir, server, "tom", no), Pass::default());
+        assert!(!theirs.exists() && theirs.with_extension("rejected").exists());
+        assert_eq!(fate(&Ok(())), Fate::Sent);
+        let expired = Err(ApiError::Refused {
+            status: 401,
+            code: None,
+            message: String::new(),
+        });
+        assert_eq!(fate(&expired), Fate::Later);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

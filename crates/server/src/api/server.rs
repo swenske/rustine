@@ -19,6 +19,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         registration: settings.registration,
         handle: settings.handle.clone(),
         directory: settings.directory,
+        activities: true,
     }))
 }
 

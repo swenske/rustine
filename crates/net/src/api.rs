@@ -22,6 +22,9 @@
 //! | POST   | `/admin/users/{id}/{approve,reject,disable,enable}` | – | [`AdminUser`] |
 //! | DELETE | `/admin/users/{id}`  | –                    | 204                    |
 //!
+//! A player's rides are in [`crate::activity`] (`/activities…`), riding
+//! together in [`crate::ride`] (`/ride/ws`).
+//!
 //! Errors carry an [`ErrorBody`]. The game authenticates with
 //! `Authorization: Bearer <token>`; the website with the cookie that
 //! `/web/login` sets. `/admin/…` needs an administrator.
@@ -64,6 +67,11 @@ pub struct ServerInfo {
     /// (`rustine_net::directory`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub directory: bool,
+    /// Whether this server keeps its players' rides
+    /// (`rustine_net::activity`): a game does not record for one that
+    /// does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub activities: bool,
 }
 
 /// How a server takes new players.
@@ -262,6 +270,11 @@ pub enum ErrorCode {
     InvalidUrl,
     /// This handle, or this address, is already in the directory.
     HandleTaken,
+    /// Not a ride: columns that do not match, numbers no bike gives, or
+    /// too short to keep.
+    InvalidActivity,
+    /// This account keeps as many rides as a server lets it.
+    TooManyActivities,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,
@@ -293,6 +306,7 @@ mod tests {
             serde_json::from_str(r#"{"name":"Old","version":"0.1.0","initialized":true}"#).unwrap();
         assert_eq!(info.min_client, None);
         assert_eq!(info.registration, Registration::Closed);
+        assert!(!info.activities);
         let user: UserInfo =
             serde_json::from_str(r#"{"username":"seb","display_name":"Seb","is_admin":true}"#)
                 .unwrap();

@@ -1895,6 +1895,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "chrono"
+version = "0.4.45"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+dependencies = [
+ "iana-time-zone",
+ "num-traits",
+ "windows-link",
+]
+
+[[package]]
 name = "clap"
 version = "4.6.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3129,6 +3140,30 @@ dependencies = [
  "pin-project-lite",
  "tokio",
  "tower-service",
+]
+
+[[package]]
+name = "iana-time-zone"
+version = "0.1.65"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
+dependencies = [
+ "android_system_properties",
+ "core-foundation-sys",
+ "iana-time-zone-haiku",
+ "js-sys",
+ "log",
+ "wasm-bindgen",
+ "windows-core",
+]
+
+[[package]]
+name = "iana-time-zone-haiku"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -4778,12 +4813,13 @@ dependencies = [
 
 [[package]]
 name = "rustine-client"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
  "bevy",
  "bevy_egui",
+ "chrono",
  "clap",
  "directories",
  "embed-resource",
@@ -4806,7 +4842,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-hub"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "btleplug",
@@ -4820,35 +4856,37 @@ dependencies = [
 
 [[package]]
 name = "rustine-i18n"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "rustine-net"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
+ "rustine-proto",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "rustine-proto"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "rustine-server"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "anyhow",
  "argon2",
  "axum",
  "base64 0.23.1",
  "clap",
+ "flate2",
  "futures",
  "getrandom 0.4.3",
  "http-body-util",
@@ -4871,11 +4909,11 @@ dependencies = [
 
 [[package]]
 name = "rustine-sim"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "rustine-world"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "base64 0.23.1",
  "serde",

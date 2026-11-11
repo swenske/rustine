@@ -17,7 +17,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 ## Layout and boundaries
 
 - `crates/proto`: wire formats only. No I/O, no async, no platform code.
-  Every decoder has unit tests, ideally built from real captures.
+  Every decoder has unit tests, ideally built from real captures. `fit.rs`
+  writes a ride as a FIT activity file, from the public description of the
+  format: Garmin's SDK is under a licence that does not go with the GPL,
+  none of its code comes here (reading a file with it, out of the
+  repository, to check ours is fine).
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
   Windows), tokio, and the `rustine-hub` CLI.
 - `crates/sim`: physics shared by client and server. No I/O.
@@ -38,7 +42,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   passwords, versions). No I/O. The server answers in English with an
   `ErrorCode`; the client words the code in its language. The API only grows:
   new fields are optional (`#[serde(default)]`), because a game meets a
-  newer server before it updates.
+  newer server before it updates. `activity.rs` is a ride: its samples, a
+  column each, one value a second, what they add up to (worked out by the
+  server, never taken from a game) and what makes them a ride.
 - `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
   tokens are stored as SHA-256 hashes; the first account needs the one-time
   setup code printed in the log. It also serves the website from
@@ -67,6 +73,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `presence.rs` is riding together (`rustine_net::ride`, a WebSocket):
   the server relays where each game says its rider is, bounded, and
   simulates nothing; one seat per account.
+  `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
+  each ride itself, so one sent twice is kept once; the samples are
+  stored compressed beside what they add up to; a rider's rides are shown
+  to nobody else, administrators included (somebody else's is a 404).
+  What a server stores about people is said on its privacy page
+  (`web.privacy` in the catalogues): a change to one is a change to the
+  other.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. A rider (`rider.rs`) has
@@ -74,7 +87,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   can be several. `presence.rs` draws the others: a thread holds the
   connection during a ride, and each rider is carried from its last word
   to now (`Drawn::follow`). Looking at it takes two games logged in as two
-  riders: debug builds go straight to a ride with `--preview ride`. Bevy's
+  riders: debug builds go straight to a ride with `--preview ride`.
+  `recorder.rs` keeps a ride started from the menu of an account: a line
+  for each second of the ride's own clock in a journal
+  (`rides/<id>.rec` in the data directory), locked while it is written,
+  sent when the ride ends or at the next login, and deleted once the
+  server has it; a journal is only ever sent to the server and the
+  account it was ridden for. The menus make two kinds of calls
+  (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
+  with a spinner) and those nothing waits for (`Ui::run_quietly`), which
+  go with the session. Bevy's
   features are listed
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.

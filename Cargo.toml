@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/server", "crates/client"]
 
 [workspace.package]
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 rust-version = "1.85"
 repository = "https://gitlab.sw-servers.net/swenske/rustine"
@@ -20,6 +20,7 @@ rustine-world = { path = "crates/world" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
+flate2 = "1.1.11"
 base64 = "0.23.1"
 # Only what the game uses: a 3D scene drawn in code, egui for the menus. No
 # audio, glTF, sprites, Bevy UI, text, picking, scenes nor gamepads: with
@@ -34,6 +35,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
 bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts", "manage_clipboard", "open_url"] }
 btleplug = "0.13.5"
 clap = { version = "4.6.7", features = ["derive", "env"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 directories = "6.0.0"
 embed-resource = "3.0.12"
 futures = "0.3.34"

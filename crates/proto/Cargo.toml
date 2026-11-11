@@ -1,6 +1,6 @@
 [package]
 name = "rustine-proto"
-description = "Wire formats spoken by Rustine's devices: Zwift controllers, FTMS trainers, cycling power and heart rate sensors. No I/O."
+description = "Wire formats spoken by Rustine's devices (Zwift controllers, FTMS trainers, cycling power and heart rate sensors), and FIT activity files. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

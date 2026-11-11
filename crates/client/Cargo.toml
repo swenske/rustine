@@ -16,6 +16,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 bevy.workspace = true
 bevy_egui.workspace = true
+chrono.workspace = true
 clap.workspace = true
 directories.workspace = true
 minisign-verify.workspace = true

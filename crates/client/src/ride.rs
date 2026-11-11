@@ -232,7 +232,7 @@ impl Plugin for RidePlugin {
     }
 }
 
-fn start_ride(
+pub fn start_ride(
     mut session: ResMut<RideSession>,
     config: Res<Config>,
     course: Res<Course>,

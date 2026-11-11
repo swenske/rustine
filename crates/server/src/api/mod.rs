@@ -2,6 +2,7 @@
 //! under `rustine_net::api::PREFIX`.
 
 mod account;
+mod activities;
 mod admin;
 #[cfg(test)]
 mod flows;
@@ -12,6 +13,7 @@ mod session;
 pub use register::UNVERIFIED_SECONDS;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post, put};
 use rustine_net::api::ErrorCode;
@@ -41,6 +43,19 @@ pub fn router() -> Router<AppState> {
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
         .route(rustine_net::ride::PATH, get(crate::presence::connect))
+        // A ride is larger than anything else a game sends: this route
+        // alone takes more than the server's small bodies.
+        .route(
+            "/activities",
+            post(activities::create)
+                .layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES))
+                .get(activities::list),
+        )
+        .route(
+            "/activities/{id}",
+            get(activities::one).delete(activities::delete),
+        )
+        .route("/activities/{id}/fit", get(activities::file))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))
