@@ -101,6 +101,11 @@ impl Rides {
     }
 }
 
+/// Where a file is handed over by hand: the pages of the two sites most
+/// rides go to. Garmin offers independent applications no other way in.
+const GARMIN_IMPORT: &str = "https://connect.garmin.com/app/import-data";
+const STRAVA_IMPORT: &str = "https://www.strava.com/upload/select";
+
 /// Seconds between two looks at a ride on its way to Strava.
 const LOOK_EVERY_S: f64 = 3.0;
 
@@ -405,6 +410,8 @@ enum Asked {
     Send,
     /// The ride's page at Strava.
     View,
+    /// A site's page for handing a file over.
+    Import(&'static str),
 }
 
 /// One ride: what it adds up to, how it went, and what to do with it.
@@ -528,6 +535,24 @@ pub fn activity(
             // Where the file went, once it has; until then, what it is for.
             let under = shown.notice.as_deref().unwrap_or(t("activity.save_hint"));
             ui.label(RichText::new(under).small().color(MUTED));
+            if shown.notice.is_some() {
+                // The file is there: the way to where it is handed over,
+                // in the colour of what can be clicked.
+                ui.horizontal_wrapped(|ui| {
+                    let garmin = RichText::new(t("activity.import_garmin"))
+                        .small()
+                        .color(ACCENT);
+                    if ui.link(garmin).clicked() {
+                        asked = Asked::Import(GARMIN_IMPORT);
+                    }
+                    let strava = RichText::new(t("activity.import_strava"))
+                        .small()
+                        .color(ACCENT);
+                    if ui.link(strava).clicked() {
+                        asked = Asked::Import(STRAVA_IMPORT);
+                    }
+                });
+            }
             ui.horizontal(|ui| {
                 if ui.button(t("common.back")).clicked() {
                     asked = Asked::Back;
@@ -587,6 +612,7 @@ pub fn activity(
                 });
             }
         }
+        Asked::Import(page) => ctx.open_url(egui::OpenUrl::new_tab(page)),
         Asked::View => {
             let page = state
                 .rides

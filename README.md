@@ -166,7 +166,8 @@ on the computer, then to the server when the ride ends, or the next time
 the game starts if the window was closed in the middle. The menu lists the
 latest rides; a ride opens on what it adds up to and how it went, can be
 saved as a FIT file (a virtual ride, as Strava, Garmin Connect and most
-training sites import them; in the downloads directory) and deleted. A ride
+training sites import them; in the downloads directory, with the way to
+both sites' import pages) and deleted. A ride
 on a route says where the road really is; one on the velodrome draws its
 laps at Lurenberg, out in the Atlantic. Rides under a minute or 200 m are
 not kept, nor is anything ridden without an account. A rider's rides are
