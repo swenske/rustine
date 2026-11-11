@@ -13,6 +13,7 @@ mod environment;
 mod geometry;
 mod i18n;
 mod icon;
+mod life;
 mod logfile;
 mod presence;
 mod recorder;
@@ -218,6 +219,7 @@ fn main() {
             devices::DevicesPlugin,
             ride::RidePlugin,
             presence::PresencePlugin,
+            life::LifePlugin,
             recorder::RecorderPlugin,
             route::RoutePlugin,
             screenshot::ScreenshotPlugin,

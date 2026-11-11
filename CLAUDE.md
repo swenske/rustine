@@ -115,6 +115,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   features are listed
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.
+  `life.rs` puts life around the road and the track (people, dogs, cows,
+  cars, tractors, birds, squirrels, an airliner): placed from what a
+  route says of its land, with numbers drawn from positions (`dice`), so
+  the same at every ride and on every machine. What does not move goes
+  into the world's own meshes (`life::still`), what moves is drawn from a
+  handful of shared meshes. Nothing of it ever stands or moves where a
+  rider can ride (a rider may take the whole width of the road): cars
+  keep to the other roads, what is parked or walks keeps to the verge,
+  and out of the walls.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without
   administrator rights; `/S /UPDATE /STAY` is what the game runs to update itself
   while it stays open (the installer moves the running game aside and says

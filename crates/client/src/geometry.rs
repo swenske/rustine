@@ -294,6 +294,34 @@ impl FlatMesh {
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
     }
 
+    /// Some of the four-sided faces of one colour, each a hair in front
+    /// of itself, in a mesh of their own: for what is to be drawn again
+    /// with another material, such as windows with a light behind them.
+    /// `keep` says which, from a face's first corner.
+    pub fn faces_of(&self, color: [f32; 4], keep: impl Fn(Vec3) -> bool) -> FlatMesh {
+        let mut out = FlatMesh::new();
+        let mut k = 0;
+        while k + 6 <= self.positions.len() {
+            // A four-sided face is two triangles of the same colour, one
+            // after the other.
+            if self.colors[k] != color || self.colors[k + 3] != color {
+                k += 3;
+                continue;
+            }
+            if keep(Vec3::from_array(self.positions[k])) {
+                let lift = Vec3::from_array(self.normals[k]) * 0.02;
+                for corner in k..k + 6 {
+                    let at = Vec3::from_array(self.positions[corner]) + lift;
+                    out.positions.push(at.to_array());
+                    out.normals.push(self.normals[corner]);
+                    out.colors.push([1.0; 4]);
+                }
+            }
+            k += 6;
+        }
+        out
+    }
+
     /// Adds all of another mesh to this one.
     pub fn append(&mut self, mut other: FlatMesh) {
         self.positions.append(&mut other.positions);
@@ -326,6 +354,26 @@ mod tests {
         // One square for everything: the mesh as it was.
         assert_eq!(m.clone().tiles(10_000.0).len(), 2);
         assert_eq!(m.clone().tiles(1.0e6).len(), 2);
+        // Faces of one colour come out on their own, those asked for.
+        let (pane, wall) = (rgb(0x112233), rgb(0x445566));
+        let mut house = FlatMesh::new();
+        for x in [0.0, 10.0, 20.0] {
+            let a = Vec3::new(x, 0.0, 0.0);
+            house.quad_facing(
+                a,
+                a + Vec3::X,
+                a + Vec3::X + Vec3::Y,
+                a + Vec3::Y,
+                Vec3::Z,
+                pane,
+            );
+            house.tri_facing(a, a + Vec3::X, a + Vec3::Y, Vec3::Z, wall);
+        }
+        assert_eq!(house.faces_of(pane, |_| true).triangle_count(), 6);
+        assert_eq!(house.faces_of(wall, |_| true).triangle_count(), 0);
+        let some = house.faces_of(pane, |corner| corner.x > 5.0);
+        assert_eq!(some.triangle_count(), 4);
+        assert!(some.corners().all(|p| (p.z - 0.02).abs() < 1e-6));
         // Put together again, nothing is missing; and the box around a
         // mesh holds all of it.
         let mut whole = FlatMesh::new();

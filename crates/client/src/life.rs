@@ -1,0 +1,1652 @@
+//! Life around the road and the track: people out for a walk, some with
+//! their dog, cars on the other roads and parked by the houses, tractors
+//! at work, cows in the meadows, birds overhead, a squirrel across the
+//! road now and then, an airliner far above.
+//!
+//! None of it is in a route's file: it is placed from what the file says
+//! of the land (meadows, fields, woods, houses, the other roads), the same
+//! at every ride. Nothing ever stands or moves where a rider can ride:
+//! what is parked or walks keeps to the verge, and cars keep to the other
+//! roads.
+//!
+//! What does not move (cows, parked cars, the people in the stand) goes
+//! into the world's own meshes and costs nothing more to draw. What moves
+//! is a few hundred small things at most, drawn from a handful of meshes.
+//!
+//! Model frame, as for a rider: forward is -Z, up is +Y, the origin is on
+//! the ground.
+
+use std::collections::HashMap;
+use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::prelude::*;
+use rustine_world::{Building, Climate, Cover, Route, Surface, Way};
+
+use crate::Screen;
+use crate::geometry::{FlatMesh, rgb};
+use crate::ride::RiderPose;
+use crate::route::{Course, VelodromeWorld};
+use crate::scene::RiderMaterial;
+use crate::velodrome;
+
+const SKIN: [u32; 3] = [0xf1c9a5, 0xd9a47c, 0x8d5a3b];
+const HAIR: [u32; 4] = [0x3b2f2a, 0x6b4a2f, 0xc9a35a, 0xd8d5cf];
+const COATS: [u32; 6] = [0xe07a5f, 0x3d405b, 0x81b29a, 0xf2cc8f, 0x5b7fa6, 0xb5546a];
+const TROUSERS: [u32; 3] = [0x2f3e55, 0x4a4238, 0x6b6f7a];
+const DOGS: [u32; 4] = [0x8a5a34, 0x2b2622, 0xe8dcc6, 0xb9a27d];
+const PAINT: [u32; 7] = [
+    0xf2f0ea, 0xb9bcc2, 0x4a4e57, 0xb23a3a, 0x3d5f8f, 0x23262b, 0xd9c9a3,
+];
+const TRACTORS: [u32; 3] = [0x3f7d3a, 0xc23b2e, 0x2f5f9e];
+const TYRE: u32 = 0x24262a;
+const GLASS: u32 = 0x33414f;
+
+/// A number in [0, 1) from two others: the same every time.
+fn dice(a: u32, b: u32) -> f32 {
+    let mut h = a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca6b) ^ 0x4c69_6665;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^= h >> 15;
+    (h & 0x00ff_ffff) as f32 / 16_777_216.0
+}
+
+fn pick(colors: &[u32], a: u32, b: u32) -> [f32; 4] {
+    rgb(colors[(dice(a, b) * colors.len() as f32) as usize % colors.len()])
+}
+
+/// Draws a model somewhere, turned some way: every block of it is given
+/// in the model's own frame.
+struct Pen<'a> {
+    m: &'a mut FlatMesh,
+    at: Vec3,
+    turn: Quat,
+}
+
+impl Pen<'_> {
+    fn block(&mut self, center: Vec3, half: Vec3, color: [f32; 4]) {
+        self.m
+            .cuboid(self.at + self.turn * center, half, self.turn, color);
+    }
+
+    fn tilted(&mut self, center: Vec3, half: Vec3, tilt: Quat, color: [f32; 4]) {
+        self.m
+            .cuboid(self.at + self.turn * center, half, self.turn * tilt, color);
+    }
+
+    fn ball(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
+        let top = crate::geometry::mix(color, [1.0; 4], 0.12);
+        // The solid's own points are 1.9 from its middle.
+        let scale = Vec3::splat(radius / 1.9);
+        self.m
+            .icosahedron(self.at + self.turn * center, scale, color, top);
+    }
+
+    /// A wheel on an axle across the model: two boxes, one turned an
+    /// eighth, make eight sides.
+    fn wheel(&mut self, center: Vec3, radius: f32, width: f32) {
+        let half = Vec3::new(width / 2.0, radius * 0.92, radius * 0.38);
+        for eighth in 0..4 {
+            let tilt = Quat::from_rotation_x(eighth as f32 * PI / 4.0);
+            self.tilted(center, half, tilt, rgb(TYRE));
+        }
+    }
+}
+
+fn pen(m: &mut FlatMesh, at: Vec3, turn: f32) -> Pen<'_> {
+    Pen {
+        m,
+        at,
+        turn: Quat::from_rotation_y(turn),
+    }
+}
+
+/// How high a walker's hips are: where the legs swing from.
+const HIP: f32 = 0.82;
+
+/// A person without legs: they come apart, to walk.
+fn torso(p: &mut Pen, k: u32) {
+    let (coat, skin) = (pick(&COATS, k, 1), pick(&SKIN, k, 2));
+    p.block(Vec3::new(0.0, 1.12, 0.0), Vec3::new(0.19, 0.30, 0.11), coat);
+    for side in [-1.0, 1.0] {
+        p.block(
+            Vec3::new(side * 0.245, 1.10, 0.0),
+            Vec3::new(0.05, 0.28, 0.06),
+            coat,
+        );
+    }
+    p.ball(Vec3::new(0.0, 1.57, 0.0), 0.115, skin);
+    // Hair, or a cap.
+    p.block(
+        Vec3::new(0.0, 1.655, 0.02),
+        Vec3::new(0.10, 0.045, 0.11),
+        pick(&HAIR, k, 3),
+    );
+}
+
+/// One leg, hanging from the origin: the hip.
+fn leg(p: &mut Pen, k: u32) {
+    p.block(
+        Vec3::new(0.0, -0.39, 0.0),
+        Vec3::new(0.07, 0.39, 0.08),
+        pick(&TROUSERS, k, 4),
+    );
+    p.block(
+        Vec3::new(0.0, -0.79, -0.04),
+        Vec3::new(0.07, 0.04, 0.13),
+        rgb(0x2a2a2e),
+    );
+}
+
+/// Somebody who stands, or sits when `seated`: all of a piece.
+fn person(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32, seated: bool) {
+    let drop = if seated { 0.36 } else { 0.0 };
+    let mut p = pen(m, at - Vec3::Y * drop, turn);
+    torso(&mut p, k);
+    for side in [-0.09, 0.09] {
+        if seated {
+            // Thighs forward, shins down.
+            let trousers = pick(&TROUSERS, k, 4);
+            p.block(
+                Vec3::new(side, HIP - 0.02, -0.2),
+                Vec3::new(0.07, 0.07, 0.22),
+                trousers,
+            );
+            p.block(
+                Vec3::new(side, HIP - 0.24, -0.38),
+                Vec3::new(0.065, 0.2, 0.07),
+                trousers,
+            );
+        } else {
+            let mut hip = Pen {
+                m: &mut *p.m,
+                at: p.at + p.turn * Vec3::new(side, HIP, 0.0),
+                turn: p.turn,
+            };
+            leg(&mut hip, k);
+        }
+    }
+}
+
+/// A dog without legs, and the lead that goes up to a hand on its left.
+fn dog_body(p: &mut Pen, k: u32, lead: Option<Vec3>) {
+    let coat = pick(&DOGS, k, 5);
+    p.block(Vec3::new(0.0, 0.40, 0.0), Vec3::new(0.10, 0.10, 0.28), coat);
+    p.block(
+        Vec3::new(0.0, 0.53, -0.33),
+        Vec3::new(0.075, 0.08, 0.10),
+        coat,
+    );
+    p.block(
+        Vec3::new(0.0, 0.50, -0.45),
+        Vec3::new(0.045, 0.04, 0.05),
+        rgb(0x2b2622),
+    );
+    // Ears and a tail.
+    for side in [-0.06, 0.06] {
+        p.block(
+            Vec3::new(side, 0.63, -0.30),
+            Vec3::new(0.025, 0.04, 0.03),
+            coat,
+        );
+    }
+    p.tilted(
+        Vec3::new(0.0, 0.55, 0.33),
+        Vec3::new(0.025, 0.025, 0.12),
+        Quat::from_rotation_x(0.9),
+        coat,
+    );
+    if let Some(hand) = lead {
+        let from = p.at + p.turn * Vec3::new(0.0, 0.5, -0.24);
+        p.m.beam(from, p.at + p.turn * hand, 0.02, rgb(0x5a3c2a));
+    }
+}
+
+/// A pair of a dog's legs, hanging from the origin.
+fn dog_legs(p: &mut Pen, k: u32) {
+    for side in [-0.07, 0.07] {
+        p.block(
+            Vec3::new(side, -0.15, 0.0),
+            Vec3::new(0.03, 0.15, 0.035),
+            pick(&DOGS, k, 5),
+        );
+    }
+}
+
+/// A cow, grazing or looking up.
+fn cow(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let coats = [
+        (0xf1ece2, 0x2e2a28),
+        (0xf1ece2, 0x7a4a2c),
+        (0x8a5a36, 0x6f4526),
+        (0xe6d5b5, 0xcbb48d),
+    ];
+    let (base, patch) = coats[(dice(k, 6) * coats.len() as f32) as usize % coats.len()];
+    let (base, patch) = (rgb(base), rgb(patch));
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.98, 0.0), Vec3::new(0.30, 0.31, 0.78), base);
+    // Patches, a little proud of the hide.
+    p.block(
+        Vec3::new(0.0, 1.06, 0.28),
+        Vec3::new(0.315, 0.2, 0.26),
+        patch,
+    );
+    p.block(
+        Vec3::new(0.12, 1.12, -0.42),
+        Vec3::new(0.2, 0.185, 0.16),
+        patch,
+    );
+    for (x, z) in [(-0.2, -0.58), (0.2, -0.58), (-0.2, 0.6), (0.2, 0.6)] {
+        p.block(Vec3::new(x, 0.34, z), Vec3::new(0.065, 0.34, 0.07), base);
+    }
+    let grazing = dice(k, 7) < 0.6;
+    let (neck, head) = if grazing {
+        (Vec3::new(0.0, 0.62, -0.95), Vec3::new(0.0, 0.26, -1.12))
+    } else {
+        (Vec3::new(0.0, 1.22, -0.88), Vec3::new(0.0, 1.38, -1.08))
+    };
+    let tilt = Quat::from_rotation_x(if grazing { -0.9 } else { 0.5 });
+    p.tilted(neck, Vec3::new(0.13, 0.15, 0.3), tilt, base);
+    p.block(head, Vec3::new(0.13, 0.14, 0.2), patch);
+    p.block(
+        head + Vec3::new(0.0, -0.03, -0.2),
+        Vec3::new(0.11, 0.09, 0.05),
+        rgb(0xd9a79b),
+    );
+}
+
+/// A car: its paint, and whether its lamps are painted on (a car that is
+/// parked) or left to lights that shine (one that drives).
+fn car(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32, lamps: bool) {
+    let paint = pick(&PAINT, k, 8);
+    let mut p = pen(m, at, turn);
+    p.block(
+        Vec3::new(0.0, 0.56, 0.0),
+        Vec3::new(0.86, 0.27, 2.05),
+        paint,
+    );
+    p.block(
+        Vec3::new(0.0, 1.02, 0.2),
+        Vec3::new(0.76, 0.21, 1.05),
+        rgb(GLASS),
+    );
+    p.block(
+        Vec3::new(0.0, 1.25, 0.2),
+        Vec3::new(0.78, 0.035, 1.0),
+        paint,
+    );
+    // Pillars at the corners of the cabin.
+    for (x, z) in [(-0.74, -0.82), (0.74, -0.82), (-0.74, 1.22), (0.74, 1.22)] {
+        p.block(Vec3::new(x, 1.02, z), Vec3::new(0.04, 0.21, 0.04), paint);
+    }
+    for (x, z) in [(-0.84, -1.3), (0.84, -1.3), (-0.84, 1.3), (0.84, 1.3)] {
+        p.wheel(Vec3::new(x, 0.33, z), 0.34, 0.2);
+    }
+    if lamps {
+        for x in [-0.6, 0.6] {
+            p.block(
+                Vec3::new(x, 0.62, -2.06),
+                Vec3::new(0.17, 0.08, 0.02),
+                rgb(0xf6efd2),
+            );
+            p.block(
+                Vec3::new(x, 0.66, 2.06),
+                Vec3::new(0.17, 0.07, 0.02),
+                rgb(0xa3262a),
+            );
+        }
+    }
+}
+
+/// The lamps of a car that drives, front and rear: each in a mesh of its
+/// own, for a material that shines.
+fn headlamps() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
+    for x in [-0.6, 0.6] {
+        p.block(
+            Vec3::new(x, 0.62, -2.07),
+            Vec3::new(0.17, 0.08, 0.02),
+            [1.0; 4],
+        );
+    }
+    m
+}
+
+fn rear_lamps() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
+    for x in [-0.6, 0.6] {
+        p.block(
+            Vec3::new(x, 0.66, 2.07),
+            Vec3::new(0.17, 0.07, 0.02),
+            [1.0; 4],
+        );
+    }
+    m
+}
+
+fn tractor(m: &mut FlatMesh, k: u32) {
+    let paint = pick(&TRACTORS, k, 9);
+    let mut p = pen(m, Vec3::ZERO, 0.0);
+    // The bonnet, the cab and its roof.
+    p.block(
+        Vec3::new(0.0, 1.22, -0.95),
+        Vec3::new(0.38, 0.33, 0.85),
+        paint,
+    );
+    p.block(Vec3::new(0.0, 0.9, 0.3), Vec3::new(0.5, 0.25, 0.75), paint);
+    p.block(
+        Vec3::new(0.0, 1.75, 0.45),
+        Vec3::new(0.52, 0.55, 0.6),
+        rgb(GLASS),
+    );
+    p.block(Vec3::new(0.0, 2.34, 0.45), Vec3::new(0.6, 0.05, 0.7), paint);
+    p.block(
+        Vec3::new(0.3, 1.95, -1.3),
+        Vec3::new(0.04, 0.4, 0.04),
+        rgb(0x3a3a3d),
+    );
+    for x in [-0.72, 0.72] {
+        p.wheel(Vec3::new(x, 0.82, 0.55), 0.84, 0.42);
+        p.wheel(Vec3::new(x * 0.9, 0.5, -1.45), 0.5, 0.28);
+    }
+    // What it pulls: a harrow, close to the ground.
+    p.block(
+        Vec3::new(0.0, 0.5, 1.75),
+        Vec3::new(0.06, 0.06, 0.55),
+        rgb(0x3a3a3d),
+    );
+    p.block(
+        Vec3::new(0.0, 0.32, 2.5),
+        Vec3::new(1.7, 0.1, 0.35),
+        rgb(0x8a3b2c),
+    );
+}
+
+fn bird_body(color: [f32; 4]) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
+    p.block(Vec3::ZERO, Vec3::new(0.06, 0.05, 0.2), color);
+    p.block(
+        Vec3::new(0.0, 0.01, 0.26),
+        Vec3::new(0.08, 0.012, 0.09),
+        color,
+    );
+    m
+}
+
+/// A right wing, from the origin: the left one is its mirror.
+fn wing(color: [f32; 4]) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let (root_front, root_back) = (Vec3::new(0.0, 0.0, -0.14), Vec3::new(0.0, 0.0, 0.12));
+    let (tip_front, tip_back) = (Vec3::new(0.62, 0.0, -0.02), Vec3::new(0.56, 0.0, 0.1));
+    m.quad_both(root_front, tip_front, tip_back, root_back, Vec3::Y, color);
+    m
+}
+
+fn squirrel() -> FlatMesh {
+    let coat = rgb(0xa4522a);
+    let mut m = FlatMesh::new();
+    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
+    p.block(Vec3::new(0.0, 0.1, 0.0), Vec3::new(0.05, 0.055, 0.11), coat);
+    p.block(
+        Vec3::new(0.0, 0.17, -0.13),
+        Vec3::new(0.04, 0.04, 0.05),
+        coat,
+    );
+    // The tail, up and over the back.
+    p.tilted(
+        Vec3::new(0.0, 0.22, 0.13),
+        Vec3::new(0.04, 0.12, 0.045),
+        Quat::from_rotation_x(-0.5),
+        rgb(0xc06a36),
+    );
+    m
+}
+
+/// An airliner and the trail it leaves, a few thousand metres up.
+fn airliner() -> FlatMesh {
+    let white = rgb(0xf7f5f0);
+    let mut m = FlatMesh::new();
+    m.beam(
+        Vec3::new(0.0, 0.0, -19.0),
+        Vec3::new(0.0, 0.0, 19.0),
+        3.8,
+        white,
+    );
+    for side in [-1.0, 1.0] {
+        m.quad_both(
+            Vec3::new(side * 1.5, 0.0, -4.0),
+            Vec3::new(side * 17.0, 0.5, 5.0),
+            Vec3::new(side * 17.0, 0.5, 7.5),
+            Vec3::new(side * 1.5, 0.0, 3.5),
+            Vec3::Y,
+            white,
+        );
+        m.quad_both(
+            Vec3::new(side * 1.0, 0.5, 15.0),
+            Vec3::new(side * 6.0, 0.8, 18.0),
+            Vec3::new(side * 6.0, 0.8, 19.5),
+            Vec3::new(side * 1.0, 0.5, 18.5),
+            Vec3::Y,
+            white,
+        );
+        // Two trails, which widen and thin out behind.
+        let from = Vec3::new(side * 5.0, 0.0, 24.0);
+        m.quad_both(
+            from - Vec3::X * 1.2,
+            from + Vec3::X * 1.2,
+            from + Vec3::new(side * 4.0 + 9.0, 0.0, 1500.0),
+            from + Vec3::new(side * 4.0 - 9.0, 0.0, 1500.0),
+            Vec3::Y,
+            rgb(0xfbfaf6),
+        );
+    }
+    m.quad_both(
+        Vec3::new(0.0, 1.5, 14.0),
+        Vec3::new(0.0, 7.0, 18.0),
+        Vec3::new(0.0, 7.0, 19.5),
+        Vec3::new(0.0, 1.5, 19.0),
+        Vec3::X,
+        rgb(0x3d5f8f),
+    );
+    m
+}
+
+/// A line to go along: its points, and how far along it each one is.
+pub struct Path {
+    points: Vec<Vec3>,
+    at: Vec<f32>,
+    /// A ring: its end is its start, and going along it never turns back.
+    closed: bool,
+}
+
+impl Path {
+    fn new(points: Vec<Vec3>) -> Option<Self> {
+        let mut at = Vec::with_capacity(points.len());
+        let mut so_far = 0.0;
+        for (k, point) in points.iter().enumerate() {
+            if k > 0 {
+                so_far += point.distance(points[k - 1]);
+            }
+            at.push(so_far);
+        }
+        let closed = points.len() > 3 && points[0].distance(points[points.len() - 1]) < 1.5;
+        (points.len() >= 2 && so_far > 1.0).then_some(Self { points, at, closed })
+    }
+
+    fn length(&self) -> f32 {
+        *self.at.last().unwrap_or(&0.0)
+    }
+
+    /// Where the line is `s` metres along, and which way it goes there.
+    fn sample(&self, s: f32) -> (Vec3, Vec3) {
+        let s = s.clamp(0.0, self.length());
+        let k = self
+            .at
+            .partition_point(|at| *at <= s)
+            .clamp(1, self.points.len() - 1);
+        let (a, b) = (self.points[k - 1], self.points[k]);
+        let span = (self.at[k] - self.at[k - 1]).max(1e-3);
+        let position = a.lerp(b, (s - self.at[k - 1]) / span);
+        (position, (b - a).normalize_or(Vec3::NEG_Z))
+    }
+}
+
+/// Something that goes along a line, to its end and back, keeping to its
+/// right of it.
+#[derive(Component)]
+struct Traveller {
+    path: Arc<Path>,
+    /// Metres along the line.
+    s: f32,
+    /// Metres a second; negative on the way back.
+    speed: f32,
+    /// How far to its right of the line it keeps.
+    right: f32,
+}
+
+/// A leg, or a pair of them: swings from where it hangs.
+#[derive(Component)]
+struct Swing {
+    /// Radians a second.
+    rate: f32,
+    reach: f32,
+    phase: f32,
+}
+
+/// A wing: beats around the body's long axis.
+#[derive(Component)]
+struct Flap {
+    side: f32,
+    rate: f32,
+    phase: f32,
+}
+
+/// A bird that turns around a place in the sky.
+#[derive(Component)]
+struct Circling {
+    centre: Vec3,
+    radius: f32,
+    /// Radians a second.
+    turn: f32,
+    phase: f32,
+}
+
+/// A squirrel that waits by the road and crosses it when somebody comes.
+#[derive(Component)]
+struct Dasher {
+    from: Vec3,
+    to: Vec3,
+    /// How far across it is, from 0 to 1; none while it waits.
+    run: Option<f32>,
+}
+
+/// The airliner: carried around the rider like the sky, across it again
+/// and again.
+#[derive(Component)]
+struct Airliner {
+    heading: f32,
+    /// Seconds since it came over the horizon.
+    since: f32,
+}
+
+/// What a ride on a route brought to life: goes when the ride ends.
+#[derive(Component, Clone, Copy)]
+struct RouteLife;
+
+/// The meshes living things are drawn from, made once.
+#[derive(Resource)]
+struct Models {
+    walkers: Vec<(Handle<Mesh>, Handle<Mesh>)>,
+    dogs: Vec<(Handle<Mesh>, Handle<Mesh>)>,
+    cars: Vec<Handle<Mesh>>,
+    headlamps: Handle<Mesh>,
+    rear_lamps: Handle<Mesh>,
+    tractors: Vec<Handle<Mesh>>,
+    /// A body and a wing, dark birds then white ones.
+    birds: [(Handle<Mesh>, Handle<Mesh>); 2],
+    squirrel: Handle<Mesh>,
+    airliner: Handle<Mesh>,
+    /// What shines by itself: lamps, white then red.
+    lamp: Handle<StandardMaterial>,
+    rear_lamp: Handle<StandardMaterial>,
+    /// What is too far up for the haze and the shadows.
+    sky: Handle<StandardMaterial>,
+}
+
+fn build_models(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut one = |draw: &dyn Fn(&mut Pen)| {
+        let mut m = FlatMesh::new();
+        draw(&mut pen(&mut m, Vec3::ZERO, 0.0));
+        meshes.add(m.build())
+    };
+    let walkers = (0..6)
+        .map(|k| (one(&|p| torso(p, k)), one(&|p| leg(p, k))))
+        .collect();
+    // The hand that holds the lead, from where the dog trots: ahead of its
+    // walker and to the right.
+    let hand = Vec3::new(-0.36, 0.85, 0.75);
+    let dogs = (0..4)
+        .map(|k| {
+            (
+                one(&|p| dog_body(p, k, Some(hand))),
+                one(&|p| dog_legs(p, k)),
+            )
+        })
+        .collect();
+    let mut solid = |draw: &dyn Fn(&mut FlatMesh)| {
+        let mut m = FlatMesh::new();
+        draw(&mut m);
+        meshes.add(m.build())
+    };
+    let cars = (0..PAINT.len() as u32 * 2)
+        .map(|k| solid(&|m| car(m, Vec3::ZERO, 0.0, k, false)))
+        .collect();
+    let tractors = (0..TRACTORS.len() as u32)
+        .map(|k| solid(&|m| tractor(m, k * 7)))
+        .collect();
+    let dark = rgb(0x2f2c2a);
+    let white = rgb(0xf4f2ec);
+    let shining = |color: LinearRgba| StandardMaterial {
+        base_color: Color::WHITE,
+        emissive: color,
+        ..default()
+    };
+    let models = Models {
+        walkers,
+        dogs,
+        cars,
+        headlamps: meshes.add(headlamps().build()),
+        rear_lamps: meshes.add(rear_lamps().build()),
+        tractors,
+        birds: [
+            (
+                meshes.add(bird_body(dark).build()),
+                meshes.add(wing(dark).build()),
+            ),
+            (
+                meshes.add(bird_body(white).build()),
+                meshes.add(wing(white).build()),
+            ),
+        ],
+        squirrel: meshes.add(squirrel().build()),
+        airliner: meshes.add(airliner().build()),
+        // Bright enough to glow in the haze of the evening.
+        lamp: materials.add(shining(LinearRgba::new(60.0, 52.0, 34.0, 1.0))),
+        rear_lamp: materials.add(shining(LinearRgba::new(22.0, 1.2, 0.8, 1.0))),
+        sky: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            fog_enabled: false,
+            ..default()
+        }),
+    };
+    commands.insert_resource(models);
+}
+
+/// Somebody who walks along a line, alone or with a dog.
+fn spawn_walker(
+    commands: &mut Commands,
+    models: &Models,
+    material: &Handle<StandardMaterial>,
+    tag: impl Bundle,
+    path: &Arc<Path>,
+    k: u32,
+) {
+    let mat = MeshMaterial3d(material.clone());
+    let (body, leg) = &models.walkers[k as usize % models.walkers.len()];
+    let pace = 1.1 + 0.4 * dice(k, 11);
+    let traveller = Traveller {
+        path: path.clone(),
+        s: dice(k, 12) * path.length(),
+        speed: if dice(k, 13) < 0.5 { pace } else { -pace },
+        right: 0.0,
+    };
+    let with_dog = dice(k, 14) < 0.4;
+    commands
+        .spawn((tag, traveller, Transform::default(), Visibility::default()))
+        .with_children(|p| {
+            p.spawn((Mesh3d(body.clone()), mat.clone()));
+            for (side, phase) in [(-0.09, 0.0), (0.09, PI)] {
+                p.spawn((
+                    Swing {
+                        rate: pace * 4.6,
+                        reach: 0.5,
+                        phase,
+                    },
+                    Mesh3d(leg.clone()),
+                    mat.clone(),
+                    Transform::from_xyz(side, HIP, 0.0),
+                ));
+            }
+            if !with_dog {
+                return;
+            }
+            let (dog, legs) = &models.dogs[(dice(k, 15) * 4.0) as usize % models.dogs.len()];
+            p.spawn((
+                Mesh3d(dog.clone()),
+                mat.clone(),
+                Transform::from_xyz(0.6, 0.0, -0.75),
+            ))
+            .with_children(|d| {
+                for (z, phase) in [(-0.2, 0.0), (0.2, PI)] {
+                    d.spawn((
+                        Swing {
+                            rate: pace * 9.0,
+                            reach: 0.45,
+                            phase,
+                        },
+                        Mesh3d(legs.clone()),
+                        mat.clone(),
+                        Transform::from_xyz(0.0, 0.3, z),
+                    ));
+                }
+            });
+        });
+}
+
+/// A car that drives along a line, its lamps on.
+fn spawn_car(
+    commands: &mut Commands,
+    models: &Models,
+    material: &Handle<StandardMaterial>,
+    tag: impl Bundle,
+    path: &Arc<Path>,
+    (speed, lane): (f32, f32),
+    k: u32,
+) {
+    let traveller = Traveller {
+        path: path.clone(),
+        s: dice(k, 21) * path.length(),
+        speed: if dice(k, 22) < 0.5 { speed } else { -speed },
+        right: lane,
+    };
+    let body = models.cars[k as usize % models.cars.len()].clone();
+    commands
+        .spawn((
+            tag,
+            traveller,
+            Mesh3d(body),
+            MeshMaterial3d(material.clone()),
+            Transform::default(),
+            Visibility::default(),
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Mesh3d(models.headlamps.clone()),
+                MeshMaterial3d(models.lamp.clone()),
+                NotShadowCaster,
+            ));
+            p.spawn((
+                Mesh3d(models.rear_lamps.clone()),
+                MeshMaterial3d(models.rear_lamp.clone()),
+                NotShadowCaster,
+            ));
+        });
+}
+
+/// A flight of birds that turns over a place.
+fn spawn_birds(
+    commands: &mut Commands,
+    models: &Models,
+    material: &Handle<StandardMaterial>,
+    tag: impl Bundle + Clone,
+    centre: Vec3,
+    white: bool,
+    k: u32,
+) {
+    let (body, wing) = &models.birds[usize::from(white)];
+    let mat = MeshMaterial3d(material.clone());
+    let count = 4 + (dice(k, 31) * 6.0) as u32;
+    let turn = if dice(k, 32) < 0.5 { 1.0 } else { -1.0 } * (0.25 + 0.2 * dice(k, 33));
+    for bird in 0..count {
+        let seed = k.wrapping_mul(97).wrapping_add(bird);
+        let circling = Circling {
+            centre: centre + Vec3::Y * (dice(seed, 34) * 9.0 - 4.0),
+            radius: 9.0 + dice(seed, 35) * 22.0,
+            turn: turn * (0.85 + 0.3 * dice(seed, 36)),
+            phase: dice(seed, 37) * TAU,
+        };
+        let rate = 7.0 + 5.0 * dice(seed, 38);
+        commands
+            .spawn((
+                tag.clone(),
+                circling,
+                Mesh3d(body.clone()),
+                mat.clone(),
+                Transform::from_scale(Vec3::splat(1.25)),
+                Visibility::default(),
+                NotShadowCaster,
+            ))
+            .with_children(|p| {
+                for side in [1.0, -1.0] {
+                    p.spawn((
+                        Flap {
+                            side,
+                            rate,
+                            phase: dice(seed, 39) * TAU,
+                        },
+                        Mesh3d(wing.clone()),
+                        mat.clone(),
+                        Transform::from_scale(Vec3::new(side, 1.0, 1.0)),
+                        NotShadowCaster,
+                    ));
+                }
+            });
+    }
+}
+
+fn spawn_airliner(commands: &mut Commands, models: &Models, tag: impl Bundle, k: u32) {
+    commands.spawn((
+        tag,
+        Airliner {
+            heading: dice(k, 41) * TAU,
+            // Not all rides start with it in the same corner of the sky.
+            since: dice(k, 42) * 150.0,
+        },
+        Mesh3d(models.airliner.clone()),
+        MeshMaterial3d(models.sky.clone()),
+        Transform::default(),
+        Visibility::default(),
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
+}
+
+/// The points of the road, by the square of ground they are in: to tell
+/// what is close to the road, and where along it.
+struct Roadside {
+    squares: HashMap<(i32, i32), Vec<u32>>,
+    points: Vec<Vec2>,
+}
+
+/// The side of those squares, metres.
+const SQUARE_M: f32 = 32.0;
+
+impl Roadside {
+    fn of(route: &Route) -> Self {
+        let points: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        let mut squares: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (k, p) in points.iter().enumerate() {
+            squares.entry(Self::square(*p)).or_default().push(k as u32);
+        }
+        Self { squares, points }
+    }
+
+    fn square(p: Vec2) -> (i32, i32) {
+        (
+            (p.x / SQUARE_M).floor() as i32,
+            (p.y / SQUARE_M).floor() as i32,
+        )
+    }
+
+    /// The point of the road nearest to `p`, if one is within a square or
+    /// so: which, and how far.
+    fn nearest(&self, p: Vec2) -> Option<(usize, f32)> {
+        let (i, j) = Self::square(p);
+        let mut best: Option<(usize, f32)> = None;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for k in self.squares.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let d = self.points[*k as usize].distance(p);
+                    if best.is_none_or(|(_, least)| d < least) {
+                        best = Some((*k as usize, d));
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Whether the road, anywhere along it, comes within `metres` of `p`.
+    fn within(&self, p: Vec2, metres: f32) -> bool {
+        self.nearest(p).is_some_and(|(_, d)| d < metres)
+    }
+}
+
+/// The buildings, by the square of ground their middle is in: to keep
+/// what is placed out of their walls.
+struct Built<'a> {
+    squares: HashMap<(i32, i32), Vec<&'a Building>>,
+}
+
+impl<'a> Built<'a> {
+    fn of(route: &'a Route) -> Self {
+        let mut squares: HashMap<(i32, i32), Vec<&Building>> = HashMap::new();
+        for building in &route.buildings {
+            if let Some(first) = building.2.first() {
+                let square = Roadside::square(Vec2::new(first[0], first[1]));
+                squares.entry(square).or_default().push(building);
+            }
+        }
+        Self { squares }
+    }
+
+    /// Whether a wall stands within `metres` of `p`, or `p` is indoors.
+    fn within(&self, p: Vec2, metres: f32) -> bool {
+        let (i, j) = Roadside::square(p);
+        (-1..=1).any(|di| {
+            (-1..=1).any(|dj| {
+                self.squares
+                    .get(&(i + di, j + dj))
+                    .into_iter()
+                    .flatten()
+                    .any(|building| touches(&building.2, p, metres))
+            })
+        })
+    }
+}
+
+/// Whether an outline has `p` inside it, or one of its sides within
+/// `metres` of it.
+fn touches(outline: &[[f32; 2]], p: Vec2, metres: f32) -> bool {
+    let mut inside = false;
+    for k in 0..outline.len() {
+        let (a, b) = (
+            Vec2::from(outline[k]),
+            Vec2::from(outline[(k + 1) % outline.len()]),
+        );
+        let along = b - a;
+        let t = ((p - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        if (a + along * t).distance(p) < metres {
+            return true;
+        }
+        // A ray from `p` to the east crosses this side: once more in, or
+        // out.
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// Which way the road goes at one of its points, on the ground.
+fn heading_at(route: &Route, k: usize) -> Vec2 {
+    let last = route.line.len() - 1;
+    let (a, b) = (
+        route.line[k.saturating_sub(1)],
+        route.line[(k + 1).min(last)],
+    );
+    Vec2::new(b[0] - a[0], b[1] - a[1]).normalize_or(Vec2::X)
+}
+
+/// To the right of a heading, on the ground.
+fn right_of(heading: Vec2) -> Vec2 {
+    Vec2::new(-heading.y, heading.x)
+}
+
+fn cover_at(route: &Route, p: Vec2) -> Option<Cover> {
+    let (i, j) = route.grid.cell_at(p.x, p.y)?;
+    Some(route.grid.cover(i, j).0)
+}
+
+fn on_ground(route: &Route, p: Vec2) -> Vec3 {
+    Vec3::new(p.x, route.grid.height(p.x, p.y), p.y)
+}
+
+/// The angle a model is turned by to face along a heading on the ground.
+fn facing(heading: Vec2) -> f32 {
+    (-heading.x).atan2(-heading.y)
+}
+
+/// The houses that stand by the road: for each, the point of the road it
+/// is at, and on which side (1 on the right).
+fn houses_by_the_road(route: &Route, roadside: &Roadside) -> Vec<(usize, f32)> {
+    let mut found = Vec::new();
+    for building in &route.buildings {
+        if building.0 != Building::HOUSE || building.2.is_empty() {
+            continue;
+        }
+        let sum = building
+            .2
+            .iter()
+            .fold(Vec2::ZERO, |sum, p| sum + Vec2::new(p[0], p[1]));
+        let middle = sum / building.2.len() as f32;
+        let Some((k, away)) = roadside.nearest(middle) else {
+            continue;
+        };
+        if away > 30.0 {
+            continue;
+        }
+        let side = right_of(heading_at(route, k)).dot(middle - roadside.points[k]);
+        found.push((k, side.signum()));
+    }
+    found.sort_by_key(|(k, _)| *k);
+    found
+}
+
+/// What stands still along a route and goes into its own meshes: the cows
+/// in the meadows, the cars parked by the houses.
+pub fn still(route: &Route) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let roadside = Roadside::of(route);
+    let built = Built::of(route);
+    let step = route.step().max(0.5);
+    let every = (40.0 / step).ceil() as usize;
+
+    // Where the first of each kind is, kilometres along: to go and look.
+    let km = |k: usize| k as f32 * step / 1000.0;
+    let (mut first_herd, mut first_parked, mut parked) = (None, None, 0);
+    let mut herds = 0;
+
+    // Herds, in the meadows on either side.
+    if route.climate == Climate::Temperate {
+        for k in (0..route.line.len()).step_by(every) {
+            let seed = k as u32;
+            if herds >= 90 || dice(seed, 51) > 0.3 {
+                continue;
+            }
+            let side = if dice(seed, 52) < 0.5 { 1.0 } else { -1.0 };
+            let away = 22.0 + dice(seed, 53) * 90.0;
+            let centre = roadside.points[k] + right_of(heading_at(route, k)) * side * away;
+            if cover_at(route, centre) != Some(Cover::Meadow) {
+                continue;
+            }
+            herds += 1;
+            first_herd.get_or_insert(km(k));
+            for head in 0..3 + (dice(seed, 54) * 5.0) as u32 {
+                let cow_seed = seed.wrapping_mul(31).wrapping_add(head);
+                let a = dice(cow_seed, 55) * TAU;
+                let p = centre + Vec2::new(a.cos(), a.sin()) * (3.0 + dice(cow_seed, 56) * 13.0);
+                if cover_at(route, p) == Some(Cover::Meadow) && !roadside.within(p, 9.0) {
+                    cow(
+                        &mut m,
+                        on_ground(route, p),
+                        dice(cow_seed, 57) * TAU,
+                        cow_seed,
+                    );
+                }
+            }
+        }
+    }
+
+    // Cars parked on the verge, in front of some of the houses.
+    let mut last = None;
+    for (k, side) in houses_by_the_road(route, &roadside) {
+        let seed = k as u32 ^ 0x5eed;
+        let paved = route.surfaces.get(k) == Some(&Surface::Paved);
+        if !paved || dice(seed, 61) > 0.4 || last.is_some_and(|l: usize| k < l + 4) {
+            continue;
+        }
+        let heading = heading_at(route, k);
+        let out = route.half_width_at(k) + 1.7;
+        let p = roadside.points[k] + right_of(heading) * side * out;
+        // Not where the road comes back on itself, nor in a stream, nor
+        // in the wall of a house that stands at the edge of the road.
+        let clear = roadside
+            .nearest(p)
+            .is_some_and(|(_, d)| d > route.half_width_at(k) + 1.2);
+        if !clear || cover_at(route, p) == Some(Cover::Water) || built.within(p, 2.5) {
+            continue;
+        }
+        last = Some(k);
+        parked += 1;
+        first_parked.get_or_insert(km(k));
+        // Level with the road, on the ground or just over a ditch.
+        let y = route.grid.height(p.x, p.y).max(route.line[k][2] - 0.25);
+        let nose = if dice(seed, 62) < 0.5 {
+            heading
+        } else {
+            -heading
+        };
+        car(&mut m, Vec3::new(p.x, y, p.y), facing(nose), seed, true);
+    }
+    info!(
+        "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
+         (first at km {first_parked:.1?})",
+        route.name
+    );
+    m
+}
+
+/// The other roads cars drive on: each as a line on the ground, away
+/// from the rider's own road.
+fn drives(route: &Route, roadside: &Roadside) -> Vec<(Arc<Path>, u8, f32)> {
+    let mut found = Vec::new();
+    for way in &route.ways {
+        if way.kind != Way::ROAD && way.kind != Way::MOTORWAY {
+            continue;
+        }
+        let mut stretch: Vec<Vec3> = Vec::new();
+        let mut stretches = Vec::new();
+        for (k, pair) in way.points.windows(2).enumerate() {
+            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+            let pieces = (a.distance(b) / 6.0).ceil().max(1.0) as usize;
+            for piece in 0..=pieces {
+                let t = piece as f32 / pieces as f32;
+                let at = a.lerp(b, t);
+                // Well away from where the rider is: a car never crosses
+                // the rider's road.
+                if roadside.within(at, 26.0) {
+                    stretches.push(std::mem::take(&mut stretch));
+                    continue;
+                }
+                let y = match &way.heights {
+                    Some(heights) if heights.len() == way.points.len() => {
+                        heights[k] + (heights[k + 1] - heights[k]) * t
+                    }
+                    _ => route.grid.height(at.x, at.y),
+                };
+                stretch.push(Vec3::new(at.x, y + 0.1, at.y));
+            }
+        }
+        stretches.push(stretch);
+        for stretch in stretches {
+            if let Some(path) = Path::new(stretch).filter(|path| path.length() > 160.0) {
+                found.push((Arc::new(path), way.kind, way.width));
+            }
+        }
+    }
+    found
+}
+
+/// A stretch of verge to walk along, beside the road: as far as no wall
+/// stands in the way.
+fn verge(route: &Route, built: &Built, from: usize, to: usize, side: f32) -> Option<Path> {
+    let points = (from..=to.min(route.line.len() - 1))
+        .map(|k| {
+            let out = right_of(heading_at(route, k)) * side * (route.half_width_at(k) + 0.55);
+            let p = route.line[k];
+            Vec3::new(p[0] + out.x, p[2] + 0.02, p[1] + out.y)
+        })
+        .take_while(|p| !built.within(Vec2::new(p.x, p.z), 0.5))
+        .collect();
+    Path::new(points).filter(|path| path.length() > 25.0)
+}
+
+/// Brings a route to life, when a ride on it starts.
+fn enter_route(
+    mut commands: Commands,
+    course: Res<Course>,
+    models: Res<Models>,
+    material: Res<RiderMaterial>,
+) {
+    let Some(route) = course.route.as_deref() else {
+        return;
+    };
+    let started = std::time::Instant::now();
+    let roadside = Roadside::of(route);
+    let built = Built::of(route);
+    let material = &material.0;
+    let step = route.step().max(0.5);
+    let (mut cars, mut walkers, mut tractors, mut flights, mut squirrels) = (0, 0, 0, 0, 0);
+    // Where the first of each kind is, kilometres along: to go and look.
+    let km = |k: usize| k as f32 * step / 1000.0;
+    let (mut first_stroll, mut first_tractor, mut first_squirrel) = (None, None, None);
+
+    // Cars on the other roads: more of them, and faster, on a motorway.
+    for (n, (path, kind, width)) in drives(route, &roadside).into_iter().enumerate() {
+        let motorway = kind == Way::MOTORWAY;
+        let apart = if motorway { 260.0 } else { 700.0 };
+        let wanted = ((path.length() / apart).ceil() as u32).min(8);
+        for car in 0..wanted {
+            let seed = (n as u32).wrapping_mul(131).wrapping_add(car);
+            if cars >= 60 || (!motorway && dice(seed, 71) > 0.65) {
+                continue;
+            }
+            let speed = if motorway { 28.0 } else { 12.0 } + dice(seed, 72) * 6.0;
+            let lane = (width / 4.0).clamp(1.0, 2.6);
+            spawn_car(
+                &mut commands,
+                &models,
+                material,
+                RouteLife,
+                &path,
+                (speed, lane),
+                seed,
+            );
+            cars += 1;
+        }
+    }
+
+    // People on the paths and the tracks.
+    for (n, way) in route.ways.iter().enumerate() {
+        let seed = n as u32 ^ 0xface;
+        if !(way.kind == Way::PATH || way.kind == Way::TRACK) || walkers >= 18 {
+            continue;
+        }
+        let points: Vec<Vec3> = way
+            .points
+            .iter()
+            .map(|p| Vec2::new(p[0], p[1]))
+            .filter(|p| !roadside.within(*p, 8.0))
+            .map(|p| on_ground(route, p) + Vec3::Y * 0.07)
+            .collect();
+        let near = points
+            .iter()
+            .any(|p| roadside.within(Vec2::new(p.x, p.z), 120.0));
+        if !near || dice(seed, 73) > 0.3 {
+            continue;
+        }
+        if let Some(path) = Path::new(points).filter(|path| path.length() > 60.0) {
+            spawn_walker(
+                &mut commands,
+                &models,
+                material,
+                RouteLife,
+                &Arc::new(path),
+                seed,
+            );
+            walkers += 1;
+        }
+    }
+
+    // And on the verge where there are houses: a village.
+    let houses = houses_by_the_road(route, &roadside);
+    let stretch = (90.0 / step).ceil() as usize;
+    let mut next = 0;
+    for (n, (k, side)) in houses.iter().enumerate() {
+        let seed = *k as u32 ^ 0xbeef;
+        let neighbours = houses[n..]
+            .iter()
+            .take_while(|(other, _)| *other < k + stretch)
+            .count();
+        if *k < next || neighbours < 3 || walkers >= 34 || dice(seed, 74) > 0.5 {
+            continue;
+        }
+        if let Some(path) = verge(route, &built, *k, k + stretch, *side) {
+            spawn_walker(
+                &mut commands,
+                &models,
+                material,
+                RouteLife,
+                &Arc::new(path),
+                seed,
+            );
+            walkers += 1;
+            first_stroll.get_or_insert(km(*k));
+            next = k + stretch;
+        }
+    }
+
+    let every = (40.0 / step).ceil() as usize;
+    for k in (0..route.line.len()).step_by(every) {
+        let seed = k as u32;
+        let here = roadside.points[k];
+        let heading = heading_at(route, k);
+        let side = if dice(seed, 81) < 0.5 { 1.0 } else { -1.0 };
+        let out = right_of(heading) * side;
+
+        // A tractor at work, up and down a field.
+        let field = here + out * (35.0 + dice(seed, 82) * 110.0);
+        if tractors < 10 && dice(seed, 83) < 0.08 && cover_at(route, field) == Some(Cover::Crop) {
+            // Along the road, as far as the field goes each way.
+            let reach = |way: f32| {
+                (1..14)
+                    .map(|n| field + heading * way * (n as f32 * 8.0))
+                    .take_while(|p| {
+                        cover_at(route, *p) == Some(Cover::Crop) && !roadside.within(*p, 14.0)
+                    })
+                    .last()
+                    .unwrap_or(field)
+            };
+            let (from, to) = (reach(-1.0), reach(1.0));
+            let pieces = (from.distance(to) / 6.0).ceil().max(1.0) as usize;
+            let points = (0..=pieces)
+                .map(|n| on_ground(route, from.lerp(to, n as f32 / pieces as f32)))
+                .collect();
+            if let Some(path) = Path::new(points).filter(|path| path.length() > 40.0) {
+                let model = models.tractors[tractors % models.tractors.len()].clone();
+                commands.spawn((
+                    RouteLife,
+                    Traveller {
+                        s: dice(seed, 84) * path.length(),
+                        path: Arc::new(path),
+                        speed: 2.2,
+                        right: 0.0,
+                    },
+                    Mesh3d(model),
+                    MeshMaterial3d(material.clone()),
+                    Transform::default(),
+                    Visibility::default(),
+                ));
+                tractors += 1;
+                first_tractor.get_or_insert(km(k));
+            }
+        }
+
+        // Birds over the country: white ones by the water.
+        if flights < 26 && dice(seed, 85) < 0.14 {
+            let over = here + out * (20.0 + dice(seed, 86) * 90.0);
+            let by_water = (-2..=2)
+                .any(|n| cover_at(route, over + out * (n as f32 * 60.0)) == Some(Cover::Water));
+            let white = by_water || route.climate == Climate::Mediterranean && dice(seed, 87) < 0.5;
+            let centre = on_ground(route, over) + Vec3::Y * (22.0 + dice(seed, 88) * 25.0);
+            spawn_birds(
+                &mut commands,
+                &models,
+                material,
+                RouteLife,
+                centre,
+                white,
+                seed,
+            );
+            flights += 1;
+        }
+
+        // A squirrel where the road goes through the woods: it waits on
+        // one side, and will cross.
+        let reach = route.half_width_at(k) + 2.5;
+        let (from, to) = (here + out * reach, here - out * reach);
+        let wooded = cover_at(route, from + out * 4.0) == Some(Cover::Forest)
+            && cover_at(route, to - out * 4.0) == Some(Cover::Forest);
+        if squirrels < 24 && wooded && dice(seed, 89) < 0.35 {
+            let y = route.line[k][2] + 0.03;
+            let from = Vec3::new(from.x, y, from.y);
+            commands.spawn((
+                RouteLife,
+                Dasher {
+                    from,
+                    to: Vec3::new(to.x, y, to.y),
+                    run: None,
+                },
+                Mesh3d(models.squirrel.clone()),
+                MeshMaterial3d(material.clone()),
+                Transform::from_translation(from)
+                    .with_rotation(Quat::from_rotation_y(facing(-out))),
+                Visibility::default(),
+            ));
+            squirrels += 1;
+            first_squirrel.get_or_insert(km(k));
+        }
+    }
+    spawn_airliner(&mut commands, &models, RouteLife, route.line.len() as u32);
+    info!(
+        "life on {}: {cars} cars, {walkers} walkers (in a village from km {first_stroll:.1?}), \
+         {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \
+         squirrels (km {first_squirrel:.1?}), placed in {} ms",
+        route.name,
+        started.elapsed().as_millis()
+    );
+}
+
+fn leave_route(mut commands: Commands, life: Query<Entity, With<RouteLife>>) {
+    for entity in &life {
+        commands.entity(entity).despawn();
+    }
+}
+
+/// How far out of the track's inner edge people walk around it.
+const PROMENADE_M: f32 = 17.0;
+
+/// The people who stand and sit around the velodrome: in the stand, and a
+/// few cars parked behind it. Goes into the velodrome's own meshes.
+pub fn velodrome_still() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let half_len = velodrome::straight_m() / 2.0 - 2.0;
+    let wall_z = -(velodrome::RADIUS_M
+        + velodrome::WIDTH_M * velodrome::BANK_STRAIGHT_DEG.to_radians().cos())
+        - 0.15;
+    // The stand's rows, as it builds them: a few of its seats are taken.
+    for tier in 0..7u32 {
+        let z = wall_z - 1.5 - tier as f32 - 0.62;
+        let y = 1.2 + tier as f32 * 0.55 + 0.36;
+        for seat in 0..(2.0 * half_len / 0.7) as u32 {
+            let seed = tier * 1000 + seat;
+            if dice(seed, 91) > 0.11 {
+                continue;
+            }
+            let x = -half_len + 0.5 + seat as f32 * 0.7;
+            // They look at the track: towards +Z.
+            person(&mut m, Vec3::new(x, y, z + 0.1), PI, seed, true);
+        }
+    }
+    // A car park behind the stand.
+    for slot in 0..9u32 {
+        if dice(slot, 92) < 0.3 {
+            continue;
+        }
+        let x = -half_len * 0.8 + slot as f32 * 3.1;
+        let z = wall_z - 16.0;
+        let y = crate::environment::height(x, z) + 0.02;
+        car(&mut m, Vec3::new(x, y, z), 0.0, slot + 40, true);
+    }
+    m
+}
+
+/// Life around the velodrome: people who stroll around it, birds, the
+/// airliner. There from the start, and hidden with the velodrome.
+fn enter_velodrome(mut commands: Commands, models: Res<Models>, material: Res<RiderMaterial>) {
+    let material = &material.0;
+    // The way around the track, on the flat ground outside it.
+    let around: Vec<Vec3> = (0..=250)
+        .map(|n| {
+            let (at, _) = velodrome::surface(n as f32, velodrome::WIDTH_M);
+            let station = velodrome::station(n as f32);
+            let out = at + station.outward * PROMENADE_M;
+            Vec3::new(
+                out.x,
+                crate::environment::height(out.x, out.z) + 0.03,
+                out.z,
+            )
+        })
+        .collect();
+    if let Some(path) = Path::new(around).map(Arc::new) {
+        for walker in 0..7 {
+            spawn_walker(
+                &mut commands,
+                &models,
+                material,
+                VelodromeWorld,
+                &path,
+                walker + 300,
+            );
+        }
+    }
+    for (flight, (x, z)) in [(70.0, -60.0), (-90.0, 40.0), (20.0, 110.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let centre = Vec3::new(x, 26.0 + flight as f32 * 7.0, z);
+        spawn_birds(
+            &mut commands,
+            &models,
+            material,
+            VelodromeWorld,
+            centre,
+            false,
+            flight as u32 + 500,
+        );
+    }
+    spawn_airliner(&mut commands, &models, VelodromeWorld, 7);
+    info!("life at the velodrome: 7 people out for a walk, 3 flights of birds");
+}
+
+fn travel(time: Res<Time>, mut travellers: Query<(&mut Traveller, &mut Transform)>) {
+    let dt = time.delta_secs().min(0.1);
+    for (mut traveller, mut transform) in &mut travellers {
+        let length = traveller.path.length();
+        let mut s = traveller.s + traveller.speed * dt;
+        if traveller.path.closed {
+            s = s.rem_euclid(length);
+        } else if s < 0.0 || s > length {
+            // At an end of the line: about turn.
+            s = s.clamp(0.0, length);
+            traveller.speed = -traveller.speed;
+        }
+        traveller.s = s;
+        let (position, along) = traveller.path.sample(s);
+        let forward = if traveller.speed < 0.0 { -along } else { along };
+        let right = Vec3::new(-forward.z, 0.0, forward.x).normalize_or(Vec3::X);
+        transform.translation = position + right * traveller.right;
+        transform.look_to(forward, Vec3::Y);
+    }
+}
+
+fn swing(time: Res<Time>, mut limbs: Query<(&Swing, &mut Transform)>) {
+    let t = time.elapsed_secs();
+    for (swing, mut transform) in &mut limbs {
+        let angle = swing.reach * (t * swing.rate + swing.phase).sin();
+        transform.rotation = Quat::from_rotation_x(angle);
+    }
+}
+
+fn fly(
+    time: Res<Time>,
+    mut birds: Query<(&Circling, &mut Transform), Without<Flap>>,
+    mut wings: Query<(&Flap, &mut Transform), Without<Circling>>,
+) {
+    let t = time.elapsed_secs();
+    for (circling, mut transform) in &mut birds {
+        let a = circling.phase + t * circling.turn;
+        let offset = Vec3::new(a.cos(), 0.0, a.sin()) * circling.radius;
+        let lift = Vec3::Y * (1.5 * (a * 2.3).sin());
+        // Along the circle, the way it turns, leaning into it.
+        let tangent = Vec3::new(-a.sin(), 0.0, a.cos()) * circling.turn.signum();
+        transform.translation = circling.centre + offset + lift;
+        transform.look_to(tangent, Vec3::Y);
+        transform.rotate_local_z(-0.3 * circling.turn.signum());
+    }
+    for (flap, mut transform) in &mut wings {
+        // A few beats, then a glide.
+        let beat = (t * flap.rate + flap.phase).sin();
+        let glide = (t * 0.7 + flap.phase).sin().max(0.0);
+        transform.rotation = Quat::from_rotation_z(flap.side * (0.15 + 0.6 * beat * (1.0 - glide)));
+    }
+}
+
+fn dash(
+    time: Res<Time>,
+    pose: Res<RiderPose>,
+    mut squirrels: Query<(&mut Dasher, &mut Transform)>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    for (mut dasher, mut transform) in &mut squirrels {
+        match dasher.run {
+            // Somebody is coming, and is not here yet: off it goes.
+            None => {
+                let away = pose.position.distance(dasher.from);
+                if (14.0..34.0).contains(&away) {
+                    dasher.run = Some(0.0);
+                }
+            }
+            Some(run) => {
+                let across = dasher.from.distance(dasher.to).max(1.0);
+                let run = (run + 5.5 * dt / across).min(1.0);
+                let hop = (run * across * 4.0).sin().abs() * 0.14;
+                transform.translation = dasher.from.lerp(dasher.to, run) + Vec3::Y * hop;
+                if run >= 1.0 {
+                    // It waits on the other side for the next one.
+                    let (from, to) = (dasher.to, dasher.from);
+                    (dasher.from, dasher.to) = (from, to);
+                    transform.look_to((to - from).normalize_or(Vec3::X), Vec3::Y);
+                    dasher.run = None;
+                    // But not for this rider, who is still close.
+                    if pose.position.distance(from) < 40.0 {
+                        dasher.run = Some(1.0);
+                    }
+                } else {
+                    dasher.run = Some(run);
+                }
+            }
+        }
+    }
+}
+
+/// How long the airliner takes from one horizon to the other, and how
+/// long the sky stays empty after it, seconds.
+const CROSSING_S: f32 = 150.0;
+const EMPTY_S: f32 = 70.0;
+
+fn cross_the_sky(
+    time: Res<Time>,
+    pose: Res<RiderPose>,
+    mut airliners: Query<(&mut Airliner, &mut Transform)>,
+) {
+    for (mut airliner, mut transform) in &mut airliners {
+        airliner.since += time.delta_secs();
+        if airliner.since > CROSSING_S + EMPTY_S {
+            airliner.since = 0.0;
+            // The next one comes from somewhere else.
+            airliner.heading += 2.1;
+        }
+        // Between two crossings it waits further than anything is drawn.
+        let shown = airliner.since <= CROSSING_S;
+        let along = Vec3::new(airliner.heading.cos(), 0.0, airliner.heading.sin());
+        let aside = Vec3::new(-along.z, 0.0, along.x);
+        let travelled = (airliner.since / CROSSING_S - 0.5) * 9000.0;
+        let far = if shown { 0.0 } else { 20_000.0 };
+        transform.translation = pose.position.with_y(0.0)
+            + along * travelled
+            + aside * (1900.0 + far)
+            + Vec3::Y * 1700.0;
+        transform.look_to(along, Vec3::Y);
+    }
+}
+
+pub struct LifePlugin;
+
+impl Plugin for LifePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Startup,
+            (build_models, enter_velodrome)
+                .chain()
+                .after(crate::scene::spawn_world),
+        )
+        .add_systems(
+            OnEnter(Screen::Ride),
+            enter_route.after(crate::route::enter),
+        )
+        .add_systems(OnExit(Screen::Ride), leave_route)
+        .add_systems(Update, (travel, swing, fly, dash, cross_the_sky));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_is_gone_along_at_an_even_pace() {
+        let path = Path::new(vec![
+            Vec3::ZERO,
+            Vec3::new(10.0, 0.0, 0.0),
+            Vec3::new(10.0, 0.0, 30.0),
+        ])
+        .unwrap();
+        assert_eq!(path.length(), 40.0);
+        let (at, along) = path.sample(5.0);
+        assert_eq!((at, along), (Vec3::new(5.0, 0.0, 0.0), Vec3::X));
+        let (at, along) = path.sample(25.0);
+        assert_eq!((at, along), (Vec3::new(10.0, 0.0, 15.0), Vec3::Z));
+        // Its ends are its ends.
+        assert_eq!(path.sample(-3.0).0, Vec3::ZERO);
+        assert_eq!(path.sample(99.0).0, Vec3::new(10.0, 0.0, 30.0));
+        assert!(!path.closed);
+        // A ring is gone round and round.
+        let ring = Path::new(vec![
+            Vec3::ZERO,
+            Vec3::X * 9.0,
+            Vec3::Z * 9.0,
+            Vec3::X * 0.5,
+        ])
+        .unwrap();
+        assert!(ring.closed);
+        // A point, or nothing, is no line.
+        assert!(Path::new(vec![Vec3::ZERO]).is_none());
+        assert!(Path::new(vec![Vec3::ZERO, Vec3::ZERO]).is_none());
+    }
+
+    #[test]
+    fn models_face_the_way_they_go() {
+        // North is -Z: no turn. East is +X: a quarter turn to the right.
+        assert!(facing(Vec2::new(0.0, -1.0)).abs() < 1e-6);
+        let east = Quat::from_rotation_y(facing(Vec2::X)) * Vec3::NEG_Z;
+        assert!(east.distance(Vec3::X) < 1e-5, "{east}");
+        assert_eq!(right_of(Vec2::X), Vec2::Y);
+    }
+
+    #[test]
+    fn walls_are_kept_clear_of() {
+        let house = [[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]];
+        // Indoors, against a wall, and out in the garden.
+        assert!(touches(&house, Vec2::new(5.0, 3.0), 0.5));
+        assert!(touches(&house, Vec2::new(11.0, 3.0), 2.0));
+        assert!(touches(&house, Vec2::new(-0.3, -0.3), 0.5));
+        assert!(!touches(&house, Vec2::new(13.0, 3.0), 2.0));
+        assert!(!touches(&house, Vec2::new(5.0, -4.0), 2.0));
+        assert!(!touches(&[], Vec2::ZERO, 2.0));
+    }
+
+    #[test]
+    fn the_same_dice_every_time() {
+        assert_eq!(dice(3, 7), dice(3, 7));
+        assert_ne!(dice(3, 7), dice(7, 3));
+        let rolls: Vec<f32> = (0..1000).map(|k| dice(k, 1)).collect();
+        assert!(rolls.iter().all(|r| (0.0..1.0).contains(r)));
+        let mean = rolls.iter().sum::<f32>() / 1000.0;
+        assert!((0.45..0.55).contains(&mean), "{mean}");
+    }
+
+    #[test]
+    fn everything_has_a_shape() {
+        let mut m = FlatMesh::new();
+        cow(&mut m, Vec3::ZERO, 0.3, 1);
+        car(&mut m, Vec3::X * 5.0, 1.0, 2, true);
+        person(&mut m, Vec3::X * 9.0, 0.0, 3, false);
+        person(&mut m, Vec3::X * 11.0, 0.0, 4, true);
+        tractor(&mut m, 5);
+        assert!(m.triangle_count() > 400);
+        // Nothing is drawn under the ground it stands on, nor absurdly
+        // tall.
+        assert!(
+            m.corners().all(|p| (-0.05..3.0).contains(&p.y)),
+            "a corner out of bounds"
+        );
+        for model in [squirrel(), airliner(), wing(rgb(0)), bird_body(rgb(0))] {
+            assert!(model.triangle_count() > 0);
+        }
+        // The people in the stand, and the cars behind it.
+        assert!(velodrome_still().triangle_count() > 2000);
+    }
+}

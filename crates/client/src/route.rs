@@ -88,7 +88,7 @@ struct RouteWorld;
 struct Sky;
 
 /// The velodrome and its surroundings: hidden while a route is ridden.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub struct VelodromeWorld;
 
 pub struct RoutePlugin;
@@ -213,13 +213,23 @@ pub fn enter(
     };
     let started = std::time::Instant::now();
     let mat = MeshMaterial3d(material.0.clone());
+    let houses = buildings(&route);
+    // Late in the afternoon, a window in five has a lamp on behind it:
+    // which, by where it is.
+    let lit = houses.faces_of(rgb(GLASS), |corner| {
+        chance(
+            (corner.x * 7.0) as i32 as u32,
+            (corner.z * 7.0 + corner.y * 31.0) as i32 as u32,
+        ) < 0.2
+    });
     let parts = [
         ("ground", terrain(&route)),
         ("road", road(&route)),
         ("ways", ways(&route)),
-        ("buildings", buildings(&route)),
+        ("buildings", houses),
         ("trees", trees(&route)),
         ("landmarks", landmarks(&route)),
+        ("life", crate::life::still(&route)),
     ];
     // All of it in one mesh for each square of ground: one thing to draw,
     // or to leave out, for each square.
@@ -233,6 +243,22 @@ pub fn enter(
         pieces += 1;
         let (mesh, around) = tile.build_still();
         commands.spawn((RouteWorld, Mesh3d(meshes.add(mesh)), mat.clone(), around));
+    }
+    // The lit windows glow by themselves, warm, and cast nothing.
+    let lamp = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.78, 0.45),
+        emissive: LinearRgba::new(1.7, 1.0, 0.38, 1.0),
+        ..default()
+    });
+    for tile in lit.tiles(TILE_M) {
+        let (mesh, around) = tile.build_still();
+        commands.spawn((
+            RouteWorld,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(lamp.clone()),
+            around,
+            NotShadowCaster,
+        ));
     }
     // The sky has its own colours, whatever the sun and the haze do; the
     // clouds are of this world, and fade with distance like the rest.
@@ -953,12 +979,15 @@ fn face(m: &mut FlatMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3, inside: Vec3, colo
     m.tri_outward(a, c, d, inside, color);
 }
 
+/// The colour of a window's glass: what a lit window is told by.
+const GLASS: u32 = 0x3f4c5a;
+
 /// The windows, shutters and door of a wall from `from` to `to` (at the
 /// foot of the wall), `tall` high, seen from the side `out` points to.
 fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, kind: u8, n: u32) {
     let length = from.distance(to);
     let along = (to - from) / length.max(1e-3);
-    let (glass, door) = (rgb(0x3f4c5a), rgb(0x6b4a34));
+    let (glass, door) = (rgb(GLASS), rgb(0x6b4a34));
     let shutters = [0x7f97aa, 0x6b8c6d, 0x8c4d3c, 0xd9d2c0, 0x5d7186].map(rgb);
     let shutter = shutters[(chance(n, 11) * shutters.len() as f32) as usize % shutters.len()];
     let pane =

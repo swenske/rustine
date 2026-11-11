@@ -249,6 +249,14 @@ one (`rustine --demo --route my-loop`). A route is ridden alone for now.
 A ride starts at the edge of the road, a foot on the ground: the bike
 leaves when you pedal, and waits when you stop, even on a descent.
 
+The country is lived in: cows in the meadows, tractors at work in the
+fields, cars on the other roads and parked in front of houses, people out
+for a walk on the paths and through the villages, some with their dog,
+birds overhead, a squirrel across the road in the woods, an airliner far
+above, lamps on behind a few windows. None of it is in a route's file: it
+is placed from what the file says of the land, the same at every ride, and
+never where a rider can ride.
+
 A route made from a loop around your home says where you live: keep it to
 yourself, or start the track somewhere else.
 

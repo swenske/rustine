@@ -8,7 +8,9 @@
 use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::light::{AmbientLight, CascadeShadowConfigBuilder};
+use bevy::light::{
+    AmbientLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod,
+};
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::post_process::bloom::Bloom;
 use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
@@ -49,13 +51,16 @@ impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         let [_, r, g, b] = SKY.to_be_bytes();
         app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)))
+            // Sharper shadows than the engine's own: they are a good part
+            // of what a low sun draws.
+            .insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_systems(Startup, (spawn_world, spawn_camera))
             .add_systems(Update, (apply_quality, dress_rider))
             .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
     }
 }
 
-fn spawn_world(
+pub fn spawn_world(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -76,6 +81,7 @@ fn spawn_world(
         velodrome::stand_mesh(),
         environment::ground_mesh(),
         environment::trees_mesh(),
+        crate::life::velodrome_still(),
     ] {
         commands.spawn((
             VelodromeWorld,
@@ -169,14 +175,18 @@ fn apply_quality(
                 NormalPrepass,
                 MotionVectorPrepass,
             )>()
-            .insert(Msaa::Sample4);
+            .insert((Msaa::Sample4, ShadowFilteringMethod::Gaussian));
     } else {
         camera.insert((
             Msaa::Off,
             TemporalAntiAliasing::default(),
             ScreenSpaceAmbientOcclusion::default(),
+            // Shadows softened over the frames the anti-aliasing blends.
+            ShadowFilteringMethod::Temporal,
+            // What is out of focus spreads into discs, as through a lens:
+            // lamps and bright spots far away become points of light.
             DepthOfField {
-                mode: DepthOfFieldMode::Gaussian,
+                mode: DepthOfFieldMode::Bokeh,
                 focal_distance: 14.0,
                 aperture_f_stops: 1.0 / 2.0,
                 ..default()
@@ -272,9 +282,11 @@ fn follow(
     t.look_at(target, Vec3::Y);
     if let Some(mut dof) = dof {
         dof.focal_distance = t.translation.distance(target);
-        // A road is looked at far ahead: the whole view stays sharp.
+        // A road is looked at far ahead: the country stays readable, and
+        // only softens a little with distance; what passes close to the
+        // camera is blurred.
         dof.aperture_f_stops = if on_road {
-            16.0
+            1.1
         } else if *screen.get() == Screen::Ride {
             0.6
         } else {
