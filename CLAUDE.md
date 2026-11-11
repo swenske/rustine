@@ -116,7 +116,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without
-  administrator rights; `/S /UPDATE` is what the game runs to update itself
+  administrator rights; `/S /UPDATE /STAY` is what the game runs to update itself
+  while it stays open (the installer moves the running game aside and says
+  how far it is; `/S /UPDATE` alone, which waits for the game to close and
+  starts it again, is what games up to 0.16 run and must keep working)
   (`crates/client/src/update.rs`: a minisign-signed manifest, a strictly
   newer version, a download checked against it). A change to either goes
   through `make test-self-update` (Wine, two release builds), and

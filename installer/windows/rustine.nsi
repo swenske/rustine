@@ -9,11 +9,20 @@
 ; %LOCALAPPDATA%\Programs\Rustine and its uninstall entry to the user's own
 ; registry. That is also what lets the game update itself:
 ;
+;   rustine-setup.exe /S /UPDATE /STAY
+;
+; installs silently over a game that stays open: a running executable
+; cannot be written over, but it can be renamed, so it is moved aside
+; (rustine.old.exe) and the new one put in its place. The installer says
+; how far it is in a file next to itself (install.progress, 0 to 100),
+; leaves the desktop alone and starts nothing: the game shows the progress
+; and starts the new one when its player says so. The new game removes
+; what was moved aside.
+;
 ;   rustine-setup.exe /S /UPDATE
 ;
-; installs silently over a game that is still closing (it waits for the
-; executable to be released), leaves the desktop alone and starts the game
-; again.
+; is what games up to 0.16 run: it waits for the game to close, replaces
+; it and starts it again.
 
 Unicode true
 Target amd64-unicode
@@ -101,15 +110,48 @@ LangString LightMode ${LANG_GERMAN} "leichter Modus"
 !macroend
 
 Var Update
+Var Stay
 
 Function .onInit
-  ; /UPDATE: the game is updating itself.
+  ; /UPDATE: the game is updating itself. /STAY: and stays open meanwhile.
   StrCpy $Update "0"
+  StrCpy $Stay "0"
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/UPDATE" $1
   ${IfNot} ${Errors}
     StrCpy $Update "1"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/STAY" $1
+  ${IfNot} ${Errors}
+    StrCpy $Stay "1"
+  ${EndIf}
+FunctionEnd
+
+; Says how far the installation is, for the game that waits for it.
+!macro Mark PERCENT
+  ${If} $Stay == "1"
+    ClearErrors
+    FileOpen $9 "$EXEDIR\install.progress" w
+    ${IfNot} ${Errors}
+      FileWrite $9 "${PERCENT}"
+      FileClose $9
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Moves the executable of a game that runs out of the way of the new one.
+; One left by an earlier update goes first: that game has long closed.
+Function MoveGameAside
+  Delete "$INSTDIR\rustine.old.exe"
+  ${If} ${FileExists} "$INSTDIR\rustine.exe"
+    ClearErrors
+    Rename "$INSTDIR\rustine.exe" "$INSTDIR\rustine.old.exe"
+    ${If} ${Errors}
+      SetErrorLevel 3
+      Abort "$(StillOpen)"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
@@ -144,14 +186,36 @@ Function WaitForGame
 FunctionEnd
 
 Section "${APP}"
-  Call WaitForGame
+  !insertmacro Mark 5
+  ${If} $Stay == "1"
+    Call MoveGameAside
+  ${Else}
+    Call WaitForGame
+  ${EndIf}
+  !insertmacro Mark 15
   SetOutPath "$INSTDIR"
+  ; A game that could not be written is said, not asked about: nobody is
+  ; there to answer during an update.
+  SetOverwrite try
+  ClearErrors
   File "/oname=rustine.exe" "${EXE}"
+  ${If} ${Errors}
+    ${If} $Stay == "1"
+      ; Back to the game that was there.
+      Delete "$INSTDIR\rustine.exe"
+      Rename "$INSTDIR\rustine.old.exe" "$INSTDIR\rustine.exe"
+    ${EndIf}
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
+  SetOverwrite on
+  !insertmacro Mark 75
   File "/oname=LICENSE.txt" "${ROOT}/LICENSE"
 !ifdef NOTICES
   File "/oname=THIRD-PARTY-NOTICES.txt" "${NOTICES}"
 !endif
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  !insertmacro Mark 85
 
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\rustine.exe"
@@ -161,6 +225,7 @@ Section "${APP}"
   ${If} $Update == "0"
     CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\rustine.exe"
   ${EndIf}
+  !insertmacro Mark 92
 
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP}"
@@ -175,11 +240,14 @@ Section "${APP}"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
+  !insertmacro Mark 100
 SectionEnd
 
 Function .onInstSuccess
-  ; An update started from the game goes back to the game.
+  ; An update started from a game that closed goes back to the game. One
+  ; that stayed open starts the new game itself, when its player says so.
   ${If} $Update == "1"
+  ${AndIf} $Stay == "0"
     Exec '"$INSTDIR\rustine.exe"'
   ${EndIf}
 FunctionEnd
@@ -188,6 +256,7 @@ FunctionEnd
 ; are theirs: uninstalling leaves them.
 Section "Uninstall"
   Delete "$INSTDIR\rustine.exe"
+  Delete "$INSTDIR\rustine.old.exe"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"

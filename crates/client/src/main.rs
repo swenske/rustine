@@ -84,8 +84,14 @@ pub struct Args {
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,
+    /// Install a newer version and start again without asking: for a
+    /// machine nobody sits at, and for the test of the update.
+    #[arg(long, hide = true)]
+    pub unattended_update: bool,
     /// Open on a screen that otherwise takes a server and an account in
-    /// the right state to reach, to look at it: `update`, `register`,
+    /// the right state to reach, to look at it: `update` (and
+    /// `update-required`, `-download`, `-install`, `-ready`, `-failed`),
+    /// `register`,
     /// `unverified`, `pending`, `directory`, `locker`, `routes`, `rides`
     /// (the menu of somebody who rode), `activity`, `settings` or
     /// `settings-new` (before Strava is linked); `ride` starts a ride as

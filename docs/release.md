@@ -51,8 +51,9 @@ updates itself: that is what development builds and forks are.
 
 After a change to the updater or to the installer, `make test-self-update`
 plays the whole thing under Wine: an installed game finds the next version,
-refuses it when it is signed with another key, then downloads it, installs
-it and starts again. It builds the game twice, so it is slow.
+refuses it when it is signed with another key, leaves it alone until it is
+asked for, then downloads it, installs it over itself and starts the new
+game. It builds the game twice, so it is slow.
 
 ## Publishing
 
@@ -70,7 +71,7 @@ The server serves its `--download-dir` under `/download/`.
    minisign -S -s update.key -m latest.json -t "rustine 0.4.0"
    ```
 
-   The notes are what the game shows while it updates: in French first,
+   The notes are what the game shows when it offers the update: in French first,
    then in English and in German. A game reads its own language, and the
    French ones when its own is missing.
 
@@ -90,12 +91,38 @@ At start, unless `--no-update` or `--demo`, the game fetches `latest.json`
 and `latest.json.minisig` from `RUSTINE_UPDATE_URL`. It goes on only if the
 signature is from one of its keys, the manifest is Rustine's stable channel
 and the version is strictly newer than its own, so an old release cannot be
-pushed back. It then downloads the installer, which must be served from
-under `RUSTINE_UPDATE_URL`, checks its size and SHA-256 against the
-manifest, and runs it with `/S /UPDATE`: the installer waits for the game
-to close, replaces it and starts it again. A version that fails to install
-is not tried again by itself for six hours; the player can retry or carry
-on.
+pushed back.
+
+It then says so, with the notes of the release, and installs nothing
+before its player clicks "Update". "Later" leaves a line in the menus, with
+the way back to the offer.
+
+Asked to, it downloads the installer, which must be served from under
+`RUSTINE_UPDATE_URL`, checks its size and SHA-256 against the manifest, and
+runs it with `/S /UPDATE /STAY` while it stays open: the installer moves
+the running game aside (`rustine.old.exe`: Windows lets a running program
+be renamed, not written over), puts the new one in its place, and says how
+far it is in `install.progress`, next to itself. The game shows two bars,
+the download then the installation, and a "Restart" button when both are
+done: the new game starts, the old one closes, and the new one removes
+what was moved aside. An installer that fails puts the old game back, and
+the player can try again or carry on.
+
+An update can be one the game does not go on without, with no "Later":
+
+- `RUSTINE_MIN_VERSION=x.y.z scripts/make-manifest.sh …` writes
+  `"min_version"` in the manifest: games older than `x.y.z` offer the
+  update and nothing else. For the day an old game can no longer play;
+- a server started with `--min-client` turns away games older than a
+  version: a game that put the update off is offered it again when it
+  meets such a server, and may still choose another server.
+
+Games up to 0.16 knew none of this: they installed a newer version as
+soon as they saw it, with `/S /UPDATE`, which the installer still takes
+(it waits for the game to close, replaces it and starts it again).
+
+`--unattended-update` makes a game install what it finds and start again
+without asking: for a machine nobody sits at, and for the test above.
 
 On the server, `--min-client` turns away games older than a version, for
 the day the protocol has to change.

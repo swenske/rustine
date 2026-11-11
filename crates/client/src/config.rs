@@ -10,8 +10,6 @@ use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
-use crate::update::Attempt;
-
 /// What the routes of a country are sorted by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,9 +58,6 @@ pub struct Config {
     /// The order the list of routes was left in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes_sort: Option<RouteSort>,
-    /// The update tried last.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_attempt: Option<Attempt>,
 }
 
 fn path() -> Option<PathBuf> {

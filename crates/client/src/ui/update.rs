@@ -1,17 +1,23 @@
-//! What the player sees of an update: its progress, and what to do when it
-//! does not go through.
+//! What the player sees of an update: that there is one, how far its
+//! download and its installation are, and the button that starts the new
+//! game. Nothing here happens without a click.
 
 use bevy_egui::egui::{self, RichText};
 use rustine_net::version::Version;
 
 use super::theme::{Footer, FooterAction, MUTED, card, primary, show_error};
 use crate::i18n::{language, t, tr};
-use crate::update::{Offer, Stage};
+use crate::update::{Offer, Stage, Updater};
 
 /// What the player decided on the update screen.
 pub enum Choice {
-    Retry(Offer),
-    Continue,
+    /// Download and install it: the first time, or again.
+    Install(Offer),
+    /// Go on with this version for now.
+    Later,
+    /// Start the game that was just installed.
+    Restart,
+    Quit,
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -30,15 +36,78 @@ fn share(received: u64, total: u64) -> f32 {
     }
 }
 
-/// The screen an update takes while it downloads, installs, or waits for
-/// a decision.
+fn bar(ui: &mut egui::Ui, name: &str, done: f32, detail: &str) {
+    ui.label(RichText::new(name).small().color(MUTED));
+    ui.add(
+        egui::ProgressBar::new(done)
+            .desired_height(18.0)
+            .corner_radius(9),
+    );
+    if !detail.is_empty() {
+        ui.label(RichText::new(detail).small().color(MUTED));
+    }
+}
+
+/// The two things an update is made of, and how far each is: the
+/// download, in bytes, then the installation, as the installer says.
+fn progress(ui: &mut egui::Ui, offer: &Offer, received: u64, installed: u8) {
+    let total = offer.asset.as_ref().map_or(0, |asset| asset.size);
+    let so_far = tr!(
+        "update.download_progress",
+        received = megabytes(received),
+        total = megabytes(total)
+    );
+    bar(ui, t("update.download"), share(received, total), &so_far);
+    ui.add_space(2.0);
+    bar(
+        ui,
+        t("update.installation"),
+        f32::from(installed.min(100)) / 100.0,
+        "",
+    );
+}
+
+/// Enter does what the screen's main button does.
+fn confirmed(ui: &egui::Ui) -> bool {
+    ui.input(|input| input.key_pressed(egui::Key::Enter))
+}
+
+/// The screen an update takes from the moment it is offered to the
+/// moment the new game is started, or the player puts it off.
 pub fn screen(
     ctx: &egui::Context,
-    stage: &Stage,
+    updater: &Updater,
     footer: &Footer,
 ) -> (Option<Choice>, Option<FooterAction>) {
     let mut choice = None;
-    let action = match stage {
+    let may_wait = updater.may_wait();
+    // The way out of an update: later, or out of the game when this
+    // version may not go on.
+    let way_out = |ui: &mut egui::Ui, choice: &mut Option<Choice>| {
+        if may_wait {
+            if ui.button(t("update.later")).clicked() {
+                *choice = Some(Choice::Later);
+            }
+        } else if ui.button(t("menu.quit")).clicked() {
+            *choice = Some(Choice::Quit);
+        }
+    };
+    let whole = |offer: &Offer| offer.asset.as_ref().map_or(0, |asset| asset.size);
+    let action = match &updater.stage {
+        Stage::Offered(offer) => {
+            let subtitle = match updater.needed_by_server() {
+                _ if offer.required => tr!("update.required", version = offer.version),
+                Some(needed) => tr!("update.needed_by_server", version = needed),
+                None => tr!("update.offered", version = offer.version),
+            };
+            card(ctx, t("update.title"), &subtitle, footer, |ui| {
+                notes(ui, offer);
+                if primary(ui, t("update.install"), true) || confirmed(ui) {
+                    choice = Some(Choice::Install(offer.clone()));
+                }
+                way_out(ui, &mut choice);
+            })
+        }
         Stage::Downloading { offer, received } => card(
             ctx,
             t("update.title"),
@@ -46,32 +115,31 @@ pub fn screen(
             footer,
             |ui| {
                 notes(ui, offer);
-                let total = offer.asset.as_ref().map_or(0, |asset| asset.size);
-                ui.add(
-                    egui::ProgressBar::new(share(*received, total))
-                        .desired_height(18.0)
-                        .corner_radius(9),
-                );
-                ui.label(
-                    RichText::new(tr!(
-                        "update.progress",
-                        received = megabytes(*received),
-                        total = megabytes(total)
-                    ))
-                    .color(MUTED),
-                );
+                progress(ui, offer, *received, 0);
             },
         ),
-        Stage::Installing(offer) => card(
+        Stage::Installing { offer, percent } => card(
             ctx,
             t("update.title"),
-            &tr!("update.installing", version = offer.version),
+            &tr!("update.arriving", version = offer.version),
             footer,
             |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(t("update.restarting"));
-                });
+                notes(ui, offer);
+                progress(ui, offer, whole(offer), *percent);
+                ui.label(RichText::new(t("update.stay")).small().color(MUTED));
+            },
+        ),
+        Stage::Ready(offer) => card(
+            ctx,
+            t("update.title"),
+            &tr!("update.ready", version = offer.version),
+            footer,
+            |ui| {
+                progress(ui, offer, whole(offer), 100);
+                ui.label(t("update.ready_hint"));
+                if primary(ui, t("update.restart"), true) || confirmed(ui) {
+                    choice = Some(Choice::Restart);
+                }
             },
         ),
         Stage::Failed { offer, reason } => card(
@@ -82,11 +150,9 @@ pub fn screen(
             |ui| {
                 show_error(ui, &Some(reason.clone()));
                 if primary(ui, t("update.retry"), true) {
-                    choice = Some(Choice::Retry(offer.clone()));
+                    choice = Some(Choice::Install(offer.clone()));
                 }
-                if ui.button(t("update.skip")).clicked() {
-                    choice = Some(Choice::Continue);
-                }
+                way_out(ui, &mut choice);
             },
         ),
         Stage::Idle | Stage::Available(_) => None,
@@ -101,12 +167,27 @@ fn notes(ui: &mut egui::Ui, offer: &Offer) {
     }
 }
 
-/// A line for the menus when a newer version exists that this build cannot
-/// install by itself.
-pub fn notice(ui: &mut egui::Ui, newer: Option<Version>) {
-    if let Some(version) = newer {
+/// A newer version the menus have a line about: which, and whether this
+/// build can install it by itself.
+pub type Newer = Option<(Version, bool)>;
+
+/// What the menus say of a newer version that is not on the screen: put
+/// off, or to be fetched from the website by a build that cannot install
+/// it. True when the player asks for it after all.
+pub fn notice(ui: &mut egui::Ui, newer: Newer) -> bool {
+    let Some((version, installs)) = newer else {
+        return false;
+    };
+    if !installs {
         ui.label(RichText::new(tr!("update.available", version = version)).color(MUTED));
+        return false;
     }
+    let mut asked = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(tr!("update.offered", version = version)).color(MUTED));
+        asked = ui.link(t("update.install")).clicked();
+    });
+    asked
 }
 
 #[cfg(test)]

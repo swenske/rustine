@@ -8,6 +8,10 @@
 # https://rustine.example.org/download/windows
 # NOTES say what is new, in French; NOTES_EN and NOTES_DE say it in English
 # and in German. A game reads its own language, and French without it.
+#
+# RUSTINE_MIN_VERSION=x.y.z in the environment makes the release one that
+# games older than x.y.z do not go on without: they offer the update, and
+# "later" is not on offer. For the day an old game can no longer play.
 set -eu
 version=${1:?usage: make-manifest.sh VERSION INSTALLER BASE_URL [NOTES [NOTES_EN [NOTES_DE]]]}
 installer=${2:?the installer file}
@@ -19,14 +23,16 @@ size=$(wc -c < "$installer" | tr -d ' ')
 sha256=$(sha256sum "$installer" | cut -d ' ' -f 1)
 published=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 VERSION=$version NAME=$(basename "$installer") BASE=${base%/} NOTES=$notes \
-NOTES_EN=$notes_en NOTES_DE=$notes_de \
+NOTES_EN=$notes_en NOTES_DE=$notes_de MIN_VERSION=${RUSTINE_MIN_VERSION:-} \
 SIZE=$size SHA256=$sha256 PUBLISHED=$published python3 - <<'PY'
 import json, os
 e = os.environ
+required = {"min_version": e["MIN_VERSION"]} if e["MIN_VERSION"] else {}
 print(json.dumps({
     "app": "rustine",
     "channel": "stable",
     "version": e["VERSION"],
+    **required,
     "published_at": e["PUBLISHED"],
     "notes": e["NOTES"],
     "notes_i18n": {lang: text for lang, text in

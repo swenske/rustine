@@ -470,6 +470,7 @@ fn receive(
     mut config: ResMut<Config>,
     mut next: ResMut<NextState<Screen>>,
     recorder: Res<Recorder>,
+    mut updater: ResMut<Updater>,
 ) {
     let mut replies = Vec::new();
     let waited = ui
@@ -494,7 +495,14 @@ fn receive(
             });
     }
     for reply in replies {
-        answer(reply, &mut ui, &mut config, &mut next, &recorder);
+        answer(
+            reply,
+            &mut ui,
+            &mut config,
+            &mut next,
+            &recorder,
+            &mut updater,
+        );
     }
     // A ride reached the server: the list on the menu is no longer the
     // latest.
@@ -528,6 +536,7 @@ fn answer(
     config: &mut Config,
     next: &mut NextState<Screen>,
     recorder: &Recorder,
+    updater: &mut Updater,
 ) {
     match reply {
         Reply::Server(server, Ok(info)) => {
@@ -547,6 +556,8 @@ fn answer(
             if let Some(needed) = needed {
                 ui.error = Some(tr!("connect.too_old", ours = ours, needed = needed));
                 next.set(Screen::Connect);
+                // An update that was put off is what this server asks for.
+                updater.require(needed);
             } else if !initialized {
                 next.set(Screen::Setup);
             } else if let Some(token) = config.token.clone() {
@@ -745,19 +756,30 @@ fn draw(
     // An update has the screen until it is done or declined, but never
     // during a ride.
     if updater.busy() && here != Screen::Ride {
-        let (choice, action) = update::screen(ctx, &updater.stage, &footer);
+        let (choice, action) = update::screen(ctx, &updater, &footer);
         match choice {
-            Some(update::Choice::Retry(offer)) => updater.install(offer, &mut config),
-            Some(update::Choice::Continue) => updater.dismiss(),
+            Some(update::Choice::Install(offer)) => updater.install(offer),
+            Some(update::Choice::Later) => updater.later(),
+            Some(update::Choice::Restart) => {
+                // The new game starts; this one has done its time.
+                if updater.restart() {
+                    exit.write(AppExit::Success);
+                }
+            }
+            Some(update::Choice::Quit) => {
+                exit.write(AppExit::Success);
+            }
             None => {}
         }
         apply_footer(action, &mut config);
         return Ok(());
     }
-    let newer = match &updater.stage {
-        Stage::Available(offer) => Some(offer.version),
+    let newer: update::Newer = match &updater.stage {
+        Stage::Available(offer) => Some((offer.version, updater.installs(offer))),
         _ => None,
     };
+    // The player asks for the update a menu has a line about.
+    let mut update_asked = false;
     let action = match here {
         Screen::Connect => {
             if let Some(directory) = DIRECTORY.filter(|_| !ui_state.directory_asked && !busy) {
@@ -771,7 +793,7 @@ fn draw(
                 t("connect.subtitle_address")
             };
             card(ctx, t("connect.title"), subtitle, &footer, |ui| {
-                update::notice(ui, newer);
+                update_asked |= update::notice(ui, newer);
                 if crashed.0 {
                     ui.label(RichText::new(t("connect.crashed")).color(MUTED));
                 }
@@ -957,7 +979,7 @@ fn draw(
                 &tr!("login.subtitle", name = name),
                 &footer,
                 |ui| {
-                    update::notice(ui, newer);
+                    update_asked |= update::notice(ui, newer);
                     field(ui, t("common.username"), &mut ui_state.username, false, "");
                     let r = field(ui, t("common.password"), &mut ui_state.password, true, "");
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -1020,6 +1042,7 @@ fn draw(
                 &role,
                 &footer,
                 |ui| {
+                    update_asked |= update::notice(ui, newer);
                     if primary(ui, t("menu.ride"), true) {
                         ui_state.tried_from = None;
                         next.set(Screen::Routes);
@@ -1095,6 +1118,9 @@ fn draw(
             None
         }
     };
+    if update_asked {
+        updater.offer_again();
+    }
     apply_footer(action, &mut config);
     Ok(())
 }

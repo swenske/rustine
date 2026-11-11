@@ -1,12 +1,22 @@
-//! The game updating itself, at start.
+//! The game updating itself.
 //!
 //! An official build knows where releases are announced
 //! (`RUSTINE_UPDATE_URL`, set when it is built) and which keys sign those
 //! announcements (`RUSTINE_UPDATE_KEYS`). At start it reads
-//! `latest.json` and its minisign signature there. A newer version is
-//! downloaded, checked against the size and SHA-256 the signed manifest
-//! gives, and installed by running the installer silently, which starts
-//! the game again.
+//! `latest.json` and its minisign signature there, and says so when a
+//! newer version exists. Nothing is installed before the player asks:
+//! the version is then downloaded, checked against the size and SHA-256
+//! the signed manifest gives, and installed by running the installer
+//! silently while the game stays open and shows how far both are. The
+//! player starts the new game when it is there.
+//!
+//! The installer cannot write over a game that runs: it moves the running
+//! executable aside (`rustine.old.exe`, which Windows allows) and puts
+//! the new one in its place. The next game removes what was moved aside.
+//!
+//! An update can be one the game does not go on without: when the release
+//! says so (`min_version` in the manifest), or when the server the player
+//! chose asks for a newer game than this one.
 //!
 //! The signature is what makes this safe: the server the files come from
 //! cannot make the game install anything the release key did not sign, and
@@ -18,19 +28,19 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::Mutex;
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use directories::ProjectDirs;
 use minisign_verify::{PublicKey, Signature};
 use rustine_net::version::Version;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::Args;
-use crate::config::Config;
 use crate::i18n::t;
 
 /// Where releases are announced, e.g. `https://rustine.example.org/download`.
@@ -44,8 +54,17 @@ const CHANNEL: &str = "stable";
 const MANIFEST: &str = "latest.json";
 const MANIFEST_MAX_BYTES: u64 = 64 * 1024;
 const INSTALLER_MAX_BYTES: u64 = 512 * 1024 * 1024;
-/// An update that did not take is not tried again by itself for this long.
-const RETRY_AFTER_S: i64 = 6 * 3600;
+/// What the installer writes how far it is in, next to itself: a number
+/// from 0 to 100. Only Windows has an installer to follow; the tests
+/// follow a stand-in on the others.
+#[cfg_attr(not(windows), allow(dead_code))]
+const MARKS: &str = "install.progress";
+/// The name the installer gives the executable of a game that runs, to
+/// put the new one in its place.
+const MOVED_ASIDE: &str = "rustine.old.exe";
+/// An installer that says nothing for this long is given up.
+#[cfg_attr(not(windows), allow(dead_code))]
+const INSTALL_MAX: Duration = Duration::from_secs(180);
 
 /// The asset of the manifest this build can install by itself.
 const PLATFORM: &str = if cfg!(all(windows, target_arch = "x86_64")) {
@@ -67,6 +86,9 @@ struct Manifest {
     /// reads when its own is not there.
     #[serde(default)]
     notes_i18n: BTreeMap<String, String>,
+    /// Games older than this version do not go on without updating.
+    #[serde(default)]
+    min_version: Option<String>,
     #[serde(default)]
     assets: BTreeMap<String, Asset>,
 }
@@ -90,6 +112,8 @@ pub struct Offer {
     /// What to install it from, when the release has a file for this
     /// platform.
     pub asset: Option<Asset>,
+    /// The release says games as old as this one do not go on without it.
+    pub required: bool,
 }
 
 impl Offer {
@@ -100,15 +124,6 @@ impl Offer {
             .map_or(self.notes.as_str(), String::as_str)
             .trim()
     }
-}
-
-/// The update tried last, remembered in the configuration so that a
-/// version that will not install is not downloaded at every start.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attempt {
-    pub version: String,
-    /// Unix time.
-    pub at: i64,
 }
 
 /// What a manifest offers a game of version `current`: nothing when it is
@@ -132,6 +147,17 @@ fn read_manifest(
     }
     let manifest: Manifest =
         serde_json::from_slice(manifest).map_err(|e| format!("bad manifest: {e}"))?;
+    offer_of(manifest, current, platform, base)
+}
+
+/// What a manifest whose signature was checked offers a game of version
+/// `current`.
+fn offer_of(
+    manifest: Manifest,
+    current: Version,
+    platform: &str,
+    base: &str,
+) -> Result<Option<Offer>, String> {
     if manifest.app != APP || manifest.channel != CHANNEL {
         return Err(format!(
             "the manifest is for {} ({})",
@@ -160,23 +186,19 @@ fn read_manifest(
             return Err("the manifest names a file this build will not fetch".to_string());
         }
     }
+    // A limit this build cannot read is no limit.
+    let required = manifest
+        .min_version
+        .as_deref()
+        .and_then(Version::parse)
+        .is_some_and(|needed| current < needed);
     Ok(Some(Offer {
         version,
         notes: manifest.notes,
         notes_i18n: manifest.notes_i18n,
         asset,
+        required,
     }))
-}
-
-/// Whether an offered version is installed without asking: not when it was
-/// tried recently and the game is still the old one.
-fn install_unasked(offer: &Offer, attempt: Option<&Attempt>, now: i64) -> bool {
-    match attempt {
-        Some(attempt) if attempt.version == offer.version.to_string() => {
-            now - attempt.at >= RETRY_AFTER_S
-        }
-        _ => true,
-    }
 }
 
 fn agent(base: &str, body: Duration) -> ureq::Agent {
@@ -279,27 +301,105 @@ fn updates_dir() -> Option<PathBuf> {
     ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("updates"))
 }
 
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+/// How far an installer says it is: what it last wrote in its marks.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn mark(marks: &Path) -> Option<u8> {
+    let text = fs::read_to_string(marks).ok()?;
+    text.trim()
+        .parse::<u8>()
+        .ok()
+        .map(|percent| percent.min(100))
 }
 
-/// Runs the installer silently; it waits for this game to close, replaces
-/// it and starts it again.
+/// Follows an installer to its end: `progress` gets what it writes in
+/// `marks` as it goes. An installer that fails, or never ends, is an
+/// error.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn watch(mut installer: Child, marks: &Path, progress: impl Fn(u8)) -> Result<(), String> {
+    let started = Instant::now();
+    let mut last = None;
+    loop {
+        let now = mark(marks);
+        if now.is_some() && now != last {
+            last = now;
+            progress(now.unwrap_or(0));
+        }
+        match installer.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(format!("the installer ended with {status}")),
+            Ok(None) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        if started.elapsed() > INSTALL_MAX {
+            let _ = installer.kill();
+            return Err("the installer did not end".to_string());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Runs the installer silently over the running game (`/STAY`: it moves
+/// the game's executable aside rather than wait for the game to close,
+/// says how far it is, and starts nothing when it is done).
 #[cfg(windows)]
-fn start_installer(installer: &Path) -> Result<(), String> {
-    std::process::Command::new(installer)
-        .args(["/S", "/UPDATE"])
+fn run_installer(installer: &Path, progress: impl Fn(u8)) -> Result<(), String> {
+    let marks = installer.with_file_name(MARKS);
+    let _ = fs::remove_file(&marks);
+    let child = std::process::Command::new(installer)
+        .args(["/S", "/UPDATE", "/STAY"])
         .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    watch(child, &marks, progress)
 }
 
 #[cfg(not(windows))]
-fn start_installer(_installer: &Path) -> Result<(), String> {
+fn run_installer(_installer: &Path, _progress: impl Fn(u8)) -> Result<(), String> {
     Err("this platform has no installer".to_string())
+}
+
+/// The game to start once an update is installed, for a game that runs
+/// from `own`: itself when the installer replaced it (it then left the
+/// old one aside), else the one in the place installers put it by
+/// themselves, when there is one.
+fn installed_game(own: &Path, usual: Option<PathBuf>) -> PathBuf {
+    if own.with_file_name(MOVED_ASIDE).exists() {
+        return own.to_path_buf();
+    }
+    usual
+        .filter(|game| game.exists())
+        .unwrap_or_else(|| own.to_path_buf())
+}
+
+/// Puts back the game an installer moved aside and left there, with
+/// nothing in its place: one that was stopped half-way.
+fn put_back(own: &Path) {
+    let old = own.with_file_name(MOVED_ASIDE);
+    if !own.exists() && old.exists() {
+        let _ = fs::rename(old, own);
+    }
+}
+
+/// Where the installer puts the game when nobody chose otherwise.
+fn usual_place() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local).join("Programs/Rustine/rustine.exe"))
+}
+
+/// Removes the game an update moved aside. It may still be closing: a few
+/// tries, then the next start will do.
+fn remove_moved_aside(own: &Path) {
+    let old = own.with_file_name(MOVED_ASIDE);
+    if !old.exists() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for _ in 0..20 {
+            if fs::remove_file(&old).is_ok() || !old.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
 }
 
 /// Where the update is, for the menus.
@@ -308,15 +408,25 @@ pub enum Stage {
     /// Nothing to show: no update, not asked yet, or not this build's
     /// business.
     Idle,
-    /// A newer version exists, but this build cannot install it by itself.
+    /// A newer version exists, and nothing is on the screen about it but
+    /// a line in the menus: this build cannot install it by itself, or
+    /// the player put it off.
     Available(Offer),
+    /// A newer version exists: the player is asked.
+    Offered(Offer),
     Downloading {
         offer: Offer,
         received: u64,
     },
-    /// The installer is running; the game is about to close.
-    Installing(Offer),
-    /// It did not work, or did not take last time: the player chooses.
+    /// The installer is running, and is this far, 0 to 100.
+    Installing {
+        offer: Offer,
+        percent: u8,
+    },
+    /// Installed: the game that runs is the old one until it is started
+    /// again.
+    Ready(Offer),
+    /// It did not work: the player chooses.
     Failed {
         offer: Offer,
         reason: String,
@@ -326,7 +436,12 @@ pub enum Stage {
 enum Event {
     Checked(Result<Option<Offer>, String>),
     Progress(u64),
-    Downloaded(Result<PathBuf, String>),
+    /// The file is here and is the announced one: the installer starts.
+    Downloaded,
+    Installing(u8),
+    Installed,
+    /// What did not work, in the player's words, and why for the log.
+    Failed(&'static str, String),
 }
 
 #[derive(Resource)]
@@ -334,46 +449,136 @@ pub struct Updater {
     pub stage: Stage,
     events: Option<Mutex<mpsc::Receiver<Event>>>,
     base: Option<&'static str>,
+    /// The game that runs, as it was started.
+    own: Option<PathBuf>,
+    /// The version the server the player chose asks for, when it is newer
+    /// than this game.
+    needed_by_server: Option<Version>,
+    /// Updates are installed and the game started again without asking:
+    /// for machines nobody sits at, and for the test of all this.
+    unattended: bool,
 }
 
 impl Updater {
     /// Whether the update has the screen: the menus wait.
     pub fn busy(&self) -> bool {
-        matches!(
-            self.stage,
-            Stage::Downloading { .. } | Stage::Installing(_) | Stage::Failed { .. }
-        )
+        !matches!(self.stage, Stage::Idle | Stage::Available(_))
     }
 
-    /// Carries on without the update.
-    pub fn dismiss(&mut self) {
-        self.stage = Stage::Idle;
-        self.events = None;
+    /// Whether the player may go on without the offered version: not when
+    /// the release says games as old as this one stop here.
+    pub fn may_wait(&self) -> bool {
+        match &self.stage {
+            Stage::Offered(offer) | Stage::Failed { offer, .. } => !offer.required,
+            _ => true,
+        }
+    }
+
+    /// The version the chosen server asks for, when that is why the offer
+    /// is on the screen.
+    pub fn needed_by_server(&self) -> Option<Version> {
+        self.needed_by_server
+    }
+
+    /// Whether this build can install an offer by itself.
+    pub fn installs(&self, offer: &Offer) -> bool {
+        cfg!(windows) && self.base.is_some() && offer.asset.is_some()
+    }
+
+    /// Puts the offer off: the menus keep a line about it.
+    pub fn later(&mut self) {
+        if let Stage::Offered(offer) | Stage::Failed { offer, .. } = &self.stage {
+            self.stage = Stage::Available(offer.clone());
+            self.events = None;
+        }
+    }
+
+    /// Brings back an offer that was put off.
+    pub fn offer_again(&mut self) {
+        if let Stage::Available(offer) = &self.stage {
+            if self.installs(offer) {
+                self.stage = Stage::Offered(offer.clone());
+            }
+        }
+    }
+
+    /// The server the player chose asks for a newer game: the offer that
+    /// was put off, if it is new enough, comes back.
+    pub fn require(&mut self, needed: Version) {
+        self.needed_by_server = Some(needed);
+        if matches!(&self.stage, Stage::Available(offer) if offer.version >= needed) {
+            self.offer_again();
+        }
     }
 
     /// Downloads and installs the offered version.
-    pub fn install(&mut self, offer: Offer, config: &mut Config) {
+    pub fn install(&mut self, offer: Offer) {
         let (Some(base), Some(asset), Some(dir)) = (self.base, offer.asset.clone(), updates_dir())
         else {
             self.stage = Stage::Available(offer);
             return;
         };
-        config.update_attempt = Some(Attempt {
-            version: offer.version.to_string(),
-            at: now(),
-        });
-        let _ = config.save();
         let (tx, rx) = mpsc::channel();
         let version = offer.version;
+        let own = self.own.clone();
         std::thread::spawn(move || {
             let progress = tx.clone();
-            let done = download(base, &asset, version, &dir, move |received| {
+            let downloaded = download(base, &asset, version, &dir, move |received| {
                 let _ = progress.send(Event::Progress(received));
             });
-            let _ = tx.send(Event::Downloaded(done));
+            let installer = match downloaded {
+                Ok(installer) => installer,
+                Err(why) => {
+                    let _ = tx.send(Event::Failed("update.download_failed", why));
+                    return;
+                }
+            };
+            let _ = tx.send(Event::Downloaded);
+            let marks = tx.clone();
+            let installed = run_installer(&installer, move |percent| {
+                let _ = marks.send(Event::Installing(percent));
+            });
+            if let (Err(_), Some(own)) = (&installed, &own) {
+                put_back(own);
+            }
+            let _ = tx.send(match installed {
+                Ok(()) => Event::Installed,
+                Err(why) => Event::Failed("update.install_failed", why),
+            });
         });
         self.events = Some(Mutex::new(rx));
         self.stage = Stage::Downloading { offer, received: 0 };
+    }
+
+    /// Starts the game that was just installed, with what this one was
+    /// started with. The caller then closes this one.
+    pub fn restart(&mut self) -> bool {
+        let Stage::Ready(offer) = self.stage.clone() else {
+            return false;
+        };
+        let started = self
+            .own
+            .as_deref()
+            .ok_or_else(|| "this game does not know where it is".to_string())
+            .and_then(|own| {
+                let game = installed_game(own, usual_place());
+                info!("starting {}", game.display());
+                std::process::Command::new(game)
+                    .args(std::env::args_os().skip(1))
+                    .spawn()
+                    .map_err(|e| e.to_string())
+            });
+        match started {
+            Ok(_) => true,
+            Err(why) => {
+                warn!("the updated game did not start: {why}");
+                self.stage = Stage::Failed {
+                    offer,
+                    reason: t("update.restart_failed").to_string(),
+                };
+                false
+            }
+        }
     }
 }
 
@@ -385,6 +590,9 @@ impl Plugin for UpdatePlugin {
             stage: Stage::Idle,
             events: None,
             base: UPDATE_URL,
+            own: std::env::current_exe().ok(),
+            needed_by_server: None,
+            unattended: false,
         })
         .add_systems(Startup, start)
         .add_systems(Update, follow);
@@ -395,38 +603,48 @@ fn current_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version::new(0, 0, 0))
 }
 
-fn start(args: Res<Args>, mut config: ResMut<Config>, mut updater: ResMut<Updater>) {
-    #[cfg(debug_assertions)]
-    if args.preview.as_deref() == Some("update") {
-        // To look at the update screen without a release to install.
-        let asset = Asset {
+/// The update screens without a release to install, to look at them.
+#[cfg(debug_assertions)]
+fn preview(screen: &str) -> Option<Stage> {
+    let mut version = current_version();
+    version.minor += 1;
+    let offer = Offer {
+        version,
+        notes: t("update.preview_notes").to_string(),
+        notes_i18n: BTreeMap::new(),
+        asset: Some(Asset {
             url: String::new(),
-            size: 13_000_000,
+            size: 43_000_000,
             sha256: String::new(),
-        };
-        let mut version = current_version();
-        version.minor += 1;
-        updater.stage = Stage::Downloading {
-            offer: Offer {
-                version,
-                notes: t("update.preview_notes").to_string(),
-                notes_i18n: BTreeMap::new(),
-                asset: Some(asset),
-            },
-            received: 5_200_000,
-        };
+        }),
+        required: screen == "update-required",
+    };
+    Some(match screen {
+        "update" | "update-required" => Stage::Offered(offer),
+        "update-download" => Stage::Downloading {
+            offer,
+            received: 17_200_000,
+        },
+        "update-install" => Stage::Installing { offer, percent: 70 },
+        "update-ready" => Stage::Ready(offer),
+        "update-failed" => Stage::Failed {
+            offer,
+            reason: t("update.download_failed").to_string(),
+        },
+        _ => return None,
+    })
+}
+
+fn start(args: Res<Args>, mut updater: ResMut<Updater>) {
+    #[cfg(debug_assertions)]
+    if let Some(stage) = args.preview.as_deref().and_then(preview) {
+        updater.stage = stage;
         return;
     }
-    // An attempt at a version this build has reached, or passed, is over.
-    let current = current_version();
-    let reached = config
-        .update_attempt
-        .as_ref()
-        .and_then(|attempt| Version::parse(&attempt.version))
-        .is_some_and(|version| version <= current);
-    if reached {
-        config.update_attempt = None;
-        let _ = config.save();
+    // The game an update moved aside to take its place has closed, or is
+    // about to.
+    if let Some(own) = &updater.own {
+        remove_moved_aside(own);
     }
     let (Some(base), Some(keys)) = (UPDATE_URL, UPDATE_KEYS) else {
         return;
@@ -434,10 +652,12 @@ fn start(args: Res<Args>, mut config: ResMut<Config>, mut updater: ResMut<Update
     if args.no_update || args.demo || args.screenshot.is_some() {
         return;
     }
+    updater.unattended = args.unattended_update;
     // Installers of past updates have done their job.
     if let Some(dir) = updates_dir() {
         let _ = fs::remove_dir_all(dir);
     }
+    let current = current_version();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let keys: Vec<&str> = keys.split_whitespace().collect();
@@ -446,11 +666,7 @@ fn start(args: Res<Args>, mut config: ResMut<Config>, mut updater: ResMut<Update
     updater.events = Some(Mutex::new(rx));
 }
 
-fn follow(
-    mut updater: ResMut<Updater>,
-    mut config: ResMut<Config>,
-    mut exit: MessageWriter<AppExit>,
-) {
+fn follow(mut updater: ResMut<Updater>, mut exit: MessageWriter<AppExit>) {
     let events: Vec<Event> = match &updater.events {
         Some(rx) => rx
             .lock()
@@ -469,15 +685,13 @@ fn follow(
             Event::Checked(Ok(Some(offer))) => {
                 info!("version {} is available", offer.version);
                 updater.events = None;
-                if offer.asset.is_none() || !cfg!(windows) {
+                if !updater.installs(&offer) {
                     updater.stage = Stage::Available(offer);
-                } else if install_unasked(&offer, config.update_attempt.as_ref(), now()) {
-                    updater.install(offer, &mut config);
+                } else if updater.unattended {
+                    updater.install(offer);
                 } else {
-                    updater.stage = Stage::Failed {
-                        offer,
-                        reason: t("update.last_try_failed").to_string(),
-                    };
+                    // The player is asked: nothing happens behind their back.
+                    updater.stage = Stage::Offered(offer);
                 }
             }
             Event::Progress(bytes) => {
@@ -485,25 +699,39 @@ fn follow(
                     *received = bytes;
                 }
             }
-            Event::Downloaded(done) => {
+            Event::Downloaded => {
+                if let Stage::Downloading { offer, .. } = updater.stage.clone() {
+                    info!("installing version {}", offer.version);
+                    updater.stage = Stage::Installing { offer, percent: 0 };
+                }
+            }
+            Event::Installing(now) => {
+                if let Stage::Installing { percent, .. } = &mut updater.stage {
+                    *percent = now;
+                }
+            }
+            Event::Installed => {
                 updater.events = None;
-                let Stage::Downloading { offer, .. } = updater.stage.clone() else {
-                    continue;
-                };
-                match done.and_then(|installer| start_installer(&installer)) {
-                    Ok(()) => {
-                        info!("installing version {}", offer.version);
-                        updater.stage = Stage::Installing(offer);
+                if let Stage::Installing { offer, .. } = updater.stage.clone() {
+                    info!("version {} is installed", offer.version);
+                    updater.stage = Stage::Ready(offer);
+                    if updater.unattended && updater.restart() {
                         exit.write(AppExit::Success);
                     }
-                    Err(reason) => {
-                        warn!("update to {}: {reason}", offer.version);
-                        updater.stage = Stage::Failed {
-                            offer,
-                            reason: t("update.download_failed").to_string(),
-                        };
-                    }
                 }
+            }
+            Event::Failed(reason, why) => {
+                updater.events = None;
+                let (Stage::Downloading { offer, .. } | Stage::Installing { offer, .. }) =
+                    updater.stage.clone()
+                else {
+                    continue;
+                };
+                warn!("update to {}: {why}", offer.version);
+                updater.stage = Stage::Failed {
+                    offer,
+                    reason: t(reason).to_string(),
+                };
             }
         }
     }
@@ -633,33 +861,185 @@ mod tests {
     }
 
     #[test]
-    fn a_stuck_update_is_not_retried_at_every_start() {
-        let offer = Offer {
-            version: Version::new(0, 4, 0),
+    fn a_release_can_be_one_old_games_do_not_go_on_without() {
+        // What a signed manifest says, its signature apart.
+        let offered = |min_version: Option<&str>, current: Version| {
+            let mut manifest: Manifest = serde_json::from_slice(MANIFEST_JSON).unwrap();
+            manifest.min_version = min_version.map(str::to_string);
+            offer_of(manifest, current, "windows-x86_64", BASE)
+                .unwrap()
+                .unwrap()
+        };
+        let old = Version::new(0, 3, 0);
+        // Nothing said: an update like any other.
+        assert!(!offered(None, old).required);
+        // Games before 0.3.5 stop here; this one is 0.3.0.
+        assert!(offered(Some("0.3.5"), old).required);
+        assert!(offered(Some("0.4.0"), old).required);
+        // A game that is new enough may put the update off.
+        assert!(!offered(Some("0.3.0"), old).required);
+        assert!(!offered(Some("0.3.5"), Version::new(0, 3, 9)).required);
+        // A limit this build cannot read is no limit.
+        assert!(!offered(Some("soon"), old).required);
+    }
+
+    fn offer(version: Version, required: bool) -> Offer {
+        Offer {
+            version,
             notes: String::new(),
             notes_i18n: BTreeMap::new(),
-            asset: None,
+            asset: Some(Asset {
+                url: format!("{BASE}/windows/setup.exe"),
+                size: 1,
+                sha256: "0".repeat(64),
+            }),
+            required,
+        }
+    }
+
+    fn updater(stage: Stage) -> Updater {
+        Updater {
+            stage,
+            events: None,
+            base: Some(BASE),
+            own: None,
+            needed_by_server: None,
+            unattended: false,
+        }
+    }
+
+    #[test]
+    fn nothing_is_installed_before_the_player_asks() {
+        let newer = offer(Version::new(0, 4, 0), false);
+        // An offer has the screen, and can be put off.
+        let mut asked = updater(Stage::Offered(newer.clone()));
+        assert!(asked.busy() && asked.may_wait());
+        asked.later();
+        assert_eq!(asked.stage, Stage::Available(newer.clone()));
+        assert!(!asked.busy());
+        // One the release says old games stop at cannot.
+        let needed = offer(Version::new(0, 4, 0), true);
+        assert!(!updater(Stage::Offered(needed.clone())).may_wait());
+        let failed = Stage::Failed {
+            offer: needed,
+            reason: String::new(),
         };
-        let attempt = |version: &str, at: i64| Attempt {
-            version: version.to_string(),
-            at,
+        assert!(!updater(failed).may_wait());
+        // Every step of an update has the screen, down to the restart.
+        for stage in [
+            Stage::Downloading {
+                offer: newer.clone(),
+                received: 0,
+            },
+            Stage::Installing {
+                offer: newer.clone(),
+                percent: 40,
+            },
+            Stage::Ready(newer.clone()),
+        ] {
+            assert!(updater(stage).busy());
+        }
+        assert!(!updater(Stage::Idle).busy());
+        // Without a game to restart, "ready" says it could not.
+        let mut ready = updater(Stage::Ready(newer));
+        assert!(!ready.restart());
+        assert!(matches!(ready.stage, Stage::Failed { .. }));
+    }
+
+    #[test]
+    fn a_server_that_asks_for_a_newer_game_brings_the_offer_back() {
+        let newer = offer(Version::new(0, 4, 0), false);
+        let mut put_off = updater(Stage::Available(newer.clone()));
+        // The offered version is not enough for that server: no use
+        // offering it.
+        put_off.require(Version::new(0, 5, 0));
+        assert_eq!(put_off.stage, Stage::Available(newer.clone()));
+        assert_eq!(put_off.needed_by_server(), Some(Version::new(0, 5, 0)));
+        put_off.require(Version::new(0, 4, 0));
+        // Only a build that installs by itself asks: the others keep
+        // their line in the menus.
+        if cfg!(windows) {
+            assert_eq!(put_off.stage, Stage::Offered(newer));
+        } else {
+            assert_eq!(put_off.stage, Stage::Available(newer));
+        }
+    }
+
+    #[test]
+    fn the_game_to_start_is_the_one_just_installed() {
+        let dir = temp_dir("restart");
+        fs::create_dir_all(dir.join("usual")).unwrap();
+        let own = dir.join("rustine.exe");
+        let usual = dir.join("usual/rustine.exe");
+        fs::write(&own, b"new").unwrap();
+        // Run from somewhere of its own, and nothing in the usual place.
+        assert_eq!(installed_game(&own, Some(usual.clone())), own);
+        assert_eq!(installed_game(&own, None), own);
+        // The installer put the game in the usual place.
+        fs::write(&usual, b"new").unwrap();
+        assert_eq!(installed_game(&own, Some(usual.clone())), usual);
+        // It replaced the game that runs: the old one is aside, the new
+        // one where the old was.
+        fs::write(dir.join(MOVED_ASIDE), b"old").unwrap();
+        assert_eq!(installed_game(&own, Some(usual)), own);
+        // An installer stopped half-way left the old game aside and none
+        // in its place: it goes back. One that did its work is left alone.
+        put_back(&own);
+        assert_eq!(fs::read(&own).unwrap(), b"new");
+        fs::remove_file(&own).unwrap();
+        put_back(&own);
+        assert_eq!(fs::read(&own).unwrap(), b"old");
+        assert!(!dir.join(MOVED_ASIDE).exists());
+        fs::write(dir.join(MOVED_ASIDE), b"old").unwrap();
+        // The next game removes what was moved aside.
+        remove_moved_aside(&own);
+        for _ in 0..50 {
+            if !dir.join(MOVED_ASIDE).exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!dir.join(MOVED_ASIDE).exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_installer_is_followed_to_its_end() {
+        let dir = temp_dir("install");
+        fs::create_dir_all(&dir).unwrap();
+        let marks = dir.join(MARKS);
+        let run = |script: String| {
+            std::process::Command::new("sh")
+                .args(["-c", &script])
+                .spawn()
+                .unwrap()
         };
-        assert!(install_unasked(&offer, None, 1_000_000));
-        assert!(install_unasked(
-            &offer,
-            Some(&attempt("0.3.9", 999_990)),
-            1_000_000
-        ));
-        assert!(!install_unasked(
-            &offer,
-            Some(&attempt("0.4.0", 999_990)),
-            1_000_000
-        ));
-        assert!(install_unasked(
-            &offer,
-            Some(&attempt("0.4.0", 1_000_000 - RETRY_AFTER_S)),
-            1_000_000
-        ));
+        // One that says how far it is, then ends well.
+        let at = marks.display();
+        let steps = format!(
+            "echo 15 > {at}; sleep 0.3; echo 70 > {at}; sleep 0.3; echo 100 > {at}; sleep 0.2"
+        );
+        let seen = Mutex::new(Vec::new());
+        let done = watch(run(steps), &marks, |percent| {
+            seen.lock().unwrap().push(percent)
+        });
+        assert_eq!(done, Ok(()));
+        assert_eq!(*seen.lock().unwrap(), [15, 70, 100]);
+        // One that fails: said, whatever it wrote.
+        let failed = watch(run(format!("echo 40 > {at}; exit 2")), &marks, |_| {});
+        assert!(failed.is_err());
+        // Marks that are not a number say nothing.
+        fs::write(&marks, "soon").unwrap();
+        assert_eq!(mark(&marks), None);
+        fs::write(&marks, "-3\n").unwrap();
+        assert_eq!(mark(&marks), None);
+        // More than done is done.
+        fs::write(&marks, " 250\n").unwrap();
+        assert_eq!(mark(&marks), Some(100));
+        fs::write(&marks, " 85\r\n").unwrap();
+        assert_eq!(mark(&marks), Some(85));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Serves `body` once over HTTP on a local port.

@@ -4,9 +4,13 @@
 # installer's own logic:
 #
 #   1. a silent install, and what it leaves: files, shortcuts, registry;
-#   2. a silent update over a "game" that is still running: the installer
-#      must wait for it, then replace it and start the game again;
-#   3. a silent uninstall.
+#   2. a silent update over a "game" that is still running, as games up to
+#      0.16 ask for it: the installer must wait for it, then replace it
+#      and start the game again;
+#   3. a silent update over a "game" that stays open, as games ask for it
+#      now: the installer must not wait, move the game aside, say how far
+#      it is, and start nothing;
+#   4. a silent uninstall.
 #
 #   test-with-wine.sh dist/rustine-setup-0.3.0.exe
 #
@@ -71,10 +75,36 @@ done
 echo "game started again: $(head -c 120 "$logs/rustine.log" | head -n 1)"
 wineserver -k 2>/dev/null || true
 
+step "update over a game that stays open"
+rm -f "$logs/rustine.log"
+cp "$work/sleeper.exe" "$app/rustine.exe"
+run wine "$app/rustine.exe" &
+sleep 3
+marks=$(dirname "$installer")/install.progress
+rm -f "$marks"
+start=$(date +%s)
+run wine "$installer" /S /UPDATE /STAY || fail "the update exited with $?"
+waited=$(( $(date +%s) - start ))
+[ "$waited" -lt 6 ] || fail "the update waited for the game ($waited s) instead of moving it aside"
+[ "$(wc -c < "$app/rustine.exe")" -eq "$real_size" ] || fail "the game was not replaced"
+[ "$(wc -c < "$app/rustine.old.exe")" -eq "$(wc -c < "$work/sleeper.exe")" ] || fail "the running game was not moved aside"
+[ "$(cat "$marks")" = "100" ] || fail "the installer did not say it was done: $(cat "$marks" 2>/dev/null)"
+[ ! -e "$profile/Desktop/Rustine.lnk" ] || fail "an update must leave the desktop alone"
+sleep 4
+[ ! -s "$logs/rustine.log" ] || fail "an update over a game that stays open must not start the game"
+echo "replaced in $waited s, the running game moved aside, nothing started"
+wineserver -k 2>/dev/null || true
+# The next update finds what the last one moved aside, and clears it.
+run wine "$installer" /S /UPDATE /STAY || fail "the second update exited with $?"
+[ ! -e "$app/rustine.old.exe" ] || [ "$(wc -c < "$app/rustine.old.exe")" -eq "$real_size" ] \
+    || fail "what the first update moved aside is still there"
+rm -f "$marks"
+
 step "silent uninstall"
 run wine "$app/uninstall.exe" /S || fail "the uninstaller exited with $?"
 sleep 3
 [ ! -e "$app/rustine.exe" ] || fail "rustine.exe is still there"
+[ ! -e "$app/rustine.old.exe" ] || fail "rustine.old.exe is still there"
 [ ! -e "$menu/Rustine.lnk" ] || fail "the Start menu shortcut is still there"
 if run wine reg query "$key" >/dev/null 2>&1; then fail "the uninstall entry is still there"; fi
 [ -d "$logs" ] || fail "uninstalling must leave the player's logs"
