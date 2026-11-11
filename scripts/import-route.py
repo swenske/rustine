@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Turns a GPX track into a Rustine route: the road, the relief around it and what stands on it.
 
-    import-route.py TRACK.gpx OUT.json [CACHE_DIR]
+    import-route.py TRACK.gpx OUT.json [CACHE_DIR] [--name NAME]
+
+The route is called NAME, or as the track is in the GPX file.
 
 Everything comes from public data of the French mapping agency (IGN, Licence Ouverte 2.0), fetched once
 into CACHE_DIR (default: OUT.json's name + ".cache") from its Géoplateforme, for the track's surroundings:
@@ -15,14 +17,19 @@ What is asked of the servers is a rectangle around the track, 800 m wider and ro
 """
 import array, base64, json, math, os, random, re, struct, sys, time, urllib.parse, urllib.request
 
-if len(sys.argv) < 3:
+args, name_given = sys.argv[1:], None
+if "--name" in args[:-1]:
+    name_given = args[args.index("--name") + 1]
+    del args[args.index("--name"):args.index("--name") + 2]
+if len(args) < 2 or any(a.startswith("--") for a in args):
     sys.exit(__doc__)
-gpx_path, out_path = sys.argv[1], sys.argv[2]
-cache = sys.argv[3] if len(sys.argv) > 3 else out_path + ".cache"
+gpx_path, out_path = args[0], args[1]
+cache = args[2] if len(args) > 2 else out_path + ".cache"
 random.seed(20261111)
 CELL = 10.0          # terrain grid, metres
 STEP = 4.0           # spacing of the route's points, metres
 ROAD_HALF = 2.75     # half the width of the route's road
+SHOULDER = 0.9       # and the shoulder on each side of it
 RES = 5              # the rasters' resolution, metres
 PAD = 800            # how far around the track the world goes, metres
 
@@ -114,7 +121,7 @@ BASE = math.floor(min(MNT))
 NX, NZ = int((XMAX - XMIN) / CELL), int((YMAX - YMIN) / CELL)        # cells; nodes are one more each way
 
 # ---------------------------------------------------------------- the track, snapped to the roads
-name = (re.findall(r"<trk>.*?<name>([^<]*)</name>", text, re.S) or re.findall(r"<name>([^<]*)</name>", text) or ["Route"])[0].strip()
+name = name_given or (re.findall(r"<trk>.*?<name>([^<]*)</name>", text, re.S) or re.findall(r"<name>([^<]*)</name>", text) or ["Route"])[0].strip()
 track = [local(e, n) for e, n in track_l93]
 closed = math.dist(track[0], track[-1]) < 30
 
@@ -205,6 +212,8 @@ for i in range(count if closed else count + 1):
     pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     k = min(seg, len(on_bridge) - 1)
     bridge_at.append(bridge_y[k] if on_bridge[k] else None)
+# A bridge is one when its deck is well above the ground: over a stream in a pipe, the road is on the ground.
+bridge_at = [by if by is not None and by - sample(MNT, x, z) > 1.0 else None for (x, z), by in zip(pts, bridge_at)]
 # Heights: the terrain's, the road's own on a bridge; then smoothed, as a road is.
 raw_y = [by if by is not None else sample(MNT, x, z) for (x, z), by in zip(pts, bridge_at)]
 # Twice over some forty metres each way: a road has no kinks.
@@ -215,12 +224,35 @@ print(f"route: {LENGTH/1000:.2f} km, {len(pts)} points, {min(ys):.0f}..{max(ys):
 
 route_hash = Hash(25.0)
 for i, (x, z) in enumerate(pts): route_hash.add(x, z, i)
-def route_distance(x, z, reach=1):
-    best = (1e9, -1)
+def to_segment(x, z, a, b):
+    """The distance from (x, z) to the segment from a to b, and the point of the segment it is measured to."""
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz or 1e-9)))
+    px, pz = a[0] + dx * t, a[1] + dz * t
+    return math.hypot(x - px, z - pz), px, pz
+
+def beside(i):
+    """The route's segments on each side of its point i."""
+    for a, b in ((i - 1, i), (i, i + 1)):
+        if closed: yield a % len(pts), b % len(pts)
+        elif a >= 0 and b < len(pts): yield a, b
+
+def off_the_line(x, z, reach=1):
+    """How far (x, z) is from the route's line, the nearest of the route's points, the way from the line to
+    (x, z), and the side of the road it is on (1 or -1)."""
+    near = (1e9, -1)
     for i in route_hash.near(x, z, reach):
         d = math.hypot(pts[i][0] - x, pts[i][1] - z)
-        if d < best[0]: best = (d, i)
-    return best
+        if d < near[0]: near = (d, i)
+    if near[1] < 0: return 1e9, -1, 0.0, 0.0, 1
+    d, px, pz, a, b = min(to_segment(x, z, pts[a], pts[b]) + (a, b) for a, b in beside(near[1]))
+    dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
+    if d > 1e-6: return d, near[1], (x - px) / d, (z - pz) / d, (1 if dx * (z - pz) - dz * (x - px) >= 0 else -1)
+    l = math.hypot(dx, dz) or 1.0                                     # on the line itself: say, to one side
+    return 0.0, near[1], dz / l, -dx / l, -1
+
+def route_distance(x, z, reach=1):
+    return off_the_line(x, z, reach)[:2]
 
 # ---------------------------------------------------------------- the terrain: heights at the nodes, a bench under the road
 heights = [0.0] * ((NX + 1) * (NZ + 1))
@@ -238,6 +270,33 @@ for j in range(NZ + 1):
             t = t * t * (3 - 2 * t)
             heights[j * (NX + 1) + i] = (ys[k] - 0.12) * (1 - t) + heights[j * (NX + 1) + i] * t
             benched += 1
+
+# The ground is stored to the decimetre; and nowhere does it stand above the road, whatever the data say
+# (a bridge the terrain model knows nothing of, a bank steeper than the bench).
+heights = [BASE + round((h - BASE) * 10) / 10 for h in heights]
+def ground(x, z):
+    fx, fz = (x - X0) / CELL, (z - Z0) / CELL
+    i, j = min(max(int(fx), 0), NX - 1), min(max(int(fz), 0), NZ - 1)
+    tx, tz = fx - i, fz - j
+    k = j * (NX + 1) + i
+    return (heights[k] * (1 - tx) + heights[k + 1] * tx) * (1 - tz) + (heights[k + NX + 1] * (1 - tx) + heights[k + NX + 2] * tx) * tz
+carved = 0
+for _ in range(8):
+    again = False
+    for i, (x, z) in enumerate(pts):
+        (a, b) = next(beside(i))
+        dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
+        l = math.hypot(dx, dz) or 1.0
+        for off in (-ROAD_HALF - SHOULDER, -ROAD_HALF, -ROAD_HALF / 2, 0.0, ROAD_HALF / 2, ROAD_HALF, ROAD_HALF + SHOULDER):
+            px, pz = x - dz / l * off, z + dx / l * off
+            over = ground(px, pz) - (ys[i] - 0.1)
+            if over > 1e-6:
+                ci, cj = min(max(int((px - X0) / CELL), 0), NX - 1), min(max(int((pz - Z0) / CELL), 0), NZ - 1)
+                drop = math.ceil(over * 10) / 10
+                for k in (cj * (NX + 1) + ci, cj * (NX + 1) + ci + 1, (cj + 1) * (NX + 1) + ci, (cj + 1) * (NX + 1) + ci + 1):
+                    heights[k] -= drop
+                carved += 1; again = True
+    if not again: break
 
 # How far from the route, per 40 m block: what is worth detail.
 BLOCK = 40.0
@@ -320,15 +379,46 @@ for name_, kind in (("sport", SPORT), ("cimetiere", CEMETERY), ("eau", WATER)):
         def paint(k, kind=kind): cover[k] = kind; detail[k] = 0
         for poly in rings_of(f): fill(poly, CELL, X0, Z0, NX, NZ, paint)
 
-# The verge: grass along the road, whatever grows behind it.
+# The verge: grass along the road, whatever grows behind it. Water stays under a bridge, and nowhere else
+# does it come up to the road.
 for j in range(NZ):
     for i in range(NX):
-        if cover[j * NX + i] not in (WATER,) and route_distance(X0 + i * CELL, Z0 + j * CELL)[0] < ROAD_HALF + 6.5:
-            cover[j * NX + i] = GRASS; detail[j * NX + i] = 8 << 4
+        d, k = route_distance(X0 + i * CELL, Z0 + j * CELL)
+        if cover[j * NX + i] == WATER:
+            if d >= ROAD_HALF + SHOULDER + CELL or bridge_at[k] is not None: continue
+        elif d >= ROAD_HALF + 6.5: continue
+        cover[j * NX + i] = GRASS; detail[j * NX + i] = 8 << 4
 
 # ---------------------------------------------------------------- buildings; the ground around them is garden
 KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5}
-buildings, pushed = [], 0
+buildings, pushed, removed = [], 0, 0
+CLEAR = ROAD_HALF + SHOULDER + 0.35                  # from the road's middle to the nearest wall
+
+def off_the_road(ring):
+    """The outline, moved back if need be until no wall of it is on the road or its shoulders: the route's road
+    is wider than many a village street. None when the road goes through the building."""
+    moved = 0.0
+    for _ in range(6):
+        cx, cz = sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(z for _, z in ring[:-1]) / (len(ring) - 1)
+        radius = max(math.hypot(x - cx, z - cz) for x, z in ring)
+        reach = 1 + int((radius + CLEAR) / 25.0)
+        middle, _, ux, uz, _ = off_the_line(cx, cz, reach)
+        if middle > radius + CLEAR: return ring, moved
+        worst = None
+        for a, b in zip(ring, ring[1:]):
+            pieces = max(1, int(math.ceil(math.dist(a, b))))
+            for q in range(pieces):
+                d, _, vx, vz, _ = off_the_line(a[0] + (b[0] - a[0]) * q / pieces, a[1] + (b[1] - a[1]) * q / pieces)
+                if d < CLEAR:
+                    side = d * (vx * ux + vz * uz)           # how far on the building's own side of the road
+                    worst = side if worst is None else min(worst, side)
+        if worst is None: return ring, moved
+        if middle < 0.5: return None, moved
+        step_back = CLEAR - worst + 0.05
+        moved += step_back
+        if moved > 9.0: return None, moved
+        ring = [(x + ux * step_back, z + uz * step_back) for x, z in ring]
+    return None, moved
 roof_mask = bytearray(W * H)                         # at the rasters' own 5 m: where a roof is, a tree is not
 def area_of(ring): return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
 for f in load("batiment"):
@@ -342,12 +432,10 @@ for f in load("batiment"):
         for x, z in ring:                            # and the pixels its corners touch
             c, r = int((x - X0) / RES), int((z - Z0) / RES)
             if 0 <= c < W and 0 <= r < H: roof_mask[r * W + c] = 1
-        probes = ring[:-1] + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(ring, ring[1:])]
-        d, k, at = min((route_distance(x, z) + ((x, z),)) for x, z in probes)
-        if d < ROAD_HALF + 1.4 and d > 0.01:
-            push = (ROAD_HALF + 1.4 - d) / d
-            dx, dz = (at[0] - pts[k][0]) * push, (at[1] - pts[k][1]) * push
-            ring = [(x + dx, z + dz) for x, z in ring]; pushed += 1
+        ring, moved = off_the_road(ring)
+        if ring is None:
+            removed += 1; continue
+        if moved: pushed += 1
         if p.get("nature") in KINDS: kind = KINDS[p["nature"]]
         elif p.get("usage_1") in ("Agricole", "Industriel") or p.get("nature", "").startswith("Industriel"): kind = 1
         elif p.get("construction_legere") or p.get("usage_1") == "Annexe": kind = 6
@@ -361,7 +449,7 @@ for f in load("batiment"):
             for i in range(ci - reach, ci + reach + 1):
                 if 0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] in (GRASS, MEADOW, FALLOW):
                     cover[j * NX + i] = GARDEN; detail[j * NX + i] = random.randrange(16) << 4
-print(f"buildings: {pushed} pushed back from the road")
+print(f"buildings: {pushed} moved back from the road, {removed} left out (the road goes through them)")
 print(f"buildings: {len(buildings)} kept; kinds {sorted((k, sum(1 for b in buildings if b[0] == k)) for k in set(b[0] for b in buildings))}")
 
 # ---------------------------------------------------------------- trees: forests, hedges, orchards, and what stands alone
@@ -448,12 +536,45 @@ for n, f in enumerate(roads_raw):
     if p.get("position_par_rapport_au_sol") not in (None, "0") and len(coords[0]) > 2:
         road["heights"] = [round(c[2] - BASE, 2) for c in coords]      # a bridge: its own heights, not the ground's
     roads.append(road)
+def beside_the_road(points, half):
+    """A stream that runs on the route's road, wider than the real one, is moved to its edge, on the side it
+    comes from; one that crosses does it once, straight across. Under a bridge it is left alone."""
+    if not any(route_distance(x, z, 2)[0] < 50.0 for x, z in densify(points, 20.0)): return points, 0
+    clear = ROAD_HALF + SHOULDER + 0.6 + half
+    dense = densify(points, 3.0)
+    marks = [off_the_line(x, z) for x, z in dense]
+    on_road = [m[1] >= 0 and m[0] < clear and bridge_at[m[1]] is None for m in marks]
+    out, moved, i = [], 0, 0
+    while i < len(dense):
+        j = i
+        while j < len(dense) and on_road[j]: j += 1
+        if j == i:
+            out.append(dense[i]); i += 1; continue
+        # Points i to j - 1 are on the road: which side the stream comes from, which side it leaves by.
+        before = marks[i - 1][4] if i > 0 else None
+        after = marks[j][4] if j < len(dense) else None
+        first, last = before or after or marks[i][4], after or before or marks[i][4]
+        for q in range(i, j):
+            d, _, ux, uz, own = marks[q]
+            side = first if q < (i + j) / 2 else last
+            way = 1.0 if own == side else -1.0
+            out.append((dense[q][0] + ux * way * (clear - way * d), dense[q][1] + uz * way * (clear - way * d)))
+        moved += j - i
+        i = j
+    kept = [out[0]]
+    for point in out[1:]:
+        if math.dist(kept[-1], point) > 0.5: kept.append(point)
+    return kept, moved
+streams_moved = 0
 for f in load("cours"):
     p = f["properties"]
     if p.get("nature") != "Ecoulement naturel" or p.get("position_par_rapport_au_sol") not in (None, "0"): continue
-    roads.append({"kind": 4, "width": 2.2 if p.get("persistance") == "Permanent" else 1.0,
-                  "points": [[round(x, 1), round(z, 1)] for x, z in (local(c[0], c[1]) for c in f["geometry"]["coordinates"])]})
-print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn, {dropped} under the route, {sum(1 for r in roads if r['kind'] == 4)} streams")
+    width = 2.2 if p.get("persistance") == "Permanent" else 1.0
+    points, moved = beside_the_road([local(c[0], c[1]) for c in f["geometry"]["coordinates"]], width / 2)
+    streams_moved += 1 if moved else 0
+    if len(points) > 1:
+        roads.append({"kind": 4, "width": width, "points": [[round(x, 1), round(z, 1)] for x, z in points]})
+print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn, {dropped} under the route, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
 landmarks = []
 def centre(feature):
@@ -520,4 +641,4 @@ route = {
     "places": places,
 }
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
-print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road")
+print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

@@ -29,7 +29,6 @@ const SKY: u32 = 0xf2dcb3;
 const CUT: f32 = 400.0;
 /// The same on a road, where the camera is never far behind its rider.
 const ROAD_CUT: f32 = 40.0;
-
 /// The haze around the velodrome.
 pub const HAZE: FogFalloff = FogFalloff::Linear {
     start: 140.0,
@@ -243,11 +242,13 @@ fn follow(
         let wanted = pose.position - pose.forward * 260.0 + Vec3::Y * 210.0 + pose.outward * 60.0;
         (target, wanted)
     } else if on_road {
-        // On a road: behind the rider, looking up the road and at the
-        // country ahead.
-        let target = pose.position + Vec3::Y * 1.6 + pose.forward * 7.0;
-        let wanted = pose.position - pose.forward * 8.5 + Vec3::Y * 4.4 + pose.outward * 1.6;
-        (target, wanted)
+        // On a road: over it, behind the rider, looking up the road and at
+        // the country ahead (see `RiderPose::chase`).
+        let behind = pose.position - pose.forward * 8.5 + Vec3::Y * 4.4;
+        let (eye, look) = pose
+            .chase
+            .unwrap_or((behind, pose.position + pose.forward * 7.0));
+        (look, eye)
     } else if *screen.get() == Screen::Ride {
         let target = pose.position + Vec3::Y * 1.0;
         let wanted = target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0;

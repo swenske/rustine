@@ -2,6 +2,8 @@
 //! gives the flat-shaded low-poly look. Everything in the world is built
 //! with [`FlatMesh`] and drawn with one vertex-coloured material.
 
+use std::collections::BTreeMap;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Mesh, PrimitiveTopology};
 use bevy::prelude::*;
@@ -32,6 +34,33 @@ impl FlatMesh {
 
     pub fn triangle_count(&self) -> usize {
         self.positions.len() / 3
+    }
+
+    /// The same triangles in several meshes, one for each square of
+    /// ground of `side` metres they stand on: the engine then leaves out
+    /// those that are out of sight, which one mesh for a whole country
+    /// never is.
+    pub fn tiles(self, side: f32) -> Vec<FlatMesh> {
+        let mut tiles: BTreeMap<(i32, i32), FlatMesh> = BTreeMap::new();
+        for k in (0..self.positions.len()).step_by(3) {
+            let [a, b, c] = [0, 1, 2].map(|corner| Vec3::from_array(self.positions[k + corner]));
+            let middle = (a + b + c) / 3.0;
+            let square = (
+                (middle.x / side).floor() as i32,
+                (middle.z / side).floor() as i32,
+            );
+            let tile = tiles.entry(square).or_default();
+            tile.positions.extend_from_slice(&self.positions[k..k + 3]);
+            tile.normals.extend_from_slice(&self.normals[k..k + 3]);
+            tile.colors.extend_from_slice(&self.colors[k..k + 3]);
+        }
+        tiles.into_values().collect()
+    }
+
+    /// Every corner of every triangle.
+    #[cfg(test)]
+    pub fn corners(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.positions.iter().map(|p| Vec3::from_array(*p))
     }
 
     /// Adds a triangle as given: counter-clockwise seen from the front.
@@ -248,6 +277,28 @@ impl FlatMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mesh_is_cut_into_tiles_without_losing_a_triangle() {
+        let mut m = FlatMesh::new();
+        let colour = rgb(0x808080);
+        // Four small triangles, one in each of four squares of 100 m, and
+        // one that straddles two of them: it goes where its middle is.
+        for (x, z) in [(50.0, 50.0), (150.0, 50.0), (50.0, 150.0), (-50.0, -50.0)] {
+            let at = Vec3::new(x, 0.0, z);
+            m.tri_facing(at, at + Vec3::X, at + Vec3::Z, Vec3::Y, colour);
+        }
+        let wide = Vec3::new(90.0, 0.0, 20.0);
+        m.tri_facing(wide, wide + Vec3::X * 40.0, wide + Vec3::Z, Vec3::Y, colour);
+        let tiles = m.clone().tiles(100.0);
+        assert_eq!(tiles.len(), 4);
+        let counts: Vec<usize> = tiles.iter().map(FlatMesh::triangle_count).collect();
+        assert_eq!(counts.iter().sum::<usize>(), m.triangle_count());
+        assert!(counts.contains(&2));
+        // One square for everything: the mesh as it was.
+        assert_eq!(m.clone().tiles(10_000.0).len(), 2);
+        assert_eq!(m.tiles(1.0e6).len(), 2);
+    }
 
     fn normals(m: &FlatMesh) -> Vec<Vec3> {
         m.normals

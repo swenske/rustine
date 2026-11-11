@@ -352,22 +352,30 @@ impl Route {
             a[2] + (b[2] - a[2]) * t,
             a[1] + (b[1] - a[1]) * t,
         ];
-        // The direction and the slope over a few points: a road turns and
-        // climbs smoothly, whatever the spacing of its points.
-        let (before, after) = (
-            self.at(if self.closed {
+        // The direction and the slope: at each end of the segment, those of
+        // the chord around that point; in between, a blend of the two. A
+        // road turns and climbs smoothly, without a jolt at its points.
+        let chord = |index: usize| {
+            let before = self.at(if self.closed {
                 index + self.line.len() - 1
             } else {
                 index.saturating_sub(1)
-            }),
-            self.at(index + 2),
+            });
+            let after = self.at(index + 1);
+            let (dx, dz) = (after[0] - before[0], after[1] - before[1]);
+            let run = (dx * dx + dz * dz).sqrt().max(1e-3);
+            ([dx / run, dz / run], (after[2] - before[2]) / run)
+        };
+        let ((from, grade_from), (to, grade_to)) = (chord(index), chord(index + 1));
+        let (fx, fz) = (
+            from[0] + (to[0] - from[0]) * t,
+            from[1] + (to[1] - from[1]) * t,
         );
-        let (dx, dz) = (after[0] - before[0], after[1] - before[1]);
-        let run = (dx * dx + dz * dz).sqrt().max(1e-3);
+        let norm = (fx * fx + fz * fz).sqrt().max(1e-3);
         Along {
             position,
-            forward: [dx / run, dz / run],
-            grade: (after[2] - before[2]) / run,
+            forward: [fx / norm, fz / norm],
+            grade: grade_from + (grade_to - grade_from) * t,
         }
     }
 
@@ -500,6 +508,39 @@ mod tests {
         // A loop goes round.
         assert_eq!(route.along(450.0), route.along(50.0));
         assert_eq!(route.along(-350.0).position, route.along(50.0).position);
+    }
+
+    #[test]
+    fn the_road_turns_without_a_jolt() {
+        let route = square();
+        // Round the first corner, a right angle at 100 m: the direction
+        // turns a little at every step, never all at once.
+        let heading = |d: f64| {
+            let forward = route.along(d).forward;
+            forward[1].atan2(forward[0]).to_degrees()
+        };
+        let (mut before, mut sharpest) = (heading(90.0), 0.0f32);
+        let mut d = 90.0;
+        while d < 110.0 {
+            d += 0.05;
+            let now = heading(d);
+            sharpest = sharpest.max((now - before).abs());
+            before = now;
+        }
+        assert!(sharpest < 1.0, "{sharpest} degrees in 5 cm");
+        assert!(heading(90.0).abs() < 0.01 && (heading(110.0) - 90.0).abs() < 0.01);
+        // Half way round the corner, half the turn.
+        assert!((heading(100.0) - 45.0).abs() < 0.01);
+        // The slope too: from 10 % to none, with nothing sudden.
+        let (mut before, mut sharpest) = (route.along(90.0).grade, 0.0f32);
+        let mut d = 90.0;
+        while d < 110.0 {
+            d += 0.05;
+            let now = route.along(d).grade;
+            sharpest = sharpest.max((now - before).abs());
+            before = now;
+        }
+        assert!(sharpest < 0.002, "{sharpest}");
     }
 
     #[test]

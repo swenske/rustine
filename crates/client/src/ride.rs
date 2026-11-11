@@ -183,6 +183,36 @@ pub struct RiderPose {
     pub position: Vec3,
     pub forward: Vec3,
     pub outward: Vec3,
+    /// On a road: where a camera that follows the rider stands, over the
+    /// road behind, and what it looks at, on the road ahead.
+    pub chase: Option<(Vec3, Vec3)>,
+}
+
+/// How far behind its rider the camera follows on a road, metres.
+const CAMERA_BEHIND_M: f64 = 8.5;
+/// How far up the road it looks.
+const CAMERA_AHEAD_M: f64 = 7.0;
+/// How high it stands over the road.
+const CAMERA_UP_M: f32 = 4.4;
+/// How far from the middle of the road it may stand: it follows a rider
+/// who keeps to the edge without going there itself, where the houses
+/// are.
+const CAMERA_ACROSS_M: f32 = 1.2;
+
+/// The point of a route's road `distance` metres from its start, `across`
+/// metres to the right of its middle and `up` above it. Before the start
+/// and past the end of a road that is not a loop: straight on.
+fn road_point(route: &rustine_world::Route, distance: f64, across: f32, up: f32) -> Vec3 {
+    let there = route.along(distance);
+    let forward = Vec3::new(there.forward[0], 0.0, there.forward[1]);
+    let beyond = if route.closed {
+        0.0
+    } else {
+        (distance - distance.clamp(0.0, f64::from(route.length))) as f32
+    };
+    Vec3::new(there.position[0], there.position[1] + up, there.position[2])
+        + forward * beyond
+        + Vec3::new(-forward.z, 0.0, forward.x) * across
 }
 
 pub struct RidePlugin;
@@ -374,10 +404,21 @@ fn place_rider(
             rig.wheel_angle = session.wheel_angle;
             rig.stand = session.stand;
         }
+        // The camera follows over the road itself and looks up it: it
+        // turns as the road does, and never stands in a house.
+        let at = session.motion.distance_m;
+        let eye = road_point(
+            route,
+            at - CAMERA_BEHIND_M,
+            across.clamp(-CAMERA_ACROSS_M, CAMERA_ACROSS_M),
+            CAMERA_UP_M,
+        );
+        let look = road_point(route, at + CAMERA_AHEAD_M, across, 1.6);
         *pose = RiderPose {
             position,
             forward,
             outward: right,
+            chase: Some((eye, look)),
         };
         return;
     }
@@ -400,6 +441,7 @@ fn place_rider(
         position,
         forward: station.forward,
         outward: station.outward,
+        chase: None,
     };
 }
 
@@ -458,6 +500,22 @@ mod tests {
         let (low, _, _) = on_track(0.0, lines[0], 0.0);
         let (high, _, _) = on_track(0.0, lines[1], 0.0);
         assert!((low.distance(high) - 0.9).abs() < 0.05);
+    }
+
+    #[test]
+    fn the_camera_stays_over_the_road() {
+        // The made-up road runs east along z = 40, from x = 10 to x = 106,
+        // climbing 12 %; it is not a loop.
+        let route = crate::route::tests::made_up();
+        let point = road_point(&route, 50.0, 1.0, 2.0);
+        assert!((point.x - 60.0).abs() < 1e-3 && (point.z - 41.0).abs() < 1e-3);
+        assert!((point.y - (60.0 * 0.12 + 2.0)).abs() < 1e-3, "{point}");
+        // Behind a rider who has just started, and past the end.
+        assert!((road_point(&route, -5.0, 0.0, 0.0).x - 5.0).abs() < 1e-3);
+        assert!((road_point(&route, 100.0, 0.0, 0.0).x - 110.0).abs() < 1e-3);
+        // A rider at the edge of the road is followed from nearer its middle.
+        let edge = route::START_LINE_M - rustine_world::ROAD_HALF_WIDTH;
+        assert!(edge > CAMERA_ACROSS_M && CAMERA_ACROSS_M < rustine_world::ROAD_HALF_WIDTH);
     }
 
     #[test]

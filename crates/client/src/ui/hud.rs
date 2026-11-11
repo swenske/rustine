@@ -244,11 +244,16 @@ pub fn hud(
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(egui::Margin::symmetric(26, 10))
                         .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(name)
-                                    .size(28.0)
-                                    .strong()
-                                    .color(Color32::from_rgb(0x2b, 0x2d, 0x42)),
+                            // On one line, however long: the sign keeps
+                            // the width of the last name it showed.
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(name)
+                                        .size(28.0)
+                                        .strong()
+                                        .color(Color32::from_rgb(0x2b, 0x2d, 0x42)),
+                                )
+                                .extend(),
                             );
                         });
                 });

@@ -5,6 +5,7 @@
 //! Routes are files in the `routes` directory next to the game's
 //! configuration; `--route FILE` rides one straight away.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,9 +24,17 @@ use crate::{Args, Screen};
 pub const START_LINE_M: f32 = 2.0 * ROAD_HALF_WIDTH - EDGE_M;
 /// How close to the edges a rider may go.
 pub const EDGE_M: f32 = 0.5;
+/// The width of the shoulder on each side of the road.
+const SHOULDER_M: f32 = 0.9;
+/// How far the corners of a house drawn as a box may stand from its real
+/// outline.
+const BOX_SLACK_M: f32 = 0.9;
 // A rider starts on the road, right of its middle.
 const _: () =
     assert!(START_LINE_M > ROAD_HALF_WIDTH && START_LINE_M <= 2.0 * ROAD_HALF_WIDTH - EDGE_M);
+/// The side of the squares the world is drawn in: what stands on those
+/// out of sight is left out.
+const TILE_M: f32 = 320.0;
 /// The terrain keeps its detail this close to the road, metres.
 const NEAR_M: f32 = 420.0;
 /// Trees get their full shape this close to the road.
@@ -181,10 +190,13 @@ pub fn enter(
         trees(&route),
         landmarks(&route),
     ];
-    let mut triangles = 0;
+    let (mut triangles, mut pieces) = (0, 0);
     for part in parts {
         triangles += part.triangle_count();
-        commands.spawn((RouteWorld, Mesh3d(meshes.add(part.build())), mat.clone()));
+        for tile in part.tiles(TILE_M) {
+            pieces += 1;
+            commands.spawn((RouteWorld, Mesh3d(meshes.add(tile.build())), mat.clone()));
+        }
     }
     // The sky has its own colours, whatever the sun and the haze do; the
     // clouds are of this world, and fade with distance like the rest.
@@ -209,10 +221,11 @@ pub fn enter(
         NotShadowCaster,
     ));
     info!(
-        "route {}: {:.1} km, {} triangles, built in {} ms",
+        "route {}: {:.1} km, {} triangles in {} pieces, built in {} ms",
         route.name,
         route.length / 1000.0,
         triangles,
+        pieces,
         started.elapsed().as_millis()
     );
     for mut visibility in &mut velodrome {
@@ -309,6 +322,121 @@ impl Nearness {
         self.0
             .iter()
             .any(|p| p.distance_squared(here) < metres * metres)
+    }
+}
+
+/// The road's middle line, to tell exactly how far from it a point is:
+/// for what stands close to the road.
+struct Corridor {
+    points: Vec<Vec2>,
+    closed: bool,
+    /// The segments that pass through each square of ground.
+    squares: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl Corridor {
+    /// The side of a square; also how far the distance is known.
+    const SQUARE_M: f32 = 16.0;
+
+    fn square(p: Vec2) -> (i32, i32) {
+        (
+            (p.x / Self::SQUARE_M).floor() as i32,
+            (p.y / Self::SQUARE_M).floor() as i32,
+        )
+    }
+
+    fn of(route: &Route) -> Self {
+        let points: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        let mut corridor = Self {
+            points,
+            closed: route.closed,
+            squares: HashMap::new(),
+        };
+        for k in 0..corridor.segments() {
+            let (a, b) = corridor.segment(k);
+            let (from, to) = (Self::square(a.min(b)), Self::square(a.max(b)));
+            for i in from.0..=to.0 {
+                for j in from.1..=to.1 {
+                    corridor.squares.entry((i, j)).or_default().push(k as u32);
+                }
+            }
+        }
+        corridor
+    }
+
+    fn segments(&self) -> usize {
+        if self.closed {
+            self.points.len()
+        } else {
+            self.points.len().saturating_sub(1)
+        }
+    }
+
+    fn segment(&self, k: usize) -> (Vec2, Vec2) {
+        (self.points[k], self.points[(k + 1) % self.points.len()])
+    }
+
+    /// The distance from `p` to the road's middle line; `f32::MAX`
+    /// further away than a square.
+    fn distance(&self, p: Vec2) -> f32 {
+        let (i, j) = Self::square(p);
+        let mut nearest = f32::MAX;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for k in self.squares.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let (a, b) = self.segment(*k as usize);
+                    nearest = nearest.min(to_segment(p, a, b));
+                }
+            }
+        }
+        nearest
+    }
+
+    /// Whether `p` is on the road or its shoulders, or within `margin`
+    /// of them.
+    fn covers(&self, p: Vec2, margin: f32) -> bool {
+        self.distance(p) < ROAD_HALF_WIDTH + SHOULDER_M + margin
+    }
+
+    /// The same for a wall from `a` to `b`, a metre at a time.
+    fn covers_wall(&self, a: Vec2, b: Vec2, margin: f32) -> bool {
+        let pieces = a.distance(b).ceil().max(1.0) as usize;
+        (0..=pieces).any(|k| self.covers(a.lerp(b, k as f32 / pieces as f32), margin))
+    }
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let along = b - a;
+    let t = ((p - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    p.distance(a + along * t)
+}
+
+/// The distance from `p` to an outline.
+fn to_outline(outline: &[Vec2], p: Vec2) -> f32 {
+    (0..outline.len())
+        .map(|k| to_segment(p, outline[k], outline[(k + 1) % outline.len()]))
+        .fold(f32::MAX, f32::min)
+}
+
+/// The middle of an outline: of its area.
+fn middle_of(outline: &[Vec2]) -> Vec2 {
+    // From its first corner: sums of small numbers.
+    let origin = outline[0];
+    let (mut sum, mut area) = (Vec2::ZERO, 0.0);
+    for k in 0..outline.len() {
+        let (a, c) = (
+            outline[k] - origin,
+            outline[(k + 1) % outline.len()] - origin,
+        );
+        let cross = a.perp_dot(c);
+        sum += (a + c) * cross;
+        area += cross;
+    }
+    if area.abs() < 1e-3 {
+        outline.iter().sum::<Vec2>() / outline.len() as f32
+    } else {
+        origin + sum / (3.0 * area)
     }
 }
 
@@ -482,8 +610,8 @@ fn road(route: &Route) -> FlatMesh {
     let half = ROAD_HALF_WIDTH;
     let (asphalt, gravel, paint) = (rgb(0x6a6661), rgb(0xa39a7c), rgb(0xe8e2d2));
     for (from, to, lift) in [
-        (-half - 0.9, -half, [-0.1, 0.03]),
-        (half, half + 0.9, [0.03, -0.1]),
+        (-half - SHOULDER_M, -half, [-0.1, 0.03]),
+        (half, half + SHOULDER_M, [0.03, -0.1]),
     ] {
         band(&mut m, &points, route.closed, from, to, lift, |_| {
             Some(gravel)
@@ -526,8 +654,10 @@ fn road(route: &Route) -> FlatMesh {
 /// ground.
 fn ways(route: &Route) -> FlatMesh {
     let g = &route.grid;
+    let road = Corridor::of(route);
     let mut m = FlatMesh::new();
     for way in &route.ways {
+        let stream = way.kind == Way::STREAM;
         let (color, lift) = match way.kind {
             Way::ROAD => (rgb(0x77726b), 0.10),
             Way::MOTORWAY => (rgb(0x6c6b6e), 0.11),
@@ -539,7 +669,9 @@ fn ways(route: &Route) -> FlatMesh {
         let mut points: Vec<Vec3> = Vec::new();
         for (k, pair) in way.points.windows(2).enumerate() {
             let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
-            let pieces = (a.distance(b) / 5.0).ceil().max(1.0) as usize;
+            // A stream in shorter pieces: it stops at the road's edge.
+            let piece = if stream { 2.0 } else { 5.0 };
+            let pieces = (a.distance(b) / piece).ceil().max(1.0) as usize;
             for piece in 0..pieces + usize::from(k + 2 == way.points.len()) {
                 let t = piece as f32 / pieces as f32;
                 let at = a.lerp(b, t);
@@ -565,7 +697,12 @@ fn ways(route: &Route) -> FlatMesh {
                 let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z) + lift, p.z);
                 edges.push((on_ground(points[k] - right), on_ground(points[k] + right)));
             }
-            for pair in edges.windows(2) {
+            for (k, pair) in edges.windows(2).enumerate() {
+                // A stream goes under the road, never over it.
+                let middle = (points[k] + points[k + 1]) / 2.0;
+                if stream && road.covers(Vec2::new(middle.x, middle.z), half) {
+                    continue;
+                }
                 m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
             }
         } else {
@@ -780,7 +917,7 @@ fn triangles_of(outline: &[Vec2]) -> Vec<[Vec2; 3]> {
 /// cards: a box turned like its longest wall, under a roof with two
 /// slopes. One with wings or a yard keeps its outline, under a flat roof.
 /// Close to the road, walls have their windows.
-fn building(m: &mut FlatMesh, g: &Grid, b: &Building, n: u32, close: bool) {
+fn building(m: &mut FlatMesh, g: &Grid, road: &Corridor, b: &Building, n: u32, close: bool) {
     let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
     if outline.len() < 3 {
         return;
@@ -845,8 +982,34 @@ fn building(m: &mut FlatMesh, g: &Grid, b: &Building, n: u32, close: bool) {
         - 0.4;
     let eaves = ground + 0.4 + tall;
     let filled = area / (4.0 * hu * hv);
-    if filled < 0.72 {
-        // Wings, a yard: the outline as it is.
+    let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
+    // The ridge runs the long way.
+    let (along, side, ha, hs) = if hu >= hv {
+        (axis, across, hu, hv)
+    } else {
+        (across, axis, hv, hu)
+    };
+    let corners = [
+        centre - along * ha - side * hs,
+        centre + along * ha - side * hs,
+        centre + along * ha + side * hs,
+        centre - along * ha + side * hs,
+    ];
+    let rise = if b.0 == Building::HOUSE {
+        (hs * pitch).min(4.2)
+    } else {
+        hs * pitch
+    };
+    // A box under two slopes stands for a house whose outline is one, or
+    // nearly, as long as the box keeps off the road. Any other house has
+    // its walls where they really are.
+    let compact = filled >= 0.72;
+    let boxed = compact
+        && corners
+            .iter()
+            .all(|corner| to_outline(&outline, *corner) < BOX_SLACK_M)
+        && !(0..4).any(|k| road.covers_wall(corners[k], corners[(k + 1) % 4], 0.2));
+    if !boxed {
         for k in 0..count {
             let (a, c) = (outline[k], outline[(k + 1) % count]);
             let edge = c - a;
@@ -879,35 +1042,49 @@ fn building(m: &mut FlatMesh, g: &Grid, b: &Building, n: u32, close: bool) {
                 );
             }
         }
-        for [a, c, d] in triangles_of(&outline) {
-            m.tri_facing(
-                flat(a, eaves),
-                flat(c, eaves),
-                flat(d, eaves),
-                Vec3::Y,
-                roof,
-            );
+        if compact {
+            // Not quite a box: a slope above each wall, up to a ridge
+            // that runs the long way through the middle of the house.
+            let middle = middle_of(&outline);
+            let reach = (ha - hs).max(0.0) * 0.9;
+            let on_ridge = |p: Vec2| {
+                flat(
+                    middle + along * (p - middle).dot(along).clamp(-reach, reach),
+                    eaves + rise,
+                )
+            };
+            let inside = flat(middle, ground);
+            for k in 0..count {
+                let (a, c) = (outline[k], outline[(k + 1) % count]);
+                let shade = if ((a + c) / 2.0 - middle).dot(side) < 0.0 {
+                    0.9
+                } else {
+                    1.0
+                };
+                face(
+                    m,
+                    flat(a, eaves),
+                    flat(c, eaves),
+                    on_ridge(c),
+                    on_ridge(a),
+                    inside,
+                    brighten(roof, shade),
+                );
+            }
+        } else {
+            // Wings, a yard: a flat roof over the outline as it is.
+            for [a, c, d] in triangles_of(&outline) {
+                m.tri_facing(
+                    flat(a, eaves),
+                    flat(c, eaves),
+                    flat(d, eaves),
+                    Vec3::Y,
+                    roof,
+                );
+            }
         }
         return;
     }
-    let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
-    // The ridge runs the long way.
-    let (along, side, ha, hs) = if hu >= hv {
-        (axis, across, hu, hv)
-    } else {
-        (across, axis, hv, hu)
-    };
-    let corners = [
-        centre - along * ha - side * hs,
-        centre + along * ha - side * hs,
-        centre + along * ha + side * hs,
-        centre - along * ha + side * hs,
-    ];
-    let rise = if b.0 == Building::HOUSE {
-        (hs * pitch).min(4.2)
-    } else {
-        hs * pitch
-    };
     let inside = flat(centre, ground + tall / 2.0);
     let low: Vec<Vec3> = corners.iter().map(|c| flat(*c, ground)).collect();
     let high: Vec<Vec3> = corners.iter().map(|c| flat(*c, eaves)).collect();
@@ -943,10 +1120,11 @@ fn building(m: &mut FlatMesh, g: &Grid, b: &Building, n: u32, close: bool) {
 
 fn buildings(route: &Route) -> FlatMesh {
     let near = Nearness::of(route);
+    let road = Corridor::of(route);
     let mut m = FlatMesh::new();
     for (n, b) in route.buildings.iter().enumerate() {
         let close = b.2.first().is_some_and(|p| near.within(p[0], p[1], 130.0));
-        building(&mut m, &route.grid, b, n as u32 * 7, close);
+        building(&mut m, &route.grid, &road, b, n as u32 * 7, close);
     }
     m
 }
@@ -1230,7 +1408,7 @@ fn landmarks(route: &Route) -> FlatMesh {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1256,7 +1434,7 @@ mod tests {
 
     /// A small made-up route: a straight road climbing east across a
     /// field and a wood, with one of everything on it.
-    fn made_up() -> Route {
+    pub(crate) fn made_up() -> Route {
         use base64::Engine;
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
         let (nx, nz) = (12usize, 8usize);
@@ -1325,6 +1503,91 @@ mod tests {
             named(Path::new("elsewhere.json"), &found),
             PathBuf::from("elsewhere.json")
         );
+    }
+
+    #[test]
+    fn the_distance_to_the_road_is_exact_close_to_it() {
+        // The made-up road runs east along z = 40, from x = 10 to x = 106.
+        let road = Corridor::of(&made_up());
+        assert!((road.distance(Vec2::new(51.3, 43.5)) - 3.5).abs() < 1e-3);
+        assert!((road.distance(Vec2::new(60.0, 31.0)) - 9.0).abs() < 1e-3);
+        // Past its end, the distance to its last point.
+        assert!((road.distance(Vec2::new(109.0, 44.0)) - 5.0).abs() < 1e-3);
+        assert_eq!(road.distance(Vec2::new(60.0, 400.0)), f32::MAX);
+        assert!(
+            road.covers(Vec2::new(30.0, 43.6), 0.0) && !road.covers(Vec2::new(30.0, 43.7), 0.0)
+        );
+        assert!(road.covers_wall(Vec2::new(30.0, 60.0), Vec2::new(30.5, 43.0), 0.0));
+        assert!(!road.covers_wall(Vec2::new(30.0, 60.0), Vec2::new(60.0, 44.0), 0.0));
+    }
+
+    #[test]
+    fn a_house_is_never_drawn_on_the_road() {
+        let mut route = made_up();
+        // Two houses whose outlines keep off the road, but not the box
+        // around them: one at an angle to the road, whose box would reach
+        // across it, and one end-on, a little askew, whose box would
+        // stand on the shoulder.
+        route.buildings = vec![
+            Building(
+                Building::HOUSE,
+                6.0,
+                vec![[30.0, 44.2], [40.0, 44.2], [62.0, 60.0], [52.0, 60.0]],
+            ),
+            Building(
+                Building::HOUSE,
+                6.0,
+                vec![[70.0, 43.9], [76.0, 43.9], [76.8, 56.0], [70.8, 56.0]],
+            ),
+        ];
+        let houses = buildings(&route);
+        assert!(houses.triangle_count() > 30, "{}", houses.triangle_count());
+        let closest = houses
+            .corners()
+            .map(|p| (p.z - 40.0).abs())
+            .fold(f32::MAX, f32::min);
+        assert!(closest >= ROAD_HALF_WIDTH + SHOULDER_M, "{closest}");
+        // Their roofs rise above their walls all the same.
+        let top = houses.corners().map(|p| p.y).fold(f32::MIN, f32::max);
+        let ground = route.grid.height(35.0, 44.2);
+        assert!(top > ground + 6.5, "{top} over {ground}");
+        // Further from the road, a square house is a box under two
+        // slopes: four walls, two slopes and two gables.
+        route.buildings = vec![Building(
+            Building::BARN,
+            5.0,
+            vec![[40.0, 60.0], [52.0, 60.0], [52.0, 68.0], [40.0, 68.0]],
+        )];
+        route.line.iter_mut().for_each(|p| p[1] -= 400.0);
+        assert_eq!(buildings(&route).triangle_count(), 4 * 2 + 2 * 2 + 2);
+    }
+
+    #[test]
+    fn a_stream_stops_at_the_road() {
+        let mut route = made_up();
+        let streams = |route: &Route| {
+            let mut only = route.clone();
+            only.ways.retain(|way| way.kind == Way::STREAM);
+            ways(&only)
+        };
+        // The made-up stream comes from the north-west and ends at
+        // (40, 25): far from the road, all of it is drawn.
+        let whole = streams(&route).triangle_count();
+        assert!(whole > 10);
+        // Carried across the road, it is cut where the road is.
+        for way in &mut route.ways {
+            if way.kind == Way::STREAM {
+                way.points = vec![[40.0, 20.0], [40.0, 60.0]];
+            }
+        }
+        let cut = streams(&route);
+        assert!(cut.triangle_count() > 10);
+        let closest = cut
+            .corners()
+            .filter(|p| (p.x - 40.0).abs() < 0.1)
+            .map(|p| (p.z - 40.0).abs())
+            .fold(f32::MAX, f32::min);
+        assert!(closest >= ROAD_HALF_WIDTH + SHOULDER_M, "{closest}");
     }
 
     #[test]

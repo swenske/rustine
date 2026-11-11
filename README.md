@@ -187,7 +187,7 @@ churches, the other roads, streams, pylons. The slope under the wheels is
 the real one.
 
 ```sh
-scripts/import-route.py my-loop.gpx my-loop.route.json
+scripts/import-route.py my-loop.gpx my-loop.route.json --name "My loop"
 rustine --demo --route my-loop.route.json   # ride it straight away
 ```
 
@@ -195,7 +195,9 @@ The importer needs Python 3 only. It reads public data of the French
 mapping agency (IGN: RGE ALTI, BD TOPO, the Registre parcellaire graphique;
 Licence Ouverte 2.0), so it works for tracks in France; it asks the IGN's
 servers for a rectangle around the track, and keeps what it gets in a cache
-next to the route. Route files placed in the `routes` directory next to
+next to the route. The road of a route is wider than many a village
+street: houses that would stand on it are moved back to its edge, streams
+run beside it or under it, and the ground never rises above it. Route files placed in the `routes` directory next to
 the game's configuration (`%APPDATA%\Rustine\config\routes` on Windows,
 `~/.config/rustine/routes` on Linux) are offered in the menu, under the
 velodrome, and to who rides without an account: `--demo` alone asks where
