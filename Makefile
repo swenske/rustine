@@ -10,7 +10,7 @@ GAME_EXE := target/$(WINDOWS)/release/rustine.exe
 NOTICES := $(DIST)/THIRD-PARTY-NOTICES.txt
 INSTALLER := $(DIST)/rustine-setup-$(VERSION).exe
 
-.PHONY: check server-image client-windows notices installer manifest icons test-installer test-self-update
+.PHONY: check check-dlss server-image client-windows notices installer manifest icons test-installer test-self-update
 
 # What CLAUDE.md asks of every commit.
 check:
@@ -18,6 +18,14 @@ check:
 	cargo clippy --all-targets -- -D warnings
 	cargo test
 	cargo build --target $(WINDOWS)
+
+# The same lints for the game built with NVIDIA DLSS (LICENSE-DLSS.md):
+# `make check` cannot see that code, which the engine only compiles with
+# NVIDIA's SDK at hand. DLSS_SDK is where the SDK is, VULKAN_SDK where
+# Vulkan's headers are (docs/ray-tracing.md). A target directory of its
+# own: the engine is not built the same.
+check-dlss:
+	cargo clippy -p rustine-client --features dlss --target-dir target-dlss -- -D warnings
 
 server-image:
 	docker build -f deploy/server/Dockerfile -t rustine-server:$(VERSION) .

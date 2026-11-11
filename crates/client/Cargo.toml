@@ -12,6 +12,12 @@ license.workspace = true
 name = "rustine"
 path = "src/main.rs"
 
+[features]
+# NVIDIA DLSS. A build with it needs NVIDIA's SDK (`DLSS_SDK`), contains
+# NVIDIA's code and ships NVIDIA's libraries: LICENSE-DLSS.md and
+# docs/ray-tracing.md say under which terms and how.
+dlss = ["bevy/dlss"]
+
 [dependencies]
 anyhow.workspace = true
 bevy.workspace = true

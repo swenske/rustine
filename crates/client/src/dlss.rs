@@ -1,0 +1,112 @@
+//! NVIDIA DLSS: the two things the engine does with it, a sharp picture
+//! made from a smaller one (Super Resolution), and what rays find cleaned
+//! of its grain (Ray Reconstruction, the cleaning Solari is made for).
+//!
+//! All of it is behind this crate's `dlss` feature: a game built with it
+//! contains NVIDIA's own code, under NVIDIA's licence, which the project
+//! allows by an additional permission to its own (`LICENSE-DLSS.md`,
+//! `docs/ray-tracing.md`). Without the feature this module answers "no"
+//! and does nothing; with it, the engine says at start what the graphics
+//! card and its driver can do, and that is "nothing" on any card that is
+//! not NVIDIA's.
+//!
+//! The settings follow NVIDIA's guidelines for them: Super Resolution has
+//! its modes, in their order; while it is on, it is what smooths the
+//! edges; Ray Reconstruction takes Super Resolution and ray tracing.
+
+use bevy::prelude::*;
+
+use crate::config::DlssMode;
+
+/// What DLSS can do on this machine, in this build.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DlssSupport {
+    /// The build has DLSS in it.
+    pub built_in: bool,
+    /// A sharp picture from a smaller one.
+    pub upscaling: bool,
+    /// What rays find, cleaned.
+    pub rays: bool,
+}
+
+/// To add before the engine's own plugins, which look for the project's
+/// identifier when they are built.
+pub struct DlssSupportPlugin;
+
+impl Plugin for DlssSupportPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(DlssSupport {
+            built_in: cfg!(feature = "dlss"),
+            ..default()
+        });
+        #[cfg(feature = "dlss")]
+        {
+            use bevy::anti_alias::dlss::DlssProjectId;
+            use bevy::asset::uuid::Uuid;
+            // Rustine's own, drawn once: it names the game to the driver.
+            app.insert_resource(DlssProjectId(Uuid::from_u128(
+                0xe309e508_fd77_4b79_9701_793beb89daa2,
+            )))
+            .add_systems(PreStartup, supported);
+        }
+    }
+}
+
+#[cfg(feature = "dlss")]
+fn supported(
+    upscaling: Option<Res<bevy::anti_alias::dlss::DlssSuperResolutionSupported>>,
+    rays: Option<Res<bevy::anti_alias::dlss::DlssRayReconstructionSupported>>,
+    mut support: ResMut<DlssSupport>,
+) {
+    support.upscaling = upscaling.is_some();
+    support.rays = rays.is_some();
+    info!(
+        "DLSS: super resolution {}, ray reconstruction {}",
+        if support.upscaling { "yes" } else { "no" },
+        if support.rays { "yes" } else { "no" }
+    );
+}
+
+/// Puts on a camera what DLSS does for its picture, or takes it off: the
+/// picture made from a smaller one (`upscaling`), or that and the rays'
+/// grain cleaned (`rays`); never both, the second does the first.
+pub fn apply(camera: &mut EntityCommands, upscaling: Option<DlssMode>, rays: Option<DlssMode>) {
+    #[cfg(feature = "dlss")]
+    {
+        use bevy::anti_alias::dlss::{
+            Dlss, DlssPerfQualityMode, DlssRayReconstructionFeature, DlssSuperResolutionFeature,
+        };
+        let engine = |mode: DlssMode| match mode {
+            DlssMode::Off | DlssMode::Auto => DlssPerfQualityMode::Auto,
+            DlssMode::Quality => DlssPerfQualityMode::Quality,
+            DlssMode::Balanced => DlssPerfQualityMode::Balanced,
+            DlssMode::Performance => DlssPerfQualityMode::Performance,
+            DlssMode::UltraPerformance => DlssPerfQualityMode::UltraPerformance,
+            DlssMode::Dlaa => DlssPerfQualityMode::Dlaa,
+        };
+        match upscaling.filter(|_| rays.is_none()) {
+            Some(mode) => {
+                camera.insert(Dlss::<DlssSuperResolutionFeature> {
+                    perf_quality_mode: engine(mode),
+                    ..default()
+                });
+            }
+            None => {
+                camera.remove::<Dlss<DlssSuperResolutionFeature>>();
+            }
+        }
+        match rays {
+            Some(mode) => {
+                camera.insert(Dlss::<DlssRayReconstructionFeature> {
+                    perf_quality_mode: engine(mode),
+                    ..default()
+                });
+            }
+            None => {
+                camera.remove::<Dlss<DlssRayReconstructionFeature>>();
+            }
+        }
+    }
+    #[cfg(not(feature = "dlss"))]
+    let _ = (camera, upscaling, rays);
+}

@@ -15,6 +15,7 @@ use bevy::window::{
 
 use crate::Args;
 use crate::config::{Config, Video};
+use crate::dlss::DlssSupport;
 use crate::raytracing::{GaveUp, RayTracing};
 
 /// The window of a first start, where the screen has room for it.
@@ -45,6 +46,8 @@ pub struct Display {
     /// The last game that did ended badly, and the setting was turned
     /// off.
     pub ray_tracing_gave_up: bool,
+    /// What DLSS does here, if anything.
+    pub dlss: DlssSupport,
 }
 
 impl Display {
@@ -204,8 +207,10 @@ fn know_the_machine(
     adapter: Option<Res<RenderAdapterInfo>>,
     ray_tracing: Res<RayTracing>,
     gave_up: Res<GaveUp>,
+    dlss: Res<DlssSupport>,
     mut display: ResMut<Display>,
 ) {
+    display.dlss = *dlss;
     display.ray_tracing = *ray_tracing;
     display.ray_tracing_gave_up = gave_up.0;
     if let Some(adapter) = adapter {

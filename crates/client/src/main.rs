@@ -9,6 +9,7 @@ mod api;
 mod clock;
 mod config;
 mod devices;
+mod dlss;
 mod environment;
 mod geometry;
 mod i18n;
@@ -153,6 +154,7 @@ fn main() {
     App::new()
         .insert_resource(args)
         .insert_resource(crashed)
+        .add_plugins(dlss::DlssSupportPlugin)
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {

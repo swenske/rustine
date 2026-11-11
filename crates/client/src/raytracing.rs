@@ -14,9 +14,9 @@
 //!   (clouds, birds) is not; what glows (windows, lamps) is, as a light.
 //!
 //! What the rays find is noisy, and the engine has one way of cleaning
-//! it, DLSS Ray Reconstruction, which is not in this build (see
-//! `docs/ray-tracing.md`): the picture is smoothed over the frames and
-//! keeps some grain.
+//! it, DLSS Ray Reconstruction, which only a build made with NVIDIA's
+//! SDK has (`dlss.rs`, `docs/ray-tracing.md`): elsewhere the picture is
+//! smoothed over the frames and keeps some grain.
 //!
 //! In any other game nothing here runs and nothing is built differently.
 //!

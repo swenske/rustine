@@ -27,7 +27,8 @@ use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::Msaa;
 use bevy::solari::prelude::SolariLighting;
 
-use crate::config::{AntiAliasing, Config, Video};
+use crate::config::{AntiAliasing, Config, DlssMode, Video};
+use crate::dlss::DlssSupport;
 use crate::raytracing::{Palette, RayTracing, SkyLight};
 use crate::ride::{LocalRider, RiderPose};
 use crate::rider::{Colors, RiderMeshes};
@@ -296,6 +297,11 @@ fn spawn_camera(mut commands: Commands) {
 pub struct Picture {
     /// The light comes from rays (`raytracing.rs`).
     pub traced: bool,
+    /// DLSS Super Resolution makes the picture, in this mode: it is then
+    /// what smooths the edges.
+    pub dlss: Option<DlssMode>,
+    /// And DLSS Ray Reconstruction cleans what the rays find.
+    pub dlss_rays: bool,
     pub anti_aliasing: AntiAliasing,
     pub bloom: bool,
     pub sharpening: bool,
@@ -306,7 +312,14 @@ pub struct Picture {
 }
 
 impl Picture {
-    pub fn of(low: bool, video: &Video, traced: bool) -> Self {
+    pub fn of(low: bool, video: &Video, traced: bool, support: DlssSupport) -> Self {
+        // DLSS where a build and a card have it, and it is asked for.
+        let dlss = Some(video.dlss).filter(|mode| support.upscaling && *mode != DlssMode::Off);
+        // With it, nothing else is to smooth the edges.
+        let smoothing = match dlss {
+            Some(_) => AntiAliasing::None,
+            None => video.anti_aliasing,
+        };
         if traced {
             // Rays take the place of the shadow maps, of what is made
             // with them (the shafts) and of what fakes what rays find
@@ -314,7 +327,9 @@ impl Picture {
             // sample a pixel, which leaves out MSAA and the light mode.
             return Self {
                 traced,
-                anti_aliasing: match video.anti_aliasing {
+                dlss,
+                dlss_rays: dlss.is_some() && support.rays && video.dlss_ray_reconstruction,
+                anti_aliasing: match smoothing {
                     AntiAliasing::Multisample => AntiAliasing::Temporal,
                     other => other,
                 },
@@ -329,6 +344,8 @@ impl Picture {
         if low {
             return Self {
                 traced,
+                dlss: None,
+                dlss_rays: false,
                 anti_aliasing: AntiAliasing::Multisample,
                 bloom: video.bloom,
                 sharpening: false,
@@ -340,14 +357,15 @@ impl Picture {
         }
         Self {
             traced,
-            anti_aliasing: video.anti_aliasing,
+            dlss,
+            dlss_rays: false,
+            anti_aliasing: smoothing,
             bloom: video.bloom,
             sharpening: video.sharpening,
             bokeh: video.bokeh,
             // The darkened corners are worked out from a depth that has
             // one sample a pixel.
-            ambient_occlusion: video.ambient_occlusion
-                && video.anti_aliasing != AntiAliasing::Multisample,
+            ambient_occlusion: video.ambient_occlusion && smoothing != AntiAliasing::Multisample,
             light_shafts: video.light_shafts,
             fine_shadows: video.fine_shadows,
         }
@@ -364,12 +382,14 @@ fn apply_quality(
     mut shadows: ResMut<DirectionalLightShadowMap>,
     ray_tracing: Res<RayTracing>,
     sky_light: Option<Res<SkyLight>>,
+    dlss: Res<DlssSupport>,
     mut applied: Local<Option<Picture>>,
 ) {
     let picture = Picture::of(
         args.low || config.low_graphics,
         &config.video,
         ray_tracing.on(),
+        *dlss,
     );
     if *applied == Some(picture) {
         return;
@@ -385,15 +405,21 @@ fn apply_quality(
     }
     let mut camera = commands.entity(camera);
     let temporal = picture.anti_aliasing == AntiAliasing::Temporal;
+    // DLSS works over the frames too, with the same jitter and prepasses.
+    let dlss = picture.dlss.is_some();
+    let over_frames = temporal || dlss;
     // First what goes, with what it had brought along (jitter,
     // prepasses), named one by one: removing "with requires" would also
     // take the camera's link to the render world. What stays, or comes,
     // brings its own back.
     // (Rays need the prepasses whatever else does.)
     if !temporal {
-        camera.remove::<(TemporalAntiAliasing, TemporalJitter, MipBias)>();
+        camera.remove::<TemporalAntiAliasing>();
     }
-    if !temporal && !picture.traced {
+    if !over_frames {
+        camera.remove::<(TemporalJitter, MipBias)>();
+    }
+    if !over_frames && !picture.traced {
         camera.remove::<MotionVectorPrepass>();
     }
     if picture.anti_aliasing != AntiAliasing::Fxaa {
@@ -402,7 +428,7 @@ fn apply_quality(
     if !picture.ambient_occlusion {
         camera.remove::<(ScreenSpaceAmbientOcclusion, NormalPrepass)>();
     }
-    if !temporal && !picture.ambient_occlusion && !picture.traced {
+    if !over_frames && !picture.ambient_occlusion && !picture.traced {
         camera.remove::<DepthPrepass>();
     }
     if !picture.bokeh {
@@ -435,9 +461,20 @@ fn apply_quality(
             camera.insert((Msaa::Sample4, ShadowFilteringMethod::Gaussian));
         }
         AntiAliasing::None => {
-            camera.insert((Msaa::Off, ShadowFilteringMethod::Gaussian));
+            // Shadows softened over the frames where DLSS blends them.
+            let shadows = if dlss {
+                ShadowFilteringMethod::Temporal
+            } else {
+                ShadowFilteringMethod::Gaussian
+            };
+            camera.insert((Msaa::Off, shadows));
         }
     }
+    crate::dlss::apply(
+        &mut camera,
+        picture.dlss.filter(|_| !picture.dlss_rays),
+        picture.dlss.filter(|_| picture.dlss_rays),
+    );
     if picture.ambient_occlusion {
         camera.insert(ScreenSpaceAmbientOcclusion::default());
     }
@@ -473,9 +510,10 @@ fn apply_quality(
         camera.insert((
             SolariLighting {
                 // What a ray found is used again by the pixels around
-                // and by the next frames: much less grain, which nothing
-                // else here takes away, for a few more rays.
-                restir: true,
+                // and by the next frames: much less grain, for a few
+                // more rays. Not where DLSS cleans it, which copes with
+                // the grain as it comes.
+                restir: !picture.dlss_rays,
                 ..default()
             },
             CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
@@ -596,13 +634,14 @@ mod tests {
             sharpening: true,
             ..Video::default()
         };
+        let none = DlssSupport::default();
         // As the settings have it.
-        let full = Picture::of(false, &video, false);
+        let full = Picture::of(false, &video, false, none);
         assert!(!full.traced && full.ambient_occlusion && full.light_shafts);
         assert!(full.bokeh && full.sharpening && full.fine_shadows);
         assert_eq!(full.anti_aliasing, AntiAliasing::Temporal);
         // The light mode: the picture with nothing added but the glow.
-        let low = Picture::of(true, &video, false);
+        let low = Picture::of(true, &video, false, none);
         assert_eq!(low.anti_aliasing, AntiAliasing::Multisample);
         assert!(!low.ambient_occlusion && !low.light_shafts && !low.bokeh);
         assert!(!low.sharpening && !low.fine_shadows && low.bloom);
@@ -611,11 +650,11 @@ mod tests {
             anti_aliasing: AntiAliasing::Multisample,
             ..video
         };
-        assert!(!Picture::of(false, &msaa, false).ambient_occlusion);
+        assert!(!Picture::of(false, &msaa, false, none).ambient_occlusion);
         // Rays: nothing that is made with shadow maps or fakes what they
         // find, one sample a pixel, and no light mode.
         for low in [false, true] {
-            let traced = Picture::of(low, &msaa, true);
+            let traced = Picture::of(low, &msaa, true, none);
             assert!(traced.traced && traced.bokeh && traced.sharpening);
             assert!(!traced.ambient_occlusion && !traced.light_shafts && !traced.fine_shadows);
             assert_eq!(traced.anti_aliasing, AntiAliasing::Temporal);
@@ -625,8 +664,64 @@ mod tests {
             ..video
         };
         assert_eq!(
-            Picture::of(false, &fxaa, true).anti_aliasing,
+            Picture::of(false, &fxaa, true, none).anti_aliasing,
             AntiAliasing::Fxaa
+        );
+    }
+
+    #[test]
+    fn dlss_is_used_where_it_is_to_be_had_and_asked_for() {
+        let none = DlssSupport::default();
+        let both = DlssSupport {
+            built_in: true,
+            upscaling: true,
+            rays: true,
+        };
+        let asked = Video {
+            dlss: DlssMode::Quality,
+            ..Video::default()
+        };
+        // Asked for in a build or on a card without it: as if it were
+        // not, TAA and all that goes with it.
+        let without = Picture::of(false, &asked, false, none);
+        assert_eq!((without.dlss, without.dlss_rays), (None, false));
+        assert_eq!(without.anti_aliasing, AntiAliasing::Temporal);
+        assert_eq!(Picture::of(false, &asked, true, none).dlss, None);
+        // Not asked for (it is off until somebody turns it on): nothing,
+        // rays or not.
+        for traced in [false, true] {
+            let plain = Picture::of(false, &Video::default(), traced, both);
+            assert_eq!((plain.dlss, plain.dlss_rays), (None, false));
+            assert_eq!(plain.anti_aliasing, AntiAliasing::Temporal);
+        }
+        // Where it is: in the mode asked for, and nothing else smooths
+        // the edges, whatever the other setting says.
+        let with = Picture::of(false, &asked, false, both);
+        assert_eq!(with.dlss, Some(DlssMode::Quality));
+        assert_eq!(with.anti_aliasing, AntiAliasing::None);
+        assert!(with.ambient_occlusion && !with.dlss_rays);
+        // With rays, it cleans their grain too, unless told not to, and
+        // only on a card that does that.
+        assert!(Picture::of(false, &asked, true, both).dlss_rays);
+        let no_cleaning = Video {
+            dlss_ray_reconstruction: false,
+            ..asked
+        };
+        let traced = Picture::of(false, &no_cleaning, true, both);
+        assert_eq!(
+            (traced.dlss, traced.dlss_rays),
+            (Some(DlssMode::Quality), false)
+        );
+        let upscaling_only = DlssSupport {
+            rays: false,
+            ..both
+        };
+        assert!(!Picture::of(false, &asked, true, upscaling_only).dlss_rays);
+        // The light mode knows nothing of it.
+        let low = Picture::of(true, &asked, false, both);
+        assert_eq!(
+            (low.dlss, low.anti_aliasing),
+            (None, AntiAliasing::Multisample)
         );
     }
 

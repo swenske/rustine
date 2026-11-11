@@ -51,7 +51,7 @@ it:
   rays find from pixel to pixel and from frame to frame (ReSTIR), and TAA
   blends frames: what is left is a fine grain, most visible in the shade
   and on what moves fast. Solari's real cleaning is DLSS Ray
-  Reconstruction, which the game does not have (below).
+  Reconstruction, which published builds do not have yet (below).
 
 ## If it goes wrong
 
@@ -67,36 +67,77 @@ The log (`Journaux`, at the bottom of the menus) says `ray tracing: on
 
 ## DLSS
 
-The engine can use NVIDIA's DLSS for two things: a sharp picture made
-from a smaller one (Super Resolution), and the cleaning of what rays find
-(Ray Reconstruction, which Solari is designed around). The game uses
-neither, and no published build can today:
+The engine uses NVIDIA's DLSS for two things: a sharp picture made from a
+smaller one (Super Resolution), and the cleaning of what rays find (Ray
+Reconstruction, which Solari is designed around and which is what takes
+the grain away). The game has both, behind a feature of its build, `dlss`,
+that **no published build has yet**.
 
-1. **Licence.** DLSS comes as NVIDIA's SDK, under
-   [NVIDIA's own licence](https://github.com/NVIDIA/DLSS/blob/v310.9.1/LICENSE.txt),
-   which whoever builds with it has to accept, and which is not a free
-   software licence. A game built with it contains NVIDIA's code (a
-   static library) and ships NVIDIA's libraries beside it. Rustine is
-   GPL-3.0-or-later and takes no dependency that is not compatible with
-   it (`CLAUDE.md`, `make notices`): shipping DLSS takes a decision of
-   the project's copyright holder (an additional permission, in the
-   sense of section 7 of the GPL, for that one library), not a change
-   somebody slips in.
-2. **Toolchain.** NVIDIA's static library for Windows is built for
-   Microsoft's compiler. The Windows game is built on Linux for
-   `x86_64-pc-windows-gnu` (`docs/release.md`), which does not link it:
-   a game with DLSS is built for `x86_64-pc-windows-msvc`, with
-   Microsoft's libraries, and the installer and the self-update have to
-   be tried again on that build.
-3. **It cannot be half done.** The engine's DLSS code is only compiled
-   with the SDK present (its "mock" switch removes the code altogether),
-   so the game's side of it cannot even be checked to compile without
-   accepting the licence. It is a few dozen lines once the two points
-   above are settled: a project identifier before the engine's plugins,
-   `Dlss<DlssRayReconstructionFeature>` on the camera where the engine
-   says the card can, `Dlss<DlssSuperResolutionFeature>` as one more way
-   of smoothing edges, and the two libraries in the installer with the
-   notices NVIDIA asks for.
+### Why it is apart
+
+DLSS is not free software. It comes as NVIDIA's SDK, under
+[NVIDIA's licence](https://github.com/NVIDIA/DLSS/blob/v310.9.1/LICENSE.txt):
+a game built with it contains NVIDIA's code (a static library) and ships
+NVIDIA's libraries beside it. Rustine is GPL-3.0-or-later and takes no
+other dependency that is not compatible with it; for this one, its
+copyright holder has added a permission to the licence:
+[LICENSE-DLSS.md](../LICENSE-DLSS.md). Nothing of NVIDIA's is in this
+repository, and a build without the feature has nothing of it.
+
+Whoever builds with the feature accepts NVIDIA's licence themselves. What
+it asks, among other things: DLSS is for systems with NVIDIA graphics
+cards; its libraries are passed on unchanged, with NVIDIA's notices; a
+game that uses it names NVIDIA and DLSS (the video settings do); NVIDIA
+may update its part on players' machines, and asks to be told before a
+*commercial* release.
+
+### In the game
+
+In a build that has it, the video settings gain an "NVIDIA DLSS" section,
+laid out as NVIDIA's guidelines for games ask:
+
+- **Super Resolution**: Off (the default), Auto, Quality, Balanced,
+  Performance, Ultra Performance, DLAA. While it is on it is what smooths
+  the edges, and the anti-aliasing setting is greyed out.
+- **Ray Reconstruction**: when rays are traced and Super Resolution is
+  on, on a card that does it. Solari then stops reusing samples (ReSTIR),
+  which DLSS does not need.
+
+On a card that is not NVIDIA's, or with a driver too old, the section
+says that this card does not do DLSS, and nothing else changes.
+
+### Building with it
+
+```sh
+git clone --depth 1 --branch v310.9.1 https://github.com/NVIDIA/DLSS.git
+export DLSS_SDK=$PWD/DLSS      # the version the engine's binding is made for
+export VULKAN_SDK=/usr         # where include/vulkan is (libvulkan-dev)
+# and clang, for the bindings: apt install clang libclang-dev
+cargo build --release -p rustine-client --features dlss
+make check-dlss                # the lints, for a change to dlss.rs
+```
+
+The game looks for NVIDIA's libraries beside its own executable:
+`libnvidia-ngx-dlss.so.310.9.1` and `libnvidia-ngx-dlssd.so.310.9.1` on
+Linux (`$DLSS_SDK/lib/Linux_x86_64/rel`), `nvngx_dlss.dll` and
+`nvngx_dlssd.dll` on Windows (`$DLSS_SDK/lib/Windows_x86_64/rel`).
+
+### What is left before a published build has it
+
+1. **It has never run on an NVIDIA card.** The Linux build links, starts
+   and says "this card does not do DLSS" on a software renderer; that is
+   all that could be tried where this was written. The first thing to do
+   is to look at it on an RTX card.
+2. **Windows.** NVIDIA's static library for Windows is built for
+   Microsoft's compiler; the Windows game is built on Linux for
+   `x86_64-pc-windows-gnu` (`docs/release.md`), which does not link it.
+   A Windows game with DLSS is built for `x86_64-pc-windows-msvc`, with
+   Microsoft's C runtime and SDK (under Microsoft's own terms), and ships
+   that runtime; the installer and the self-update are to be tried again
+   on that build (`make test-self-update`).
+3. **The installer** has to carry NVIDIA's two libraries and the notices
+   NVIDIA asks for (section 9.5 of the SDK's programming guide), and the
+   download page to say that the game contains them.
 
 ## How it is made
 

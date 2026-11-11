@@ -195,7 +195,8 @@ nothing added, for weaker GPUs; `--low` asks for it from the command line.
 At the other end, "Lancer de rayons (expérimental)" works the light out by
 tracing rays on a graphics card that can, from the next start:
 [docs/ray-tracing.md](docs/ray-tracing.md) says what it does, what it
-costs, and why there is no DLSS.
+costs, and where NVIDIA DLSS stands (in the code, behind a build feature
+no published build has yet).
 `--no-bluetooth` skips device discovery, `--no-update` the look for a newer
 version at start (only builds made for an instance update themselves, see
 [docs/release.md](docs/release.md)). The window is 1600x900 unless the
@@ -390,3 +391,7 @@ Foundation, either version 3 of the License, or (at your option) any later
 version. It is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
 FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+One additional permission goes with it: a build made with NVIDIA DLSS,
+which is not free software, may be passed on. [LICENSE-DLSS.md](LICENSE-DLSS.md)
+has its words and what it does not change.

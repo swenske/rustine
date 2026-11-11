@@ -18,7 +18,7 @@ use super::theme::{Footer, FooterAction, MUTED, card, show_error};
 use super::{Reply, Ui};
 use crate::Screen;
 use crate::api::Client;
-use crate::config::{AntiAliasing, Config};
+use crate::config::{AntiAliasing, Config, DlssMode};
 use crate::i18n::{t, tr};
 use crate::raytracing::RayTracing;
 use crate::video::Display;
@@ -105,6 +105,19 @@ fn anti_aliasing_name(way: AntiAliasing) -> &'static str {
     }
 }
 
+/// The name of a mode of DLSS Super Resolution.
+fn dlss_name(mode: DlssMode) -> &'static str {
+    match mode {
+        DlssMode::Off => t("video.dlss_off"),
+        DlssMode::Auto => t("video.dlss_auto"),
+        DlssMode::Quality => t("video.dlss_quality"),
+        DlssMode::Balanced => t("video.dlss_balanced"),
+        DlssMode::Performance => t("video.dlss_performance"),
+        DlssMode::UltraPerformance => t("video.dlss_ultra_performance"),
+        DlssMode::Dlaa => t("video.dlss_dlaa"),
+    }
+}
+
 /// The page of the window and the picture. What it changes goes into
 /// `config`, which the caller saves.
 fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_forced: bool) {
@@ -160,25 +173,31 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
     quiet(ui, t("video.low_hint"));
     // What the lighter mode does without.
     ui.add_enabled_ui(!low, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(t("video.anti_aliasing"));
-            egui::ComboBox::from_id_salt("anti-aliasing")
-                .selected_text(anti_aliasing_name(video.anti_aliasing))
-                .show_ui(ui, |ui| {
-                    for way in AntiAliasing::ALL {
-                        let offered = !(traced && way == AntiAliasing::Multisample);
-                        ui.add_enabled_ui(offered, |ui| {
-                            ui.selectable_value(
-                                &mut video.anti_aliasing,
-                                way,
-                                anti_aliasing_name(way),
-                            );
-                        });
-                    }
-                });
-        });
+        // While DLSS makes the picture, it is what smooths its edges.
+        let by_dlss = display.dlss.upscaling && video.dlss != DlssMode::Off;
+        ui.add_enabled_ui(!by_dlss, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(t("video.anti_aliasing"));
+                egui::ComboBox::from_id_salt("anti-aliasing")
+                    .selected_text(anti_aliasing_name(video.anti_aliasing))
+                    .show_ui(ui, |ui| {
+                        for way in AntiAliasing::ALL {
+                            let offered = !(traced && way == AntiAliasing::Multisample);
+                            ui.add_enabled_ui(offered, |ui| {
+                                ui.selectable_value(
+                                    &mut video.anti_aliasing,
+                                    way,
+                                    anti_aliasing_name(way),
+                                );
+                            });
+                        }
+                    });
+            });
+        })
+        .response
+        .on_disabled_hover_text(t("video.dlss_instead"));
         ui.checkbox(&mut video.bokeh, t("video.bokeh"));
-        let multisample = video.anti_aliasing == AntiAliasing::Multisample;
+        let multisample = video.anti_aliasing == AntiAliasing::Multisample && !by_dlss;
         ui.add_enabled(
             !multisample && !traced,
             egui::Checkbox::new(&mut video.ambient_occlusion, t("video.ambient_occlusion")),
@@ -235,6 +254,41 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
                     .strong(),
             );
         }
+    }
+    // In a build that has it: named and laid out as NVIDIA asks.
+    if display.dlss.built_in {
+        ui.add_space(8.0);
+        title(ui, t("video.dlss"));
+        if !display.dlss.upscaling {
+            quiet(ui, t("video.dlss_unsupported"));
+        } else {
+            ui.add_enabled_ui(!low, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(t("video.dlss_super_resolution"));
+                    egui::ComboBox::from_id_salt("dlss")
+                        .selected_text(dlss_name(video.dlss))
+                        .show_ui(ui, |ui| {
+                            for mode in DlssMode::ALL {
+                                ui.selectable_value(&mut video.dlss, mode, dlss_name(mode));
+                            }
+                        });
+                });
+                // It takes Super Resolution, and rays to clean.
+                let possible = display.dlss.rays && traced && video.dlss != DlssMode::Off;
+                let mut cleaning = video.dlss_ray_reconstruction && possible;
+                if ui
+                    .add_enabled(
+                        possible,
+                        egui::Checkbox::new(&mut cleaning, t("video.dlss_ray_reconstruction")),
+                    )
+                    .on_disabled_hover_text(t("video.dlss_ray_reconstruction_needs"))
+                    .changed()
+                {
+                    video.dlss_ray_reconstruction = cleaning;
+                }
+            });
+        }
+        quiet(ui, t("video.dlss_marks"));
     }
     if !display.gpu.is_empty() {
         quiet(ui, &tr!("video.gpu", gpu = display.gpu));

@@ -126,8 +126,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   built and drawn exactly as before; a game that ended badly with rays
   starts without them the next time; and what is painted rather than lit
   (sky, clouds) uses `build_painted` and stays out of the rays' world.
-  DLSS is not there, and is not to be added as a dependency: NVIDIA's
-  kit is not free software, and the doc says what it would take. The menus make two kinds of calls
+  `dlss.rs` is NVIDIA DLSS, behind the `dlss` feature (see "Licence"):
+  without the feature it says "no" and the game is the same as ever; the
+  engine's DLSS code only compiles with NVIDIA's SDK present, so
+  `make check` cannot see it and a change there is checked by building
+  with the feature (`make check-dlss`). The menus make two kinds of calls
   (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
   with a spinner) and those nothing waits for (`Ui::run_quietly`), which
   go with the session. Bevy's
@@ -182,6 +185,13 @@ Rustine is GPL-3.0-or-later (`LICENSE`, `license.workspace = true` in every
 crate). Dependencies and any third-party code must be GPL-3.0 compatible:
 MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, LGPL and the like are fine;
 GPL-2.0-only, proprietary or non-commercial licences are not.
+
+One exception, decided by the copyright holder and written down in
+`LICENSE-DLSS.md`: NVIDIA's DLSS SDK, in builds made with the client's
+`dlss` feature and only there. It is not a precedent: another proprietary
+library takes another decision of his, not a line added to that file.
+Nothing of NVIDIA's is ever committed (the SDK is fetched by whoever
+builds, `DLSS_SDK`), and a build without the feature has nothing of it.
 
 ## Protocol sources
 
