@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Turns a GPX track into a Rustine route: the road, the relief around it and what stands on it.
 
-    import-route.py TRACK.gpx OUT.json [CACHE_DIR] [--name NAME] [--country fr|es]
+    import-route.py TRACK.gpx OUT.json [CACHE_DIR] [--name NAME] [--country fr|es] [--region CODE]
 
 The route is called NAME, or as the track is in the GPX file. The country is the one the track is in; near
-the border between the two, it has to be said.
+the border between the two, it has to be said. The game files a route under the country it says it is in:
+FR, ES, or a region filed apart (ES-CT, Catalonia); CODE says otherwise.
 
 Everything comes from public data, fetched once into CACHE_DIR (default: OUT.json's name + ".cache") for the
 track's surroundings: a rectangle around the track, 800 m wider and rounded to 100 m.
@@ -26,13 +27,14 @@ Standard library only. The route file is described in crates/world.
 """
 import array, base64, gzip, io, json, math, os, random, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
-args, name_given, country = sys.argv[1:], None, None
-for option in ("--name", "--country"):
+args, name_given, country, region_given = sys.argv[1:], None, None, None
+for option in ("--name", "--country", "--region"):
     if option in args[:-1]:
         value = args[args.index(option) + 1]
         del args[args.index(option):args.index(option) + 2]
         if option == "--name": name_given = value
-        else: country = value
+        elif option == "--country": country = value
+        else: region_given = value
 if len(args) < 2 or any(a.startswith("--") for a in args) or country not in (None, "fr", "es"):
     sys.exit(__doc__)
 gpx_path, out_path = args[0], args[1]
@@ -182,6 +184,8 @@ class France:
     MEADOWS = {"PPH", "PRL", "PTR", "SPH", "SPL", "BOR", "MLG"}
 
     def project(self, lat, lon): return l93(lat, lon)
+
+    def region(self): return "FR"
 
     def fetch(self, bbox, around):
         """Downloads what the cache lacks for this rectangle (Lambert-93 metres)."""
@@ -416,6 +420,12 @@ class Spain:
     def __init__(self, lon): self.zone = int((lon + 180) // 6) + 1
 
     def project(self, lat, lon): return utm(lat, lon, self.zone)
+
+    def region(self):
+        """Catalonia is filed apart: its provinces are Barcelona, Girona, Lleida and Tarragona. The area is
+        in the province most of its municipalities are in."""
+        provinces = [name[:2] for name in os.listdir(f"{cache}/catastro")]
+        return "ES-CT" if provinces and max(set(provinces), key=provinces.count) in ("08", "17", "25", "43") else "ES"
 
     def tiles(self, around):
         n = 2 ** self.ZOOM
@@ -1116,17 +1126,42 @@ for i, (x, z) in enumerate(pts):
 places = SRC.places()
 print("places on the way:", len(signs), "| landmarks:", sorted((k, sum(1 for l in landmarks if l["kind"] == k)) for k in set(l["kind"] for l in landmarks)), "| power lines:", len(wires))
 
+# ---------------------------------------------------------------- where the road is on Earth
+def unproject(e, n, lat, lon):
+    """The latitude and longitude whose projection is (e, n), found from a guess near by: Newton's method on
+    the source's own projection, which is all that is known of it."""
+    for _ in range(12):
+        e0, n0 = SRC.project(lat, lon)
+        if abs(e - e0) < 1e-5 and abs(n - n0) < 1e-5: break
+        h = 1e-6
+        e1, n1 = SRC.project(lat + h, lon)
+        e2, n2 = SRC.project(lat, lon + h)
+        a, b, c, d = (e1 - e0) / h, (e2 - e0) / h, (n1 - n0) / h, (n2 - n0) / h
+        det = a * d - b * c
+        lat, lon = lat + ((e - e0) * d - b * (n - n0)) / det, lon + (a * (n - n0) - c * (e - e0)) / det
+    return lat, lon
+geo, guess, off = [], (sum(lats) / len(lats), sum(lons) / len(lons)), 0.0
+for x, z in pts:
+    guess = unproject(E0 + x, N0 - z, *guess)
+    off = max(off, math.dist(SRC.project(*guess), (E0 + x, N0 - z)))
+    geo.append([round(guess[0], 6), round(guess[1], 6)])
+assert off < 0.001, f"the road is {off} m from where its coordinates say"
+region = region_given or SRC.region()
+print(f"filed under {region}; the road lies between {min(g[0] for g in geo):.2f} and {max(g[0] for g in geo):.2f} north")
+
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()
 route = {
     "format": 1,
     "name": name,
+    "country": region,
     "sources": SRC.sources,
     "closed": closed,
     "length": round(LENGTH, 1),
     "climb": round(climb, 1),
     "base": BASE,
     "line": [[round(x, 2), round(z, 2), round(y - BASE, 2)] for (x, z), y in zip(pts, ys)],
+    "geo": geo,
     "grid": {"x0": X0, "z0": Z0, "cell": CELL, "nx": NX, "nz": NZ,
              "heights": b64(struct.pack(f"<{len(heights)}h", *[int(round((h - BASE) * 10)) for h in heights])),
              "cover": b64(cover), "detail": b64(detail)},

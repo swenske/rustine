@@ -40,20 +40,36 @@ create_account = "Create an account"
 forgot = "Forgot your password?"
 
 [menu]
-route = "{name} · {km} km · {climb} m of climbing"
 hello = "Hi {name}!"
 administrator = "{who} · administrator"
-ride = "Ride the velodrome"
+ride = "Ride"
 locker = "Locker room"
 administration = "Administration"
 requests = { one = "{n} account request waiting", other = "{n} account requests waiting" }
 log_out = "Log out"
 quit = "Quit"
 
-[choose]
-title = "Where to ride?"
-subtitle = "Without an account: with the trainer if there is one, else with the keyboard."
+[routes]
+title = "Routes"
+subtitle = "Choose where to ride."
+subtitle_try = "Without an account: with the trainer if there is one, else with the keyboard."
 subtitle_demo = "Demo: power is simulated when there is no trainer."
+sort = "Sort by"
+sort_name = "name"
+sort_distance = "distance"
+sort_climb = "climbing"
+detail = "{km} km · {climb} m of climbing"
+velodrome = "Lurenberg velodrome"
+velodrome_detail = "{lap} m track"
+none = "No route on this computer: a route is a file to put in the routes folder."
+open_folder = "Open the routes folder"
+
+[country]
+listenbourg = "Listenbourg"
+france = "France"
+spain = "Spain"
+catalonia = "Catalonia"
+elsewhere = "Elsewhere"
 
 [devices]
 not_found = "○ not found"

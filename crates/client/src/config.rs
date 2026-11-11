@@ -12,6 +12,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::update::Attempt;
 
+/// What the routes of a country are sorted by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortBy {
+    #[default]
+    Name,
+    Distance,
+    Climb,
+}
+
+/// The order of the list of routes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteSort {
+    pub by: SortBy,
+    /// From the longest, the steepest or the last name down.
+    #[serde(default)]
+    pub descending: bool,
+}
+
 #[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +57,9 @@ pub struct Config {
     /// the computer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The order the list of routes was left in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routes_sort: Option<RouteSort>,
     /// The update tried last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_attempt: Option<Attempt>,

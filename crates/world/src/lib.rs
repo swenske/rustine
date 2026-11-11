@@ -18,6 +18,10 @@ pub const FORMAT: u32 = 1;
 /// Half the width of the road a route is ridden on, metres.
 pub const ROAD_HALF_WIDTH: f32 = 2.75;
 
+/// The code of the country the velodrome is in: Listenbourg, which is on
+/// no map. Routes carry the code of theirs (`FR`, `ES`, `ES-CT`…).
+pub const LISTENBOURG: &str = "XL";
+
 /// What the road of a route is made of, stretch by stretch: how wide it is,
 /// what it looks like and how well it rolls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -270,12 +274,17 @@ struct File {
     sources: Vec<String>,
     #[serde(default)]
     climate: Climate,
+    #[serde(default)]
+    country: Option<String>,
     closed: bool,
     length: f32,
     #[serde(default)]
     climb: f32,
     base: f32,
     line: Vec<[f32; 3]>,
+    /// The latitude and the longitude of each point of the line, degrees.
+    #[serde(default)]
+    geo: Option<Vec<[f64; 2]>>,
     /// From this point of the line on, this surface; paved where nothing
     /// is said.
     #[serde(default)]
@@ -293,6 +302,21 @@ struct File {
     wires: Vec<Vec<[f32; 2]>>,
     #[serde(default)]
     signs: Vec<Sign>,
+}
+
+/// What a list of routes shows of one: read without the terrain, the trees
+/// and the houses.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Summary {
+    format: u32,
+    pub name: String,
+    #[serde(default)]
+    pub country: Option<String>,
+    pub closed: bool,
+    /// Metres.
+    pub length: f32,
+    #[serde(default)]
+    pub climb: f32,
 }
 
 /// Where a rider is on a route.
@@ -313,6 +337,11 @@ pub struct Route {
     /// Whose data it is made of: to be shown with it.
     pub sources: Vec<String>,
     pub climate: Climate,
+    /// The code of the country it is in, when the file says.
+    pub country: Option<String>,
+    /// Where each point of the line is on Earth: latitude and longitude,
+    /// degrees. None when the file does not say for every point.
+    geo: Option<Vec<[f64; 2]>>,
     /// A loop: its end is its start, and laps add up.
     pub closed: bool,
     /// Metres.
@@ -345,6 +374,19 @@ fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
 }
 
 impl Route {
+    /// Reads the few lines of a route file a list shows: megabytes of
+    /// terrain are passed over, not built.
+    pub fn summary(json: &str) -> Result<Summary, String> {
+        let summary: Summary = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if summary.format != FORMAT {
+            return Err(format!(
+                "route format {}, this build reads {FORMAT}",
+                summary.format
+            ));
+        }
+        Ok(summary)
+    }
+
     /// Reads a route file.
     pub fn parse(json: &str) -> Result<Self, String> {
         let file: File = serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -402,6 +444,8 @@ impl Route {
             name: file.name,
             sources: file.sources,
             climate: file.climate,
+            country: file.country,
+            geo: file.geo.filter(|geo| geo.len() == file.line.len()),
             closed: file.closed,
             length: file.length,
             climb: file.climb,
@@ -530,6 +574,21 @@ impl Route {
         self.base + self.along(distance).position[1]
     }
 
+    /// Where on Earth the road is `distance` metres from its start:
+    /// latitude and longitude, degrees. None for a route that does not
+    /// say where it is.
+    pub fn position(&self, distance: f64) -> Option<(f64, f64)> {
+        let geo = self.geo.as_ref()?;
+        let (index, t) = self.segment(distance);
+        let next = if self.closed {
+            (index + 1) % geo.len()
+        } else {
+            (index + 1).min(geo.len() - 1)
+        };
+        let (a, b, t) = (geo[index], geo[next], f64::from(t));
+        Some((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    }
+
     /// The name of the place entered since `from`, if the stretch up to
     /// `to` (both in metres ridden, laps adding up) passes its sign.
     pub fn sign_between(&self, from: f64, to: f64) -> Option<&str> {
@@ -612,6 +671,44 @@ mod tests {
         assert_eq!(route.grid.cover(0, 0), (Cover::Grass, 0, 0));
         // Nothing said about the climate: a green country.
         assert_eq!(route.climate, Climate::Temperate);
+    }
+
+    #[test]
+    fn a_list_reads_a_route_without_building_it() {
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let text = |more: &str| {
+            format!(
+                r#"{{"format":1,"name":"Le tour",{more}"closed":true,"length":8,"climb":3.5,"base":0,
+                    "line":[[0,0,0],[4,0,0]],"geo":[[48.5,2.25],[48.5,2.2501]],
+                    "grid":{{"x0":0,"z0":0,"cell":4,"nx":1,"nz":1,"heights":"{}","cover":"AA==","detail":"AA=="}}}}"#,
+                encode(&[0; 8])
+            )
+        };
+        let summary = Route::summary(&text(r#""country":"ES-CT","#)).unwrap();
+        assert_eq!(summary.name, "Le tour");
+        assert_eq!(summary.country.as_deref(), Some("ES-CT"));
+        assert!(summary.closed);
+        assert_eq!((summary.length, summary.climb), (8.0, 3.5));
+        // A file from before countries: none, and the route reads the same.
+        assert_eq!(Route::summary(&text("")).unwrap().country, None);
+        assert_eq!(Route::parse(&text("")).unwrap().country, None);
+        // What is not a route is not listed.
+        assert!(Route::summary(&text("").replace("\"format\":1", "\"format\":2")).is_err());
+        assert!(Route::summary("{}").is_err());
+        // Where the road is on Earth: between its points, and round the loop.
+        let route = Route::parse(&text(r#""country":"FR","#)).unwrap();
+        assert_eq!(route.country.as_deref(), Some("FR"));
+        let (lat, lon) = route.position(2.0).unwrap();
+        assert!(
+            (lat - 48.5).abs() < 1e-9 && (lon - 2.25005).abs() < 1e-9,
+            "{lat} {lon}"
+        );
+        let (_, lon) = route.position(6.0).unwrap();
+        assert!((lon - 2.25005).abs() < 1e-9);
+        // A file that says it for some points only says nothing.
+        let partial = text("").replace(",[48.5,2.2501]]", "]");
+        assert_eq!(Route::parse(&partial).unwrap().position(2.0), None);
+        assert_eq!(square().position(10.0), None);
     }
 
     #[test]

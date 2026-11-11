@@ -41,20 +41,36 @@ create_account = "Créer un compte"
 forgot = "Mot de passe oublié ?"
 
 [menu]
-route = "{name} · {km} km · {climb} m de dénivelé"
 hello = "Salut {name} !"
 administrator = "{who} · administrateur"
-ride = "Rouler au vélodrome"
+ride = "Rouler"
 locker = "Vestiaire"
 administration = "Administration"
 requests = { one = "{n} demande de compte en attente", other = "{n} demandes de compte en attente" }
 log_out = "Se déconnecter"
 quit = "Quitter"
 
-[choose]
-title = "Où rouler ?"
-subtitle = "Sans compte : avec le home-trainer s'il y en a un, sinon au clavier."
+[routes]
+title = "Parcours"
+subtitle = "Choisis où rouler."
+subtitle_try = "Sans compte : avec le home-trainer s'il y en a un, sinon au clavier."
 subtitle_demo = "Démo : la puissance est simulée s'il n'y a pas de home-trainer."
+sort = "Trier par"
+sort_name = "nom"
+sort_distance = "distance"
+sort_climb = "dénivelé"
+detail = "{km} km · {climb} m de dénivelé"
+velodrome = "Vélodrome de Lurenberg"
+velodrome_detail = "piste de {lap} m"
+none = "Aucun parcours sur cet ordinateur : un parcours est un fichier à placer dans le dossier des parcours."
+open_folder = "Ouvrir le dossier des parcours"
+
+[country]
+listenbourg = "Listenbourg"
+france = "France"
+spain = "Espagne"
+catalonia = "Catalogne"
+elsewhere = "Ailleurs"
 
 [devices]
 not_found = "○ pas trouvé"

@@ -84,8 +84,9 @@ pub struct Args {
     pub no_update: bool,
     /// Open on a screen that otherwise takes a server and an account in
     /// the right state to reach, to look at it: `update`, `register`,
-    /// `unverified`, `pending`, `directory` or `locker`; `ride` starts a
-    /// ride as soon as the menu is reached. Development builds only.
+    /// `unverified`, `pending`, `directory`, `locker` or `routes`; `ride`
+    /// starts a ride as soon as the menu is reached. Development builds
+    /// only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
@@ -106,9 +107,9 @@ pub enum Screen {
     /// Where an account that cannot log in yet stands.
     Account,
     Menu,
-    /// Where to ride without an account: the velodrome, or one of this
-    /// computer's routes.
-    Choose,
+    /// Where to ride: the velodrome, or one of this computer's routes,
+    /// country by country.
+    Routes,
     /// The Vestiaire: the rider's colours and the cyclist's weight.
     Locker,
     Ride,

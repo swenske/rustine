@@ -100,15 +100,19 @@ fn install_panic_hook() {
 
 /// Shows the log directory in the system's file manager.
 pub fn open_dir() {
-    let Some(dir) = dir() else {
-        return;
-    };
+    if let Some(dir) = dir() {
+        show(&dir);
+    }
+}
+
+/// Shows a directory in the system's file manager.
+pub fn show(dir: &std::path::Path) {
     let program = if cfg!(windows) {
         "explorer"
     } else {
         "xdg-open"
     };
-    if let Err(e) = std::process::Command::new(program).arg(&dir).spawn() {
+    if let Err(e) = std::process::Command::new(program).arg(dir).spawn() {
         warn!("cannot open {}: {e}", dir.display());
     }
 }

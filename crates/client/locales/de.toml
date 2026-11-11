@@ -40,20 +40,36 @@ create_account = "Konto anlegen"
 forgot = "Passwort vergessen?"
 
 [menu]
-route = "{name} · {km} km · {climb} Höhenmeter"
 hello = "Hallo {name}!"
 administrator = "{who} · Administrator"
-ride = "Im Velodrom fahren"
+ride = "Fahren"
 locker = "Umkleide"
 administration = "Verwaltung"
 requests = { one = "{n} Kontoanfrage wartet", other = "{n} Kontoanfragen warten" }
 log_out = "Abmelden"
 quit = "Beenden"
 
-[choose]
-title = "Wo fahren?"
-subtitle = "Ohne Konto: mit dem Rollentrainer, falls einer da ist, sonst mit der Tastatur."
+[routes]
+title = "Strecken"
+subtitle = "Wähle, wo du fahren willst."
+subtitle_try = "Ohne Konto: mit dem Rollentrainer, falls einer da ist, sonst mit der Tastatur."
 subtitle_demo = "Demo: Die Leistung wird simuliert, wenn kein Rollentrainer da ist."
+sort = "Sortieren nach"
+sort_name = "Name"
+sort_distance = "Distanz"
+sort_climb = "Höhenmeter"
+detail = "{km} km · {climb} Höhenmeter"
+velodrome = "Velodrom von Lurenberg"
+velodrome_detail = "{lap}-m-Bahn"
+none = "Keine Strecke auf diesem Computer: Eine Strecke ist eine Datei, die in den Streckenordner gehört."
+open_folder = "Streckenordner öffnen"
+
+[country]
+listenbourg = "Listenbourg"
+france = "Frankreich"
+spain = "Spanien"
+catalonia = "Katalonien"
+elsewhere = "Anderswo"
 
 [devices]
 not_found = "○ nicht gefunden"

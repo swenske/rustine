@@ -62,6 +62,8 @@ pub struct Found {
     pub name: String,
     pub length_m: f32,
     pub climb_m: f32,
+    /// The code of the country it is in, when its file says.
+    pub country: Option<String>,
 }
 
 /// The routes there are to ride, and the one being ridden.
@@ -103,6 +105,14 @@ impl Plugin for RoutePlugin {
 
 fn routes_dir() -> Option<PathBuf> {
     ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("routes"))
+}
+
+/// Shows the directory route files go in, making it first if need be.
+pub fn show_routes_dir() {
+    if let Some(dir) = routes_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        crate::logfile::show(&dir);
+    }
 }
 
 fn read(path: &Path) -> Result<Route, String> {
@@ -151,18 +161,29 @@ pub fn find_routes(args: Res<Args>, mut course: ResMut<Course>) {
             .filter(|path| path.extension().is_some_and(|e| e == "json"))
             .collect();
         files.sort();
+        let started = std::time::Instant::now();
         for path in files {
-            match read(&path) {
+            // Only what the list shows: the rest is read when it is ridden.
+            let summary = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|json| Route::summary(&json));
+            match summary {
                 Ok(route) => course.found.push(Found {
                     path,
                     name: route.name,
                     length_m: route.length,
                     climb_m: route.climb,
+                    country: route.country,
                 }),
                 Err(e) => warn!("route {}: {e}", path.display()),
             }
         }
-        info!("{} route(s) in {}", course.found.len(), dir.display());
+        info!(
+            "{} route(s) in {}, listed in {} ms",
+            course.found.len(),
+            dir.display(),
+            started.elapsed().as_millis()
+        );
     }
     course.chosen = args
         .route
@@ -1702,6 +1723,7 @@ pub(crate) mod tests {
             name: name.to_string(),
             length_m: 1000.0,
             climb_m: 10.0,
+            country: None,
         };
         let found = [
             route("/routes/tour-du-lac.route.json", "Tour du lac"),

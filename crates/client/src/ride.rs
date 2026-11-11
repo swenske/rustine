@@ -466,7 +466,7 @@ fn leave_ride(
 ) {
     if keys.just_pressed(KeyCode::Escape) {
         // A demo that went straight to the ride has nowhere to go back to.
-        if args.demo && origin.0 != Screen::Choose {
+        if args.demo && origin.0 != Screen::Routes {
             exit.write(AppExit::Success);
         } else {
             next.set(origin.0);

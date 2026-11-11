@@ -213,10 +213,13 @@ ridden. The road of a route is wider than many a village
 street: houses that would stand on it are moved back to its edge, streams
 run beside it or under it, and the ground never rises above it. Route files placed in the `routes` directory next to
 the game's configuration (`%APPDATA%\Rustine\config\routes` on Windows,
-`~/.config/rustine/routes` on Linux) are offered in the menu, under the
-velodrome, and to who rides without an account: `--demo` alone asks where
-to ride when there are some, and `--route` also takes the name of one
-(`rustine --demo --route my-loop`). A route is ridden alone for now.
+`~/.config/rustine/routes` on Linux) are listed in the game's Routes menu,
+country by country, sorted by name, distance or climbing; the velodrome is
+there too, in Listenbourg, a country that is on no map. A route says which
+country it is in (`--region` says otherwise), and where on Earth each point
+of its road is. Who rides without an account finds the same list: `--demo`
+alone opens it when there are routes, and `--route` also takes the name of
+one (`rustine --demo --route my-loop`). A route is ridden alone for now.
 
 A ride starts at the edge of the road, a foot on the ground: the bike
 leaves when you pedal, and waits when you stop, even on a descent.
