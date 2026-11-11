@@ -19,10 +19,17 @@ use bevy::render::view::Msaa;
 use crate::config::Config;
 use crate::ride::{LocalRider, RiderPose};
 use crate::rider::{Colors, RiderMeshes};
+use crate::route::{Course, VelodromeWorld};
 use crate::{Args, Screen, environment, rider, velodrome};
 
 /// Sky and haze colour.
 const SKY: u32 = 0xf2dcb3;
+
+/// The haze around the velodrome.
+pub const HAZE: FogFalloff = FogFalloff::Linear {
+    start: 140.0,
+    end: 900.0,
+};
 
 #[derive(Component)]
 pub struct MainCamera;
@@ -66,7 +73,12 @@ fn spawn_world(
         environment::ground_mesh(),
         environment::trees_mesh(),
     ] {
-        commands.spawn((Mesh3d(meshes.add(mesh.build())), mat.clone()));
+        commands.spawn((
+            VelodromeWorld,
+            Mesh3d(meshes.add(mesh.build())),
+            mat.clone(),
+            Visibility::default(),
+        ));
     }
     let look = config.appearance.unwrap_or_default();
     let own = rider::spawn(&mut commands, &mut meshes, &material, &Colors::from(&look));
@@ -97,6 +109,11 @@ fn spawn_camera(mut commands: Commands) {
     commands.spawn((
         MainCamera,
         Camera3d::default(),
+        // A route shows kilometres of country.
+        Projection::Perspective(PerspectiveProjection {
+            far: 6000.0,
+            ..default()
+        }),
         Tonemapping::TonyMcMapface,
         Bloom::NATURAL,
         AmbientLight {
@@ -108,10 +125,7 @@ fn spawn_camera(mut commands: Commands) {
             color: haze,
             directional_light_color: Color::srgba(1.0, 0.85, 0.6, 0.35),
             directional_light_exponent: 20.0,
-            falloff: FogFalloff::Linear {
-                start: 140.0,
-                end: 900.0,
-            },
+            falloff: HAZE,
         },
         Transform::from_xyz(80.0, 40.0, 80.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
@@ -191,6 +205,8 @@ fn follow(
     time: Res<Time>,
     screen: Res<State<Screen>>,
     pose: Res<RiderPose>,
+    course: Res<Course>,
+    args: Res<Args>,
     mut camera: Query<(&mut Transform, Option<&mut DepthOfField>), With<MainCamera>>,
 ) {
     let Ok((mut t, dof)) = camera.single_mut() else {
@@ -215,7 +231,19 @@ fn follow(
         }
         return;
     }
-    let (target, wanted) = if *screen.get() == Screen::Ride {
+    let on_road = *screen.get() == Screen::Ride && course.route.is_some();
+    let (target, wanted) = if on_road && args.high {
+        // From high above and behind: the country the road crosses.
+        let target = pose.position + pose.forward * 260.0;
+        let wanted = pose.position - pose.forward * 260.0 + Vec3::Y * 210.0 + pose.outward * 60.0;
+        (target, wanted)
+    } else if on_road {
+        // On a road: behind the rider, looking up the road and at the
+        // country ahead.
+        let target = pose.position + Vec3::Y * 1.6 + pose.forward * 7.0;
+        let wanted = pose.position - pose.forward * 8.5 + Vec3::Y * 4.4 + pose.outward * 1.6;
+        (target, wanted)
+    } else if *screen.get() == Screen::Ride {
         let target = pose.position + Vec3::Y * 1.0;
         let wanted = target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0;
         (target, wanted)
@@ -230,7 +258,10 @@ fn follow(
     t.look_at(target, Vec3::Y);
     if let Some(mut dof) = dof {
         dof.focal_distance = t.translation.distance(target);
-        dof.aperture_f_stops = if *screen.get() == Screen::Ride {
+        // A road is looked at far ahead: the whole view stays sharp.
+        dof.aperture_f_stops = if on_road {
+            16.0
+        } else if *screen.get() == Screen::Ride {
             0.6
         } else {
             1.2

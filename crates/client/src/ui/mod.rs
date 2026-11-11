@@ -28,10 +28,11 @@ use self::theme::{Footer, FooterAction, MUTED, card, field, primary, show_error,
 use crate::api::{ApiError, Client, is_unencrypted, normalize_server};
 use crate::config::Config;
 use crate::devices::Devices;
-use crate::i18n::{self, t, tr, trn};
+use crate::i18n::{self, number, t, tr, trn};
 use crate::logfile::{self, LastRunCrashed};
 use crate::presence::Presence;
 use crate::ride::{RideOrigin, RideSession};
+use crate::route::Course;
 use crate::update::{Stage, Updater};
 use crate::{Args, Screen};
 
@@ -419,6 +420,7 @@ fn draw(
     devices: Res<Devices>,
     session: Res<RideSession>,
     presence: Res<Presence>,
+    mut course: ResMut<Course>,
     args: Res<Args>,
     crashed: Res<LastRunCrashed>,
     mut origin: ResMut<RideOrigin>,
@@ -715,6 +717,24 @@ fn draw(
                         *origin = RideOrigin(Screen::Menu);
                         next.set(Screen::Ride);
                     }
+                    // The routes of this computer, each a road to ride.
+                    let mut chosen = None;
+                    for found in &course.found {
+                        let label = tr!(
+                            "menu.route",
+                            name = found.name,
+                            km = number(f64::from(found.length_m) / 1000.0, 1),
+                            climb = format!("{:.0}", found.climb_m)
+                        );
+                        if ui.button(label).clicked() {
+                            chosen = Some(found.path.clone());
+                        }
+                    }
+                    if chosen.is_some() {
+                        course.chosen = chosen;
+                        *origin = RideOrigin(Screen::Menu);
+                        next.set(Screen::Ride);
+                    }
                     if ui.button(t("menu.locker")).clicked() {
                         ui_state.notice = None;
                         next.set(Screen::Locker);
@@ -756,7 +776,7 @@ fn draw(
             )
         }
         Screen::Ride => {
-            hud(ctx, &session, &devices, &presence, args.demo);
+            hud(ctx, &session, &devices, &presence, &course, args.demo);
             None
         }
     };

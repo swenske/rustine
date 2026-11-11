@@ -14,6 +14,7 @@ use rustine_sim::{Motion, Rider};
 use crate::config::Config;
 use crate::devices::Devices;
 use crate::rider::{self, Rig};
+use crate::route::{self, Course};
 use crate::velodrome::{self, LAP_M, RIDING_LINE_M};
 use crate::{Args, Screen};
 
@@ -67,6 +68,8 @@ pub struct RideSession {
     pub heading: f32,
     /// Brakes applied, 0 to 1.
     pub brake: f32,
+    /// The slope under the wheels: 0.05 climbs five metres in a hundred.
+    pub grade: f32,
     /// Cadence the legs are drawn at: follows the real one smoothly, and
     /// gets the legs going as soon as power arrives.
     leg_cadence_rpm: f32,
@@ -94,6 +97,7 @@ impl Default for RideSession {
             lateral_m: RIDING_LINE_M,
             heading: 0.0,
             brake: 0.0,
+            grade: 0.0,
             leg_cadence_rpm: 0.0,
             crank_angle: 0.0,
             wheel_angle: 0.0,
@@ -185,22 +189,41 @@ impl Plugin for RidePlugin {
         app.init_resource::<RideSession>()
             .init_resource::<RiderPose>()
             .init_resource::<RideOrigin>()
-            .add_systems(OnEnter(Screen::Ride), start_ride)
+            .add_systems(OnEnter(Screen::Ride), start_ride.after(route::enter))
             .add_systems(Update, (advance, place_rider, rider::animate).chain())
             .add_systems(Update, leave_ride.run_if(in_state(Screen::Ride)));
     }
 }
 
-fn start_ride(mut session: ResMut<RideSession>, config: Res<Config>) {
+fn start_ride(
+    mut session: ResMut<RideSession>,
+    config: Res<Config>,
+    course: Res<Course>,
+    args: Res<Args>,
+) {
     let mut rider = session.rider;
     if let Some(weight) = config.weight_kg {
         rider.mass_kg = weight + BIKE_KG;
     }
+    // A road is rougher than the boards of a velodrome, and one rides it
+    // on its right.
+    let on_road = course.route.is_some();
+    if on_road {
+        rider.crr = Rider::default().crr;
+    } else {
+        rider.crr = RideSession::default().rider.crr;
+    }
     *session = RideSession {
+        lateral_m: if on_road {
+            route::START_LINE_M
+        } else {
+            RIDING_LINE_M
+        },
         rider,
         motion: Motion {
-            // Start a little before the finish line.
-            distance_m: 0.0,
+            // On the track, a little before the finish line (see
+            // `start_m`); on a road, where the command line says.
+            distance_m: if on_road { args.at * 1000.0 } else { 0.0 },
             ..Motion::default()
         },
         ..RideSession::default()
@@ -214,6 +237,7 @@ pub fn advance(
     args: Res<Args>,
     devices: Res<Devices>,
     keys: Res<ButtonInput<KeyCode>>,
+    course: Res<Course>,
     mut session: ResMut<RideSession>,
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -268,7 +292,13 @@ pub fn advance(
         }
         session.brake = brake;
         let rider = session.rider;
-        session.motion.step_braking(&rider, power, 0.0, brake, dt);
+        // The slope of the road under the wheels; a velodrome is level.
+        let grade = course
+            .route
+            .as_ref()
+            .map_or(0.0, |route| route.along(session.motion.distance_m).grade);
+        session.grade = grade;
+        session.motion.step_braking(&rider, power, grade, brake, dt);
 
         let mut steer = paddles.right_pull - paddles.left_pull;
         if keys.pressed(KeyCode::ArrowRight) {
@@ -280,6 +310,11 @@ pub fn advance(
         let speed = session.motion.speed_mps;
         (session.lateral_m, session.heading) =
             steer_line(session.lateral_m, session.heading, steer, speed, dt);
+        if course.route.is_some() {
+            // A road is narrower than the track.
+            let widest = 2.0 * rustine_world::ROAD_HALF_WIDTH - route::EDGE_M;
+            session.lateral_m = session.lateral_m.clamp(route::EDGE_M, widest);
+        }
     }
     // Legs: the real cadence when there is one; while the trainer has not
     // sent one yet, a plausible one as soon as the rider pushes.
@@ -302,9 +337,38 @@ fn place_rider(
     time: Res<Time>,
     screen: Res<State<Screen>>,
     session: Res<RideSession>,
+    course: Res<Course>,
     mut pose: ResMut<RiderPose>,
     mut rider: Query<(&mut Transform, &mut Rig), With<LocalRider>>,
 ) {
+    if let Some(route) = course
+        .route
+        .as_ref()
+        .filter(|_| *screen.get() == Screen::Ride)
+    {
+        // On a road: along its middle line, so far to its right, leaning
+        // with its slope.
+        let here = route.along(session.motion.distance_m);
+        let forward = Vec3::new(here.forward[0], 0.0, here.forward[1]);
+        let right = Vec3::new(-forward.z, 0.0, forward.x);
+        let across = session.lateral_m - rustine_world::ROAD_HALF_WIDTH;
+        let position =
+            Vec3::new(here.position[0], here.position[1] + 0.06, here.position[2]) + right * across;
+        let uphill = Vec3::new(forward.x, here.grade, forward.z).normalize_or(forward);
+        let facing = uphill * session.heading.cos() + right * session.heading.sin();
+        if let Ok((mut t, mut rig)) = rider.single_mut() {
+            t.translation = position;
+            t.rotation = Transform::IDENTITY.looking_to(facing, Vec3::Y).rotation;
+            rig.crank_angle = session.crank_angle;
+            rig.wheel_angle = session.wheel_angle;
+        }
+        *pose = RiderPose {
+            position,
+            forward,
+            outward: right,
+        };
+        return;
+    }
     let (distance, line, heading) = if *screen.get() == Screen::Ride {
         (session.track_m(), session.lateral_m, session.heading)
     } else {

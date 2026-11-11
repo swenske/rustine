@@ -258,7 +258,7 @@ pub struct PresencePlugin;
 impl Plugin for PresencePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Presence>()
-            .add_systems(OnEnter(Screen::Ride), join)
+            .add_systems(OnEnter(Screen::Ride), join.after(crate::route::enter))
             .add_systems(OnExit(Screen::Ride), leave)
             .add_systems(
                 Update,
@@ -277,9 +277,12 @@ fn join(
     args: Res<Args>,
     origin: Res<RideOrigin>,
     config: Res<Config>,
+    course: Res<crate::route::Course>,
     mut presence: ResMut<Presence>,
 ) {
-    if args.demo || origin.0 != Screen::Menu {
+    // A route is ridden alone for now: the track the server knows is the
+    // velodrome's.
+    if args.demo || origin.0 != Screen::Menu || course.route.is_some() {
         return;
     }
     if let (Some(server), Some(token)) = (config.server.as_deref(), config.token.clone()) {

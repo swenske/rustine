@@ -24,6 +24,7 @@ rustine-i18n.workspace = true
 rustine-net.workspace = true
 rustine-proto.workspace = true
 rustine-sim.workspace = true
+rustine-world.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -32,6 +33,9 @@ sys-locale.workspace = true
 tungstenite.workspace = true
 ureq.workspace = true
 winit.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
 
 [build-dependencies]
 embed-resource.workspace = true

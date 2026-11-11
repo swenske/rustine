@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/server", "crates/client"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/server", "crates/client"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.85"
 repository = "https://gitlab.sw-servers.net/swenske/rustine"
@@ -16,6 +16,7 @@ rustine-hub = { path = "crates/hub" }
 rustine-sim = { path = "crates/sim" }
 rustine-net = { path = "crates/net" }
 rustine-i18n = { path = "crates/i18n" }
+rustine-world = { path = "crates/world" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }

@@ -1,0 +1,1194 @@
+//! Riding a route: a real road, with its relief and its landscape
+//! (`rustine_world`), drawn the way the rest of the game is: flat faces,
+//! one colour each, a handful of meshes.
+//!
+//! Routes are files in the `routes` directory next to the game's
+//! configuration; `--route FILE` rides one straight away.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bevy::pbr::{DistanceFog, FogFalloff};
+use bevy::prelude::*;
+use directories::ProjectDirs;
+use rustine_world::{Building, Cover, Grid, ROAD_HALF_WIDTH, Route, Tree, Way};
+
+use crate::geometry::{FlatMesh, mix, rgb};
+use crate::scene::RiderMaterial;
+use crate::{Args, Screen};
+
+/// Where a rider starts across the road: on the right, metres from its
+/// left edge.
+pub const START_LINE_M: f32 = 2.0 * ROAD_HALF_WIDTH - 1.3;
+/// How close to the edges a rider may go.
+pub const EDGE_M: f32 = 0.5;
+// A rider starts on the road, right of its middle.
+const _: () =
+    assert!(START_LINE_M > ROAD_HALF_WIDTH && START_LINE_M < 2.0 * ROAD_HALF_WIDTH - EDGE_M);
+/// The terrain keeps its detail this close to the road, metres.
+const NEAR_M: f32 = 420.0;
+/// Trees get their full shape this close to the road.
+const TREES_NEAR_M: f32 = 140.0;
+
+/// The haze over a route: the country shows for kilometres.
+const ROAD_HAZE: FogFalloff = FogFalloff::Linear {
+    start: 350.0,
+    end: 4200.0,
+};
+
+/// A route found on this computer.
+pub struct Found {
+    pub path: PathBuf,
+    pub name: String,
+    pub length_m: f32,
+    pub climb_m: f32,
+}
+
+/// The routes there are to ride, and the one being ridden.
+#[derive(Resource, Default)]
+pub struct Course {
+    pub found: Vec<Found>,
+    /// The file to ride next: set by the menu, read when the ride starts.
+    pub chosen: Option<PathBuf>,
+    /// The route under the wheels; none on the velodrome.
+    pub route: Option<Arc<Route>>,
+    /// The place just entered, and for how many seconds more it is
+    /// announced.
+    pub entered: Option<(String, f32)>,
+}
+
+/// What a route's world is made of, to take it away after the ride.
+#[derive(Component)]
+struct RouteWorld;
+
+/// The velodrome and its surroundings: hidden while a route is ridden.
+#[derive(Component)]
+pub struct VelodromeWorld;
+
+pub struct RoutePlugin;
+
+impl Plugin for RoutePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Course>()
+            .add_systems(Startup, find_routes)
+            .add_systems(OnEnter(Screen::Ride), enter)
+            .add_systems(OnExit(Screen::Ride), leave)
+            .add_systems(Update, announce.after(crate::ride::advance));
+    }
+}
+
+fn routes_dir() -> Option<PathBuf> {
+    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("routes"))
+}
+
+fn read(path: &Path) -> Result<Route, String> {
+    let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    Route::parse(&json)
+}
+
+/// Lists the routes of the routes directory, and takes the one the
+/// command line names.
+fn find_routes(args: Res<Args>, mut course: ResMut<Course>) {
+    if let Some(dir) = routes_dir() {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .collect();
+        files.sort();
+        for path in files {
+            match read(&path) {
+                Ok(route) => course.found.push(Found {
+                    path,
+                    name: route.name,
+                    length_m: route.length,
+                    climb_m: route.climb,
+                }),
+                Err(e) => warn!("route {}: {e}", path.display()),
+            }
+        }
+        info!("{} route(s) in {}", course.found.len(), dir.display());
+    }
+    course.chosen = args.route.clone();
+}
+
+pub fn enter(
+    mut commands: Commands,
+    mut course: ResMut<Course>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    material: Res<RiderMaterial>,
+    mut velodrome: Query<&mut Visibility, With<VelodromeWorld>>,
+    mut haze: Query<&mut DistanceFog>,
+) {
+    let Some(path) = course.chosen.take() else {
+        return;
+    };
+    let route = match read(&path) {
+        Ok(route) => Arc::new(route),
+        Err(e) => {
+            // The velodrome is still there to ride.
+            warn!("route {}: {e}", path.display());
+            return;
+        }
+    };
+    let started = std::time::Instant::now();
+    let mat = MeshMaterial3d(material.0.clone());
+    let parts = [
+        terrain(&route),
+        road(&route),
+        ways(&route),
+        buildings(&route),
+        trees(&route),
+        landmarks(&route),
+    ];
+    let mut triangles = 0;
+    for part in parts {
+        triangles += part.triangle_count();
+        commands.spawn((RouteWorld, Mesh3d(meshes.add(part.build())), mat.clone()));
+    }
+    info!(
+        "route {}: {:.1} km, {} triangles, built in {} ms",
+        route.name,
+        route.length / 1000.0,
+        triangles,
+        started.elapsed().as_millis()
+    );
+    for mut visibility in &mut velodrome {
+        *visibility = Visibility::Hidden;
+    }
+    for mut fog in &mut haze {
+        fog.falloff = ROAD_HAZE;
+    }
+    course.route = Some(route);
+}
+
+fn leave(
+    mut commands: Commands,
+    mut course: ResMut<Course>,
+    world: Query<Entity, With<RouteWorld>>,
+    mut velodrome: Query<&mut Visibility, With<VelodromeWorld>>,
+    mut haze: Query<&mut DistanceFog>,
+) {
+    for entity in &world {
+        commands.entity(entity).despawn();
+    }
+    for mut visibility in &mut velodrome {
+        *visibility = Visibility::Inherited;
+    }
+    for mut fog in &mut haze {
+        fog.falloff = crate::scene::HAZE;
+    }
+    course.route = None;
+    course.entered = None;
+}
+
+/// Says the name of a place as the rider passes its sign.
+fn announce(
+    time: Res<Time>,
+    session: Res<crate::ride::RideSession>,
+    mut course: ResMut<Course>,
+    mut before: Local<f64>,
+) {
+    let now = session.motion.distance_m;
+    let from = std::mem::replace(&mut *before, now);
+    let Some(route) = course.route.clone() else {
+        return;
+    };
+    if let Some(name) = route.sign_between(from, now).filter(|_| now > from) {
+        course.entered = Some((name.to_string(), 7.0));
+    } else if let Some((_, left)) = &mut course.entered {
+        *left -= time.delta_secs();
+        if *left <= 0.0 {
+            course.entered = None;
+        }
+    }
+}
+
+/// A number between 0 and 1 from two integers: the same every time.
+fn chance(a: u32, b: u32) -> f32 {
+    let mut h = a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca6b) ^ 0x5275_7374;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^= h >> 15;
+    (h & 0xffff) as f32 / 65535.0
+}
+
+fn brighten(color: [f32; 4], by: f32) -> [f32; 4] {
+    [color[0] * by, color[1] * by, color[2] * by, color[3]]
+}
+
+/// How far a point is from the road, roughly: to the nearest of a few of
+/// its points.
+struct Nearness(Vec<Vec2>);
+
+impl Nearness {
+    fn of(route: &Route) -> Self {
+        Self(
+            route
+                .line
+                .iter()
+                .step_by(8)
+                .map(|p| Vec2::new(p[0], p[1]))
+                .collect(),
+        )
+    }
+
+    fn within(&self, x: f32, z: f32, metres: f32) -> bool {
+        let here = Vec2::new(x, z);
+        self.0
+            .iter()
+            .any(|p| p.distance_squared(here) < metres * metres)
+    }
+}
+
+/// The colour of a cell of ground.
+fn ground_color(cover: Cover, tint: u8, shade: u8, i: usize, j: usize) -> [f32; 4] {
+    let base = match cover {
+        Cover::Grass if tint == 1 => 0x8f9a56,
+        Cover::Grass => 0x8db250,
+        Cover::Crop => match tint {
+            0 => 0xa9b955, // wheat, still green
+            1 => 0xcdbf63, // barley, turning
+            2 => 0xe6c92c, // rapeseed in flower
+            3 => 0xa98a5d, // maize, just up: mostly earth
+            4 => 0x6d9a45, // beet
+            5 => 0x8faa48, // sunflower
+            6 => 0x8fb3c7, // flax in flower
+            7 => 0x86aa4b, // peas and beans
+            8 => 0x6a9b58, // alfalfa
+            _ => 0xa6ae5d,
+        },
+        Cover::Meadow => 0x7fb04e,
+        Cover::Forest => match tint {
+            2 => 0x34583a,
+            1 => 0x3f6539,
+            _ => 0x4a7038,
+        },
+        Cover::Water => 0x5b90b4,
+        Cover::Garden => 0x93ad5c,
+        Cover::Orchard => 0x86ad52,
+        Cover::Fallow => 0x9c9d60,
+        Cover::Sport => 0x6fb44c,
+        Cover::Cemetery => 0xaaa790,
+    };
+    // A parcel has its own shade, and no two cells are quite the same.
+    let parcel = 0.93 + f32::from(shade) / 15.0 * 0.14;
+    let grain = 0.975 + chance(i as u32, j as u32) * 0.05;
+    brighten(rgb(base), parcel * grain)
+}
+
+/// The ground: every cell near the road, blocks of them further away.
+///
+/// What covers the ground is known at each node. A cell whose four nodes
+/// agree is two triangles; where they differ, the cell is cut through the
+/// middles of its sides, and a lone corner is cut off straight: the edge
+/// of a field runs at an angle instead of in steps.
+fn terrain(route: &Route) -> FlatMesh {
+    const BLOCK: usize = 4;
+    let g = &route.grid;
+    let near = Nearness::of(route);
+    let mut m = FlatMesh::new();
+    let node = |i: usize, j: usize| {
+        Vec3::new(
+            g.x0 + i as f32 * g.cell,
+            g.node(i, j),
+            g.z0 + j as f32 * g.cell,
+        )
+    };
+    let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z), p.z);
+    let color = |i: usize, j: usize| {
+        let (cover, tint, shade) = g.cover(i, j);
+        ground_color(cover, tint, shade, i, j)
+    };
+    let patch = |m: &mut FlatMesh, i0: usize, j0: usize, i1: usize, j1: usize, color: [f32; 4]| {
+        let (nw, ne, se, sw) = (node(i0, j0), node(i1, j0), node(i1, j1), node(i0, j1));
+        // Split the way `Grid::height` reads it.
+        m.tri_facing(nw, ne, se, Vec3::Y, color);
+        m.tri_facing(nw, se, sw, Vec3::Y, brighten(color, 0.985));
+    };
+    for bj in (0..g.nz).step_by(BLOCK) {
+        for bi in (0..g.nx).step_by(BLOCK) {
+            let (ei, ej) = ((bi + BLOCK).min(g.nx), (bj + BLOCK).min(g.nz));
+            let centre = node((bi + ei) / 2, (bj + ej) / 2);
+            if !near.within(centre.x, centre.z, NEAR_M) {
+                patch(&mut m, bi, bj, ei, ej, color((bi + ei) / 2, (bj + ej) / 2));
+                continue;
+            }
+            for j in bj..ej {
+                for i in bi..ei {
+                    // The corners, clockwise from the north-west.
+                    let at = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
+                    let kinds = at.map(|(i, j)| g.cover(i, j));
+                    if kinds.iter().all(|kind| *kind == kinds[0]) {
+                        patch(&mut m, i, j, i + 1, j + 1, color(i, j));
+                        continue;
+                    }
+                    let corners = at.map(|(i, j)| node(i, j));
+                    let colors = at.map(|(i, j)| color(i, j));
+                    // The middle of the side that leaves each corner, and
+                    // of the cell.
+                    let middles: [Vec3; 4] = std::array::from_fn(|k| {
+                        on_ground((corners[k] + corners[(k + 1) % 4]) / 2.0)
+                    });
+                    let middle = on_ground((corners[0] + corners[2]) / 2.0);
+                    let alone = (0..4).find(|&k| {
+                        (1..4).all(|other| kinds[(k + other) % 4] == kinds[(k + 1) % 4])
+                    });
+                    for k in 0..4 {
+                        let (after, before) = (middles[k], middles[(k + 3) % 4]);
+                        if alone == Some(k) {
+                            m.tri_facing(corners[k], after, before, Vec3::Y, colors[k]);
+                            m.tri_facing(after, middle, before, Vec3::Y, colors[(k + 1) % 4]);
+                        } else {
+                            m.quad_facing(corners[k], after, middle, before, Vec3::Y, colors[k]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+/// A band along a line of points: from `from` to `to` metres to the right
+/// of it (negative: to the left), `lift` above each point.
+fn band(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    from: f32,
+    to: f32,
+    lift: [f32; 2],
+    color: impl Fn(usize) -> Option<[f32; 4]>,
+) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let side = |k: usize| {
+        let before = if k == 0 {
+            if closed { n - 1 } else { 0 }
+        } else {
+            k - 1
+        };
+        let after = if k + 1 == n {
+            if closed { 0 } else { n - 1 }
+        } else {
+            k + 1
+        };
+        let along = (points[after] - points[before])
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        Vec3::new(-along.z, 0.0, along.x)
+    };
+    let edges: Vec<(Vec3, Vec3)> = (0..n)
+        .map(|k| {
+            let right = side(k);
+            (
+                points[k] + right * from + Vec3::Y * lift[0],
+                points[k] + right * to + Vec3::Y * lift[1],
+            )
+        })
+        .collect();
+    let last = if closed { n } else { n - 1 };
+    for k in 0..last {
+        let Some(color) = color(k) else {
+            continue;
+        };
+        let (a, b) = (edges[k], edges[(k + 1) % n]);
+        m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+    }
+}
+
+/// The road of the route: asphalt, its shoulders and its lines.
+fn road(route: &Route) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let points: Vec<Vec3> = route
+        .line
+        .iter()
+        .map(|p| Vec3::new(p[0], p[2], p[1]))
+        .collect();
+    let half = ROAD_HALF_WIDTH;
+    let (asphalt, gravel, paint) = (rgb(0x6a6661), rgb(0xa39a7c), rgb(0xe8e2d2));
+    for (from, to, lift) in [
+        (-half - 0.9, -half, [-0.1, 0.03]),
+        (half, half + 0.9, [0.03, -0.1]),
+    ] {
+        band(&mut m, &points, route.closed, from, to, lift, |_| {
+            Some(gravel)
+        });
+    }
+    band(
+        &mut m,
+        &points,
+        route.closed,
+        -half,
+        half,
+        [0.04, 0.04],
+        |k| Some(brighten(asphalt, 0.97 + chance(k as u32, 7) * 0.06)),
+    );
+    for edge in [-half + 0.3, half - 0.42] {
+        band(
+            &mut m,
+            &points,
+            route.closed,
+            edge,
+            edge + 0.12,
+            [0.055, 0.055],
+            |_| Some(paint),
+        );
+    }
+    // A dash every three points.
+    band(
+        &mut m,
+        &points,
+        route.closed,
+        -0.06,
+        0.06,
+        [0.055, 0.055],
+        |k| (k % 3 == 0).then_some(paint),
+    );
+    m
+}
+
+/// The other roads, the tracks, the paths and the streams, laid on the
+/// ground.
+fn ways(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let mut m = FlatMesh::new();
+    for way in &route.ways {
+        let (color, lift) = match way.kind {
+            Way::ROAD => (rgb(0x77726b), 0.10),
+            Way::MOTORWAY => (rgb(0x6c6b6e), 0.11),
+            Way::TRACK => (rgb(0xb8a17b), 0.07),
+            Way::PATH => (rgb(0xa9946f), 0.07),
+            _ => (rgb(0x5b90b4), 0.05),
+        };
+        // Every few metres, so that the band follows the ground.
+        let mut points: Vec<Vec3> = Vec::new();
+        for (k, pair) in way.points.windows(2).enumerate() {
+            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+            let pieces = (a.distance(b) / 5.0).ceil().max(1.0) as usize;
+            for piece in 0..pieces + usize::from(k + 2 == way.points.len()) {
+                let t = piece as f32 / pieces as f32;
+                let at = a.lerp(b, t);
+                let y = match &way.heights {
+                    Some(heights) if heights.len() == way.points.len() => {
+                        heights[k] + (heights[k + 1] - heights[k]) * t
+                    }
+                    _ => g.height(at.x, at.y),
+                };
+                points.push(Vec3::new(at.x, y, at.y));
+            }
+        }
+        if way.heights.is_none() {
+            // Each edge on its own ground: the band leans with the slope.
+            let half = way.width / 2.0;
+            let n = points.len();
+            let mut edges = Vec::with_capacity(n);
+            for k in 0..n {
+                let along = (points[(k + 1).min(n - 1)] - points[k.saturating_sub(1)])
+                    .with_y(0.0)
+                    .normalize_or(Vec3::X);
+                let right = Vec3::new(-along.z, 0.0, along.x) * half;
+                let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z) + lift, p.z);
+                edges.push((on_ground(points[k] - right), on_ground(points[k] + right)));
+            }
+            for pair in edges.windows(2) {
+                m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
+            }
+        } else {
+            let half = way.width / 2.0;
+            band(&mut m, &points, false, -half, half, [lift, lift], |_| {
+                Some(color)
+            });
+            // A bridge has sides.
+            let rail = rgb(0xc9c2b2);
+            for edge in [-half - 0.25, half] {
+                band(
+                    &mut m,
+                    &points,
+                    false,
+                    edge,
+                    edge + 0.25,
+                    [lift + 0.9, lift + 0.9],
+                    |_| Some(rail),
+                );
+            }
+        }
+    }
+    m
+}
+
+/// A flat face of four corners, seen from outside `inside`.
+fn face(m: &mut FlatMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3, inside: Vec3, color: [f32; 4]) {
+    m.tri_outward(a, b, c, inside, color);
+    m.tri_outward(a, c, d, inside, color);
+}
+
+/// The windows, shutters and door of a wall from `from` to `to` (at the
+/// foot of the wall), `tall` high, seen from the side `out` points to.
+fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, kind: u8, n: u32) {
+    let length = from.distance(to);
+    let along = (to - from) / length.max(1e-3);
+    let (glass, door) = (rgb(0x3f4c5a), rgb(0x6b4a34));
+    let shutters = [0x7f97aa, 0x6b8c6d, 0x8c4d3c, 0xd9d2c0, 0x5d7186].map(rgb);
+    let shutter = shutters[(chance(n, 11) * shutters.len() as f32) as usize % shutters.len()];
+    let pane =
+        |m: &mut FlatMesh, centre: f32, foot: f32, width: f32, height: f32, color: [f32; 4]| {
+            let a = from + along * (centre - width / 2.0) + Vec3::Y * foot + out * 0.05;
+            let b = a + along * width;
+            m.quad_facing(a, b, b + Vec3::Y * height, a + Vec3::Y * height, out, color);
+        };
+    let church = matches!(kind, Building::CHURCH | Building::CHAPEL);
+    let (spacing, width, height, storey) = if church {
+        (5.0, 0.9, (tall * 0.5).min(4.5), tall)
+    } else {
+        (3.3, 1.0, 1.25, 2.8)
+    };
+    let columns = (length / spacing).floor() as u32;
+    let storeys = ((tall - 0.6) / storey).floor().clamp(1.0, 4.0) as u32;
+    if columns == 0 || tall < 2.4 {
+        return;
+    }
+    // One door per house, on a wall chosen by the house itself.
+    let door_at = (!church && chance(n, 12) < 0.55)
+        .then(|| (chance(n, 13) * columns as f32) as u32 % columns);
+    for column in 0..columns {
+        let centre = (column as f32 + 0.5) / columns as f32 * length;
+        for level in 0..storeys {
+            let foot = 0.4
+                + if church {
+                    tall * 0.3
+                } else {
+                    0.95 + level as f32 * storey
+                };
+            if foot + height > tall + 0.3 {
+                continue;
+            }
+            if level == 0 && door_at == Some(column) {
+                pane(m, centre, 0.4, 1.0, 2.1, door);
+                continue;
+            }
+            pane(m, centre, foot, width, height, glass);
+            if !church {
+                for side in [-1.0, 1.0] {
+                    pane(
+                        m,
+                        centre + side * (width / 2.0 + 0.2),
+                        foot,
+                        0.36,
+                        height,
+                        shutter,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Cuts a simple outline into triangles: ears off, one at a time.
+fn triangles_of(outline: &[Vec2]) -> Vec<[Vec2; 3]> {
+    let turn = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
+    let mut ring: Vec<Vec2> = outline.to_vec();
+    let area: f32 = (0..ring.len())
+        .map(|k| ring[k].perp_dot(ring[(k + 1) % ring.len()]))
+        .sum();
+    if area < 0.0 {
+        ring.reverse();
+    }
+    let mut out = Vec::new();
+    while ring.len() > 3 {
+        let count = ring.len();
+        let ear = (0..count).find(|&k| {
+            let (a, b, c) = (
+                ring[(k + count - 1) % count],
+                ring[k],
+                ring[(k + 1) % count],
+            );
+            turn(a, b, c) > 1e-4
+                && !ring.iter().any(|&p| {
+                    p != a
+                        && p != b
+                        && p != c
+                        && turn(a, b, p) >= 0.0
+                        && turn(b, c, p) >= 0.0
+                        && turn(c, a, p) >= 0.0
+                })
+        });
+        // An outline that crosses itself has no ear left: stop there.
+        let Some(k) = ear else { break };
+        out.push([
+            ring[(k + count - 1) % count],
+            ring[k],
+            ring[(k + 1) % count],
+        ]);
+        ring.remove(k);
+    }
+    if ring.len() == 3 {
+        out.push([ring[0], ring[1], ring[2]]);
+    }
+    out
+}
+
+/// A building. One whose outline is close to a rectangle is a house of
+/// cards: a box turned like its longest wall, under a roof with two
+/// slopes. One with wings or a yard keeps its outline, under a flat roof.
+/// Close to the road, walls have their windows.
+fn building(m: &mut FlatMesh, g: &Grid, b: &Building, n: u32, close: bool) {
+    let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
+    if outline.len() < 3 {
+        return;
+    }
+    let count = outline.len();
+    let (mut axis, mut longest, mut area) = (Vec2::X, 0.0f32, 0.0f32);
+    for k in 0..count {
+        let (a, c) = (outline[k], outline[(k + 1) % count]);
+        area += a.perp_dot(c);
+        if a.distance(c) > longest {
+            longest = a.distance(c);
+            axis = (c - a) / longest.max(1e-3);
+        }
+    }
+    let clockwise = area < 0.0;
+    let area = area.abs() / 2.0;
+    let across = Vec2::new(-axis.y, axis.x);
+    let (mut u, mut v) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+    for p in &outline {
+        u = [u[0].min(p.dot(axis)), u[1].max(p.dot(axis))];
+        v = [v[0].min(p.dot(across)), v[1].max(p.dot(across))];
+    }
+    let (hu, hv) = ((u[1] - u[0]) / 2.0, (v[1] - v[0]) / 2.0);
+    if hu < 0.8 || hv < 0.8 {
+        return;
+    }
+    let flat = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+    let pick = |colors: &[u32], salt: u32| {
+        rgb(colors[(chance(n, salt) * colors.len() as f32) as usize % colors.len()])
+    };
+    let (walls, roof, pitch) = match b.0 {
+        Building::CHURCH | Building::CHAPEL => (rgb(0xdccfb0), rgb(0x5f6672), 1.15),
+        Building::CASTLE => (rgb(0xe8dcc0), rgb(0x596070), 0.9),
+        Building::TOWER => (rgb(0xd5c8a8), rgb(0x6b5a4c), 1.4),
+        Building::BARN => (
+            pick(&[0xcfc7b2, 0xb9b3a4, 0xa58a68, 0xd8cdb4], 1),
+            pick(&[0x8e9499, 0x6f8a6c, 0x9a6b4c, 0x7d8388], 2),
+            0.28,
+        ),
+        Building::SHED => (
+            pick(&[0xb39672, 0xcfc4ac, 0x9f8463], 1),
+            pick(&[0x8a8f93, 0x8a5a44, 0x6f7578], 2),
+            0.3,
+        ),
+        _ => (
+            pick(&[0xeadfc6, 0xdccdae, 0xf1e9da, 0xe3c9a0, 0xd9cdb8], 1),
+            pick(&[0xa95e41, 0x9b5239, 0x8b5a45, 0xb0694a, 0x5d6470], 2),
+            0.75,
+        ),
+    };
+    // A church's height is its steeple's, which stands on its own.
+    let tall = if matches!(b.0, Building::CHURCH | Building::CHAPEL) {
+        b.1.min(10.5)
+    } else {
+        b.1
+    };
+    let windows = close && !matches!(b.0, Building::BARN | Building::SHED);
+    let ground = outline
+        .iter()
+        .map(|c| g.height(c.x, c.y))
+        .fold(f32::MAX, f32::min)
+        - 0.4;
+    let eaves = ground + 0.4 + tall;
+    let filled = area / (4.0 * hu * hv);
+    if filled < 0.72 {
+        // Wings, a yard: the outline as it is.
+        for k in 0..count {
+            let (a, c) = (outline[k], outline[(k + 1) % count]);
+            let edge = c - a;
+            if edge.length() < 0.3 {
+                continue;
+            }
+            let side = if clockwise { -1.0 } else { 1.0 };
+            let out = Vec3::new(edge.y, 0.0, -edge.x).normalize_or(Vec3::X) * side;
+            let wall = brighten(
+                walls,
+                0.92 + 0.08 * out.dot(Vec3::new(-0.6, 0.0, 0.5)).abs(),
+            );
+            m.quad_facing(
+                flat(a, ground),
+                flat(c, ground),
+                flat(c, eaves),
+                flat(a, eaves),
+                out,
+                wall,
+            );
+            if windows {
+                openings(
+                    m,
+                    flat(a, ground),
+                    flat(c, ground),
+                    tall,
+                    out,
+                    b.0,
+                    n + k as u32,
+                );
+            }
+        }
+        for [a, c, d] in triangles_of(&outline) {
+            m.tri_facing(
+                flat(a, eaves),
+                flat(c, eaves),
+                flat(d, eaves),
+                Vec3::Y,
+                roof,
+            );
+        }
+        return;
+    }
+    let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
+    // The ridge runs the long way.
+    let (along, side, ha, hs) = if hu >= hv {
+        (axis, across, hu, hv)
+    } else {
+        (across, axis, hv, hu)
+    };
+    let corners = [
+        centre - along * ha - side * hs,
+        centre + along * ha - side * hs,
+        centre + along * ha + side * hs,
+        centre - along * ha + side * hs,
+    ];
+    let rise = if b.0 == Building::HOUSE {
+        (hs * pitch).min(4.2)
+    } else {
+        hs * pitch
+    };
+    let inside = flat(centre, ground + tall / 2.0);
+    let low: Vec<Vec3> = corners.iter().map(|c| flat(*c, ground)).collect();
+    let high: Vec<Vec3> = corners.iter().map(|c| flat(*c, eaves)).collect();
+    for k in 0..4 {
+        let l = (k + 1) % 4;
+        // A wall in the shade of its own house is a little darker.
+        let wall = brighten(walls, if k % 2 == 0 { 1.0 } else { 0.93 });
+        face(m, low[k], low[l], high[l], high[k], inside, wall);
+        if windows {
+            let out = ((low[k] + low[l]) / 2.0 - inside)
+                .with_y(0.0)
+                .normalize_or(Vec3::X);
+            openings(m, low[k], low[l], tall, out, b.0, n + k as u32);
+        }
+    }
+    let ridge = [
+        flat(centre - along * ha, eaves + rise),
+        flat(centre + along * ha, eaves + rise),
+    ];
+    face(m, high[0], high[1], ridge[1], ridge[0], inside, roof);
+    face(
+        m,
+        high[3],
+        high[2],
+        ridge[1],
+        ridge[0],
+        inside,
+        brighten(roof, 0.9),
+    );
+    m.tri_outward(high[0], high[3], ridge[0], inside, walls);
+    m.tri_outward(high[1], high[2], ridge[1], inside, walls);
+}
+
+fn buildings(route: &Route) -> FlatMesh {
+    let near = Nearness::of(route);
+    let mut m = FlatMesh::new();
+    for (n, b) in route.buildings.iter().enumerate() {
+        let close = b.2.first().is_some_and(|p| near.within(p[0], p[1], 130.0));
+        building(&mut m, &route.grid, b, n as u32 * 7, close);
+    }
+    m
+}
+
+/// A lump with twelve faces: the crown of a tree seen from afar.
+fn lump(m: &mut FlatMesh, centre: Vec3, radius: f32, height: f32, color: [f32; 4], top: [f32; 4]) {
+    const SIDES: usize = 6;
+    let ring: [Vec3; SIDES] = std::array::from_fn(|k| {
+        let a = k as f32 / SIDES as f32 * std::f32::consts::TAU;
+        centre + Vec3::new(a.cos() * radius, 0.0, a.sin() * radius)
+    });
+    let (up, down) = (
+        centre + Vec3::Y * height * 0.8,
+        centre - Vec3::Y * height * 0.55,
+    );
+    for k in 0..SIDES {
+        let (a, b) = (ring[k], ring[(k + 1) % SIDES]);
+        m.tri_outward(a, b, up, centre, if k % 3 == 0 { top } else { color });
+        m.tri_outward(a, b, down, centre, brighten(color, 0.82));
+    }
+}
+
+fn trees(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let near = Nearness::of(route);
+    let mut m = FlatMesh::new();
+    let trunk = rgb(0x7d5638);
+    let leaves = [0x4f7a3a, 0x5f8f3e, 0x3f6b3a, 0x76a144, 0x658f3c].map(rgb);
+    let (pine, hedge, light) = (rgb(0x2f5d3a), rgb(0x4d7a3c), rgb(0xb5d36b));
+    for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
+        let n = n as u32;
+        let base = Vec3::new(x, g.height(x, z) - 0.25, z);
+        let close = near.within(x, z, TREES_NEAR_M);
+        let turn = chance(n, 3) * 3.0;
+        match kind {
+            Tree::CONIFER => {
+                let radius = (height * 0.2).clamp(1.6, 4.5);
+                if close {
+                    m.beam(
+                        base,
+                        base + Vec3::Y * height * 0.25,
+                        height * 0.035 + 0.15,
+                        trunk,
+                    );
+                    for (k, (r, h, lift)) in
+                        [(1.0, 0.5, 0.18), (0.75, 0.45, 0.42), (0.5, 0.4, 0.62)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        m.cone(
+                            base + Vec3::Y * height * lift,
+                            radius * r,
+                            height * h,
+                            6,
+                            turn + k as f32,
+                            mix(pine, light, 0.07 * k as f32),
+                        );
+                    }
+                } else {
+                    m.cone(
+                        base + Vec3::Y * height * 0.12,
+                        radius,
+                        height * 0.9,
+                        5,
+                        turn,
+                        pine,
+                    );
+                }
+            }
+            Tree::HEDGE => {
+                let color = brighten(hedge, 0.9 + chance(n, 4) * 0.2);
+                let radius = (height * 0.45).clamp(1.2, 3.2);
+                lump(
+                    &mut m,
+                    base + Vec3::Y * height * 0.55,
+                    radius,
+                    height * 0.5,
+                    color,
+                    mix(color, light, 0.3),
+                );
+            }
+            _ => {
+                let color = leaves[(chance(n, 5) * leaves.len() as f32) as usize % leaves.len()];
+                let (height, radius) = if kind == Tree::ORCHARD {
+                    (height, 1.7)
+                } else {
+                    (height, (height * 0.3).clamp(2.0, 6.5))
+                };
+                let crown = base + Vec3::Y * (height - radius * 0.85);
+                if close {
+                    m.beam(base, crown, height * 0.03 + 0.2, trunk);
+                    m.icosahedron(
+                        crown,
+                        Vec3::new(radius, radius * 0.88, radius),
+                        color,
+                        mix(color, light, 0.45),
+                    );
+                } else {
+                    lump(
+                        &mut m,
+                        crown,
+                        radius,
+                        radius * 0.9,
+                        color,
+                        mix(color, light, 0.35),
+                    );
+                }
+            }
+        }
+    }
+    m
+}
+
+/// A column with `sides` faces, from one radius at its foot to another at
+/// its top, closed above.
+fn column(m: &mut FlatMesh, foot: Vec3, radii: [f32; 2], height: f32, sides: u32, color: [f32; 4]) {
+    let at = |k: u32, radius: f32, y: f32| {
+        let a = k as f32 / sides as f32 * std::f32::consts::TAU;
+        foot + Vec3::new(a.cos() * radius, y, a.sin() * radius)
+    };
+    let inside = foot + Vec3::Y * height / 2.0;
+    let top = foot + Vec3::Y * height;
+    for k in 0..sides {
+        let shade = brighten(
+            color,
+            0.88 + 0.12
+                * (k as f32 / sides as f32 * std::f32::consts::TAU)
+                    .cos()
+                    .abs(),
+        );
+        face(
+            m,
+            at(k, radii[0], 0.0),
+            at(k + 1, radii[0], 0.0),
+            at(k + 1, radii[1], height),
+            at(k, radii[1], height),
+            inside,
+            shade,
+        );
+        m.tri_outward(
+            at(k, radii[1], height),
+            at(k + 1, radii[1], height),
+            top,
+            inside,
+            color,
+        );
+    }
+}
+
+/// What stands out above the fields: pylons and their lines, water
+/// towers, steeples, crosses.
+fn landmarks(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let mut m = FlatMesh::new();
+    let on_ground = |x: f32, z: f32| Vec3::new(x, g.height(x, z) - 0.2, z);
+    let (steel, concrete, stone, slate) =
+        (rgb(0x8d949b), rgb(0xd3ccbf), rgb(0xdccfb0), rgb(0x5f6672));
+    let mut pylons: Vec<(Vec3, f32)> = Vec::new();
+    for mark in &route.landmarks {
+        let foot = on_ground(mark.x, mark.z);
+        let h = mark.height.max(2.0);
+        match mark.kind.as_str() {
+            "pylon" => {
+                // Four legs leaning in, and three arms.
+                let top = foot + Vec3::Y * h;
+                for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                    m.beam(
+                        foot + Vec3::new(dx * 3.2, 0.0, dz * 3.2),
+                        top + Vec3::new(dx * 0.5, 0.0, dz * 0.5),
+                        0.35,
+                        steel,
+                    );
+                }
+                for level in [0.72, 0.86, 1.0] {
+                    let arm = if level == 0.86 { 7.0 } else { 5.0 };
+                    m.beam(
+                        top.with_y(foot.y + h * level) - Vec3::X * arm,
+                        top.with_y(foot.y + h * level) + Vec3::X * arm,
+                        0.3,
+                        steel,
+                    );
+                }
+                pylons.push((foot, h));
+            }
+            "water_tower" => {
+                column(&mut m, foot, [3.0, 2.6], h * 0.68, 8, concrete);
+                column(
+                    &mut m,
+                    foot + Vec3::Y * h * 0.68,
+                    [3.2, 7.0],
+                    h * 0.2,
+                    8,
+                    concrete,
+                );
+                column(
+                    &mut m,
+                    foot + Vec3::Y * h * 0.88,
+                    [7.0, 6.4],
+                    h * 0.12,
+                    8,
+                    brighten(concrete, 0.95),
+                );
+            }
+            "steeple" => {
+                let tower = h * 0.55;
+                m.cuboid(
+                    foot + Vec3::Y * tower / 2.0,
+                    Vec3::new(2.6, tower / 2.0, 2.6),
+                    Quat::IDENTITY,
+                    stone,
+                );
+                m.cone(
+                    foot + Vec3::Y * tower,
+                    3.4,
+                    h - tower,
+                    4,
+                    std::f32::consts::FRAC_PI_4,
+                    slate,
+                );
+            }
+            "cross" => {
+                let stone = rgb(0xc9c2b2);
+                m.cuboid(
+                    foot + Vec3::Y * 0.4,
+                    Vec3::new(0.6, 0.4, 0.6),
+                    Quat::IDENTITY,
+                    stone,
+                );
+                m.beam(
+                    foot + Vec3::Y * 0.8,
+                    foot + Vec3::Y * (h + 0.8),
+                    0.22,
+                    stone,
+                );
+                m.beam(
+                    foot + Vec3::new(-0.7, h * 0.72 + 0.8, 0.0),
+                    foot + Vec3::new(0.7, h * 0.72 + 0.8, 0.0),
+                    0.2,
+                    stone,
+                );
+            }
+            "chimney" => column(&mut m, foot, [1.3, 0.9], h, 6, rgb(0xa5694c)),
+            _ => {
+                m.beam(foot, foot + Vec3::Y * h, 0.35, steel);
+            }
+        }
+    }
+    // The lines, from pylon to pylon: three wires at the height of the arms.
+    let wire = rgb(0x4a4d52);
+    for line in &route.wires {
+        let hung: Vec<Vec3> = line
+            .iter()
+            .map(|p| {
+                let foot = on_ground(p[0], p[1]);
+                let height = pylons
+                    .iter()
+                    .min_by(|a, b| {
+                        a.0.distance_squared(foot)
+                            .total_cmp(&b.0.distance_squared(foot))
+                    })
+                    .filter(|(at, _)| at.distance(foot) < 30.0)
+                    .map_or(24.0, |(_, h)| h * 0.86);
+                foot + Vec3::Y * height
+            })
+            .collect();
+        for pair in hung.windows(2) {
+            let along = (pair[1] - pair[0]).with_y(0.0).normalize_or(Vec3::X);
+            let across = Vec3::new(-along.z, 0.0, along.x);
+            for offset in [-6.5, 0.0, 6.5] {
+                let lift = if offset == 0.0 { 3.5 } else { 0.0 };
+                m.beam(
+                    pair[0] + across * offset + Vec3::Y * lift,
+                    pair[1] + across * offset + Vec3::Y * lift,
+                    0.12,
+                    wire,
+                );
+            }
+        }
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_outline_is_cut_into_triangles_that_cover_it() {
+        let area = |t: &[Vec2; 3]| ((t[1] - t[0]).perp_dot(t[2] - t[0]) / 2.0).abs();
+        // An L: 3 x 3 with a 2 x 2 corner taken out, either way round.
+        let mut l = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(3.0, 0.0),
+            Vec2::new(3.0, 1.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(1.0, 3.0),
+            Vec2::new(0.0, 3.0),
+        ];
+        for _ in 0..2 {
+            let cut = triangles_of(&l);
+            assert_eq!(cut.len(), 4);
+            assert!((cut.iter().map(area).sum::<f32>() - 5.0).abs() < 1e-3);
+            l.reverse();
+        }
+        assert_eq!(triangles_of(&l[..3]).len(), 1);
+    }
+
+    /// A small made-up route: a straight road climbing east across a
+    /// field and a wood, with one of everything on it.
+    fn made_up() -> Route {
+        use base64::Engine;
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let (nx, nz) = (12usize, 8usize);
+        let mut heights = Vec::new();
+        for j in 0..=nz {
+            for i in 0..=nx {
+                heights.extend_from_slice(&((i * 12 + j * 3) as i16).to_le_bytes());
+            }
+        }
+        let cover: Vec<u8> = (0..nx * nz)
+            .map(|k| [0u8, 1, 1, 3, 4, 5, 2][k % 7])
+            .collect();
+        let detail: Vec<u8> = (0..nx * nz)
+            .map(|k| (((k % 16) << 4) | (k % 9)) as u8)
+            .collect();
+        let line: Vec<String> = (0..25)
+            .map(|k| format!("[{},{},{}]", 10 + k * 4, 40, (10 + k * 4) as f32 * 0.12))
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Essai","closed":false,"length":96,"climb":11,"base":50,
+               "line":[{}],
+               "grid":{{"x0":0,"z0":0,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "buildings":[[0,6,[[20,10],[30,10],[30,17],[20,17]]],
+                            [2,18,[[50,55],[70,55],[70,65],[50,65]]],
+                            [1,5,[[80,10],[100,10],[100,14],[86,14],[86,30],[80,30]]]],
+               "trees":[[15,60,12,0],[25,62,14,1],[35,64,4,2],[45,66,4,3],[110,70,18,0]],
+               "roads":[{{"kind":2,"width":3,"points":[[5,70],[60,75],[115,60]]}},
+                        {{"kind":0,"width":5,"points":[[60,5],[60,30]],"heights":[9,10]}},
+                        {{"kind":4,"width":2,"points":[[0,20],[40,25]]}}],
+               "landmarks":[{{"kind":"pylon","x":100,"z":60,"height":27}},{{"kind":"water_tower","x":10,"z":10,"height":30}},
+                            {{"kind":"steeple","x":48,"z":60,"height":22}},{{"kind":"cross","x":70,"z":36,"height":3}},
+                            {{"kind":"chimney","x":90,"z":40,"height":12}},{{"kind":"antenna","x":5,"z":5,"height":20}}],
+               "wires":[[[100,60],[20,70]]],
+               "signs":[{{"at":40,"name":"Le Bourg"}}]}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&cover),
+            encode(&detail),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn every_part_of_a_route_is_built() {
+        let route = made_up();
+        let ground = terrain(&route);
+        // Two triangles a cell at least; more where covers meet.
+        assert!(
+            ground.triangle_count() > 2 * 12 * 8,
+            "{}",
+            ground.triangle_count()
+        );
+        assert!(road(&route).triangle_count() > 24 * 2 * 3);
+        assert!(ways(&route).triangle_count() > 20);
+        // A house, a church and a barn with a wing, close enough to the
+        // road for their windows.
+        assert!(buildings(&route).triangle_count() > 3 * 14 + 20);
+        assert!(trees(&route).triangle_count() >= 5 * 12);
+        assert!(landmarks(&route).triangle_count() > 100);
+        // Far from any road, the same ground takes fewer triangles.
+        let mut away = route.clone();
+        for point in &mut away.line {
+            point[1] += 5000.0;
+        }
+        assert!(terrain(&away).triangle_count() < ground.triangle_count());
+    }
+
+    #[test]
+    fn chances_are_the_same_every_time_and_spread() {
+        assert_eq!(chance(3, 4), chance(3, 4));
+        let all: Vec<f32> = (0..200).map(|n| chance(n, 1)).collect();
+        assert!(all.iter().all(|c| (0.0..=1.0).contains(c)));
+        let mean = all.iter().sum::<f32>() / all.len() as f32;
+        assert!((0.4..0.6).contains(&mean), "{mean}");
+    }
+}

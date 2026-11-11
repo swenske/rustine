@@ -1,0 +1,514 @@
+//! Routes to ride: a road, the relief around it and what stands on it.
+//!
+//! A route is a file (JSON, [`FORMAT`]) made from a track and from public
+//! data: the road's line with its heights, a grid of the terrain with what
+//! covers each cell, buildings, trees, the other roads, landmarks, and the
+//! names of the places on the way. Everything is in metres in the route's
+//! own frame: `x` east, `z` south, `y` up from the route's lowest ground.
+//!
+//! No I/O and no engine here: the game reads the file, hands the text to
+//! [`Route::parse`], and draws what it finds.
+
+use base64::Engine;
+use serde::Deserialize;
+
+/// The version of the file this crate reads.
+pub const FORMAT: u32 = 1;
+
+/// Half the width of the road a route is ridden on, metres.
+pub const ROAD_HALF_WIDTH: f32 = 2.75;
+
+/// What covers a cell of the terrain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cover {
+    Grass,
+    /// A field; the cell's tint says which crop.
+    Crop,
+    Meadow,
+    /// Tint 0 is broadleaf, 1 mixed, 2 conifers.
+    Forest,
+    Water,
+    /// The ground between houses.
+    Garden,
+    Orchard,
+    Fallow,
+    Sport,
+    Cemetery,
+}
+
+impl Cover {
+    fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::Crop,
+            2 => Self::Meadow,
+            3 => Self::Forest,
+            4 => Self::Water,
+            5 => Self::Garden,
+            6 => Self::Orchard,
+            7 => Self::Fallow,
+            8 => Self::Sport,
+            9 => Self::Cemetery,
+            _ => Self::Grass,
+        }
+    }
+}
+
+/// The terrain: heights at the nodes of a square grid, and what covers
+/// each cell between four nodes.
+#[derive(Debug, Clone)]
+pub struct Grid {
+    /// The north-west corner.
+    pub x0: f32,
+    pub z0: f32,
+    /// The side of a cell, metres.
+    pub cell: f32,
+    /// Cells east-west and north-south; nodes are one more each way.
+    pub nx: usize,
+    pub nz: usize,
+    heights: Vec<f32>,
+    cover: Vec<u8>,
+    detail: Vec<u8>,
+}
+
+impl Grid {
+    /// The height of node `(i, j)`.
+    pub fn node(&self, i: usize, j: usize) -> f32 {
+        self.heights[j.min(self.nz) * (self.nx + 1) + i.min(self.nx)]
+    }
+
+    /// What covers cell `(i, j)`, its tint within that cover (0 to 15) and
+    /// the shade of its parcel (0 to 15).
+    pub fn cover(&self, i: usize, j: usize) -> (Cover, u8, u8) {
+        let k = j.min(self.nz - 1) * self.nx + i.min(self.nx - 1);
+        let detail = self.detail[k];
+        (Cover::from_code(self.cover[k]), detail & 15, detail >> 4)
+    }
+
+    /// The cell a point is in, if it is on the grid.
+    pub fn cell_at(&self, x: f32, z: f32) -> Option<(usize, usize)> {
+        let (fx, fz) = ((x - self.x0) / self.cell, (z - self.z0) / self.cell);
+        (fx >= 0.0 && fz >= 0.0 && fx < self.nx as f32 && fz < self.nz as f32)
+            .then_some((fx as usize, fz as usize))
+    }
+
+    /// The height of the ground at a point: on the two triangles each cell
+    /// is drawn with (split from its north-west to its south-east node),
+    /// so that what stands on the ground touches it. Beyond the grid, the
+    /// height of its edge.
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        let fx = ((x - self.x0) / self.cell).clamp(0.0, self.nx as f32 - 1e-3);
+        let fz = ((z - self.z0) / self.cell).clamp(0.0, self.nz as f32 - 1e-3);
+        let (i, j) = (fx as usize, fz as usize);
+        let (tx, tz) = (fx - i as f32, fz - j as f32);
+        let (nw, ne) = (self.node(i, j), self.node(i + 1, j));
+        let (sw, se) = (self.node(i, j + 1), self.node(i + 1, j + 1));
+        if tx >= tz {
+            // The triangle north-west, north-east, south-east.
+            nw + (ne - nw) * tx + (se - ne) * tz
+        } else {
+            nw + (sw - nw) * tz + (se - sw) * tx
+        }
+    }
+}
+
+/// A building: what it is, how high its walls are, and its outline.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Building(pub u8, pub f32, pub Vec<[f32; 2]>);
+
+impl Building {
+    pub const HOUSE: u8 = 0;
+    pub const BARN: u8 = 1;
+    pub const CHURCH: u8 = 2;
+    pub const CHAPEL: u8 = 3;
+    pub const CASTLE: u8 = 4;
+    pub const TOWER: u8 = 5;
+    pub const SHED: u8 = 6;
+}
+
+/// A tree: where, how tall, and which kind.
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct Tree(pub f32, pub f32, pub f32, pub u8);
+
+impl Tree {
+    pub const BROADLEAF: u8 = 0;
+    pub const CONIFER: u8 = 1;
+    pub const HEDGE: u8 = 2;
+    pub const ORCHARD: u8 = 3;
+}
+
+/// Another road than the route's, a path or a stream.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Way {
+    pub kind: u8,
+    pub width: f32,
+    pub points: Vec<[f32; 2]>,
+    /// Its own heights, point by point, when it does not lie on the
+    /// ground: a bridge.
+    #[serde(default)]
+    pub heights: Option<Vec<f32>>,
+}
+
+impl Way {
+    pub const ROAD: u8 = 0;
+    pub const MOTORWAY: u8 = 1;
+    pub const TRACK: u8 = 2;
+    pub const PATH: u8 = 3;
+    pub const STREAM: u8 = 4;
+}
+
+/// Something that stands out: `pylon`, `water_tower`, `steeple`, `cross`,
+/// `chimney`, `antenna`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Landmark {
+    pub kind: String,
+    pub x: f32,
+    pub z: f32,
+    pub height: f32,
+}
+
+/// A place the route enters: its name, and where along the route.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Sign {
+    pub at: f32,
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+struct GridFile {
+    x0: f32,
+    z0: f32,
+    cell: f32,
+    nx: usize,
+    nz: usize,
+    heights: String,
+    cover: String,
+    detail: String,
+}
+
+#[derive(Deserialize)]
+struct File {
+    format: u32,
+    name: String,
+    #[serde(default)]
+    sources: Vec<String>,
+    closed: bool,
+    length: f32,
+    #[serde(default)]
+    climb: f32,
+    base: f32,
+    line: Vec<[f32; 3]>,
+    grid: GridFile,
+    #[serde(default)]
+    buildings: Vec<Building>,
+    #[serde(default)]
+    trees: Vec<Tree>,
+    #[serde(default)]
+    roads: Vec<Way>,
+    #[serde(default)]
+    landmarks: Vec<Landmark>,
+    #[serde(default)]
+    wires: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    signs: Vec<Sign>,
+}
+
+/// Where a rider is on a route.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Along {
+    /// On the middle of the road.
+    pub position: [f32; 3],
+    /// The way the road goes, level: a unit vector on the ground plane.
+    pub forward: [f32; 2],
+    /// The slope: 0.05 climbs five metres in a hundred.
+    pub grade: f32,
+}
+
+/// A route, ready to ride.
+#[derive(Debug, Clone)]
+pub struct Route {
+    pub name: String,
+    /// Whose data it is made of: to be shown with it.
+    pub sources: Vec<String>,
+    /// A loop: its end is its start, and laps add up.
+    pub closed: bool,
+    /// Metres.
+    pub length: f32,
+    /// Metres climbed over the whole route.
+    pub climb: f32,
+    /// The altitude of `y = 0`, metres above sea level.
+    pub base: f32,
+    /// The middle of the road, point after point at an even spacing:
+    /// `x`, `z`, `y`.
+    pub line: Vec<[f32; 3]>,
+    pub grid: Grid,
+    pub buildings: Vec<Building>,
+    pub trees: Vec<Tree>,
+    pub ways: Vec<Way>,
+    pub landmarks: Vec<Landmark>,
+    pub wires: Vec<Vec<[f32; 2]>>,
+    pub signs: Vec<Sign>,
+}
+
+fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .map_err(|e| format!("{name}: {e}"))
+}
+
+impl Route {
+    /// Reads a route file.
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let file: File = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if file.format != FORMAT {
+            return Err(format!(
+                "route format {}, this build reads {FORMAT}",
+                file.format
+            ));
+        }
+        if file.line.len() < 2 || file.length <= 0.0 {
+            return Err("a route needs a line".to_string());
+        }
+        let g = file.grid;
+        if g.nx == 0 || g.nz == 0 || g.cell <= 0.0 {
+            return Err("a route needs a terrain".to_string());
+        }
+        let heights: Vec<f32> = bytes("heights", &g.heights)?
+            .chunks_exact(2)
+            .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 10.0)
+            .collect();
+        let (cover, detail) = (bytes("cover", &g.cover)?, bytes("detail", &g.detail)?);
+        if heights.len() != (g.nx + 1) * (g.nz + 1)
+            || cover.len() != g.nx * g.nz
+            || detail.len() != g.nx * g.nz
+        {
+            return Err("the terrain does not have the size it says".to_string());
+        }
+        Ok(Self {
+            name: file.name,
+            sources: file.sources,
+            closed: file.closed,
+            length: file.length,
+            climb: file.climb,
+            base: file.base,
+            line: file.line,
+            grid: Grid {
+                x0: g.x0,
+                z0: g.z0,
+                cell: g.cell,
+                nx: g.nx,
+                nz: g.nz,
+                heights,
+                cover,
+                detail,
+            },
+            buildings: file.buildings,
+            trees: file.trees,
+            ways: file.roads,
+            landmarks: file.landmarks,
+            wires: file.wires,
+            signs: file.signs,
+        })
+    }
+
+    /// The distance between two points of the line.
+    pub fn step(&self) -> f32 {
+        let segments = if self.closed {
+            self.line.len()
+        } else {
+            self.line.len() - 1
+        };
+        self.length / segments as f32
+    }
+
+    /// The point of the line after `index`, around the loop when closed.
+    fn at(&self, index: usize) -> [f32; 3] {
+        let last = self.line.len() - 1;
+        if self.closed {
+            self.line[index % self.line.len()]
+        } else {
+            self.line[index.min(last)]
+        }
+    }
+
+    /// Where the road is `distance` metres from its start. A loop goes
+    /// round; a route with two ends stops at its last point.
+    pub fn along(&self, distance: f64) -> Along {
+        let length = f64::from(self.length);
+        let d = if self.closed {
+            distance.rem_euclid(length)
+        } else {
+            distance.clamp(0.0, length)
+        };
+        let step = f64::from(self.step());
+        let index = ((d / step) as usize).min(if self.closed {
+            self.line.len() - 1
+        } else {
+            self.line.len() - 2
+        });
+        let t = ((d - index as f64 * step) / step).clamp(0.0, 1.0) as f32;
+        let (a, b) = (self.at(index), self.at(index + 1));
+        let position = [
+            a[0] + (b[0] - a[0]) * t,
+            a[2] + (b[2] - a[2]) * t,
+            a[1] + (b[1] - a[1]) * t,
+        ];
+        // The direction and the slope over a few points: a road turns and
+        // climbs smoothly, whatever the spacing of its points.
+        let (before, after) = (
+            self.at(if self.closed {
+                index + self.line.len() - 1
+            } else {
+                index.saturating_sub(1)
+            }),
+            self.at(index + 2),
+        );
+        let (dx, dz) = (after[0] - before[0], after[1] - before[1]);
+        let run = (dx * dx + dz * dz).sqrt().max(1e-3);
+        Along {
+            position,
+            forward: [dx / run, dz / run],
+            grade: (after[2] - before[2]) / run,
+        }
+    }
+
+    /// The altitude of the road, metres above sea level.
+    pub fn altitude(&self, distance: f64) -> f32 {
+        self.base + self.along(distance).position[1]
+    }
+
+    /// The name of the place entered since `from`, if the stretch up to
+    /// `to` (both in metres ridden, laps adding up) passes its sign.
+    pub fn sign_between(&self, from: f64, to: f64) -> Option<&str> {
+        let length = f64::from(self.length);
+        self.signs.iter().find_map(|sign| {
+            let at = f64::from(sign.at);
+            let lap = if self.closed {
+                ((from - at) / length).floor() + 1.0
+            } else {
+                0.0
+            };
+            let passed = at + lap * length;
+            (passed > from && passed <= to).then_some(sign.name.as_str())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A square loop of 400 m on a 100 m grid that climbs towards the
+    /// east: 10 m every 100 m.
+    fn square() -> Route {
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let (nx, nz) = (3usize, 3usize);
+        let mut heights = Vec::new();
+        for _j in 0..=nz {
+            for i in 0..=nx {
+                heights.extend_from_slice(&((i * 100) as i16).to_le_bytes());
+            }
+        }
+        let mut line = Vec::new();
+        for k in 0..100 {
+            let d = k as f32 * 4.0;
+            let (x, z) = match k / 25 {
+                0 => (d, 0.0),
+                1 => (100.0, d - 100.0),
+                2 => (300.0 - d, 100.0),
+                _ => (0.0, 400.0 - d),
+            };
+            line.push(format!("[{x},{z},{}]", x / 10.0));
+        }
+        let mut cover = vec![0u8; nx * nz];
+        cover[4] = 1;
+        let mut detail = vec![0u8; nx * nz];
+        detail[4] = (7 << 4) | 2;
+        let json = format!(
+            r#"{{"format":1,"name":"Carré","closed":true,"length":400,"climb":10,"base":50,
+               "line":[{}],
+               "grid":{{"x0":-100,"z0":-100,"cell":100,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "buildings":[[2,9.5,[[0,0],[10,0],[10,6],[0,6]]]],
+               "trees":[[5.5,6,12.5,1]],
+               "roads":[{{"kind":2,"width":3,"points":[[0,0],[5,5]]}},{{"kind":0,"width":5,"points":[[0,0],[9,0]],"heights":[1,2]}}],
+               "landmarks":[{{"kind":"pylon","x":1,"z":2,"height":27.5}}],
+               "wires":[[[0,0],[100,0]]],
+               "signs":[{{"at":120,"name":"Le Bourg"}}]}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&cover),
+            encode(&detail),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_route_file_is_read() {
+        let route = square();
+        assert_eq!(route.name, "Carré");
+        assert!(route.closed);
+        assert_eq!(route.line.len(), 100);
+        assert_eq!(route.step(), 4.0);
+        assert_eq!(route.buildings[0].0, Building::CHURCH);
+        assert_eq!(route.buildings[0].2.len(), 4);
+        assert_eq!(route.trees[0].3, Tree::CONIFER);
+        assert_eq!(route.ways[0].kind, Way::TRACK);
+        assert_eq!(route.ways[1].heights.as_deref(), Some(&[1.0, 2.0][..]));
+        assert_eq!(route.landmarks[0].kind, "pylon");
+        assert_eq!(route.grid.cover(1, 1), (Cover::Crop, 2, 7));
+        assert_eq!(route.grid.cover(0, 0), (Cover::Grass, 0, 0));
+    }
+
+    #[test]
+    fn what_is_not_a_route_is_refused() {
+        assert!(Route::parse("{}").is_err());
+        let newer = r#"{"format":2,"name":"x","closed":false,"length":1,"base":0,"line":[[0,0,0],[1,0,0]],
+            "grid":{"x0":0,"z0":0,"cell":1,"nx":1,"nz":1,"heights":"","cover":"","detail":""}}"#;
+        assert!(Route::parse(newer).unwrap_err().contains("format 2"));
+        let short = newer.replace("\"format\":2", "\"format\":1");
+        assert!(Route::parse(&short).unwrap_err().contains("size"));
+    }
+
+    #[test]
+    fn the_ground_is_where_it_is_drawn() {
+        let grid = square().grid;
+        // Nodes, then the slope between them: 10 m every 100 m eastwards.
+        assert_eq!(grid.node(0, 0), 0.0);
+        assert_eq!(grid.node(3, 2), 30.0);
+        assert!((grid.height(-50.0, -30.0) - 5.0).abs() < 1e-3);
+        assert!((grid.height(120.0, 180.0) - 22.0).abs() < 1e-3);
+        // Beyond the grid: its edge.
+        assert!((grid.height(-500.0, 0.0) - 0.0).abs() < 1e-3);
+        assert!((grid.height(900.0, 0.0) - 30.0).abs() < 0.05);
+        assert_eq!(grid.cell_at(50.0, 50.0), Some((1, 1)));
+        assert_eq!(grid.cell_at(-150.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_rider_is_placed_along_the_road() {
+        let route = square();
+        // Half way along the first side: heading east, climbing 10 %.
+        let here = route.along(50.0);
+        assert!((here.position[0] - 50.0).abs() < 1e-3 && here.position[2].abs() < 1e-3);
+        assert!((here.position[1] - 5.0).abs() < 1e-3);
+        assert!((here.forward[0] - 1.0).abs() < 1e-3 && here.forward[1].abs() < 1e-3);
+        assert!((here.grade - 0.1).abs() < 1e-3);
+        assert!((route.altitude(50.0) - 55.0).abs() < 1e-3);
+        // The second side heads south on the level, the third comes down.
+        let south = route.along(150.0);
+        assert!(south.forward[1] > 0.99 && south.grade.abs() < 1e-3);
+        assert!((route.along(250.0).grade + 0.1).abs() < 1e-3);
+        // A loop goes round.
+        assert_eq!(route.along(450.0), route.along(50.0));
+        assert_eq!(route.along(-350.0).position, route.along(50.0).position);
+    }
+
+    #[test]
+    fn places_are_announced_as_they_are_entered() {
+        let route = square();
+        assert_eq!(route.sign_between(100.0, 119.0), None);
+        assert_eq!(route.sign_between(119.0, 121.0), Some("Le Bourg"));
+        assert_eq!(route.sign_between(121.0, 130.0), None);
+        // And again at each lap.
+        assert_eq!(route.sign_between(519.5, 520.5), Some("Le Bourg"));
+    }
+}

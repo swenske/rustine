@@ -40,6 +40,7 @@ create_account = "Konto anlegen"
 forgot = "Passwort vergessen?"
 
 [menu]
+route = "{name} · {km} km · {climb} Höhenmeter"
 hello = "Hallo {name}!"
 administrator = "{who} · Administrator"
 ride = "Im Velodrom fahren"
@@ -107,6 +108,9 @@ saved = "Gespeichert."
 saved_here = "Auf diesem Computer gespeichert."
 
 [hud]
+grade = "STEIGUNG"
+altitude = "HÖHE"
+of_route = "{done} / {total} km · {climb} Höhenmeter"
 power = "LEISTUNG"
 cadence = "KADENZ"
 cadence_unit = "U/min"

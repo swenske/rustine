@@ -41,6 +41,7 @@ create_account = "Créer un compte"
 forgot = "Mot de passe oublié ?"
 
 [menu]
+route = "{name} · {km} km · {climb} m de dénivelé"
 hello = "Salut {name} !"
 administrator = "{who} · administrateur"
 ride = "Rouler au vélodrome"
@@ -108,6 +109,9 @@ saved = "Enregistré."
 saved_here = "Enregistré sur cet ordinateur."
 
 [hud]
+grade = "PENTE"
+altitude = "ALTITUDE"
+of_route = "{done} / {total} km · {climb} m de dénivelé"
 power = "PUISSANCE"
 cadence = "CADENCE"
 cadence_unit = "tr/min"

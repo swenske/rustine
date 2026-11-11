@@ -25,6 +25,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`
   forms for a number. No I/O; the game and the server embed their own
   catalogues (`crates/client/locales/`, `crates/server/locales/`).
+- `crates/world`: routes (a real road, its relief and its landscape): the
+  file format and what reads it, no I/O and no engine. Route files are
+  made by `scripts/import-route.py` from a GPX track and public data;
+  `crates/client/src/route.rs` draws them and `ride.rs` rides them (the
+  slope goes to the physics). A route made from someone's track is
+  personal data: never in the repository, nor in a test.
 - `crates/net`: API types and the rules both sides enforce (user names,
   passwords, versions). No I/O. The server answers in English with an
   `ErrorCode`; the client words the code in its language. The API only grows:
@@ -76,8 +82,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   through `make test-self-update` (Wine, two release builds), and
   `docs/release.md` stays true. `crates/client/assets/icon/` holds the logo and what
   `scripts/make-icons.sh` makes of it.
-- Coming crates follow the README: `world` (routes and their sources).
-  Shared logic goes in engine-independent crates; Bevy only appears in
+- Shared logic goes in engine-independent crates; Bevy only appears in
   `client`.
 - A route is a profile (distance → elevation, grade, coordinates). Video,
   procedural 3D and real topography are interchangeable ways of showing it.

@@ -178,6 +178,31 @@ The game keeps a log of its current and previous runs, crashes included
 menus opens that directory. On Windows it is installed for the current user
 only, in `%LOCALAPPDATA%\Programs\Rustine`.
 
+### Routes
+
+A route is a real road to ride, made from a GPX track: the road itself,
+the relief around it, and what stands on it: fields in the colour of their
+crop, woods, hedges and lone trees, houses at their place and height,
+churches, the other roads, streams, pylons. The slope under the wheels is
+the real one.
+
+```sh
+scripts/import-route.py my-loop.gpx my-loop.route.json
+rustine --demo --route my-loop.route.json   # ride it straight away
+```
+
+The importer needs Python 3 only. It reads public data of the French
+mapping agency (IGN: RGE ALTI, BD TOPO, the Registre parcellaire graphique;
+Licence Ouverte 2.0), so it works for tracks in France; it asks the IGN's
+servers for a rectangle around the track, and keeps what it gets in a cache
+next to the route. Route files placed in the `routes` directory next to
+the game's configuration (`%APPDATA%\Rustine\config\routes` on Windows,
+`~/.config/rustine/routes` on Linux) are offered in the menu, under the
+velodrome. A route is ridden alone for now.
+
+A route made from a loop around your home says where you live: keep it to
+yourself, or start the track somewhere else.
+
 ### Devices
 
 ```sh
@@ -220,8 +245,10 @@ are only read and listened to.
    stops removed) and play the video back at the rider's pace. Faces and
    number plates must be blurred before a video route is shared publicly.
 5. **3D worlds** *(started)*: the Bevy client and its first world, an
-   open-air velodrome; next, seeded procedural roads and terrain, then real
-   topography (GPX, elevation models, OpenStreetMap).
+   open-air velodrome; real roads from a GPX track, with the relief and
+   the landscape of public data *(first version: France, see "Routes"
+   below)*; next, seeded procedural roads and terrain, and the same for
+   other countries (OpenStreetMap, open elevation models).
 6. **Rides with friends** *(started)*: a public server with its website,
    a Windows installer, the game updating itself, and accounts asked for
    with a verified e-mail address and the administrator's approval

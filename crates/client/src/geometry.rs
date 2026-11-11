@@ -30,7 +30,6 @@ impl FlatMesh {
         Self::default()
     }
 
-    #[cfg(test)]
     pub fn triangle_count(&self) -> usize {
         self.positions.len() / 3
     }

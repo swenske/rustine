@@ -16,6 +16,7 @@ mod logfile;
 mod presence;
 mod ride;
 mod rider;
+mod route;
 mod scene;
 mod screenshot;
 mod ui;
@@ -66,6 +67,16 @@ pub struct Args {
     /// screen too small for that.
     #[arg(long)]
     pub size: Option<String>,
+    /// Ride this route file rather than the velodrome (with `--demo`).
+    #[arg(long)]
+    pub route: Option<PathBuf>,
+    /// Start the ride this many kilometres into the route.
+    #[arg(long, default_value_t = 0.0, hide = true)]
+    pub at: f64,
+    /// Look at the ride from high above: to see the country a route
+    /// crosses.
+    #[arg(long, hide = true)]
+    pub high: bool,
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,
@@ -187,6 +198,7 @@ fn main() {
             devices::DevicesPlugin,
             ride::RidePlugin,
             presence::PresencePlugin,
+            route::RoutePlugin,
             screenshot::ScreenshotPlugin,
             icon::IconPlugin,
             update::UpdatePlugin,

@@ -7,6 +7,7 @@ use crate::devices::Devices;
 use crate::i18n::{number, t, tr, trn};
 use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
+use crate::route::Course;
 
 /// Riders named in the list of who is on the track.
 const RIDERS_SHOWN: usize = 8;
@@ -27,6 +28,7 @@ pub fn hud(
     session: &RideSession,
     devices: &Devices,
     presence: &Presence,
+    course: &Course,
     demo: bool,
 ) {
     let panel = |fill_alpha: u8| {
@@ -107,8 +109,24 @@ pub fn hud(
             panel(200).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 26.0;
-                    for (name, value, u) in [
-                        (t("hud.laps"), session.laps().to_string(), ""),
+                    // On a road: its slope and the altitude; on the track: laps.
+                    let first = match &course.route {
+                        Some(route) => [
+                            (
+                                t("hud.grade"),
+                                number(f64::from(session.grade) * 100.0, 1),
+                                "%",
+                            ),
+                            (
+                                t("hud.altitude"),
+                                format!("{:.0}", route.altitude(session.motion.distance_m)),
+                                "m",
+                            ),
+                        ]
+                        .to_vec(),
+                        None => vec![(t("hud.laps"), session.laps().to_string(), "")],
+                    };
+                    let rest = [
                         (
                             t("hud.distance"),
                             number(session.motion.distance_m / 1000.0, 2),
@@ -124,7 +142,8 @@ pub fn hud(
                             ),
                             "",
                         ),
-                    ] {
+                    ];
+                    for (name, value, u) in first.into_iter().chain(rest) {
                         ui.vertical(|ui| {
                             ui.label(label(name));
                             ui.horizontal(|ui| {
@@ -212,6 +231,83 @@ pub fn hud(
     } else {
         t("hud.hint_menu")
     };
+    if let Some(route) = &course.route {
+        // The place just entered, as a road sign would say it.
+        if let Some((name, _)) = &course.entered {
+            egui::Area::new(egui::Id::new("hud-place"))
+                .anchor(Align2::CENTER_TOP, [0.0, 84.0])
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(0xf7, 0xf2, 0xe6))
+                        .stroke(egui::Stroke::new(3.0, Color32::from_rgb(0xc0, 0x39, 0x2b)))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(egui::Margin::symmetric(26, 10))
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(name)
+                                    .size(28.0)
+                                    .strong()
+                                    .color(Color32::from_rgb(0x2b, 0x2d, 0x42)),
+                            );
+                        });
+                });
+        }
+        // The profile of the route, and where the rider is on it.
+        egui::Area::new(egui::Id::new("hud-profile"))
+            .anchor(Align2::LEFT_BOTTOM, [24.0, -72.0])
+            .show(ctx, |ui| {
+                panel(170).show(ui, |ui| {
+                    let (width, height) = (430.0, 54.0);
+                    let (area, _) =
+                        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+                    let (low, high) = route
+                        .line
+                        .iter()
+                        .fold((f32::MAX, f32::MIN), |(low, high), p| {
+                            (low.min(p[2]), high.max(p[2]))
+                        });
+                    let span = (high - low).max(20.0);
+                    let count = route.line.len();
+                    let at = |k: usize| {
+                        let x = area.left() + width * k as f32 / (count - 1).max(1) as f32;
+                        let y = area.bottom() - (route.line[k][2] - low) / span * (height - 6.0);
+                        egui::pos2(x, y)
+                    };
+                    let every = (count / 280).max(1);
+                    let outline: Vec<egui::Pos2> = (0..count).step_by(every).map(at).collect();
+                    let painter = ui.painter();
+                    painter.add(egui::Shape::line(
+                        outline,
+                        egui::Stroke::new(2.0, Color32::from_rgb(0xf4, 0xef, 0xe6)),
+                    ));
+                    let done = session
+                        .motion
+                        .distance_m
+                        .rem_euclid(f64::from(route.length));
+                    let here = ((done / f64::from(route.length)) * (count - 1) as f64) as usize;
+                    let mark = at(here.min(count - 1));
+                    painter.line_segment(
+                        [egui::pos2(mark.x, area.bottom()), mark],
+                        egui::Stroke::new(2.0, ACCENT),
+                    );
+                    painter.circle_filled(mark, 4.5, ACCENT);
+                    ui.label(label(&tr!(
+                        "hud.of_route",
+                        done = number(done / 1000.0, 1),
+                        total = number(f64::from(route.length) / 1000.0, 1),
+                        climb = format!("{:.0}", route.climb)
+                    )));
+                    if let Some(source) = route.sources.first() {
+                        ui.label(
+                            RichText::new(source)
+                                .size(10.5)
+                                .color(Color32::from_rgb(0x9a, 0x95, 0x8a)),
+                        );
+                    }
+                });
+            });
+    }
+
     egui::Area::new(egui::Id::new("hud-bottom"))
         .anchor(Align2::CENTER_BOTTOM, [0.0, -20.0])
         .show(ctx, |ui| {
