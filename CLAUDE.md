@@ -27,7 +27,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   catalogues (`crates/client/locales/`, `crates/server/locales/`).
 - `crates/world`: routes (a real road, its relief and its landscape): the
   file format and what reads it, no I/O and no engine. Route files are
-  made by `scripts/import-route.py` from a GPX track and public data;
+  made by `scripts/import-route.py` from a GPX track and public data (one
+  class per country, `France` and `Spain`, hands the same things to a
+  common pipeline: a change to the pipeline must leave a French route
+  byte for byte as it was, unless it is meant to change it);
   `crates/client/src/route.rs` draws them and `ride.rs` rides them (the
   slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.

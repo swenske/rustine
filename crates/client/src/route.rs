@@ -13,7 +13,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use directories::ProjectDirs;
-use rustine_world::{Building, Cover, Grid, ROAD_HALF_WIDTH, Route, Tree, Way};
+use rustine_world::{Building, Climate, Cover, Grid, ROAD_HALF_WIDTH, Route, Tree, Way};
 
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::scene::RiderMaterial;
@@ -183,20 +183,25 @@ pub fn enter(
     let started = std::time::Instant::now();
     let mat = MeshMaterial3d(material.0.clone());
     let parts = [
-        terrain(&route),
-        road(&route),
-        ways(&route),
-        buildings(&route),
-        trees(&route),
-        landmarks(&route),
+        ("ground", terrain(&route)),
+        ("road", road(&route)),
+        ("ways", ways(&route)),
+        ("buildings", buildings(&route)),
+        ("trees", trees(&route)),
+        ("landmarks", landmarks(&route)),
     ];
-    let (mut triangles, mut pieces) = (0, 0);
-    for part in parts {
-        triangles += part.triangle_count();
-        for tile in part.tiles(TILE_M) {
-            pieces += 1;
-            commands.spawn((RouteWorld, Mesh3d(meshes.add(tile.build())), mat.clone()));
-        }
+    // All of it in one mesh for each square of ground: one thing to draw,
+    // or to leave out, for each square.
+    let (mut whole, mut shares) = (FlatMesh::new(), Vec::new());
+    for (name, part) in parts {
+        shares.push(format!("{name} {}", part.triangle_count()));
+        whole.append(part);
+    }
+    let (triangles, mut pieces) = (whole.triangle_count(), 0);
+    for tile in whole.tiles(TILE_M) {
+        pieces += 1;
+        let (mesh, around) = tile.build_still();
+        commands.spawn((RouteWorld, Mesh3d(meshes.add(mesh)), mat.clone(), around));
     }
     // The sky has its own colours, whatever the sun and the haze do; the
     // clouds are of this world, and fade with distance like the rest.
@@ -221,10 +226,11 @@ pub fn enter(
         NotShadowCaster,
     ));
     info!(
-        "route {}: {:.1} km, {} triangles in {} pieces, built in {} ms",
+        "route {}: {:.1} km, {} triangles ({}) in {} pieces, built in {} ms",
         route.name,
         route.length / 1000.0,
         triangles,
+        shares.join(", "),
         pieces,
         started.elapsed().as_millis()
     );
@@ -441,8 +447,56 @@ fn middle_of(outline: &[Vec2]) -> Vec2 {
 }
 
 /// The colour of a cell of ground.
-fn ground_color(cover: Cover, tint: u8, shade: u8, i: usize, j: usize) -> [f32; 4] {
-    let base = match cover {
+fn ground_color(
+    cover: Cover,
+    tint: u8,
+    shade: u8,
+    i: usize,
+    j: usize,
+    climate: Climate,
+) -> [f32; 4] {
+    let base = if climate == Climate::Mediterranean {
+        // In summer, when one rides there: what is not watered is straw.
+        match cover {
+            Cover::Grass if tint == 1 => 0x9a9a5c,
+            Cover::Grass => 0xa9a763,
+            Cover::Crop => match tint {
+                0 => 0xd4c07a, // stubble
+                4 => 0x7fa24a, // a watered garden
+                _ => 0xc4b26b,
+            },
+            Cover::Meadow => 0xb5ad68,
+            Cover::Forest => match tint {
+                2 => 0x3f5f3a,
+                1 => 0x4a6a3c,
+                _ => 0x55733d,
+            },
+            Cover::Water => 0x3f86b6,
+            Cover::Garden => 0xcabf9f,
+            Cover::Orchard => 0x9ea45c,
+            Cover::Fallow => 0xb39d6a,
+            Cover::Sport => 0x7fae52,
+            Cover::Cemetery => 0xb5ad96,
+            Cover::Scrub if tint == 1 => 0x7f8c52,
+            Cover::Scrub => 0x8c9160,
+            Cover::Vineyard => 0x8f9a50,
+            Cover::Olives => 0xb3a672,
+            Cover::Rock => 0xb8ad98,
+            Cover::Sand if tint == 1 => 0xcbbf9b,
+            Cover::Sand => 0xe6d5a6,
+        }
+    } else {
+        temperate_ground(cover, tint)
+    };
+    // A parcel has its own shade, and no two cells are quite the same.
+    let parcel = 0.93 + f32::from(shade) / 15.0 * 0.14;
+    let grain = 0.975 + chance(i as u32, j as u32) * 0.05;
+    brighten(rgb(base), parcel * grain)
+}
+
+/// The colours of a green country.
+fn temperate_ground(cover: Cover, tint: u8) -> u32 {
+    match cover {
         Cover::Grass if tint == 1 => 0x8f9a56,
         Cover::Grass => 0x8db250,
         Cover::Crop => match tint {
@@ -469,11 +523,12 @@ fn ground_color(cover: Cover, tint: u8, shade: u8, i: usize, j: usize) -> [f32; 
         Cover::Fallow => 0x9c9d60,
         Cover::Sport => 0x6fb44c,
         Cover::Cemetery => 0xaaa790,
-    };
-    // A parcel has its own shade, and no two cells are quite the same.
-    let parcel = 0.93 + f32::from(shade) / 15.0 * 0.14;
-    let grain = 0.975 + chance(i as u32, j as u32) * 0.05;
-    brighten(rgb(base), parcel * grain)
+        Cover::Scrub => 0x7f9456,
+        Cover::Vineyard => 0x86a04a,
+        Cover::Olives => 0x9aa15f,
+        Cover::Rock => 0xa9a393,
+        Cover::Sand => 0xdccb9a,
+    }
 }
 
 /// The ground: every cell near the road, blocks of them further away.
@@ -497,7 +552,7 @@ fn terrain(route: &Route) -> FlatMesh {
     let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z), p.z);
     let color = |i: usize, j: usize| {
         let (cover, tint, shade) = g.cover(i, j);
-        ground_color(cover, tint, shade, i, j)
+        ground_color(cover, tint, shade, i, j, route.climate)
     };
     let patch = |m: &mut FlatMesh, i0: usize, j0: usize, i1: usize, j1: usize, color: [f32; 4]| {
         let (nw, ne, se, sw) = (node(i0, j0), node(i1, j0), node(i1, j1), node(i0, j1));
@@ -917,7 +972,15 @@ fn triangles_of(outline: &[Vec2]) -> Vec<[Vec2; 3]> {
 /// cards: a box turned like its longest wall, under a roof with two
 /// slopes. One with wings or a yard keeps its outline, under a flat roof.
 /// Close to the road, walls have their windows.
-fn building(m: &mut FlatMesh, g: &Grid, road: &Corridor, b: &Building, n: u32, close: bool) {
+fn building(
+    m: &mut FlatMesh,
+    g: &Grid,
+    road: &Corridor,
+    b: &Building,
+    n: u32,
+    close: bool,
+    climate: Climate,
+) {
     let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
     if outline.len() < 3 {
         return;
@@ -948,7 +1011,16 @@ fn building(m: &mut FlatMesh, g: &Grid, road: &Corridor, b: &Building, n: u32, c
     let pick = |colors: &[u32], salt: u32| {
         rgb(colors[(chance(n, salt) * colors.len() as f32) as usize % colors.len()])
     };
+    let south = climate == Climate::Mediterranean;
     let (walls, roof, pitch) = match b.0 {
+        // In the south: stone under round tiles, and whitewashed houses
+        // under roofs that slope little.
+        Building::CHURCH | Building::CHAPEL if south => (rgb(0xd9c9a3), rgb(0xb0623f), 0.6),
+        Building::HOUSE if south => (
+            pick(&[0xf4f0e6, 0xf7f3ea, 0xeee6d6, 0xf2ece0, 0xe6d3ae], 1),
+            pick(&[0xb8623f, 0xa9573a, 0xc06c45, 0x9c5236], 2),
+            0.42,
+        ),
         Building::CHURCH | Building::CHAPEL => (rgb(0xdccfb0), rgb(0x5f6672), 1.15),
         Building::CASTLE => (rgb(0xe8dcc0), rgb(0x596070), 0.9),
         Building::TOWER => (rgb(0xd5c8a8), rgb(0x6b5a4c), 1.4),
@@ -1124,7 +1196,15 @@ fn buildings(route: &Route) -> FlatMesh {
     let mut m = FlatMesh::new();
     for (n, b) in route.buildings.iter().enumerate() {
         let close = b.2.first().is_some_and(|p| near.within(p[0], p[1], 130.0));
-        building(&mut m, &route.grid, &road, b, n as u32 * 7, close);
+        building(
+            &mut m,
+            &route.grid,
+            &road,
+            b,
+            n as u32 * 7,
+            close,
+            route.climate,
+        );
     }
     m
 }
@@ -1154,6 +1234,7 @@ fn trees(route: &Route) -> FlatMesh {
     let trunk = rgb(0x7d5638);
     let leaves = [0x4f7a3a, 0x5f8f3e, 0x3f6b3a, 0x76a144, 0x658f3c].map(rgb);
     let (pine, hedge, light) = (rgb(0x2f5d3a), rgb(0x4d7a3c), rgb(0xb5d36b));
+    let (umbrella, olive) = (rgb(0x41693a), rgb(0x86956a));
     for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
         let n = n as u32;
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
@@ -1194,14 +1275,55 @@ fn trees(route: &Route) -> FlatMesh {
                     );
                 }
             }
+            Tree::PINE => {
+                // A bare trunk and a wide, flat crown.
+                let radius = (height * 0.42).clamp(2.2, 5.5);
+                let crown = base + Vec3::Y * (height - radius * 0.3);
+                let color = brighten(umbrella, 0.9 + chance(n, 4) * 0.2);
+                if close {
+                    m.beam(base, crown, height * 0.03 + 0.18, trunk);
+                    m.icosahedron(
+                        crown,
+                        Vec3::new(radius, radius * 0.42, radius),
+                        color,
+                        mix(color, light, 0.3),
+                    );
+                } else {
+                    lump(
+                        &mut m,
+                        crown,
+                        radius,
+                        radius * 0.45,
+                        color,
+                        mix(color, light, 0.25),
+                    );
+                }
+            }
+            Tree::OLIVE => {
+                // Low, round and grey-green.
+                let color = brighten(olive, 0.9 + chance(n, 4) * 0.2);
+                let crown = base + Vec3::Y * height * 0.62;
+                if close {
+                    m.beam(base, crown, 0.32, trunk);
+                }
+                lump(
+                    &mut m,
+                    crown,
+                    height * 0.5,
+                    height * 0.42,
+                    color,
+                    mix(color, light, 0.25),
+                );
+            }
             Tree::HEDGE => {
                 let color = brighten(hedge, 0.9 + chance(n, 4) * 0.2);
+                // Down to the ground: a bush has no trunk to stand on.
                 let radius = (height * 0.45).clamp(1.2, 3.2);
                 lump(
                     &mut m,
-                    base + Vec3::Y * height * 0.55,
+                    base + Vec3::Y * (0.25 + height * 0.36),
                     radius,
-                    height * 0.5,
+                    height * 0.66,
                     color,
                     mix(color, light, 0.3),
                 );
@@ -1367,6 +1489,28 @@ fn landmarks(route: &Route) -> FlatMesh {
                 );
             }
             "chimney" => column(&mut m, foot, [1.3, 0.9], h, 6, rgb(0xa5694c)),
+            "lighthouse" => {
+                // A white tower, a gallery, and the lantern under its cap.
+                let (white, dark) = (rgb(0xf3efe4), rgb(0x3d4650));
+                column(&mut m, foot, [2.4, 1.7], h * 0.78, 8, white);
+                column(&mut m, foot + Vec3::Y * h * 0.78, [2.3, 2.3], 0.35, 8, dark);
+                column(
+                    &mut m,
+                    foot + Vec3::Y * (h * 0.78 + 0.35),
+                    [1.3, 1.3],
+                    h * 0.14,
+                    8,
+                    rgb(0xcfe3ea),
+                );
+                m.cone(
+                    foot + Vec3::Y * (h * 0.92 + 0.35),
+                    1.7,
+                    h * 0.08,
+                    8,
+                    0.0,
+                    dark,
+                );
+            }
             _ => {
                 m.beam(foot, foot + Vec3::Y * h, 0.35, steel);
             }
@@ -1588,6 +1732,44 @@ pub(crate) mod tests {
             .map(|p| (p.z - 40.0).abs())
             .fold(f32::MAX, f32::min);
         assert!(closest >= ROAD_HALF_WIDTH + SHOULDER_M, "{closest}");
+    }
+
+    #[test]
+    fn the_south_has_its_own_colours_trees_and_houses() {
+        let mut route = made_up();
+        let green = terrain(&route);
+        route.climate = Climate::Mediterranean;
+        // The same ground, in other colours: as many triangles.
+        assert_eq!(terrain(&route).triangle_count(), green.triangle_count());
+        for cover in [Cover::Grass, Cover::Crop, Cover::Meadow, Cover::Garden] {
+            let north = ground_color(cover, 0, 8, 3, 4, Climate::Temperate);
+            let south = ground_color(cover, 0, 8, 3, 4, Climate::Mediterranean);
+            // Drier: more red in it for as much green.
+            assert!(south[0] / south[1] > north[0] / north[1], "{cover:?}");
+        }
+        // Olive trees, pines and bushes are drawn, near the road and far.
+        route.trees = vec![
+            Tree(30.0, 46.0, 4.0, Tree::OLIVE),
+            Tree(40.0, 47.0, 8.0, Tree::PINE),
+            Tree(40.0, 400.0, 4.0, Tree::OLIVE),
+            Tree(50.0, 400.0, 8.0, Tree::PINE),
+        ];
+        let drawn = trees(&route);
+        assert!(
+            drawn.triangle_count() >= 4 * 12,
+            "{}",
+            drawn.triangle_count()
+        );
+        let tallest = drawn.corners().map(|p| p.y).fold(f32::MIN, f32::max);
+        assert!(tallest > route.grid.height(40.0, 47.0) + 7.0);
+        // A lighthouse is a tower, not a pole.
+        route.landmarks = vec![rustine_world::Landmark {
+            kind: "lighthouse".to_string(),
+            x: 20.0,
+            z: 20.0,
+            height: 15.0,
+        }];
+        assert!(landmarks(&route).triangle_count() > 40);
     }
 
     #[test]

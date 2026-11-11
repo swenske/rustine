@@ -34,6 +34,28 @@ pub enum Cover {
     Fallow,
     Sport,
     Cemetery,
+    /// Bushes and dry pasture; tint 1 where trees stand among them.
+    Scrub,
+    Vineyard,
+    /// An olive grove.
+    Olives,
+    /// Bare ground: rock, waste land.
+    Rock,
+    /// A beach; tint 1 is the dry bed of a stream.
+    Sand,
+}
+
+/// Where a route is: what its ground, its trees and its houses look like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Climate {
+    /// Dry summers: straw-coloured grass, white walls, tiled roofs.
+    Mediterranean,
+    /// Green all year; and what a file that says nothing, or something
+    /// this build does not know, is taken for.
+    #[default]
+    #[serde(other)]
+    Temperate,
 }
 
 impl Cover {
@@ -48,6 +70,11 @@ impl Cover {
             7 => Self::Fallow,
             8 => Self::Sport,
             9 => Self::Cemetery,
+            10 => Self::Scrub,
+            11 => Self::Vineyard,
+            12 => Self::Olives,
+            13 => Self::Rock,
+            14 => Self::Sand,
             _ => Self::Grass,
         }
     }
@@ -134,6 +161,9 @@ impl Tree {
     pub const CONIFER: u8 = 1;
     pub const HEDGE: u8 = 2;
     pub const ORCHARD: u8 = 3;
+    pub const OLIVE: u8 = 4;
+    /// A pine of the south, with a wide flat crown.
+    pub const PINE: u8 = 5;
 }
 
 /// Another road than the route's, a path or a stream.
@@ -157,7 +187,7 @@ impl Way {
 }
 
 /// Something that stands out: `pylon`, `water_tower`, `steeple`, `cross`,
-/// `chimney`, `antenna`.
+/// `chimney`, `antenna`, `lighthouse`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Landmark {
     pub kind: String,
@@ -191,6 +221,8 @@ struct File {
     name: String,
     #[serde(default)]
     sources: Vec<String>,
+    #[serde(default)]
+    climate: Climate,
     closed: bool,
     length: f32,
     #[serde(default)]
@@ -229,6 +261,7 @@ pub struct Route {
     pub name: String,
     /// Whose data it is made of: to be shown with it.
     pub sources: Vec<String>,
+    pub climate: Climate,
     /// A loop: its end is its start, and laps add up.
     pub closed: bool,
     /// Metres.
@@ -286,6 +319,7 @@ impl Route {
         Ok(Self {
             name: file.name,
             sources: file.sources,
+            climate: file.climate,
             closed: file.closed,
             length: file.length,
             climb: file.climb,
@@ -464,6 +498,28 @@ mod tests {
         assert_eq!(route.landmarks[0].kind, "pylon");
         assert_eq!(route.grid.cover(1, 1), (Cover::Crop, 2, 7));
         assert_eq!(route.grid.cover(0, 0), (Cover::Grass, 0, 0));
+        // Nothing said about the climate: a green country.
+        assert_eq!(route.climate, Climate::Temperate);
+    }
+
+    #[test]
+    fn a_route_says_where_it_is() {
+        let text = |climate: &str| {
+            format!(
+                r#"{{"format":1,"name":"x","climate":"{climate}","closed":false,"length":1,"base":0,
+                    "line":[[0,0,0],[1,0,0]],
+                    "grid":{{"x0":0,"z0":0,"cell":1,"nx":1,"nz":1,"heights":"AAAAAAAAAAA=","cover":"DA==","detail":"AA=="}}}}"#
+            )
+        };
+        let south = Route::parse(&text("mediterranean")).unwrap();
+        assert_eq!(south.climate, Climate::Mediterranean);
+        // Its one cell is an olive grove.
+        assert_eq!(south.grid.cover(0, 0).0, Cover::Olives);
+        // A climate a newer importer may know, and this build does not.
+        assert_eq!(
+            Route::parse(&text("alpine")).unwrap().climate,
+            Climate::Temperate
+        );
     }
 
     #[test]

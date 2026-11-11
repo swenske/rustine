@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::primitives::Aabb;
 use bevy::mesh::{Mesh, PrimitiveTopology};
 use bevy::prelude::*;
 
@@ -264,13 +265,40 @@ impl FlatMesh {
     }
 
     pub fn build(self) -> Mesh {
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::default(),
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+        self.build_for(RenderAssetUsages::default())
+    }
+
+    /// A mesh that is drawn and never touched again, with the box it
+    /// stands in: the engine keeps it on the graphics card only, which
+    /// halves what a whole country takes in memory, and no longer has
+    /// the mesh at hand to work out the box by itself.
+    pub fn build_still(self) -> (Mesh, Aabb) {
+        let mut low = Vec3::splat(f32::MAX);
+        let mut high = Vec3::splat(f32::MIN);
+        for p in &self.positions {
+            low = low.min(Vec3::from_array(*p));
+            high = high.max(Vec3::from_array(*p));
+        }
+        let around = if self.positions.is_empty() {
+            Aabb::default()
+        } else {
+            Aabb::from_min_max(low, high)
+        };
+        (self.build_for(RenderAssetUsages::RENDER_WORLD), around)
+    }
+
+    fn build_for(self, usages: RenderAssetUsages) -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, usages)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+    }
+
+    /// Adds all of another mesh to this one.
+    pub fn append(&mut self, mut other: FlatMesh) {
+        self.positions.append(&mut other.positions);
+        self.normals.append(&mut other.normals);
+        self.colors.append(&mut other.colors);
     }
 }
 
@@ -297,7 +325,17 @@ mod tests {
         assert!(counts.contains(&2));
         // One square for everything: the mesh as it was.
         assert_eq!(m.clone().tiles(10_000.0).len(), 2);
-        assert_eq!(m.tiles(1.0e6).len(), 2);
+        assert_eq!(m.clone().tiles(1.0e6).len(), 2);
+        // Put together again, nothing is missing; and the box around a
+        // mesh holds all of it.
+        let mut whole = FlatMesh::new();
+        for tile in m.clone().tiles(100.0) {
+            whole.append(tile);
+        }
+        assert_eq!(whole.triangle_count(), m.triangle_count());
+        let (_, around) = m.build_still();
+        assert!((Vec3::from(around.min()) - Vec3::new(-50.0, 0.0, -50.0)).length() < 1e-3);
+        assert!((Vec3::from(around.max()) - Vec3::new(151.0, 0.0, 151.0)).length() < 1e-3);
     }
 
     fn normals(m: &FlatMesh) -> Vec<Vec3> {

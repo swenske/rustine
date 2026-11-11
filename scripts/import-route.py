@@ -1,27 +1,39 @@
 #!/usr/bin/env python3
 """Turns a GPX track into a Rustine route: the road, the relief around it and what stands on it.
 
-    import-route.py TRACK.gpx OUT.json [CACHE_DIR] [--name NAME]
+    import-route.py TRACK.gpx OUT.json [CACHE_DIR] [--name NAME] [--country fr|es]
 
-The route is called NAME, or as the track is in the GPX file.
+The route is called NAME, or as the track is in the GPX file. The country is the one the track is in; near
+the border between the two, it has to be said.
 
-Everything comes from public data of the French mapping agency (IGN, Licence Ouverte 2.0), fetched once
-into CACHE_DIR (default: OUT.json's name + ".cache") from its Géoplateforme, for the track's surroundings:
+Everything comes from public data, fetched once into CACHE_DIR (default: OUT.json's name + ".cache") for the
+track's surroundings: a rectangle around the track, 800 m wider and rounded to 100 m.
+
+In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
 - BD TOPO: buildings and their heights, woods, hedges, roads, streams and ponds, pylons and power lines,
   water towers, steeples and crosses, the names of the places;
 - the Registre parcellaire graphique: every field, with what grows in it.
-So it works for tracks in France. Standard library only. The route file is described in crates/world.
 
-What is asked of the servers is a rectangle around the track, 800 m wider and rounded to 100 m.
+In Spain (the peninsula and the Balearic Islands):
+- the relief: the MDT05 of the Instituto Geográfico Nacional (CC BY 4.0 scne.es), 5 m; the sea is where it is 0;
+- SIGPAC (FEGA): every parcel of land and what it is used for;
+- the Catastro: buildings and their floors (not in the Basque Country nor in Navarre, which keep their own);
+- OpenStreetMap (ODbL): roads, tracks and paths, streams, beaches, power lines, the names of the places.
+A route made with OpenStreetMap is under the ODbL too when it is passed on.
+
+Standard library only. The route file is described in crates/world.
 """
-import array, base64, json, math, os, random, re, struct, sys, time, urllib.parse, urllib.request
+import array, base64, gzip, io, json, math, os, random, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
-args, name_given = sys.argv[1:], None
-if "--name" in args[:-1]:
-    name_given = args[args.index("--name") + 1]
-    del args[args.index("--name"):args.index("--name") + 2]
-if len(args) < 2 or any(a.startswith("--") for a in args):
+args, name_given, country = sys.argv[1:], None, None
+for option in ("--name", "--country"):
+    if option in args[:-1]:
+        value = args[args.index(option) + 1]
+        del args[args.index(option):args.index(option) + 2]
+        if option == "--name": name_given = value
+        else: country = value
+if len(args) < 2 or any(a.startswith("--") for a in args) or country not in (None, "fr", "es"):
     sys.exit(__doc__)
 gpx_path, out_path = args[0], args[1]
 cache = args[2] if len(args) > 2 else out_path + ".cache"
@@ -32,69 +44,606 @@ ROAD_HALF = 2.75     # half the width of the route's road
 SHOULDER = 0.9       # and the shoulder on each side of it
 RES = 5              # the rasters' resolution, metres
 PAD = 800            # how far around the track the world goes, metres
+TREES = 60_000       # as many trees as a route may have
+# What covers a cell of ground, and the kinds of trees: as crates/world reads them.
+GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD, FALLOW, SPORT, CEMETERY, SCRUB, VINEYARD, OLIVES, ROCK, SAND = range(15)
+BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
+
+# ---------------------------------------------------------------- what every source needs
+def get(url, data=None, timeout=120, missing=False):
+    """What a URL answers; None for a page that does not exist, when that is allowed."""
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers={"User-Agent": "rustine-import-route"}), timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if missing and e.code == 404: return None
+            if attempt == 2: raise
+        except Exception:
+            if attempt == 2: raise
+        time.sleep(3)
 
 def l93(lat, lon):
+    """Lambert-93, France's projection."""
     n, C, xs, ys, e, lon0 = 0.7256077650532670, 11754255.426096, 700000.0, 12655612.049876, 0.0818191910428158, math.radians(3.0)
     phi, lam = math.radians(lat), math.radians(lon)
     L = math.log(math.tan(math.pi / 4 + phi / 2) * ((1 - e * math.sin(phi)) / (1 + e * math.sin(phi))) ** (e / 2))
     R = C * math.exp(-n * L); g = n * (lam - lon0)
     return xs + R * math.sin(g), ys - R * math.cos(g)
 
-def load(name):
-    return json.load(open(f"{cache}/{name}.json"))
+def utm(lat, lon, zone):
+    """UTM on the ETRS89 ellipsoid, northern hemisphere: Spain's projections (EPSG:25829 to 25831)."""
+    a, f = 6378137.0, 1 / 298.257222101
+    e2 = f * (2 - f)
+    phi, lam, lam0 = math.radians(lat), math.radians(lon), math.radians(zone * 6 - 183)
+    N = a / math.sqrt(1 - e2 * math.sin(phi) ** 2)
+    T, C, A = math.tan(phi) ** 2, e2 / (1 - e2) * math.cos(phi) ** 2, math.cos(phi) * (lam - lam0)
+    M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * phi - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * math.sin(2 * phi)
+             + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * math.sin(4 * phi) - (35 * e2 ** 3 / 3072) * math.sin(6 * phi))
+    x = 500000 + 0.9996 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * e2 / (1 - e2)) * A ** 5 / 120)
+    y = 0.9996 * (M + N * math.tan(phi) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * e2 / (1 - e2)) * A ** 6 / 720))
+    return x, y
 
-LAYERS = {"batiment": "BDTOPO_V3:batiment", "vegetation": "BDTOPO_V3:zone_de_vegetation", "haie": "BDTOPO_V3:haie",
-          "route": "BDTOPO_V3:troncon_de_route", "eau": "BDTOPO_V3:surface_hydrographique", "cours": "BDTOPO_V3:troncon_hydrographique",
-          "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
-          "reservoir": "BDTOPO_V3:reservoir", "habitation": "BDTOPO_V3:zone_d_habitation", "cimetiere": "BDTOPO_V3:cimetiere",
-          "sport": "BDTOPO_V3:terrain_de_sport",
-          "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
-RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
+def densify(points, step):
+    out = [points[0]]
+    for a, b in zip(points, points[1:]):
+        d = math.dist(a, b)
+        k = max(1, int(math.ceil(d / step)))
+        out += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(1, k + 1)]
+    return out
 
-def get(url):
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "rustine-import-route"}), timeout=120) as r:
-                return r.read()
-        except Exception:
-            if attempt == 2: raise
-            time.sleep(3)
+class Hash:
+    def __init__(self, size): self.size, self.cells = size, {}
+    def key(self, x, z): return int(math.floor(x / self.size)), int(math.floor(z / self.size))
+    def add(self, x, z, item): self.cells.setdefault(self.key(x, z), []).append(item)
+    def near(self, x, z, reach=1):
+        kx, kz = self.key(x, z)
+        for i in range(kx - reach, kx + reach + 1):
+            for j in range(kz - reach, kz + reach + 1):
+                yield from self.cells.get((i, j), ())
 
-def fetch(bbox):
-    """Downloads what the cache lacks for this rectangle (Lambert-93 metres)."""
-    os.makedirs(cache, exist_ok=True)
-    w, h = (bbox[2] - bbox[0]) // RES, (bbox[3] - bbox[1]) // RES
-    box = ",".join(str(v) for v in bbox)
-    for name, layer in RASTERS.items():
-        if os.path.exists(f"{cache}/{name}.bil"): continue
-        q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": layer, "STYLES": "", "CRS": "EPSG:2154",
-             "BBOX": box, "WIDTH": str(w), "HEIGHT": str(h), "FORMAT": "image/x-bil;bits=32"}
-        data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
-        if len(data) != w * h * 4: sys.exit(f"{layer}: not the raster asked for: {data[:200]!r}")
-        open(f"{cache}/{name}.bil", "wb").write(data)
-        print(f"fetched {name}: {w} x {h} heights")
-    for name, layer in LAYERS.items():
-        if os.path.exists(f"{cache}/{name}.json"): continue
-        features, start = [], 0
+def smooth(values, radius, loop):
+    n, out = len(values), []
+    for i in range(n):
+        acc, wsum = [0.0] * len(values[0]), 0.0
+        for k in range(-radius, radius + 1):
+            j = i + k
+            if loop: j %= n
+            elif j < 0 or j >= n: continue
+            w = radius + 1 - abs(k)
+            wsum += w
+            for c in range(len(acc)): acc[c] += values[j][c] * w
+        out.append(tuple(a / wsum for a in acc))
+    return out
+
+def fill(poly, cell, x0, z0, nx, nz, paint):
+    """Scan-line fill of a polygon (outer ring and holes, even-odd) over a grid of cells, by their centres."""
+    zs = [p[1] for ring in poly for p in ring]
+    if not zs: return
+    r0 = max(int(math.floor((min(zs) - z0) / cell - 0.5)) + 1, 0)
+    r1 = min(int(math.floor((max(zs) - z0) / cell - 0.5)), nz - 1)
+    for r in range(r0, r1 + 1):
+        zc = z0 + (r + 0.5) * cell
+        xs = []
+        for ring in poly:
+            for a, b in zip(ring, ring[1:]):
+                if (a[1] <= zc) != (b[1] <= zc):
+                    xs.append(a[0] + (zc - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+        xs.sort()
+        for xa, xb in zip(xs[::2], xs[1::2]):
+            c0 = max(int(math.ceil((xa - x0) / cell - 0.5)), 0)
+            c1 = min(int(math.floor((xb - x0) / cell - 0.5)), nx - 1)
+            for c in range(c0, c1 + 1):
+                paint(r * nx + c)
+
+def area_of(ring): return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+
+def inside(poly, x, z):
+    hit = False
+    for ring in poly:
+        for a, b in zip(ring, ring[1:]):
+            if (a[1] <= z) != (b[1] <= z) and x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]): hit = not hit
+    return hit
+
+def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(z for _, z in ring[:-1]) / (len(ring) - 1)
+
+# ---------------------------------------------------------------- the sources, country by country
+# A source fetches what its country publishes into the cache, then hands it over in the route's own metres
+# (`local`, set once the area is known): roads, what covers the ground, hedges, buildings, streams, what
+# stands out, power lines, the places and their names.
+
+class France:
+    """The Géoplateforme of the Institut national de l'information géographique et forestière."""
+    code, climate, sea = "fr", "temperate", False
+    wood = (9.0, 8.0)        # a tree the surface model says nothing of: at least so tall, and up to so much more
+    sources = ["IGN: RGE ALTI, BD TOPO, Registre parcellaire graphique (Licence Ouverte 2.0)"]
+    LAYERS = {"batiment": "BDTOPO_V3:batiment", "vegetation": "BDTOPO_V3:zone_de_vegetation", "haie": "BDTOPO_V3:haie",
+              "route": "BDTOPO_V3:troncon_de_route", "eau": "BDTOPO_V3:surface_hydrographique", "cours": "BDTOPO_V3:troncon_hydrographique",
+              "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
+              "reservoir": "BDTOPO_V3:reservoir", "habitation": "BDTOPO_V3:zone_d_habitation", "cimetiere": "BDTOPO_V3:cimetiere",
+              "sport": "BDTOPO_V3:terrain_de_sport",
+              "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
+    RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
+    ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
+    KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5}
+    CROPS = {"BTH": 0, "BTA": 0, "BTP": 0, "BDH": 0, "AVP": 0, "AVH": 0, "TTH": 0, "SGH": 0, "EPE": 0,     # wheat and the like
+             "ORH": 1, "ORP": 1,                                                                           # barley
+             "CZH": 2, "CZP": 2,                                                                           # rapeseed
+             "MIS": 3, "MIE": 3, "MID": 3,                                                                 # maize
+             "BTN": 4, "PTC": 4,                                                                           # beet, potatoes
+             "TRN": 5,                                                                                     # sunflower
+             "LIF": 6, "LIH": 6, "LIP": 6,                                                                 # flax
+             "PHI": 7, "PPR": 7, "FVL": 7, "POI": 7, "FEV": 7,                                             # peas and beans
+             "LUZ": 8}                                                                                      # alfalfa
+    MEADOWS = {"PPH", "PRL", "PTR", "SPH", "SPL", "BOR", "MLG"}
+
+    def project(self, lat, lon): return l93(lat, lon)
+
+    def fetch(self, bbox, around):
+        """Downloads what the cache lacks for this rectangle (Lambert-93 metres)."""
+        os.makedirs(cache, exist_ok=True)
+        w, h = (bbox[2] - bbox[0]) // RES, (bbox[3] - bbox[1]) // RES
+        box = ",".join(str(v) for v in bbox)
+        for name, layer in self.RASTERS.items():
+            if os.path.exists(f"{cache}/{name}.bil"): continue
+            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": layer, "STYLES": "", "CRS": "EPSG:2154",
+                 "BBOX": box, "WIDTH": str(w), "HEIGHT": str(h), "FORMAT": "image/x-bil;bits=32"}
+            data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
+            if len(data) != w * h * 4: sys.exit(f"{layer}: not the raster asked for: {data[:200]!r}")
+            open(f"{cache}/{name}.bil", "wb").write(data)
+            print(f"fetched {name}: {w} x {h} heights")
+        for name, layer in self.LAYERS.items():
+            if os.path.exists(f"{cache}/{name}.json"): continue
+            features, start = [], 0
+            while True:
+                q = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": layer, "SRSNAME": "EPSG:2154",
+                     "BBOX": box + ",EPSG:2154", "OUTPUTFORMAT": "application/json", "COUNT": "1000", "STARTINDEX": str(start)}
+                page = json.loads(get("https://data.geopf.fr/wfs/ows?" + urllib.parse.urlencode(q)))["features"]
+                features += page
+                if len(page) < 1000: break
+                start += 1000
+            json.dump(features, open(f"{cache}/{name}.json", "w"))
+            print(f"fetched {name}: {len(features)}")
+        json.dump({"bbox": bbox, "w": w, "h": h, "res": RES}, open(f"{cache}/dem.json", "w"))
+
+    def load(self, name): return json.load(open(f"{cache}/{name}.json"))
+
+    def rings_of(self, feature):
+        g = feature["geometry"]
+        polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+        for poly in polys:
+            yield [[self.local(c[0], c[1]) for c in ring] for ring in poly]
+
+    def centre(self, feature): return middle_of(next(self.rings_of(feature))[0])
+
+    def roads(self):
+        for f in self.load("route"):
+            p = f["properties"]
+            yield {"points": [(*self.local(c[0], c[1]), c[2] if len(c) > 2 else None) for c in f["geometry"]["coordinates"]],
+                   "kind": self.ROADS.get(p.get("nature")),
+                   "snap": p.get("nature") not in ("Type autoroutier", "Bretelle") and p.get("etat_de_l_objet") in (None, "En service"),
+                   "above": {None: 0, "0": 0}.get(p.get("position_par_rapport_au_sol"), -1 if str(p.get("position_par_rapport_au_sol")).startswith("-") else 1),
+                   "width": p.get("largeur_de_chaussee")}
+
+    def covers(self):
+        """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
+        parcel) and polygons."""
+        for f in self.load("rpg"):
+            crop = (f["properties"].get("code_cultu") or "").upper()
+            if crop in self.MEADOWS: kind, tint = MEADOW, 0
+            elif crop.startswith("J"): kind, tint = FALLOW, 0
+            elif crop in ("VRC", "VRG", "PVP"): kind, tint = ORCHARD, 0
+            else: kind, tint = CROP, self.CROPS.get(crop, 9)
+            yield kind, tint, True, self.rings_of(f)
+        for f in self.load("vegetation"):
+            nature = f["properties"].get("nature") or ""
+            if nature == "Haie": continue
+            if nature == "Verger": kind, tint = ORCHARD, 0
+            elif "conif" in nature.lower(): kind, tint = FOREST, 2
+            elif "mixte" in nature.lower(): kind, tint = FOREST, 1
+            elif nature in ("Bois", "Peupleraie") or nature.startswith("Forêt"): kind, tint = FOREST, 0
+            else: kind, tint = GRASS, 1                      # heath and the like
+            yield kind, tint, True, self.rings_of(f)
+        for name, kind in (("sport", SPORT), ("cimetiere", CEMETERY), ("eau", WATER)):
+            for f in self.load(name):
+                if name == "sport" and "terrain" not in (f["properties"].get("nature") or "").lower(): continue
+                yield kind, 0, None, self.rings_of(f)
+
+    def hedges(self):
+        lines = [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("haie")]
+        for f in self.load("vegetation"):
+            if (f["properties"].get("nature") or "") == "Haie":
+                for poly in self.rings_of(f): lines.append(poly[0])
+        return lines
+
+    def buildings(self):
+        """Outlines, what each building is, and its height when it is known."""
+        for f in self.load("batiment"):
+            p = f["properties"]
+            if p.get("nature") in self.KINDS: kind = self.KINDS[p["nature"]]
+            elif p.get("usage_1") in ("Agricole", "Industriel") or (p.get("nature") or "").startswith("Industriel"): kind = 1
+            elif p.get("construction_legere") or p.get("usage_1") == "Annexe": kind = 6
+            else: kind = 0
+            for poly in self.rings_of(f): yield poly[0], kind, p.get("hauteur")
+
+    def streams(self):
+        for f in self.load("cours"):
+            p = f["properties"]
+            if p.get("nature") != "Ecoulement naturel" or p.get("position_par_rapport_au_sol") not in (None, "0"): continue
+            yield [self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]], 2.2 if p.get("persistance") == "Permanent" else 1.0
+
+    def landmarks(self, canopy):
+        out = []
+        for f in self.load("pylone"):
+            x, z = self.local(*f["geometry"]["coordinates"][:2])
+            out.append({"kind": "pylon", "x": round(x, 1), "z": round(z, 1), "height": float(f["properties"].get("hauteur") or 27.0)})
+        for f in self.load("reservoir"):
+            if "Château d'eau" != f["properties"].get("nature"): continue
+            x, z = self.centre(f)
+            out.append({"kind": "water_tower", "x": round(x, 1), "z": round(z, 1), "height": float(f["properties"].get("hauteur") or 30.0)})
+        for f in self.load("ponctuel"):
+            kind = {"Croix": "cross", "Clocher": "steeple", "Cheminée": "chimney", "Antenne": "antenna"}.get(f["properties"].get("nature"))
+            if not kind: continue
+            x, z = self.local(*f["geometry"]["coordinates"][:2])
+            h = f["properties"].get("hauteur") or {"cross": 3.0, "steeple": max(18.0, min(canopy(x, z), 45.0)), "chimney": max(12.0, min(canopy(x, z), 40.0)), "antenna": max(15.0, min(canopy(x, z), 45.0))}[kind]
+            out.append({"kind": kind, "x": round(x, 1), "z": round(z, 1), "height": round(float(h), 1)})
+        return out
+
+    def wires(self):
+        return [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("ligne")]
+
+    def place_at(self, x, z):
+        """The name of the place a point is in, if it is in one."""
+        if not hasattr(self, "zones"):
+            self.zones = []
+            for f in self.load("habitation"):
+                p = f["properties"]
+                if p.get("nature") not in ("Lieu-dit habité", "Quartier", "Château") or not p.get("toponyme"): continue
+                for poly in self.rings_of(f): self.zones.append((int(p.get("importance") or 6), p["toponyme"], poly))
+            self.zones.sort(key=lambda zone: zone[0])
+        return next((name for _, name, poly in self.zones if inside(poly, x, z)), None)
+
+    def places(self):
+        return [{"name": p["toponyme"], "x": round(cx, 1), "z": round(cz, 1), "importance": int(p.get("importance") or 6)}
+                for f in self.load("habitation") for p in [f["properties"]] if p.get("toponyme") for cx, cz in [self.centre(f)]]
+
+
+def protobuf(buf):
+    """The fields of a protocol buffers message: number, wire type, value."""
+    i, n = 0, len(buf)
+    def varint():
+        nonlocal i
+        value = shift = 0
         while True:
-            q = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": layer, "SRSNAME": "EPSG:2154",
-                 "BBOX": box + ",EPSG:2154", "OUTPUTFORMAT": "application/json", "COUNT": "1000", "STARTINDEX": str(start)}
-            page = json.loads(get("https://data.geopf.fr/wfs/ows?" + urllib.parse.urlencode(q)))["features"]
-            features += page
-            if len(page) < 1000: break
-            start += 1000
-        json.dump(features, open(f"{cache}/{name}.json", "w"))
-        print(f"fetched {name}: {len(features)}")
-    json.dump({"bbox": bbox, "w": w, "h": h, "res": RES}, open(f"{cache}/dem.json", "w"))
+            b = buf[i]; i += 1
+            value |= (b & 127) << shift; shift += 7
+            if b < 128: return value
+    while i < n:
+        key = varint()
+        number, wire = key >> 3, key & 7
+        if wire == 0: value = varint()
+        elif wire == 2:
+            size = varint()
+            value = buf[i:i + size]; i += size
+        elif wire == 5: value = buf[i:i + 4]; i += 4
+        elif wire == 1: value = buf[i:i + 8]; i += 8
+        else: raise ValueError(f"wire type {wire}")
+        yield number, wire, value
 
+def vector_tile(data):
+    """What a Mapbox vector tile holds: for each feature, its properties and its rings, in fractions of the tile."""
+    if data[:2] == b"\x1f\x8b": data = gzip.decompress(data)
+    def packed(buf):
+        out, value, shift = [], 0, 0
+        for b in buf:
+            value |= (b & 127) << shift; shift += 7
+            if b < 128:
+                out.append(value); value = shift = 0
+        return out
+    def value_of(buf):
+        for number, _, v in protobuf(buf):
+            if number == 1: return v.decode("utf-8", "replace")
+            if number == 2: return struct.unpack("<f", v)[0]
+            if number == 3: return struct.unpack("<d", v)[0]
+            if number in (4, 5): return v
+            if number == 6: return (v >> 1) ^ -(v & 1)
+            if number == 7: return bool(v)
+    for number, _, layer in protobuf(data):
+        if number != 3: continue
+        extent, keys, values, features = 4096, [], [], []
+        for n, _, v in protobuf(layer):
+            if n == 2: features.append(v)
+            elif n == 3: keys.append(v.decode())
+            elif n == 4: values.append(value_of(v))
+            elif n == 5: extent = v
+        for feature in features:
+            tags, geometry = [], []
+            for n, _, v in protobuf(feature):
+                if n == 2: tags = packed(v)
+                elif n == 4: geometry = packed(v)
+            rings, ring, x, y, i = [], [], 0, 0, 0
+            while i < len(geometry):
+                command, count = geometry[i] & 7, geometry[i] >> 3
+                i += 1
+                if command == 7:                     # close the ring
+                    if ring: rings.append(ring + [ring[0]])
+                    ring = []
+                    continue
+                for _ in range(count):
+                    x += (geometry[i] >> 1) ^ -(geometry[i] & 1); y += (geometry[i + 1] >> 1) ^ -(geometry[i + 1] & 1)
+                    i += 2
+                    if command == 1 and ring:        # a new ring starts
+                        rings.append(ring); ring = []
+                    ring.append((x / extent, y / extent))
+            if ring: rings.append(ring)
+            yield {keys[a]: values[b] for a, b in zip(tags[::2], tags[1::2])}, rings
+
+
+class Spain:
+    """The Instituto Geográfico Nacional, SIGPAC, the Catastro and OpenStreetMap."""
+    code, climate, sea = "es", "mediterranean", True
+    wood = (5.0, 5.0)
+    sources = ["Obra derivada de MDT05 CC-BY 4.0 scne.es · Catastro · SIGPAC (FEGA) · © OpenStreetMap (ODbL)"]
+    ZOOM = 14                # of the SIGPAC tiles: some 1.8 km each
+    # What SIGPAC says a parcel is used for, and what covers it. Roads (CA) are left as they are.
+    USES = {"TA": (CROP, 0), "TH": (CROP, 4), "IV": (CROP, 9),
+            "FO": (FOREST, 1), "PA": (SCRUB, 1), "PR": (SCRUB, 0), "MT": (SCRUB, 0), "PS": (MEADOW, 0),
+            "VI": (VINEYARD, 0), "VO": (VINEYARD, 0), "VF": (VINEYARD, 0),
+            "OV": (OLIVES, 0), "OF": (OLIVES, 0), "OC": (OLIVES, 0), "FL": (OLIVES, 0),
+            "FY": (ORCHARD, 0), "FS": (ORCHARD, 0), "FF": (ORCHARD, 0), "FV": (ORCHARD, 0),
+            "CI": (ORCHARD, 0), "CF": (ORCHARD, 0), "CS": (ORCHARD, 0), "CV": (ORCHARD, 0),
+            "AG": (SAND, 1),                                  # beds of streams, dry most of the year
+            "IM": (ROCK, 0), "ZU": (GARDEN, 0), "ZC": (GARDEN, 0), "ED": (GARDEN, 0)}
+    # OpenStreetMap's ways: what they are drawn as, how wide, and whether a track on a bike may follow them.
+    HIGHWAYS = {"motorway": (1, 9.0, False), "motorway_link": (1, 6.0, False),
+                "trunk": (0, 7.5, True), "trunk_link": (0, 6.0, True), "primary": (0, 7.0, True), "primary_link": (0, 6.0, True),
+                "secondary": (0, 6.5, True), "secondary_link": (0, 5.5, True), "tertiary": (0, 5.5, True), "tertiary_link": (0, 5.0, True),
+                "unclassified": (0, 4.5, True), "residential": (0, 5.0, True), "living_street": (0, 4.5, True),
+                "service": (0, 3.5, True), "road": (0, 4.5, True), "pedestrian": (0, 4.0, True),
+                "track": (2, 3.0, True), "cycleway": (3, 2.0, True), "path": (3, 1.2, False), "footway": (3, 1.2, False), "bridleway": (3, 1.5, False)}
+    NATURAL = {"water": (WATER, 0), "beach": (SAND, 0), "sand": (SAND, 0), "bare_rock": (ROCK, 0), "scree": (ROCK, 0), "cliff": (ROCK, 0)}
+    OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+
+    def __init__(self, lon): self.zone = int((lon + 180) // 6) + 1
+
+    def project(self, lat, lon): return utm(lat, lon, self.zone)
+
+    def tiles(self, around):
+        n = 2 ** self.ZOOM
+        def tile(lon, lat): return int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+        (x0, y1), (x1, y0) = tile(around[0], around[1]), tile(around[2], around[3])
+        return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+
+    def fetch(self, bbox, around):
+        """Downloads what the cache lacks for this rectangle: `bbox` in the metres of the UTM zone, `around` the
+        same in degrees (west, south, east, north)."""
+        os.makedirs(f"{cache}/sigpac", exist_ok=True); os.makedirs(f"{cache}/catastro", exist_ok=True)
+        w, h = (bbox[2] - bbox[0]) // RES, (bbox[3] - bbox[1]) // RES
+        if not os.path.exists(f"{cache}/mnt.bil"):
+            # The relief, two kilometres at a time, on the 5 m grid of the zone.
+            crs, heights, side = f"http://www.opengis.net/def/crs/EPSG/0/{25800 + self.zone}", array.array("f", bytes(4 * w * h)), 2000
+            for y in range(bbox[1], bbox[3], side):
+                for x in range(bbox[0], bbox[2], side):
+                    x1, y1 = min(x + side, bbox[2]), min(y + side, bbox[3])
+                    cols, rows = (x1 - x) // RES, (y1 - y) // RES
+                    text = get("https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5"
+                               f"&FORMAT=application/asc&SUBSETTINGCRS={crs}&OUTPUTCRS={crs}&SUBSET=x({x},{x1})&SUBSET=y({y},{y1})&SCALESIZE=x({cols}),y({rows})").decode("ascii", "replace")
+                    if "ncols" not in text.lower(): sys.exit(f"the relief: not the grid asked for: {text[:300]!r}")
+                    words = text[text.lower().index("ncols"):].split()
+                    at = 0
+                    while not re.fullmatch(r"-?[0-9.]+(e[-+]?[0-9]+)?", words[at], re.I): at += 2      # the header: names and values
+                    values = words[at:at + cols * rows]
+                    if len(values) != cols * rows: sys.exit(f"the relief: {len(values)} heights for {cols} x {rows}")
+                    row0, col0 = (bbox[3] - y1) // RES, (x - bbox[0]) // RES
+                    for r in range(rows):
+                        for c in range(cols):
+                            v = float(values[r * cols + c])
+                            heights[(row0 + r) * w + col0 + c] = v if v > -1000 else 0.0
+            open(f"{cache}/mnt.bil", "wb").write(heights.tobytes())
+            print(f"fetched the relief: {w} x {h} heights")
+        towns = set()
+        for x, y in self.tiles(around):
+            path = f"{cache}/sigpac/{self.ZOOM}-{x}-{y}.pbf"
+            if not os.path.exists(path):
+                open(path, "wb").write(get(f"https://sigpac-hubcloud.es/mvt/recinto@3857@pbf/{self.ZOOM}/{x}/{y}.pbf", missing=True) or b"")
+            for properties, _ in vector_tile(open(path, "rb").read()):
+                if "provincia" in properties: towns.add((properties["provincia"], properties["municipio"]))
+        print(f"fetched SIGPAC: {len(self.tiles(around))} tiles, {len(towns)} municipalities")
+        feeds = {}
+        for province, town in sorted(towns):
+            path = f"{cache}/catastro/{province:02d}{town:03d}.zip"
+            if os.path.exists(path): continue
+            if province not in feeds:
+                feeds[province] = (get(f"https://www.catastro.hacienda.gob.es/INSPIRE/buildings/{province:02d}/ES.SDGC.bu.atom_{province:02d}.xml", missing=True) or b"").decode("utf-8", "replace")
+            found = re.search(rf'href="([^"]*A\.ES\.SDGC\.BU\.{province:02d}{town:03d}\.zip)"', feeds[province])
+            data = get(urllib.parse.quote(found.group(1), safe=":/"), missing=True) if found else None
+            if not data: print(f"no buildings from the Catastro for municipality {province:02d}{town:03d}")
+            open(path, "wb").write(data or b"")
+        if not os.path.exists(f"{cache}/osm.json"):
+            box = f"({around[1]:.5f},{around[0]:.5f},{around[3]:.5f},{around[2]:.5f})"
+            query = ("[out:json][timeout:240];(" + "".join(f"{what}{box};" for what in (
+                'way["highway"]', 'way["waterway"]', 'way["natural"~"^(water|beach|sand|bare_rock|scree)$"]', 'way["power"="line"]',
+                'node["power"="tower"]', 'node["place"~"^(city|town|village|hamlet)$"]',
+                'node["man_made"~"^(lighthouse|water_tower|mast|tower|chimney|cross)$"]', 'node["historic"="wayside_cross"]',
+                'nwr["amenity"="place_of_worship"]')) + ");out tags geom;")
+            for attempt, server in enumerate(self.OVERPASS * 2):
+                try:
+                    data = get(server, data=urllib.parse.urlencode({"data": query}).encode(), timeout=300)
+                    json.loads(data)["elements"]
+                    break
+                except Exception as e:
+                    if attempt == 2 * len(self.OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
+                    time.sleep(10)
+            open(f"{cache}/osm.json", "wb").write(data)
+            print(f"fetched OpenStreetMap: {len(json.loads(data)['elements'])} elements")
+        json.dump({"bbox": bbox, "w": w, "h": h, "res": RES, "country": "es", "around": around}, open(f"{cache}/dem.json", "w"))
+
+    def osm(self, kind):
+        if not hasattr(self, "elements"): self.elements = json.load(open(f"{cache}/osm.json"))["elements"]
+        return [e for e in self.elements if e["type"] == kind and "tags" in e]
+
+    def line(self, way): return [self.local(*self.project(p["lat"], p["lon"])) for p in way.get("geometry", ())]
+
+    def spot(self, node): return self.local(*self.project(node["lat"], node["lon"]))
+
+    def roads(self):
+        for way in self.osm("way"):
+            tags = way["tags"]
+            what = self.HIGHWAYS.get(tags.get("highway"))
+            if not what or tags.get("area") == "yes" or tags.get("service") in ("parking_aisle", "driveway", "drive-through"): continue
+            kind, width, snap = what
+            try: width = min(max(float(tags["width"].replace(",", ".").split()[0]), 1.0), 14.0)
+            except (KeyError, ValueError, IndexError): pass
+            points = self.line(way)
+            if len(points) < 2: continue
+            # A bridge or a tunnel has its own heights; they are not known, and are drawn from its two ends.
+            own = 1 if tags.get("bridge", "no") != "no" else -1 if tags.get("tunnel", "no") not in ("no", "building_passage") else 0
+            yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width}
+
+    def covers(self):
+        for x, y in self.tiles(self.around):
+            n = 2 ** self.ZOOM
+            for properties, rings in vector_tile(open(f"{cache}/sigpac/{self.ZOOM}-{x}-{y}.pbf", "rb").read()):
+                what = self.USES.get(properties.get("uso_sigpac"))
+                if not what or not rings: continue
+                # A parcel keeps its shade from one tile to the next.
+                shade = sum(int(properties.get(key) or 0) * weight for key, weight in (("municipio", 13), ("poligono", 31), ("parcela", 17), ("recinto", 5))) % 16
+                poly = []
+                for ring in rings:
+                    points = []
+                    for u, v in ring:
+                        lon = (x + u) / n * 360 - 180
+                        lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + v) / n))))
+                        points.append(self.local(*self.project(lat, lon)))
+                    poly.append(points)
+                yield what[0], what[1], shade, [poly]
+        for way in self.osm("way"):
+            what = self.NATURAL.get(way["tags"].get("natural"))
+            points = self.line(way)
+            if what and len(points) > 3 and points[0] == points[-1]: yield what[0], what[1], None, [[points]]
+
+    def hedges(self): return []
+
+    def buildings(self):
+        if hasattr(self, "built"): return self.built
+        worship = [self.spot(n) for n in self.osm("node") if n["tags"].get("amenity") == "place_of_worship"]
+        for way in self.osm("way"):
+            points = self.line(way)
+            if way["tags"].get("amenity") == "place_of_worship" and len(points) > 2: worship.append(middle_of(points + [points[0]]))
+        self.built = []
+        for name in sorted(os.listdir(f"{cache}/catastro")):
+            if not os.path.getsize(f"{cache}/catastro/{name}"): continue
+            archive = zipfile.ZipFile(f"{cache}/catastro/{name}")
+            floors = {}
+            for member in archive.namelist():
+                if member.endswith(".buildingpart.gml"):
+                    for part, body in re.findall(r'<bu-ext2d:BuildingPart gml:id="([^"]+?)_part[0-9]+">(.*?)</bu-ext2d:BuildingPart>', archive.read(member).decode("utf-8", "replace"), re.S):
+                        count = re.search(r"numberOfFloorsAboveGround>([0-9]+)<", body)
+                        if count: floors[part] = max(floors.get(part, 0), int(count.group(1)))
+            for member in archive.namelist():
+                if not member.endswith(".building.gml"): continue
+                text = archive.read(member).decode("utf-8", "replace")
+                zone = re.search(r'srsName="[^"]*EPSG::258([0-9]{2})"', text)
+                if not zone or int(zone.group(1)) != self.zone:
+                    print(f"buildings of {name}: not in UTM zone {self.zone}, left out"); continue
+                for ident, body in re.findall(r'<bu-ext2d:Building gml:id="([^"]+)">(.*?)</bu-ext2d:Building>', text, re.S):
+                    if floors.get(ident, 1) == 0 or ">ruin<" in body: continue      # a yard, a pool; what has fallen down
+                    use = re.search(r"currentUse>([^<]*)<", body)
+                    kind = 1 if use and use.group(1)[:1] in "23" else 0
+                    height = 2.8 * floors[ident] + 0.4 if ident in floors else None
+                    for ring in re.findall(r"<gml:exterior>.*?<gml:posList[^>]*>([^<]+)</gml:posList>", body, re.S):
+                        numbers = [float(v) for v in ring.split()]
+                        outline = [self.local(e, n) for e, n in zip(numbers[::2], numbers[1::2])]
+                        if len(outline) < 4: continue
+                        cx, cz = middle_of(outline)
+                        if not self.on_the_grid(cx, cz): continue
+                        if any(inside([outline], x, z) for x, z in worship): kind = 2
+                        self.built.append((outline, kind, height))
+        return self.built
+
+    def streams(self):
+        for way in self.osm("way"):
+            tags = way["tags"]
+            width = {"river": 6.0, "canal": 4.0, "stream": 2.2}.get(tags.get("waterway"))
+            # What runs dry in summer is not drawn as water; nor what goes through a pipe.
+            if not width or tags.get("intermittent") == "yes" or "tunnel" in tags: continue
+            points = self.line(way)
+            if len(points) > 1: yield points, width
+
+    def landmarks(self, canopy):
+        out = []
+        for node in self.osm("node"):
+            tags = node["tags"]
+            what = ("pylon", 27.0) if tags.get("power") == "tower" else {
+                "water_tower": ("water_tower", 30.0), "mast": ("antenna", 25.0), "tower": ("antenna", 20.0), "chimney": ("chimney", 20.0),
+                "cross": ("cross", 3.0), "lighthouse": ("lighthouse", 15.0)}.get(tags.get("man_made"))
+            if tags.get("historic") == "wayside_cross": what = ("cross", 3.0)
+            if not what: continue
+            try: height = min(max(float(tags["height"].replace(",", ".").split()[0]), 2.0), 80.0)
+            except (KeyError, ValueError, IndexError): height = what[1]
+            x, z = self.spot(node)
+            if self.on_the_grid(x, z): out.append({"kind": what[0], "x": round(x, 1), "z": round(z, 1), "height": round(height, 1)})
+        return out
+
+    def wires(self):
+        return [line for line in (self.line(way) for way in self.osm("way") if way["tags"].get("power") == "line") if len(line) > 1]
+
+    def named(self):
+        if not hasattr(self, "villages"):
+            self.villages = [(self.spot(n), n["tags"]["name"], {"city": 1, "town": 2, "village": 4, "hamlet": 6}[n["tags"]["place"]])
+                             for n in self.osm("node") if n["tags"].get("place") in ("city", "town", "village", "hamlet") and n["tags"].get("name")]
+        return self.villages
+
+    def place_at(self, x, z):
+        """A place is entered where houses stand close together; its name is the nearest village's."""
+        if not hasattr(self, "houses"):
+            self.houses = Hash(60.0)
+            for outline, _, _ in self.buildings(): self.houses.add(*middle_of(outline), 1)
+        if sum(1 for _ in self.houses.near(x, z)) < 8: return None
+        best = None
+        for (px, pz), name, importance in self.named():
+            d = math.hypot(px - x, pz - z)
+            reach = 700.0 if importance == 6 else 2500.0
+            if d < reach and (best is None or d / reach < best[0]): best = (d / reach, name)
+        return best[1] if best else None
+
+    def places(self):
+        return [{"name": name, "x": round(x, 1), "z": round(z, 1), "importance": importance}
+                for (x, z), name, importance in self.named() if self.on_the_grid(x, z)]
+
+
+def country_of(lat, lon):
+    """France or Spain, from where the middle of the track is; None when that does not say."""
+    if 27.0 < lat < 30.0 and lon < -13.0: sys.exit("the Canary Islands are not done yet")
+    spain = 35.8 < lat < 43.9 and -9.5 < lon < 4.5
+    france = 41.2 < lat < 51.2 and -5.3 < lon < 9.7
+    if spain and france:
+        # The Pyrenees, as a line from the Bidasoa to Cap Cerbère; within some forty kilometres of it, who knows.
+        if lon < -1.8: return "es"
+        if lon > 3.4: return "es" if lat < 41.0 else "fr"
+        off = lat - (43.35 + (42.43 - 43.35) * (lon + 1.79) / (3.18 + 1.79))
+        return "fr" if off > 0.35 else "es" if off < -0.35 else None
+    return "es" if spain else "fr" if france else None
+
+# ---------------------------------------------------------------- the track, and what is known around it
 text = open(gpx_path, encoding="utf-8").read()
-track_l93 = [l93(float(a), float(b)) for a, b in re.findall(r'<trkpt[^>]*lat="([-0-9.]+)"[^>]*lon="([-0-9.]+)"', text)]
-if len(track_l93) < 2:
+track_ll = [(float(a), float(b)) for a, b in re.findall(r'<trkpt[^>]*lat="([-0-9.]+)"[^>]*lon="([-0-9.]+)"', text)]
+if len(track_ll) < 2:
     sys.exit("no track in this GPX file")
-if not os.path.exists(f"{cache}/dem.json"):
-    es, ns = [p[0] for p in track_l93], [p[1] for p in track_l93]
-    fetch([int(math.floor((min(es) - PAD) / 100) * 100), int(math.floor((min(ns) - PAD) / 100) * 100),
-           int(math.ceil((max(es) + PAD) / 100) * 100), int(math.ceil((max(ns) + PAD) / 100) * 100)])
+lats, lons = [p[0] for p in track_ll], [p[1] for p in track_ll]
+known = json.load(open(f"{cache}/dem.json")) if os.path.exists(f"{cache}/dem.json") else None
+country = country or (known or {}).get("country") or ("fr" if known else None) or country_of(sum(lats) / len(lats), sum(lons) / len(lons))
+if country is None:
+    sys.exit("France or Spain? This track is too close to the border, or in neither: say --country fr or --country es")
+SRC = Spain(sum(lons) / len(lons)) if country == "es" else France()
+track_projected = [SRC.project(lat, lon) for lat, lon in track_ll]
+if known is None:
+    es, ns = [p[0] for p in track_projected], [p[1] for p in track_projected]
+    lat_pad = (PAD + 300) / 111_000
+    lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+    SRC.fetch([int(math.floor((min(es) - PAD) / 100) * 100), int(math.floor((min(ns) - PAD) / 100) * 100),
+               int(math.ceil((max(es) + PAD) / 100) * 100), int(math.ceil((max(ns) + PAD) / 100) * 100)],
+              [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)])
 
 # ---------------------------------------------------------------- the area and its relief
 dem = json.load(open(f"{cache}/dem.json"))
@@ -102,8 +651,13 @@ XMIN, YMIN, XMAX, YMAX = dem["bbox"]; W, H = dem["w"], dem["h"]
 E0, N0 = (XMIN + XMAX) / 2, (YMIN + YMAX) / 2
 X0, Z0 = XMIN - E0, N0 - YMAX            # the north-west corner, in local metres (x east, z south)
 def local(e, n): return e - E0, N0 - n
+SRC.local, SRC.around = local, dem.get("around")
+SRC.on_the_grid = lambda x, z: X0 <= x <= -X0 and Z0 <= z <= -Z0
 MNT = array.array("f"); MNT.frombytes(open(f"{cache}/mnt.bil", "rb").read())
-MNS = array.array("f"); MNS.frombytes(open(f"{cache}/mns.bil", "rb").read())
+SURFACE = os.path.exists(f"{cache}/mns.bil")          # the surface model: with trees and roofs
+MNS = array.array("f")
+if SURFACE: MNS.frombytes(open(f"{cache}/mns.bil", "rb").read())
+else: MNS = MNT
 assert len(MNT) == W * H == len(MNS)
 
 def sample(raster, x, z):
@@ -122,36 +676,22 @@ NX, NZ = int((XMAX - XMIN) / CELL), int((YMAX - YMIN) / CELL)        # cells; no
 
 # ---------------------------------------------------------------- the track, snapped to the roads
 name = name_given or (re.findall(r"<trk>.*?<name>([^<]*)</name>", text, re.S) or re.findall(r"<name>([^<]*)</name>", text) or ["Route"])[0].strip()
-track = [local(e, n) for e, n in track_l93]
+track = [local(e, n) for e, n in track_projected]
 closed = math.dist(track[0], track[-1]) < 30
 
-def densify(points, step):
-    out = [points[0]]
-    for a, b in zip(points, points[1:]):
-        d = math.dist(a, b)
-        k = max(1, int(math.ceil(d / step)))
-        out += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(1, k + 1)]
-    return out
-
-roads_raw = load("route")
-class Hash:
-    def __init__(self, size): self.size, self.cells = size, {}
-    def key(self, x, z): return int(math.floor(x / self.size)), int(math.floor(z / self.size))
-    def add(self, x, z, item): self.cells.setdefault(self.key(x, z), []).append(item)
-    def near(self, x, z, reach=1):
-        kx, kz = self.key(x, z)
-        for i in range(kx - reach, kx + reach + 1):
-            for j in range(kz - reach, kz + reach + 1):
-                yield from self.cells.get((i, j), ())
-
+roads_known = list(SRC.roads())
+for road in roads_known:
+    # A bridge whose heights are not known: from the ground at one end to the ground at the other.
+    if road["above"] and any(p[2] is None for p in road["points"]):
+        points = road["points"]
+        cum = [0.0]
+        for a, b in zip(points, points[1:]): cum.append(cum[-1] + math.dist(a[:2], b[:2]))
+        first, last = sample(MNT, *points[0][:2]), sample(MNT, *points[-1][:2])
+        road["points"] = [(p[0], p[1], first + (last - first) * (at / (cum[-1] or 1.0))) for p, at in zip(points, cum)]
 road_pts = Hash(25.0)
-for n, f in enumerate(roads_raw):
-    p = f["properties"]
-    if p.get("nature") in ("Type autoroutier", "Bretelle") or p.get("etat_de_l_objet") not in (None, "En service"):
-        continue
-    pts = [(*local(c[0], c[1]), c[2] if len(c) > 2 else None) for c in f["geometry"]["coordinates"]]
-    above = p.get("position_par_rapport_au_sol") not in (None, "0")
-    for a, b in zip(pts, pts[1:]):
+for n, road in enumerate(roads_known):
+    if not road["snap"]: continue
+    for a, b in zip(road["points"], road["points"][1:]):
         d = math.dist(a[:2], b[:2])
         if d < 0.01: continue
         k = max(1, int(math.ceil(d / 3.0)))
@@ -159,10 +699,10 @@ for n, f in enumerate(roads_raw):
         for i in range(k + 1):
             t = i / k
             y = None if a[2] is None or b[2] is None else a[2] + (b[2] - a[2]) * t
-            road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, above, n))
+            road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, road["above"], n))
 
 dense = densify(track, 5.0)
-snapped, on_bridge, bridge_y, used = [], [], [], {}
+snapped, on_bridge, bridge_y = [], [], []
 for i, (x, z) in enumerate(dense):
     j0, j1 = max(i - 1, 0), min(i + 1, len(dense) - 1)
     dx, dz = dense[j1][0] - dense[j0][0], dense[j1][1] - dense[j0][1]
@@ -174,25 +714,11 @@ for i, (x, z) in enumerate(dense):
         if d < 22.0 and abs(ux * dx + uz * dz) > 0.6 and (best is None or d < best[0]):
             best = (d, rx, rz, ry, above, n)
     if best:
-        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3]); used[best[5]] = used.get(best[5], 0) + 1
+        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3])
     else:
-        snapped.append((x, z)); on_bridge.append(False); bridge_y.append(None)
+        snapped.append((x, z)); on_bridge.append(0); bridge_y.append(None)
 moved = sorted(math.dist(a, b) for a, b in zip(dense, snapped))
 print(f"track: {len(track)} points, {'closed' if closed else 'open'}; snapped {sum(1 for d in moved if d > 0)} of {len(dense)} samples to the roads, median move {moved[len(moved)//2]:.1f} m, largest {moved[-1]:.1f} m")
-
-def smooth(values, radius, loop):
-    n, out = len(values), []
-    for i in range(n):
-        acc, wsum = [0.0] * len(values[0]), 0.0
-        for k in range(-radius, radius + 1):
-            j = i + k
-            if loop: j %= n
-            elif j < 0 or j >= n: continue
-            w = radius + 1 - abs(k)
-            wsum += w
-            for c in range(len(acc)): acc[c] += values[j][c] * w
-        out.append(tuple(a / wsum for a in acc))
-    return out
 
 if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; bridge_y = bridge_y[:-1]
 line = smooth(snapped, 3, closed)
@@ -211,9 +737,10 @@ for i in range(count if closed else count + 1):
     a, b = ring[seg], ring[seg + 1]
     pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     k = min(seg, len(on_bridge) - 1)
-    bridge_at.append(bridge_y[k] if on_bridge[k] else None)
-# A bridge is one when its deck is well above the ground: over a stream in a pipe, the road is on the ground.
-bridge_at = [by if by is not None and by - sample(MNT, x, z) > 1.0 else None for (x, z), by in zip(pts, bridge_at)]
+    bridge_at.append((bridge_y[k] if on_bridge[k] else None, on_bridge[k]))
+# A bridge is one when its deck is well above the ground, a tunnel when it is well under: over a stream in a
+# pipe, the road is on the ground.
+bridge_at = [by if by is not None and (by - sample(MNT, x, z)) * side > 1.0 else None for (x, z), (by, side) in zip(pts, bridge_at)]
 # Heights: the terrain's, the road's own on a bridge; then smoothed, as a road is.
 raw_y = [by if by is not None else sample(MNT, x, z) for (x, z), by in zip(pts, bridge_at)]
 # Twice over some forty metres each way: a road has no kinks.
@@ -254,6 +781,16 @@ def off_the_line(x, z, reach=1):
 def route_distance(x, z, reach=1):
     return off_the_line(x, z, reach)[:2]
 
+def close_to_the_route(metres, across, down):
+    """The squares of a grid of CELL metres (`across` by `down` of them, counted from the north-west corner) that
+    have a point of the route within `metres` of their own corner: the only ones worth a closer look."""
+    reach, squares = int(metres / CELL) + 2, set()
+    for x, z in pts:
+        i, j = int((x - X0) / CELL), int((z - Z0) / CELL)
+        for jj in range(max(j - reach, 0), min(j + reach + 1, down)):
+            for ii in range(max(i - reach, 0), min(i + reach + 1, across)): squares.add((jj, ii))
+    return sorted(squares)
+
 # ---------------------------------------------------------------- the terrain: heights at the nodes, a bench under the road
 heights = [0.0] * ((NX + 1) * (NZ + 1))
 for j in range(NZ + 1):
@@ -261,15 +798,14 @@ for j in range(NZ + 1):
         heights[j * (NX + 1) + i] = sample(MNT, X0 + i * CELL, Z0 + j * CELL)
 FLAT, BLEND = ROAD_HALF + CELL * 1.45, ROAD_HALF + CELL * 4.0
 benched = 0
-for j in range(NZ + 1):
-    for i in range(NX + 1):
-        x, z = X0 + i * CELL, Z0 + j * CELL
-        d, k = route_distance(x, z, 2)
-        if d < BLEND and bridge_at[k] is None:
-            t = 0.0 if d <= FLAT else (d - FLAT) / (BLEND - FLAT)
-            t = t * t * (3 - 2 * t)
-            heights[j * (NX + 1) + i] = (ys[k] - 0.12) * (1 - t) + heights[j * (NX + 1) + i] * t
-            benched += 1
+for j, i in close_to_the_route(BLEND, NX + 1, NZ + 1):
+    x, z = X0 + i * CELL, Z0 + j * CELL
+    d, k = route_distance(x, z, 2)
+    if d < BLEND and bridge_at[k] is None:
+        t = 0.0 if d <= FLAT else (d - FLAT) / (BLEND - FLAT)
+        t = t * t * (3 - 2 * t)
+        heights[j * (NX + 1) + i] = (ys[k] - 0.12) * (1 - t) + heights[j * (NX + 1) + i] * t
+        benched += 1
 
 # The ground is stored to the decimetre; and nowhere does it stand above the road, whatever the data say
 # (a bridge the terrain model knows nothing of, a bank steeper than the bench).
@@ -298,99 +834,44 @@ for _ in range(8):
                 carved += 1; again = True
     if not again: break
 
-# How far from the route, per 40 m block: what is worth detail.
+# How far from the route, per 40 m block: what is worth detail. Further than 1200 m, it is just far.
 BLOCK = 40.0
 BX, BZ = int(math.ceil((XMAX - XMIN) / BLOCK)), int(math.ceil((YMAX - YMIN) / BLOCK))
-coarse = pts[::5]
-far = [min(math.hypot(px - (X0 + (i + 0.5) * BLOCK), pz - (Z0 + (j + 0.5) * BLOCK)) for px, pz in coarse) for j in range(BZ) for i in range(BX)]
+coarse = Hash(400.0)
+for px, pz in pts[::5]: coarse.add(px, pz, (px, pz))
+far = [min((math.hypot(px - (X0 + (i + 0.5) * BLOCK), pz - (Z0 + (j + 0.5) * BLOCK)) for px, pz in coarse.near(X0 + (i + 0.5) * BLOCK, Z0 + (j + 0.5) * BLOCK, 3)), default=1e9)
+       for j in range(BZ) for i in range(BX)]
 def distance_class(x, z):
     i, j = min(max(int((x - X0) / BLOCK), 0), BX - 1), min(max(int((z - Z0) / BLOCK), 0), BZ - 1)
     return far[j * BX + i]
 
 # ---------------------------------------------------------------- what covers the ground, per cell
-GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD, FALLOW, SPORT, CEMETERY = range(10)
 cover = bytearray(NX * NZ)          # GRASS
 detail = bytearray(NX * NZ)         # low 4 bits: a tint within the class; high 4 bits: a shade per parcel
-
-def rings_of(feature):
-    g = feature["geometry"]
-    polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
-    for poly in polys:
-        yield [[local(c[0], c[1]) for c in ring] for ring in poly]
-
-def fill(poly, cell, x0, z0, nx, nz, paint):
-    """Scan-line fill of a polygon (outer ring and holes, even-odd) over a grid of cells, by their centres."""
-    zs = [p[1] for ring in poly for p in ring]
-    r0 = max(int(math.floor((min(zs) - z0) / cell - 0.5)) + 1, 0)
-    r1 = min(int(math.floor((max(zs) - z0) / cell - 0.5)), nz - 1)
-    for r in range(r0, r1 + 1):
-        zc = z0 + (r + 0.5) * cell
-        xs = []
-        for ring in poly:
-            for a, b in zip(ring, ring[1:]):
-                if (a[1] <= zc) != (b[1] <= zc):
-                    xs.append(a[0] + (zc - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
-        xs.sort()
-        for xa, xb in zip(xs[::2], xs[1::2]):
-            c0 = max(int(math.ceil((xa - x0) / cell - 0.5)), 0)
-            c1 = min(int(math.floor((xb - x0) / cell - 0.5)), nx - 1)
-            for c in range(c0, c1 + 1):
-                paint(r * nx + c)
-
-CROPS = {"BTH": 0, "BTA": 0, "BTP": 0, "BDH": 0, "AVP": 0, "AVH": 0, "TTH": 0, "SGH": 0, "EPE": 0,     # wheat and the like
-         "ORH": 1, "ORP": 1,                                                                           # barley
-         "CZH": 2, "CZP": 2,                                                                           # rapeseed
-         "MIS": 3, "MIE": 3, "MID": 3,                                                                 # maize
-         "BTN": 4, "PTC": 4,                                                                           # beet, potatoes
-         "TRN": 5,                                                                                     # sunflower
-         "LIF": 6, "LIH": 6, "LIP": 6,                                                                 # flax
-         "PHI": 7, "PPR": 7, "FVL": 7, "POI": 7, "FEV": 7,                                             # peas and beans
-         "LUZ": 8}                                                                                      # alfalfa
-MEADOWS = {"PPH", "PRL", "PTR", "SPH", "SPL", "BOR", "MLG"}
 stats = {}
-for f in load("rpg"):
-    code = (f["properties"].get("code_cultu") or "").upper()
-    shade = random.randrange(16)
-    if code in MEADOWS: kind, tint = MEADOW, 0
-    elif code.startswith("J"): kind, tint = FALLOW, 0
-    elif code in ("VRC", "VRG", "PVP"): kind, tint = ORCHARD, 0
-    else: kind, tint = CROP, CROPS.get(code, 9)
+for kind, tint, shade, polys in SRC.covers():
+    if shade is True: shade = random.randrange(16)
     stats[(kind, tint)] = stats.get((kind, tint), 0) + 1
-    def paint(k, kind=kind, value=(shade << 4) | tint): cover[k] = kind; detail[k] = value
-    for poly in rings_of(f): fill(poly, CELL, X0, Z0, NX, NZ, paint)
-print("crop parcels by (class, tint):", sorted(stats.items()))
-
-hedge_polys = []
-for f in load("vegetation"):
-    nature = f["properties"].get("nature") or ""
-    if nature == "Haie":
-        hedge_polys.append(f); continue
-    if nature == "Verger": kind, tint = ORCHARD, 0
-    elif "conif" in nature.lower(): kind, tint = FOREST, 2
-    elif "mixte" in nature.lower(): kind, tint = FOREST, 1
-    elif nature in ("Bois", "Peupleraie") or nature.startswith("Forêt"): kind, tint = FOREST, 0
-    else: kind, tint = GRASS, 1                      # heath and the like
-    shade = random.randrange(16)
-    def paint(k, kind=kind, value=(shade << 4) | tint): cover[k] = kind; detail[k] = value
-    for poly in rings_of(f): fill(poly, CELL, X0, Z0, NX, NZ, paint)
-for name_, kind in (("sport", SPORT), ("cimetiere", CEMETERY), ("eau", WATER)):
-    for f in load(name_):
-        if name_ == "sport" and "terrain" not in (f["properties"].get("nature") or "").lower(): continue
-        def paint(k, kind=kind): cover[k] = kind; detail[k] = 0
-        for poly in rings_of(f): fill(poly, CELL, X0, Z0, NX, NZ, paint)
+    def paint(k, kind=kind, value=0 if shade is None else (shade << 4) | tint): cover[k] = kind; detail[k] = value
+    for poly in polys: fill(poly, CELL, X0, Z0, NX, NZ, paint)
+print("parcels by (cover, tint):", sorted(stats.items()))
+if SRC.sea:
+    # The sea, and what lies as low: where the terrain model says 0.
+    for j in range(NZ):
+        for i in range(NX):
+            if sample(MNT, X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL) <= 0.05:
+                cover[j * NX + i] = WATER; detail[j * NX + i] = 0
 
 # The verge: grass along the road, whatever grows behind it. Water stays under a bridge, and nowhere else
 # does it come up to the road.
-for j in range(NZ):
-    for i in range(NX):
-        d, k = route_distance(X0 + i * CELL, Z0 + j * CELL)
-        if cover[j * NX + i] == WATER:
-            if d >= ROAD_HALF + SHOULDER + CELL or bridge_at[k] is not None: continue
-        elif d >= ROAD_HALF + 6.5: continue
-        cover[j * NX + i] = GRASS; detail[j * NX + i] = 8 << 4
+for j, i in close_to_the_route(ROAD_HALF + SHOULDER + CELL, NX, NZ):
+    d, k = route_distance(X0 + i * CELL, Z0 + j * CELL)
+    if cover[j * NX + i] == WATER:
+        if d >= ROAD_HALF + SHOULDER + CELL or bridge_at[k] is not None: continue
+    elif d >= ROAD_HALF + 6.5: continue
+    cover[j * NX + i] = GRASS; detail[j * NX + i] = 8 << 4
 
 # ---------------------------------------------------------------- buildings; the ground around them is garden
-KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5}
 buildings, pushed, removed = [], 0, 0
 CLEAR = ROAD_HALF + SHOULDER + 0.35                  # from the road's middle to the nearest wall
 
@@ -399,7 +880,7 @@ def off_the_road(ring):
     is wider than many a village street. None when the road goes through the building."""
     moved = 0.0
     for _ in range(6):
-        cx, cz = sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(z for _, z in ring[:-1]) / (len(ring) - 1)
+        cx, cz = middle_of(ring)
         radius = max(math.hypot(x - cx, z - cz) for x, z in ring)
         reach = 1 + int((radius + CLEAR) / 25.0)
         middle, _, ux, uz, _ = off_the_line(cx, cz, reach)
@@ -420,51 +901,54 @@ def off_the_road(ring):
         ring = [(x + ux * step_back, z + uz * step_back) for x, z in ring]
     return None, moved
 roof_mask = bytearray(W * H)                         # at the rasters' own 5 m: where a roof is, a tree is not
-def area_of(ring): return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
-for f in load("batiment"):
-    p = f["properties"]
-    for poly in rings_of(f):
-        ring = poly[0]
-        area = area_of(ring)
-        if area < 14: continue
-        def mark(k): roof_mask[k] = 1
-        fill([[(x, z) for x, z in ring]], RES, X0, Z0, W, H, mark)
-        for x, z in ring:                            # and the pixels its corners touch
-            c, r = int((x - X0) / RES), int((z - Z0) / RES)
-            if 0 <= c < W and 0 <= r < H: roof_mask[r * W + c] = 1
-        ring, moved = off_the_road(ring)
-        if ring is None:
-            removed += 1; continue
-        if moved: pushed += 1
-        if p.get("nature") in KINDS: kind = KINDS[p["nature"]]
-        elif p.get("usage_1") in ("Agricole", "Industriel") or p.get("nature", "").startswith("Industriel"): kind = 1
-        elif p.get("construction_legere") or p.get("usage_1") == "Annexe": kind = 6
-        else: kind = 0
-        height = p.get("hauteur") or (3.0 if kind == 6 else 6.0)
-        buildings.append([kind, round(max(2.2, min(height, 30.0)), 1), [[round(x, 1), round(z, 1)] for x, z in ring[:-1]]])
-        cx, cz = sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(z for _, z in ring[:-1]) / (len(ring) - 1)
-        reach = 1 + int(math.sqrt(area) / CELL / 2)
-        ci, cj = int((cx - X0) / CELL), int((cz - Z0) / CELL)
-        for j in range(cj - reach, cj + reach + 1):
-            for i in range(ci - reach, ci + reach + 1):
-                if 0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] in (GRASS, MEADOW, FALLOW):
-                    cover[j * NX + i] = GARDEN; detail[j * NX + i] = random.randrange(16) << 4
+for ring, kind, height in SRC.buildings():
+    area = area_of(ring)
+    if area < 14: continue
+    def mark(k): roof_mask[k] = 1
+    fill([[(x, z) for x, z in ring]], RES, X0, Z0, W, H, mark)
+    for x, z in ring:                            # and the pixels its corners touch
+        c, r = int((x - X0) / RES), int((z - Z0) / RES)
+        if 0 <= c < W and 0 <= r < H: roof_mask[r * W + c] = 1
+    ring, moved = off_the_road(ring)
+    if ring is None:
+        removed += 1; continue
+    if moved: pushed += 1
+    height = height or (3.0 if kind == 6 else 6.0)
+    buildings.append([kind, round(max(2.2, min(height, 30.0)), 1), [[round(x, 1), round(z, 1)] for x, z in ring[:-1]]])
+    cx, cz = middle_of(ring)
+    reach = 1 + int(math.sqrt(area) / CELL / 2)
+    ci, cj = int((cx - X0) / CELL), int((cz - Z0) / CELL)
+    for j in range(cj - reach, cj + reach + 1):
+        for i in range(ci - reach, ci + reach + 1):
+            if 0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] in (GRASS, MEADOW, FALLOW):
+                cover[j * NX + i] = GARDEN; detail[j * NX + i] = random.randrange(16) << 4
 print(f"buildings: {pushed} moved back from the road, {removed} left out (the road goes through them)")
 print(f"buildings: {len(buildings)} kept; kinds {sorted((k, sum(1 for b in buildings if b[0] == k)) for k in set(b[0] for b in buildings))}")
 
 # ---------------------------------------------------------------- trees: forests, hedges, orchards, and what stands alone
 def canopy(x, z): return sample(MNS, x, z) - sample(MNT, x, z)
-trees = []                                            # x, z, height, kind (0 broadleaf, 1 conifer, 2 hedge, 3 orchard)
+trees = []                                            # x, z, height, kind
 for j in range(NZ):
     for i in range(NX):
         k = j * NX + i
-        if cover[k] not in (FOREST, ORCHARD): continue
+        if cover[k] not in (FOREST, ORCHARD, OLIVES, SCRUB): continue
         x, z = X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL
         d = distance_class(x, z)
         if cover[k] == ORCHARD:
             if d < 700:
                 for ox in (-2.5, 2.5):
-                    for oz in (-2.5, 2.5): trees.append((x + ox, z + oz, 3.5 + random.random(), 3))
+                    for oz in (-2.5, 2.5): trees.append((x + ox, z + oz, 3.5 + random.random(), FRUIT_TREE))
+            continue
+        if cover[k] == OLIVES:
+            # An olive tree every ten metres or so.
+            if d < 500: trees.append((x + (random.random() - 0.5) * 3, z + (random.random() - 0.5) * 3, 3.5 + random.random() * 1.5, OLIVE_TREE))
+            continue
+        if cover[k] == SCRUB:
+            # Bushes along the road; where the pasture is wooded, a pine here and there.
+            if d < 160 and random.random() < 0.2:
+                trees.append((x + (random.random() - 0.5) * CELL, z + (random.random() - 0.5) * CELL, 1.2 + random.random() * 1.6, HEDGE))
+            if detail[k] & 15 == 1 and d < 500 and random.random() < 0.1:
+                trees.append((x + (random.random() - 0.5) * CELL, z + (random.random() - 0.5) * CELL, 5.0 + random.random() * 4.0, PINE))
             continue
         share = 2.2 if d < 120 else 1.0 if d < 320 else 0.35 if d < 800 else 0.09
         n = int(share) + (1 if random.random() < share - int(share) else 0)
@@ -472,9 +956,9 @@ for j in range(NZ):
         for _ in range(n):
             tx, tz = x + (random.random() - 0.5) * CELL, z + (random.random() - 0.5) * CELL
             h = canopy(tx, tz)
-            h = min(max(h if h > 4 else 9 + random.random() * 8, 6.0), 30.0)
+            h = min(max(h if h > 4 else SRC.wood[0] + random.random() * SRC.wood[1], 6.0), 30.0)
             conifer = tint == 2 or (tint == 1 and random.random() < 0.45)
-            trees.append((tx, tz, h, 1 if conifer else 0))
+            trees.append((tx, tz, h, (PINE if SRC.climate == "mediterranean" else CONIFER) if conifer else BROADLEAF))
 forest_trees = len(trees)
 def along(points, spacing):
     cumd = 0.0; nxt = spacing * random.random()
@@ -485,20 +969,17 @@ def along(points, spacing):
             yield a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
             nxt += spacing * (0.75 + random.random() * 0.5)
         cumd += d
-hedge_lines = [[local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in load("haie")]
-for f in hedge_polys:
-    for poly in rings_of(f): hedge_lines.append(poly[0])
-for points in hedge_lines:
+for points in SRC.hedges():
     mid = points[len(points) // 2]
     d = distance_class(*mid)
     if d > 900: continue
     for x, z in along(points, 4.5 if d < 300 else 9.0):
         h = canopy(x, z)
-        trees.append((x + random.uniform(-1, 1), z + random.uniform(-1, 1), min(max(h if h > 1.5 else 3.5, 2.5), 14.0), 2))
+        trees.append((x + random.uniform(-1, 1), z + random.uniform(-1, 1), min(max(h if h > 1.5 else 3.5, 2.5), 14.0), HEDGE))
 hedge_trees = len(trees) - forest_trees
 # What stands alone: the surface model says a crown where neither a roof nor a wood is.
 lone = 0
-for r in range(2, H - 2, 2):
+for r in range(2, H - 2, 2) if SURFACE else ():
     for c in range(2, W - 2, 2):
         best, where = 0.0, None
         for rr in (r, r + 1):
@@ -514,28 +995,49 @@ for r in range(2, H - 2, 2):
         d = distance_class(x, z)
         if d > 600 or (d > 250 and random.random() < 0.6): continue
         if route_distance(x, z)[0] < ROAD_HALF + 1.5: continue
-        trees.append((x + random.uniform(-1.5, 1.5), z + random.uniform(-1.5, 1.5), min(best, 28.0), 0)); lone += 1
+        trees.append((x + random.uniform(-1.5, 1.5), z + random.uniform(-1.5, 1.5), min(best, 28.0), BROADLEAF)); lone += 1
 # None on the road itself.
 trees = [t for t in trees if route_distance(t[0], t[1])[0] > ROAD_HALF + 1.2]
-print(f"trees: {len(trees)} ({forest_trees} in woods, {hedge_trees} in hedges, {lone} standing alone)")
+if len(trees) > TREES:
+    # A long route through woods and groves has more trees than a game can draw: all of the first rows along
+    # the road, and of the others as many as there is room for.
+    first = [distance_class(t[0], t[1]) < 80 for t in trees]
+    share = max(0.0, TREES - sum(first)) / (len(trees) - sum(first))
+    planted = len(trees)
+    trees = [t for t, near in zip(trees, first) if near or random.random() < share]
+    print(f"trees: {planted} is too many, {len(trees)} kept")
+print(f"trees: {len(trees)} ({forest_trees} in woods and scrub, {hedge_trees} in hedges, {lone} standing alone)")
 
 # ---------------------------------------------------------------- the other roads, the streams, what stands out
-ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
 roads, dropped = [], 0
-for n, f in enumerate(roads_raw):
-    p = f["properties"]
-    kind = ROADS.get(p.get("nature"))
+for road in roads_known:
+    kind = road["kind"]
     if kind is None: continue
-    coords = f["geometry"]["coordinates"]
-    points = [local(c[0], c[1]) for c in coords]
-    on_route = sum(1 for x, z in densify(points, 4.0) if route_distance(x, z)[0] < 6.5)
-    if on_route > 0.6 * len(densify(points, 4.0)):
-        dropped += 1; continue
-    width = p.get("largeur_de_chaussee") or {0: 5.0, 1: 8.0, 2: 3.0, 3: 1.2}[kind]
-    road = {"kind": kind, "width": float(width), "points": [[round(x, 1), round(z, 1)] for x, z in points]}
-    if p.get("position_par_rapport_au_sol") not in (None, "0") and len(coords[0]) > 2:
-        road["heights"] = [round(c[2] - BASE, 2) for c in coords]      # a bridge: its own heights, not the ground's
-    roads.append(road)
+    width = float(road["width"] or {0: 5.0, 1: 8.0, 2: 3.0, 3: 1.2}[kind])
+    own = road["above"] and all(p[2] is not None for p in road["points"])     # a bridge: its own heights, not the ground's
+    # Every four metres, with its height: is the road under the route there?
+    dense = [road["points"][0]]
+    for a, b in zip(road["points"], road["points"][1:]):
+        k = max(1, int(math.ceil(math.dist(a[:2], b[:2]) / 4.0)))
+        dense += [tuple(None if a[c] is None or b[c] is None else a[c] + (b[c] - a[c]) * q / k for c in range(3)) for q in range(1, k + 1)]
+    under = [route_distance(p[0], p[1])[0] < 6.5 for p in dense]
+    # Where it runs along the route for more than a crossing takes, it is the route: only the rest is drawn.
+    pieces, i = [], 0
+    while i < len(dense):
+        j = i
+        while j < len(dense) and under[j] == under[i]: j += 1
+        if under[i] and j - i >= 6: pieces.append(None)
+        elif pieces and pieces[-1] is not None: pieces[-1] += dense[i:j]
+        else: pieces.append(dense[i:j])
+        i = j
+    kept = [piece for piece in pieces if piece is not None]
+    if len(kept) == 1 and len(pieces) == 1: kept = [road["points"]]             # untouched: as it was given
+    if len(kept) < len(pieces): dropped += 1
+    for piece in kept:
+        if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
+        way = {"kind": kind, "width": width, "points": [[round(p[0], 1), round(p[1], 1)] for p in piece]}
+        if own: way["heights"] = [round(p[2] - BASE, 2) for p in piece]
+        roads.append(way)
 def beside_the_road(points, half):
     """A stream that runs on the route's road, wider than the real one, is moved to its edge, on the side it
     comes from; one that crosses does it once, straight across. Under a bridge it is left alone."""
@@ -566,56 +1068,24 @@ def beside_the_road(points, half):
         if math.dist(kept[-1], point) > 0.5: kept.append(point)
     return kept, moved
 streams_moved = 0
-for f in load("cours"):
-    p = f["properties"]
-    if p.get("nature") != "Ecoulement naturel" or p.get("position_par_rapport_au_sol") not in (None, "0"): continue
-    width = 2.2 if p.get("persistance") == "Permanent" else 1.0
-    points, moved = beside_the_road([local(c[0], c[1]) for c in f["geometry"]["coordinates"]], width / 2)
+for points, width in SRC.streams():
+    points, moved = beside_the_road(points, width / 2)
     streams_moved += 1 if moved else 0
     if len(points) > 1:
         roads.append({"kind": 4, "width": width, "points": [[round(x, 1), round(z, 1)] for x, z in points]})
-print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn, {dropped} under the route, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
+print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn, {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
-landmarks = []
-def centre(feature):
-    ring = next(rings_of(feature))[0]
-    return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(z for _, z in ring[:-1]) / (len(ring) - 1)
-for f in load("pylone"):
-    x, z = local(*f["geometry"]["coordinates"][:2])
-    landmarks.append({"kind": "pylon", "x": round(x, 1), "z": round(z, 1), "height": float(f["properties"].get("hauteur") or 27.0)})
-for f in load("reservoir"):
-    if "Château d'eau" != f["properties"].get("nature"): continue
-    x, z = centre(f)
-    landmarks.append({"kind": "water_tower", "x": round(x, 1), "z": round(z, 1), "height": float(f["properties"].get("hauteur") or 30.0)})
-for f in load("ponctuel"):
-    kind = {"Croix": "cross", "Clocher": "steeple", "Cheminée": "chimney", "Antenne": "antenna"}.get(f["properties"].get("nature"))
-    if not kind: continue
-    x, z = local(*f["geometry"]["coordinates"][:2])
-    h = f["properties"].get("hauteur") or {"cross": 3.0, "steeple": max(18.0, min(canopy(x, z), 45.0)), "chimney": max(12.0, min(canopy(x, z), 40.0)), "antenna": max(15.0, min(canopy(x, z), 45.0))}[kind]
-    landmarks.append({"kind": kind, "x": round(x, 1), "z": round(z, 1), "height": round(float(h), 1)})
-wires = [[[round(x, 1), round(z, 1)] for x, z in (local(c[0], c[1]) for c in f["geometry"]["coordinates"])] for f in load("ligne")]
+landmarks = SRC.landmarks(canopy)
+wires = [[[round(x, 1), round(z, 1)] for x, z in wire] for wire in SRC.wires()]
 
 # ---------------------------------------------------------------- names: where the route enters a place
-def inside(poly, x, z):
-    hit = False
-    for ring in poly:
-        for a, b in zip(ring, ring[1:]):
-            if (a[1] <= z) != (b[1] <= z) and x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]): hit = not hit
-    return hit
-zones = []
-for f in load("habitation"):
-    p = f["properties"]
-    if p.get("nature") not in ("Lieu-dit habité", "Quartier", "Château") or not p.get("toponyme"): continue
-    for poly in rings_of(f): zones.append((int(p.get("importance") or 6), p["toponyme"], poly))
-zones.sort(key=lambda zone: zone[0])
 signs, current = [], None
 for i, (x, z) in enumerate(pts):
-    here = next((nm for _, nm, poly in zones if inside(poly, x, z)), None)
-    if here != current and here is not None and (not signs or signs[-1]["name"] != here or i * step - signs[-1]["at"] > 800):
+    here = SRC.place_at(x, z)
+    if here != current and here is not None and (not signs or signs[-1]["name"] != here or i * step - signs[-1]["at"] > 2500):
         signs.append({"at": round(i * step, 1), "name": here})
     current = here
-places = [{"name": p["toponyme"], "x": round(cx, 1), "z": round(cz, 1), "importance": int(p.get("importance") or 6)}
-          for f in load("habitation") for p in [f["properties"]] if p.get("toponyme") for cx, cz in [centre(f)]]
+places = SRC.places()
 print("places on the way:", len(signs), "| landmarks:", sorted((k, sum(1 for l in landmarks if l["kind"] == k)) for k in set(l["kind"] for l in landmarks)), "| power lines:", len(wires))
 
 # ---------------------------------------------------------------- the file
@@ -623,7 +1093,7 @@ b64 = lambda data: base64.b64encode(bytes(data)).decode()
 route = {
     "format": 1,
     "name": name,
-    "sources": ["IGN: RGE ALTI, BD TOPO, Registre parcellaire graphique (Licence Ouverte 2.0)"],
+    "sources": SRC.sources,
     "closed": closed,
     "length": round(LENGTH, 1),
     "climb": round(climb, 1),
@@ -640,5 +1110,6 @@ route = {
     "signs": signs,
     "places": places,
 }
+if SRC.climate != "temperate": route["climate"] = SRC.climate
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

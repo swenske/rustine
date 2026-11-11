@@ -191,11 +191,23 @@ scripts/import-route.py my-loop.gpx my-loop.route.json --name "My loop"
 rustine --demo --route my-loop.route.json   # ride it straight away
 ```
 
-The importer needs Python 3 only. It reads public data of the French
-mapping agency (IGN: RGE ALTI, BD TOPO, the Registre parcellaire graphique;
-Licence Ouverte 2.0), so it works for tracks in France; it asks the IGN's
-servers for a rectangle around the track, and keeps what it gets in a cache
-next to the route. The road of a route is wider than many a village
+The importer needs Python 3 only, and works for tracks in France and in
+Spain (the peninsula and the Balearic Islands; near the border, say which
+with `--country fr` or `--country es`). It asks public servers for a
+rectangle around the track, and keeps what it gets in a cache next to the
+route:
+
+- in France, the mapping agency's data (IGN: RGE ALTI, BD TOPO, the
+  Registre parcellaire graphique; Licence Ouverte 2.0);
+- in Spain, the relief of the Instituto Geográfico Nacional (MDT05, CC BY
+  4.0 scne.es), the use of every parcel of land (SIGPAC), the buildings and
+  their floors (Catastro; not in the Basque Country nor in Navarre), and
+  OpenStreetMap for roads, streams and names (ODbL: a route made with it is
+  under the ODbL too when it is passed on). The country is drawn as it is
+  in summer: straw-coloured grass, scrub, olive groves, white houses.
+
+Whose data a route is made of is written in it, and shown while it is
+ridden. The road of a route is wider than many a village
 street: houses that would stand on it are moved back to its edge, streams
 run beside it or under it, and the ground never rises above it. Route files placed in the `routes` directory next to
 the game's configuration (`%APPDATA%\Rustine\config\routes` on Windows,
