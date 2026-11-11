@@ -48,6 +48,9 @@ TREES = 60_000       # as many trees as a route may have
 # What covers a cell of ground, and the kinds of trees: as crates/world reads them.
 GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD, FALLOW, SPORT, CEMETERY, SCRUB, VINEYARD, OLIVES, ROCK, SAND = range(15)
 BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
+# What a road is made of, and half its width: asphalt, stones, the earth of a track, a path.
+PAVED, GRAVEL, TRACK, PATH = range(4)
+HALF = {PAVED: ROAD_HALF, GRAVEL: 1.9, TRACK: 1.5, PATH: 0.75}
 
 # ---------------------------------------------------------------- what every source needs
 def get(url, data=None, timeout=120, missing=False):
@@ -165,6 +168,7 @@ class France:
               "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
+    SURFACES = {"Route empierrée": GRAVEL, "Chemin": TRACK, "Sentier": PATH, "Escalier": PATH}
     KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5}
     CROPS = {"BTH": 0, "BTA": 0, "BTP": 0, "BDH": 0, "AVP": 0, "AVH": 0, "TTH": 0, "SGH": 0, "EPE": 0,     # wheat and the like
              "ORH": 1, "ORP": 1,                                                                           # barley
@@ -223,7 +227,7 @@ class France:
                    "kind": self.ROADS.get(p.get("nature")),
                    "snap": p.get("nature") not in ("Type autoroutier", "Bretelle") and p.get("etat_de_l_objet") in (None, "En service"),
                    "above": {None: 0, "0": 0}.get(p.get("position_par_rapport_au_sol"), -1 if str(p.get("position_par_rapport_au_sol")).startswith("-") else 1),
-                   "width": p.get("largeur_de_chaussee")}
+                   "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED)}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -401,6 +405,11 @@ class Spain:
                 "unclassified": (0, 4.5, True), "residential": (0, 5.0, True), "living_street": (0, 4.5, True),
                 "service": (0, 3.5, True), "road": (0, 4.5, True), "pedestrian": (0, 4.0, True),
                 "track": (2, 3.0, True), "cycleway": (3, 2.0, True), "path": (3, 1.2, False), "footway": (3, 1.2, False), "bridleway": (3, 1.5, False)}
+    # What OpenStreetMap says a way is made of; where it says nothing, a track is earth and a path a path.
+    SURFACES = {"asphalt": PAVED, "paved": PAVED, "concrete": PAVED, "concrete:plates": PAVED, "concrete:lanes": PAVED, "paving_stones": PAVED,
+                "sett": PAVED, "cobblestone": PAVED, "chipseal": PAVED,
+                "gravel": GRAVEL, "fine_gravel": GRAVEL, "compacted": GRAVEL, "pebblestone": GRAVEL,
+                "unpaved": TRACK, "dirt": TRACK, "earth": TRACK, "ground": TRACK, "grass": TRACK, "sand": TRACK, "mud": TRACK}
     NATURAL = {"water": (WATER, 0), "beach": (SAND, 0), "sand": (SAND, 0), "bare_rock": (ROCK, 0), "scree": (ROCK, 0), "cliff": (ROCK, 0)}
     OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
 
@@ -498,7 +507,9 @@ class Spain:
             if len(points) < 2: continue
             # A bridge or a tunnel has its own heights; they are not known, and are drawn from its two ends.
             own = 1 if tags.get("bridge", "no") != "no" else -1 if tags.get("tunnel", "no") not in ("no", "building_passage") else 0
-            yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width}
+            surface = self.SURFACES.get(tags.get("surface"), {2: TRACK, 3: PAVED if tags.get("highway") == "cycleway" else PATH}.get(kind, PAVED))
+            if kind == 3 and surface == TRACK: surface = PATH                    # a path is narrow whatever it is made of
+            yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width, "surface": surface}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -702,7 +713,7 @@ for n, road in enumerate(roads_known):
             road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, road["above"], n))
 
 dense = densify(track, 5.0)
-snapped, on_bridge, bridge_y = [], [], []
+snapped, on_bridge, bridge_y, on_way = [], [], [], []
 for i, (x, z) in enumerate(dense):
     j0, j1 = max(i - 1, 0), min(i + 1, len(dense) - 1)
     dx, dz = dense[j1][0] - dense[j0][0], dense[j1][1] - dense[j0][1]
@@ -714,13 +725,13 @@ for i, (x, z) in enumerate(dense):
         if d < 22.0 and abs(ux * dx + uz * dz) > 0.6 and (best is None or d < best[0]):
             best = (d, rx, rz, ry, above, n)
     if best:
-        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3])
+        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3]); on_way.append(roads_known[best[5]]["surface"])
     else:
-        snapped.append((x, z)); on_bridge.append(0); bridge_y.append(None)
+        snapped.append((x, z)); on_bridge.append(0); bridge_y.append(None); on_way.append(None)
 moved = sorted(math.dist(a, b) for a, b in zip(dense, snapped))
 print(f"track: {len(track)} points, {'closed' if closed else 'open'}; snapped {sum(1 for d in moved if d > 0)} of {len(dense)} samples to the roads, median move {moved[len(moved)//2]:.1f} m, largest {moved[-1]:.1f} m")
 
-if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; bridge_y = bridge_y[:-1]
+if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; bridge_y = bridge_y[:-1]; on_way = on_way[:-1]
 line = smooth(snapped, 3, closed)
 # Resample along the smoothed line, every STEP metres.
 ring = line + [line[0]] if closed else line
@@ -729,7 +740,7 @@ for a, b in zip(ring, ring[1:]): cum.append(cum[-1] + math.dist(a, b))
 LENGTH = cum[-1]
 count = int(round(LENGTH / STEP))
 step = LENGTH / count
-pts, bridge_at, seg = [], [], 0
+pts, bridge_at, surface, seg = [], [], [], 0
 for i in range(count if closed else count + 1):
     s = i * step
     while seg < len(cum) - 2 and cum[seg + 1] < s: seg += 1
@@ -738,6 +749,18 @@ for i in range(count if closed else count + 1):
     pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     k = min(seg, len(on_bridge) - 1)
     bridge_at.append((bridge_y[k] if on_bridge[k] else None, on_bridge[k]))
+    surface.append(on_way[k])
+# What the road is made of, point by point: off any known way, what it was before; and a stretch shorter than
+# some thirty metres (a road crossed, a few metres along a path beside the track) is not a change of surface.
+for i in range(len(surface)):
+    if surface[i] is None: surface[i] = next((s for s in surface[i - 1::-1] + surface[:i:-1] if s is not None), PAVED)
+i = 0
+while i < len(surface):
+    j = i
+    while j < len(surface) and surface[j] == surface[i]: j += 1
+    if j - i < 8 and i > 0: surface[i:j] = [surface[i - 1]] * (j - i)
+    i = j
+off_asphalt = sum(1 for s in surface if s != PAVED)
 # A bridge is one when its deck is well above the ground, a tunnel when it is well under: over a stream in a
 # pipe, the road is on the ground.
 bridge_at = [by if by is not None and (by - sample(MNT, x, z)) * side > 1.0 else None for (x, z), (by, side) in zip(pts, bridge_at)]
@@ -748,6 +771,8 @@ ys = [v[0] for v in smooth(smooth([(y,) for y in raw_y], 9, closed), 9, closed)]
 climb = sum(max(0.0, ys[(i + 1) % len(ys)] - ys[i]) for i in range(len(ys) - (0 if closed else 1)))
 grades = [(ys[(i + 1) % len(ys)] - ys[i - 1]) / (2 * step) for i in range(len(ys))]
 print(f"route: {LENGTH/1000:.2f} km, {len(pts)} points, {min(ys):.0f}..{max(ys):.0f} m, climb {climb:.0f} m, steepest {max(grades)*100:.1f} % up / {min(grades)*100:.1f} % down, {sum(1 for b in bridge_at if b is not None)} points on bridges")
+if off_asphalt:
+    print("surface:", ", ".join(f"{name} {100 * sum(1 for s in surface if s == code) / len(surface):.0f} %" for code, name in ((PAVED, "paved"), (GRAVEL, "gravel"), (TRACK, "track"), (PATH, "path"))))
 
 route_hash = Hash(25.0)
 for i, (x, z) in enumerate(pts): route_hash.add(x, z, i)
@@ -868,7 +893,7 @@ for j, i in close_to_the_route(ROAD_HALF + SHOULDER + CELL, NX, NZ):
     d, k = route_distance(X0 + i * CELL, Z0 + j * CELL)
     if cover[j * NX + i] == WATER:
         if d >= ROAD_HALF + SHOULDER + CELL or bridge_at[k] is not None: continue
-    elif d >= ROAD_HALF + 6.5: continue
+    elif d >= (ROAD_HALF + 6.5 if surface[k] == PAVED else HALF[surface[k]] + 1.5): continue      # a track has no lawn beside it
     cover[j * NX + i] = GRASS; detail[j * NX + i] = 8 << 4
 
 # ---------------------------------------------------------------- buildings; the ground around them is garden
@@ -996,8 +1021,11 @@ for r in range(2, H - 2, 2) if SURFACE else ():
         if d > 600 or (d > 250 and random.random() < 0.6): continue
         if route_distance(x, z)[0] < ROAD_HALF + 1.5: continue
         trees.append((x + random.uniform(-1.5, 1.5), z + random.uniform(-1.5, 1.5), min(best, 28.0), BROADLEAF)); lone += 1
-# None on the road itself.
-trees = [t for t in trees if route_distance(t[0], t[1])[0] > ROAD_HALF + 1.2]
+# None on the road itself; they stand closer to a path than to a road.
+def clear_of_trees(x, z):
+    d, k = route_distance(x, z)
+    return k < 0 or d > HALF[surface[k]] + 1.2
+trees = [t for t in trees if clear_of_trees(t[0], t[1])]
 if len(trees) > TREES:
     # A long route through woods and groves has more trees than a game can draw: all of the first rows along
     # the road, and of the others as many as there is room for.
@@ -1111,5 +1139,8 @@ route = {
     "places": places,
 }
 if SRC.climate != "temperate": route["climate"] = SRC.climate
+if off_asphalt:
+    # From this point of the line on, this surface.
+    route["surfaces"] = [[i, s] for i, s in enumerate(surface) if i == 0 or s != surface[i - 1]]
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

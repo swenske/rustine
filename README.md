@@ -184,7 +184,9 @@ A route is a real road to ride, made from a GPX track: the road itself,
 the relief around it, and what stands on it: fields in the colour of their
 crop, woods, hedges and lone trees, houses at their place and height,
 churches, the other roads, streams, pylons. The slope under the wheels is
-the real one.
+the real one, and so is what the road is made of: a gravel track is
+followed as a stony road, a farm track or a path, each as wide as it is,
+without the lines of asphalt, and each rolling less well than the last.
 
 ```sh
 scripts/import-route.py my-loop.gpx my-loop.route.json --name "My loop"

@@ -18,6 +18,53 @@ pub const FORMAT: u32 = 1;
 /// Half the width of the road a route is ridden on, metres.
 pub const ROAD_HALF_WIDTH: f32 = 2.75;
 
+/// What the road of a route is made of, stretch by stretch: how wide it is,
+/// what it looks like and how well it rolls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Surface {
+    /// Asphalt, with its lines.
+    #[default]
+    Paved,
+    /// A stony road, wide enough for a car.
+    Gravel,
+    /// A farm or forest track: earth, with grass in its middle.
+    Track,
+    /// A path, one rider wide.
+    Path,
+}
+
+impl Surface {
+    fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::Gravel,
+            2 => Self::Track,
+            3 => Self::Path,
+            _ => Self::Paved,
+        }
+    }
+
+    /// Half the width of the road, metres.
+    pub fn half_width(self) -> f32 {
+        match self {
+            Self::Paved => ROAD_HALF_WIDTH,
+            Self::Gravel => 1.9,
+            Self::Track => 1.5,
+            Self::Path => 0.75,
+        }
+    }
+
+    /// The rolling resistance coefficient of a bike on it: what was good
+    /// asphalt becomes stones, then earth and grass.
+    pub fn rolling(self) -> f32 {
+        match self {
+            Self::Paved => 0.004,
+            Self::Gravel => 0.008,
+            Self::Track => 0.012,
+            Self::Path => 0.015,
+        }
+    }
+}
+
 /// What covers a cell of the terrain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cover {
@@ -229,6 +276,10 @@ struct File {
     climb: f32,
     base: f32,
     line: Vec<[f32; 3]>,
+    /// From this point of the line on, this surface; paved where nothing
+    /// is said.
+    #[serde(default)]
+    surfaces: Vec<(usize, u8)>,
     grid: GridFile,
     #[serde(default)]
     buildings: Vec<Building>,
@@ -273,6 +324,11 @@ pub struct Route {
     /// The middle of the road, point after point at an even spacing:
     /// `x`, `z`, `y`.
     pub line: Vec<[f32; 3]>,
+    /// What the road is made of from each point of the line to the next.
+    pub surfaces: Vec<Surface>,
+    /// Half the width of the road at each point: the surface's, eased
+    /// from one surface to the next.
+    widths: Vec<f32>,
     pub grid: Grid,
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
@@ -316,6 +372,32 @@ impl Route {
         {
             return Err("the terrain does not have the size it says".to_string());
         }
+        let mut surfaces = vec![Surface::Paved; file.line.len()];
+        for (k, (from, code)) in file.surfaces.iter().enumerate() {
+            let to = file
+                .surfaces
+                .get(k + 1)
+                .map_or(surfaces.len(), |next| next.0);
+            for surface in surfaces.iter_mut().take(to).skip(*from) {
+                *surface = Surface::from_code(*code);
+            }
+        }
+        // A road does not change width at a point: over a dozen metres
+        // each way.
+        let count = surfaces.len() as isize;
+        let widths = (0..count)
+            .map(|k| {
+                let around = (-3..=3).map(|offset| {
+                    let at = if file.closed {
+                        (k + offset).rem_euclid(count)
+                    } else {
+                        (k + offset).clamp(0, count - 1)
+                    };
+                    surfaces[at as usize].half_width()
+                });
+                around.sum::<f32>() / 7.0
+            })
+            .collect();
         Ok(Self {
             name: file.name,
             sources: file.sources,
@@ -325,6 +407,8 @@ impl Route {
             climb: file.climb,
             base: file.base,
             line: file.line,
+            surfaces,
+            widths,
             grid: Grid {
                 x0: g.x0,
                 z0: g.z0,
@@ -367,19 +451,7 @@ impl Route {
     /// Where the road is `distance` metres from its start. A loop goes
     /// round; a route with two ends stops at its last point.
     pub fn along(&self, distance: f64) -> Along {
-        let length = f64::from(self.length);
-        let d = if self.closed {
-            distance.rem_euclid(length)
-        } else {
-            distance.clamp(0.0, length)
-        };
-        let step = f64::from(self.step());
-        let index = ((d / step) as usize).min(if self.closed {
-            self.line.len() - 1
-        } else {
-            self.line.len() - 2
-        });
-        let t = ((d - index as f64 * step) / step).clamp(0.0, 1.0) as f32;
+        let (index, t) = self.segment(distance);
         let (a, b) = (self.at(index), self.at(index + 1));
         let position = [
             a[0] + (b[0] - a[0]) * t,
@@ -411,6 +483,46 @@ impl Route {
             forward: [fx / norm, fz / norm],
             grade: grade_from + (grade_to - grade_from) * t,
         }
+    }
+
+    /// The segment of the line `distance` metres from the start is in, by
+    /// its first point, and how far along it: from 0 to 1.
+    fn segment(&self, distance: f64) -> (usize, f32) {
+        let length = f64::from(self.length);
+        let d = if self.closed {
+            distance.rem_euclid(length)
+        } else {
+            distance.clamp(0.0, length)
+        };
+        let step = f64::from(self.step());
+        let index = ((d / step) as usize).min(if self.closed {
+            self.line.len() - 1
+        } else {
+            self.line.len() - 2
+        });
+        let t = ((d - index as f64 * step) / step).clamp(0.0, 1.0) as f32;
+        (index, t)
+    }
+
+    /// What the road is made of `distance` metres from its start.
+    pub fn surface(&self, distance: f64) -> Surface {
+        self.surfaces[self.segment(distance).0]
+    }
+
+    /// Half the width of the road at a point of the line.
+    pub fn half_width_at(&self, index: usize) -> f32 {
+        self.widths[if self.closed {
+            index % self.widths.len()
+        } else {
+            index.min(self.widths.len() - 1)
+        }]
+    }
+
+    /// Half the width of the road `distance` metres from its start.
+    pub fn half_width(&self, distance: f64) -> f32 {
+        let (index, t) = self.segment(distance);
+        let (a, b) = (self.half_width_at(index), self.half_width_at(index + 1));
+        a + (b - a) * t
     }
 
     /// The altitude of the road, metres above sea level.
@@ -597,6 +709,50 @@ mod tests {
             before = now;
         }
         assert!(sharpest < 0.002, "{sharpest}");
+    }
+
+    #[test]
+    fn a_road_is_paved_unless_the_file_says_otherwise() {
+        let route = square();
+        assert!(route.surfaces.iter().all(|s| *s == Surface::Paved));
+        assert_eq!(route.half_width(123.0), ROAD_HALF_WIDTH);
+        // A straight road of 396 m, with a track from 100 m to 200 m and a
+        // path from there to 240 m.
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let line: Vec<String> = (0..100).map(|k| format!("[{},0,0]", k * 4)).collect();
+        let text = format!(
+            r#"{{"format":1,"name":"x","closed":false,"length":396,"base":0,"line":[{}],
+                "surfaces":[[25,2],[50,3],[60,0]],
+                "grid":{{"x0":0,"z0":0,"cell":400,"nx":1,"nz":1,"heights":"{}","cover":"{}","detail":"{}"}}}}"#,
+            line.join(","),
+            encode(&[0; 8]),
+            encode(&[0]),
+            encode(&[0]),
+        );
+        let route = Route::parse(&text).unwrap();
+        assert_eq!(route.surface(50.0), Surface::Paved);
+        assert_eq!(route.surface(150.0), Surface::Track);
+        assert_eq!(route.surface(220.0), Surface::Path);
+        assert_eq!(route.surface(300.0), Surface::Paved);
+        // Each has its width, and its rolling: the narrower, the harder.
+        assert_eq!(route.half_width(50.0), ROAD_HALF_WIDTH);
+        assert_eq!(route.half_width(150.0), Surface::Track.half_width());
+        assert!(Surface::Path.half_width() < Surface::Track.half_width());
+        assert!(Surface::Track.half_width() < Surface::Gravel.half_width());
+        assert!(Surface::Paved.rolling() < Surface::Gravel.rolling());
+        assert!(Surface::Gravel.rolling() < Surface::Track.rolling());
+        assert!(Surface::Track.rolling() < Surface::Path.rolling());
+        // The road narrows over a few points, not at one.
+        let (mut before, mut sharpest) = (route.half_width(80.0), 0.0f32);
+        let mut d = 80.0;
+        while d < 120.0 {
+            d += 0.5;
+            let now = route.half_width(d);
+            sharpest = sharpest.max((now - before).abs());
+            before = now;
+        }
+        assert!(sharpest < 0.05, "{sharpest}");
+        assert_eq!(route.half_width(120.0), Surface::Track.half_width());
     }
 
     #[test]

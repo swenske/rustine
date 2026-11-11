@@ -8,6 +8,7 @@ use crate::i18n::{number, t, tr, trn};
 use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 use crate::route::Course;
+use rustine_world::Surface;
 
 /// Riders named in the list of who is on the track.
 const RIDERS_SHOWN: usize = 8;
@@ -279,13 +280,29 @@ pub fn hud(
                         let y = area.bottom() - (route.line[k][2] - low) / span * (height - 6.0);
                         egui::pos2(x, y)
                     };
+                    // The profile: pale where the road is paved, the colour
+                    // of sand where it is not.
                     let every = (count / 280).max(1);
-                    let outline: Vec<egui::Pos2> = (0..count).step_by(every).map(at).collect();
                     let painter = ui.painter();
-                    painter.add(egui::Shape::line(
-                        outline,
-                        egui::Stroke::new(2.0, Color32::from_rgb(0xf4, 0xef, 0xe6)),
-                    ));
+                    let samples: Vec<usize> = (0..count).step_by(every).collect();
+                    let paved = |k: usize| route.surfaces[k] == Surface::Paved;
+                    let mut from = 0;
+                    while from + 1 < samples.len() {
+                        let mut to = from + 1;
+                        while to + 1 < samples.len() && paved(samples[to]) == paved(samples[from]) {
+                            to += 1;
+                        }
+                        let color = if paved(samples[from]) {
+                            Color32::from_rgb(0xf4, 0xef, 0xe6)
+                        } else {
+                            Color32::from_rgb(0xe9, 0xb8, 0x5c)
+                        };
+                        painter.add(egui::Shape::line(
+                            samples[from..=to].iter().map(|k| at(*k)).collect(),
+                            egui::Stroke::new(2.0, color),
+                        ));
+                        from = to;
+                    }
                     let done = session
                         .motion
                         .distance_m
@@ -297,12 +314,32 @@ pub fn hud(
                         egui::Stroke::new(2.0, ACCENT),
                     );
                     painter.circle_filled(mark, 4.5, ACCENT);
-                    ui.label(label(&tr!(
-                        "hud.of_route",
-                        done = number(done / 1000.0, 1),
-                        total = number(f64::from(route.length) / 1000.0, 1),
-                        climb = format!("{:.0}", route.climb)
-                    )));
+                    let (done_km, total_km) = (
+                        number(done / 1000.0, 1),
+                        number(f64::from(route.length) / 1000.0, 1),
+                    );
+                    let climb = format!("{:.0}", route.climb);
+                    let off_asphalt = match session.surface {
+                        Surface::Paved => None,
+                        Surface::Gravel => Some(t("hud.surface_gravel")),
+                        Surface::Track => Some(t("hud.surface_track")),
+                        Surface::Path => Some(t("hud.surface_path")),
+                    };
+                    ui.label(label(&match off_asphalt {
+                        Some(surface) => tr!(
+                            "hud.of_route_on",
+                            done = done_km,
+                            total = total_km,
+                            climb = climb,
+                            surface = surface
+                        ),
+                        None => tr!(
+                            "hud.of_route",
+                            done = done_km,
+                            total = total_km,
+                            climb = climb
+                        ),
+                    }));
                     if let Some(source) = route.sources.first() {
                         ui.label(
                             RichText::new(source)

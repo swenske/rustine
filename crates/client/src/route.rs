@@ -13,7 +13,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use directories::ProjectDirs;
-use rustine_world::{Building, Climate, Cover, Grid, ROAD_HALF_WIDTH, Route, Tree, Way};
+use rustine_world::{Building, Climate, Cover, Grid, ROAD_HALF_WIDTH, Route, Surface, Tree, Way};
 
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::scene::RiderMaterial;
@@ -26,6 +26,16 @@ pub const START_LINE_M: f32 = 2.0 * ROAD_HALF_WIDTH - EDGE_M;
 pub const EDGE_M: f32 = 0.5;
 /// The width of the shoulder on each side of the road.
 const SHOULDER_M: f32 = 0.9;
+
+/// The lines a rider may keep to across the road `distance` metres from
+/// its start, in metres from the left edge of a paved road: from the left
+/// of what the road is there to its right. A track is narrower than a
+/// road, and a path narrower still.
+pub fn lines(route: &Route, distance: f64) -> (f32, f32) {
+    let half = route.half_width(distance);
+    let edge = EDGE_M.min(half * 0.4);
+    (ROAD_HALF_WIDTH - half + edge, ROAD_HALF_WIDTH + half - edge)
+}
 /// How far the corners of a house drawn as a box may stand from its real
 /// outline.
 const BOX_SLACK_M: f32 = 0.9;
@@ -615,6 +625,19 @@ fn band(
     lift: [f32; 2],
     color: impl Fn(usize) -> Option<[f32; 4]>,
 ) {
+    band_by(m, points, closed, |_| (from, to), lift, color);
+}
+
+/// The same, as wide at each point as `across` says: from so far to so
+/// far to the right of the line.
+fn band_by(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+    color: impl Fn(usize) -> Option<[f32; 4]>,
+) {
     let n = points.len();
     if n < 2 {
         return;
@@ -637,7 +660,7 @@ fn band(
     };
     let edges: Vec<(Vec3, Vec3)> = (0..n)
         .map(|k| {
-            let right = side(k);
+            let (right, (from, to)) = (side(k), across(k));
             (
                 points[k] + right * from + Vec3::Y * lift[0],
                 points[k] + right * to + Vec3::Y * lift[1],
@@ -654,7 +677,9 @@ fn band(
     }
 }
 
-/// The road of the route: asphalt, its shoulders and its lines.
+/// The road of the route, as wide as what it is made of: asphalt between
+/// its shoulders and under its lines, stones, or the earth of a track
+/// with grass in its middle.
 fn road(route: &Route) -> FlatMesh {
     let mut m = FlatMesh::new();
     let points: Vec<Vec3> = route
@@ -662,26 +687,60 @@ fn road(route: &Route) -> FlatMesh {
         .iter()
         .map(|p| Vec3::new(p[0], p[2], p[1]))
         .collect();
-    let half = ROAD_HALF_WIDTH;
-    let (asphalt, gravel, paint) = (rgb(0x6a6661), rgb(0xa39a7c), rgb(0xe8e2d2));
-    for (from, to, lift) in [
-        (-half - SHOULDER_M, -half, [-0.1, 0.03]),
-        (half, half + SHOULDER_M, [0.03, -0.1]),
-    ] {
-        band(&mut m, &points, route.closed, from, to, lift, |_| {
-            Some(gravel)
-        });
-    }
-    band(
+    let dry = route.climate == Climate::Mediterranean;
+    let (asphalt, stones, earth) = (rgb(0x6a6661), rgb(0xb3a88f), rgb(0xa08a66));
+    let (verge, paint) = (rgb(0xa39a7c), rgb(0xe8e2d2));
+    let grass = rgb(if dry { 0xa9a763 } else { 0x86a651 });
+    let half = |k: usize| route.half_width_at(k);
+    let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
+    // The shoulders: gravel beside asphalt; beside a track, what the track
+    // is made of, a little darker, down to the ground.
+    let shoulder = |k: usize| (half(k) * 0.33).clamp(0.3, SHOULDER_M);
+    let beside = |k: usize| {
+        Some(match surface(k) {
+            Surface::Paved => verge,
+            Surface::Gravel => brighten(stones, 0.88),
+            Surface::Track | Surface::Path => mix(earth, grass, 0.5),
+        })
+    };
+    band_by(
         &mut m,
         &points,
         route.closed,
-        -half,
-        half,
-        [0.04, 0.04],
-        |k| Some(brighten(asphalt, 0.97 + chance(k as u32, 7) * 0.06)),
+        |k| (-half(k) - shoulder(k), -half(k)),
+        [-0.1, 0.03],
+        beside,
     );
-    for edge in [-half + 0.3, half - 0.42] {
+    band_by(
+        &mut m,
+        &points,
+        route.closed,
+        |k| (half(k), half(k) + shoulder(k)),
+        [0.03, -0.1],
+        beside,
+    );
+    band_by(
+        &mut m,
+        &points,
+        route.closed,
+        |k| (-half(k), half(k)),
+        [0.04, 0.04],
+        |k| {
+            let made_of = match surface(k) {
+                Surface::Paved => asphalt,
+                Surface::Gravel => stones,
+                Surface::Track | Surface::Path => earth,
+            };
+            Some(brighten(made_of, 0.97 + chance(k as u32, 7) * 0.06))
+        },
+    );
+    // Lines on asphalt only, and only where the road has its full width.
+    let lined = |k: usize| {
+        surface(k) == Surface::Paved
+            && half(k) > ROAD_HALF_WIDTH - 0.02
+            && half(k + 1) > ROAD_HALF_WIDTH - 0.02
+    };
+    for edge in [-ROAD_HALF_WIDTH + 0.3, ROAD_HALF_WIDTH - 0.42] {
         band(
             &mut m,
             &points,
@@ -689,7 +748,7 @@ fn road(route: &Route) -> FlatMesh {
             edge,
             edge + 0.12,
             [0.055, 0.055],
-            |_| Some(paint),
+            |k| lined(k).then_some(paint),
         );
     }
     // A dash every three points.
@@ -700,7 +759,17 @@ fn road(route: &Route) -> FlatMesh {
         -0.06,
         0.06,
         [0.055, 0.055],
-        |k| (k % 3 == 0).then_some(paint),
+        |k| (lined(k) && k % 3 == 0).then_some(paint),
+    );
+    // Between the wheels of a track, grass.
+    band(
+        &mut m,
+        &points,
+        route.closed,
+        -0.3,
+        0.3,
+        [0.055, 0.055],
+        |k| (surface(k) == Surface::Track).then_some(brighten(grass, 0.95)),
     );
     m
 }
@@ -1579,6 +1648,11 @@ pub(crate) mod tests {
     /// A small made-up route: a straight road climbing east across a
     /// field and a wood, with one of everything on it.
     pub(crate) fn made_up() -> Route {
+        made_up_with("")
+    }
+
+    /// The same, with something more said in the file.
+    fn made_up_with(more: &str) -> Route {
         use base64::Engine;
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
         let (nx, nz) = (12usize, 8usize);
@@ -1598,7 +1672,7 @@ pub(crate) mod tests {
             .map(|k| format!("[{},{},{}]", 10 + k * 4, 40, (10 + k * 4) as f32 * 0.12))
             .collect();
         let json = format!(
-            r#"{{"format":1,"name":"Essai","closed":false,"length":96,"climb":11,"base":50,
+            r#"{{"format":1,"name":"Essai",{more}"closed":false,"length":96,"climb":11,"base":50,
                "line":[{}],
                "grid":{{"x0":0,"z0":0,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
                "buildings":[[0,6,[[20,10],[30,10],[30,17],[20,17]]],
@@ -1770,6 +1844,36 @@ pub(crate) mod tests {
             height: 15.0,
         }];
         assert!(landmarks(&route).triangle_count() > 40);
+    }
+
+    #[test]
+    fn a_track_is_narrower_than_a_road_and_has_no_lines() {
+        let mut route = made_up();
+        let paved = road(&route);
+        let widest = |mesh: &FlatMesh| {
+            mesh.corners()
+                .map(|p| (p.z - 40.0).abs())
+                .fold(0.0f32, f32::max)
+        };
+        assert!((widest(&paved) - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 1e-3);
+        // The same road as a path all the way.
+        let narrow = made_up_with(r#""surfaces":[[0,3]],"#);
+        let drawn = road(&narrow);
+        assert!(widest(&drawn) < 1.2, "{}", widest(&drawn));
+        // No lines, no dashes: fewer triangles than the paved road has.
+        assert!(drawn.triangle_count() < paved.triangle_count());
+        // A rider keeps to it: from one edge of the path to the other,
+        // where a road leaves metres.
+        let (low, high) = lines(&narrow, 40.0);
+        assert!(low < ROAD_HALF_WIDTH && high > ROAD_HALF_WIDTH && high - low < 1.0);
+        let (low, high) = lines(&route, 40.0);
+        assert!((low - EDGE_M).abs() < 1e-3 && (high - START_LINE_M).abs() < 1e-3);
+        // Half way, the road turns into a track: grass in its middle.
+        route = made_up_with(r#""surfaces":[[12,2]],"#);
+        let mixed = road(&route);
+        assert!(mixed.triangle_count() > drawn.triangle_count());
+        assert_eq!(route.surface(20.0), Surface::Paved);
+        assert_eq!(route.surface(80.0), Surface::Track);
     }
 
     #[test]

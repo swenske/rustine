@@ -10,6 +10,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use rustine_net::ride::RiderState;
 use rustine_sim::{Motion, Rider};
+use rustine_world::Surface;
 
 use crate::config::Config;
 use crate::devices::Devices;
@@ -72,6 +73,8 @@ pub struct RideSession {
     pub grade: f32,
     /// From 0, riding, to 1, stopped with a foot on the ground.
     pub stand: f32,
+    /// What the road is made of under the wheels.
+    pub surface: Surface,
     /// Cadence the legs are drawn at: follows the real one smoothly, and
     /// gets the legs going as soon as power arrives.
     leg_cadence_rpm: f32,
@@ -101,6 +104,7 @@ impl Default for RideSession {
             brake: 0.0,
             grade: 0.0,
             stand: 0.0,
+            surface: Surface::Paved,
             leg_cadence_rpm: 0.0,
             crank_angle: 0.0,
             wheel_angle: 0.0,
@@ -247,10 +251,10 @@ fn start_ride(
         rider.crr = RideSession::default().rider.crr;
     }
     *session = RideSession {
-        lateral_m: if on_road {
-            route::START_LINE_M
-        } else {
-            RIDING_LINE_M
+        // At the right edge of what the road is there: asphalt, or a path.
+        lateral_m: match &course.route {
+            Some(route) => route::lines(route, args.at * 1000.0).1,
+            None => RIDING_LINE_M,
         },
         rider,
         // A ride starts stopped: a foot on the ground.
@@ -327,13 +331,20 @@ pub fn advance(
             brake = 1.0;
         }
         session.brake = brake;
-        let rider = session.rider;
-        // The slope of the road under the wheels; a velodrome is level.
-        let grade = course
-            .route
-            .as_ref()
-            .map_or(0.0, |route| route.along(session.motion.distance_m).grade);
+        let mut rider = session.rider;
+        // The slope of the road under the wheels, and what the road is
+        // made of: stones and earth roll less well than asphalt. A
+        // velodrome is level, and its boards roll best.
+        let at = session.motion.distance_m;
+        let (grade, surface) = match &course.route {
+            Some(route) => (route.along(at).grade, route.surface(at)),
+            None => (0.0, Surface::Paved),
+        };
+        if course.route.is_some() {
+            rider.crr = surface.rolling();
+        }
         session.grade = grade;
+        session.surface = surface;
         session.motion.step_braking(&rider, power, grade, brake, dt);
 
         let mut steer = paddles.right_pull - paddles.left_pull;
@@ -346,10 +357,11 @@ pub fn advance(
         let speed = session.motion.speed_mps;
         (session.lateral_m, session.heading) =
             steer_line(session.lateral_m, session.heading, steer, speed, dt);
-        if course.route.is_some() {
-            // A road is narrower than the track.
-            let widest = 2.0 * rustine_world::ROAD_HALF_WIDTH - route::EDGE_M;
-            session.lateral_m = session.lateral_m.clamp(route::EDGE_M, widest);
+        if let Some(route) = &course.route {
+            // A road is narrower than the velodrome, and a path narrower
+            // than a road.
+            let (low, high) = route::lines(route, session.motion.distance_m);
+            session.lateral_m = session.lateral_m.clamp(low, high);
         }
     }
     // Legs: the real cadence when there is one; while the trainer has not
