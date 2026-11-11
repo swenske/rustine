@@ -411,13 +411,15 @@ fn place(
         let drawn = remote.drawn;
         let (position, rotation, _) =
             ride::on_track(drawn.distance_m, drawn.lateral_m, drawn.heading);
-        transform.translation = position;
-        transform.rotation = rotation;
         let (speed, cadence) = if age < KEEPS_GOING_S {
             (said.speed_mps, said.cadence_rpm)
         } else {
             (0.0, 0.0)
         };
+        // Stopped, they too have a foot on the ground.
+        rig.stand = rider::ease_stand(rig.stand, speed < rider::STANDS_BELOW_MPS, dt);
+        transform.translation = position;
+        transform.rotation = rider::leaning(rotation, rig.stand);
         rig.crank_angle = (rig.crank_angle + cadence / 60.0 * TAU * dt) % TAU;
         rig.wheel_angle = (rig.wheel_angle - speed / rider::WHEEL_RADIUS * dt) % TAU;
         if *visibility == Visibility::Hidden {

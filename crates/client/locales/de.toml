@@ -50,6 +50,11 @@ requests = { one = "{n} Kontoanfrage wartet", other = "{n} Kontoanfragen warten"
 log_out = "Abmelden"
 quit = "Beenden"
 
+[choose]
+title = "Wo fahren?"
+subtitle = "Ohne Konto: mit dem Rollentrainer, falls einer da ist, sonst mit der Tastatur."
+subtitle_demo = "Demo: Die Leistung wird simuliert, wenn kein Rollentrainer da ist."
+
 [devices]
 not_found = "○ nicht gefunden"
 trainer = "Rollentrainer"

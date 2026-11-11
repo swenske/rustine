@@ -50,6 +50,11 @@ requests = { one = "{n} account request waiting", other = "{n} account requests 
 log_out = "Log out"
 quit = "Quit"
 
+[choose]
+title = "Where to ride?"
+subtitle = "Without an account: with the trainer if there is one, else with the keyboard."
+subtitle_demo = "Demo: power is simulated when there is no trainer."
+
 [devices]
 not_found = "○ not found"
 trainer = "Trainer"

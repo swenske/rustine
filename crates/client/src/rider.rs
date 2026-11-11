@@ -19,6 +19,14 @@ const HIP: Vec3 = Vec3::new(0.0, 0.95, 0.2);
 const HIP_SIDE: f32 = 0.1;
 const THIGH: f32 = 0.46;
 const SHIN: f32 = 0.47;
+/// Slower than this, a rider has a foot on the ground, m/s.
+pub const STANDS_BELOW_MPS: f32 = 0.5;
+/// How much a bike held by a foot on the ground leans towards it.
+const STAND_LEAN: f32 = 8.0 * std::f32::consts::PI / 180.0;
+/// Where that foot stands, the right one, beside a bike standing upright.
+const STAND_FOOT: Vec3 = Vec3::new(0.34, 0.04, 0.05);
+/// How fast a foot goes down or back on its pedal, 1/s.
+const STAND_RATE: f32 = 3.5;
 
 /// A rider's colours, as the meshes take them.
 pub struct Colors {
@@ -53,6 +61,35 @@ pub struct RiderRoot;
 pub struct Rig {
     pub crank_angle: f32,
     pub wheel_angle: f32,
+    /// From 0, riding, to 1, stopped with the right foot on the ground.
+    pub stand: f32,
+}
+
+/// Carries `stand` towards a foot on the ground when `stopped`, back on
+/// its pedal otherwise.
+pub fn ease_stand(stand: f32, stopped: bool, dt: f32) -> f32 {
+    let wanted = if stopped { 1.0 } else { 0.0 };
+    let step = STAND_RATE * dt;
+    (stand + (wanted - stand).clamp(-step, step)).clamp(0.0, 1.0)
+}
+
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How a rider is turned, with the lean of a bike held by a foot on the
+/// ground: `stand` as in [`Rig`]. The bike turns about the line its
+/// wheels touch the ground on.
+pub fn leaning(rotation: Quat, stand: f32) -> Quat {
+    rotation * Quat::from_rotation_z(-STAND_LEAN * smooth(stand))
+}
+
+/// Where the right foot is: on its pedal, on the ground, or on its way.
+fn right_foot(on_pedal: Vec3, stand: f32) -> Vec3 {
+    let s = smooth(stand);
+    // The ground, as a bike that leans sees it.
+    let ground = Quat::from_rotation_z(STAND_LEAN * s) * STAND_FOOT;
+    on_pedal.lerp(ground, s)
 }
 
 /// A rider's own meshes, on its root: recolouring rebuilds them in place.
@@ -351,7 +388,12 @@ pub fn animate(
             t.rotation = Quat::from_rotation_x(-rig.crank_angle);
         } else if let Some(leg) = leg {
             let hip = HIP + Vec3::X * leg.side * HIP_SIDE;
-            let foot = pedal(rig.crank_angle, leg.side) + Vec3::new(leg.side * 0.02, 0.03, 0.0);
+            let on_pedal = pedal(rig.crank_angle, leg.side) + Vec3::new(leg.side * 0.02, 0.03, 0.0);
+            let foot = if leg.side > 0.0 {
+                right_foot(on_pedal, rig.stand)
+            } else {
+                on_pedal
+            };
             let knee = knee(hip, foot, Vec3::new(0.0, 0.35, -1.0));
             *t = if leg.upper {
                 segment(hip, knee, 0.13)
@@ -394,6 +436,40 @@ mod tests {
         // The crank mesh, turned the same way, puts its pedal at the same spot.
         let mesh_pedal = Quat::from_rotation_x(-0.7) * (pedal(0.0, 1.0) - BOTTOM_BRACKET);
         assert!((BOTTOM_BRACKET + mesh_pedal).distance(pedal(0.7, 1.0)) < 1e-4);
+    }
+
+    #[test]
+    fn a_stopped_rider_has_a_foot_on_the_ground() {
+        let hip = HIP + Vec3::X * HIP_SIDE;
+        for crank in [0.0, 1.0, 2.5, 4.0] {
+            let on_pedal = pedal(crank, 1.0);
+            // Riding, the foot is on its pedal.
+            assert_eq!(right_foot(on_pedal, 0.0), on_pedal);
+            // Stopped, the leg reaches the ground beside the bike, which
+            // leans towards it.
+            let foot = right_foot(on_pedal, 1.0);
+            assert!(hip.distance(foot) < THIGH + SHIN, "{}", hip.distance(foot));
+            let standing = leaning(Quat::IDENTITY, 1.0) * foot;
+            assert!(standing.distance(STAND_FOOT) < 1e-5, "{standing}");
+        }
+        let top = leaning(Quat::IDENTITY, 1.0) * Vec3::Y;
+        assert!(top.x > 0.1 && top.y > 0.98, "{top}");
+        assert_eq!(leaning(Quat::IDENTITY, 0.0) * Vec3::Y, Vec3::Y);
+    }
+
+    #[test]
+    fn a_foot_goes_down_and_up_in_a_moment() {
+        let mut stand = 0.0;
+        for _ in 0..30 {
+            stand = ease_stand(stand, true, 1.0 / 60.0);
+        }
+        assert_eq!(stand, 1.0);
+        stand = ease_stand(stand, false, 0.1);
+        assert!((stand - 0.65).abs() < 1e-5, "{stand}");
+        for _ in 0..30 {
+            stand = ease_stand(stand, false, 1.0 / 60.0);
+        }
+        assert_eq!(stand, 0.0);
     }
 
     #[test]

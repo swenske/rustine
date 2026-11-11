@@ -18,14 +18,14 @@ use crate::geometry::{FlatMesh, mix, rgb};
 use crate::scene::RiderMaterial;
 use crate::{Args, Screen};
 
-/// Where a rider starts across the road: on the right, metres from its
-/// left edge.
-pub const START_LINE_M: f32 = 2.0 * ROAD_HALF_WIDTH - 1.3;
+/// Where a rider starts across the road, metres from its left edge: at
+/// its right edge, where one stops, as close to it as one may ride.
+pub const START_LINE_M: f32 = 2.0 * ROAD_HALF_WIDTH - EDGE_M;
 /// How close to the edges a rider may go.
 pub const EDGE_M: f32 = 0.5;
 // A rider starts on the road, right of its middle.
 const _: () =
-    assert!(START_LINE_M > ROAD_HALF_WIDTH && START_LINE_M < 2.0 * ROAD_HALF_WIDTH - EDGE_M);
+    assert!(START_LINE_M > ROAD_HALF_WIDTH && START_LINE_M <= 2.0 * ROAD_HALF_WIDTH - EDGE_M);
 /// The terrain keeps its detail this close to the road, metres.
 const NEAR_M: f32 = 420.0;
 /// Trees get their full shape this close to the road.
@@ -91,9 +91,38 @@ fn read(path: &Path) -> Result<Route, String> {
     Route::parse(&json)
 }
 
+/// The file `--route` names: itself when it is one, else the route of the
+/// routes directory called so, by its file (with or without what ends
+/// it) or by its own name.
+fn named(asked: &Path, found: &[Found]) -> PathBuf {
+    if asked.is_file() {
+        return asked.to_path_buf();
+    }
+    // A file's name, without what ends a route's.
+    let short = |name: &str| {
+        name.trim_end_matches(".json")
+            .trim_end_matches(".route")
+            .to_string()
+    };
+    let wanted = asked.to_string_lossy().to_lowercase();
+    let is_it = |route: &&Found| {
+        let file = route
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        short(&wanted) == short(&file) || wanted == route.name.to_lowercase()
+    };
+    // What names nothing is left as it is: reading it will say so.
+    found
+        .iter()
+        .find(is_it)
+        .map_or_else(|| asked.to_path_buf(), |route| route.path.clone())
+}
+
 /// Lists the routes of the routes directory, and takes the one the
 /// command line names.
-fn find_routes(args: Res<Args>, mut course: ResMut<Course>) {
+pub fn find_routes(args: Res<Args>, mut course: ResMut<Course>) {
     if let Some(dir) = routes_dir() {
         let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
             .into_iter()
@@ -116,7 +145,10 @@ fn find_routes(args: Res<Args>, mut course: ResMut<Course>) {
         }
         info!("{} route(s) in {}", course.found.len(), dir.display());
     }
-    course.chosen = args.route.clone();
+    course.chosen = args
+        .route
+        .as_deref()
+        .map(|asked| named(asked, &course.found));
 }
 
 pub fn enter(
@@ -1265,6 +1297,34 @@ mod tests {
             encode(&detail),
         );
         Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_route_is_named_by_its_file_or_by_its_name() {
+        let route = |path: &str, name: &str| Found {
+            path: PathBuf::from(path),
+            name: name.to_string(),
+            length_m: 1000.0,
+            climb_m: 10.0,
+        };
+        let found = [
+            route("/routes/tour-du-lac.route.json", "Tour du lac"),
+            route("/routes/col.json", "Le col"),
+        ];
+        for asked in [
+            "tour-du-lac",
+            "tour-du-lac.route",
+            "Tour-du-Lac.route.json",
+            "tour du lac",
+        ] {
+            assert_eq!(named(Path::new(asked), &found), found[0].path, "{asked}");
+        }
+        assert_eq!(named(Path::new("col"), &found), found[1].path);
+        assert_eq!(named(Path::new("le col"), &found), found[1].path);
+        assert_eq!(
+            named(Path::new("elsewhere.json"), &found),
+            PathBuf::from("elsewhere.json")
+        );
     }
 
     #[test]

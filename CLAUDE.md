@@ -133,7 +133,9 @@ A new dependency also goes through `make notices`, which fails on a licence
 
 To see what the game looks like without a person in front of it, run it
 with `--demo --screenshot shot.png` (add `--server <addr>` instead of
-`--demo` to capture the menus) and look at the image.
+`--demo` to capture the menus, `--route FILE` to ride a route; with routes
+in the routes directory and no `--route`, a demo opens on the choice of a
+road) and look at the image.
 
 ## Conventions
 

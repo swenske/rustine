@@ -70,6 +70,8 @@ pub struct RideSession {
     pub brake: f32,
     /// The slope under the wheels: 0.05 climbs five metres in a hundred.
     pub grade: f32,
+    /// From 0, riding, to 1, stopped with a foot on the ground.
+    pub stand: f32,
     /// Cadence the legs are drawn at: follows the real one smoothly, and
     /// gets the legs going as soon as power arrives.
     leg_cadence_rpm: f32,
@@ -98,6 +100,7 @@ impl Default for RideSession {
             heading: 0.0,
             brake: 0.0,
             grade: 0.0,
+            stand: 0.0,
             leg_cadence_rpm: 0.0,
             crank_angle: 0.0,
             wheel_angle: 0.0,
@@ -205,8 +208,8 @@ fn start_ride(
     if let Some(weight) = config.weight_kg {
         rider.mass_kg = weight + BIKE_KG;
     }
-    // A road is rougher than the boards of a velodrome, and one rides it
-    // on its right.
+    // A road is rougher than the boards of a velodrome, and one waits at
+    // its edge.
     let on_road = course.route.is_some();
     if on_road {
         rider.crr = Rider::default().crr;
@@ -220,6 +223,8 @@ fn start_ride(
             RIDING_LINE_M
         },
         rider,
+        // A ride starts stopped: a foot on the ground.
+        stand: 1.0,
         motion: Motion {
             // On the track, a little before the finish line (see
             // `start_m`); on a road, where the command line says.
@@ -266,11 +271,12 @@ pub fn advance(
             ),
             (None, true) => {
                 let p = args.demo_power + 30.0 * (t / 9.0).sin() + 12.0 * (t / 2.3).sin();
-                (
-                    p.max(0.0),
-                    88.0 + 4.0 * (t / 5.0).sin(),
-                    PowerSource::Simulated,
-                )
+                let cadence = if p > 0.0 {
+                    88.0 + 4.0 * (t / 5.0).sin()
+                } else {
+                    0.0
+                };
+                (p.max(0.0), cadence, PowerSource::Simulated)
             }
             (None, false) => {
                 let p = session.keyboard_power_w;
@@ -329,6 +335,10 @@ pub fn advance(
     session.leg_cadence_rpm += (wanted - session.leg_cadence_rpm) * k;
     let cadence = session.leg_cadence_rpm;
     let speed = session.motion.speed_mps;
+    // All but stopped, a foot goes to the ground; never in the menus,
+    // where the rider is a backdrop.
+    let stopped = *screen.get() == Screen::Ride && speed < rider::STANDS_BELOW_MPS;
+    session.stand = rider::ease_stand(session.stand, stopped, dt);
     session.crank_angle = (session.crank_angle + cadence / 60.0 * TAU * dt) % TAU;
     session.wheel_angle = (session.wheel_angle - speed / rider::WHEEL_RADIUS * dt) % TAU;
 }
@@ -346,7 +356,7 @@ fn place_rider(
         .as_ref()
         .filter(|_| *screen.get() == Screen::Ride)
     {
-        // On a road: along its middle line, so far to its right, leaning
+        // On a road: along its middle line, so far to its right, tilted
         // with its slope.
         let here = route.along(session.motion.distance_m);
         let forward = Vec3::new(here.forward[0], 0.0, here.forward[1]);
@@ -358,9 +368,11 @@ fn place_rider(
         let facing = uphill * session.heading.cos() + right * session.heading.sin();
         if let Ok((mut t, mut rig)) = rider.single_mut() {
             t.translation = position;
-            t.rotation = Transform::IDENTITY.looking_to(facing, Vec3::Y).rotation;
+            let rotation = Transform::IDENTITY.looking_to(facing, Vec3::Y).rotation;
+            t.rotation = rider::leaning(rotation, session.stand);
             rig.crank_angle = session.crank_angle;
             rig.wheel_angle = session.wheel_angle;
+            rig.stand = session.stand;
         }
         *pose = RiderPose {
             position,
@@ -379,9 +391,10 @@ fn place_rider(
     let (position, rotation, station) = on_track(distance, line + weave, heading);
     if let Ok((mut t, mut rig)) = rider.single_mut() {
         t.translation = position;
-        t.rotation = rotation;
+        t.rotation = rider::leaning(rotation, session.stand);
         rig.crank_angle = session.crank_angle;
         rig.wheel_angle = session.wheel_angle;
+        rig.stand = session.stand;
     }
     *pose = RiderPose {
         position,
@@ -398,7 +411,8 @@ fn leave_ride(
     mut exit: MessageWriter<AppExit>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        if args.demo {
+        // A demo that went straight to the ride has nowhere to go back to.
+        if args.demo && origin.0 != Screen::Choose {
             exit.write(AppExit::Success);
         } else {
             next.set(origin.0);

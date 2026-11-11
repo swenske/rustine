@@ -139,7 +139,7 @@ site's own parts and words (`{{>nav}}`, `{{>footer}}`, `{{base}}`,
 ```sh
 rustine --server rustine.example.org        # setup, login, then the menu
 rustine --server 192.0.2.10:7425            # a server on the local network
-rustine --demo                              # straight to the velodrome, no server
+rustine --demo                              # straight to a ride, no server
 rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 ```
 
@@ -198,7 +198,12 @@ servers for a rectangle around the track, and keeps what it gets in a cache
 next to the route. Route files placed in the `routes` directory next to
 the game's configuration (`%APPDATA%\Rustine\config\routes` on Windows,
 `~/.config/rustine/routes` on Linux) are offered in the menu, under the
-velodrome. A route is ridden alone for now.
+velodrome, and to who rides without an account: `--demo` alone asks where
+to ride when there are some, and `--route` also takes the name of one
+(`rustine --demo --route my-loop`). A route is ridden alone for now.
+
+A ride starts at the edge of the road, a foot on the ground: the bike
+leaves when you pedal, and waits when you stop, even on a descent.
 
 A route made from a loop around your home says where you live: keep it to
 yourself, or start the track somewhere else.

@@ -23,6 +23,8 @@ use rustine_net::directory::{Instance, validate_url};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::version::Version;
 
+use std::path::PathBuf;
+
 use self::hud::hud;
 use self::theme::{Footer, FooterAction, MUTED, card, field, primary, show_error, style};
 use crate::api::{ApiError, Client, is_unencrypted, normalize_server};
@@ -94,6 +96,9 @@ pub struct Ui {
     other_server: bool,
     /// The handle of the instance picked in the list, until it answers.
     picked: Option<String>,
+    /// The screen "try without an account" was asked on, to go back to
+    /// from the choice of a road; none in demo mode.
+    tried_from: Option<Screen>,
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
     styled: bool,
 }
@@ -161,7 +166,7 @@ impl Plugin for UiPlugin {
         i18n::start(config.language.as_deref());
         app.init_resource::<Ui>()
             .insert_resource(config)
-            .add_systems(Startup, first_screen)
+            .add_systems(Startup, first_screen.after(crate::route::find_routes))
             .add_systems(Update, receive)
             .add_systems(EguiPrimaryContextPass, draw);
         #[cfg(debug_assertions)]
@@ -184,17 +189,23 @@ fn preview_ride(
     }
 }
 
-/// Where the game opens: straight into the velodrome in demo mode,
+/// Where the game opens: straight into a ride in demo mode (after the
+/// choice of a road, where there are routes and none was named),
 /// otherwise on what the remembered server allows (see [`receive`]), or on
 /// the choice of a server.
 fn first_screen(
     args: Res<Args>,
+    course: Res<Course>,
     mut config: ResMut<Config>,
     mut ui: ResMut<Ui>,
     mut next: ResMut<NextState<Screen>>,
 ) {
     if args.demo {
-        next.set(Screen::Ride);
+        next.set(if course.chosen.is_none() && !course.found.is_empty() {
+            Screen::Choose
+        } else {
+            Screen::Ride
+        });
         return;
     }
     #[cfg(debug_assertions)]
@@ -516,8 +527,9 @@ fn draw(
                 }
                 ui.horizontal(|ui| {
                     if try_without_account(ui) {
+                        ui_state.tried_from = Some(here);
                         *origin = RideOrigin(here);
-                        next.set(Screen::Ride);
+                        next.set(without_account(&course));
                     }
                     if listed {
                         if ui.link(t("connect.other_server")).clicked() {
@@ -679,8 +691,9 @@ fn draw(
                     });
                     ui.horizontal(|ui| {
                         if try_without_account(ui) {
+                            ui_state.tried_from = Some(here);
                             *origin = RideOrigin(here);
-                            next.set(Screen::Ride);
+                            next.set(without_account(&course));
                         } else if ui.link(t("common.change_server")).clicked() {
                             next.set(Screen::Connect);
                         }
@@ -717,21 +730,8 @@ fn draw(
                         *origin = RideOrigin(Screen::Menu);
                         next.set(Screen::Ride);
                     }
-                    // The routes of this computer, each a road to ride.
-                    let mut chosen = None;
-                    for found in &course.found {
-                        let label = tr!(
-                            "menu.route",
-                            name = found.name,
-                            km = number(f64::from(found.length_m) / 1000.0, 1),
-                            climb = format!("{:.0}", found.climb_m)
-                        );
-                        if ui.button(label).clicked() {
-                            chosen = Some(found.path.clone());
-                        }
-                    }
-                    if chosen.is_some() {
-                        course.chosen = chosen;
+                    if let Some(chosen) = route_buttons(ui, &course) {
+                        course.chosen = Some(chosen);
                         *origin = RideOrigin(Screen::Menu);
                         next.set(Screen::Ride);
                     }
@@ -775,8 +775,44 @@ fn draw(
                 },
             )
         }
+        Screen::Choose => {
+            let back = ui_state.tried_from;
+            let subtitle = if back.is_some() {
+                t("choose.subtitle")
+            } else {
+                t("choose.subtitle_demo")
+            };
+            card(ctx, t("choose.title"), subtitle, &footer, |ui| {
+                let mut go = primary(ui, t("menu.ride"), true);
+                if let Some(chosen) = route_buttons(ui, &course) {
+                    course.chosen = Some(chosen);
+                    go = true;
+                }
+                if go {
+                    *origin = RideOrigin(Screen::Choose);
+                    next.set(Screen::Ride);
+                }
+                ui.add_space(4.0);
+                devices_panel(ui, &devices);
+                ui.add_space(4.0);
+                match back {
+                    Some(screen) => {
+                        if ui.button(t("common.back")).clicked() {
+                            next.set(screen);
+                        }
+                    }
+                    None => {
+                        if ui.button(t("menu.quit")).clicked() {
+                            exit.write(AppExit::Success);
+                        }
+                    }
+                }
+            })
+        }
         Screen::Ride => {
-            hud(ctx, &session, &devices, &presence, &course, args.demo);
+            // Escape leaves the game when a demo went straight to the ride.
+            let quits = args.demo && origin.0 != Screen::Choose;
+            hud(ctx, &session, &devices, &presence, &course, quits);
             None
         }
     };
@@ -804,6 +840,34 @@ fn apply_footer(action: Option<FooterAction>, config: &mut Config) {
 /// the keyboard otherwise, and back to the same screen afterwards.
 fn try_without_account(ui: &mut egui::Ui) -> bool {
     ui.button(t("connect.try_without_account")).clicked()
+}
+
+/// Where that way leads: straight to the velodrome, or to the choice of a
+/// road on a computer that has routes.
+fn without_account(course: &Course) -> Screen {
+    if course.found.is_empty() {
+        Screen::Ride
+    } else {
+        Screen::Choose
+    }
+}
+
+/// The routes of this computer, each a road to ride: a button each, and
+/// the file of the one just chosen.
+fn route_buttons(ui: &mut egui::Ui, course: &Course) -> Option<PathBuf> {
+    let mut chosen = None;
+    for found in &course.found {
+        let label = tr!(
+            "menu.route",
+            name = found.name,
+            km = number(f64::from(found.length_m) / 1000.0, 1),
+            climb = format!("{:.0}", found.climb_m)
+        );
+        if ui.button(label).clicked() {
+            chosen = Some(found.path.clone());
+        }
+    }
+    chosen
 }
 
 /// Says so when the password is about to travel in clear.

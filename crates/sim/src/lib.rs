@@ -77,7 +77,8 @@ pub struct Motion {
 
 impl Motion {
     /// Advances by `dt` seconds with the rider pushing `power_w` on
-    /// `grade`. The rider never rolls backwards.
+    /// `grade`. The rider never rolls backwards, and a stopped bike only
+    /// leaves under power.
     pub fn step(&mut self, rider: &Rider, power_w: f32, grade: f32, dt: f32) {
         self.step_braking(rider, power_w, grade, 0.0, dt);
     }
@@ -101,13 +102,10 @@ impl Motion {
             };
             let accel = (drive - rider.resistance_n(v, grade)) / rider.mass_kg - braking;
             let next = (v + accel * h).max(0.0);
-            // Rolling resistance alone cannot push a stopped bike
-            // backwards, nor start it moving.
-            let next = if v == 0.0 && power == 0.0 && grade >= 0.0 {
-                0.0
-            } else {
-                next
-            };
+            // A stopped rider stands with a foot on the ground: without
+            // power the bike stays where it is. Rolling resistance does
+            // not push it backwards, and a descent does not take it away.
+            let next = if v == 0.0 && power == 0.0 { 0.0 } else { next };
             self.distance_m += f64::from((v + next) * 0.5 * h);
             self.speed_mps = next;
         }
@@ -195,10 +193,29 @@ mod tests {
     }
 
     #[test]
-    fn downhill_starts_rolling_from_rest() {
+    fn a_stopped_bike_waits_for_its_rider_on_a_descent() {
+        let rider = Rider::default();
+        // Stopped on a descent: a foot on the ground, the bike stays.
         let mut m = Motion::default();
-        m.step(&Rider::default(), 0.0, -0.06, 5.0);
-        assert!(m.speed_mps > 1.0);
+        m.step(&rider, 0.0, -0.06, 5.0);
+        assert_eq!((m.speed_mps, m.distance_m), (0.0, 0.0));
+        // Braked to a stop there, it stays too once the brakes are let go.
+        let mut m = Motion {
+            speed_mps: 6.0,
+            ..Motion::default()
+        };
+        m.step_braking(&rider, 0.0, -0.06, 1.0, 5.0);
+        assert_eq!(m.speed_mps, 0.0);
+        let stopped_at = m.distance_m;
+        m.step(&rider, 0.0, -0.06, 5.0);
+        assert_eq!((m.speed_mps, m.distance_m), (0.0, stopped_at));
+        // A push on the pedals, and the slope helps.
+        m.step(&rider, 100.0, -0.06, 1.0);
+        let pushed = m.speed_mps;
+        assert!(pushed > 1.0, "{pushed}");
+        // Rolling, the bike gains speed without pedalling.
+        m.step(&rider, 0.0, -0.06, 5.0);
+        assert!(m.speed_mps > pushed + 1.0, "{}", m.speed_mps);
     }
 
     #[test]

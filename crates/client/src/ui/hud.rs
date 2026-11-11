@@ -29,7 +29,8 @@ pub fn hud(
     devices: &Devices,
     presence: &Presence,
     course: &Course,
-    demo: bool,
+    // Escape leaves the game rather than the ride.
+    quits: bool,
 ) {
     let panel = |fill_alpha: u8| {
         egui::Frame::new()
@@ -226,7 +227,7 @@ pub fn hud(
         PowerSource::Simulated => t("hud.source_simulated").to_string(),
         PowerSource::Keyboard => t("hud.source_keyboard").to_string(),
     };
-    let hint = if demo {
+    let hint = if quits {
         t("hud.hint_quit")
     } else {
         t("hud.hint_menu")

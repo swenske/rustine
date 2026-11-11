@@ -37,8 +37,9 @@ pub struct Args {
     /// Server to connect to (remembered for next time).
     #[arg(long)]
     pub server: Option<String>,
-    /// Ride the velodrome straight away, without a server; power is
-    /// simulated when no trainer is connected.
+    /// Ride straight away, without a server; power is simulated when no
+    /// trainer is connected. On a computer that has routes, the game
+    /// first asks where to ride, unless `--route` says it.
     #[arg(long)]
     pub demo: bool,
     /// Simulated power in demo mode, watts.
@@ -67,7 +68,8 @@ pub struct Args {
     /// screen too small for that.
     #[arg(long)]
     pub size: Option<String>,
-    /// Ride this route file rather than the velodrome (with `--demo`).
+    /// Ride this route rather than the velodrome (with `--demo`): a file,
+    /// or the name of one of the routes directory.
     #[arg(long)]
     pub route: Option<PathBuf>,
     /// Start the ride this many kilometres into the route.
@@ -104,6 +106,9 @@ pub enum Screen {
     /// Where an account that cannot log in yet stands.
     Account,
     Menu,
+    /// Where to ride without an account: the velodrome, or one of this
+    /// computer's routes.
+    Choose,
     /// The Vestiaire: the rider's colours and the cyclist's weight.
     Locker,
     Ride,
