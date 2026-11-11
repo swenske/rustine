@@ -5,11 +5,15 @@
 //! camera with a shallow depth of field that makes the scene look like a
 //! model.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{
-    AmbientLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod,
+    AmbientLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume,
+    ShadowFilteringMethod, VolumetricFog, VolumetricLight,
 };
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::post_process::bloom::Bloom;
@@ -18,7 +22,7 @@ use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
 use bevy::render::view::Msaa;
 
-use crate::config::Config;
+use crate::config::{Config, Video};
 use crate::ride::{LocalRider, RiderPose};
 use crate::rider::{Colors, RiderMeshes};
 use crate::route::{Course, VelodromeWorld};
@@ -51,12 +55,14 @@ impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         let [_, r, g, b] = SKY.to_be_bytes();
         app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)))
-            // Sharper shadows than the engine's own: they are a good part
-            // of what a low sun draws.
-            .insert_resource(DirectionalLightShadowMap { size: 4096 })
             .add_systems(Startup, (spawn_world, spawn_camera))
             .add_systems(Update, (apply_quality, dress_rider))
-            .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+            .add_systems(
+                PostUpdate,
+                (follow, carry_haze)
+                    .chain()
+                    .before(TransformSystems::Propagate),
+            );
     }
 }
 
@@ -110,7 +116,139 @@ pub fn spawn_world(
             ..default()
         }
         .build(),
+        // Its light shows in the haze, for a camera that looks for it.
+        VolumetricLight,
     ));
+    // The haze the sun draws its shafts in: thin, warm, and only around
+    // the camera, which it follows: in open country, a whole horizon of
+    // lit haze would wash the distance out.
+    commands.spawn((
+        Haze,
+        FogVolume {
+            fog_color: Color::srgb(1.0, 0.93, 0.8),
+            // None until there are trees around: see `carry_haze`.
+            density_factor: 0.0,
+            absorption: 0.0,
+            scattering: 1.0,
+            scattering_asymmetry: 0.35,
+            light_intensity: 9.0,
+            ..default()
+        },
+        Transform::from_scale(HAZE_BOX),
+    ));
+}
+
+/// The air the sun's shafts show in.
+#[derive(Component)]
+struct Haze;
+
+/// How much of it there is around the camera: its sides, metres.
+const HAZE_BOX: Vec3 = Vec3::new(260.0, 70.0, 260.0);
+
+/// How thick the haze is under the trees. Thin enough to hide nothing;
+/// what the sun lights of it is made much brighter than it would be, or
+/// its shafts would not show.
+const HAZE_DENSITY: f32 = 0.002;
+
+/// The side of the squares trees are counted in, metres.
+const CANOPY_SQUARE_M: f32 = 16.0;
+
+/// Where the trees of a route are: how many in each square of the ground.
+#[derive(Default)]
+struct Canopy {
+    /// Which route this is the canopy of.
+    of: usize,
+    squares: HashMap<(i32, i32), u16>,
+}
+
+impl Canopy {
+    fn of(route: &Arc<rustine_world::Route>) -> Self {
+        let mut squares: HashMap<(i32, i32), u16> = HashMap::new();
+        for tree in &route.trees {
+            // A hedge is no wood.
+            if tree.3 != rustine_world::Tree::HEDGE {
+                *squares.entry(Self::square(tree.0, tree.1)).or_default() += 1;
+            }
+        }
+        Self {
+            of: Arc::as_ptr(route) as usize,
+            squares,
+        }
+    }
+
+    fn square(x: f32, z: f32) -> (i32, i32) {
+        (
+            (x / CANOPY_SQUARE_M).floor() as i32,
+            (z / CANOPY_SQUARE_M).floor() as i32,
+        )
+    }
+
+    /// The trees within some fifty metres of a place, to the left and to
+    /// the right of somebody who looks `forward` there.
+    fn sides(&self, at: Vec3, forward: Vec3) -> (u32, u32) {
+        let (mut left, mut right) = (0u32, 0u32);
+        let (i0, j0) = Self::square(at.x, at.z);
+        for i in -3..=3 {
+            for j in -3..=3 {
+                let Some(trees) = self.squares.get(&(i0 + i, j0 + j)) else {
+                    continue;
+                };
+                // The middle of the square, from where one stands.
+                let x = (i0 + i) as f32 * CANOPY_SQUARE_M + CANOPY_SQUARE_M / 2.0 - at.x;
+                let z = (j0 + j) as f32 * CANOPY_SQUARE_M + CANOPY_SQUARE_M / 2.0 - at.z;
+                if forward.x * z - forward.z * x > 0.0 {
+                    right += u32::from(*trees);
+                } else {
+                    left += u32::from(*trees);
+                }
+            }
+        }
+        (left, right)
+    }
+
+    /// How much of a wood a place is, from 0 to 1: a wood has trees on
+    /// both sides; its edge, and a road along a row of them, on one.
+    fn wooded(&self, at: Vec3, forward: Vec3) -> f32 {
+        let (left, right) = self.sides(at, forward);
+        ((left.min(right) as f32 - EDGE_TREES) / (WOOD_TREES - EDGE_TREES)).clamp(0.0, 1.0)
+    }
+}
+
+/// The trees on the side that has the fewer, within reach: as many as
+/// the first make the edge of a wood (measured: 9 along one, 3 in a
+/// village), as many as the second a wood (20 on a forest road).
+const EDGE_TREES: f32 = 12.0;
+const WOOD_TREES: f32 = 20.0;
+
+/// Keeps the haze around the camera, and only in the woods, where there
+/// are trees for the sun to shine through: in open country a horizon of
+/// lit haze would wash the distance out.
+fn carry_haze(
+    time: Res<Time>,
+    course: Res<Course>,
+    pose: Res<RiderPose>,
+    camera: Query<&Transform, (With<MainCamera>, Without<Haze>)>,
+    mut haze: Query<(&mut Transform, &mut FogVolume), With<Haze>>,
+    mut canopy: Local<Canopy>,
+) {
+    let (Ok(camera), Ok((mut around, mut fog))) = (camera.single(), haze.single_mut()) else {
+        return;
+    };
+    // From under the ground the camera is over to over the trees.
+    around.translation = camera.translation + Vec3::Y * (HAZE_BOX.y / 2.0 - 15.0);
+    let trees = course.route.as_ref().map_or(0.0, |route| {
+        if canopy.of != Arc::as_ptr(route) as usize {
+            *canopy = Canopy::of(route);
+        }
+        canopy.wooded(pose.position, pose.forward)
+    });
+    let wanted = HAZE_DENSITY * trees;
+    // The air thickens and clears over a few seconds, not at a tree.
+    let k = 1.0 - (-0.6 * time.delta_secs().min(0.1)).exp();
+    let density = fog.density_factor + (wanted - fog.density_factor) * k;
+    if (density - fog.density_factor).abs() > 1e-6 {
+        fog.density_factor = density;
+    }
 }
 
 fn spawn_camera(mut commands: Commands) {
@@ -141,24 +279,35 @@ fn spawn_camera(mut commands: Commands) {
     ));
 }
 
-/// Full graphics add temporal anti-aliasing, ambient occlusion and depth
-/// of field; the lighter mode (`--low`, or the setting in the menus) does
-/// without them. Applied at start and whenever the setting changes.
+/// What the picture is made with: everything the video settings ask for,
+/// or, in the lighter mode (`--low`, or the setting at the foot of the
+/// menus), none of it. Applied at start and whenever a setting changes.
 fn apply_quality(
     mut commands: Commands,
     args: Res<Args>,
     config: Res<Config>,
     camera: Query<Entity, With<MainCamera>>,
-    mut applied: Local<Option<bool>>,
+    mut shadows: ResMut<DirectionalLightShadowMap>,
+    mut applied: Local<Option<(bool, Video)>>,
 ) {
     let low = args.low || config.low_graphics;
-    if *applied == Some(low) {
+    let video = config.video;
+    if *applied == Some((low, video)) {
         return;
     }
     let Ok(camera) = camera.single() else {
         return;
     };
-    *applied = Some(low);
+    *applied = Some((low, video));
+    // Shadows are a good part of what a low sun draws.
+    let size = if !low && video.fine_shadows {
+        4096
+    } else {
+        2048
+    };
+    if shadows.size != size {
+        shadows.size = size;
+    }
     let mut camera = commands.entity(camera);
     if low {
         // The effects and what they brought along (jitter, prepasses),
@@ -171,27 +320,48 @@ fn apply_quality(
                 MipBias,
                 ScreenSpaceAmbientOcclusion,
                 DepthOfField,
+                VolumetricFog,
                 DepthPrepass,
                 NormalPrepass,
                 MotionVectorPrepass,
             )>()
             .insert((Msaa::Sample4, ShadowFilteringMethod::Gaussian));
+        return;
+    }
+    camera.insert((
+        Msaa::Off,
+        TemporalAntiAliasing::default(),
+        // Shadows softened over the frames the anti-aliasing blends.
+        ShadowFilteringMethod::Temporal,
+    ));
+    if video.ambient_occlusion {
+        camera.insert(ScreenSpaceAmbientOcclusion::default());
     } else {
-        camera.insert((
-            Msaa::Off,
-            TemporalAntiAliasing::default(),
-            ScreenSpaceAmbientOcclusion::default(),
-            // Shadows softened over the frames the anti-aliasing blends.
-            ShadowFilteringMethod::Temporal,
-            // What is out of focus spreads into discs, as through a lens:
-            // lamps and bright spots far away become points of light.
-            DepthOfField {
-                mode: DepthOfFieldMode::Bokeh,
-                focal_distance: 14.0,
-                aperture_f_stops: 1.0 / 2.0,
-                ..default()
-            },
-        ));
+        camera.remove::<ScreenSpaceAmbientOcclusion>();
+    }
+    if video.bokeh {
+        // What is out of focus spreads into discs, as through a lens:
+        // lamps and bright spots far away become points of light.
+        camera.insert(DepthOfField {
+            mode: DepthOfFieldMode::Bokeh,
+            focal_distance: 14.0,
+            aperture_f_stops: 1.0 / 2.0,
+            ..default()
+        });
+    } else {
+        camera.remove::<DepthOfField>();
+    }
+    if video.light_shafts {
+        // The sun's light shows in the haze: shafts between the trees.
+        // Fewer steps than the engine's own, spread over the frames.
+        camera.insert(VolumetricFog {
+            ambient_intensity: 0.0,
+            step_count: 40,
+            jitter: 0.6,
+            ..default()
+        });
+    } else {
+        camera.remove::<VolumetricFog>();
     }
 }
 
@@ -292,5 +462,36 @@ fn follow(
         } else {
             1.2
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wood_has_trees_on_both_sides() {
+        // Looking down the road, towards -z: the right is towards +x.
+        let (at, forward) = (Vec3::ZERO, Vec3::NEG_Z);
+        let mut canopy = Canopy::default();
+        // Nothing around: open country.
+        assert_eq!(canopy.wooded(at, forward), 0.0);
+        // A wood on the right only is an edge, however thick.
+        canopy.squares.insert(Canopy::square(24.0, -8.0), 80);
+        assert_eq!(canopy.sides(at, forward), (0, 80));
+        assert_eq!(canopy.wooded(at, forward), 0.0);
+        // A few trees on the left: a hedge row, not a wood yet.
+        canopy.squares.insert(Canopy::square(-24.0, 8.0), 10);
+        assert_eq!(canopy.sides(at, forward), (10, 80));
+        assert_eq!(canopy.wooded(at, forward), 0.0);
+        // As many as a forest road has on its thinner side: a wood.
+        canopy.squares.insert(Canopy::square(-24.0, -8.0), 12);
+        assert_eq!(canopy.wooded(at, forward), 1.0);
+        // Trees further than the reach do not count.
+        let far = Canopy {
+            squares: HashMap::from([(Canopy::square(200.0, 0.0), 500)]),
+            ..Canopy::default()
+        };
+        assert_eq!(far.sides(at, forward), (0, 0));
     }
 }

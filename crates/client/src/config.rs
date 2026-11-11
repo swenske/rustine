@@ -29,6 +29,47 @@ pub struct RouteSort {
     pub descending: bool,
 }
 
+/// How the game is shown: the window, and what the picture is made with.
+/// What a file does not say is as a first start has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Video {
+    /// The whole screen, without a border.
+    pub fullscreen: bool,
+    /// The window's size when it is not the whole screen; none is the
+    /// game's own choice for the screen it is on.
+    pub size: Option<(u32, u32)>,
+    /// Frames wait for the screen: no tearing, and no more frames than
+    /// the screen shows.
+    pub vsync: bool,
+    /// What is out of focus blurs as through a lens.
+    pub bokeh: bool,
+    /// Corners and creases are a little darker.
+    pub ambient_occlusion: bool,
+    /// The sun draws shafts through the haze, between the trees. Costly.
+    pub light_shafts: bool,
+    /// Shadows drawn finer.
+    pub fine_shadows: bool,
+    /// Light worked out by tracing rays, on a graphics card that can:
+    /// experimental, and from the next start.
+    pub ray_tracing: bool,
+}
+
+impl Default for Video {
+    fn default() -> Self {
+        Self {
+            fullscreen: false,
+            size: None,
+            vsync: true,
+            bokeh: true,
+            ambient_occlusion: true,
+            light_shafts: true,
+            fine_shadows: true,
+            ray_tracing: false,
+        }
+    }
+}
+
 #[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,6 +99,9 @@ pub struct Config {
     /// The order the list of routes was left in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes_sort: Option<RouteSort>,
+    /// The window and the picture.
+    #[serde(default)]
+    pub video: Video,
 }
 
 fn path() -> Option<PathBuf> {

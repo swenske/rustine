@@ -121,9 +121,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the same at every ride and on every machine. What does not move goes
   into the world's own meshes (`life::still`), what moves is drawn from a
   handful of shared meshes. Nothing of it ever stands or moves where a
-  rider can ride (a rider may take the whole width of the road): cars
-  keep to the other roads, what is parked or walks keeps to the verge,
-  and out of the walls.
+  rider can ride (a rider may take the whole width of the road): what is
+  parked or walks keeps to the verge, and out of the walls.
+  `traffic.rs` drives the cars: the other roads are a network (ends that
+  meet are a junction, an end by the rider's road a turning onto it), and
+  a car on the rider's road follows the rules at the top of that file
+  (`manners`, tested): it gives way at a turning, keeps to the half of
+  the road the rider is not on, never overtakes into a car that comes,
+  and is never run into from behind. A change there keeps those true.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without
   administrator rights; `/S /UPDATE /STAY` is what the game runs to update itself
   while it stays open (the installer moves the running game aside and says

@@ -22,6 +22,7 @@ mod rider;
 mod route;
 mod scene;
 mod screenshot;
+mod traffic;
 mod ui;
 mod update;
 mod velodrome;
@@ -220,6 +221,7 @@ fn main() {
             ride::RidePlugin,
             presence::PresencePlugin,
             life::LifePlugin,
+            traffic::TrafficPlugin,
             recorder::RecorderPlugin,
             route::RoutePlugin,
             screenshot::ScreenshotPlugin,

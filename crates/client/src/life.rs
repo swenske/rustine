@@ -44,7 +44,7 @@ const TYRE: u32 = 0x24262a;
 const GLASS: u32 = 0x33414f;
 
 /// A number in [0, 1) from two others: the same every time.
-fn dice(a: u32, b: u32) -> f32 {
+pub(crate) fn dice(a: u32, b: u32) -> f32 {
     let mut h = a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca6b) ^ 0x4c69_6665;
     h ^= h >> 15;
     h = h.wrapping_mul(0x2c1b_3c6d);
@@ -466,7 +466,7 @@ pub struct Path {
 }
 
 impl Path {
-    fn new(points: Vec<Vec3>) -> Option<Self> {
+    pub(crate) fn new(points: Vec<Vec3>) -> Option<Self> {
         let mut at = Vec::with_capacity(points.len());
         let mut so_far = 0.0;
         for (k, point) in points.iter().enumerate() {
@@ -479,12 +479,12 @@ impl Path {
         (points.len() >= 2 && so_far > 1.0).then_some(Self { points, at, closed })
     }
 
-    fn length(&self) -> f32 {
+    pub(crate) fn length(&self) -> f32 {
         *self.at.last().unwrap_or(&0.0)
     }
 
     /// Where the line is `s` metres along, and which way it goes there.
-    fn sample(&self, s: f32) -> (Vec3, Vec3) {
+    pub(crate) fn sample(&self, s: f32) -> (Vec3, Vec3) {
         let s = s.clamp(0.0, self.length());
         let k = self
             .at
@@ -557,11 +557,11 @@ struct Airliner {
 
 /// What a ride on a route brought to life: goes when the ride ends.
 #[derive(Component, Clone, Copy)]
-struct RouteLife;
+pub(crate) struct RouteLife;
 
 /// The meshes living things are drawn from, made once.
 #[derive(Resource)]
-struct Models {
+pub(crate) struct Models {
     walkers: Vec<(Handle<Mesh>, Handle<Mesh>)>,
     dogs: Vec<(Handle<Mesh>, Handle<Mesh>)>,
     cars: Vec<Handle<Mesh>>,
@@ -714,27 +714,18 @@ fn spawn_walker(
         });
 }
 
-/// A car that drives along a line, its lamps on.
-fn spawn_car(
+/// A car, its lamps on, with what drives it.
+pub(crate) fn spawn_car(
     commands: &mut Commands,
     models: &Models,
     material: &Handle<StandardMaterial>,
-    tag: impl Bundle,
-    path: &Arc<Path>,
-    (speed, lane): (f32, f32),
+    driver: impl Bundle,
     k: u32,
 ) {
-    let traveller = Traveller {
-        path: path.clone(),
-        s: dice(k, 21) * path.length(),
-        speed: if dice(k, 22) < 0.5 { speed } else { -speed },
-        right: lane,
-    };
     let body = models.cars[k as usize % models.cars.len()].clone();
     commands
         .spawn((
-            tag,
-            traveller,
+            driver,
             Mesh3d(body),
             MeshMaterial3d(material.clone()),
             Transform::default(),
@@ -824,16 +815,16 @@ fn spawn_airliner(commands: &mut Commands, models: &Models, tag: impl Bundle, k:
 
 /// The points of the road, by the square of ground they are in: to tell
 /// what is close to the road, and where along it.
-struct Roadside {
+pub(crate) struct Roadside {
     squares: HashMap<(i32, i32), Vec<u32>>,
-    points: Vec<Vec2>,
+    pub(crate) points: Vec<Vec2>,
 }
 
 /// The side of those squares, metres.
 const SQUARE_M: f32 = 32.0;
 
 impl Roadside {
-    fn of(route: &Route) -> Self {
+    pub(crate) fn of(route: &Route) -> Self {
         let points: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let mut squares: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
         for (k, p) in points.iter().enumerate() {
@@ -851,7 +842,7 @@ impl Roadside {
 
     /// The point of the road nearest to `p`, if one is within a square or
     /// so: which, and how far.
-    fn nearest(&self, p: Vec2) -> Option<(usize, f32)> {
+    pub(crate) fn nearest(&self, p: Vec2) -> Option<(usize, f32)> {
         let (i, j) = Self::square(p);
         let mut best: Option<(usize, f32)> = None;
         for di in -1..=1 {
@@ -868,7 +859,7 @@ impl Roadside {
     }
 
     /// Whether the road, anywhere along it, comes within `metres` of `p`.
-    fn within(&self, p: Vec2, metres: f32) -> bool {
+    pub(crate) fn within(&self, p: Vec2, metres: f32) -> bool {
         self.nearest(p).is_some_and(|(_, d)| d < metres)
     }
 }
@@ -1068,47 +1059,6 @@ pub fn still(route: &Route) -> FlatMesh {
     m
 }
 
-/// The other roads cars drive on: each as a line on the ground, away
-/// from the rider's own road.
-fn drives(route: &Route, roadside: &Roadside) -> Vec<(Arc<Path>, u8, f32)> {
-    let mut found = Vec::new();
-    for way in &route.ways {
-        if way.kind != Way::ROAD && way.kind != Way::MOTORWAY {
-            continue;
-        }
-        let mut stretch: Vec<Vec3> = Vec::new();
-        let mut stretches = Vec::new();
-        for (k, pair) in way.points.windows(2).enumerate() {
-            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
-            let pieces = (a.distance(b) / 6.0).ceil().max(1.0) as usize;
-            for piece in 0..=pieces {
-                let t = piece as f32 / pieces as f32;
-                let at = a.lerp(b, t);
-                // Well away from where the rider is: a car never crosses
-                // the rider's road.
-                if roadside.within(at, 26.0) {
-                    stretches.push(std::mem::take(&mut stretch));
-                    continue;
-                }
-                let y = match &way.heights {
-                    Some(heights) if heights.len() == way.points.len() => {
-                        heights[k] + (heights[k + 1] - heights[k]) * t
-                    }
-                    _ => route.grid.height(at.x, at.y),
-                };
-                stretch.push(Vec3::new(at.x, y + 0.1, at.y));
-            }
-        }
-        stretches.push(stretch);
-        for stretch in stretches {
-            if let Some(path) = Path::new(stretch).filter(|path| path.length() > 160.0) {
-                found.push((Arc::new(path), way.kind, way.width));
-            }
-        }
-    }
-    found
-}
-
 /// A stretch of verge to walk along, beside the road: as far as no wall
 /// stands in the way.
 fn verge(route: &Route, built: &Built, from: usize, to: usize, side: f32) -> Option<Path> {
@@ -1138,35 +1088,10 @@ fn enter_route(
     let built = Built::of(route);
     let material = &material.0;
     let step = route.step().max(0.5);
-    let (mut cars, mut walkers, mut tractors, mut flights, mut squirrels) = (0, 0, 0, 0, 0);
+    let (mut walkers, mut tractors, mut flights, mut squirrels) = (0, 0, 0, 0);
     // Where the first of each kind is, kilometres along: to go and look.
     let km = |k: usize| k as f32 * step / 1000.0;
     let (mut first_stroll, mut first_tractor, mut first_squirrel) = (None, None, None);
-
-    // Cars on the other roads: more of them, and faster, on a motorway.
-    for (n, (path, kind, width)) in drives(route, &roadside).into_iter().enumerate() {
-        let motorway = kind == Way::MOTORWAY;
-        let apart = if motorway { 260.0 } else { 700.0 };
-        let wanted = ((path.length() / apart).ceil() as u32).min(8);
-        for car in 0..wanted {
-            let seed = (n as u32).wrapping_mul(131).wrapping_add(car);
-            if cars >= 60 || (!motorway && dice(seed, 71) > 0.65) {
-                continue;
-            }
-            let speed = if motorway { 28.0 } else { 12.0 } + dice(seed, 72) * 6.0;
-            let lane = (width / 4.0).clamp(1.0, 2.6);
-            spawn_car(
-                &mut commands,
-                &models,
-                material,
-                RouteLife,
-                &path,
-                (speed, lane),
-                seed,
-            );
-            cars += 1;
-        }
-    }
 
     // People on the paths and the tracks.
     for (n, way) in route.ways.iter().enumerate() {
@@ -1321,7 +1246,7 @@ fn enter_route(
     }
     spawn_airliner(&mut commands, &models, RouteLife, route.line.len() as u32);
     info!(
-        "life on {}: {cars} cars, {walkers} walkers (in a village from km {first_stroll:.1?}), \
+        "life on {}: {walkers} walkers (in a village from km {first_stroll:.1?}), \
          {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \
          squirrels (km {first_squirrel:.1?}), placed in {} ms",
         route.name,
