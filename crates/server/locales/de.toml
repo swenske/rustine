@@ -130,6 +130,15 @@ missing = "Dieser Link ist unvollständig. Öffne den aus der Nachricht, die du 
 pending = "Adresse bestätigt. Jetzt muss ein Administrator dein Konto freigeben: Du bekommst eine Nachricht, sobald es so weit ist."
 changed = "Adresse bestätigt: Sie ist jetzt die Adresse deines Kontos."
 
+[web.strava]
+title = "Strava verknüpfen"
+intro = "Deine Fahrten auf dem Rollentrainer gehen an dein Strava-Konto, sobald sie enden. Dieser Server liest dort nichts: Er kann nur Fahrten hinzufügen."
+confirm = "Mein Konto verknüpfen"
+not_you = "Nicht dein Rustine-Konto? Schließe diese Seite: Es wird nichts verknüpft."
+missing = "Dieser Link ist unvollständig oder abgelaufen. Beginne im Spiel von vorn: Einstellungen, dann „Strava verknüpfen“."
+denied = "Du hast bei Strava abgelehnt: Es wurde nichts verknüpft."
+linked = "Verknüpft. Du kannst diese Seite schließen und zum Spiel zurückkehren."
+
 [web.not_found]
 title = "Seite nicht gefunden"
 heading = "Diese Seite gibt es nicht."
@@ -160,6 +169,7 @@ connections_nothing_else = "Kein Tracker, keine Werbung, nichts, was von einer a
 rides = "Deine Fahrten"
 rides_what = "Wenn eine Fahrt endet, schickt dein Spiel sie an den Server, der sie aufbewahrt: ihr Datum, die Strecke und für jede Sekunde die Distanz, die Geschwindigkeit, die Leistung, die Trittfrequenz, die Herzfrequenz, wenn du einen Brustgurt trägst, die Höhe und die Position auf der Strecke."
 rides_who = "Sie werden nur dir gezeigt. Du kannst eine Fahrt jederzeit im Spiel löschen."
+rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
@@ -172,6 +182,9 @@ who_text = '''Die Person, die diesen Server betreibt: siehe <a href="{base}/ment
 [js]
 passwords_differ = "Die beiden Passwörter sind verschieden."
 no_answer = "Der Server antwortet nicht. Versuch es gleich noch einmal."
+
+[js.strava]
+whose = "Strava mit dem Rustine-Konto von {name} ({username}) verknüpfen?"
 
 [js.refusal]
 wrong_credentials = "Benutzername oder Passwort falsch."
@@ -193,6 +206,10 @@ invalid_url = "Die Adresse muss wie https://rustine.example.org aussehen, ohne e
 handle_taken = "Dieser Kurzname oder diese Adresse steht schon im Verzeichnis."
 not_logged_in = "Melde dich zuerst an."
 other = "Der Server hat abgelehnt. Versuch es gleich noch einmal."
+strava_refused = "Strava wollte dieses Konto nicht verknüpfen. Beginne im Spiel von vorn."
+missing_permission = "Bei Strava muss das Häkchen gesetzt bleiben, das das Hinzufügen von Aktivitäten erlaubt. Beginne im Spiel von vorn."
+strava_unavailable = "Dieser Server hat keine Anwendung bei Strava."
+not_linked = "Dieses Konto ist nicht mit Strava verknüpft."
 
 [js.download]
 megabytes = "{n} MB"

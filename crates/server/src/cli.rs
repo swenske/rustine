@@ -120,6 +120,31 @@ pub struct Options {
     /// administrators accept. Needs --handle and --public-url.
     #[arg(long, env = "RUSTINE_DIRECTORY", global = true)]
     pub directory: bool,
+    /// The identifier of this server's own application at Strava
+    /// (strava.com/settings/api): with its secret, players can link their
+    /// Strava account and have their rides sent there. Needs
+    /// --public-url, whose host is the application's "authorization
+    /// callback domain". See docs/strava.md.
+    #[arg(long, env = "RUSTINE_STRAVA_CLIENT_ID", global = true)]
+    pub strava_client_id: Option<String>,
+    /// The secret of that application: from the environment rather than
+    /// the command line, which others on the machine can read.
+    #[arg(
+        long,
+        env = "RUSTINE_STRAVA_CLIENT_SECRET",
+        hide_env_values = true,
+        global = true
+    )]
+    pub strava_client_secret: Option<String>,
+    /// Where Strava is: only ever something else in tests.
+    #[arg(
+        long,
+        env = "RUSTINE_STRAVA_URL",
+        default_value = crate::strava::SITE,
+        hide = true,
+        global = true
+    )]
+    pub strava_url: String,
 }
 
 impl Options {
@@ -145,6 +170,33 @@ impl Options {
             anyhow::bail!("the public URL must look like https://rustine.example.org, not {url}");
         }
         Ok(Some(url.to_string()))
+    }
+
+    /// This server's application at Strava, when both halves of it are
+    /// given.
+    pub fn strava(&self) -> anyhow::Result<Option<crate::strava::App>> {
+        let given = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+        };
+        match (
+            given(&self.strava_client_id),
+            given(&self.strava_client_secret),
+        ) {
+            (Some(client_id), Some(client_secret)) => Ok(Some(crate::strava::App {
+                client_id,
+                client_secret,
+                site: self.strava_url.trim_end_matches('/').to_string(),
+            })),
+            (None, None) => Ok(None),
+            _ => anyhow::bail!(
+                "an application at Strava is an identifier and a secret: \
+                 --strava-client-id and --strava-client-secret"
+            ),
+        }
     }
 
     /// The name the server gives itself to the SMTP server: its public
@@ -214,11 +266,38 @@ mod tests {
         assert!(with("https://rustine.example.org/play").site().is_err());
         let none = Cli::parse_from(["rustine-server"]).options;
         assert_eq!(none.site().unwrap(), None);
+        assert_eq!(none.strava().unwrap(), None);
         assert_eq!(none.registration, RegistrationArg::Closed);
         let open = Cli::parse_from(["rustine-server", "--registration", "approval"]).options;
         assert_eq!(
             Registration::from(open.registration),
             Registration::Approval
         );
+    }
+
+    #[test]
+    fn an_application_at_strava_is_two_things() {
+        let with = |args: &[&str]| {
+            let mut all = vec!["rustine-server"];
+            all.extend_from_slice(args);
+            Cli::parse_from(all).options
+        };
+        let both = with(&[
+            "--strava-client-id",
+            "1234",
+            "--strava-client-secret",
+            " hush ",
+        ]);
+        let app = both.strava().unwrap().unwrap();
+        assert_eq!(
+            (app.client_id.as_str(), app.client_secret.as_str()),
+            ("1234", "hush")
+        );
+        assert_eq!(app.site, "https://www.strava.com");
+        assert!(with(&["--strava-client-id", "1234"]).strava().is_err());
+        assert!(with(&["--strava-client-secret", "hush"]).strava().is_err());
+        // An empty variable, as a compose file leaves it, is no application.
+        let empty = with(&["--strava-client-id", "", "--strava-client-secret", ""]);
+        assert_eq!(empty.strava().unwrap(), None);
     }
 }

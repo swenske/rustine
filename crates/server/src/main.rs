@@ -15,6 +15,7 @@ mod maintenance;
 mod presence;
 mod ratelimit;
 mod state;
+mod strava;
 #[cfg(test)]
 mod testutil;
 mod web;
@@ -119,6 +120,14 @@ async fn serve(options: Options) -> Result<()> {
         tracing::info!(%handle, "directory of instances kept here");
     }
 
+    let strava = options.strava()?;
+    if strava.is_some() && site.is_none() {
+        bail!("an application at Strava needs --public-url: Strava sends players back to it");
+    }
+    if strava.is_some() {
+        tracing::info!("players can link their Strava account");
+    }
+
     let settings = Settings {
         name: options.name,
         trusted_proxies: options.trusted_proxies,
@@ -130,10 +139,12 @@ async fn serve(options: Options) -> Result<()> {
         registration,
         handle,
         directory: options.directory,
+        strava,
     };
     let state = AppState::new(conn, setup, settings, mailer)?;
     maintenance::spawn(state.clone(), backups);
     presence::spawn(state.clone());
+    strava::spawn(state.clone());
 
     let listener = tokio::net::TcpListener::bind(options.listen)
         .await

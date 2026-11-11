@@ -14,7 +14,7 @@ use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
-    ActivityDetail, ActivitySummary, MAX_SAMPLES, NewActivity, Samples, fit, valid_id,
+    ActivityDetail, ActivitySummary, MAX_SAMPLES, NewActivity, Samples, Source, fit, valid_id,
 };
 use rustine_net::api::ErrorCode;
 use serde::Deserialize;
@@ -108,7 +108,7 @@ pub async fn create(
     if let Some(known) = db::activity_sent(&conn, auth.user.id, &ride.id.to_lowercase())? {
         return Ok((StatusCode::OK, Json(known)));
     }
-    let kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &data)?;
+    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &data)?;
     tracing::info!(
         user = %auth.user.username,
         id = kept.id,
@@ -116,6 +116,18 @@ pub async fn create(
         bytes = data.len(),
         "ride kept"
     );
+    // A ride on a trainer goes on to Strava by itself, for who linked
+    // their account and did not say otherwise. One on the keys, or made
+    // up by the game, only goes when asked.
+    let goes_on = state.settings().strava.is_some()
+        && kept.source == Source::Trainer
+        && db::strava_link(&conn, auth.user.id)?
+            .is_some_and(|row| row.link.auto && !row.link.broken);
+    if goes_on {
+        db::queue_export(&conn, kept.id)?;
+        kept.strava = db::export_of(&conn, kept.id)?;
+        state.exports().notify_one();
+    }
     Ok((StatusCode::CREATED, Json(kept)))
 }
 
@@ -140,15 +152,26 @@ pub async fn list(
     )?))
 }
 
+/// One ride of a rider's, with its samples; none when it is not theirs.
+pub(crate) fn read(
+    state: &AppState,
+    user_id: i64,
+    id: i64,
+) -> anyhow::Result<Option<ActivityDetail>> {
+    let Some((summary, format, data)) = db::activity(&state.db(), user_id, id)? else {
+        return Ok(None);
+    };
+    let samples = expand(format, &data)?;
+    anyhow::ensure!(
+        samples.len() <= MAX_SAMPLES,
+        "ride {id} is longer than rides are"
+    );
+    Ok(Some(ActivityDetail { summary, samples }))
+}
+
 /// One ride of the rider's own, with its samples.
 fn detail(state: &AppState, auth: &Auth, id: i64) -> ApiResult<ActivityDetail> {
-    let (summary, format, data) =
-        db::activity(&state.db(), auth.user.id, id)?.ok_or_else(ApiError::not_found)?;
-    let samples = expand(format, &data)?;
-    if samples.len() > MAX_SAMPLES {
-        return Err(anyhow::anyhow!("ride {id} is longer than rides are").into());
-    }
-    Ok(ActivityDetail { summary, samples })
+    read(state, auth.user.id, id)?.ok_or_else(ApiError::not_found)
 }
 
 pub async fn one(
@@ -178,7 +201,9 @@ pub async fn file(
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
     let ride = detail(&state, &auth, id)?;
-    let bytes = fit(&ride, true);
+    // With where the ride went, unless its rider would rather not say.
+    let position = db::export_position(&state.db(), auth.user.id)?;
+    let bytes = fit(&ride, position);
     let name = HeaderValue::from_str(&format!("attachment; filename=\"rustine-{id}.fit\""))
         .map_err(anyhow::Error::from)?;
     Ok((

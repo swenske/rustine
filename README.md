@@ -120,6 +120,10 @@ and those its players propose and its administrators accept. A game built
 with `RUSTINE_DIRECTORY_URL` offers that list instead of asking for an
 address.
 
+With an application of its own at Strava (`--strava-client-id`,
+`--strava-client-secret`), the server lets its players link their Strava
+account and sends their rides there: [docs/strava.md](docs/strava.md).
+
 The database is copied to `data/backups/` once a day (14 copies kept) and
 before every schema migration; `rustine-server backup FILE` writes a copy
 on demand, with the server running or not. Every option is also an
@@ -167,6 +171,14 @@ on a route says where the road really is; one on the velodrome draws its
 laps at Lurenberg, out in the Atlantic. Rides under a minute or 200 m are
 not kept, nor is anything ridden without an account. A rider's rides are
 shown to nobody else.
+
+Settings, in the menu, is where rides are sent on: on a server that has an
+application at Strava, "Connect with Strava" opens the browser there, then
+on a page of the server that asks to confirm. Rides on a trainer then go
+to Strava by themselves when they end, as virtual rides; the others when
+asked, from their screen, which says where each one stands. The same
+settings say whether what leaves, to Strava and in the FIT file, tells
+where the ride went.
 
 Riding: power comes from the trainer; without one, the Up and Down keys
 set it (`--demo` simulates it, `--simulate-power` does even with a trainer
@@ -270,12 +282,12 @@ are only read and listened to.
    virtual shifting on the trainer, through
    FTMS simulation first, then Zwift's own trainer protocol, which handles
    gear changes in the trainer itself.
-3. **Rides out** *(started)*: rides kept with the account and saved as FIT
-   files marked as virtual rides *(done)*; next, upload to Strava.
-   Strava's OAuth needs a client secret that an open-source app cannot ship,
-   so the token exchange goes through the Rustine server. Garmin Connect
-   offers no upload API to independent apps today: rides are imported there
-   from the FIT file.
+3. **Rides out** *(started)*: rides kept with the account, saved as FIT
+   files marked as virtual rides, and sent to Strava *(done)*. Strava's
+   OAuth needs a client secret that an open-source app cannot ship, so the
+   token exchange goes through the Rustine server, with an application
+   each server registers for itself. Garmin Connect offers no upload API
+   to independent apps today: rides are imported there from the FIT file.
 4. **Video routes**, the first rideable milestone: film a road with a camera
    that records GPS in the video (GoPro HERO8 Black for instance), turn the
    track into a route (elevation from a terrain model, not from the GPS;

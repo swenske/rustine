@@ -93,11 +93,12 @@ pub async fn delete(
     Json(req): Json<DeleteAccount>,
 ) -> ApiResult<StatusCode> {
     confirm_password(&state, &auth.user, req.password).await?;
-    let conn = state.db();
-    if auth.user.is_admin && db::active_admins(&conn)? <= 1 {
+    if auth.user.is_admin && db::active_admins(&state.db())? <= 1 {
         return Err(last_admin());
     }
-    db::delete_user(&conn, auth.user.id)?;
+    // What Strava gave for this account goes back there.
+    crate::strava::unlink(&state, auth.user.id)?;
+    db::delete_user(&state.db(), auth.user.id)?;
     state.room().remove_user(auth.user.id);
     tracing::info!(username = %auth.user.username, "account deleted by its owner");
     Ok(StatusCode::NO_CONTENT)

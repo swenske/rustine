@@ -7,6 +7,7 @@ use rustine_net::api::{
     AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
 };
+use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -91,6 +92,14 @@ impl ApiError {
                 (Some(ErrorCode::TooManyActivities), _) => {
                     t("error.too_many_activities").to_string()
                 }
+                (Some(ErrorCode::StravaUnavailable), _) => {
+                    t("error.strava_unavailable").to_string()
+                }
+                (Some(ErrorCode::StravaRefused), _) => t("error.strava_refused").to_string(),
+                (Some(ErrorCode::MissingPermission), _) => {
+                    t("error.missing_permission").to_string()
+                }
+                (Some(ErrorCode::NotLinked), _) => t("error.not_linked").to_string(),
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
                 _ => tr!("error.refused", message = message),
             },
@@ -300,11 +309,11 @@ impl Client {
         self.get(&format!("/activities/{id}"), Some(token))
     }
 
-    /// Has the server forget a ride.
-    pub fn delete_activity(&self, token: &str, id: i64) -> Result<(), ApiError> {
+    /// Asks, as the logged-in player, for something to be taken away.
+    fn delete(&self, path: &str, token: &str) -> Result<(), ApiError> {
         let resp = self
             .agent
-            .delete(&self.url(&format!("/activities/{id}")))
+            .delete(&self.url(path))
             .header("Authorization", &format!("Bearer {token}"))
             .header("Accept-Language", language().code())
             .call()
@@ -315,6 +324,65 @@ impl Client {
             // An error always has a body: let it speak.
             Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
         }
+    }
+
+    /// Asks, as the logged-in player, for something that takes no word
+    /// more than its address.
+    fn ask<T: DeserializeOwned>(&self, path: &str, token: &str) -> Result<T, ApiError> {
+        let resp = self
+            .agent
+            .post(&self.url(path))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept-Language", language().code())
+            .send_empty()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// Has the server forget a ride.
+    pub fn delete_activity(&self, token: &str, id: i64) -> Result<(), ApiError> {
+        self.delete(&format!("/activities/{id}"), token)
+    }
+
+    /// Where the player's rides go on to, and how.
+    pub fn connections(&self, token: &str) -> Result<Connections, ApiError> {
+        self.get("/connections", Some(token))
+    }
+
+    pub fn set_connections(
+        &self,
+        token: &str,
+        settings: &ConnectionSettings,
+    ) -> Result<Connections, ApiError> {
+        let json = serde_json::to_string(settings).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/connections"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// The way to Strava, to link the player's account there.
+    pub fn strava_link(&self, token: &str) -> Result<LinkStart, ApiError> {
+        self.ask("/connections/strava/link", token)
+    }
+
+    pub fn strava_unlink(&self, token: &str) -> Result<(), ApiError> {
+        self.delete("/connections/strava", token)
+    }
+
+    /// Sends a ride on to Strava.
+    pub fn export_to_strava(&self, token: &str, id: i64) -> Result<Export, ApiError> {
+        self.ask(&format!("/activities/{id}/exports/strava"), token)
+    }
+
+    /// Where a ride sent on to Strava stands.
+    pub fn export_state(&self, token: &str, id: i64) -> Result<Export, ApiError> {
+        self.get(&format!("/activities/{id}/exports/strava"), Some(token))
     }
 
     pub fn logout(&self, token: &str) -> Result<(), ApiError> {

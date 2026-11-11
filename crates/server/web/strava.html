@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="{{lang}}" data-base="{{base}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{strava.title}} · Rustine</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
+  <script src="/strava.js" defer></script>
+</head>
+<body>
+{{>nav}}
+  <main class="card">
+    <h1>{{strava.title}}</h1>
+    <form id="ask" hidden>
+      <p><strong id="whose"></strong></p>
+      <p>{{strava.intro}}</p>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{strava.confirm}}</button></p>
+      <p class="note">{{strava.not_you}}</p>
+    </form>
+    <p class="note" id="missing" hidden>{{strava.missing}}</p>
+    <p class="note" id="denied" hidden>{{strava.denied}}</p>
+    <p class="note good" id="linked" hidden>{{strava.linked}}</p>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
+  </main>
+{{>footer}}
+</body>
+</html>

@@ -8,6 +8,7 @@ mod activities;
 mod hud;
 mod locker;
 mod routes;
+mod settings;
 mod theme;
 mod update;
 
@@ -23,6 +24,7 @@ use rustine_net::api::{
     AccountState, AccountStatus, LoginRequest, Registration, ServerInfo, Session, SetupRequest,
     UserInfo,
 };
+use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{Instance, validate_url};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::version::Version;
@@ -72,9 +74,21 @@ enum Reply {
     /// The rider's latest rides.
     Rides(Result<Vec<ActivitySummary>, ApiError>),
     /// One of them, second by second.
-    Ride(i64, Result<ActivityDetail, ApiError>),
+    Ride(i64, Result<Box<ActivityDetail>, ApiError>),
     /// One of them was to be forgotten.
     RideDeleted(i64, Result<(), ApiError>),
+    /// Where the player's rides go on to.
+    Connections(Result<Connections, ApiError>),
+    /// The way to Strava, to link an account there.
+    LinkStarted(Result<LinkStart, ApiError>),
+    Unlinked(Result<(), ApiError>),
+    /// Where a ride stands at Strava: `asked` when the player sent it
+    /// there, not when the game merely looked.
+    Export {
+        id: i64,
+        asked: bool,
+        answer: Result<Export, ApiError>,
+    },
 }
 
 /// What the menus remember while the player types.
@@ -111,6 +125,8 @@ pub struct Ui {
     tried_from: Option<Screen>,
     /// What was ridden, as far as the server said.
     rides: activities::Rides,
+    /// Where rides go on to, as far as the server said.
+    settings: settings::Settings,
     /// The call the screen waits for: one at a time.
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
     /// Calls nothing waits for: their answers change what a screen shows
@@ -188,13 +204,30 @@ impl Ui {
         self.rides.shown = Some(activities::Shown::new(ride));
         self.error = None;
         if let Some(token) = token {
-            self.run_quietly(move || Reply::Ride(id, Client::new(&server).activity(&token, id)));
+            self.run_quietly(move || {
+                Reply::Ride(id, Client::new(&server).activity(&token, id).map(Box::new))
+            });
         }
+    }
+
+    /// Asks where the player's rides go on to.
+    fn fetch_connections(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Connections(Client::new(&server).connections(&token)));
+    }
+
+    /// Changes it.
+    fn set_connections(&mut self, token: String, change: ConnectionSettings) {
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Connections(Client::new(&server).set_connections(&token, &change))
+        });
     }
 
     /// What the menus knew of a session is not the next one's.
     fn forget_session(&mut self) {
         self.quiet.clear();
+        self.settings = settings::Settings::default();
         self.rides = activities::Rides {
             sent_seen: self.rides.sent_seen,
             ..Default::default()
@@ -252,7 +285,8 @@ fn preview_ride(
 }
 
 /// `--preview latest`: from the menu to the rider's latest ride, as soon
-/// as the server has said which it is.
+/// as the server has said which it is. `--preview connections`: from the
+/// menu to the account's own settings.
 #[cfg(debug_assertions)]
 fn preview_latest(
     args: Res<Args>,
@@ -262,7 +296,18 @@ fn preview_latest(
     mut next: ResMut<NextState<Screen>>,
     mut done: Local<bool>,
 ) {
-    if *done || args.preview.as_deref() != Some("latest") || *screen.get() != Screen::Menu {
+    if *done || *screen.get() != Screen::Menu {
+        return;
+    }
+    if args.preview.as_deref() == Some("connections") {
+        *done = true;
+        if let Some(token) = config.token.clone() {
+            ui.fetch_connections(token);
+        }
+        next.set(Screen::Settings);
+        return;
+    }
+    if args.preview.as_deref() != Some("latest") {
         return;
     }
     let latest = ui.rides.latest.as_ref().and_then(|rides| rides.first());
@@ -296,7 +341,7 @@ fn first_screen(
     if let Some(screen) = args
         .preview
         .as_deref()
-        .filter(|screen| !matches!(*screen, "ride" | "latest"))
+        .filter(|screen| !matches!(*screen, "ride" | "latest" | "connections"))
     {
         if screen == "locker" {
             next.set(Screen::Locker);
@@ -324,21 +369,23 @@ fn first_screen(
             next.set(Screen::Routes);
             return;
         }
-        if screen == "rides" || screen == "activity" {
-            // Somebody who rode, on a server that kept it.
+        if matches!(screen, "rides" | "activity" | "settings" | "settings-new") {
+            // Somebody who rode, on a server that kept it and has an
+            // application at Strava.
             ui.rides = activities::preview();
+            ui.settings = settings::preview(screen != "settings-new");
             ui.user =
                 serde_json::from_str(r#"{"username":"lea","display_name":"Léa","is_admin":false}"#)
                     .ok();
             ui.server_info = serde_json::from_str(
-                r#"{"name":"Rustine","version":"0","initialized":true,"activities":true}"#,
+                r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true}"#,
             )
             .ok();
             ui.server = "rustine.example.org".to_string();
-            next.set(if screen == "rides" {
-                Screen::Menu
-            } else {
-                Screen::Activity
+            next.set(match screen {
+                "rides" => Screen::Menu,
+                "activity" => Screen::Activity,
+                _ => Screen::Settings,
             });
             return;
         }
@@ -470,6 +517,7 @@ fn rides_of_the_session(ui: &mut Ui, config: &Config, recorder: &Recorder) {
     };
     if ui.keeps_rides() {
         ui.fetch_rides(token.clone());
+        ui.fetch_connections(token.clone());
         recorder.send_waiting(server, token, username);
     }
 }
@@ -586,7 +634,7 @@ fn answer(
         Reply::Ride(id, answer) => {
             if let Some(shown) = ui.rides.shown.as_mut().filter(|s| s.summary.id == id) {
                 match answer {
-                    Ok(detail) => shown.detail = Some(detail),
+                    Ok(detail) => shown.detail = Some(*detail),
                     Err(e) => shown.failed = Some(e.message()),
                 }
             }
@@ -603,6 +651,31 @@ fn answer(
             }
         }
         Reply::RideDeleted(_, Err(e)) => ui.error = Some(e.message()),
+        Reply::Connections(Ok(connections)) => {
+            ui.settings.connections = Some(connections);
+            ui.settings.failed = false;
+            // The link shows: the wait for the browser is over.
+            if ui.settings.linked() {
+                ui.settings.linking = false;
+            }
+        }
+        Reply::Connections(Err(e)) => {
+            warn!("connections: {}", e.message());
+            ui.settings.failed = ui.settings.connections.is_none();
+        }
+        Reply::LinkStarted(Ok(start)) => ui.settings.open = Some(start.url),
+        Reply::Unlinked(Ok(())) => {
+            if let Some(connections) = &mut ui.settings.connections {
+                connections.strava = None;
+            }
+        }
+        Reply::LinkStarted(Err(e)) | Reply::Unlinked(Err(e)) => ui.error = Some(e.message()),
+        Reply::Export { id, answer, asked } => match answer {
+            Ok(export) => ui.rides.set_export(id, export),
+            Err(e) if asked => ui.error = Some(e.message()),
+            // A look that gave nothing: the next one may.
+            Err(_) => {}
+        },
         Reply::Me(Err(e)) => {
             ui.forget_session();
             if e.is_unauthorized() {
@@ -865,6 +938,7 @@ fn draw(
         }
         Screen::Locker => locker::locker(ctx, ui_state, &mut config, &footer, &mut next),
         Screen::Activity => activities::activity(ctx, ui_state, &config, &footer, &mut next),
+        Screen::Settings => settings::settings(ctx, ui_state, &config, &footer, &mut next),
         Screen::Register => account::register(ctx, ui_state, &footer, &mut next),
         Screen::Account => account::status(ctx, ui_state, &footer, &mut next),
         Screen::Login => {
@@ -955,6 +1029,13 @@ fn draw(
                         if ui.button(t("menu.locker")).clicked() {
                             ui_state.notice = None;
                             next.set(Screen::Locker);
+                        }
+                        if ui_state.keeps_rides() && ui.button(t("menu.settings")).clicked() {
+                            ui_state.error = None;
+                            if let Some(token) = token.clone() {
+                                ui_state.fetch_connections(token);
+                            }
+                            next.set(Screen::Settings);
                         }
                         if is_admin && ui.button(t("menu.administration")).clicked() {
                             ui.ctx()
@@ -1137,6 +1218,7 @@ mod tests {
             handle: None,
             directory: false,
             activities: false,
+            strava: false,
         };
         assert_eq!(newer_game_needed(&info(None), "0.1.0"), None);
         assert_eq!(

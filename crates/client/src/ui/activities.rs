@@ -8,8 +8,10 @@ use bevy::prelude::NextState;
 use bevy_egui::egui::{self, Color32, RichText, Sense, Stroke};
 use directories::{ProjectDirs, UserDirs};
 use rustine_net::activity::{ActivityDetail, ActivitySummary, Samples, Source, fit};
+use rustine_net::connections::{Export, ExportError, ExportState};
 
 use super::routes::line;
+use super::settings::{STRAVA, strava_page};
 use super::theme::{ACCENT, Footer, FooterAction, MUTED, card, primary, show_error};
 use super::{Reply, Ui};
 use crate::Screen;
@@ -68,6 +70,9 @@ pub struct Shown {
     confirm: bool,
     /// Where its file was saved.
     notice: Option<String>,
+    /// When to ask again where it stands at Strava, while it is on its
+    /// way there.
+    next_look: f64,
 }
 
 impl Shown {
@@ -78,7 +83,38 @@ impl Shown {
             failed: None,
             confirm: false,
             notice: None,
+            next_look: 0.0,
         }
+    }
+}
+
+impl Rides {
+    /// A ride's standing at Strava changed: wherever the ride shows.
+    pub fn set_export(&mut self, id: i64, export: Export) {
+        if let Some(shown) = self.shown.as_mut().filter(|s| s.summary.id == id) {
+            shown.summary.strava = Some(export.clone());
+        }
+        let listed = self.latest.iter_mut().flatten().find(|ride| ride.id == id);
+        if let Some(ride) = listed {
+            ride.strava = Some(export);
+        }
+    }
+}
+
+/// Seconds between two looks at a ride on its way to Strava.
+const LOOK_EVERY_S: f64 = 3.0;
+
+/// Why a ride is not at Strava, in the player's words.
+fn failure(export: &Export) -> String {
+    match export.error {
+        Some(ExportError::NotLinked) => t("activity.strava_not_linked").to_string(),
+        Some(ExportError::Unauthorized) => t("activity.strava_unauthorized").to_string(),
+        Some(ExportError::Unreachable) => t("activity.strava_unreachable").to_string(),
+        Some(ExportError::Refused) => match export.detail.as_deref() {
+            Some(detail) => tr!("activity.strava_refused", detail = detail),
+            None => t("activity.strava_failed").to_string(),
+        },
+        Some(ExportError::Unknown) | None => t("activity.strava_failed").to_string(),
     }
 }
 
@@ -346,12 +382,13 @@ fn file_name(ride: &ActivitySummary) -> String {
     )
 }
 
-/// Writes the ride as a FIT file, and says where.
-fn save(detail: &ActivityDetail) -> Result<PathBuf, String> {
+/// Writes the ride as a FIT file, with or without where it went, and
+/// says where the file is.
+fn save(detail: &ActivityDetail, position: bool) -> Result<PathBuf, String> {
     let dir = export_dir().ok_or_else(|| "no directory".to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(file_name(&detail.summary));
-    fs::write(&path, fit(detail, true)).map_err(|e| e.to_string())?;
+    fs::write(&path, fit(detail, position)).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
@@ -364,6 +401,10 @@ enum Asked {
     Delete,
     Keep,
     Back,
+    /// To Strava: for the first time, or again.
+    Send,
+    /// The ride's page at Strava.
+    View,
 }
 
 /// One ride: what it adds up to, how it went, and what to do with it.
@@ -375,6 +416,30 @@ pub fn activity(
     next: &mut NextState<Screen>,
 ) -> Option<FooterAction> {
     let busy = state.busy();
+    let now = ctx.input(|input| input.time);
+    let session = config.server.clone().zip(config.token.clone());
+    // A ride on its way to Strava: asked after until it is there.
+    let look = state.rides.shown.as_mut().and_then(|shown| {
+        let on_its_way = shown
+            .summary
+            .strava
+            .as_ref()
+            .is_some_and(|export| export.state == ExportState::Queued);
+        (on_its_way && now >= shown.next_look).then(|| {
+            shown.next_look = now + LOOK_EVERY_S;
+            shown.summary.id
+        })
+    });
+    if let Some((id, (server, token))) = look.zip(session.clone()) {
+        state.run_quietly(move || Reply::Export {
+            id,
+            asked: false,
+            answer: Client::new(&server).export_state(&token, id),
+        });
+    }
+    let offered = state.server_info.as_ref().is_some_and(|info| info.strava);
+    let linked = state.settings.linked();
+    let position = state.settings.with_position();
     let Some(shown) = &state.rides.shown else {
         next.set(Screen::Menu);
         return None;
@@ -411,6 +476,52 @@ pub fn activity(
                 }
             });
         } else {
+            if offered {
+                let small = |text: &str| RichText::new(text).small().color(MUTED);
+                let send = |ui: &mut egui::Ui, label: &str| {
+                    ui.add_enabled(linked && !busy, egui::Button::new(label))
+                        .clicked()
+                };
+                match ride.strava.as_ref().map(|export| (export, export.state)) {
+                    Some((_, ExportState::Queued)) => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(RichText::new(t("activity.strava_queued")).color(MUTED));
+                        });
+                    }
+                    Some((_, ExportState::Sent)) => {
+                        ui.horizontal(|ui| {
+                            ui.label(t("activity.strava_sent"));
+                            // In Strava's own colour: a link's would hide it.
+                            let view = RichText::new(t("activity.strava_view"))
+                                .color(STRAVA)
+                                .strong()
+                                .underline();
+                            let link = egui::Label::new(view).sense(Sense::click());
+                            let shown =
+                                ui.add(link).on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if shown.clicked() {
+                                asked = Asked::View;
+                            }
+                        });
+                    }
+                    Some((export, ExportState::Failed)) => {
+                        ui.label(small(&failure(export)));
+                        if send(ui, t("activity.strava_again")) {
+                            asked = Asked::Send;
+                        }
+                    }
+                    Some((_, ExportState::Unknown)) => {}
+                    None if linked => {
+                        if send(ui, t("activity.strava_send")) {
+                            asked = Asked::Send;
+                        }
+                    }
+                    None => {
+                        ui.label(small(t("activity.strava_hint")));
+                    }
+                }
+            }
             if primary(ui, t("activity.save"), shown.detail.is_some()) {
                 asked = Asked::Save;
             }
@@ -445,7 +556,7 @@ pub fn activity(
                 .shown
                 .as_ref()
                 .and_then(|shown| shown.detail.as_ref())
-                .map(save);
+                .map(|detail| save(detail, position));
             match saved {
                 Some(Ok(path)) => {
                     if let Some(dir) = path.parent() {
@@ -461,10 +572,31 @@ pub fn activity(
             }
         }
         Asked::Delete => {
-            if let (Some(server), Some(token)) = (config.server.clone(), config.token.clone()) {
+            if let Some((server, token)) = session {
                 state.run(move || {
                     Reply::RideDeleted(id, Client::new(&server).delete_activity(&token, id))
                 });
+            }
+        }
+        Asked::Send => {
+            if let Some((server, token)) = session {
+                state.run(move || Reply::Export {
+                    id,
+                    asked: true,
+                    answer: Client::new(&server).export_to_strava(&token, id),
+                });
+            }
+        }
+        Asked::View => {
+            let page = state
+                .rides
+                .shown
+                .as_ref()
+                .and_then(|shown| shown.summary.strava.as_ref())
+                .and_then(|export| export.url.clone());
+            // A ride's page at Strava is at Strava: nothing else is opened.
+            if let Some(url) = page.filter(|url| strava_page(url)) {
+                ctx.open_url(egui::OpenUrl::new_tab(url));
             }
         }
     }
@@ -517,6 +649,7 @@ pub fn preview() -> Rides {
             avg_cadence_rpm: totals.avg_cadence_rpm,
             energy_kj: totals.energy_kj,
             has_position: samples.has_position(),
+            strava: None,
         }
     };
     // Shorter ones, and one on the track: no hill there.
@@ -536,7 +669,12 @@ pub fn preview() -> Rides {
     // Tuesday 10 November 2026, 18:42 in Paris, and the days before.
     let evening = 1_794_332_520;
     let day = 86_400;
-    let hills = ride(5, "La corniche", evening, Source::Trainer, &samples);
+    let mut hills = ride(5, "La corniche", evening, Source::Trainer, &samples);
+    hills.strava = Some(Export {
+        state: ExportState::Sent,
+        url: Some("https://www.strava.com/activities/1".to_string()),
+        ..Export::default()
+    });
     let latest = vec![
         hills.clone(),
         ride(
@@ -607,7 +745,47 @@ mod tests {
             avg_cadence_rpm: Some(88),
             energy_kj: 703,
             has_position: true,
+            strava: None,
         }
+    }
+
+    #[test]
+    fn a_ride_that_did_not_get_to_strava_says_why() {
+        let failed = |error, detail: Option<&str>| Export {
+            state: ExportState::Failed,
+            error,
+            detail: detail.map(str::to_string),
+            ..Export::default()
+        };
+        assert_eq!(
+            failure(&failed(
+                Some(ExportError::Refused),
+                Some("The file is empty")
+            )),
+            "Strava n'en a pas voulu : The file is empty"
+        );
+        assert_eq!(
+            failure(&failed(Some(ExportError::Unauthorized), None)),
+            "Pas envoyée : Strava ne reconnaît plus le lien. Relie ton compte dans Paramètres."
+        );
+        // What a newer server says, or says nothing of, is still a failure.
+        for odd in [Some(ExportError::Unknown), None, Some(ExportError::Refused)] {
+            assert_eq!(failure(&failed(odd, None)), "Pas envoyée vers Strava.");
+        }
+        // The news reaches the ride wherever it shows.
+        let mut rides = Rides {
+            latest: Some(vec![ride()]),
+            shown: Some(Shown::new(ride())),
+            ..Rides::default()
+        };
+        let sent = Export {
+            state: ExportState::Sent,
+            ..Export::default()
+        };
+        rides.set_export(7, sent.clone());
+        rides.set_export(8, failed(None, None));
+        assert_eq!(rides.shown.unwrap().summary.strava, Some(sent.clone()));
+        assert_eq!(rides.latest.unwrap()[0].strava, Some(sent));
     }
 
     #[test]

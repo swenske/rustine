@@ -80,6 +80,19 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   What a server stores about people is said on its privacy page
   (`web.privacy` in the catalogues): a change to one is a change to the
   other.
+  `strava.rs` and `api/connections.rs` send rides on to Strava
+  (`rustine_net::connections`, `docs/strava.md`), with the application a
+  server's administrator registered. A linking starts in the game and
+  ends on the website's `/strava` page, which names the account and
+  links nothing before a click: what Strava sends back does not say who
+  started. Strava's tokens stay in the database: never in an answer,
+  never in the log, and given back to Strava when a link or an account
+  goes. Calls to Strava block: on the blocking pool, and never while
+  holding the database (`state.db()` is not re-entrant: a function that
+  takes it says so). Rides on their way are a queue in the database,
+  worked by one task; the tests talk to a Strava of their own
+  (`api/strava_flows.rs`), which is also how a new call to Strava gets
+  tested.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. A rider (`rider.rs`) has
@@ -93,7 +106,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`rides/<id>.rec` in the data directory), locked while it is written,
   sent when the ride ends or at the next login, and deleted once the
   server has it; a journal is only ever sent to the server and the
-  account it was ridden for. The menus make two kinds of calls
+  account it was ridden for. `ui/settings.rs` is where a player links
+  Strava: the game opens the address the server gives only when it is
+  Strava's own, and never sees a token. The menus make two kinds of calls
   (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
   with a spinner) and those nothing waits for (`Ui::run_quietly`), which
   go with the session. Bevy's

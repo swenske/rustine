@@ -138,9 +138,9 @@ pub async fn delete(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     not_self_nor_last_admin(&state, admin.id, id)?;
-    let conn = state.db();
-    let user = db::admin_user(&conn, id)?.ok_or_else(ApiError::not_found)?;
-    db::delete_user(&conn, id)?;
+    let user = db::admin_user(&state.db(), id)?.ok_or_else(ApiError::not_found)?;
+    crate::strava::unlink(&state, id)?;
+    db::delete_user(&state.db(), id)?;
     state.room().remove_user(id);
     tracing::info!(username = %user.username, by = %admin.username, "account deleted");
     Ok(StatusCode::NO_CONTENT)

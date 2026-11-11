@@ -19,6 +19,7 @@
 //! adds up to is worked out by whoever holds the samples, never taken from
 //! the other side: [`Samples::totals`].
 
+use crate::connections::Export;
 use rustine_proto::fit;
 use serde::{Deserialize, Serialize};
 
@@ -272,6 +273,9 @@ pub struct ActivitySummary {
     /// Whether it says where on Earth it went.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_position: bool,
+    /// Where it stands at Strava, once it was sent there or was to be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strava: Option<Export>,
 }
 
 /// A ride with its samples.
@@ -461,6 +465,7 @@ mod tests {
                 avg_cadence_rpm: Some(90),
                 energy_kj: 24,
                 has_position: true,
+                strava: None,
             },
             samples: ride(),
         };

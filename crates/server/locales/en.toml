@@ -130,6 +130,15 @@ missing = "This link is incomplete. Open the one from the message you received, 
 pending = "Address confirmed. An administrator now has to approve your account: you will get a message as soon as it is done."
 changed = "Address confirmed: it is now your account's address."
 
+[web.strava]
+title = "Link Strava"
+intro = "Your rides on the trainer will go to your Strava account as soon as they end. This server reads nothing there: it can only add rides."
+confirm = "Link my account"
+not_you = "Not your Rustine account? Close this page: nothing will be linked."
+missing = "This link is incomplete or has expired. Start again from the game: Settings, then “Link Strava”."
+denied = "You said no at Strava: nothing was linked."
+linked = "Linked. You can close this page and go back to the game."
+
 [web.not_found]
 title = "Page not found"
 heading = "This page does not exist."
@@ -160,6 +169,7 @@ connections_nothing_else = "No tracker, no advertising, nothing loaded from anot
 rides = "Your rides"
 rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route."
 rides_who = "They are shown to you only. You can delete one from the game at any time."
+rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
@@ -172,6 +182,9 @@ who_text = '''The person who runs this server: see the <a href="{base}/mentions-
 [js]
 passwords_differ = "The two passwords differ."
 no_answer = "The server does not answer. Try again in a moment."
+
+[js.strava]
+whose = "Link Strava with the Rustine account of {name} ({username})?"
 
 [js.refusal]
 wrong_credentials = "Wrong user name or password."
@@ -193,6 +206,10 @@ invalid_url = "The address must look like https://rustine.example.org, with noth
 handle_taken = "This short name or this address is already in the directory."
 not_logged_in = "Log in first."
 other = "The server refused. Try again in a moment."
+strava_refused = "Strava would not link this account. Start again from the game."
+missing_permission = "At Strava, the box that lets activities be added must stay ticked. Start again from the game."
+strava_unavailable = "This server has no application at Strava."
+not_linked = "This account is not linked with Strava."
 
 [js.download]
 megabytes = "{n} MB"

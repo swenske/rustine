@@ -20,8 +20,8 @@ use crate::mail::Mail;
 use crate::state::Settings;
 use crate::testutil::{TestServer, parse};
 
-const SITE: &str = "https://rustine.example.org";
-const PASSWORD: &str = "a long password";
+pub(super) const SITE: &str = "https://rustine.example.org";
+pub(super) const PASSWORD: &str = "a long password";
 
 /// A server that takes new accounts.
 fn open_server() -> TestServer {
@@ -35,7 +35,7 @@ fn open_server() -> TestServer {
 
 impl TestServer {
     /// Creates the administrator, with an address, and logs them in.
-    async fn admin(&self) -> Session {
+    pub(super) async fn admin(&self) -> Session {
         let body = json!({ "code": self.code, "username": "seb", "password": PASSWORD, "email": "seb@example.org" });
         let (status, session) = self.call("POST", "/setup", None, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED);
@@ -53,7 +53,7 @@ impl TestServer {
     }
 
     /// Asks for an account, verifies its address and has it approved.
-    async fn player(&self, admin: &Session, username: &str) -> Session {
+    pub(super) async fn player(&self, admin: &Session, username: &str) -> Session {
         let (status, _) = self
             .register(username, &format!("{username}@example.org"))
             .await;
@@ -97,7 +97,7 @@ impl TestServer {
         parse(users)
     }
 
-    async fn id_of(&self, admin: &Session, username: &str) -> i64 {
+    pub(super) async fn id_of(&self, admin: &Session, username: &str) -> i64 {
         self.users(admin, "")
             .await
             .into_iter()
@@ -107,7 +107,7 @@ impl TestServer {
     }
 }
 
-fn code(answer: Value) -> Option<ErrorCode> {
+pub(super) fn code(answer: Value) -> Option<ErrorCode> {
     parse::<ErrorBody>(answer).code
 }
 
@@ -1161,7 +1161,7 @@ async fn a_cookie_only_opens_the_track_to_this_sites_pages() {
 }
 
 /// A ride of so many seconds at 9 m/s and 200 W, under its own name.
-fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
+pub(super) fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
         id: format!("{name:032x}"),
@@ -1184,7 +1184,7 @@ fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
     }
 }
 
-fn sent(ride: &NewActivity) -> Option<Value> {
+pub(super) fn sent(ride: &NewActivity) -> Option<Value> {
     Some(serde_json::to_value(ride).unwrap())
 }
 

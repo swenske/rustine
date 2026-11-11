@@ -87,9 +87,10 @@ pub struct Args {
     /// Open on a screen that otherwise takes a server and an account in
     /// the right state to reach, to look at it: `update`, `register`,
     /// `unverified`, `pending`, `directory`, `locker`, `routes`, `rides`
-    /// (the menu of somebody who rode) or `activity`; `ride` starts a ride
-    /// as soon as the menu is reached, `latest` opens the latest ride.
-    /// Development builds only.
+    /// (the menu of somebody who rode), `activity`, `settings` or
+    /// `settings-new` (before Strava is linked); `ride` starts a ride as
+    /// soon as the menu is reached, `latest` opens the latest ride,
+    /// `connections` the account's settings. Development builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
@@ -117,6 +118,8 @@ pub enum Screen {
     Locker,
     /// One of the rider's rides, looked at closely.
     Activity,
+    /// Where rides go on to: Strava, and what they say.
+    Settings,
     Ride,
 }
 

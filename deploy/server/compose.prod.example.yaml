@@ -8,7 +8,7 @@
 #   docker compose exec rustine-server rustine-server backup /data/backups/now.db
 services:
   rustine-server:
-    image: rustine-server:0.14.0
+    image: rustine-server:0.15.0
     restart: unless-stopped
     # The host's network, so that the server sees the proxy's real address;
     # it listens on RUSTINE_LISTEN. Let only the proxy reach that port.
@@ -42,4 +42,10 @@ services:
       # it keeps a directory of instances (/annuaire).
       # RUSTINE_HANDLE: example
       # RUSTINE_DIRECTORY: "true"
+      # This server's own application at Strava, so that players can have
+      # their rides sent there (docs/strava.md). Both come from a .env file
+      # next to this one, readable by you alone: the secret has no place
+      # in a file that gets copied around.
+      # RUSTINE_STRAVA_CLIENT_ID: "${RUSTINE_STRAVA_CLIENT_ID}"
+      # RUSTINE_STRAVA_CLIENT_SECRET: "${RUSTINE_STRAVA_CLIENT_SECRET}"
       RUST_LOG: info

@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use rusqlite::Connection;
 use rustine_net::api::{ErrorCode, Registration, Session};
 use rustine_net::version::Version;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::auth::{self, SetupCode};
 use crate::db::{self, User};
@@ -47,6 +47,9 @@ pub struct Settings {
     pub handle: Option<String>,
     /// Whether this server keeps a directory of instances.
     pub directory: bool,
+    /// This server's application at Strava, when it has one: its players
+    /// can then link their account there.
+    pub strava: Option<crate::strava::App>,
 }
 
 #[derive(Clone)]
@@ -66,6 +69,8 @@ struct Inner {
     mailer: Mailer,
     limiter: Limiter,
     room: Room,
+    /// Wakes what sends rides on when one is put on its way.
+    exports: Notify,
 }
 
 impl AppState {
@@ -85,6 +90,7 @@ impl AppState {
                 mailer,
                 limiter: Limiter::default(),
                 room: Room::default(),
+                exports: Notify::new(),
             }),
         })
     }
@@ -92,6 +98,11 @@ impl AppState {
     /// The riders on the track.
     pub fn room(&self) -> &Room {
         &self.inner.room
+    }
+
+    /// Told when a ride is put on its way to a training site.
+    pub fn exports(&self) -> &Notify {
+        &self.inner.exports
     }
 
     pub fn mailer(&self) -> &Mailer {

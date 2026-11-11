@@ -4,12 +4,16 @@
 mod account;
 mod activities;
 mod admin;
+mod connections;
 #[cfg(test)]
 mod flows;
 mod register;
 mod server;
 mod session;
+#[cfg(test)]
+mod strava_flows;
 
+pub(crate) use activities::read as read_activity;
 pub use register::UNVERIFIED_SECONDS;
 
 use axum::Router;
@@ -56,6 +60,15 @@ pub fn router() -> Router<AppState> {
             get(activities::one).delete(activities::delete),
         )
         .route("/activities/{id}/fit", get(activities::file))
+        .route(
+            "/activities/{id}/exports/strava",
+            post(connections::export).get(connections::export_state),
+        )
+        .route("/connections", get(connections::get).put(connections::put))
+        .route("/connections/strava", delete(connections::unlink))
+        .route("/connections/strava/link", post(connections::link))
+        .route("/connections/strava/pending", post(connections::pending))
+        .route("/connections/strava/callback", post(connections::callback))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))

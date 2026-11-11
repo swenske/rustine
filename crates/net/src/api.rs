@@ -22,7 +22,8 @@
 //! | POST   | `/admin/users/{id}/{approve,reject,disable,enable}` | – | [`AdminUser`] |
 //! | DELETE | `/admin/users/{id}`  | –                    | 204                    |
 //!
-//! A player's rides are in [`crate::activity`] (`/activities…`), riding
+//! A player's rides are in [`crate::activity`] (`/activities…`), where
+//! they go on to in [`crate::connections`] (`/connections…`), riding
 //! together in [`crate::ride`] (`/ride/ws`).
 //!
 //! Errors carry an [`ErrorBody`]. The game authenticates with
@@ -72,6 +73,11 @@ pub struct ServerInfo {
     /// does not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activities: bool,
+    /// Whether this server's players can link their Strava account
+    /// (`rustine_net::connections`): it takes an application of the
+    /// server's own at Strava.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strava: bool,
 }
 
 /// How a server takes new players.
@@ -275,6 +281,15 @@ pub enum ErrorCode {
     InvalidActivity,
     /// This account keeps as many rides as a server lets it.
     TooManyActivities,
+    /// This server has no application at Strava: nothing to link with.
+    StravaUnavailable,
+    /// Strava would not link: a code it does not know, or its own trouble.
+    StravaRefused,
+    /// The member did not let the application add rides: nothing to link
+    /// for.
+    MissingPermission,
+    /// The account is not linked with the site, or no longer.
+    NotLinked,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,
@@ -307,6 +322,7 @@ mod tests {
         assert_eq!(info.min_client, None);
         assert_eq!(info.registration, Registration::Closed);
         assert!(!info.activities);
+        assert!(!info.strava);
         let user: UserInfo =
             serde_json::from_str(r#"{"username":"seb","display_name":"Seb","is_admin":true}"#)
                 .unwrap();

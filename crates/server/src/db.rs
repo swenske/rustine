@@ -9,6 +9,7 @@ use rustine_i18n::Lang;
 use rustine_net::activity::{ActivitySummary, NewActivity, Source, Totals};
 use rustine_net::api::{AccountState, AdminUser, UserInfo};
 use rustine_net::appearance::Appearance;
+use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
 
 /// Sessions last 30 days.
@@ -117,6 +118,48 @@ const MIGRATIONS: &[&str] = &[
         format      INTEGER NOT NULL,
         data        BLOB NOT NULL
     );
+",
+    // Rides sent on to Strava (`rustine_net::connections`). A linking in
+    // progress is a state handed to the site and back, kept as its hash;
+    // a link is what the site gave to act for its member: the tokens are
+    // kept as they are, the server has to use them, and they never leave
+    // through the API. An export is a ride on its way there, or there.
+    r"
+    ALTER TABLE users ADD COLUMN export_position INTEGER NOT NULL DEFAULT 1;
+    CREATE TABLE link_states (
+        state_hash TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        service    TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE strava_links (
+        user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        athlete_id    INTEGER NOT NULL,
+        athlete_name  TEXT NOT NULL,
+        access_token  TEXT NOT NULL,
+        refresh_token TEXT NOT NULL,
+        expires_at    INTEGER NOT NULL,
+        auto          INTEGER NOT NULL DEFAULT 1,
+        broken        INTEGER NOT NULL DEFAULT 0,
+        linked_at     INTEGER NOT NULL
+    );
+    CREATE TABLE activity_exports (
+        activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+        service     TEXT NOT NULL,
+        -- queued, sent or failed.
+        state       TEXT NOT NULL,
+        attempts    INTEGER NOT NULL DEFAULT 0,
+        next_try_at INTEGER NOT NULL,
+        -- The site's number for the file once it has it, then for the ride.
+        upload_id   INTEGER,
+        remote_id   INTEGER,
+        error       TEXT,
+        detail      TEXT,
+        updated_at  INTEGER NOT NULL,
+        PRIMARY KEY (activity_id, service)
+    );
+    CREATE INDEX activity_exports_due ON activity_exports(state, next_try_at);
 ",
 ];
 
@@ -456,7 +499,11 @@ pub fn delete_user(conn: &Connection, id: i64) -> Result<()> {
 
 const ACTIVITY_COLUMNS: &str = "id, started_at, utc_offset_s, title, route, country, source, \
      elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, avg_heart_bpm, \
-     max_heart_bpm, avg_cadence_rpm, energy_kj, has_position";
+     max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, state, remote_id, error, detail";
+/// Where they are read from: a ride, and where it stands at Strava when it
+/// was sent there. No column has the same name in both.
+const ACTIVITY_TABLES: &str =
+    "activities LEFT JOIN activity_exports ON activity_id = id AND service = 'strava'";
 
 fn activity_from(row: &Row) -> rusqlite::Result<ActivitySummary> {
     Ok(ActivitySummary {
@@ -478,6 +525,47 @@ fn activity_from(row: &Row) -> rusqlite::Result<ActivitySummary> {
         avg_cadence_rpm: row.get(15)?,
         energy_kj: row.get(16)?,
         has_position: row.get(17)?,
+        strava: export_from(row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?),
+    })
+}
+
+fn export_error_str(error: ExportError) -> &'static str {
+    match error {
+        ExportError::NotLinked => "not_linked",
+        ExportError::Unauthorized => "unauthorized",
+        ExportError::Refused => "refused",
+        ExportError::Unreachable => "unreachable",
+        ExportError::Unknown => "unknown",
+    }
+}
+
+/// An export as the API tells it, from what its row holds.
+fn export_from(
+    state: Option<String>,
+    remote_id: Option<i64>,
+    error: Option<String>,
+    detail: Option<String>,
+) -> Option<Export> {
+    let state = match state?.as_str() {
+        "queued" => ExportState::Queued,
+        "sent" => ExportState::Sent,
+        "failed" => ExportState::Failed,
+        _ => ExportState::Unknown,
+    };
+    let failed = state == ExportState::Failed;
+    Some(Export {
+        state,
+        url: remote_id
+            .filter(|_| state == ExportState::Sent)
+            .map(crate::strava::activity_url),
+        error: error.filter(|_| failed).map(|code| match code.as_str() {
+            "not_linked" => ExportError::NotLinked,
+            "unauthorized" => ExportError::Unauthorized,
+            "refused" => ExportError::Refused,
+            "unreachable" => ExportError::Unreachable,
+            _ => ExportError::Unknown,
+        }),
+        detail: detail.filter(|_| failed),
     })
 }
 
@@ -493,7 +581,7 @@ pub fn activity_sent(
     Ok(conn
         .query_row(
             &format!(
-                "SELECT {ACTIVITY_COLUMNS} FROM activities WHERE user_id = ?1 AND client_id = ?2"
+                "SELECT {ACTIVITY_COLUMNS} FROM {ACTIVITY_TABLES} WHERE user_id = ?1 AND client_id = ?2"
             ),
             params![user_id, client_id],
             activity_from,
@@ -553,7 +641,7 @@ pub fn keep_activity(
         params![id, SAMPLES_ZLIB_JSON, data],
     )?;
     let kept = tx.query_row(
-        &format!("SELECT {ACTIVITY_COLUMNS} FROM activities WHERE id = ?1"),
+        &format!("SELECT {ACTIVITY_COLUMNS} FROM {ACTIVITY_TABLES} WHERE id = ?1"),
         [id],
         activity_from,
     )?;
@@ -570,7 +658,7 @@ pub fn activities(
     limit: i64,
 ) -> Result<Vec<ActivitySummary>> {
     let mut query = conn.prepare(&format!(
-        "SELECT {ACTIVITY_COLUMNS} FROM activities \
+        "SELECT {ACTIVITY_COLUMNS} FROM {ACTIVITY_TABLES} \
          WHERE user_id = ?1 AND (?2 IS NULL OR started_at < ?2) \
          ORDER BY started_at DESC, id DESC LIMIT ?3"
     ))?;
@@ -586,7 +674,9 @@ pub fn activity(
 ) -> Result<Option<(ActivitySummary, i64, Vec<u8>)>> {
     let summary = conn
         .query_row(
-            &format!("SELECT {ACTIVITY_COLUMNS} FROM activities WHERE user_id = ?1 AND id = ?2"),
+            &format!(
+                "SELECT {ACTIVITY_COLUMNS} FROM {ACTIVITY_TABLES} WHERE user_id = ?1 AND id = ?2"
+            ),
             params![user_id, id],
             activity_from,
         )
@@ -608,6 +698,305 @@ pub fn delete_activity(conn: &Connection, user_id: i64, id: i64) -> Result<bool>
         "DELETE FROM activities WHERE user_id = ?1 AND id = ?2",
         params![user_id, id],
     )? > 0)
+}
+
+/// Whether what this player's rides are sent on with says where they
+/// went.
+pub fn export_position(conn: &Connection, user_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT export_position FROM users WHERE id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn set_export_position(conn: &Connection, user_id: i64, position: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET export_position = ?2 WHERE id = ?1",
+        params![user_id, position],
+    )?;
+    Ok(())
+}
+
+/// How long a linking may take, from the game's click to the page's.
+pub const LINK_SECONDS: i64 = 15 * 60;
+
+/// Records a linking that starts. It replaces the account's earlier ones
+/// with the same site: only the last link asked for works.
+pub fn put_link_state(
+    conn: &Connection,
+    state_hash: &str,
+    user_id: i64,
+    service: &str,
+) -> Result<()> {
+    let now = now();
+    conn.execute(
+        "DELETE FROM link_states WHERE (user_id = ?1 AND service = ?2) OR expires_at <= ?3",
+        params![user_id, service, now],
+    )?;
+    conn.execute(
+        "INSERT INTO link_states (state_hash, user_id, service, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![state_hash, user_id, service, now, now + LINK_SECONDS],
+    )?;
+    Ok(())
+}
+
+/// Whose linking a state is, while it lasts.
+pub fn link_state_user(conn: &Connection, state_hash: &str, service: &str) -> Result<Option<User>> {
+    let user_id: Option<i64> = conn
+        .query_row(
+            "SELECT user_id FROM link_states
+             WHERE state_hash = ?1 AND service = ?2 AND expires_at > ?3",
+            params![state_hash, service, now()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match user_id {
+        Some(id) => user_by_id(conn, id),
+        None => Ok(None),
+    }
+}
+
+/// Uses a linking's state up: it never works twice.
+pub fn take_link_state(conn: &Connection, state_hash: &str, service: &str) -> Result<Option<User>> {
+    let user = link_state_user(conn, state_hash, service)?;
+    if user.is_some() {
+        conn.execute(
+            "DELETE FROM link_states WHERE state_hash = ?1",
+            [state_hash],
+        )?;
+    }
+    Ok(user)
+}
+
+/// What Strava gave to act for one of its members.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StravaTokens {
+    pub access: String,
+    pub refresh: String,
+    /// When the access token stops working, Unix time.
+    pub expires_at: i64,
+}
+
+/// An account's link with Strava, with what the server alone knows of it.
+#[derive(Clone)]
+pub struct StravaRow {
+    pub link: StravaLink,
+    pub tokens: StravaTokens,
+}
+
+pub fn strava_link(conn: &Connection, user_id: i64) -> Result<Option<StravaRow>> {
+    Ok(conn
+        .query_row(
+            "SELECT athlete_name, linked_at, auto, broken, access_token, refresh_token, expires_at
+             FROM strava_links WHERE user_id = ?1",
+            [user_id],
+            |r| {
+                Ok(StravaRow {
+                    link: StravaLink {
+                        athlete: r.get(0)?,
+                        linked_at: r.get(1)?,
+                        auto: r.get(2)?,
+                        broken: r.get(3)?,
+                    },
+                    tokens: StravaTokens {
+                        access: r.get(4)?,
+                        refresh: r.get(5)?,
+                        expires_at: r.get(6)?,
+                    },
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Links an account, in place of the link it had.
+pub fn set_strava_link(
+    conn: &Connection,
+    user_id: i64,
+    athlete_id: i64,
+    athlete_name: &str,
+    tokens: &StravaTokens,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO strava_links
+         (user_id, athlete_id, athlete_name, access_token, refresh_token, expires_at, auto,
+          broken, linked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7)",
+        params![
+            user_id,
+            athlete_id,
+            athlete_name,
+            tokens.access,
+            tokens.refresh,
+            tokens.expires_at,
+            now()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Keeps the tokens Strava renewed.
+pub fn set_strava_tokens(conn: &Connection, user_id: i64, tokens: &StravaTokens) -> Result<()> {
+    conn.execute(
+        "UPDATE strava_links SET access_token = ?2, refresh_token = ?3, expires_at = ?4
+         WHERE user_id = ?1",
+        params![user_id, tokens.access, tokens.refresh, tokens.expires_at],
+    )?;
+    Ok(())
+}
+
+pub fn set_strava_auto(conn: &Connection, user_id: i64, auto: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE strava_links SET auto = ?2 WHERE user_id = ?1",
+        params![user_id, auto],
+    )?;
+    Ok(())
+}
+
+/// Strava no longer takes this link: nothing more is sent with it.
+pub fn break_strava_link(conn: &Connection, user_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE strava_links SET broken = 1 WHERE user_id = ?1",
+        [user_id],
+    )?;
+    Ok(())
+}
+
+/// Unlinks an account; its rides still on their way stop there.
+pub fn delete_strava_link(conn: &Connection, user_id: i64) -> Result<()> {
+    conn.execute("DELETE FROM strava_links WHERE user_id = ?1", [user_id])?;
+    conn.execute(
+        "UPDATE activity_exports SET state = 'failed', error = 'not_linked', detail = NULL,
+         updated_at = ?2
+         WHERE service = 'strava' AND state = 'queued'
+           AND activity_id IN (SELECT id FROM activities WHERE user_id = ?1)",
+        params![user_id, now()],
+    )?;
+    Ok(())
+}
+
+/// Whether a ride is this rider's.
+pub fn owns_activity(conn: &Connection, user_id: i64, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM activities WHERE user_id = ?1 AND id = ?2)",
+        params![user_id, id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Puts a ride on its way to Strava, again if it failed before. One that
+/// is on its way or there already stays as it is.
+pub fn queue_export(conn: &Connection, activity_id: i64) -> Result<()> {
+    let now = now();
+    conn.execute(
+        "INSERT INTO activity_exports (activity_id, service, state, next_try_at, updated_at)
+         VALUES (?1, 'strava', 'queued', ?2, ?2)
+         ON CONFLICT (activity_id, service) DO UPDATE SET
+            state = 'queued', attempts = 0, next_try_at = ?2, upload_id = NULL, error = NULL,
+            detail = NULL, updated_at = ?2
+         WHERE state = 'failed'",
+        params![activity_id, now],
+    )?;
+    Ok(())
+}
+
+/// A ride whose turn it is to go to Strava, or to be asked after there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueExport {
+    pub activity_id: i64,
+    pub user_id: i64,
+    /// The game's own name for the ride: Strava's too.
+    pub client_id: String,
+    pub title: String,
+    /// Strava's number for the file, once it has it.
+    pub upload_id: Option<i64>,
+    pub attempts: u32,
+}
+
+pub fn due_exports(conn: &Connection, limit: i64) -> Result<Vec<DueExport>> {
+    let mut query = conn.prepare(
+        "SELECT activity_id, user_id, client_id, title, upload_id, attempts
+         FROM activity_exports JOIN activities ON id = activity_id
+         WHERE service = 'strava' AND state = 'queued' AND next_try_at <= ?1
+         ORDER BY next_try_at LIMIT ?2",
+    )?;
+    let rows = query.query_map(params![now(), limit], |r| {
+        Ok(DueExport {
+            activity_id: r.get(0)?,
+            user_id: r.get(1)?,
+            client_id: r.get(2)?,
+            title: r.get(3)?,
+            upload_id: r.get(4)?,
+            attempts: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// When the next ride on its way is due, if any is.
+pub fn next_export_at(conn: &Connection) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MIN(next_try_at) FROM activity_exports
+         WHERE service = 'strava' AND state = 'queued'",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+/// Another try later: Strava has the file (`upload_id`) or not yet.
+pub fn retry_export(
+    conn: &Connection,
+    activity_id: i64,
+    upload_id: Option<i64>,
+    after: i64,
+) -> Result<()> {
+    let now = now();
+    conn.execute(
+        "UPDATE activity_exports SET attempts = attempts + 1, upload_id = ?2, next_try_at = ?3,
+         updated_at = ?4 WHERE activity_id = ?1 AND service = 'strava' AND state = 'queued'",
+        params![activity_id, upload_id, now + after, now],
+    )?;
+    Ok(())
+}
+
+/// The ride is at Strava, as `remote_id`.
+pub fn export_sent(conn: &Connection, activity_id: i64, remote_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE activity_exports SET state = 'sent', remote_id = ?2, error = NULL, detail = NULL,
+         updated_at = ?3 WHERE activity_id = ?1 AND service = 'strava'",
+        params![activity_id, remote_id, now()],
+    )?;
+    Ok(())
+}
+
+/// The ride will not get to Strava, and why.
+pub fn export_failed(
+    conn: &Connection,
+    activity_id: i64,
+    error: ExportError,
+    detail: Option<&str>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE activity_exports SET state = 'failed', error = ?2, detail = ?3, updated_at = ?4
+         WHERE activity_id = ?1 AND service = 'strava'",
+        params![activity_id, export_error_str(error), detail, now()],
+    )?;
+    Ok(())
+}
+
+/// Where a ride stands at Strava.
+pub fn export_of(conn: &Connection, activity_id: i64) -> Result<Option<Export>> {
+    Ok(conn
+        .query_row(
+            "SELECT state, remote_id, error, detail FROM activity_exports
+             WHERE activity_id = ?1 AND service = 'strava'",
+            [activity_id],
+            |r| Ok(export_from(r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+        .flatten())
 }
 
 const ADMIN_COLUMNS: &str =

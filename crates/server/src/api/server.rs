@@ -20,6 +20,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         handle: settings.handle.clone(),
         directory: settings.directory,
         activities: true,
+        strava: settings.strava.is_some(),
     }))
 }
 

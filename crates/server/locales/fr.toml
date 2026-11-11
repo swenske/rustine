@@ -136,6 +136,15 @@ missing = "Ce lien est incomplet. Ouvre celui du message que tu as reçu, en ent
 pending = "Adresse confirmée. Un administrateur doit maintenant valider ton compte : tu recevras un message dès que c'est fait."
 changed = "Adresse confirmée : c'est désormais celle de ton compte."
 
+[web.strava]
+title = "Relier Strava"
+intro = "Tes sorties au home-trainer partiront vers ton compte Strava dès qu'elles se terminent. Ce serveur n'y lit rien : il ne peut qu'y ajouter des sorties."
+confirm = "Relier mon compte"
+not_you = "Ce n'est pas ton compte Rustine ? Ferme cette page : rien ne sera relié."
+missing = "Ce lien est incomplet ou a expiré. Recommence depuis le jeu : Paramètres, puis « Relier Strava »."
+denied = "Tu as refusé chez Strava : rien n'a été relié."
+linked = "C'est relié. Tu peux fermer cette page et revenir au jeu."
+
 [web.not_found]
 title = "Page introuvable"
 heading = "Cette page n'existe pas."
@@ -166,6 +175,7 @@ connections_nothing_else = "Aucun traceur, aucune publicité, rien de chargé de
 rides = "Tes sorties"
 rides_what = "Quand une sortie se termine, ton jeu l'envoie au serveur, qui la garde : sa date, le parcours, et pour chaque seconde la distance, la vitesse, la puissance, la cadence, la fréquence cardiaque si tu portes une ceinture, l'altitude et la position sur le parcours."
 rides_who = "Elles ne sont montrées qu'à toi. Tu peux en supprimer une depuis le jeu, à tout moment."
+rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
 how_long = "Combien de temps"
 how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
 how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
@@ -178,6 +188,9 @@ who_text = '''La personne qui exploite ce serveur : voir les <a href="{base}/men
 [js]
 passwords_differ = "Les deux mots de passe diffèrent."
 no_answer = "Le serveur ne répond pas. Réessaie dans un instant."
+
+[js.strava]
+whose = "Relier Strava au compte Rustine de {name} ({username}) ?"
 
 [js.refusal]
 wrong_credentials = "Nom d'utilisateur ou mot de passe incorrect."
@@ -199,6 +212,10 @@ invalid_url = "L'adresse doit ressembler à https://rustine.example.org, sans ri
 handle_taken = "Ce nom court ou cette adresse est déjà dans l'annuaire."
 not_logged_in = "Connecte-toi d'abord."
 other = "Le serveur a refusé. Réessaie dans un instant."
+strava_refused = "Strava n'a pas voulu relier ce compte. Recommence depuis le jeu."
+missing_permission = "Chez Strava, il faut laisser cochée la case qui permet d'ajouter des activités. Recommence depuis le jeu."
+strava_unavailable = "Ce serveur n'a pas d'application chez Strava."
+not_linked = "Ce compte n'est pas relié à Strava."
 
 [js.download]
 megabytes = "{n} Mo"
