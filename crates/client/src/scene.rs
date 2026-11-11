@@ -24,6 +24,11 @@ use crate::{Args, Screen, environment, rider, velodrome};
 
 /// Sky and haze colour.
 const SKY: u32 = 0xf2dcb3;
+/// Further than this from where it should be, the camera jumps there
+/// instead of gliding (metres).
+const CUT: f32 = 400.0;
+/// The same on a road, where the camera is never far behind its rider.
+const ROAD_CUT: f32 = 40.0;
 
 /// The haze around the velodrome.
 pub const HAZE: FogFalloff = FogFalloff::Linear {
@@ -252,8 +257,16 @@ fn follow(
         let target = Vec3::new(0.0, 2.0, 0.0);
         (target, Vec3::new(a.cos() * 95.0, 42.0, a.sin() * 70.0))
     };
-    // Glide towards the wanted spot rather than snapping to it.
-    let k = 1.0 - (-3.0 * dt).exp();
+    // Glide towards the wanted spot rather than snapping to it; but a ride
+    // that starts kilometres from where the menus looked is a cut, not a
+    // flight through the houses, and on a road there is always something
+    // to fly through.
+    let cut = if on_road && !args.high { ROAD_CUT } else { CUT };
+    let k = if t.translation.distance(wanted) > cut {
+        1.0
+    } else {
+        1.0 - (-3.0 * dt).exp()
+    };
     t.translation = t.translation.lerp(wanted, k);
     t.look_at(target, Vec3::Y);
     if let Some(mut dof) = dof {

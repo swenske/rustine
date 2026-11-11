@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use directories::ProjectDirs;
@@ -61,6 +62,10 @@ pub struct Course {
 #[derive(Component)]
 struct RouteWorld;
 
+/// The sky over a route: it stays around the rider.
+#[derive(Component)]
+struct Sky;
+
 /// The velodrome and its surroundings: hidden while a route is ridden.
 #[derive(Component)]
 pub struct VelodromeWorld;
@@ -73,7 +78,7 @@ impl Plugin for RoutePlugin {
             .add_systems(Startup, find_routes)
             .add_systems(OnEnter(Screen::Ride), enter)
             .add_systems(OnExit(Screen::Ride), leave)
-            .add_systems(Update, announce.after(crate::ride::advance));
+            .add_systems(Update, (announce, carry_sky).after(crate::ride::advance));
     }
 }
 
@@ -118,6 +123,7 @@ pub fn enter(
     mut commands: Commands,
     mut course: ResMut<Course>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     material: Res<RiderMaterial>,
     mut velodrome: Query<&mut Visibility, With<VelodromeWorld>>,
     mut haze: Query<&mut DistanceFog>,
@@ -148,6 +154,28 @@ pub fn enter(
         triangles += part.triangle_count();
         commands.spawn((RouteWorld, Mesh3d(meshes.add(part.build())), mat.clone()));
     }
+    // The sky has its own colours, whatever the sun and the haze do; the
+    // clouds are of this world, and fade with distance like the rest.
+    let painted = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        fog_enabled: false,
+        ..default()
+    });
+    commands.spawn((
+        RouteWorld,
+        Sky,
+        Mesh3d(meshes.add(sky().build())),
+        MeshMaterial3d(painted),
+        NotShadowCaster,
+        NotShadowReceiver,
+    ));
+    commands.spawn((
+        RouteWorld,
+        Mesh3d(meshes.add(clouds(&route).build())),
+        mat.clone(),
+        NotShadowCaster,
+    ));
     info!(
         "route {}: {:.1} km, {} triangles, built in {} ms",
         route.name,
@@ -182,6 +210,13 @@ fn leave(
     }
     course.route = None;
     course.entered = None;
+}
+
+/// Keeps the sky around the rider: its horizon is always as far.
+fn carry_sky(pose: Res<crate::ride::RiderPose>, mut sky: Query<&mut Transform, With<Sky>>) {
+    for mut transform in &mut sky {
+        transform.translation = pose.position.with_y(0.0);
+    }
 }
 
 /// Says the name of a place as the rider passes its sign.
@@ -519,6 +554,80 @@ fn ways(route: &Route) -> FlatMesh {
                     |_| Some(rail),
                 );
             }
+        }
+    }
+    m
+}
+
+/// The sky: a dome seen from inside, the colour of the haze where it
+/// meets the ground, blue above.
+fn sky() -> FlatMesh {
+    const RADIUS: f32 = 5200.0;
+    const RINGS: usize = 54;
+    const AROUND: usize = 28;
+    // Stronger than it should look: the image's tone mapping calms it.
+    let (haze, blue) = (rgb(0xf2dcb3), brighten(rgb(0x3f93ea), 1.4));
+    let mut m = FlatMesh::new();
+    let at = |ring: usize, k: usize| {
+        // From a little below the horizon up to the zenith.
+        let up = -0.12 + (ring as f32 / RINGS as f32) * (std::f32::consts::FRAC_PI_2 + 0.12);
+        let turn = k as f32 / AROUND as f32 * std::f32::consts::TAU;
+        Vec3::new(up.cos() * turn.cos(), up.sin(), up.cos() * turn.sin()) * RADIUS
+    };
+    for ring in 0..RINGS {
+        let height = (ring as f32 + 0.5) / RINGS as f32;
+        // Haze for a hand's width above the horizon, then quickly blue.
+        let t = ((height - 0.07) / 0.3).clamp(0.0, 1.0);
+        let color = mix(haze, blue, t * t * (3.0 - 2.0 * t));
+        for k in 0..AROUND {
+            let (a, b, c, d) = (
+                at(ring, k),
+                at(ring, k + 1),
+                at(ring + 1, k + 1),
+                at(ring + 1, k),
+            );
+            // Seen from inside: faces turn away from a point beyond them.
+            let beyond = (a + c) * 2.0;
+            m.tri_outward(a, b, c, beyond, color);
+            m.tri_outward(a, c, d, beyond, color);
+        }
+    }
+    m
+}
+
+/// A few clouds over the country, flat underneath.
+fn clouds(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let centre = Vec3::new(
+        g.x0 + g.nx as f32 * g.cell / 2.0,
+        0.0,
+        g.z0 + g.nz as f32 * g.cell / 2.0,
+    );
+    let (white, shade) = (rgb(0xfbf8f1), rgb(0xd9d6d2));
+    let mut m = FlatMesh::new();
+    for n in 0..34u32 {
+        let turn = chance(n, 21) * std::f32::consts::TAU;
+        let away = 600.0 + chance(n, 22).sqrt() * 4200.0;
+        let at = centre
+            + Vec3::new(
+                turn.cos() * away,
+                330.0 + chance(n, 23) * 260.0,
+                turn.sin() * away,
+            );
+        let size = 70.0 + chance(n, 24) * 110.0;
+        for puff in 0..4u32 {
+            let aside = Vec3::new(
+                (chance(n, 30 + puff) - 0.5) * size * 2.2,
+                chance(n, 40 + puff) * size * 0.18,
+                (chance(n, 50 + puff) - 0.5) * size * 1.1,
+            );
+            let radius = size * (0.55 + chance(n, 60 + puff) * 0.5);
+            m.icosahedron(
+                at + aside,
+                Vec3::new(radius, radius * 0.38, radius * 0.8),
+                shade,
+                white,
+            );
         }
     }
     m
@@ -1175,6 +1284,7 @@ mod tests {
         assert!(buildings(&route).triangle_count() > 3 * 14 + 20);
         assert!(trees(&route).triangle_count() >= 5 * 12);
         assert!(landmarks(&route).triangle_count() > 100);
+        assert!(sky().triangle_count() > 500 && clouds(&route).triangle_count() > 500);
         // Far from any road, the same ground takes fewer triangles.
         let mut away = route.clone();
         for point in &mut away.line {
