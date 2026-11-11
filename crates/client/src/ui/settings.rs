@@ -1,6 +1,9 @@
-//! Paramètres: where the player's rides go on to (Strava, when the
-//! server has an application there), and whether what goes says where
-//! the ride went.
+//! Paramètres, in two pages. "Sorties": where the player's rides go on
+//! to (Strava, when the server has an application there), and whether
+//! what goes says where the ride went; it takes an account. "Vidéo": the
+//! window and what the picture is made with (`config::Video`), kept on
+//! this computer and followed at once; it is reached from the foot of
+//! every menu, account or not.
 //!
 //! Linking an account happens in the browser: this screen asks the
 //! server for the way to Strava, opens it, and waits for the link to
@@ -15,8 +18,9 @@ use super::theme::{Footer, FooterAction, MUTED, card, show_error};
 use super::{Reply, Ui};
 use crate::Screen;
 use crate::api::Client;
-use crate::config::Config;
+use crate::config::{AntiAliasing, Config};
 use crate::i18n::{t, tr};
+use crate::video::Display;
 
 /// Strava's own orange, for what leads there.
 pub const STRAVA: Color32 = Color32::from_rgb(0xfc, 0x52, 0x00);
@@ -25,9 +29,23 @@ pub const STRAVA: Color32 = Color32::from_rgb(0xfc, 0x52, 0x00);
 /// the browser.
 const LOOK_EVERY_S: f64 = 3.0;
 
+/// The pages of this screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// Where rides go on to.
+    #[default]
+    Rides,
+    /// The window and the picture.
+    Video,
+}
+
 /// What this screen knows.
 #[derive(Default)]
 pub struct Settings {
+    pub tab: Tab,
+    /// The screen this one was opened from, to go back to; the menu when
+    /// none is said.
+    pub back: Option<Screen>,
     /// What the server said of the account; none until it did.
     pub connections: Option<Connections>,
     /// The server could not say.
@@ -67,6 +85,7 @@ pub fn strava_page(url: &str) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Asked {
     Nothing,
+    Show(Tab),
     Connect,
     StopWaiting,
     Unlink,
@@ -75,15 +94,107 @@ enum Asked {
     Back,
 }
 
+/// The name of a way of smoothing edges.
+fn anti_aliasing_name(way: AntiAliasing) -> &'static str {
+    match way {
+        AntiAliasing::Temporal => t("video.aa_temporal"),
+        AntiAliasing::Fxaa => t("video.aa_fxaa"),
+        AntiAliasing::Multisample => t("video.aa_multisample"),
+        AntiAliasing::None => t("video.aa_none"),
+    }
+}
+
+/// The page of the window and the picture. What it changes goes into
+/// `config`, which the caller saves.
+fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_forced: bool) {
+    let quiet = |ui: &mut egui::Ui, text: &str| {
+        ui.label(RichText::new(text).small().color(MUTED));
+    };
+    let title = |ui: &mut egui::Ui, text: &str| {
+        ui.label(RichText::new(text).strong().color(MUTED));
+    };
+    // A long page: closer lines than a form's.
+    ui.spacing_mut().item_spacing.y = 5.0;
+    ui.spacing_mut().interact_size.y = 28.0;
+    let video = &mut config.video;
+    title(ui, t("video.display"));
+    ui.checkbox(&mut video.fullscreen, t("video.fullscreen"));
+    ui.add_enabled_ui(!video.fullscreen, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(t("video.size"));
+            let name = |size: Option<(u32, u32)>| match size {
+                Some((width, height)) => tr!("video.size_value", width = width, height = height),
+                None => t("video.size_auto").to_string(),
+            };
+            egui::ComboBox::from_id_salt("window-size")
+                .selected_text(name(video.size))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut video.size, None, name(None));
+                    for size in display.sizes() {
+                        ui.selectable_value(&mut video.size, Some(size), name(Some(size)));
+                    }
+                });
+        });
+    });
+    ui.checkbox(&mut video.vsync, t("video.vsync"))
+        .on_hover_text(t("video.vsync_hint"));
+    ui.add_space(8.0);
+    title(ui, t("video.picture"));
+    let mut low = config.low_graphics || low_forced;
+    ui.add_enabled(!low_forced, egui::Checkbox::new(&mut low, t("video.low")));
+    if !low_forced {
+        config.low_graphics = low;
+    }
+    quiet(ui, t("video.low_hint"));
+    // What the lighter mode does without.
+    ui.add_enabled_ui(!low, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(t("video.anti_aliasing"));
+            egui::ComboBox::from_id_salt("anti-aliasing")
+                .selected_text(anti_aliasing_name(video.anti_aliasing))
+                .show_ui(ui, |ui| {
+                    for way in AntiAliasing::ALL {
+                        ui.selectable_value(&mut video.anti_aliasing, way, anti_aliasing_name(way));
+                    }
+                });
+        });
+        ui.checkbox(&mut video.bokeh, t("video.bokeh"));
+        let multisample = video.anti_aliasing == AntiAliasing::Multisample;
+        ui.add_enabled(
+            !multisample,
+            egui::Checkbox::new(&mut video.ambient_occlusion, t("video.ambient_occlusion")),
+        )
+        .on_disabled_hover_text(t("video.ambient_occlusion_not"));
+        ui.checkbox(&mut video.light_shafts, t("video.light_shafts"));
+        ui.checkbox(&mut video.fine_shadows, t("video.fine_shadows"));
+        ui.checkbox(&mut video.sharpening, t("video.sharpening"));
+    });
+    ui.checkbox(&mut video.bloom, t("video.bloom"));
+    if !display.gpu.is_empty() {
+        quiet(ui, &tr!("video.gpu", gpu = display.gpu));
+    }
+    ui.add_space(8.0);
+}
+
 pub fn settings(
     ctx: &egui::Context,
     state: &mut Ui,
-    config: &Config,
+    config: &mut Config,
+    display: &Display,
+    low_forced: bool,
     footer: &Footer,
     next: &mut NextState<Screen>,
 ) -> Option<FooterAction> {
     let now = ctx.input(|input| input.time);
     let busy = state.busy();
+    // The page of the rides is an account's, on a server that keeps them.
+    let rides = state.user.is_some() && state.keeps_rides();
+    let tab = if rides {
+        state.settings.tab
+    } else {
+        Tab::Video
+    };
+    let before = (config.video, config.low_graphics);
     if let Some(url) = state.settings.open.take() {
         // A local stand-in for Strava is fine where the game is built to
         // be tried; a player's game goes to Strava or nowhere.
@@ -110,103 +221,137 @@ pub fn settings(
     let title = |ui: &mut egui::Ui, text: &str| {
         ui.label(RichText::new(text).strong().color(MUTED));
     };
-    let action = card(
-        ctx,
-        t("settings.title"),
-        t("settings.subtitle"),
-        footer,
-        |ui| {
-            let known = state.settings.connections.as_ref();
-            title(ui, "Strava");
-            match known {
-                _ if !offered => quiet(ui, t("settings.strava_none")),
-                None if state.settings.failed => quiet(ui, t("settings.failed")),
-                None => {
-                    ui.spinner();
-                }
-                Some(connections) => {
-                    let link = connections.strava.as_ref();
-                    match link {
-                        Some(link) if !link.broken => {
-                            ui.label(tr!("settings.strava_linked", athlete = link.athlete));
-                            let mut auto = link.auto;
-                            if ui.checkbox(&mut auto, t("settings.strava_auto")).changed() {
-                                asked = Asked::Auto(auto);
-                            }
-                        }
-                        _ if linking => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                // Over two lines rather than wider than
-                                // the card.
-                                let waiting =
-                                    RichText::new(t("settings.strava_waiting")).color(MUTED);
-                                ui.add(egui::Label::new(waiting).wrap());
-                            });
-                            if ui.link(t("common.cancel")).clicked() {
-                                asked = Asked::StopWaiting;
-                            }
-                        }
-                        _ => {
-                            if link.is_some() {
-                                ui.label(t("settings.strava_broken"));
-                            }
-                            let label = RichText::new(t("settings.strava_connect"))
-                                .color(Color32::WHITE)
-                                .strong();
-                            let connect = egui::Button::new(label)
-                                .fill(STRAVA)
-                                .min_size(egui::vec2(ui.available_width(), 42.0));
-                            if ui.add_enabled(!busy, connect).clicked() {
-                                asked = Asked::Connect;
-                            }
-                            quiet(ui, t("settings.strava_how"));
-                        }
-                    }
-                    if link.is_some() {
-                        let unlink = egui::Button::new(t("settings.strava_unlink"));
-                        if ui.add_enabled(!busy, unlink).clicked() {
-                            asked = Asked::Unlink;
-                        }
-                    }
-                }
-            }
-            ui.add_space(6.0);
-            title(ui, t("settings.position"));
-            match known {
-                Some(connections) => {
-                    let mut position = connections.export_position;
-                    if ui
-                        .checkbox(&mut position, t("settings.position_on"))
-                        .changed()
-                    {
-                        asked = Asked::Position(position);
-                    }
-                    quiet(ui, t("settings.position_hint"));
-                }
-                None if state.settings.failed => quiet(ui, t("settings.failed")),
-                None => {
-                    ui.spinner();
-                }
-            }
-            show_error(ui, &state.error);
+    let subtitle = match tab {
+        Tab::Rides => t("settings.subtitle"),
+        Tab::Video => t("video.subtitle"),
+    };
+    let action = card(ctx, t("settings.title"), subtitle, footer, |ui| {
+        if rides {
             ui.horizontal(|ui| {
-                if ui.button(t("common.back")).clicked() {
-                    asked = Asked::Back;
-                }
-                if busy {
-                    ui.spinner();
+                for (page, name) in [
+                    (Tab::Rides, t("settings.tab_rides")),
+                    (Tab::Video, t("settings.tab_video")),
+                ] {
+                    let name = if page == tab {
+                        RichText::new(name).strong().color(Color32::WHITE)
+                    } else {
+                        RichText::new(name)
+                    };
+                    if ui.selectable_label(page == tab, name).clicked() && page != tab {
+                        asked = Asked::Show(page);
+                    }
                 }
             });
-        },
-    );
+            ui.separator();
+        }
+        if tab == Tab::Video {
+            video_page(ui, config, display, low_forced);
+            if ui.button(t("common.back")).clicked() {
+                asked = Asked::Back;
+            }
+            return;
+        }
+        let known = state.settings.connections.as_ref();
+        title(ui, "Strava");
+        match known {
+            _ if !offered => quiet(ui, t("settings.strava_none")),
+            None if state.settings.failed => quiet(ui, t("settings.failed")),
+            None => {
+                ui.spinner();
+            }
+            Some(connections) => {
+                let link = connections.strava.as_ref();
+                match link {
+                    Some(link) if !link.broken => {
+                        ui.label(tr!("settings.strava_linked", athlete = link.athlete));
+                        let mut auto = link.auto;
+                        if ui.checkbox(&mut auto, t("settings.strava_auto")).changed() {
+                            asked = Asked::Auto(auto);
+                        }
+                    }
+                    _ if linking => {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            // Over two lines rather than wider than
+                            // the card.
+                            let waiting = RichText::new(t("settings.strava_waiting")).color(MUTED);
+                            ui.add(egui::Label::new(waiting).wrap());
+                        });
+                        if ui.link(t("common.cancel")).clicked() {
+                            asked = Asked::StopWaiting;
+                        }
+                    }
+                    _ => {
+                        if link.is_some() {
+                            ui.label(t("settings.strava_broken"));
+                        }
+                        let label = RichText::new(t("settings.strava_connect"))
+                            .color(Color32::WHITE)
+                            .strong();
+                        let connect = egui::Button::new(label)
+                            .fill(STRAVA)
+                            .min_size(egui::vec2(ui.available_width(), 42.0));
+                        if ui.add_enabled(!busy, connect).clicked() {
+                            asked = Asked::Connect;
+                        }
+                        quiet(ui, t("settings.strava_how"));
+                    }
+                }
+                if link.is_some() {
+                    let unlink = egui::Button::new(t("settings.strava_unlink"));
+                    if ui.add_enabled(!busy, unlink).clicked() {
+                        asked = Asked::Unlink;
+                    }
+                }
+            }
+        }
+        ui.add_space(6.0);
+        title(ui, t("settings.position"));
+        match known {
+            Some(connections) => {
+                let mut position = connections.export_position;
+                if ui
+                    .checkbox(&mut position, t("settings.position_on"))
+                    .changed()
+                {
+                    asked = Asked::Position(position);
+                }
+                quiet(ui, t("settings.position_hint"));
+            }
+            None if state.settings.failed => quiet(ui, t("settings.failed")),
+            None => {
+                ui.spinner();
+            }
+        }
+        show_error(ui, &state.error);
+        ui.horizontal(|ui| {
+            if ui.button(t("common.back")).clicked() {
+                asked = Asked::Back;
+            }
+            if busy {
+                ui.spinner();
+            }
+        });
+    });
+    if before != (config.video, config.low_graphics) {
+        let _ = config.save();
+    }
     let session = config.server.clone().zip(config.token.clone());
     match asked {
         Asked::Nothing => {}
+        Asked::Show(page) => {
+            state.settings.tab = page;
+            // Opened on the other page: the server was not asked yet.
+            if page == Tab::Rides && state.settings.connections.is_none() {
+                if let Some((_, token)) = session {
+                    state.fetch_connections(token);
+                }
+            }
+        }
         Asked::Back => {
             state.settings.linking = false;
             state.error = None;
-            next.set(Screen::Menu);
+            next.set(state.settings.back.take().unwrap_or(Screen::Menu));
         }
         Asked::StopWaiting => state.settings.linking = false,
         Asked::Connect => {

@@ -108,7 +108,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   server has it; a journal is only ever sent to the server and the
   account it was ridden for. `ui/settings.rs` is where a player links
   Strava: the game opens the address the server gives only when it is
-  Strava's own, and never sees a token. The menus make two kinds of calls
+  Strava's own, and never sees a token. Its other page is the video
+  settings (`config::Video`, kept on the computer, reached from the foot
+  of every menu): `video.rs` makes the window follow them and
+  `scene::apply_quality` the picture, at once. A new setting is a field
+  whose default is what a first start has; a file written by an older or
+  a newer game never loses the rest of what it says (tests in
+  `config.rs`). The page is looked at with `--preview video`, a way of
+  making the picture with a `"video": {…}` in the configuration of a
+  `--demo --screenshot` run. The menus make two kinds of calls
   (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
   with a spinner) and those nothing waits for (`Ui::run_quietly`), which
   go with the session. Bevy's

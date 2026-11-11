@@ -187,12 +187,15 @@ connected, to try the controllers without pedalling). Pull a Zwift Ride
 paddle out to change line (left: down towards the inside, right: up the
 banking), push one in to brake; on a keyboard, Left/Right and Space.
 
-`--low` turns off ambient occlusion, depth of field and TAA for weaker GPUs;
-so does "Mode léger" at the bottom of the menus, which is remembered.
+"Vidéo", at the bottom of every menu, sets the window (full screen, also
+with F11; size; vertical sync) and what the picture is made with
+(anti-aliasing, lens blur, ambient occlusion, shafts of sunlight, shadows,
+sharpness, bloom), all remembered. Its "Mode léger" is the picture with
+nothing added, for weaker GPUs; `--low` asks for it from the command line.
 `--no-bluetooth` skips device discovery, `--no-update` the look for a newer
 version at start (only builds made for an instance update themselves, see
 [docs/release.md](docs/release.md)). The window is 1600x900 unless the
-screen is smaller or `--size` says otherwise. The server address and
+screen is smaller, or the settings or `--size` say otherwise. The server address and
 session are remembered in the user's configuration directory. A server named without a
 port is reached over HTTPS; with a port, it is one on the local network,
 without encryption.

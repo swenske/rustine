@@ -53,17 +53,16 @@ pub fn style(ctx: &egui::Context) {
 
 /// What the last line of a card shows besides the version.
 pub struct Footer {
-    pub low_graphics: bool,
-    /// Lighter graphics were asked for on the command line: not a choice
-    /// to make here.
-    pub low_graphics_forced: bool,
+    /// The way to the video settings: not where one already is there.
+    pub video: bool,
 }
 
 /// What the player asked for in a card's last line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FooterAction {
     OpenLogs,
-    SetLowGraphics(bool),
+    /// The settings of the window and the picture.
+    OpenVideo,
     SetLanguage(Lang),
 }
 
@@ -109,14 +108,13 @@ pub fn card(
                         if ui.link(small(t("footer.logs"))).clicked() {
                             action = Some(FooterAction::OpenLogs);
                         }
-                        let mut low = footer.low_graphics || footer.low_graphics_forced;
-                        let toggle = egui::Checkbox::new(&mut low, small(t("footer.low_graphics")));
-                        if ui
-                            .add_enabled(!footer.low_graphics_forced, toggle)
-                            .on_hover_text(t("footer.low_graphics_hint"))
-                            .changed()
+                        if footer.video
+                            && ui
+                                .link(small(t("footer.video")))
+                                .on_hover_text(t("footer.video_hint"))
+                                .clicked()
                         {
-                            action = Some(FooterAction::SetLowGraphics(low));
+                            action = Some(FooterAction::OpenVideo);
                         }
                         // The languages, each under its own name.
                         ui.spacing_mut().item_spacing.x = 8.0;

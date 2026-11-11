@@ -41,6 +41,7 @@ use crate::recorder::Recorder;
 use crate::ride::{RideOrigin, RideSession};
 use crate::route::Course;
 use crate::update::{Stage, Updater};
+use crate::video::Display;
 use crate::{Args, Screen};
 
 /// Shown as an example in the server field.
@@ -369,11 +370,24 @@ fn first_screen(
             next.set(Screen::Routes);
             return;
         }
-        if matches!(screen, "rides" | "activity" | "settings" | "settings-new") {
+        if screen == "video" {
+            // As from the foot of the first screen: no account.
+            ui.settings.tab = settings::Tab::Video;
+            ui.settings.back = Some(Screen::Connect);
+            next.set(Screen::Settings);
+            return;
+        }
+        if matches!(
+            screen,
+            "rides" | "activity" | "settings" | "settings-new" | "settings-video"
+        ) {
             // Somebody who rode, on a server that kept it and has an
             // application at Strava.
             ui.rides = activities::preview();
             ui.settings = settings::preview(screen != "settings-new");
+            if screen == "settings-video" {
+                ui.settings.tab = settings::Tab::Video;
+            }
             ui.user =
                 serde_json::from_str(r#"{"username":"lea","display_name":"Léa","is_admin":false}"#)
                     .ok();
@@ -739,6 +753,7 @@ fn draw(
     mut origin: ResMut<RideOrigin>,
     mut updater: ResMut<Updater>,
     recorder: Res<Recorder>,
+    display: Res<Display>,
     mut exit: MessageWriter<AppExit>,
 ) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -748,11 +763,12 @@ fn draw(
     }
     let ui_state = &mut *ui_state;
     let busy = ui_state.busy();
-    let footer = Footer {
-        low_graphics: config.low_graphics,
-        low_graphics_forced: args.low,
-    };
     let here = *screen.get();
+    let footer = Footer {
+        // Not where one is already there, nor over an update.
+        video: !updater.busy()
+            && !(here == Screen::Settings && ui_state.settings.tab == settings::Tab::Video),
+    };
     // An update has the screen until it is done or declined, but never
     // during a ride.
     if updater.busy() && here != Screen::Ride {
@@ -771,7 +787,7 @@ fn draw(
             }
             None => {}
         }
-        apply_footer(action, &mut config);
+        apply_footer(action, &mut config, ui_state, here, &mut next);
         return Ok(());
     }
     let newer: update::Newer = match &updater.stage {
@@ -960,7 +976,15 @@ fn draw(
         }
         Screen::Locker => locker::locker(ctx, ui_state, &mut config, &footer, &mut next),
         Screen::Activity => activities::activity(ctx, ui_state, &config, &footer, &mut next),
-        Screen::Settings => settings::settings(ctx, ui_state, &config, &footer, &mut next),
+        Screen::Settings => settings::settings(
+            ctx,
+            ui_state,
+            &mut config,
+            &display,
+            args.low,
+            &footer,
+            &mut next,
+        ),
         Screen::Register => account::register(ctx, ui_state, &footer, &mut next),
         Screen::Account => account::status(ctx, ui_state, &footer, &mut next),
         Screen::Login => {
@@ -1055,6 +1079,8 @@ fn draw(
                         }
                         if ui_state.keeps_rides() && ui.button(t("menu.settings")).clicked() {
                             ui_state.error = None;
+                            ui_state.settings.tab = settings::Tab::Rides;
+                            ui_state.settings.back = None;
                             if let Some(token) = token.clone() {
                                 ui_state.fetch_connections(token);
                             }
@@ -1121,16 +1147,26 @@ fn draw(
     if update_asked {
         updater.offer_again();
     }
-    apply_footer(action, &mut config);
+    apply_footer(action, &mut config, ui_state, here, &mut next);
     Ok(())
 }
 
-fn apply_footer(action: Option<FooterAction>, config: &mut Config) {
+fn apply_footer(
+    action: Option<FooterAction>,
+    config: &mut Config,
+    ui: &mut Ui,
+    here: Screen,
+    next: &mut NextState<Screen>,
+) {
     match action {
         Some(FooterAction::OpenLogs) => logfile::open_dir(),
-        Some(FooterAction::SetLowGraphics(low)) => {
-            config.low_graphics = low;
-            let _ = config.save();
+        Some(FooterAction::OpenVideo) => {
+            ui.settings.tab = settings::Tab::Video;
+            // Back to where it was asked from.
+            if here != Screen::Settings {
+                ui.settings.back = Some(here);
+                next.set(Screen::Settings);
+            }
         }
         Some(FooterAction::SetLanguage(lang)) => {
             i18n::set_language(lang);

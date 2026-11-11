@@ -29,6 +29,28 @@ pub struct RouteSort {
     pub descending: bool,
 }
 
+/// How the edges of what is drawn are smoothed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AntiAliasing {
+    /// On the finished picture (FXAA): cheap, a little blurred.
+    Fxaa,
+    /// Four samples a pixel (MSAA): sharp, and without the corners
+    /// darkened, which it does not go with.
+    Multisample,
+    None,
+    /// Over the frames (TAA): the smoothest, and what the soft shadows
+    /// are made for. Also what a file says that names a way this build
+    /// does not know (which serde wants last).
+    #[default]
+    #[serde(other)]
+    Temporal,
+}
+
+impl AntiAliasing {
+    pub const ALL: [Self; 4] = [Self::Temporal, Self::Fxaa, Self::Multisample, Self::None];
+}
+
 /// How the game is shown: the window, and what the picture is made with.
 /// What a file does not say is as a first start has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +64,11 @@ pub struct Video {
     /// Frames wait for the screen: no tearing, and no more frames than
     /// the screen shows.
     pub vsync: bool,
+    pub anti_aliasing: AntiAliasing,
+    /// Lamps and bright spots glow.
+    pub bloom: bool,
+    /// The picture sharpened after it is smoothed.
+    pub sharpening: bool,
     /// What is out of focus blurs as through a lens.
     pub bokeh: bool,
     /// Corners and creases are a little darker.
@@ -61,6 +88,9 @@ impl Default for Video {
             fullscreen: false,
             size: None,
             vsync: true,
+            anti_aliasing: AntiAliasing::Temporal,
+            bloom: true,
+            sharpening: false,
             bokeh: true,
             ambient_occlusion: true,
             light_shafts: true,
@@ -123,5 +153,52 @@ impl Config {
         }
         std::fs::write(&path, serde_json::to_string_pretty(self)?)
             .with_context(|| format!("cannot write {}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_from_before_the_video_settings_gets_a_first_starts() {
+        let config: Config =
+            serde_json::from_str(r#"{"language":"fr","low_graphics":true}"#).unwrap();
+        assert_eq!(config.video, Video::default());
+        assert!(config.low_graphics);
+        // A first start: a window, frames that wait for the screen, and
+        // no experiment.
+        let video = Video::default();
+        assert!(!video.fullscreen && video.size.is_none() && video.vsync);
+        assert!(!video.ray_tracing);
+        assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
+    }
+
+    #[test]
+    fn what_a_file_says_of_the_video_is_kept_and_the_rest_is_a_first_starts() {
+        let config: Config = serde_json::from_str(
+            r#"{"video":{"fullscreen":true,"size":[1920,1080],"anti_aliasing":"multisample","bokeh":false}}"#,
+        )
+        .unwrap();
+        let video = config.video;
+        assert!(video.fullscreen && !video.bokeh && video.ambient_occlusion);
+        assert_eq!(video.size, Some((1920, 1080)));
+        assert_eq!(video.anti_aliasing, AntiAliasing::Multisample);
+        // It comes back as it was written.
+        let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(again.video, video);
+    }
+
+    #[test]
+    fn a_setting_from_a_newer_game_does_not_lose_the_file() {
+        // A way of smoothing this build does not know, and a setting it
+        // has never heard of: the session written beside them is kept.
+        let config: Config = serde_json::from_str(
+            r#"{"token":"t","video":{"anti_aliasing":"dlss","upscaling":"quality","vsync":false}}"#,
+        )
+        .unwrap();
+        assert_eq!(config.token.as_deref(), Some("t"));
+        assert_eq!(config.video.anti_aliasing, AntiAliasing::Temporal);
+        assert!(!config.video.vsync);
     }
 }

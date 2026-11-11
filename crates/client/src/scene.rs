@@ -8,6 +8,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
+use bevy::anti_alias::fxaa::Fxaa;
 use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -22,7 +24,7 @@ use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
 use bevy::render::view::Msaa;
 
-use crate::config::{Config, Video};
+use crate::config::{AntiAliasing, Config, Video};
 use crate::ride::{LocalRider, RiderPose};
 use crate::rider::{Colors, RiderMeshes};
 use crate::route::{Course, VelodromeWorld};
@@ -279,67 +281,130 @@ fn spawn_camera(mut commands: Commands) {
     ));
 }
 
-/// What the picture is made with: everything the video settings ask for,
-/// or, in the lighter mode (`--low`, or the setting at the foot of the
-/// menus), none of it. Applied at start and whenever a setting changes.
+/// What the picture is made with, once the lighter mode (`--low`, or the
+/// setting) has had its say: it is the picture with nothing added.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Picture {
+    pub anti_aliasing: AntiAliasing,
+    pub bloom: bool,
+    pub sharpening: bool,
+    pub bokeh: bool,
+    pub ambient_occlusion: bool,
+    pub light_shafts: bool,
+    pub fine_shadows: bool,
+}
+
+impl Picture {
+    pub fn of(low: bool, video: &Video) -> Self {
+        if low {
+            return Self {
+                anti_aliasing: AntiAliasing::Multisample,
+                bloom: video.bloom,
+                sharpening: false,
+                bokeh: false,
+                ambient_occlusion: false,
+                light_shafts: false,
+                fine_shadows: false,
+            };
+        }
+        Self {
+            anti_aliasing: video.anti_aliasing,
+            bloom: video.bloom,
+            sharpening: video.sharpening,
+            bokeh: video.bokeh,
+            // The darkened corners are worked out from a depth that has
+            // one sample a pixel.
+            ambient_occlusion: video.ambient_occlusion
+                && video.anti_aliasing != AntiAliasing::Multisample,
+            light_shafts: video.light_shafts,
+            fine_shadows: video.fine_shadows,
+        }
+    }
+}
+
+/// Makes the picture with what the video settings ask for. Applied at
+/// start and whenever a setting changes.
 fn apply_quality(
     mut commands: Commands,
     args: Res<Args>,
     config: Res<Config>,
     camera: Query<Entity, With<MainCamera>>,
     mut shadows: ResMut<DirectionalLightShadowMap>,
-    mut applied: Local<Option<(bool, Video)>>,
+    mut applied: Local<Option<Picture>>,
 ) {
-    let low = args.low || config.low_graphics;
-    let video = config.video;
-    if *applied == Some((low, video)) {
+    let picture = Picture::of(args.low || config.low_graphics, &config.video);
+    if *applied == Some(picture) {
         return;
     }
     let Ok(camera) = camera.single() else {
         return;
     };
-    *applied = Some((low, video));
+    *applied = Some(picture);
     // Shadows are a good part of what a low sun draws.
-    let size = if !low && video.fine_shadows {
-        4096
-    } else {
-        2048
-    };
+    let size = if picture.fine_shadows { 4096 } else { 2048 };
     if shadows.size != size {
         shadows.size = size;
     }
     let mut camera = commands.entity(camera);
-    if low {
-        // The effects and what they brought along (jitter, prepasses),
-        // named one by one: removing "with requires" would also take the
-        // camera's link to the render world.
-        camera
-            .remove::<(
-                TemporalAntiAliasing,
-                TemporalJitter,
-                MipBias,
-                ScreenSpaceAmbientOcclusion,
-                DepthOfField,
-                VolumetricFog,
-                DepthPrepass,
-                NormalPrepass,
-                MotionVectorPrepass,
-            )>()
-            .insert((Msaa::Sample4, ShadowFilteringMethod::Gaussian));
-        return;
+    let temporal = picture.anti_aliasing == AntiAliasing::Temporal;
+    // First what goes, with what it had brought along (jitter,
+    // prepasses), named one by one: removing "with requires" would also
+    // take the camera's link to the render world. What stays, or comes,
+    // brings its own back.
+    if !temporal {
+        camera.remove::<(
+            TemporalAntiAliasing,
+            TemporalJitter,
+            MipBias,
+            MotionVectorPrepass,
+        )>();
     }
-    camera.insert((
-        Msaa::Off,
-        TemporalAntiAliasing::default(),
-        // Shadows softened over the frames the anti-aliasing blends.
-        ShadowFilteringMethod::Temporal,
-    ));
-    if video.ambient_occlusion {
+    if picture.anti_aliasing != AntiAliasing::Fxaa {
+        camera.remove::<Fxaa>();
+    }
+    if !picture.ambient_occlusion {
+        camera.remove::<(ScreenSpaceAmbientOcclusion, NormalPrepass)>();
+    }
+    if !temporal && !picture.ambient_occlusion {
+        camera.remove::<DepthPrepass>();
+    }
+    if !picture.bokeh {
+        camera.remove::<DepthOfField>();
+    }
+    if !picture.light_shafts {
+        camera.remove::<VolumetricFog>();
+    }
+    if !picture.bloom {
+        camera.remove::<Bloom>();
+    }
+    if !picture.sharpening {
+        camera.remove::<ContrastAdaptiveSharpening>();
+    }
+    // Then what the picture is made with.
+    match picture.anti_aliasing {
+        AntiAliasing::Temporal => {
+            camera.insert((
+                Msaa::Off,
+                TemporalAntiAliasing::default(),
+                // Shadows softened over the frames the anti-aliasing
+                // blends.
+                ShadowFilteringMethod::Temporal,
+            ));
+        }
+        AntiAliasing::Fxaa => {
+            camera.insert((Msaa::Off, Fxaa::default(), ShadowFilteringMethod::Gaussian));
+        }
+        AntiAliasing::Multisample => {
+            camera.insert((Msaa::Sample4, ShadowFilteringMethod::Gaussian));
+        }
+        AntiAliasing::None => {
+            camera.insert((Msaa::Off, ShadowFilteringMethod::Gaussian));
+        }
+    }
+    if picture.ambient_occlusion {
         camera.insert(ScreenSpaceAmbientOcclusion::default());
-    } else {
-        camera.remove::<ScreenSpaceAmbientOcclusion>();
     }
-    if video.bokeh {
+    if picture.bokeh {
         // What is out of focus spreads into discs, as through a lens:
         // lamps and bright spots far away become points of light.
         camera.insert(DepthOfField {
@@ -348,10 +413,8 @@ fn apply_quality(
             aperture_f_stops: 1.0 / 2.0,
             ..default()
         });
-    } else {
-        camera.remove::<DepthOfField>();
     }
-    if video.light_shafts {
+    if picture.light_shafts {
         // The sun's light shows in the haze: shafts between the trees.
         // Fewer steps than the engine's own, spread over the frames.
         camera.insert(VolumetricFog {
@@ -360,8 +423,12 @@ fn apply_quality(
             jitter: 0.6,
             ..default()
         });
-    } else {
-        camera.remove::<VolumetricFog>();
+    }
+    if picture.bloom {
+        camera.insert(Bloom::NATURAL);
+    }
+    if picture.sharpening {
+        camera.insert(ContrastAdaptiveSharpening::default());
     }
 }
 
