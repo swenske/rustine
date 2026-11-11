@@ -639,7 +639,7 @@ fn build_models(
             ),
         ],
         squirrel: meshes.add(squirrel().build()),
-        airliner: meshes.add(airliner().build()),
+        airliner: meshes.add(airliner().build_painted()),
         // Bright enough to glow in the haze of the evening.
         lamp: materials.add(shining(LinearRgba::new(60.0, 52.0, 34.0, 1.0))),
         rear_lamp: materials.add(shining(LinearRgba::new(22.0, 1.2, 0.8, 1.0))),
@@ -647,6 +647,7 @@ fn build_models(
             base_color: Color::WHITE,
             unlit: true,
             fog_enabled: false,
+            opaque_render_method: bevy::material::OpaqueRendererMethod::Forward,
             ..default()
         }),
     };

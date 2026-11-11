@@ -16,6 +16,7 @@ mod icon;
 mod life;
 mod logfile;
 mod presence;
+mod raytracing;
 mod recorder;
 mod ride;
 mod rider;
@@ -142,8 +143,13 @@ fn say_hello() {
 fn main() {
     let args = Args::parse();
     let crashed = logfile::start();
-    // The window opens as the settings have it.
-    let window = video::first_window(&args, &config::Config::load().video);
+    // The window opens as the settings have it. So does the renderer:
+    // rays are traced from the start or not at all, and not in the light
+    // mode, which is everything they are not.
+    let mut settings = config::Config::load();
+    let window = video::first_window(&args, &settings.video);
+    let light_mode = args.low || settings.low_graphics;
+    let rays = raytracing::decide(&mut settings, light_mode);
     App::new()
         .insert_resource(args)
         .insert_resource(crashed)
@@ -158,6 +164,7 @@ fn main() {
                     ..default()
                 }),
         )
+        .add_plugins(raytracing::RayTracingPlugin(rays))
         .add_plugins(EguiPlugin::default())
         .init_state::<Screen>()
         .add_plugins((

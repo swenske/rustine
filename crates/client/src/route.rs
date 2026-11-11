@@ -266,19 +266,22 @@ pub fn enter(
         base_color: Color::WHITE,
         unlit: true,
         fog_enabled: false,
+        // Drawn as it is, whatever works the light out.
+        opaque_render_method: bevy::material::OpaqueRendererMethod::Forward,
         ..default()
     });
     commands.spawn((
         RouteWorld,
         Sky,
-        Mesh3d(meshes.add(sky().build())),
+        Mesh3d(meshes.add(sky().build_painted())),
         MeshMaterial3d(painted),
         NotShadowCaster,
         NotShadowReceiver,
     ));
     commands.spawn((
         RouteWorld,
-        Mesh3d(meshes.add(clouds(&route).build())),
+        // Brighter than a palette goes, and no shadow of theirs falls.
+        Mesh3d(meshes.add(clouds(&route).build_painted())),
         mat.clone(),
         NotShadowCaster,
     ));

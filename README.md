@@ -192,6 +192,10 @@ with F11; size; vertical sync) and what the picture is made with
 (anti-aliasing, lens blur, ambient occlusion, shafts of sunlight, shadows,
 sharpness, bloom), all remembered. Its "Mode léger" is the picture with
 nothing added, for weaker GPUs; `--low` asks for it from the command line.
+At the other end, "Lancer de rayons (expérimental)" works the light out by
+tracing rays on a graphics card that can, from the next start:
+[docs/ray-tracing.md](docs/ray-tracing.md) says what it does, what it
+costs, and why there is no DLSS.
 `--no-bluetooth` skips device discovery, `--no-update` the look for a newer
 version at start (only builds made for an instance update themselves, see
 [docs/release.md](docs/release.md)). The window is 1600x900 unless the
@@ -253,12 +257,16 @@ A ride starts at the edge of the road, a foot on the ground: the bike
 leaves when you pedal, and waits when you stop, even on a descent.
 
 The country is lived in: cows in the meadows, tractors at work in the
-fields, cars on the other roads and parked in front of houses, people out
+fields, cars parked in front of houses and cars on the roads (the other
+ones, where they take one road or another at a junction, and the rider's
+own, where they give way, keep to the half of the road the rider is not
+on and wait behind rather than overtake into traffic), people out
 for a walk on the paths and through the villages, some with their dog,
 birds overhead, a squirrel across the road in the woods, an airliner far
-above, lamps on behind a few windows. None of it is in a route's file: it
-is placed from what the file says of the land, the same at every ride, and
-never where a rider can ride.
+above, lamps on behind a few windows; in the woods the sun draws shafts
+through the haze. None of it is in a route's file: it is placed from what
+the file says of the land, the same at every ride. Only the cars come
+where a rider can ride.
 
 A route made from a loop around your home says where you live: keep it to
 yourself, or start the track somewhere else.

@@ -15,6 +15,7 @@ use bevy::window::{
 
 use crate::Args;
 use crate::config::{Config, Video};
+use crate::raytracing::{GaveUp, RayTracing};
 
 /// The window of a first start, where the screen has room for it.
 pub const DEFAULT_SIZE: (u32, u32) = (1600, 900);
@@ -39,6 +40,11 @@ pub struct Display {
     pub screen: Option<(u32, u32)>,
     /// The graphics card, as its driver names it.
     pub gpu: String,
+    /// Whether it traces rays, and does in this game.
+    pub ray_tracing: RayTracing,
+    /// The last game that did ended badly, and the setting was turned
+    /// off.
+    pub ray_tracing_gave_up: bool,
 }
 
 impl Display {
@@ -194,7 +200,14 @@ fn toggle_fullscreen(keys: Res<ButtonInput<KeyCode>>, mut config: ResMut<Config>
     }
 }
 
-fn know_the_machine(adapter: Option<Res<RenderAdapterInfo>>, mut display: ResMut<Display>) {
+fn know_the_machine(
+    adapter: Option<Res<RenderAdapterInfo>>,
+    ray_tracing: Res<RayTracing>,
+    gave_up: Res<GaveUp>,
+    mut display: ResMut<Display>,
+) {
+    display.ray_tracing = *ray_tracing;
+    display.ray_tracing_gave_up = gave_up.0;
     if let Some(adapter) = adapter {
         display.gpu = adapter.name.clone();
         info!(

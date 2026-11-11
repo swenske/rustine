@@ -116,7 +116,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a newer game never loses the rest of what it says (tests in
   `config.rs`). The page is looked at with `--preview video`, a way of
   making the picture with a `"video": {…}` in the configuration of a
-  `--demo --screenshot` run. The menus make two kinds of calls
+  `--demo --screenshot` run.
+  `raytracing.rs` is the experimental ray tracing (the engine's Solari,
+  `docs/ray-tracing.md`), decided when the game starts: the renderer is
+  deferred, `FlatMesh` builds meshes whose faces point at their colour
+  in a palette instead of carrying it (rays do not read vertex colours),
+  and `scene::Picture` says what of the settings still holds. Three
+  things stay true: a game that did not ask, or a card that cannot, is
+  built and drawn exactly as before; a game that ended badly with rays
+  starts without them the next time; and what is painted rather than lit
+  (sky, clouds) uses `build_painted` and stays out of the rays' world.
+  DLSS is not there, and is not to be added as a dependency: NVIDIA's
+  kit is not free software, and the doc says what it would take. The menus make two kinds of calls
   (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
   with a spinner) and those nothing waits for (`Ui::run_quietly`), which
   go with the session. Bevy's

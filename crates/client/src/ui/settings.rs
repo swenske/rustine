@@ -20,6 +20,7 @@ use crate::Screen;
 use crate::api::Client;
 use crate::config::{AntiAliasing, Config};
 use crate::i18n::{t, tr};
+use crate::raytracing::RayTracing;
 use crate::video::Display;
 
 /// Strava's own orange, for what leads there.
@@ -140,9 +141,20 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
         .on_hover_text(t("video.vsync_hint"));
     ui.add_space(8.0);
     title(ui, t("video.picture"));
-    let mut low = config.low_graphics || low_forced;
-    ui.add_enabled(!low_forced, egui::Checkbox::new(&mut low, t("video.low")));
-    if !low_forced {
+    // In a game that traces rays, they take the place of some of this,
+    // and the renderer they need leaves out the light mode and MSAA.
+    let traced = display.ray_tracing.on();
+    let mut low = (config.low_graphics || low_forced) && !traced;
+    ui.add_enabled(
+        !low_forced && !traced,
+        egui::Checkbox::new(&mut low, t("video.low")),
+    )
+    .on_disabled_hover_text(if traced {
+        t("video.ray_tracing_not")
+    } else {
+        t("video.low_hint")
+    });
+    if !low_forced && !traced {
         config.low_graphics = low;
     }
     quiet(ui, t("video.low_hint"));
@@ -154,22 +166,76 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
                 .selected_text(anti_aliasing_name(video.anti_aliasing))
                 .show_ui(ui, |ui| {
                     for way in AntiAliasing::ALL {
-                        ui.selectable_value(&mut video.anti_aliasing, way, anti_aliasing_name(way));
+                        let offered = !(traced && way == AntiAliasing::Multisample);
+                        ui.add_enabled_ui(offered, |ui| {
+                            ui.selectable_value(
+                                &mut video.anti_aliasing,
+                                way,
+                                anti_aliasing_name(way),
+                            );
+                        });
                     }
                 });
         });
         ui.checkbox(&mut video.bokeh, t("video.bokeh"));
         let multisample = video.anti_aliasing == AntiAliasing::Multisample;
         ui.add_enabled(
-            !multisample,
+            !multisample && !traced,
             egui::Checkbox::new(&mut video.ambient_occlusion, t("video.ambient_occlusion")),
         )
-        .on_disabled_hover_text(t("video.ambient_occlusion_not"));
-        ui.checkbox(&mut video.light_shafts, t("video.light_shafts"));
-        ui.checkbox(&mut video.fine_shadows, t("video.fine_shadows"));
+        .on_disabled_hover_text(if traced {
+            t("video.ray_tracing_instead")
+        } else {
+            t("video.ambient_occlusion_not")
+        });
+        for (setting, name) in [
+            (&mut video.light_shafts, t("video.light_shafts")),
+            (&mut video.fine_shadows, t("video.fine_shadows")),
+        ] {
+            ui.add_enabled(!traced, egui::Checkbox::new(setting, name))
+                .on_disabled_hover_text(t("video.ray_tracing_instead"));
+        }
         ui.checkbox(&mut video.sharpening, t("video.sharpening"));
     });
     ui.checkbox(&mut video.bloom, t("video.bloom"));
+    ui.add_space(8.0);
+    title(ui, t("video.ray_tracing"));
+    if display.ray_tracing == RayTracing::Unsupported {
+        quiet(ui, t("video.ray_tracing_unsupported"));
+    } else {
+        // The light mode is everything rays are not, and it wins.
+        ui.add_enabled(
+            !low,
+            egui::Checkbox::new(&mut video.ray_tracing, t("video.ray_tracing_on")),
+        )
+        .on_disabled_hover_text(t("video.ray_tracing_low"));
+        ui.add(
+            egui::Label::new(
+                RichText::new(t("video.ray_tracing_hint"))
+                    .small()
+                    .color(MUTED),
+            )
+            .wrap(),
+        );
+        if display.ray_tracing_gave_up && !video.ray_tracing {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(t("video.ray_tracing_gave_up"))
+                        .small()
+                        .strong(),
+                )
+                .wrap(),
+            );
+        }
+        // Decided when the game starts.
+        if video.ray_tracing != traced && !low {
+            ui.label(
+                RichText::new(t("video.ray_tracing_restart"))
+                    .small()
+                    .strong(),
+            );
+        }
+    }
     if !display.gpu.is_empty() {
         quiet(ui, &tr!("video.gpu", gpu = display.gpu));
     }

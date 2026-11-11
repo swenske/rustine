@@ -11,6 +11,7 @@ use std::sync::Arc;
 use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::anti_alias::taa::TemporalAntiAliasing;
+use bevy::camera::CameraMainTextureUsages;
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{
@@ -22,9 +23,12 @@ use bevy::post_process::bloom::Bloom;
 use bevy::post_process::dof::{DepthOfField, DepthOfFieldMode};
 use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
+use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::Msaa;
+use bevy::solari::prelude::SolariLighting;
 
 use crate::config::{AntiAliasing, Config, Video};
+use crate::raytracing::{Palette, RayTracing, SkyLight};
 use crate::ride::{LocalRider, RiderPose};
 use crate::rider::{Colors, RiderMeshes};
 use crate::route::{Course, VelodromeWorld};
@@ -73,10 +77,14 @@ pub fn spawn_world(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     config: Res<Config>,
+    palette: Res<Palette>,
+    ray_tracing: Res<RayTracing>,
 ) {
-    // One material for everything: the colour lives in the vertices.
+    // One material for everything: the colour lives in the vertices, or,
+    // when rays are traced, in the palette each face has its place in.
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
+        base_color_texture: palette.0.clone(),
         perceptual_roughness: 0.92,
         reflectance: 0.2,
         ..default()
@@ -107,7 +115,8 @@ pub fn spawn_world(
         DirectionalLight {
             color: Color::srgb(1.0, 0.9, 0.76),
             illuminance: 11_000.0,
-            shadow_maps_enabled: true,
+            // Rays find what is in the shade by themselves.
+            shadow_maps_enabled: !ray_tracing.on(),
             ..default()
         },
         Transform::from_xyz(-120.0, 90.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -285,6 +294,8 @@ fn spawn_camera(mut commands: Commands) {
 /// setting) has had its say: it is the picture with nothing added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Picture {
+    /// The light comes from rays (`raytracing.rs`).
+    pub traced: bool,
     pub anti_aliasing: AntiAliasing,
     pub bloom: bool,
     pub sharpening: bool,
@@ -295,9 +306,29 @@ pub struct Picture {
 }
 
 impl Picture {
-    pub fn of(low: bool, video: &Video) -> Self {
+    pub fn of(low: bool, video: &Video, traced: bool) -> Self {
+        if traced {
+            // Rays take the place of the shadow maps, of what is made
+            // with them (the shafts) and of what fakes what rays find
+            // (the darkened creases). The renderer they need knows one
+            // sample a pixel, which leaves out MSAA and the light mode.
+            return Self {
+                traced,
+                anti_aliasing: match video.anti_aliasing {
+                    AntiAliasing::Multisample => AntiAliasing::Temporal,
+                    other => other,
+                },
+                bloom: video.bloom,
+                sharpening: video.sharpening,
+                bokeh: video.bokeh,
+                ambient_occlusion: false,
+                light_shafts: false,
+                fine_shadows: false,
+            };
+        }
         if low {
             return Self {
+                traced,
                 anti_aliasing: AntiAliasing::Multisample,
                 bloom: video.bloom,
                 sharpening: false,
@@ -308,6 +339,7 @@ impl Picture {
             };
         }
         Self {
+            traced,
             anti_aliasing: video.anti_aliasing,
             bloom: video.bloom,
             sharpening: video.sharpening,
@@ -330,9 +362,15 @@ fn apply_quality(
     config: Res<Config>,
     camera: Query<Entity, With<MainCamera>>,
     mut shadows: ResMut<DirectionalLightShadowMap>,
+    ray_tracing: Res<RayTracing>,
+    sky_light: Option<Res<SkyLight>>,
     mut applied: Local<Option<Picture>>,
 ) {
-    let picture = Picture::of(args.low || config.low_graphics, &config.video);
+    let picture = Picture::of(
+        args.low || config.low_graphics,
+        &config.video,
+        ray_tracing.on(),
+    );
     if *applied == Some(picture) {
         return;
     }
@@ -351,13 +389,12 @@ fn apply_quality(
     // prepasses), named one by one: removing "with requires" would also
     // take the camera's link to the render world. What stays, or comes,
     // brings its own back.
+    // (Rays need the prepasses whatever else does.)
     if !temporal {
-        camera.remove::<(
-            TemporalAntiAliasing,
-            TemporalJitter,
-            MipBias,
-            MotionVectorPrepass,
-        )>();
+        camera.remove::<(TemporalAntiAliasing, TemporalJitter, MipBias)>();
+    }
+    if !temporal && !picture.traced {
+        camera.remove::<MotionVectorPrepass>();
     }
     if picture.anti_aliasing != AntiAliasing::Fxaa {
         camera.remove::<Fxaa>();
@@ -365,7 +402,7 @@ fn apply_quality(
     if !picture.ambient_occlusion {
         camera.remove::<(ScreenSpaceAmbientOcclusion, NormalPrepass)>();
     }
-    if !temporal && !picture.ambient_occlusion {
+    if !temporal && !picture.ambient_occlusion && !picture.traced {
         camera.remove::<DepthPrepass>();
     }
     if !picture.bokeh {
@@ -429,6 +466,23 @@ fn apply_quality(
     }
     if picture.sharpening {
         camera.insert(ContrastAdaptiveSharpening::default());
+    }
+    if picture.traced {
+        // The light of the picture, from rays; they write it themselves,
+        // which the picture has to allow.
+        camera.insert((
+            SolariLighting {
+                // What a ray found is used again by the pixels around
+                // and by the next frames: much less grain, which nothing
+                // else here takes away, for a few more rays.
+                restir: true,
+                ..default()
+            },
+            CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
+        ));
+        if let Some(sky) = sky_light {
+            camera.insert(sky.0.clone());
+        }
     }
 }
 
@@ -535,6 +589,46 @@ fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_light_mode_and_the_rays_have_their_say_on_the_picture() {
+        let video = Video {
+            sharpening: true,
+            ..Video::default()
+        };
+        // As the settings have it.
+        let full = Picture::of(false, &video, false);
+        assert!(!full.traced && full.ambient_occlusion && full.light_shafts);
+        assert!(full.bokeh && full.sharpening && full.fine_shadows);
+        assert_eq!(full.anti_aliasing, AntiAliasing::Temporal);
+        // The light mode: the picture with nothing added but the glow.
+        let low = Picture::of(true, &video, false);
+        assert_eq!(low.anti_aliasing, AntiAliasing::Multisample);
+        assert!(!low.ambient_occlusion && !low.light_shafts && !low.bokeh);
+        assert!(!low.sharpening && !low.fine_shadows && low.bloom);
+        // No darkened creases with several samples a pixel.
+        let msaa = Video {
+            anti_aliasing: AntiAliasing::Multisample,
+            ..video
+        };
+        assert!(!Picture::of(false, &msaa, false).ambient_occlusion);
+        // Rays: nothing that is made with shadow maps or fakes what they
+        // find, one sample a pixel, and no light mode.
+        for low in [false, true] {
+            let traced = Picture::of(low, &msaa, true);
+            assert!(traced.traced && traced.bokeh && traced.sharpening);
+            assert!(!traced.ambient_occlusion && !traced.light_shafts && !traced.fine_shadows);
+            assert_eq!(traced.anti_aliasing, AntiAliasing::Temporal);
+        }
+        let fxaa = Video {
+            anti_aliasing: AntiAliasing::Fxaa,
+            ..video
+        };
+        assert_eq!(
+            Picture::of(false, &fxaa, true).anti_aliasing,
+            AntiAliasing::Fxaa
+        );
+    }
 
     #[test]
     fn a_wood_has_trees_on_both_sides() {
