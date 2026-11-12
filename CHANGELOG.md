@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.22.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.21.0...v0.22.0) (2026-11-12)
+
+### Features
+
+* shafts of sunlight in the woods where rays are traced ([55e5d38](https://gitlab.sw-servers.net/swenske/rustine/commit/55e5d38202b5298c07485a7407da26bf0eee25a6))
+
+### Bug Fixes
+
+* closing the game's window no longer turns ray tracing and DLSS off ([8c3817f](https://gitlab.sw-servers.net/swenske/rustine/commit/8c3817fdfd4cca8826d16a5c1ee4d9a9edd9b842))
+* shadows hold still and the rider's is sharp where rays are traced ([d2c09c2](https://gitlab.sw-servers.net/swenske/rustine/commit/d2c09c21fb222ff2840ab9b0035f75ec90499880))
+
 ## [0.21.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.20.0...v0.21.0) (2026-11-12)
 
 ### Features
