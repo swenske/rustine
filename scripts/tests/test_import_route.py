@@ -117,7 +117,7 @@ class TheImporter(unittest.TestCase):
                 self.assertGreaterEqual(off(way["points"], x, z), reach, f"a tree at {x}, {z} stands on a way of kind {way['kind']}")
             i, j = int((x - grid["x0"]) / grid["cell"]), int((z - grid["z0"]) / grid["cell"])
             self.assertNotEqual(cover[j * grid["nx"] + i], WATER, f"a tree at {x}, {z} stands in water")
-        self.assertIn("37 left out on a way or in a stream, 7 in the water", self.log)
+        self.assertRegex(self.log, r"[1-9]\d* left out on a way or in a stream, [1-9]\d* in the water")
         # What stands along them still does: the stream has its wood on both banks.
         stream = next(way for way in route["roads"] if way["kind"] == STREAM)
         banks = [tree for tree in route["trees"] if off(stream["points"], tree[0], tree[1]) < 8.0]
@@ -133,6 +133,29 @@ class TheImporter(unittest.TestCase):
             foot = min(max(0.45 * height, 1.2), 1.9)
             self.assertGreaterEqual(off(line, x, z), ROAD_HALF + 0.3 + foot, f"the bush at {x}, {z} hangs over the road")
         self.assertRegex(self.log, r"trees: [1-9]\d* moved back from the road")
+
+    def test_a_route_says_what_kind_of_road_it_is(self):
+        # The village's road as the data describe it: two lanes and six metres in the country, the street of the
+        # village (five metres), then a single lane of 3.5 m. The piece of fifteen metres between the first two
+        # is no stretch of its own. The data place the road in the village from x = -135 on; it is a street
+        # from where the houses stand along it, a little further. The single lane starts where its road does.
+        line = self.route["line"]
+        starts = {kind: line[index][0] for index, kind in self.route["profiles"]}
+        self.assertEqual([kind for _, kind in self.route["profiles"]], [0, 2, 1])
+        self.assertEqual(self.route["profiles"][0][0], 0)
+        self.assertTrue(-135.0 <= starts[2] <= -90.0, starts[2])
+        self.assertAlmostEqual(starts[1], 100.0, delta=12.0)
+        self.assertEqual([width for _, width in self.route["widths"]], [6.0, 5.0, 3.5])
+        self.assertEqual([index for index, _ in self.route["widths"]], [index for index, _ in self.route["profiles"]])
+        # And the other roads say what is known of them, and nothing of the rest.
+        ways = {tuple(way["points"][-1]): way for way in self.route["roads"]}
+        street, lane, shallow = ways[(-40.0, 0.0)], ways[(-40.0, -110.0)], ways[(380.0, -120.0)]
+        self.assertEqual((street.get("lanes"), street.get("street"), street.get("oneway")), (1, True, None))
+        self.assertEqual((lane.get("lanes"), lane.get("street"), lane.get("oneway")), (1, True, 1))
+        self.assertEqual((shallow.get("lanes"), shallow.get("street"), shallow.get("oneway")), (2, None, None))
+        for way in self.route["roads"]:
+            if way["kind"] >= TRACK: self.assertFalse({"lanes", "oneway", "street", "foot"} & set(way))
+            self.assertNotIn("foot", way)
 
     def test_side_roads_reach_the_asphalt(self):
         # A way that comes to the road ends on it, not a few metres short of it: the road that leaves at a

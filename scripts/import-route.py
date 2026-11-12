@@ -53,6 +53,8 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 # What a road is made of, and half its width: asphalt, stones, the earth of a track, a path.
 PAVED, GRAVEL, TRACK, PATH = range(4)
 HALF = {PAVED: ROAD_HALF, GRAVEL: 1.9, TRACK: 1.5, PATH: 0.75}
+# What kind of road an asphalt one is: two lanes with their lines, a single lane, a street between houses.
+LINED, SINGLE, STREET = range(3)
 
 # ---------------------------------------------------------------- what every source needs
 def get(url, data=None, timeout=120, missing=False):
@@ -156,6 +158,11 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # A source fetches what its country publishes into the cache, then hands it over in the route's own metres
 # (`local`, set once the area is known): roads, what covers the ground, hedges, buildings, streams, what
 # stands out, power lines, the places and their names.
+#
+# Of a road it says what its data know, and None for what they do not: `lanes`, `measured` (the width of its
+# carriageway, when somebody measured it: `width` is never None, and is a guess without it), `oneway` (1 the way
+# its points go, -1 against them, 0 both ways), `street` (in a built-up place), `marked` (False: no line on
+# it), `foot` (no cars), and `usual`, what a road of its class is when nothing else is said.
 
 class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
@@ -231,7 +238,10 @@ class France:
                    "kind": self.ROADS.get(p.get("nature")),
                    "snap": p.get("nature") not in ("Type autoroutier", "Bretelle") and p.get("etat_de_l_objet") in (None, "En service"),
                    "above": {None: 0, "0": 0}.get(p.get("position_par_rapport_au_sol"), -1 if str(p.get("position_par_rapport_au_sol")).startswith("-") else 1),
-                   "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED)}
+                   "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED),
+                   "lanes": p.get("nombre_de_voies"), "measured": p.get("largeur_de_chaussee"),
+                   "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
+                   "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -511,15 +521,24 @@ class Spain:
             what = self.HIGHWAYS.get(tags.get("highway"))
             if not what or tags.get("area") == "yes" or tags.get("service") in ("parking_aisle", "driveway", "drive-through"): continue
             kind, width, snap = what
-            try: width = min(max(float(tags["width"].replace(",", ".").split()[0]), 1.0), 14.0)
+            measured = None
+            try: width = measured = min(max(float(tags["width"].replace(",", ".").split()[0]), 1.0), 14.0)
             except (KeyError, ValueError, IndexError): pass
+            highway = tags.get("highway")
+            lanes = int(tags["lanes"]) if tags.get("lanes", "").isdigit() else None
+            oneway = -1 if tags.get("oneway") == "-1" else 1 if tags.get("oneway") in ("yes", "true", "1") or tags.get("junction") == "roundabout" else 0
+            # A street: where people live, or wherever a pavement runs along it. Elsewhere the houses will say.
+            street = True if highway in ("residential", "living_street", "pedestrian") or tags.get("sidewalk") in ("both", "left", "right", "yes", "separate") else None
             points = self.line(way)
             if len(points) < 2: continue
             # A bridge or a tunnel has its own heights; they are not known, and are drawn from its two ends.
             own = 1 if tags.get("bridge", "no") != "no" else -1 if tags.get("tunnel", "no") not in ("no", "building_passage") else 0
             surface = self.SURFACES.get(tags.get("surface"), {2: TRACK, 3: PAVED if tags.get("highway") == "cycleway" else PATH}.get(kind, PAVED))
             if kind == 3 and surface == TRACK: surface = PATH                    # a path is narrow whatever it is made of
-            yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width, "surface": surface}
+            yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width, "surface": surface,
+                   "lanes": lanes, "measured": measured, "oneway": oneway, "street": street,
+                   "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
+                   "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -723,7 +742,7 @@ for n, road in enumerate(roads_known):
             road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, road["above"], n))
 
 dense = densify(track, 5.0)
-snapped, on_bridge, bridge_y, on_way = [], [], [], []
+snapped, on_bridge, bridge_y, on_way, on_road = [], [], [], [], []
 for i, (x, z) in enumerate(dense):
     j0, j1 = max(i - 1, 0), min(i + 1, len(dense) - 1)
     dx, dz = dense[j1][0] - dense[j0][0], dense[j1][1] - dense[j0][1]
@@ -735,13 +754,13 @@ for i, (x, z) in enumerate(dense):
         if d < 22.0 and abs(ux * dx + uz * dz) > 0.6 and (best is None or d < best[0]):
             best = (d, rx, rz, ry, above, n)
     if best:
-        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3]); on_way.append(roads_known[best[5]]["surface"])
+        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3]); on_way.append(roads_known[best[5]]["surface"]); on_road.append(best[5])
     else:
-        snapped.append((x, z)); on_bridge.append(0); bridge_y.append(None); on_way.append(None)
+        snapped.append((x, z)); on_bridge.append(0); bridge_y.append(None); on_way.append(None); on_road.append(None)
 moved = sorted(math.dist(a, b) for a, b in zip(dense, snapped))
 print(f"track: {len(track)} points, {'closed' if closed else 'open'}; snapped {sum(1 for d in moved if d > 0)} of {len(dense)} samples to the roads, median move {moved[len(moved)//2]:.1f} m, largest {moved[-1]:.1f} m")
 
-if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; bridge_y = bridge_y[:-1]; on_way = on_way[:-1]
+if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; bridge_y = bridge_y[:-1]; on_way = on_way[:-1]; on_road = on_road[:-1]
 line = smooth(snapped, 3, closed)
 # Resample along the smoothed line, every STEP metres.
 ring = line + [line[0]] if closed else line
@@ -750,7 +769,7 @@ for a, b in zip(ring, ring[1:]): cum.append(cum[-1] + math.dist(a, b))
 LENGTH = cum[-1]
 count = int(round(LENGTH / STEP))
 step = LENGTH / count
-pts, bridge_at, surface, seg = [], [], [], 0
+pts, bridge_at, surface, along_road, seg = [], [], [], [], 0
 for i in range(count if closed else count + 1):
     s = i * step
     while seg < len(cum) - 2 and cum[seg + 1] < s: seg += 1
@@ -759,7 +778,7 @@ for i in range(count if closed else count + 1):
     pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     k = min(seg, len(on_bridge) - 1)
     bridge_at.append((bridge_y[k] if on_bridge[k] else None, on_bridge[k]))
-    surface.append(on_way[k])
+    surface.append(on_way[k]); along_road.append(on_road[k])
 # What the road is made of, point by point: off any known way, what it was before; and a stretch shorter than
 # some thirty metres (a road crossed, a few metres along a path beside the track) is not a change of surface.
 for i in range(len(surface)):
@@ -1094,6 +1113,12 @@ for road in roads_known:
         if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
         way = {"kind": kind, "width": width, "points": [[round(p[0], 1), round(p[1], 1)] for p in piece]}
         if own: way["heights"] = [round(p[2] - BASE, 2) for p in piece]
+        if kind < 2:
+            # What is known of a road, and only that: a game takes the rest as it always did.
+            if road["lanes"]: way["lanes"] = int(road["lanes"])
+            if road["oneway"]: way["oneway"] = road["oneway"]
+            if road["street"]: way["street"] = True
+            if road["foot"]: way["foot"] = True
         roads.append(way)
 def beside_the_road(points, half):
     """A stream that runs on the route's road, wider than the real one, is moved to its edge, on the side it
@@ -1195,6 +1220,52 @@ for i, (x, z) in enumerate(pts):
 places = SRC.places()
 print("places on the way:", len(signs), "| landmarks:", sorted((k, sum(1 for l in landmarks if l["kind"] == k)) for k in set(l["kind"] for l in landmarks)), "| power lines:", len(wires))
 
+# ---------------------------------------------------------------- what kind of road the route is on
+# Stretch by stretch, from the road of the data each point was snapped to. A street has houses along it, and
+# is not one the data place out of any built-up area (to them, a road is in one for kilometres between two
+# villages: only the houses tell where the street is); a single lane is one the data count one lane on, or
+# measure narrower than two take, or say bears no line; and where nothing is known, what a road of its class
+# usually is.
+houses = Hash(50.0)
+for _, _, outline in buildings:
+    cx, cz = middle_of(outline + [outline[0]])
+    houses.add(cx, cz, (cx, cz))
+def kind_of(i):
+    """What the road is at a point of the line and how wide its carriageway was measured; None off any road."""
+    if surface[i] != PAVED: return LINED, None
+    if along_road[i] is None: return None
+    road = roads_known[along_road[i]]
+    lanes, width = road["lanes"], road["measured"]
+    if road["street"] is not False and sum(1 for hx, hz in houses.near(*pts[i]) if math.hypot(hx - pts[i][0], hz - pts[i][1]) < 50.0) >= 5:
+        return STREET, width
+    if lanes == 1 and (width is None or width < 5.0): return SINGLE, width
+    if width is not None and width < 4.5: return SINGLE, width
+    if road["marked"] is False: return SINGLE, width
+    if lanes is None and width is None: return road["usual"], None
+    return LINED, width
+known_kinds = [kind_of(i) for i in range(len(pts))]
+for i in range(len(known_kinds)):
+    if known_kinds[i] is None: known_kinds[i] = next((k for k in known_kinds[i - 1::-1] + known_kinds[:i:-1] if k is not None), (LINED, None))
+profile = [kind for kind, _ in known_kinds]
+# A stretch shorter than some forty metres is not a change of road: a junction crossed, a few metres snapped to
+# the street beside.
+i = 0
+while i < len(profile):
+    j = i
+    while j < len(profile) and profile[j] == profile[i]: j += 1
+    if j - i < 10 and i > 0: profile[i:j] = [profile[i - 1]] * (j - i)
+    i = j
+# As wide, all along a stretch, as the middle one of what was measured on it.
+carriageway, i = [0.0] * len(profile), 0
+while i < len(profile):
+    j = i
+    while j < len(profile) and profile[j] == profile[i]: j += 1
+    measured = sorted(w for kind, w in known_kinds[i:j] if w is not None and kind == profile[i])
+    if measured: carriageway[i:j] = [round(float(measured[len(measured) // 2]), 1)] * (j - i)
+    i = j
+print("road:", ", ".join(f"{name} {100 * sum(1 for k in profile if k == code) / len(profile):.0f} %" for code, name in ((LINED, "two lanes"), (SINGLE, "single lane"), (STREET, "street"))),
+      f"| width measured on {100 * sum(1 for w in carriageway if w) / len(carriageway):.0f} %")
+
 # ---------------------------------------------------------------- where the road is on Earth
 def unproject(e, n, lat, lon):
     """The latitude and longitude whose projection is (e, n), found from a guess near by: Newton's method on
@@ -1246,5 +1317,9 @@ if SRC.climate != "temperate": route["climate"] = SRC.climate
 if off_asphalt:
     # From this point of the line on, this surface.
     route["surfaces"] = [[i, s] for i, s in enumerate(surface) if i == 0 or s != surface[i - 1]]
+# What kind of road it is and how wide (0: not measured), the same way; a file says nothing of a road that is
+# two lanes all along, nor of one nobody measured.
+if any(profile): route["profiles"] = [[i, k] for i, k in enumerate(profile) if i == 0 or k != profile[i - 1]]
+if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway) if i == 0 or w != carriageway[i - 1]]
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

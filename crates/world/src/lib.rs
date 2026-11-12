@@ -79,6 +79,30 @@ impl Surface {
     }
 }
 
+/// What kind of road an asphalt road is, stretch by stretch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Profile {
+    /// Two lanes, with a line between them and one along each edge; and
+    /// what a file that says nothing, or something this build does not
+    /// know, is taken for.
+    #[default]
+    Lined,
+    /// A single lane: two cars do not pass each other on it.
+    Single,
+    /// A street, between houses.
+    Street,
+}
+
+impl Profile {
+    fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::Single,
+            2 => Self::Street,
+            _ => Self::Lined,
+        }
+    }
+}
+
 /// What covers a cell of the terrain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cover {
@@ -316,6 +340,19 @@ pub struct Way {
     /// ground: a bridge.
     #[serde(default)]
     pub heights: Option<Vec<f32>>,
+    /// How many lanes a road has, when the file says.
+    #[serde(default)]
+    pub lanes: Option<u8>,
+    /// Which way a road is driven: 1 the way its points go, -1 against
+    /// them, 0 both ways.
+    #[serde(default)]
+    pub oneway: i8,
+    /// A street, between houses.
+    #[serde(default)]
+    pub street: bool,
+    /// A street for people on foot: no cars.
+    #[serde(default)]
+    pub foot: bool,
 }
 
 impl Way {
@@ -378,6 +415,14 @@ struct File {
     /// is said.
     #[serde(default)]
     surfaces: Vec<(usize, u8)>,
+    /// From this point of the line on, this kind of road (`Profile`); two
+    /// lanes where nothing is said.
+    #[serde(default)]
+    profiles: Vec<(usize, u8)>,
+    /// From this point of the line on, a carriageway this wide, metres; 0
+    /// where nobody measured it.
+    #[serde(default)]
+    widths: Vec<(usize, f32)>,
     grid: GridFile,
     #[serde(default)]
     buildings: Vec<Building>,
@@ -444,6 +489,10 @@ pub struct Route {
     pub line: Vec<[f32; 3]>,
     /// What the road is made of from each point of the line to the next.
     pub surfaces: Vec<Surface>,
+    /// What kind of road it is there, and how wide its carriageway was
+    /// measured, metres (None: nobody did).
+    pub profiles: Vec<Profile>,
+    carriageways: Vec<Option<f32>>,
     /// Half the width of the road at each point: the surface's, eased
     /// from one surface to the next.
     widths: Vec<f32>,
@@ -515,6 +564,30 @@ impl Route {
                 *surface = Surface::from_code(*code);
             }
         }
+        // The same way for what kind of road it is, and how wide.
+        let runs = |runs: &[(usize, f32)]| {
+            let mut all = vec![0.0f32; file.line.len()];
+            for (k, (from, value)) in runs.iter().enumerate() {
+                let to = runs.get(k + 1).map_or(all.len(), |next| next.0);
+                for slot in all.iter_mut().take(to).skip(*from) {
+                    *slot = *value;
+                }
+            }
+            all
+        };
+        let kinds: Vec<(usize, f32)> = file
+            .profiles
+            .iter()
+            .map(|(from, code)| (*from, f32::from(*code)))
+            .collect();
+        let profiles: Vec<Profile> = runs(&kinds)
+            .into_iter()
+            .map(|code| Profile::from_code(code as u8))
+            .collect();
+        let carriageways: Vec<Option<f32>> = runs(&file.widths)
+            .into_iter()
+            .map(|width| (width > 0.0).then_some(width))
+            .collect();
         // A road does not change width at a point: over a dozen metres
         // each way.
         let count = surfaces.len() as isize;
@@ -543,6 +616,8 @@ impl Route {
             base: file.base,
             line: file.line,
             surfaces,
+            profiles,
+            carriageways,
             widths,
             grid: Grid {
                 x0: g.x0,
@@ -647,6 +722,17 @@ impl Route {
     /// What the road is made of `distance` metres from its start.
     pub fn surface(&self, distance: f64) -> Surface {
         self.surfaces[self.segment(distance).0]
+    }
+
+    /// What kind of road it is `distance` metres from its start.
+    pub fn profile(&self, distance: f64) -> Profile {
+        self.profiles[self.segment(distance).0]
+    }
+
+    /// How wide the carriageway was measured at a point of the line,
+    /// metres, if somebody did.
+    pub fn carriageway_at(&self, index: usize) -> Option<f32> {
+        self.carriageways[index.min(self.carriageways.len() - 1)]
     }
 
     /// Half the width of the road at a point of the line.
@@ -850,6 +936,56 @@ mod tests {
         parcels.cover = vec![1, 1, 1, 1];
         parcels.detail = vec![0x10, 0x10, 0x10, 0x20];
         assert_eq!(parcels.cut_corner(1, 1, 0), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_route_says_what_kind_of_road_it_is() {
+        // Two lanes for forty points, a street for thirty, then a single
+        // lane; measured six metres wide, then five, then not at all.
+        let route = square_of(
+            r#""profiles":[[0,0],[40,2],[70,1]],"widths":[[0,6.0],[40,5.0],[70,0]],"#,
+            "[]",
+            r#"{"kind":0,"width":5,"points":[[50,-40],[50,-20]],"lanes":1,"oneway":-1,"street":true},
+               {"kind":0,"width":4,"points":[[70,-40],[70,-20]],"foot":true},
+               {"kind":2,"width":3,"points":[[90,-40],[90,-20]]}"#,
+            0.0,
+        );
+        assert_eq!(route.profiles[0], Profile::Lined);
+        assert_eq!(route.profiles[39], Profile::Lined);
+        assert_eq!(route.profiles[40], Profile::Street);
+        assert_eq!(route.profiles[70], Profile::Single);
+        assert_eq!(route.profiles[99], Profile::Single);
+        assert_eq!(route.profile(100.0), Profile::Lined);
+        assert_eq!(route.profile(200.0), Profile::Street);
+        assert_eq!(route.profile(399.0), Profile::Single);
+        assert_eq!(route.carriageway_at(0), Some(6.0));
+        assert_eq!(route.carriageway_at(55), Some(5.0));
+        assert_eq!(route.carriageway_at(80), None);
+        // And of the other roads, what the file knows.
+        let street = &route.ways[0];
+        assert_eq!(
+            (street.lanes, street.oneway, street.street, street.foot),
+            (Some(1), -1, true, false)
+        );
+        assert!(route.ways[1].foot && !route.ways[1].street);
+        let track = &route.ways[2];
+        assert_eq!(
+            (track.lanes, track.oneway, track.street, track.foot),
+            (None, 0, false, false)
+        );
+    }
+
+    #[test]
+    fn a_file_that_says_nothing_of_its_road_has_two_lanes() {
+        // As every file did before this was said: nothing changes for it.
+        let route = square();
+        assert!(route.profiles.iter().all(|kind| *kind == Profile::Lined));
+        assert_eq!(route.profiles.len(), route.line.len());
+        assert!((0..route.line.len()).all(|index| route.carriageway_at(index).is_none()));
+        // Nor for a kind of road this build has never heard of.
+        let newer = square_with(r#""profiles":[[0,9],[50,1]],"#, "[]");
+        assert_eq!(newer.profiles[10], Profile::Lined);
+        assert_eq!(newer.profiles[60], Profile::Single);
     }
 
     #[test]

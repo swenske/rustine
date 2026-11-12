@@ -15,8 +15,9 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   the road;
 - a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it, a hedge
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
-- ten buildings: eight houses (one of them three metres from the middle of the road), a barn and a church; a
-  cross, a pylon and its line; two fields; the village's name.
+- sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
+  them three metres from its middle), a barn and a church; a cross, a pylon and its line; two fields; the
+  village's name.
 """
 import array, ast, json, math, os
 
@@ -106,6 +107,12 @@ BUILDINGS = [
     (box(40, 3, 50, 11), "Indifférenciée", "Résidentiel", 6.0),          # three metres from the middle of the road
     (box(70, -15, 80, -6), "Indifférenciée", "Résidentiel", 5.0),
     (box(-30, -60, -22, -50), "Indifférenciée", "Résidentiel", 6.0),
+    (box(-105, 6, -96, 15), "Indifférenciée", "Résidentiel", 6.0),
+    (box(-75, -15, -66, -7), "Indifférenciée", "Résidentiel", 5.5),
+    (box(-48, 6, -40, 14), "Indifférenciée", "Résidentiel", 6.5),
+    (box(25, 6, 34, 15), "Indifférenciée", "Résidentiel", 6.0),
+    (box(55, -16, 64, -8), "Indifférenciée", "Résidentiel", 7.0),
+    (box(85, 6, 94, 14), "Indifférenciée", "Résidentiel", 5.5),
     (box(150, 60, 170, 75), "Indifférenciée", "Agricole", 7.0),
     (box(-5, -45, 15, -25), "Eglise", "Religieux", 14.0),
 ]
