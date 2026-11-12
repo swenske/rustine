@@ -507,12 +507,16 @@ fn apply_quality(
         camera.insert(ScreenSpaceAmbientOcclusion::default());
     }
     if picture.bokeh {
-        // What is out of focus spreads into discs, as through a lens:
-        // lamps and bright spots far away become points of light.
+        // What is out of focus softens, as through a lens: the rider is
+        // sharp, the country beyond a little soft, what passes close to
+        // the camera blurred (`follow`). A plain blur: the engine's discs
+        // left hard edges around the rider, and smudges. Never wider than
+        // a hundredth of the picture.
         camera.insert(DepthOfField {
-            mode: DepthOfFieldMode::Bokeh,
+            mode: DepthOfFieldMode::Gaussian,
             focal_distance: 14.0,
-            aperture_f_stops: 1.0 / 2.0,
+            aperture_f_stops: 1.4,
+            max_circle_of_confusion_diameter: 12.0,
             ..default()
         });
     }
@@ -659,17 +663,18 @@ fn follow(
     t.translation = t.translation.lerp(wanted, k);
     t.look_at(target, Vec3::Y);
     if let Some(mut dof) = dof {
-        dof.focal_distance = t.translation.distance(target);
-        // A road is looked at far ahead: the country stays readable, and
-        // only softens a little with distance; what passes close to the
-        // camera is blurred.
-        dof.aperture_f_stops = if on_road {
-            1.1
-        } else if *screen.get() == Screen::Ride {
-            0.6
+        // In a ride, on the rider: the country beyond softens a little
+        // (two or three pixels at most of a picture 1080 high), what
+        // passes between the camera and the rider more. In the menus, on
+        // what the camera looks at.
+        let rider = pose.position + Vec3::Y * 0.9;
+        let (focus, f_stops) = if *screen.get() == Screen::Ride && !args.high {
+            (t.translation.distance(rider), 1.4)
         } else {
-            1.2
+            (t.translation.distance(target), 1.2)
         };
+        dof.focal_distance = focus;
+        dof.aperture_f_stops = f_stops;
     }
 }
 
