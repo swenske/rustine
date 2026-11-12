@@ -63,6 +63,8 @@ pub struct RideSession {
     pub heart_rate: Option<u16>,
     pub source: PowerSource,
     pub keyboard_power_w: f32,
+    /// What the Up and Down keys added to a simulated power, watts.
+    pub demo_shift_w: f32,
     /// Distance from the inner edge of the track, metres: the rider's line.
     pub lateral_m: f32,
     /// Angle of the bike to the track, radians, positive up the banking.
@@ -99,6 +101,7 @@ impl Default for RideSession {
             heart_rate: None,
             source: PowerSource::Keyboard,
             keyboard_power_w: 0.0,
+            demo_shift_w: 0.0,
             lateral_m: RIDING_LINE_M,
             heading: 0.0,
             brake: 0.0,
@@ -288,15 +291,19 @@ pub fn advance(
         session.cadence_rpm = 82.0;
         session.motion.speed_mps = speed;
     } else {
-        if keys.just_pressed(KeyCode::ArrowUp) {
-            session.keyboard_power_w = (session.keyboard_power_w + 10.0).min(1500.0);
-        }
-        if keys.just_pressed(KeyCode::ArrowDown) {
-            session.keyboard_power_w = (session.keyboard_power_w - 10.0).max(0.0);
-        }
         let t = session.motion.elapsed_s as f32;
         let trainer_power = devices.power_w(now).filter(|_| !args.simulate_power);
         let simulate = args.demo || args.simulate_power;
+        // Up and Down set the power: the keyboard's, or the simulated one's.
+        let by = 10.0
+            * (f32::from(u8::from(keys.just_pressed(KeyCode::ArrowUp)))
+                - f32::from(u8::from(keys.just_pressed(KeyCode::ArrowDown))));
+        if by != 0.0 && simulate && trainer_power.is_none() {
+            let base = args.demo_power;
+            session.demo_shift_w = (session.demo_shift_w + by).clamp(-base.max(0.0), 1500.0 - base);
+        } else if by != 0.0 {
+            session.keyboard_power_w = (session.keyboard_power_w + by).clamp(0.0, 1500.0);
+        }
         let (power, cadence, source) = match (trainer_power, simulate) {
             (Some(p), _) => (
                 p,
@@ -304,7 +311,10 @@ pub fn advance(
                 PowerSource::Trainer,
             ),
             (None, true) => {
-                let p = args.demo_power + 30.0 * (t / 9.0).sin() + 12.0 * (t / 2.3).sin();
+                let p = args.demo_power
+                    + session.demo_shift_w
+                    + 30.0 * (t / 9.0).sin()
+                    + 12.0 * (t / 2.3).sin();
                 let cadence = if p > 0.0 {
                     88.0 + 4.0 * (t / 5.0).sin()
                 } else {
