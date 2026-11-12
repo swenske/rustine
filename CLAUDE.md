@@ -130,7 +130,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   without the feature it says "no" and the game is the same as ever; the
   engine's DLSS code only compiles with NVIDIA's SDK present, so
   `make check` cannot see it and a change there is checked by building
-  with the feature (`make check-dlss`). The menus make two kinds of calls
+  with the feature (`make check-dlss`). Even in a build that has it,
+  NVIDIA's code runs only in a game whose player turned DLSS on: it is
+  started with the renderer or not at all (`dlss::engine`), under the
+  same mark as rays. That stays true: a published game must start the
+  same on a card that is not NVIDIA's as it did before DLSS. The menus make two kinds of calls
   (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
   with a spinner) and those nothing waits for (`Ui::run_quietly`), which
   go with the session. Bevy's
@@ -151,6 +155,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`manners`, tested): it gives way at a turning, keeps to the half of
   the road the rider is not on, never overtakes into a car that comes,
   and is never run into from behind. A change there keeps those true.
+- `scripts/windows-game.sh` builds the Windows game a release is made
+  of, plainly (`x86_64-pc-windows-gnu`, what `make check` keeps building)
+  or, under `DLSS=1`, with NVIDIA DLSS (`x86_64-pc-windows-msvc`, through
+  cargo-xwin); the Makefile, the installer and both Wine tests take
+  `DLSS=1` the same way (`docs/release.md`). A change to the installer
+  or the updater is tried both ways.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without
   administrator rights; `/S /UPDATE /STAY` is what the game runs to update itself
   while it stays open (the installer moves the running game aside and says

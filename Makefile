@@ -2,11 +2,17 @@
 # Needs Rust with the x86_64-pc-windows-gnu target and mingw-w64 (README,
 # "Build"); `server-image` needs Docker, `installer` NSIS (makensis) and
 # cargo-about, `icons` rsvg-convert and icotool.
+#
+# DLSS=1 makes the Windows game, its installer and their tests the ones
+# with NVIDIA DLSS in them (scripts/windows-game.sh says what that takes,
+# LICENSE-DLSS.md under which terms): `make installer DLSS=1`.
 
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 WINDOWS := x86_64-pc-windows-gnu
 DIST := dist
-GAME_EXE := target/$(WINDOWS)/release/rustine.exe
+GAME_EXE := $(shell DLSS=$(DLSS) scripts/windows-game.sh exe)
+# What is installed beside the game: NVIDIA's libraries, with DLSS.
+BESIDE := $(shell DLSS=$(DLSS) scripts/windows-game.sh beside)
 NOTICES := $(DIST)/THIRD-PARTY-NOTICES.txt
 INSTALLER := $(DIST)/rustine-setup-$(VERSION).exe
 
@@ -37,17 +43,18 @@ server-image:
 # RUSTINE_UPDATE_KEYS, where its releases are announced and the keys that
 # sign them. Without the last two a build never updates itself.
 client-windows:
-	cargo build --release --locked -p rustine-client --target $(WINDOWS)
+	DLSS=$(DLSS) scripts/windows-game.sh build --locked
 
 # The licences of everything the game is built from; the build fails on a
 # licence that about.toml does not accept (see CLAUDE.md, "Licence").
 notices:
 	mkdir -p $(DIST)
-	cargo about generate --locked --fail -o $(NOTICES) about.hbs
+	cargo about generate --locked --fail $(if $(DLSS),--features dlss) -o $(NOTICES) about.hbs
 
 installer: client-windows notices
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$(VERSION) -DROOT=$(CURDIR) \
 		-DEXE=$(CURDIR)/$(GAME_EXE) -DNOTICES=$(CURDIR)/$(NOTICES) \
+		$(if $(BESIDE),-DBESIDE=$(CURDIR)/$(BESIDE)) \
 		-DOUT=$(CURDIR)/$(INSTALLER) installer/windows/rustine.nsi
 	@ls -l $(INSTALLER)
 
@@ -63,9 +70,9 @@ icons:
 # The installer's own logic under Wine: install, update over a running
 # game, uninstall.
 test-installer: installer
-	installer/windows/test-with-wine.sh $(INSTALLER)
+	DLSS=$(DLSS) installer/windows/test-with-wine.sh $(INSTALLER)
 
 # The whole self-update under Wine, from an installed game to the next
 # version running. Slow: it builds the game twice.
 test-self-update:
-	scripts/test-self-update.sh
+	DLSS=$(DLSS) scripts/test-self-update.sh

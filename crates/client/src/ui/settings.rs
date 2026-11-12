@@ -259,35 +259,46 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
     if display.dlss.built_in {
         ui.add_space(8.0);
         title(ui, t("video.dlss"));
-        if !display.dlss.upscaling {
+        // A game started with it knows what the card can do.
+        let known = display.dlss.started;
+        if known && !display.dlss.upscaling {
             quiet(ui, t("video.dlss_unsupported"));
-        } else {
-            ui.add_enabled_ui(!low, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(t("video.dlss_super_resolution"));
-                    egui::ComboBox::from_id_salt("dlss")
-                        .selected_text(dlss_name(video.dlss))
-                        .show_ui(ui, |ui| {
-                            for mode in DlssMode::ALL {
-                                ui.selectable_value(&mut video.dlss, mode, dlss_name(mode));
-                            }
-                        });
-                });
-                // It takes Super Resolution, and rays to clean.
-                let possible = display.dlss.rays && traced && video.dlss != DlssMode::Off;
-                let mut cleaning = video.dlss_ray_reconstruction && possible;
-                if ui
-                    .add_enabled(
-                        possible,
-                        egui::Checkbox::new(&mut cleaning, t("video.dlss_ray_reconstruction")),
-                    )
-                    .on_disabled_hover_text(t("video.dlss_ray_reconstruction_needs"))
-                    .changed()
-                {
-                    video.dlss_ray_reconstruction = cleaning;
-                }
-            });
         }
+        ui.add_enabled_ui(!low, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(t("video.dlss_super_resolution"));
+                egui::ComboBox::from_id_salt("dlss")
+                    .selected_text(dlss_name(video.dlss))
+                    .show_ui(ui, |ui| {
+                        for mode in DlssMode::ALL {
+                            ui.selectable_value(&mut video.dlss, mode, dlss_name(mode));
+                        }
+                    });
+            });
+            // It takes Super Resolution, and rays to clean; on a card
+            // known not to do it, it is not offered.
+            let on = video.dlss != DlssMode::Off;
+            let possible = on && video.ray_tracing && (!known || display.dlss.rays);
+            let mut cleaning = video.dlss_ray_reconstruction && possible;
+            if ui
+                .add_enabled(
+                    possible,
+                    egui::Checkbox::new(&mut cleaning, t("video.dlss_ray_reconstruction")),
+                )
+                .on_disabled_hover_text(t("video.dlss_ray_reconstruction_needs"))
+                .changed()
+            {
+                video.dlss_ray_reconstruction = cleaning;
+            }
+            // NVIDIA's part is started with the game, or not at all.
+            if on != known {
+                ui.label(
+                    RichText::new(t("video.ray_tracing_restart"))
+                        .small()
+                        .strong(),
+                );
+            }
+        });
         quiet(ui, t("video.dlss_marks"));
     }
     if !display.gpu.is_empty() {

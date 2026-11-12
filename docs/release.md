@@ -49,6 +49,35 @@ make test-installer         # install, update, uninstall under Wine
 A build without `RUSTINE_UPDATE_URL` and `RUSTINE_UPDATE_KEYS` never
 updates itself: that is what development builds and forks are.
 
+### With NVIDIA DLSS
+
+`DLSS=1` on any of these (`make installer DLSS=1`, `make test-installer
+DLSS=1`, `make test-self-update DLSS=1`) makes the Windows game the one
+with NVIDIA DLSS in it, which is what the official instance publishes.
+It is another game to build, under other terms:
+
+- DLSS is NVIDIA's and not free software. [LICENSE-DLSS.md](../LICENSE-DLSS.md)
+  is the permission that lets such a build be passed on;
+  [ray-tracing.md](ray-tracing.md) says what NVIDIA's licence asks of
+  whoever builds and publishes one. Accepting it is yours to do.
+- NVIDIA's library for Windows is made for Microsoft's toolchain: the
+  game is built for `x86_64-pc-windows-msvc` instead of
+  `x86_64-pc-windows-gnu`, still from Linux, with
+  [cargo-xwin](https://github.com/rust-cross/cargo-xwin), `clang-cl` and
+  `lld-link`. cargo-xwin fetches Microsoft's C runtime and Windows SDK,
+  under Microsoft's terms, yours to accept too. The game carries its C
+  runtime: nothing to install before it.
+- `scripts/windows-game.sh` does the building and says what it needs
+  (`DLSS_SDK`, `VULKAN_SDK`, `pdftotext`). The installer then also puts
+  NVIDIA's two libraries beside the game, with NVIDIA's licence and
+  notices, and the manifest says that the installer contains them
+  (`make-manifest.sh` under `DLSS=1`), which the download page repeats.
+
+Nothing of NVIDIA's runs in a game whose player did not turn DLSS on, and
+a game without DLSS installed over one that had it takes NVIDIA's files
+away. Both kinds update into each other: it is the same installer logic,
+tried under Wine both ways.
+
 After a change to the updater or to the installer, `make test-self-update`
 plays the whole thing under Wine: an installed game finds the next version,
 refuses it when it is signed with another key, leaves it alone until it is

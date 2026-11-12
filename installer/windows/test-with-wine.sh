@@ -16,13 +16,18 @@
 #
 # Needs wine (64-bit), xvfb-run and x86_64-w64-mingw32-gcc.
 set -eu
+# One X display for the whole run: the game an update starts again
+# outlives the installer that started it, and needs its display still.
+if [ -z "${DISPLAY:-}" ]; then
+    exec xvfb-run -a "$0" "$@"
+fi
 installer=$(realpath "${1:?usage: test-with-wine.sh INSTALLER}")
 WINEPREFIX=$(mktemp -d)
 export WINEPREFIX WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml="
 work=$(mktemp -d)
 trap 'wineserver -k 2>/dev/null || true; rm -rf "$WINEPREFIX" "$work"' EXIT
 
-run() { xvfb-run -a "$@"; }
+run() { "$@"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 
@@ -34,9 +39,16 @@ key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustine'
 
 step "silent install"
 run wine "$installer" /S || fail "the installer exited with $?"
-for file in rustine.exe LICENSE.txt THIRD-PARTY-NOTICES.txt uninstall.exe; do
+# With DLSS=1 the installer is one of a game with NVIDIA DLSS, which
+# comes with NVIDIA's libraries.
+dlss="nvngx_dlss.dll nvngx_dlssd.dll NVIDIA-DLSS-LICENSE.txt NVIDIA-DLSS-NOTICES.txt"
+[ -n "${DLSS:-}" ] || dlss=
+for file in rustine.exe LICENSE.txt THIRD-PARTY-NOTICES.txt uninstall.exe $dlss; do
     [ -s "$app/$file" ] || fail "$file is missing from $app"
 done
+if [ -z "${DLSS:-}" ]; then
+    [ ! -e "$app/nvngx_dlss.dll" ] || fail "a game without DLSS installed NVIDIA's library"
+fi
 [ -f "$menu/Rustine.lnk" ] || fail "no Start menu shortcut"
 # Named in the installer's language, which is Wine's: one of the three.
 light=$(find "$menu" -name 'Rustine (*).lnk' | wc -l)

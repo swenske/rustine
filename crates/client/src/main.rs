@@ -86,6 +86,14 @@ pub struct Args {
     /// crosses.
     #[arg(long, hide = true)]
     pub high: bool,
+    /// Trace rays in this run, whatever the settings say and without
+    /// changing them: to try it, or to capture it.
+    #[arg(long, hide = true)]
+    pub ray_tracing: bool,
+    /// DLSS Super Resolution in this run (`auto`, `quality`, `balanced`,
+    /// `performance`, `ultra_performance`, `dlaa`), the same way.
+    #[arg(long, hide = true)]
+    pub dlss: Option<String>,
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,
@@ -106,6 +114,20 @@ pub struct Args {
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
+}
+
+impl Args {
+    /// The video settings of this run: those that are kept, but for what
+    /// the command line says of DLSS.
+    pub fn video(&self, kept: &config::Video) -> config::Video {
+        let mut video = *kept;
+        if let Some(mode) = &self.dlss {
+            // A name this build does not know is "off".
+            video.dlss =
+                serde_json::from_value(serde_json::Value::String(mode.clone())).unwrap_or_default();
+        }
+        video
+    }
 }
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -150,23 +172,34 @@ fn main() {
     let mut settings = config::Config::load();
     let window = video::first_window(&args, &settings.video);
     let light_mode = args.low || settings.low_graphics;
-    let rays = raytracing::decide(&mut settings, light_mode);
+    // Asked for on the command line, rays and DLSS are this run's
+    // business only: no mark, and the settings are left as they are.
+    let tried = if args.ray_tracing || args.dlss.is_some() {
+        let video = args.video(&settings.video);
+        raytracing::decided(
+            args.ray_tracing || video.ray_tracing,
+            dlss::BUILT_IN && video.dlss != config::DlssMode::Off,
+            light_mode,
+            false,
+        )
+    } else {
+        raytracing::decide(&mut settings, light_mode)
+    };
+    let engine = DefaultPlugins
+        .set(WindowPlugin {
+            primary_window: Some(window),
+            ..default()
+        })
+        .set(LogPlugin {
+            custom_layer: logfile::layer,
+            ..default()
+        });
     App::new()
         .insert_resource(args)
         .insert_resource(crashed)
-        .add_plugins(dlss::DlssSupportPlugin)
-        .add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(window),
-                    ..default()
-                })
-                .set(LogPlugin {
-                    custom_layer: logfile::layer,
-                    ..default()
-                }),
-        )
-        .add_plugins(raytracing::RayTracingPlugin(rays))
+        .add_plugins(dlss::DlssSupportPlugin { asked: tried.dlss })
+        .add_plugins(dlss::engine(engine, tried.dlss))
+        .add_plugins(raytracing::RayTracingPlugin(tried))
         .add_plugins(EguiPlugin::default())
         .init_state::<Screen>()
         .add_plugins((

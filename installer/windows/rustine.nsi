@@ -3,7 +3,12 @@
 ;
 ;   makensis -INPUTCHARSET UTF8 -DVERSION=0.3.0 -DROOT=/path/to/repository \
 ;            -DEXE=/path/rustine.exe -DOUT=/path/setup.exe \
-;            [-DNOTICES=/path/THIRD-PARTY-NOTICES.txt] rustine.nsi
+;            [-DNOTICES=/path/THIRD-PARTY-NOTICES.txt] \
+;            [-DBESIDE=/path/of/what/goes/beside/the/game] rustine.nsi
+;
+; BESIDE is for a game built with NVIDIA DLSS (scripts/windows-game.sh):
+; NVIDIA's two libraries, its licence and its notices, installed as they
+; are next to the game.
 ;
 ; Nothing here needs administrator rights: the game goes to
 ; %LOCALAPPDATA%\Programs\Rustine and its uninstall entry to the user's own
@@ -185,6 +190,34 @@ Function WaitForGame
   ${Loop}
 FunctionEnd
 
+; One of the libraries that go beside the game. The game that stays open
+; during an update may be using the one that is there: like the game
+; itself, it is then moved aside, and goes at the next update.
+!macro Beside NAME
+  Delete "$INSTDIR\${NAME}.old"
+  ClearErrors
+  File "/oname=${NAME}" "${BESIDE}/${NAME}"
+  ${If} ${Errors}
+    Rename "$INSTDIR\${NAME}" "$INSTDIR\${NAME}.old"
+    ClearErrors
+    File "/oname=${NAME}" "${BESIDE}/${NAME}"
+    ${If} ${Errors}
+      SetErrorLevel 3
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; What a game with DLSS left beside itself.
+!macro NoBeside
+  Delete "$INSTDIR\nvngx_dlss.dll"
+  Delete "$INSTDIR\nvngx_dlssd.dll"
+  Delete "$INSTDIR\nvngx_dlss.dll.old"
+  Delete "$INSTDIR\nvngx_dlssd.dll.old"
+  Delete "$INSTDIR\NVIDIA-DLSS-LICENSE.txt"
+  Delete "$INSTDIR\NVIDIA-DLSS-NOTICES.txt"
+!macroend
+
 Section "${APP}"
   !insertmacro Mark 5
   ${If} $Stay == "1"
@@ -208,9 +241,20 @@ Section "${APP}"
     SetErrorLevel 3
     Abort
   ${EndIf}
+!ifdef BESIDE
+  !insertmacro Beside "nvngx_dlss.dll"
+  !insertmacro Beside "nvngx_dlssd.dll"
+!else
+  ; A game without DLSS over one that had it: nothing of NVIDIA's stays.
+  !insertmacro NoBeside
+!endif
   SetOverwrite on
   !insertmacro Mark 75
   File "/oname=LICENSE.txt" "${ROOT}/LICENSE"
+!ifdef BESIDE
+  File "/oname=NVIDIA-DLSS-LICENSE.txt" "${BESIDE}/NVIDIA-DLSS-LICENSE.txt"
+  File "/oname=NVIDIA-DLSS-NOTICES.txt" "${BESIDE}/NVIDIA-DLSS-NOTICES.txt"
+!endif
 !ifdef NOTICES
   File "/oname=THIRD-PARTY-NOTICES.txt" "${NOTICES}"
 !endif
@@ -259,6 +303,7 @@ Section "Uninstall"
   Delete "$INSTDIR\rustine.old.exe"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
+  !insertmacro NoBeside
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"

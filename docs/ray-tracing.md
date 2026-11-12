@@ -51,7 +51,7 @@ it:
   rays find from pixel to pixel and from frame to frame (ReSTIR), and TAA
   blends frames: what is left is a fine grain, most visible in the shade
   and on what moves fast. Solari's real cleaning is DLSS Ray
-  Reconstruction, which published builds do not have yet (below).
+  Reconstruction (below), on NVIDIA's cards.
 
 ## If it goes wrong
 
@@ -70,8 +70,8 @@ The log (`Journaux`, at the bottom of the menus) says `ray tracing: on
 The engine uses NVIDIA's DLSS for two things: a sharp picture made from a
 smaller one (Super Resolution), and the cleaning of what rays find (Ray
 Reconstruction, which Solari is designed around and which is what takes
-the grain away). The game has both, behind a feature of its build, `dlss`,
-that **no published build has yet**.
+the grain away). The game has both, in builds made with its `dlss`
+feature.
 
 ### Why it is apart
 
@@ -87,9 +87,9 @@ repository, and a build without the feature has nothing of it.
 Whoever builds with the feature accepts NVIDIA's licence themselves. What
 it asks, among other things: DLSS is for systems with NVIDIA graphics
 cards; its libraries are passed on unchanged, with NVIDIA's notices; a
-game that uses it names NVIDIA and DLSS (the video settings do); NVIDIA
-may update its part on players' machines, and asks to be told before a
-*commercial* release.
+game that uses it names NVIDIA and DLSS (the video settings and the
+download page do); NVIDIA may update its part on players' machines, and
+asks to be told before a *commercial* release.
 
 ### In the game
 
@@ -103,10 +103,26 @@ laid out as NVIDIA's guidelines for games ask:
   on, on a card that does it. Solari then stops reusing samples (ReSTIR),
   which DLSS does not need.
 
-On a card that is not NVIDIA's, or with a driver too old, the section
-says that this card does not do DLSS, and nothing else changes.
+Like ray tracing, turning Super Resolution on or off **applies the next
+time the game starts**: NVIDIA's code is started with the renderer,
+before anybody knows what the graphics card is, so it is only started in
+a game whose player asked for it. Nobody who did not ask depends on how
+it behaves on a card that is not NVIDIA's; such a card, once asked, says
+"this graphics card does not do DLSS" and nothing else changes. A game
+that ends badly with DLSS on starts without it the next time, as with
+rays, and says so. Changing from one mode to another is immediate.
+
+### What it gives
+
+Tried on an RTX 5080 (laptop), a route of thirty kilometres in a 1600 by
+900 window, frames waiting for a 120 Hz screen: 119 frames a second
+without rays, with rays, and with rays and DLSS. With rays alone the
+picture has the grain described above, and a smear follows the rider;
+with Ray Reconstruction it has neither.
 
 ### Building with it
+
+On Linux, for Linux:
 
 ```sh
 git clone --depth 1 --branch v310.9.1 https://github.com/NVIDIA/DLSS.git
@@ -118,26 +134,19 @@ make check-dlss                # the lints, for a change to dlss.rs
 ```
 
 The game looks for NVIDIA's libraries beside its own executable:
-`libnvidia-ngx-dlss.so.310.9.1` and `libnvidia-ngx-dlssd.so.310.9.1` on
-Linux (`$DLSS_SDK/lib/Linux_x86_64/rel`), `nvngx_dlss.dll` and
-`nvngx_dlssd.dll` on Windows (`$DLSS_SDK/lib/Windows_x86_64/rel`).
+`libnvidia-ngx-dlss.so.310.9.1` and `libnvidia-ngx-dlssd.so.310.9.1`
+(`$DLSS_SDK/lib/Linux_x86_64/rel`).
 
-### What is left before a published build has it
+For Windows, from Linux: `make installer DLSS=1`, which
+[release.md](release.md) describes. NVIDIA's library for Windows takes
+Microsoft's toolchain, so that game is built for
+`x86_64-pc-windows-msvc`, and its installer carries `nvngx_dlss.dll` and
+`nvngx_dlssd.dll`.
 
-1. **It has never run on an NVIDIA card.** The Linux build links, starts
-   and says "this card does not do DLSS" on a software renderer; that is
-   all that could be tried where this was written. The first thing to do
-   is to look at it on an RTX card.
-2. **Windows.** NVIDIA's static library for Windows is built for
-   Microsoft's compiler; the Windows game is built on Linux for
-   `x86_64-pc-windows-gnu` (`docs/release.md`), which does not link it.
-   A Windows game with DLSS is built for `x86_64-pc-windows-msvc`, with
-   Microsoft's C runtime and SDK (under Microsoft's own terms), and ships
-   that runtime; the installer and the self-update are to be tried again
-   on that build (`make test-self-update`).
-3. **The installer** has to carry NVIDIA's two libraries and the notices
-   NVIDIA asks for (section 9.5 of the SDK's programming guide), and the
-   download page to say that the game contains them.
+`--ray-tracing` and `--dlss MODE` (`auto`, `quality`… `dlaa`) start one
+game with them whatever the settings say and without changing them, to
+try them or to capture them; with `--screenshot`, the log says how many
+frames a second were drawn before the capture.
 
 ## How it is made
 
@@ -159,11 +168,14 @@ the camera.
 
 Solari runs on Mesa's software renderer (lavapipe), which traces rays on
 the processor: that is how the pictures were looked at while this was
-written, a frame every second or two at a small size. The velodrome and
-whole routes of thirty kilometres (2.5 million triangles) load and draw.
-It has not yet been run on a graphics card: frame rates, the grain in
-motion and the memory a whole route takes there are unknown, which is
-what "experimental" means here.
+written, a frame every second or two at a small size, and how the
+velodrome and whole routes of thirty kilometres (2.5 million triangles)
+were first seen to load and draw.
+
+On a graphics card, it has been run on one, an RTX 5080 (above): rays
+alone, and rays with DLSS. Other cards (AMD's, Intel's, older RTX), what
+a whole route takes of their memory, and long rides are still to be
+seen, which is what "experimental" means here.
 
 One thing software rendering did show: a whole route in one buffer is
 more than some drivers let a shader read at once. The game keeps mesh

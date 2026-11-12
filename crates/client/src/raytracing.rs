@@ -21,8 +21,8 @@
 //! In any other game nothing here runs and nothing is built differently.
 //!
 //! An experiment must not be able to lock a player out of the game: a
-//! game that starts with rays leaves a mark, a file it holds locked and
-//! takes away when it ends as games end. One that finds the mark with
+//! game that starts with rays, or with DLSS (`dlss.rs`), leaves a mark, a
+//! file it holds locked and takes away when it ends as games end. One that finds the mark with
 //! nobody holding it knows the last try went wrong (a driver that gave
 //! up, a card out of memory), turns the setting off and says so
 //! ([`decide`]). A mark that is held is another game still running: no
@@ -41,7 +41,7 @@ use bevy::render::mesh::allocator::MeshAllocatorSettings;
 use bevy::render::renderer::RenderDevice;
 use bevy::solari::prelude::{RaytracingMesh3d, SolariPlugins};
 
-use crate::config::Config;
+use crate::config::{Config, DlssMode};
 use crate::geometry;
 
 /// Whether rays are traced in this game.
@@ -76,8 +76,10 @@ pub struct SkyLight(pub EnvironmentMapLight);
 pub struct Decision {
     /// Rays are asked for.
     pub asked: bool,
-    /// They were, the last time, and that game did not end as games end:
-    /// the setting has been turned off.
+    /// DLSS is asked for: NVIDIA's code is started with the game.
+    pub dlss: bool,
+    /// One or the other was, the last time, and that game did not end
+    /// as games end: both settings have been turned off.
     pub gave_up: bool,
 }
 
@@ -86,13 +88,14 @@ fn mark() -> Option<PathBuf> {
     crate::logfile::dir().map(|logs| logs.join("ray-tracing.trying"))
 }
 
-/// What to do, from what the settings ask, whether the light mode is on
-/// (rays are everything it is not) and whether the last try left its
-/// mark.
-fn decided(wanted: bool, light_mode: bool, marked: bool) -> Decision {
+/// What to do, from what the settings ask of rays and of DLSS, whether
+/// the light mode is on (it is everything they are not) and whether the
+/// last try left its mark.
+pub fn decided(rays: bool, dlss: bool, light_mode: bool, marked: bool) -> Decision {
     Decision {
-        asked: wanted && !light_mode && !marked,
-        gave_up: wanted && marked,
+        asked: rays && !light_mode && !marked,
+        dlss: dlss && !light_mode && !marked,
+        gave_up: (rays || dlss) && marked,
     }
 }
 
@@ -122,9 +125,9 @@ fn look(mark: &Path) -> Found {
     }
 }
 
-/// Decides, before the game is built, whether it traces rays; turns the
-/// setting off after a try that went wrong, and leaves the mark of this
-/// one.
+/// Decides, before the game is built, whether it traces rays and whether
+/// it starts DLSS; turns both settings off after a try that went wrong,
+/// and leaves the mark of this one.
 #[allow(clippy::incompatible_msrv)]
 pub fn decide(config: &mut Config, light_mode: bool) -> Decision {
     let mark = mark();
@@ -136,15 +139,17 @@ pub fn decide(config: &mut Config, light_mode: bool) -> Decision {
     }
     let decision = decided(
         config.video.ray_tracing,
+        crate::dlss::BUILT_IN && config.video.dlss != DlssMode::Off,
         light_mode,
         found == Found::Abandoned,
     );
     if decision.gave_up {
         config.video.ray_tracing = false;
+        config.video.dlss = DlssMode::Off;
         let _ = config.save();
     }
     // Another game's mark is not this one's to hold.
-    if decision.asked
+    if (decision.asked || decision.dlss)
         && found != Found::Held
         && let Some(mark) = mark
         && let Ok(file) = File::create(mark)
@@ -170,8 +175,8 @@ fn went_well(mut exits: MessageReader<AppExit>) {
     }
 }
 
-/// Whether the last try at tracing rays went wrong, for the settings to
-/// say so.
+/// Whether the last try at tracing rays, or at DLSS, went wrong, for the
+/// settings to say so.
 #[derive(Resource, Default, Clone, Copy)]
 pub struct GaveUp(pub bool);
 
@@ -184,7 +189,7 @@ impl Plugin for RayTracingPlugin {
             .insert_resource(GaveUp(self.0.gave_up))
             .add_systems(Last, went_well);
         if self.0.gave_up {
-            warn!("ray tracing: the last game with it did not end well, the setting is off");
+            warn!("ray tracing, DLSS: the last game with one did not end well, both are off");
         }
         if self.0.asked {
             app.add_plugins(SolariPlugins);
@@ -288,31 +293,41 @@ mod tests {
     fn a_try_that_went_wrong_is_not_tried_again() {
         let quiet = Decision {
             asked: false,
+            dlss: false,
             gave_up: false,
         };
+        let rays = Decision {
+            asked: true,
+            ..quiet
+        };
         // Asked for, nothing in the way.
+        assert_eq!(decided(true, false, false, false), rays);
         assert_eq!(
-            decided(true, false, false),
+            decided(true, true, false, false),
+            Decision { dlss: true, ..rays }
+        );
+        assert_eq!(
+            decided(false, true, false, false),
             Decision {
-                asked: true,
-                gave_up: false
+                dlss: true,
+                ..quiet
             }
         );
         // Not asked for: nothing, mark or not.
-        assert_eq!(decided(false, false, false), quiet);
-        assert_eq!(decided(false, false, true), quiet);
-        // The light mode is everything rays are not: it wins, and the
-        // setting stays for the day it is turned off.
-        assert_eq!(decided(true, true, false), quiet);
-        // The last game with rays did not end as games end: not again,
-        // and the player is told.
-        assert_eq!(
-            decided(true, false, true),
-            Decision {
-                asked: false,
-                gave_up: true
-            }
-        );
+        assert_eq!(decided(false, false, false, false), quiet);
+        assert_eq!(decided(false, false, false, true), quiet);
+        // The light mode is everything they are not: it wins, and the
+        // settings stay for the day it is turned off.
+        assert_eq!(decided(true, true, true, false), quiet);
+        // The last game with rays, or with DLSS, did not end as games
+        // end: neither again, and the player is told.
+        let gave_up = Decision {
+            gave_up: true,
+            ..quiet
+        };
+        assert_eq!(decided(true, false, false, true), gave_up);
+        assert_eq!(decided(false, true, false, true), gave_up);
+        assert_eq!(decided(true, true, false, true), gave_up);
     }
 
     #[test]

@@ -35,6 +35,11 @@ async function showRelease() {
       `https://gitlab.sw-servers.net/swenske/rustine/-/tree/v${release.version}`;
   }
 
+  // An installer that carries something that is not free software says so.
+  if (Array.isArray(release.contains) && release.contains.includes("nvidia-dlss")) {
+    document.getElementById("dlss").hidden = false;
+  }
+
   document.getElementById("none").hidden = true;
   document.getElementById("release").hidden = false;
   details.hidden = false;

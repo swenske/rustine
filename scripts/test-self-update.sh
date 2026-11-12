@@ -30,8 +30,9 @@ fi
 cd "$(dirname "$0")/.."
 root=$PWD
 port=${RUSTINE_TEST_PORT:-8099}
-target=x86_64-pc-windows-gnu
-exe=target/$target/release/rustine.exe
+# Plainly, or with NVIDIA DLSS (DLSS=1): scripts/windows-game.sh.
+exe=$(scripts/windows-game.sh exe)
+beside=$(scripts/windows-game.sh beside)
 this=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 next=$(echo "$this" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }')
 
@@ -80,17 +81,18 @@ RUSTINE_UPDATE_URL=http://127.0.0.1:$port/download
 RUSTINE_UPDATE_KEYS=$(tail -n 1 "$work/keys/release.pub")
 export RUSTINE_UPDATE_URL RUSTINE_UPDATE_KEYS
 mkdir -p dist
-cargo about generate --locked --fail -o dist/THIRD-PARTY-NOTICES.txt about.hbs
+cargo about generate --locked --fail ${DLSS:+--features dlss} -o dist/THIRD-PARTY-NOTICES.txt about.hbs
 installer() { # installer VERSION OUT
     makensis -V1 -INPUTCHARSET UTF8 -DVERSION="$1" -DROOT="$root" -DEXE="$root/$exe" \
-        -DNOTICES="$root/dist/THIRD-PARTY-NOTICES.txt" -DOUT="$2" installer/windows/rustine.nsi
+        -DNOTICES="$root/dist/THIRD-PARTY-NOTICES.txt" ${beside:+-DBESIDE="$root/$beside"} \
+        -DOUT="$2" installer/windows/rustine.nsi
 }
 
 step "build $this, then $next"
-cargo build --release -p rustine-client --target $target
+scripts/windows-game.sh build
 installer "$this" "$work/rustine-setup-$this.exe"
 sed -i "0,/^version = \"$this\"/s//version = \"$next\"/" Cargo.toml
-cargo build --release -p rustine-client --target $target
+scripts/windows-game.sh build
 installer "$next" "$work/www/download/windows/rustine-setup-$next.exe"
 cp "$work/Cargo.toml" "$work/Cargo.lock" "$root/"
 

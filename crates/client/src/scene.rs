@@ -387,7 +387,7 @@ fn apply_quality(
 ) {
     let picture = Picture::of(
         args.low || config.low_graphics,
-        &config.video,
+        &args.video(&config.video),
         ray_tracing.on(),
         *dlss,
     );
@@ -674,6 +674,7 @@ mod tests {
         let none = DlssSupport::default();
         let both = DlssSupport {
             built_in: true,
+            started: true,
             upscaling: true,
             rays: true,
         };
