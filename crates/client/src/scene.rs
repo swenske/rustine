@@ -16,7 +16,7 @@ use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrep
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::{
     AmbientLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume,
-    ShadowFilteringMethod, VolumetricFog, VolumetricLight,
+    ShadowFilteringMethod, SunDisk, VolumetricFog, VolumetricLight,
 };
 use bevy::pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion};
 use bevy::post_process::bloom::Bloom;
@@ -42,6 +42,9 @@ const SKY: u32 = 0xf2dcb3;
 const CUT: f32 = 400.0;
 /// The same on a road, where the camera is never far behind its rider.
 const ROAD_CUT: f32 = 40.0;
+/// How wide the sun is to the rays that are traced, radians: a fifth of
+/// the real one (see where the sun is made).
+const SUN_RAD: f32 = 0.002;
 /// The haze around the velodrome.
 pub const HAZE: FogFalloff = FogFalloff::Linear {
     start: 140.0,
@@ -62,6 +65,7 @@ impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         let [_, r, g, b] = SKY.to_be_bytes();
         app.insert_resource(ClearColor(Color::srgb_u8(r, g, b)))
+            .init_resource::<Cut>()
             .add_systems(Startup, (spawn_world, spawn_camera))
             .add_systems(Update, (apply_quality, dress_rider))
             .add_systems(
@@ -112,7 +116,7 @@ pub fn spawn_world(
     commands.entity(own).insert(LocalRider);
 
     // Low, warm sun from the south-west.
-    commands.spawn((
+    let mut sun = commands.spawn((
         DirectionalLight {
             color: Color::srgb(1.0, 0.9, 0.76),
             illuminance: 11_000.0,
@@ -131,6 +135,18 @@ pub fn spawn_world(
         // Its light shows in the haze, for a camera that looks for it.
         VolumetricLight,
     ));
+    if ray_tracing.on() {
+        // Rays know how wide the sun is, and draw the half-light around
+        // every shadow that its real width makes. This world is made of
+        // flat faces, and its shadows are shapes with edges, which is
+        // what the shadow maps draw; and what cleans the rays' grain
+        // spreads a wide half-light wider still, until no shadow has an
+        // edge left. A sun a fifth as wide gives the edges back.
+        sun.insert(SunDisk {
+            angular_size: SUN_RAD,
+            ..SunDisk::EARTH
+        });
+    }
     // The haze the sun draws its shafts in: thin, warm, and only around
     // the camera, which it follows: in open country, a whole horizon of
     // lit haze would wash the distance out.
@@ -542,6 +558,12 @@ fn dress_rider(
     }
 }
 
+/// Whether the camera jumped in this frame instead of gliding: the
+/// frames before show somewhere else, and what makes a picture over
+/// several frames (rays, DLSS) has to forget them.
+#[derive(Resource, Default)]
+pub struct Cut(pub bool);
+
 /// Chase camera during a ride, a turn around the rider in the Vestiaire,
 /// slow orbit over the menus.
 fn follow(
@@ -550,9 +572,18 @@ fn follow(
     pose: Res<RiderPose>,
     course: Res<Course>,
     args: Res<Args>,
-    mut camera: Query<(&mut Transform, Option<&mut DepthOfField>), With<MainCamera>>,
+    mut jumped: ResMut<Cut>,
+    mut camera: Query<
+        (
+            &mut Transform,
+            Option<&mut DepthOfField>,
+            Option<&mut SolariLighting>,
+        ),
+        With<MainCamera>,
+    >,
 ) {
-    let Ok((mut t, dof)) = camera.single_mut() else {
+    jumped.0 = false;
+    let Ok((mut t, dof, rays)) = camera.single_mut() else {
         return;
     };
     let dt = time.delta_secs().min(0.1);
@@ -603,6 +634,12 @@ fn follow(
     // to fly through.
     let cut = if on_road && !args.high { ROAD_CUT } else { CUT };
     let k = if t.translation.distance(wanted) > cut {
+        // What the rays gathered over the last frames was gathered
+        // elsewhere (`dlss::forget` tells DLSS the same).
+        jumped.0 = true;
+        if let Some(mut rays) = rays {
+            rays.reset = true;
+        }
         1.0
     } else {
         1.0 - (-3.0 * dt).exp()

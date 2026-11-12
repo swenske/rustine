@@ -74,8 +74,30 @@ impl Plugin for DlssSupportPlugin {
             app.insert_resource(DlssProjectId(Uuid::from_u128(
                 0xe309e508_fd77_4b79_9701_793beb89daa2,
             )))
-            .add_systems(PreStartup, supported);
+            .add_systems(PreStartup, supported)
+            .add_systems(Last, forget);
         }
+    }
+}
+
+/// After a cut of the camera, DLSS forgets the frames before: they show
+/// somewhere else, and would be dragged across the new picture.
+#[cfg(feature = "dlss")]
+fn forget(
+    cut: Res<crate::scene::Cut>,
+    mut upscaling: Query<&mut bevy::anti_alias::dlss::Dlss>,
+    mut rays: Query<
+        &mut bevy::anti_alias::dlss::Dlss<bevy::anti_alias::dlss::DlssRayReconstructionFeature>,
+    >,
+) {
+    if !cut.0 {
+        return;
+    }
+    for mut dlss in &mut upscaling {
+        dlss.reset = true;
+    }
+    for mut dlss in &mut rays {
+        dlss.reset = true;
     }
 }
 
