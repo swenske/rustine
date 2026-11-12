@@ -589,9 +589,9 @@ fn rabbit() -> FlatMesh {
     m
 }
 
-/// An airliner and the trail it leaves, a few thousand metres up. Seen
-/// against the haze, a far aeroplane is a grey shape and its trails are
-/// what is white.
+/// An airliner, a few thousand metres up, at night: a grey shape whose
+/// lights are what shows (red on the left wingtip, green on the right,
+/// white at the tail), brighter than a colour goes so that they glow.
 fn airliner() -> FlatMesh {
     let body = rgb(0x8a929e);
     let wings = rgb(0x7c848f);
@@ -619,29 +619,24 @@ fn airliner() -> FlatMesh {
             Vec3::Y,
             wings,
         );
-        // Two trails, which widen and thin out behind: a flat ribbon and
-        // a standing one, so that one is seen from wherever, even from
-        // nearly the same height.
-        let from = Vec3::new(side * 5.0, 0.0, 24.0);
-        let to = from + Vec3::new(side * 4.0, 0.0, 1500.0);
-        let trail = rgb(0xfbfaf6);
-        m.quad_both(
-            from - Vec3::X * 1.2,
-            from + Vec3::X * 1.2,
-            to + Vec3::X * 9.0,
-            to - Vec3::X * 9.0,
-            Vec3::Y,
-            trail,
-        );
-        m.quad_both(
-            from - Vec3::Y * 1.2,
-            from + Vec3::Y * 1.2,
-            to + Vec3::Y * 9.0,
-            to - Vec3::Y * 9.0,
-            Vec3::X,
-            trail,
+        let light = if side < 0.0 {
+            [6.0, 0.35, 0.25, 1.0]
+        } else {
+            [0.35, 5.0, 0.9, 1.0]
+        };
+        m.cuboid(
+            Vec3::new(side * 17.0, 0.5, 6.2),
+            Vec3::splat(1.6),
+            Quat::IDENTITY,
+            light,
         );
     }
+    m.cuboid(
+        Vec3::new(0.0, 0.6, 19.8),
+        Vec3::splat(1.4),
+        Quat::IDENTITY,
+        [5.0, 5.0, 5.0, 1.0],
+    );
     m.quad_both(
         Vec3::new(0.0, 1.5, 14.0),
         Vec3::new(0.0, 7.0, 18.0),
@@ -650,6 +645,142 @@ fn airliner() -> FlatMesh {
         Vec3::X,
         rgb(0x3d5f8f),
     );
+    m
+}
+
+/// The flash an airliner gives every second or so, on its back.
+fn strobe() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.cuboid(
+        Vec3::new(0.0, 2.8, 1.0),
+        Vec3::splat(1.6),
+        Quat::IDENTITY,
+        [9.0, 9.0, 9.0, 1.0],
+    );
+    m
+}
+
+/// A small aeroplane of the kind that flies over the country by day: a
+/// high wing, one propeller, white with a red stripe. Its nose is
+/// towards -Z, as an airliner's.
+fn light_aircraft() -> FlatMesh {
+    let white = rgb(0xf1efe9);
+    let stripe = rgb(0xb5342c);
+    let glass = rgb(0x46566b);
+    let dark = rgb(0x3a3a3a);
+    let mut m = FlatMesh::new();
+    m.beam(
+        Vec3::new(0.0, 0.0, -3.6),
+        Vec3::new(0.0, 0.0, 0.6),
+        1.25,
+        white,
+    );
+    m.beam(
+        Vec3::new(0.0, 0.15, 0.6),
+        Vec3::new(0.0, 0.3, 4.0),
+        0.6,
+        white,
+    );
+    m.cuboid(
+        Vec3::new(0.0, 0.35, -1.6),
+        Vec3::new(0.64, 0.25, 0.7),
+        Quat::IDENTITY,
+        glass,
+    );
+    m.cuboid(
+        Vec3::new(0.0, -0.1, -1.0),
+        Vec3::new(0.64, 0.08, 2.6),
+        Quat::IDENTITY,
+        stripe,
+    );
+    // The engine's cowling and the propeller.
+    m.cuboid(
+        Vec3::new(0.0, 0.0, -3.75),
+        Vec3::new(0.5, 0.45, 0.2),
+        Quat::IDENTITY,
+        dark,
+    );
+    m.cuboid(
+        Vec3::new(0.0, 0.0, -3.98),
+        Vec3::new(0.08, 0.95, 0.03),
+        Quat::IDENTITY,
+        dark,
+    );
+    for side in [-1.0, 1.0] {
+        // The wing over the cabin, its strut, the tailplane and a wheel.
+        m.quad_both(
+            Vec3::new(side * 0.5, 0.7, -2.2),
+            Vec3::new(side * 5.5, 0.85, -2.1),
+            Vec3::new(side * 5.5, 0.85, -0.9),
+            Vec3::new(side * 0.5, 0.7, -0.6),
+            Vec3::Y,
+            white,
+        );
+        m.beam(
+            Vec3::new(side * 0.6, -0.4, -1.4),
+            Vec3::new(side * 2.6, 0.75, -1.5),
+            0.08,
+            white,
+        );
+        m.quad_both(
+            Vec3::new(side * 0.2, 0.3, 3.2),
+            Vec3::new(side * 1.8, 0.3, 3.4),
+            Vec3::new(side * 1.8, 0.3, 4.0),
+            Vec3::new(side * 0.2, 0.3, 4.1),
+            Vec3::Y,
+            white,
+        );
+        m.cuboid(
+            Vec3::new(side * 0.9, -0.9, -1.2),
+            Vec3::new(0.12, 0.25, 0.25),
+            Quat::IDENTITY,
+            dark,
+        );
+    }
+    m.quad_both(
+        Vec3::new(0.0, 0.5, 3.0),
+        Vec3::new(0.0, 1.9, 3.7),
+        Vec3::new(0.0, 1.9, 4.2),
+        Vec3::new(0.0, 0.5, 4.2),
+        Vec3::X,
+        stripe,
+    );
+    m
+}
+
+/// The trail an aeroplane leaves behind it (towards +Z) from each of
+/// `from`: `length` metres, from `wide` to `wider` across, as thick as
+/// `opacity` by the aeroplane and thinning out to nothing at its end. A
+/// flat ribbon and a standing one, so that one is seen from wherever,
+/// even from nearly the same height.
+fn trail(from: &[Vec3], length: f32, wide: f32, wider: f32, color: u32, opacity: f32) -> FlatMesh {
+    const PIECES: u32 = 14;
+    let mut m = FlatMesh::new();
+    for start in from {
+        for n in 0..PIECES {
+            let (t0, t1) = (n as f32 / PIECES as f32, (n + 1) as f32 / PIECES as f32);
+            let (a, b) = (
+                *start + Vec3::Z * length * t0,
+                *start + Vec3::Z * length * t1,
+            );
+            let (w0, w1) = (
+                (wide + (wider - wide) * t0) / 2.0,
+                (wide + (wider - wide) * t1) / 2.0,
+            );
+            let mut shade = rgb(color);
+            shade[3] = opacity * (1.0 - (t0 + t1) / 2.0).powf(1.6);
+            for (across, toward) in [(Vec3::X, Vec3::Y), (Vec3::Y, Vec3::X)] {
+                m.quad_both(
+                    a - across * w0,
+                    a + across * w0,
+                    b + across * w1,
+                    b - across * w1,
+                    toward,
+                    shade,
+                );
+            }
+        }
+    }
     m
 }
 
@@ -783,11 +914,56 @@ impl Dasher {
     }
 }
 
-/// The airliner: across the sky the camera looks at, again and again.
+/// What crosses the sky: a small aeroplane by day, an airliner at night,
+/// when its lights are what is seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Craft {
+    Light,
+    Airliner,
+}
+
+impl Craft {
+    const ALL: [Self; 2] = [Self::Light, Self::Airliner];
+
+    /// The one that flies at this darkness (`Daylight::night`).
+    fn at(night: f32) -> Self {
+        if night > 0.5 {
+            Self::Airliner
+        } else {
+            Self::Light
+        }
+    }
+
+    /// How far ahead of the camera it passes and how far it flies,
+    /// metres, how long that takes, seconds, and how much larger than
+    /// life it is drawn: at its distance an airliner is a few pixels.
+    /// All of it inside the sky (`daylight::SKY_M` around).
+    fn flight(self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::Light => (800.0, 2000.0, 60.0, 3.5),
+            Self::Airliner => (3200.0, 6000.0, 150.0, 1.8),
+        }
+    }
+}
+
+/// Which craft a mesh of the sky is.
+#[derive(Component)]
+struct Shows(Craft);
+
+/// A light that flashes: lit for `lit` seconds every `every`.
+#[derive(Component)]
+struct Blink {
+    every: f32,
+    lit: f32,
+}
+
+/// What flies across the sky the camera looks at, again and again.
 #[derive(Component)]
 struct Airliner {
     /// Which crossing this is: each comes from another side.
     crossing: u32,
+    /// What flies this time, chosen when it starts.
+    craft: Craft,
     /// Seconds since it came over the horizon.
     since: f32,
     /// Where this crossing passes its middle, from the camera, and which
@@ -814,7 +990,11 @@ pub(crate) struct Models {
     birds: [(Handle<Mesh>, Handle<Mesh>); 2],
     squirrel: Handle<Mesh>,
     rabbit: Handle<Mesh>,
-    airliner: Handle<Mesh>,
+    /// What crosses the sky ([`Craft`]), and its trail.
+    aircraft: [(Handle<Mesh>, Handle<Mesh>); 2],
+    strobe: Handle<Mesh>,
+    /// Trails, which thin out to nothing.
+    trail: Handle<StandardMaterial>,
     /// What shines by itself: lamps, white then red.
     lamp: Handle<StandardMaterial>,
     rear_lamp: Handle<StandardMaterial>,
@@ -882,7 +1062,39 @@ fn build_models(
         ],
         squirrel: meshes.add(squirrel().build()),
         rabbit: meshes.add(rabbit().build()),
-        airliner: meshes.add(airliner().build_painted()),
+        aircraft: [
+            (
+                meshes.add(light_aircraft().build_painted()),
+                // A short one, by day.
+                meshes.add(
+                    trail(&[Vec3::new(0.0, 0.2, 4.3)], 60.0, 0.3, 2.5, 0xffffff, 0.45)
+                        .build_painted(),
+                ),
+            ),
+            (
+                meshes.add(airliner().build_painted()),
+                // Shorter than a real one, and faint: it is night.
+                meshes.add(
+                    trail(
+                        &[Vec3::new(-5.0, 0.0, 22.0), Vec3::new(5.0, 0.0, 22.0)],
+                        450.0,
+                        2.4,
+                        10.0,
+                        0xd6d9df,
+                        0.55,
+                    )
+                    .build_painted(),
+                ),
+            ),
+        ],
+        strobe: meshes.add(strobe().build_painted()),
+        trail: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            fog_enabled: false,
+            alpha_mode: AlphaMode::Blend,
+            ..default()
+        }),
         // Bright enough to glow in the haze of the evening.
         lamp: materials.add(shining(LinearRgba::new(60.0, 52.0, 34.0, 1.0))),
         rear_lamp: materials.add(shining(LinearRgba::new(22.0, 1.2, 0.8, 1.0))),
@@ -1063,24 +1275,61 @@ fn spawn_birds(
 }
 
 fn spawn_airliner(commands: &mut Commands, models: &Models, tag: impl Bundle, k: u32) {
-    commands.spawn((
-        tag,
-        Airliner {
-            crossing: k,
-            // Not all rides start with it in the same corner of the sky,
-            // none waits long for the first one, and the camera is where
-            // the ride is by then.
-            since: CROSSING_S + EMPTY_S * 0.9 * dice(k, 42),
-            middle: Vec3::ZERO,
-            along: Vec3::X,
-        },
-        Mesh3d(models.airliner.clone()),
-        MeshMaterial3d(models.sky.clone()),
-        Transform::default(),
-        Visibility::default(),
-        NotShadowCaster,
-        NotShadowReceiver,
-    ));
+    let craft = Craft::Light;
+    commands
+        .spawn((
+            tag,
+            Airliner {
+                crossing: k,
+                craft,
+                // Not all rides start with it in the same corner of the
+                // sky, none waits long for the first one, and the camera
+                // is where the ride is by then.
+                since: craft.flight().2 + EMPTY_S * 0.9 * dice(k, 42),
+                middle: Vec3::ZERO,
+                along: Vec3::X,
+            },
+            Transform::default(),
+            Visibility::default(),
+        ))
+        .with_children(|sky| {
+            for craft in Craft::ALL {
+                let (plane, trail) = models.aircraft[craft as usize].clone();
+                sky.spawn((
+                    Shows(craft),
+                    Mesh3d(plane),
+                    MeshMaterial3d(models.sky.clone()),
+                    Transform::default(),
+                    Visibility::Hidden,
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                ))
+                .with_children(|plane| {
+                    plane.spawn((
+                        Mesh3d(trail),
+                        MeshMaterial3d(models.trail.clone()),
+                        Transform::default(),
+                        Visibility::Inherited,
+                        NotShadowCaster,
+                        NotShadowReceiver,
+                    ));
+                    if craft == Craft::Airliner {
+                        plane.spawn((
+                            Blink {
+                                every: 1.2,
+                                lit: 0.09,
+                            },
+                            Mesh3d(models.strobe.clone()),
+                            MeshMaterial3d(models.sky.clone()),
+                            Transform::default(),
+                            Visibility::Hidden,
+                            NotShadowCaster,
+                            NotShadowReceiver,
+                        ));
+                    }
+                });
+            }
+        });
 }
 
 /// The points of the road, by the square of ground they are in: to tell
@@ -2233,17 +2482,8 @@ fn dash(
     }
 }
 
-/// How long the airliner takes from one side of the sky to the other, and
-/// how long the sky stays empty after it, seconds.
-const CROSSING_S: f32 = 150.0;
+/// How long the sky stays empty after a crossing, seconds.
 const EMPTY_S: f32 = 70.0;
-/// How far ahead of the camera it passes, and how far it flies, metres:
-/// all of it inside the sky (`daylight::SKY_M` around).
-const AHEAD_M: f32 = 3200.0;
-const FLIGHT_M: f32 = 6000.0;
-/// It is drawn larger than life: at its distance an airliner is a few
-/// pixels, and only its trails would show.
-const AIRLINER_SCALE: f32 = 1.8;
 
 /// The height over the camera at which something `ahead` metres in front
 /// of it shows in the sky of the picture, metres. A camera that follows a
@@ -2263,6 +2503,7 @@ fn in_the_sky(camera: &Transform, projection: &Projection, ahead: f32) -> f32 {
 
 fn cross_the_sky(
     time: Res<Time>,
+    clock: Res<crate::daylight::Clock>,
     camera: Query<(&Transform, &Projection), (With<MainCamera>, Without<Airliner>)>,
     mut airliners: Query<(&mut Airliner, &mut Transform)>,
 ) {
@@ -2271,9 +2512,11 @@ fn cross_the_sky(
     };
     for (mut airliner, mut transform) in &mut airliners {
         airliner.since += time.delta_secs();
-        if airliner.since > CROSSING_S + EMPTY_S {
+        if airliner.since > airliner.craft.flight().2 + EMPTY_S {
             // The next one, across what the camera looks at now, from
-            // one side or the other and a little askew.
+            // one side or the other and a little askew: what flies at
+            // this hour.
+            airliner.craft = Craft::at(crate::daylight::Daylight::at(clock.hour).night);
             airliner.since = 0.0;
             airliner.crossing += 1;
             let k = airliner.crossing;
@@ -2282,11 +2525,13 @@ fn cross_the_sky(
             let side = if dice(k, 43) < 0.5 { -1.0 } else { 1.0 };
             let askew = (dice(k, 44) - 0.5) * 0.7;
             airliner.along = (across * side + looks * askew).normalize();
-            airliner.middle = looks * AHEAD_M + Vec3::Y * in_the_sky(camera, projection, AHEAD_M);
+            let ahead = airliner.craft.flight().0;
+            airliner.middle = looks * ahead + Vec3::Y * in_the_sky(camera, projection, ahead);
         }
         // Between two crossings it waits further than anything is drawn.
-        let shown = airliner.since <= CROSSING_S;
-        let travelled = (airliner.since / CROSSING_S - 0.5) * FLIGHT_M;
+        let (_, flight_m, crossing_s, scale) = airliner.craft.flight();
+        let shown = airliner.since <= crossing_s;
+        let travelled = (airliner.since / crossing_s - 0.5) * flight_m;
         let far = if shown {
             Vec3::ZERO
         } else {
@@ -2295,7 +2540,35 @@ fn cross_the_sky(
         transform.translation =
             camera.translation + airliner.middle + airliner.along * travelled + far;
         transform.look_to(airliner.along, Vec3::Y);
-        transform.scale = Vec3::splat(AIRLINER_SCALE);
+        transform.scale = Vec3::splat(scale);
+    }
+}
+
+/// Shows the craft that flies, and hides the other.
+fn show_craft(flights: Query<&Airliner>, mut crafts: Query<(&Shows, &ChildOf, &mut Visibility)>) {
+    for (shows, parent, mut visibility) in &mut crafts {
+        let Ok(flight) = flights.get(parent.parent()) else {
+            continue;
+        };
+        let wanted = if flight.craft == shows.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        visibility.set_if_neq(wanted);
+    }
+}
+
+/// Lights that flash.
+fn blink(time: Res<Time>, mut lights: Query<(&Blink, &mut Visibility)>) {
+    let t = time.elapsed_secs();
+    for (light, mut visibility) in &mut lights {
+        let wanted = if t % light.every < light.lit {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        visibility.set_if_neq(wanted);
     }
 }
 
@@ -2314,7 +2587,18 @@ impl Plugin for LifePlugin {
             enter_route.after(crate::route::enter),
         )
         .add_systems(OnExit(Screen::Ride), leave_route)
-        .add_systems(Update, (travel, swing, fly, dash, cross_the_sky, pedal));
+        .add_systems(
+            Update,
+            (
+                travel,
+                swing,
+                fly,
+                dash,
+                (cross_the_sky, show_craft).chain(),
+                blink,
+                pedal,
+            ),
+        );
     }
 }
 
@@ -2601,6 +2885,9 @@ mod tests {
             squirrel(),
             rabbit(),
             airliner(),
+            light_aircraft(),
+            strobe(),
+            trail(&[Vec3::ZERO], 60.0, 0.3, 2.5, 0xffffff, 0.45),
             wing(rgb(0)),
             bird_body(rgb(0)),
         ] {
