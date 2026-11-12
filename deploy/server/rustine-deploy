@@ -26,6 +26,9 @@
 #   KEEP=3                           installers kept
 # The compose file runs `rustine-server:${RUSTINE_VERSION}`, as the example
 # does: the pulled image is given that name.
+#
+# What it prints ends in the log of a pipeline, which anyone may read where
+# the project is public: it says versions, and nothing of the machine.
 set -eu
 
 conf=${RUSTINE_DEPLOY_CONF:-/etc/rustine-deploy.conf}
@@ -34,7 +37,6 @@ KEEP=3
 # shellcheck source=/dev/null
 . "$conf"
 : "${DIR:?$conf: DIR is not set}" "${IMAGE:?$conf: IMAGE is not set}"
-host=$(hostname)
 
 set -f
 # shellcheck disable=SC2086 # word splitting of the command is the point
@@ -87,7 +89,7 @@ start() {
 
 case $action in
 status)
-    echo "$host: server $(serving), game $(published)"
+    echo "server $(serving), game $(published)"
     ;;
 
 server)
@@ -103,7 +105,7 @@ server)
     docker tag "$IMAGE:$version" "rustine-server:$version"
     docker rmi "$IMAGE:$version" >/dev/null 2>&1 || true
     if start "$version"; then
-        echo "$host: the server runs $version"
+        echo "the server runs $version"
         # The version before stays at hand; older ones go.
         docker images rustine-server --format '{{.Tag}}' | while read -r tag; do
             case $tag in
@@ -113,12 +115,12 @@ server)
         done
         exit 0
     fi
-    echo "$host: the server says '$(serving)' instead of $version" >&2
+    echo "the server says '$(serving)' instead of $version" >&2
     if [ -n "$before" ] && [ "$before" != "$version" ]; then
         if start "$before"; then
-            echo "$host: back on $before" >&2
+            echo "back on $before" >&2
         else
-            echo "$host: and $before does not come back either" >&2
+            echo "and $before does not come back either" >&2
         fi
     fi
     exit 1
@@ -156,6 +158,9 @@ game)
         { echo "the manifest does not name $installer" >&2; exit 1; }
 
     chmod 644 "$incoming"/*
+    # Dated from now, not from when it was built: the installers kept are
+    # the last ones published.
+    touch "$incoming/$installer"
     mv "$incoming/$installer" "$download/windows/$installer"
     # The address that never changes: the download page falls back on it.
     cp "$download/windows/$installer" "$incoming/rustine-setup.exe"
@@ -167,6 +172,6 @@ game)
     # shellcheck disable=SC2012 # the names are ours: no space, no newline
     ls -t "$download"/windows/rustine-setup-[0-9]*.exe | tail -n +$((KEEP + 1)) |
         while read -r old; do rm -f "$old"; done
-    echo "$host: the game $version is published"
+    echo "the game $version is published"
     ;;
 esac

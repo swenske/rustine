@@ -143,9 +143,9 @@ deploy status | grep -q "game 0.0.1" || fail "a refused release changed what is 
 [ -z "$(find "$download" -name '.incoming*')" ] || fail "a refused release was left behind"
 
 step "the next ones, and the old installers go"
+# One after the other, as fast as that goes: the newest are told by when
+# they were published, whenever they were built.
 send 0.0.2 | deploy "game 0.0.2"
-# Not in the same second as the one before: the newest are told by their date.
-sleep 1
 release 0.0.3 "$work/release.key"
 send 0.0.3 | deploy "game 0.0.3"
 deploy status | grep -q "game 0.0.3" || fail "the manifest does not announce 0.0.3"
