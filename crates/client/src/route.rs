@@ -217,14 +217,17 @@ pub fn enter(
     let started = std::time::Instant::now();
     let mat = MeshMaterial3d(material.0.clone());
     let houses = buildings(&route);
-    // Late in the afternoon, a window in five has a lamp on behind it:
-    // which, by where it is.
-    let lit = houses.faces_of(rgb(GLASS), |corner| {
+    // Behind a window in five a lamp is lit from the evening, behind one
+    // more in three at night: which, by where it is.
+    let behind = |corner: Vec3| {
         chance(
             (corner.x * 7.0) as i32 as u32,
             (corner.z * 7.0 + corner.y * 31.0) as i32 as u32,
-        ) < 0.2
-    });
+        )
+    };
+    let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
+    let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
+    let (lamp_posts, lamp_heads) = street_lamps(&route);
     let parts = [
         // Rays want the whole country in small triangles.
         ("ground", terrain(&route, !ray_tracing.on())),
@@ -233,6 +236,7 @@ pub fn enter(
         ("buildings", houses),
         ("trees", trees(&route)),
         ("landmarks", landmarks(&route)),
+        ("lamps", lamp_posts),
         ("life", crate::life::still(&route)),
     ];
     // All of it in one mesh for each square of ground: one thing to draw,
@@ -248,21 +252,30 @@ pub fn enter(
         let (mesh, around) = tile.build_still();
         commands.spawn((RouteWorld, Mesh3d(meshes.add(mesh)), mat.clone(), around));
     }
-    // The lit windows glow by themselves, warm, and cast nothing.
+    // The lit windows and the street lamps glow by themselves, warm, and
+    // cast nothing; they light up as it gets dark (`daylight.rs`).
     let lamp = materials.add(StandardMaterial {
         base_color: Color::srgb(1.0, 0.78, 0.45),
         emissive: LinearRgba::new(1.7, 1.0, 0.38, 1.0),
         ..default()
     });
-    for tile in lit.tiles(TILE_M) {
-        let (mesh, around) = tile.build_still();
-        commands.spawn((
-            RouteWorld,
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(lamp.clone()),
-            around,
-            NotShadowCaster,
-        ));
+    for (lights, from) in [
+        (lit, crate::daylight::EVENING),
+        (late, crate::daylight::LATE),
+        (lamp_heads, crate::daylight::EVENING),
+    ] {
+        for tile in lights.tiles(TILE_M) {
+            let (mesh, around) = tile.build_still();
+            commands.spawn((
+                RouteWorld,
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(lamp.clone()),
+                around,
+                NotShadowCaster,
+                crate::daylight::Lamp(from),
+                Visibility::Hidden,
+            ));
+        }
     }
     // The sky has its own colours, the hour's (`daylight.rs`), whatever
     // the sun and the haze do; the clouds are of this world, and fade with
@@ -1315,6 +1328,49 @@ fn patches(m: &mut FlatMesh, route: &Route) {
             }
         }
     }
+}
+
+/// The street lamps of the villages: every thirty metres along a street,
+/// on one side then the other, at the kerb, their arm over the road five
+/// metres up. The posts, and apart the lamps, which glow at night.
+fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh) {
+    let (mut posts, mut heads) = (FlatMesh::new(), FlatMesh::new());
+    let every = (30.0 / route.step().max(0.5)).round().max(1.0) as usize;
+    let (grey, last) = (rgb(0x5a5e64), route.line.len() - 1);
+    for (n, k) in (0..route.line.len()).step_by(every).enumerate() {
+        let side = if n % 2 == 0 { 1.0 } else { -1.0 };
+        if !route.street_at(k) || (k.saturating_sub(2)..=k + 2).any(|at| route.in_mouth(at, side)) {
+            continue;
+        }
+        let (a, b) = (
+            route.line[k.saturating_sub(1)],
+            route.line[(k + 1).min(last)],
+        );
+        let ahead = Vec3::new(b[0] - a[0], 0.0, b[1] - a[1]).normalize_or(Vec3::X);
+        let out = Vec3::new(-ahead.z, 0.0, ahead.x) * side;
+        let beside = route.beside(k);
+        let p = route.line[k];
+        // On the kerb, between the road and where people walk.
+        let foot = Vec3::new(p[0], p[2] + beside.raised, p[1]) + out * (beside.edge + 0.12);
+        let top = foot + Vec3::Y * 5.2;
+        let over = top - out * 1.1;
+        posts.beam(foot, top, 0.12, grey);
+        posts.beam(top, over + out * 0.1, 0.08, grey);
+        let turn = Quat::from_rotation_arc(Vec3::X, out);
+        posts.cuboid(
+            over - Vec3::Y * 0.06,
+            Vec3::new(0.32, 0.07, 0.16),
+            turn,
+            grey,
+        );
+        heads.cuboid(
+            over - Vec3::Y * 0.14,
+            Vec3::new(0.28, 0.025, 0.13),
+            turn,
+            [1.0; 4],
+        );
+    }
+    (posts, heads)
 }
 
 /// A few clouds over the country, flat underneath.

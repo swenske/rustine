@@ -245,6 +245,17 @@ impl Daylight {
     }
 }
 
+/// What lights up as it gets dark: shown from this darkness on
+/// ([`Daylight::night`], 0 by day to 1 at night). Lit windows and street
+/// lamps are shown or hidden, never given another material: where rays
+/// are traced, that would have their world made again.
+#[derive(Component)]
+pub struct Lamp(pub f32);
+
+/// From when the evening's lamps are lit, and the night's.
+pub const EVENING: f32 = 0.04;
+pub const LATE: f32 = 0.6;
+
 /// The dome of the sky, and which of its corners are stars: what its
 /// colours are worked out from.
 #[derive(Component)]
@@ -378,7 +389,7 @@ pub struct DaylightPlugin;
 impl Plugin for DaylightPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Clock>()
-            .add_systems(Update, (tick, light, paint_sky).chain());
+            .add_systems(Update, (tick, light, paint_sky, light_up).chain());
     }
 }
 
@@ -467,6 +478,21 @@ fn light(
 /// How strong the sky's light is to the rays at its brightest
 /// (`raytracing.rs`).
 const SKY_LIGHT: f32 = 1500.0;
+
+/// Lights what is to be lit at this hour, and puts out the rest.
+fn light_up(clock: Res<Clock>, mut lamps: Query<(&Lamp, &mut Visibility)>) {
+    let night = Daylight::at(clock.hour).night;
+    for (lamp, mut visibility) in &mut lamps {
+        let wanted = if night >= lamp.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != wanted {
+            *visibility = wanted;
+        }
+    }
+}
 
 /// How often the sky is painted again, seconds.
 const PAINT_EVERY_S: f32 = 0.5;
