@@ -593,10 +593,11 @@ fn temperate_ground(cover: Cover, tint: u8) -> u32 {
 
 /// The ground: every cell near the road, blocks of them further away.
 ///
-/// What covers the ground is known at each node. A cell whose four nodes
-/// agree is two triangles; where they differ, the cell is cut through the
-/// middles of its sides, and a lone corner is cut off straight: the edge
-/// of a field runs at an angle instead of in steps.
+/// What covers the ground is known cell by cell, and is drawn where the
+/// file has it: a cell is two triangles of its own colour. Where the
+/// edge of a field turns a corner, that corner of the cell goes to its
+/// neighbours (`Grid::cut_corner`): the edge runs at an angle instead of
+/// in steps.
 fn terrain(route: &Route) -> FlatMesh {
     const BLOCK: usize = 4;
     let g = &route.grid;
@@ -630,31 +631,39 @@ fn terrain(route: &Route) -> FlatMesh {
             }
             for j in bj..ej {
                 for i in bi..ei {
-                    // The corners, clockwise from the north-west.
-                    let at = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)];
-                    let kinds = at.map(|(i, j)| g.cover(i, j));
-                    if kinds.iter().all(|kind| *kind == kinds[0]) {
-                        patch(&mut m, i, j, i + 1, j + 1, color(i, j));
+                    let own = color(i, j);
+                    let cuts: [Option<(usize, usize)>; 4] =
+                        std::array::from_fn(|corner| g.cut_corner(i, j, corner));
+                    if cuts.iter().all(Option::is_none) {
+                        patch(&mut m, i, j, i + 1, j + 1, own);
                         continue;
                     }
-                    let corners = at.map(|(i, j)| node(i, j));
-                    let colors = at.map(|(i, j)| color(i, j));
-                    // The middle of the side that leaves each corner, and
-                    // of the cell.
+                    // The corners, clockwise from the north-west; the
+                    // middle of the side that leaves each, and of the cell.
+                    let corners =
+                        [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)].map(|(i, j)| node(i, j));
                     let middles: [Vec3; 4] = std::array::from_fn(|k| {
                         on_ground((corners[k] + corners[(k + 1) % 4]) / 2.0)
                     });
                     let middle = on_ground((corners[0] + corners[2]) / 2.0);
-                    let alone = (0..4).find(|&k| {
-                        (1..4).all(|other| kinds[(k + other) % 4] == kinds[(k + 1) % 4])
-                    });
                     for k in 0..4 {
                         let (after, before) = (middles[k], middles[(k + 3) % 4]);
-                        if alone == Some(k) {
-                            m.tri_facing(corners[k], after, before, Vec3::Y, colors[k]);
-                            m.tri_facing(after, middle, before, Vec3::Y, colors[(k + 1) % 4]);
+                        let Some((oi, oj)) = cuts[k] else {
+                            m.quad_facing(corners[k], after, middle, before, Vec3::Y, own);
+                            continue;
+                        };
+                        let theirs = color(oi, oj);
+                        if k % 2 == 0 {
+                            // The cell's crease runs through this corner:
+                            // both sides of the cut bend on it.
+                            let on_crease = on_ground((after + before) / 2.0);
+                            m.tri_facing(corners[k], after, on_crease, Vec3::Y, theirs);
+                            m.tri_facing(corners[k], on_crease, before, Vec3::Y, theirs);
+                            m.tri_facing(after, middle, on_crease, Vec3::Y, own);
+                            m.tri_facing(on_crease, middle, before, Vec3::Y, own);
                         } else {
-                            m.quad_facing(corners[k], after, middle, before, Vec3::Y, colors[k]);
+                            m.tri_facing(corners[k], after, before, Vec3::Y, theirs);
+                            m.tri_facing(after, middle, before, Vec3::Y, own);
                         }
                     }
                 }
@@ -1706,21 +1715,30 @@ pub(crate) mod tests {
 
     /// The same, with something more said in the file.
     fn made_up_with(more: &str) -> Route {
+        // A patchwork: no two cells alike.
+        let cover: Vec<u8> = (0..MADE_UP.0 * MADE_UP.1)
+            .map(|k| [0u8, 1, 1, 3, 4, 5, 2][k % 7])
+            .collect();
+        let detail: Vec<u8> = (0..MADE_UP.0 * MADE_UP.1)
+            .map(|k| (((k % 16) << 4) | (k % 9)) as u8)
+            .collect();
+        made_up_on(more, &cover, &detail)
+    }
+
+    /// The cells of the made-up route's ground, east-west and north-south.
+    const MADE_UP: (usize, usize) = (12, 8);
+
+    /// The same again, on a ground covered as said, cell by cell.
+    fn made_up_on(more: &str, cover: &[u8], detail: &[u8]) -> Route {
         use base64::Engine;
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
-        let (nx, nz) = (12usize, 8usize);
+        let (nx, nz) = MADE_UP;
         let mut heights = Vec::new();
         for j in 0..=nz {
             for i in 0..=nx {
                 heights.extend_from_slice(&((i * 12 + j * 3) as i16).to_le_bytes());
             }
         }
-        let cover: Vec<u8> = (0..nx * nz)
-            .map(|k| [0u8, 1, 1, 3, 4, 5, 2][k % 7])
-            .collect();
-        let detail: Vec<u8> = (0..nx * nz)
-            .map(|k| (((k % 16) << 4) | (k % 9)) as u8)
-            .collect();
         let line: Vec<String> = (0..25)
             .map(|k| format!("[{},{},{}]", 10 + k * 4, 40, (10 + k * 4) as f32 * 0.12))
             .collect();
@@ -1742,8 +1760,8 @@ pub(crate) mod tests {
                "signs":[{{"at":40,"name":"Le Bourg"}}]}}"#,
             line.join(","),
             encode(&heights),
-            encode(&cover),
-            encode(&detail),
+            encode(cover),
+            encode(detail),
         );
         Route::parse(&json).unwrap()
     }
@@ -1934,12 +1952,8 @@ pub(crate) mod tests {
     fn every_part_of_a_route_is_built() {
         let route = made_up();
         let ground = terrain(&route);
-        // Two triangles a cell at least; more where covers meet.
-        assert!(
-            ground.triangle_count() > 2 * 12 * 8,
-            "{}",
-            ground.triangle_count()
-        );
+        // Two triangles a cell.
+        assert_eq!(ground.triangle_count(), 2 * MADE_UP.0 * MADE_UP.1);
         assert!(road(&route).triangle_count() > 24 * 2 * 3);
         assert!(ways(&route).triangle_count() > 20);
         // A house, a church and a barn with a wing, close enough to the
@@ -1954,6 +1968,75 @@ pub(crate) mod tests {
             point[1] += 5000.0;
         }
         assert!(terrain(&away).triangle_count() < ground.triangle_count());
+    }
+
+    #[test]
+    fn the_ground_is_drawn_where_its_cover_is() {
+        // In the grass: a pond three cells by two, a wood shaped like an
+        // L, a field of one cell. Each is drawn on the cells the file
+        // gives it, not half a cell away, with its corners cut.
+        let (nx, nz) = MADE_UP;
+        let mut cover = vec![0u8; nx * nz];
+        for (i, j, kind) in [
+            (2, 1, 4),
+            (3, 1, 4),
+            (4, 1, 4),
+            (2, 2, 4),
+            (3, 2, 4),
+            (4, 2, 4),
+            (7, 5, 3),
+            (8, 5, 3),
+            (7, 6, 3),
+            (10, 2, 1),
+        ] {
+            cover[j * nx + i] = kind;
+        }
+        let route = made_up_on("", &cover, &vec![0u8; nx * nz]);
+        let (g, ground) = (&route.grid, terrain(&route));
+        let faces: Vec<_> = ground.faces().collect();
+        assert!(faces.len() > 2 * nx * nz, "no corner was cut");
+        for (corners, _) in &faces {
+            for corner in corners {
+                let on = g.height(corner.x, corner.z);
+                assert!(
+                    (corner.y - on).abs() < 2e-3,
+                    "{corner} is not on the ground"
+                );
+            }
+        }
+        // The middle of the pond, the middle of one of its sides, and its
+        // north-west corner, which the grass takes.
+        assert_eq!(g.cover_at(35.0, 20.0), Some(Cover::Water));
+        assert_eq!(g.cover_at(21.0, 20.0), Some(Cover::Water));
+        assert_eq!(g.cover_at(19.0, 20.0), Some(Cover::Grass));
+        assert_eq!(g.cover_at(21.5, 11.5), Some(Cover::Grass));
+        // And everywhere, what is drawn is what is there.
+        let side =
+            |a: Vec3, b: Vec3, x: f32, z: f32| (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x);
+        let holds = |corners: &[Vec3; 3], x: f32, z: f32| {
+            let signs = [0, 1, 2].map(|k| side(corners[k], corners[(k + 1) % 3], x, z));
+            signs.iter().all(|s| *s >= 0.0) || signs.iter().all(|s| *s <= 0.0)
+        };
+        let same = |a: [f32; 4], b: [f32; 4]| (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4);
+        let mut seen = 0;
+        for row in 0..46 {
+            for column in 0..70 {
+                let (x, z) = (0.83 + column as f32 * 1.7, 0.91 + row as f32 * 1.71);
+                let (i, j) = g.shown_at(x, z).unwrap();
+                let (kind, tint, shade) = g.cover(i, j);
+                let want = ground_color(kind, tint, shade, i, j, route.climate);
+                let (_, drawn) = faces
+                    .iter()
+                    .find(|(corners, _)| holds(corners, x, z))
+                    .unwrap_or_else(|| panic!("no ground at {x}, {z}"));
+                assert!(
+                    same(*drawn, want) || same(*drawn, brighten(want, 0.985)),
+                    "at {x}, {z}: {kind:?} is not what is drawn"
+                );
+                seen += usize::from(kind != Cover::Grass);
+            }
+        }
+        assert!(seen > 250, "{seen}");
     }
 
     #[test]

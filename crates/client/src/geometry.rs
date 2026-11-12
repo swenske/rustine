@@ -137,6 +137,20 @@ impl FlatMesh {
         self.positions.iter().map(|p| Vec3::from_array(*p))
     }
 
+    /// Every triangle: its three corners and its colour.
+    #[cfg(test)]
+    pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], [f32; 4])> + '_ {
+        self.positions
+            .chunks_exact(3)
+            .zip(self.colors.chunks_exact(3))
+            .map(|(corners, colors)| {
+                (
+                    [0, 1, 2].map(|corner| Vec3::from_array(corners[corner])),
+                    colors[0],
+                )
+            })
+    }
+
     /// Adds a triangle as given: counter-clockwise seen from the front.
     pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 4]) {
         let n = (b - a).cross(c - a).normalize_or_zero();

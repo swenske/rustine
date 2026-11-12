@@ -169,6 +169,53 @@ impl Grid {
             .then_some((fx as usize, fz as usize))
     }
 
+    /// The cell that takes a corner of cell `(i, j)` from it (corner 0 is
+    /// the north-west one, then clockwise), if one does.
+    ///
+    /// The edge of a field is drawn along the sides of the cells, where
+    /// the file has it, but not round their corners: a cell whose three
+    /// neighbours around one of its corners are alike, and unlike it,
+    /// leaves them that corner, the triangle between the corner and the
+    /// middles of its two sides. An edge then runs at an angle where it
+    /// would go in steps. The corner goes to the cell across it.
+    pub fn cut_corner(&self, i: usize, j: usize, corner: usize) -> Option<(usize, usize)> {
+        let east = matches!(corner, 1 | 2);
+        let south = matches!(corner, 2 | 3);
+        let ai = if east { i + 1 } else { i.checked_sub(1)? };
+        let aj = if south { j + 1 } else { j.checked_sub(1)? };
+        if i >= self.nx || j >= self.nz || ai >= self.nx || aj >= self.nz {
+            return None;
+        }
+        let across = self.cover(ai, aj);
+        (across != self.cover(i, j) && across == self.cover(ai, j) && across == self.cover(i, aj))
+            .then_some((ai, aj))
+    }
+
+    /// The cell whose cover a point of the ground is drawn with: the one
+    /// it is in, or the one that took the corner it is in.
+    pub fn shown_at(&self, x: f32, z: f32) -> Option<(usize, usize)> {
+        let (i, j) = self.cell_at(x, z)?;
+        let tx = (x - self.x0) / self.cell - i as f32;
+        let tz = (z - self.z0) / self.cell - j as f32;
+        let corner = match (tx >= 0.5, tz >= 0.5) {
+            (false, false) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+            (false, true) => 3,
+        };
+        let from_corner = tx.min(1.0 - tx) + tz.min(1.0 - tz);
+        Some(
+            self.cut_corner(i, j, corner)
+                .filter(|_| from_corner < 0.5)
+                .unwrap_or((i, j)),
+        )
+    }
+
+    /// What covers the ground at a point, as it is drawn.
+    pub fn cover_at(&self, x: f32, z: f32) -> Option<Cover> {
+        self.shown_at(x, z).map(|(i, j)| self.cover(i, j).0)
+    }
+
     /// The height of the ground at a point: on the two triangles each cell
     /// is drawn with (split from its north-west to its south-east node),
     /// so that what stands on the ground touches it. Beyond the grid, the
@@ -613,6 +660,12 @@ mod tests {
     /// A square loop of 400 m on a 100 m grid that climbs towards the
     /// east: 10 m every 100 m.
     fn square() -> Route {
+        square_with("", "[[5.5,16,12.5,1]]")
+    }
+
+    /// The same with other trees, and something more said in the file. Its
+    /// south-east cell, beyond the loop, is a pond.
+    fn square_with(more: &str, trees: &str) -> Route {
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
         let (nx, nz) = (3usize, 3usize);
         let mut heights = Vec::new();
@@ -634,14 +687,15 @@ mod tests {
         }
         let mut cover = vec![0u8; nx * nz];
         cover[4] = 1;
+        cover[8] = 4;
         let mut detail = vec![0u8; nx * nz];
         detail[4] = (7 << 4) | 2;
         let json = format!(
-            r#"{{"format":1,"name":"Carré","closed":true,"length":400,"climb":10,"base":50,
+            r#"{{"format":1,"name":"Carré",{more}"closed":true,"length":400,"climb":10,"base":50,
                "line":[{}],
                "grid":{{"x0":-100,"z0":-100,"cell":100,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
                "buildings":[[2,9.5,[[0,0],[10,0],[10,6],[0,6]]]],
-               "trees":[[5.5,6,12.5,1]],
+               "trees":{trees},
                "roads":[{{"kind":2,"width":3,"points":[[0,0],[5,5]]}},{{"kind":0,"width":5,"points":[[0,0],[9,0]],"heights":[1,2]}}],
                "landmarks":[{{"kind":"pylon","x":1,"z":2,"height":27.5}}],
                "wires":[[[0,0],[100,0]]],
@@ -652,6 +706,57 @@ mod tests {
             encode(&detail),
         );
         Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn the_ground_is_covered_where_the_file_says() {
+        // The square's middle cell is a field in the grass, 100 m wide
+        // from 0 to 100 each way: it is one where the file has it, not
+        // half a cell away, and its corners are the grass's, but for the
+        // one that points at the pond: grass on two sides and water
+        // across is no reason to cut it.
+        let grid = square().grid;
+        assert_eq!(grid.cover_at(50.0, 50.0), Some(Cover::Crop));
+        assert_eq!(grid.cover_at(2.0, 50.0), Some(Cover::Crop));
+        assert_eq!(grid.cover_at(98.0, 50.0), Some(Cover::Crop));
+        assert_eq!(grid.cover_at(-2.0, 50.0), Some(Cover::Grass));
+        assert_eq!(grid.cover_at(102.0, 50.0), Some(Cover::Grass));
+        for (x, z) in [(10.0, 10.0), (90.0, 10.0), (10.0, 90.0)] {
+            assert_eq!(grid.cover_at(x, z), Some(Cover::Grass), "{x}, {z}");
+        }
+        assert_eq!(grid.cover_at(90.0, 90.0), Some(Cover::Crop));
+        assert_eq!(grid.cover_at(150.0, 150.0), Some(Cover::Water));
+        // The middles of its sides stay the field's, and nothing is cut
+        // from the cells around: none has three neighbours alike that way.
+        assert_eq!(grid.cover_at(50.0, 10.0), Some(Cover::Crop));
+        assert_eq!(grid.shown_at(-10.0, 10.0), Some((0, 1)));
+        assert_eq!(grid.cover_at(1000.0, 0.0), None);
+
+        // A wood in the corner of a pond: the pond takes the corner that
+        // points into it, and no other.
+        let pond = Grid {
+            x0: 0.0,
+            z0: 0.0,
+            cell: 10.0,
+            nx: 2,
+            nz: 2,
+            heights: vec![0.0; 9],
+            cover: vec![4, 4, 4, 3],
+            detail: vec![0; 4],
+        };
+        assert_eq!(pond.cut_corner(1, 1, 0), Some((0, 0)));
+        assert_eq!(
+            (1..4).find_map(|corner| pond.cut_corner(1, 1, corner)),
+            None
+        );
+        assert_eq!(pond.cover_at(12.0, 12.0), Some(Cover::Water));
+        assert_eq!(pond.cover_at(15.0, 15.0), Some(Cover::Forest));
+        assert_eq!(pond.cover_at(18.0, 12.0), Some(Cover::Forest));
+        // Two parcels of the same cover are two parcels.
+        let mut parcels = pond.clone();
+        parcels.cover = vec![1, 1, 1, 1];
+        parcels.detail = vec![0x10, 0x10, 0x10, 0x20];
+        assert_eq!(parcels.cut_corner(1, 1, 0), Some((0, 0)));
     }
 
     #[test]

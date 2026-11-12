@@ -937,8 +937,7 @@ fn right_of(heading: Vec2) -> Vec2 {
 }
 
 fn cover_at(route: &Route, p: Vec2) -> Option<Cover> {
-    let (i, j) = route.grid.cell_at(p.x, p.y)?;
-    Some(route.grid.cover(i, j).0)
+    route.grid.cover_at(p.x, p.y)
 }
 
 fn on_ground(route: &Route, p: Vec2) -> Vec3 {
