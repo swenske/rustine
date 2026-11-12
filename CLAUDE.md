@@ -362,10 +362,14 @@ renderer (lavapipe), slowly; DLSS only on an NVIDIA card.
   others release nothing. So a `feat:` is something a player or whoever
   runs a server gets, not a new test or a new job.
 - `release-notes/` says what is new since the last release, in the game's
-  three languages, a line or two each: it is what a game shows when it
-  offers the update. A change players will notice is said there, in the
-  commit that makes it; the first one after a release starts the text
-  again.
+  three languages, three short lines at most
+  (`scripts/check-release-notes.sh`): it is what a game shows when it
+  offers the update, to people who are not developers. What a player
+  sees or can do, in everyday words: no technical term, nothing of how;
+  several changes share a line, and fixes come last in a few words
+  ("Corrigé : …"). A change players will notice is said there, in the
+  commit that makes it, rewriting the whole so that it stays that short;
+  the first one after a release starts the text again.
 - Dependencies are declared once in the root `Cargo.toml`
   (`[workspace.dependencies]`) and lints in `[workspace.lints]`.
 - Default rustfmt settings.

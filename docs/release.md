@@ -136,8 +136,9 @@ both as `chore(release): <version>`, tags `v<version>` and makes the GitLab
 release.
 
 What the game tells players about the release is not the changelog: it is
-`release-notes/fr.txt`, `en.txt` and `de.txt`, a line or two each, which
-go into the manifest. The job refuses a release whose notes have not
+`release-notes/fr.txt`, `en.txt` and `de.txt`, three short lines at most
+in everyday words (what a player sees or can do, not how), which go into
+the manifest. The job refuses a release whose notes have not
 changed since the one before (`scripts/check-release-notes.sh`).
 
 **The tag's pipeline** builds the game and its installer for the instance

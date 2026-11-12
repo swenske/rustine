@@ -1,5 +1,3 @@
-Squirrels no longer flicker on both sides of the road after crossing it, and fences come in one piece.
-At the end of a route that is not a loop, you start again from the beginning, without having to quit.
-By day a small plane crosses the sky; at night an airliner with its lights on, and a trail that fades quickly.
-At night street lamps, headlights and windows really light up what is around them, and your bike has a front light and a rear light that glows brighter when you brake.
-The lens blur keeps your rider sharp and only softens the landscape.
+Night lights up: street lamps, headlights and windows light what is around them, and your bike has lights (the rear one brighter when you brake).
+A small plane crosses the sky by day, an airliner at night. Your rider stays sharp; only the landscape is slightly blurred.
+At the end of a route that is not a loop, you start again from the beginning. Fixed: flickering squirrels, broken-up fences.
