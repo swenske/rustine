@@ -163,6 +163,8 @@ says how many frames a second were drawn before the capture, and
 `--screenshots 8` saves eight frames in a row instead of one: with the
 rider standing still (`--demo-power=-100`), whatever differs between
 them is what flickers, which no single picture shows.
+`--screenshots-every 0.5` spaces them half a second apart, for what
+wavers more slowly than from one frame to the next.
 
 ## How it is made
 

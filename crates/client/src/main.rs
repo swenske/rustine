@@ -72,6 +72,11 @@ pub struct Args {
     /// from a frame to the next is what flickers.
     #[arg(long, default_value_t = 1, hide = true)]
     pub screenshots: u32,
+    /// With --screenshots, this many seconds between them rather than
+    /// frames in a row: what wavers over a while rather than from a frame
+    /// to the next.
+    #[arg(long, default_value_t = 0.0, hide = true)]
+    pub screenshots_every: f32,
     /// Lighter graphics: the picture with nothing added (no ambient
     /// occlusion, depth of field, light shafts nor TAA).
     #[arg(long)]

@@ -2,6 +2,7 @@
 //! check how the game looks without sitting in front of it. With
 //! `--screenshots <n>`, that many frames in a row: a picture says nothing of
 //! what flickers, the difference between two frames of a still scene does.
+//! `--screenshots-every <s>` spaces them out, for what wavers more slowly.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,6 +21,8 @@ struct Plan {
     /// captured.
     wanted: u32,
     requested: u32,
+    /// Seconds between two frames: none for frames in a row.
+    every: f32,
     saved: Arc<AtomicU32>,
     saved_at: Option<f32>,
     /// Frames drawn in the second half of the wait: what the machine
@@ -42,6 +45,7 @@ fn plan(mut commands: Commands, args: Res<Args>) {
             at: args.screenshot_after,
             wanted: args.screenshots.max(1),
             requested: 0,
+            every: args.screenshots_every.max(0.0),
             saved: Arc::new(AtomicU32::new(0)),
             saved_at: None,
             frames: 0,
@@ -74,9 +78,9 @@ fn take(
     if plan.requested == 0 && now >= plan.at / 2.0 {
         plan.frames += 1;
     }
-    // One frame at each turn of the loop: the frames of a burst follow
-    // one another.
-    if now >= plan.at && plan.requested < plan.wanted {
+    // One frame at each turn of the loop, unless they are to be spaced
+    // out: the frames of a burst follow one another.
+    if plan.requested < plan.wanted && now >= plan.at + plan.every * plan.requested as f32 {
         if plan.requested == 0 {
             // How fast it went, for whoever reads the log of a capture.
             let seconds = (plan.at / 2.0).max(0.001);

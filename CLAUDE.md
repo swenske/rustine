@@ -290,7 +290,8 @@ saved settings (`--no-ray-tracing` and `--dlss off`: without them), and
 the log of a `--screenshot` run says how many frames a second were
 drawn. A picture does not show what flickers: `--screenshots 8` saves
 eight frames in a row, and with the rider still (`--demo-power=-100`)
-what differs between them does. Ray tracing runs on Mesa's software
+what differs between them does (`--screenshots-every 0.5` spaces them
+out, for what wavers more slowly). Ray tracing runs on Mesa's software
 renderer (lavapipe), slowly; DLSS only on an NVIDIA card.
 
 ## Conventions
