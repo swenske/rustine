@@ -1,0 +1,199 @@
+"""A village that does not exist, as France's public data would describe it: what import-route.py is tried on.
+
+`build(directory)` writes a track (GPX) and the cache the importer would have fetched for it (the terrain and
+surface rasters, and one file of features per layer of the BD TOPO and of the Registre parcellaire graphique),
+and returns their paths. Nothing is drawn at random: the same village every time, on every machine.
+
+Everything is laid out in the route's own metres (x east, z south, the middle of the area at 0, 0), then moved to
+Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
+
+- the road that is ridden, west to east, straight through the village (z = 0) and bending at both ends. Four
+  stretches of it, as the BD TOPO cuts a road: two lanes and 6 m in the country, a piece of 15 m, the village's
+  street (`urbain`, 5 m), then a single lane of 3.5 m;
+- a side street that ends on the road, a lane with one direction that ends on that street, a road that shares
+  forty metres with the ridden one and leaves it at a shallow angle, a track that crosses, a path that ends at
+  the road;
+- a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it, a hedge
+  along the road and across the path, a second wood (conifers) the track goes through, an orchard;
+- ten buildings: eight houses (one of them three metres from the middle of the road), a barn and a church; a
+  cross, a pylon and its line; two fields; the village's name.
+"""
+import array, ast, json, math, os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+IMPORTER = os.path.join(HERE, "..", "import-route.py")
+NAME = "Villeneuve-les-Essais"
+E0, N0 = 300_000, 6_500_000          # the middle of the area, Lambert-93: at sea
+HALF_X, HALF_Z, RES = 500, 300, 5
+
+
+def projection():
+    """The importer's own Lambert-93, taken from its source: the track must land where the roads are."""
+    with open(IMPORTER, encoding="utf-8") as script: source = script.read()
+    function = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "l93")
+    scope = {"math": math}
+    exec(ast.get_source_segment(source, function), scope)
+    return scope["l93"]
+
+
+def unproject(l93, e, n, lat=46.3, lon=-2.2):
+    """The latitude and longitude that Lambert-93 sends to (e, n): Newton's method, from a guess near by."""
+    for _ in range(20):
+        e0, n0 = l93(lat, lon)
+        if abs(e - e0) < 1e-6 and abs(n - n0) < 1e-6: break
+        h = 1e-6
+        e1, n1 = l93(lat + h, lon)
+        e2, n2 = l93(lat, lon + h)
+        a, b, c, d = (e1 - e0) / h, (e2 - e0) / h, (n1 - n0) / h, (n2 - n0) / h
+        det = a * d - b * c
+        lat, lon = lat + ((e - e0) * d - b * (n - n0)) / det, lon + (a * (n - n0) - c * (e - e0)) / det
+    return lat, lon
+
+
+def road_z(x):
+    """Where the ridden road is: straight through the village, bending away at both ends."""
+    if x > 200: return 0.0004 * (x - 200) ** 2
+    if x < -200: return -0.0004 * (x + 200) ** 2
+    return 0.0
+
+
+def ground(x, z):
+    return 42.0 + 0.012 * x - 0.008 * z + 2.5 * math.sin(x / 170) * math.cos(z / 130)
+
+
+def box(x0, z0, x1, z1):
+    return [(x0, z0), (x1, z0), (x1, z1), (x0, z1), (x0, z0)]
+
+
+def within(ring, x, z):
+    hit = False
+    for a, b in zip(ring, ring[1:]):
+        if (a[1] <= z) != (b[1] <= z) and x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0]): hit = not hit
+    return hit
+
+
+# ---------------------------------------------------------------- what is there, in local metres
+def along_the_road(x0, x1, step=10):
+    xs = list(range(x0, x1, step)) + [x1]
+    return [(x, road_z(x)) for x in xs]
+
+# name: nature, points, properties
+ROADS = [
+    ("country", "Route à 1 chaussée", along_the_road(-400, -150), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
+    ("piece", "Route à 1 chaussée", along_the_road(-150, -135, 5), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
+    ("village", "Route à 1 chaussée", along_the_road(-135, 100), {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": True, "importance": "3", "sens_de_circulation": "Double sens"}),
+    ("single", "Route à 1 chaussée", along_the_road(100, 400), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("side street", "Route à 1 chaussée", [(-40, -120), (-40, -80), (-40, -40), (-40, 0)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("one way", "Route à 1 chaussée", [(-100, -110), (-70, -110), (-40, -110)], {"nombre_de_voies": 1, "largeur_de_chaussee": 3.0, "urbain": True, "importance": "5", "sens_de_circulation": "Sens direct"}),
+    ("shallow", "Route à 1 chaussée", [(150, 0), (170, 0), (190, 0), (230, -8), (270, -22), (330, -60), (380, -120)], {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"}),
+    ("track", "Chemin", [(-250, -150), (-250, -60), (-250, 0), (-250, 60), (-250, 150)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
+    ("path", "Sentier", [(60, 140), (60, 80), (60, 30), (60, 1)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
+]
+STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)]
+WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
+ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
+HEDGES = [[(-380, 85), (-300, 85)],          # into the pond
+          [(0, 7.0), (120, 7.0)]]            # along the road, across the path
+WHEAT, MEADOW = box(-200, 120, 180, 280), box(-190, 20, -130, 110)
+VILLAGE = box(-150, -130, 100, 60)
+# outline, nature, usage, height
+BUILDINGS = [
+    (box(-120, -14, -110, -6), "Indifférenciée", "Résidentiel", 6.5),
+    (box(-90, 6, -80, 16), "Indifférenciée", "Résidentiel", 5.5),
+    (box(-60, -16, -50, -7), "Indifférenciée", "Résidentiel", 7.0),
+    (box(-20, 7, -10, 17), "Indifférenciée", "Résidentiel", 6.0),
+    (box(10, -17, 20, -8), "Indifférenciée", "Résidentiel", 8.0),
+    (box(40, 3, 50, 11), "Indifférenciée", "Résidentiel", 6.0),          # three metres from the middle of the road
+    (box(70, -15, 80, -6), "Indifférenciée", "Résidentiel", 5.0),
+    (box(-30, -60, -22, -50), "Indifférenciée", "Résidentiel", 6.0),
+    (box(150, 60, 170, 75), "Indifférenciée", "Agricole", 7.0),
+    (box(-5, -45, 15, -25), "Eglise", "Religieux", 14.0),
+]
+CROWNS = [(190, 60), (-180, -40)]            # two trees that stand alone
+CROSS, PYLON = (-160, -6), (350, 150)
+WIRE = [(-450, 180), (350, 150), (480, 140)]
+
+
+def canopy(x, z):
+    """What stands on the ground at a point, metres: woods, roofs, the two lone trees."""
+    for ring in (WOOD, CONIFERS):
+        if within(ring, x, z): return 12.0 + 3.0 * math.sin(x / 7) * math.cos(z / 9)
+    for ring, _, _, height in BUILDINGS:
+        if within(ring, x, z): return height
+    for cx, cz in CROWNS:
+        if abs(x - cx) < RES and abs(z - cz) < RES: return 9.0
+    return 0.0
+
+
+# ---------------------------------------------------------------- the same, as the sources give it
+def lambert(x, z): return [E0 + x, N0 - z]
+
+def feature(properties, kind, coordinates):
+    return {"type": "Feature", "properties": properties, "geometry": {"type": kind, "coordinates": coordinates}}
+
+def polygon(properties, ring): return feature(properties, "Polygon", [[lambert(x, z) for x, z in ring]])
+
+def line(properties, points): return feature(properties, "LineString", [lambert(x, z) for x, z in points])
+
+def point(properties, at): return feature(properties, "Point", lambert(*at))
+
+
+def layers():
+    return {
+        "route": [feature({"nature": nature, "etat_de_l_objet": "En service", "position_par_rapport_au_sol": "0", **properties},
+                          "LineString", [lambert(x, z) + [round(ground(x, z), 2)] for x, z in points])
+                  for _, nature, points, properties in ROADS],
+        "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height}, ring)
+                     for ring, nature, usage, height in BUILDINGS],
+        "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
+                       polygon({"nature": "Verger"}, ORCHARD)],
+        "haie": [line({}, points) for points in HEDGES],
+        "eau": [polygon({"nature": "Plan d'eau"}, POND)],
+        "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM)],
+        "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS)],
+        "pylone": [point({"hauteur": 30.0}, PYLON)],
+        "ligne": [line({}, WIRE)],
+        "reservoir": [],
+        "habitation": [polygon({"nature": "Lieu-dit habité", "toponyme": NAME, "importance": "5"}, VILLAGE)],
+        "cimetiere": [],
+        "sport": [],
+        "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW)],
+    }
+
+
+def track():
+    """What somebody rode: the road, as a receiver would have it (a point every fifteen metres, a metre or two
+    off)."""
+    points = []
+    for i, x in enumerate(range(-380, 371, 15)):
+        points.append((x, road_z(x) + 1.5 * math.sin(i * 1.7)))
+    return points
+
+
+def build(directory):
+    """Writes the track and the cache into `directory`; returns (gpx, cache)."""
+    cache = os.path.join(directory, "cache")
+    os.makedirs(cache, exist_ok=True)
+    w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
+    def write(name, data, mode="w"):
+        with open(os.path.join(cache, name), mode) as out: out.write(data)
+    write("dem.json", json.dumps({"bbox": [E0 - HALF_X, N0 - HALF_Z, E0 + HALF_X, N0 + HALF_Z], "w": w, "h": h, "res": RES}))
+    mnt, mns = array.array("f"), array.array("f")
+    for r in range(h):
+        z = -HALF_Z + (r + 0.5) * RES
+        for c in range(w):
+            x = -HALF_X + (c + 0.5) * RES
+            mnt.append(ground(x, z)); mns.append(ground(x, z) + canopy(x, z))
+    write("mnt.bil", mnt.tobytes(), "wb")
+    write("mns.bil", mns.tobytes(), "wb")
+    for name, features in layers().items(): write(f"{name}.json", json.dumps(features))
+    l93 = projection()
+    gpx = os.path.join(directory, "track.gpx")
+    with open(gpx, "w", encoding="utf-8") as out:
+        out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')
+        at = (46.3, -2.2)
+        for x, z in track():
+            at = unproject(l93, E0 + x, N0 - z, *at)
+            out.write(f'<trkpt lat="{at[0]:.7f}" lon="{at[1]:.7f}"></trkpt>\n')
+        out.write("</trkseg></trk></gpx>\n")
+    return gpx, cache

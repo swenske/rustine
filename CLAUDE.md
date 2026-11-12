@@ -34,7 +34,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   made by `scripts/import-route.py` from a GPX track and public data (one
   class per country, `France` and `Spain`, hands the same things to a
   common pipeline: a change to the pipeline must leave a French route
-  byte for byte as it was, unless it is meant to change it);
+  byte for byte as it was, unless it is meant to change it.
+  `scripts/tests/` holds that: the importer is run on a village that does
+  not exist, built as France's data would describe it, and has to write
+  the route kept there again; `scripts/route-diff.py` says what a change
+  moved in a real route);
   `crates/client/src/route.rs` draws them and `ride.rs` rides them (the
   slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.
@@ -234,6 +238,7 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 cargo build --target x86_64-pc-windows-gnu   # Windows must keep building
+python3 -m unittest discover -s scripts/tests   # the route importer
 ```
 
 A new dependency also goes through `make notices`, which fails on a licence

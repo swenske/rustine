@@ -1,7 +1,8 @@
 # Rustine: the checks every commit must pass, and what a release is made of.
 # Needs Rust with the x86_64-pc-windows-gnu target and mingw-w64 (README,
-# "Build"); `server-image` needs Docker, `installer` NSIS (makensis) and
-# cargo-about, `icons` rsvg-convert and icotool.
+# "Build"), and Python 3 for the tests of the route importer;
+# `server-image` needs Docker, `installer` NSIS (makensis) and cargo-about,
+# `icons` rsvg-convert and icotool.
 #
 # DLSS=1 makes the Windows game, its installer and their tests the ones
 # with NVIDIA DLSS in them (scripts/windows-game.sh says what that takes,
@@ -24,6 +25,7 @@ check:
 	cargo clippy --all-targets -- -D warnings
 	cargo test
 	cargo build --target $(WINDOWS)
+	python3 -m unittest discover -s scripts/tests
 
 # The same lints for the game built with NVIDIA DLSS (LICENSE-DLSS.md):
 # `make check` cannot see that code, which the engine only compiles with
