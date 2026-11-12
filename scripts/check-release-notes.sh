@@ -1,0 +1,22 @@
+#!/bin/sh
+# A release tells players what is new, in the game's three languages:
+# release-notes/fr.txt, en.txt and de.txt, a line or two each, which the
+# manifest carries and the game shows when it offers the update. This
+# refuses a release whose notes are those of the one before.
+#
+#   check-release-notes.sh [TAG OF THE LAST RELEASE]
+set -eu
+last=${1:-}
+cd "$(dirname "$0")/.."
+for lang in fr en de; do
+    file=release-notes/$lang.txt
+    [ -s "$file" ] || { echo "$file is missing or empty" >&2; exit 1; }
+    # One paragraph: the game shows it under the version, in a small box.
+    [ "$(grep -c . "$file")" -le 3 ] || { echo "$file: three lines at most" >&2; exit 1; }
+    if [ -n "$last" ] && git rev-parse -q --verify "$last^{commit}" >/dev/null &&
+        git diff --quiet "$last" HEAD -- "$file"; then
+        echo "$file still says what $last said: say what is new in this release" >&2
+        exit 1
+    fi
+done
+echo "release notes: fr, en and de are new since ${last:-the beginning}"

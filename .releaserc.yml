@@ -1,0 +1,40 @@
+# semantic-release: what a release is, decided from the commits since the
+# last tag (docs/release.md). The job comes from ci-cd/semantic-release and
+# is run by hand, on main: .gitlab-ci.yml.
+#
+# One branch and no pre-releases: the installer only takes a version of
+# three numbers.
+branches:
+  - main
+tagFormat: "v${version}"
+plugins:
+  - - "@semantic-release/commit-analyzer"
+    - preset: conventionalcommits
+      releaseRules:
+        # Before 1.0 a change that breaks something is a minor version;
+        # 1.0 will be a decision, not a commit message.
+        - { breaking: true, release: minor }
+        - { type: refactor, release: patch }
+        - { type: perf, release: patch }
+        - { type: build, scope: deps, release: patch }
+  - - "@semantic-release/release-notes-generator"
+    - preset: conventionalcommits
+  - - "@semantic-release/exec"
+    # What players are told (release-notes/) has to be new; then the
+    # version goes where a build reads it.
+    - verifyReleaseCmd: scripts/check-release-notes.sh "${lastRelease.gitTag}"
+      prepareCmd: scripts/set-version.sh "${nextRelease.version}"
+  - - "@semantic-release/changelog"
+    - changelogFile: CHANGELOG.md
+      changelogTitle: "# Changelog"
+  - - "@semantic-release/git"
+    - assets:
+        - CHANGELOG.md
+        - Cargo.toml
+        - Cargo.lock
+        - deploy/server/compose.prod.example.yaml
+      # No "[skip ci]": GitLab would skip the tag's pipeline too. The
+      # workflow rules of .gitlab-ci.yml leave this commit alone instead.
+      message: "chore(release): ${nextRelease.version}\n\n${nextRelease.notes}"
+  - - "@semantic-release/gitlab"
+    - assets: []
