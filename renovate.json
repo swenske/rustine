@@ -1,0 +1,62 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["local>ci-cd/renovate-config"],
+  "packageRules": [
+    {
+      "description": "What the game and the server are made of: a patch release",
+      "matchManagers": ["cargo"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Before 1.0 a crate's minor version may break: said on the merge request",
+      "matchManagers": ["cargo"],
+      "matchCurrentVersion": "/^0\\./",
+      "matchUpdateTypes": ["minor"],
+      "addLabels": ["breaking"]
+    },
+    {
+      "description": "The engine and what moves with it, in one merge request",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["/^bevy/", "winit"],
+      "groupName": "bevy"
+    },
+    {
+      "description": "What the pipeline runs in and with releases nothing",
+      "matchManagers": ["gitlabci", "gitlabci-include", "custom.regex"],
+      "semanticCommitType": "ci"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["deploy/ci/Dockerfile"],
+      "semanticCommitType": "ci"
+    },
+    {
+      "description": "The image the server runs in: a patch release",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["deploy/server/Dockerfile"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "One Rust for the checks and for the server's image",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["rust"],
+      "groupName": "rust",
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "The compose files run an image built here (make server-image), on no registry",
+      "matchManagers": ["docker-compose"],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The cargo tools of the pipeline's image",
+      "managerFilePatterns": ["/^deploy/ci/Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+ARG \\S+_VERSION=(?<currentValue>\\S+)"
+      ]
+    }
+  ]
+}
