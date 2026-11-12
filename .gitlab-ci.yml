@@ -12,10 +12,11 @@
 # What it takes that is not in this file (docs/release.md says how):
 # runners tagged `rustine` and, for protected refs only, `rustine-release`,
 # with NVIDIA's DLSS SDK and Vulkan's headers under /opt/dlss; the
-# variables RUSTINE_PUBLIC_URL and RUSTINE_UPDATE_KEYS, and, protected,
-# SEMANTIC_RELEASE_TOKEN, RUSTINE_UPDATE_KEY (file), DEPLOY_HOST,
+# variables INSTANCE_URL and UPDATE_PUBLIC_KEYS, and, protected,
+# SEMANTIC_RELEASE_TOKEN, UPDATE_SECRET_KEY (file), DEPLOY_HOST,
 # DEPLOY_SSH_KEY (file) and DEPLOY_KNOWN_HOSTS (file). Without them the
-# jobs that need them are left out.
+# jobs that need them are left out. None is named as something the game or
+# the server reads (RUSTINE_...): the checks must not be told anything.
 
 workflow:
   rules:
@@ -93,7 +94,7 @@ default:
 # What a release is made of: by itself on a tag, by hand on main.
 .release:
   rules:
-    - if: $RUSTINE_PUBLIC_URL == null
+    - if: $INSTANCE_URL == null
       when: never
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -244,9 +245,10 @@ game:
     DLSS: "1"
   script:
     - if [ -n "${RUSTINE_PLAIN:-}" ]; then unset DLSS; fi
-    - export RUSTINE_DEFAULT_SERVER="${RUSTINE_PUBLIC_URL#*://}"
-    - export RUSTINE_DIRECTORY_URL="$RUSTINE_PUBLIC_URL"
-    - export RUSTINE_UPDATE_URL="$RUSTINE_PUBLIC_URL/download"
+    - export RUSTINE_DEFAULT_SERVER="${INSTANCE_URL#*://}"
+    - export RUSTINE_DIRECTORY_URL="$INSTANCE_URL"
+    - export RUSTINE_UPDATE_URL="$INSTANCE_URL/download"
+    - export RUSTINE_UPDATE_KEYS="$UPDATE_PUBLIC_KEYS"
     - make test-installer
   artifacts:
     expire_in: 4 weeks
@@ -287,26 +289,26 @@ manifest:
     - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
     - |
       scripts/make-manifest.sh "$version" "dist/rustine-setup-$version.exe" \
-        "$RUSTINE_PUBLIC_URL/download/windows" \
+        "$INSTANCE_URL/download/windows" \
         "$(cat release-notes/fr.txt)" "$(cat release-notes/en.txt)" "$(cat release-notes/de.txt)" \
         > dist/latest.json
       cat dist/latest.json
     - |
-      key=${RUSTINE_UPDATE_KEY:-}
-      keys=${RUSTINE_UPDATE_KEYS:-}
+      key=${UPDATE_SECRET_KEY:-}
+      keys=${UPDATE_PUBLIC_KEYS:-}
       if [ -z "${CI_COMMIT_TAG:-}" ]; then
         minisign -G -W -f -p rehearsal.pub -s rehearsal.key > /dev/null
         key=rehearsal.key
         keys=$(tail -n 1 rehearsal.pub)
       fi
-      [ -n "$key" ] || { echo "RUSTINE_UPDATE_KEY is not set: nothing to sign with"; exit 1; }
+      [ -n "$key" ] || { echo "UPDATE_SECRET_KEY is not set: nothing to sign with"; exit 1; }
       minisign -S -s "$key" -m dist/latest.json -t "rustine $version"
       # Signed by a key the game was built to trust, or no game would take it.
       trusted=
       for public in $keys; do
         if minisign -Vqm dist/latest.json -P "$public"; then trusted=yes; fi
       done
-      [ -n "$trusted" ] || { echo "signed by none of RUSTINE_UPDATE_KEYS"; exit 1; }
+      [ -n "$trusted" ] || { echo "signed by none of UPDATE_PUBLIC_KEYS"; exit 1; }
   artifacts:
     expire_in: 4 weeks
     paths:
@@ -320,12 +322,12 @@ manifest:
   variables:
     GIT_STRATEGY: none
   rules:
-    - if: $DEPLOY_SSH_KEY == null || $DEPLOY_HOST == null || $RUSTINE_PUBLIC_URL == null
+    - if: $DEPLOY_SSH_KEY == null || $DEPLOY_HOST == null || $INSTANCE_URL == null
       when: never
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
   environment:
     name: production
-    url: $RUSTINE_PUBLIC_URL
+    url: $INSTANCE_URL
   resource_group: production
   before_script:
     - install -d -m 700 ~/.ssh
@@ -370,6 +372,6 @@ verify:
   script:
     - version=${CI_COMMIT_TAG#v}
     - |
-      curl -fsS "$RUSTINE_PUBLIC_URL/api/v1/server" | grep "\"version\":\"$version\""
-      curl -fsS "$RUSTINE_PUBLIC_URL/download/latest.json" | grep "\"version\": \"$version\""
-      curl -fsSI "$RUSTINE_PUBLIC_URL/download/windows/rustine-setup-$version.exe" | head -n 1
+      curl -fsS "$INSTANCE_URL/api/v1/server" | grep "\"version\":\"$version\""
+      curl -fsS "$INSTANCE_URL/download/latest.json" | grep "\"version\": \"$version\""
+      curl -fsSI "$INSTANCE_URL/download/windows/rustine-setup-$version.exe" | head -n 1

@@ -162,12 +162,14 @@ What it takes:
   to the next. The image of the tools (`deploy/ci/Dockerfile`) and the
   server's are built without privileges, by BuildKit; on Docker that
   takes `security_opt = ["seccomp:unconfined", "apparmor:unconfined"]`;
-- the variables `RUSTINE_PUBLIC_URL` (e.g. `https://rustine.example.org`)
-  and `RUSTINE_UPDATE_KEYS`;
+- the variables `INSTANCE_URL` (e.g. `https://rustine.example.org`) and
+  `UPDATE_PUBLIC_KEYS` (what `RUSTINE_UPDATE_KEYS` is built with). They
+  are not called `RUSTINE_…` on purpose: what the game and the server
+  read from their environment must not reach the checks;
 - protected: `SEMANTIC_RELEASE_TOKEN` (a token of the account that pushes
   the release commit and the tag: `api` and `write_repository`, and the
   right to push to `main` and to create `v*` tags, both protected),
-  `RUSTINE_UPDATE_KEY` (a file: the secret key), and for the deployment
+  `UPDATE_SECRET_KEY` (a file: the secret key), and for the deployment
   `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (files).
 
 **On the machine that runs the server**, the pipeline is let in by a key
