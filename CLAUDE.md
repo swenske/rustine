@@ -42,6 +42,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `crates/client/src/route.rs` draws them and `ride.rs` rides them (the
   slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.
+  Reading a route also puts right what a file says that is not to be
+  drawn as said (trees on a way or in water, `tidy.rs`; side roads that
+  stop short of the road, `junction.rs`), and works out what everything
+  placed along the road goes by: what kind of road it is and how wide
+  (`Profile`, said by the file or two lanes), where another way opens
+  onto it (`Mouth`), and the strips beside it (`Route::beside`: one for a
+  car to pull over on a single lane, one for people, one for parked cars,
+  which share no ground). A new thing a file may say is optional, and a
+  file that does not say it is read, drawn and ridden exactly as before.
 - `crates/net`: API types and the rules both sides enforce (user names,
   passwords, versions). No I/O. The server answers in English with an
   `ErrorCode`; the client words the code in its language. The API only grows:
@@ -155,13 +164,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   into the world's own meshes (`life::still`), what moves is drawn from a
   handful of shared meshes. Nothing of it ever stands or moves where a
   rider can ride (a rider may take the whole width of the road): what is
-  parked or walks keeps to the verge, and out of the walls.
+  parked or walks keeps to the verge, and out of the walls. It takes its
+  place there from `Route::beside` and from nowhere else, so that people
+  and parked cars are never on each other's ground, and keeps out of the
+  mouths of the side roads.
   `traffic.rs` drives the cars: the other roads are a network (ends that
   meet are a junction, an end by the rider's road a turning onto it), and
   a car on the rider's road follows the rules at the top of that file
   (`manners`, tested): it gives way at a turning, keeps to the half of
   the road the rider is not on, never overtakes into a car that comes,
-  and is never run into from behind. A change there keeps those true.
+  and is never run into from behind; on a single lane it pulls over
+  onto the verge and waits for the rider to go by, and does not overtake
+  at all. A change there keeps those true.
 - `scripts/windows-game.sh` builds the Windows game a release is made
   of, plainly (`x86_64-pc-windows-gnu`, what `make check` keeps building)
   or, under `DLSS=1`, with NVIDIA DLSS (`x86_64-pc-windows-msvc`, through

@@ -17,7 +17,15 @@
 //!   waits behind;
 //! - a car in front of a rider who comes faster than it goes speeds up:
 //!   a rider never runs into the back of one;
-//! - a car does not leave the road across a rider who is close.
+//! - a car does not leave the road across a rider who is close;
+//! - on a single lane, where two do not pass each other: a car that
+//!   meets the rider pulls over onto the verge, on the side the rider is
+//!   not on, and stops until the rider has gone by; one that catches up
+//!   stays behind; and two cars that meet slow down, each with two wheels
+//!   on its verge.
+//!
+//! On the other roads, a car drives a one-way road one way, and no car
+//! drives a street that is for people on foot.
 //!
 //! A route is ridden alone for now (`presence.rs`): the day riders share
 //! one, these rules are to hold for each of them.
@@ -29,7 +37,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use rustine_world::{Profile, ROAD_HALF_WIDTH, Route, Surface, Way};
+use rustine_world::{Beside, Profile, ROAD_HALF_WIDTH, Route, Surface, Way};
 
 use crate::Screen;
 use crate::life::{Models, Path, Roadside, RouteLife, dice, spawn_car};
@@ -51,6 +59,44 @@ const LANE_M: f32 = ROAD_HALF_WIDTH / 2.0;
 const ASIDE_M: f32 = 1.6;
 /// The speed a car goes by a rider at, m/s.
 const PASSING_MPS: f32 = 9.0;
+/// Half the width of a car, with its wheels.
+const CAR_HALF_M: f32 = 0.94;
+/// Where a car keeps on a single lane, from its middle; and where it goes
+/// to pass another one, at what speed.
+const SINGLE_LANE_M: f32 = 0.4;
+const MEETING_M: f32 = 1.15;
+const MEETING_MPS: f32 = 6.0;
+// Two cars that meet on the narrowest single lane (three metres) do not
+// touch, and neither goes further onto the verge than the strip that is
+// kept clear for it.
+const _: () = assert!(MEETING_M > CAR_HALF_M && MEETING_M + CAR_HALF_M <= 1.5 + Beside::PASS_M);
+
+/// The road a car is on, where it is: half its width, and whether it is
+/// a single lane.
+#[derive(Clone, Copy)]
+struct Lane {
+    half: f32,
+    single: bool,
+}
+
+impl Lane {
+    /// Two lanes of the full width: what every road was before a route
+    /// could say otherwise.
+    #[cfg(test)]
+    fn lined() -> Self {
+        Self {
+            half: ROAD_HALF_WIDTH,
+            single: false,
+        }
+    }
+
+    /// Where a car makes room for the rider on a single lane: across the
+    /// edge, two wheels on the verge, no further than the strip that is
+    /// kept clear for it.
+    fn pulled_over(self) -> f32 {
+        (self.half + 0.3).clamp(ASIDE_M, self.half + Beside::PASS_M - CAR_HALF_M)
+    }
+}
 
 /// What an end of a road leads to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -70,6 +116,9 @@ struct Road {
     cruise: f32,
     /// How far to the right of its middle a car keeps.
     lane: f32,
+    /// Which way it is driven: 1 from its start to its end, -1 the other
+    /// way, 0 both.
+    oneway: i8,
     ends: [End; 2],
 }
 
@@ -126,10 +175,14 @@ impl Car {
 fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
     let mut found = Vec::new();
     for way in &route.ways {
-        if way.kind != Way::ROAD && way.kind != Way::MOTORWAY {
+        // Roads, but for those that are for people on foot.
+        if (way.kind != Way::ROAD && way.kind != Way::MOTORWAY) || way.foot {
             continue;
         }
         let motorway = way.kind == Way::MOTORWAY;
+        // A bridge goes over the rider's road, or under it: it does not
+        // come up to it.
+        let level = way.heights.is_none();
         let mut stretch: Vec<Vec3> = Vec::new();
         let mut stretches = Vec::new();
         for (k, pair) in way.points.windows(2).enumerate() {
@@ -140,7 +193,7 @@ fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
             for piece in 0..pieces + last {
                 let t = piece as f32 / pieces as f32;
                 let at = a.lerp(b, t);
-                if roadside.within(at, KEEP_OFF_M) {
+                if level && roadside.within(at, KEEP_OFF_M) {
                     stretches.push(std::mem::take(&mut stretch));
                     continue;
                 }
@@ -158,8 +211,16 @@ fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
             if let Some(path) = Path::new(stretch).filter(|path| path.length() > 30.0) {
                 found.push(Road {
                     path,
-                    cruise: if motorway { 29.0 } else { 14.0 },
+                    // Slowly between the houses.
+                    cruise: if motorway {
+                        29.0
+                    } else if way.street {
+                        8.0
+                    } else {
+                        14.0
+                    },
                     lane: (way.width / 4.0).clamp(1.0, 2.6),
+                    oneway: way.oneway.signum(),
                     ends: [End::Dead; 2],
                 });
             }
@@ -212,16 +273,25 @@ impl Network {
         }
     }
 
-    /// Whether the rider's road is one for cars `d` metres along: asphalt,
-    /// and wide enough for a car to pass a rider. On a single lane it
-    /// would have to take the verge: cars leave those stretches to the
-    /// rider, and turn back where one starts as where the asphalt ends.
+    /// Whether the rider's road is one for cars `d` metres along.
     fn paved(&self, d: f32) -> bool {
         // A loop has no end to come to.
         let on_it = self.route.closed || (0.0..=self.route.length).contains(&d);
-        on_it
-            && self.route.surface(f64::from(d)) == Surface::Paved
-            && self.route.profile(f64::from(d)) != Profile::Single
+        on_it && self.route.surface(f64::from(d)) == Surface::Paved
+    }
+
+    /// What the rider's road is `d` metres along, for a car on it.
+    fn lane(&self, d: f32) -> Lane {
+        Lane {
+            half: self.route.half_width(f64::from(d)),
+            single: self.route.profile(f64::from(d)) == Profile::Single,
+        }
+    }
+
+    /// Whether a car may drive a road away from one of its ends.
+    fn may_enter(&self, road: u32, end: u8) -> bool {
+        let oneway = self.roads[road as usize].oneway;
+        oneway == 0 || (oneway > 0) == (end == 0)
     }
 
     /// How far ahead of `from` along the rider's road `to` is, going the
@@ -301,16 +371,55 @@ fn pace_by(end: End, through: bool, away: f32) -> f32 {
 /// road it wants to be, and how fast it may go. `ahead` is how far in
 /// front of the rider it is (negative behind), `oncoming` whether another
 /// car comes the other way just in front of the rider.
-fn manners(way: f32, cruise: f32, ahead: f32, rider: Rider, oncoming: bool) -> (f32, f32) {
-    let lane = way * LANE_M;
-    // The half of the road the rider is not on.
-    let aside = if rider.across >= 0.0 {
-        -ASIDE_M
+fn manners(
+    way: f32,
+    cruise: f32,
+    ahead: f32,
+    rider: Rider,
+    oncoming: bool,
+    road: Lane,
+) -> (f32, f32) {
+    // Its lane, no closer to the edge than a car is wide; on a single
+    // lane, the middle of the road, or nearly.
+    let lane = way
+        * if road.single {
+            SINGLE_LANE_M
+        } else {
+            LANE_M.min(road.half - 1.0)
+        };
+    // The half of the road the rider is not on; on a single lane, the
+    // verge of that half.
+    let room = if road.single {
+        road.pulled_over()
     } else {
         ASIDE_M
     };
+    let aside = if rider.across >= 0.0 { -room } else { room };
     let coming = way < 0.0 && ahead > -10.0 && ahead < NEAR_M;
     let catching_up = way > 0.0 && ahead < 12.0 && ahead > -NEAR_M;
+    if road.single {
+        if coming {
+            // Onto the verge, slowly, and there it waits: from twenty
+            // metres in front of the rider until the rider has gone by.
+            let speed = if ahead < 20.0 { 0.0 } else { 4.0 };
+            return (aside, cruise.min(speed));
+        }
+        if catching_up && ahead < -6.0 {
+            // No room to go by: behind the rider, at the rider's pace.
+            let hold = if ahead > -14.0 {
+                rider.speed * 0.8
+            } else {
+                rider.speed
+            };
+            return (lane, cruise.min(hold));
+        }
+        if way > 0.0 && ahead > -6.0 && ahead < 60.0 {
+            // Level with the rider or in front: away, never slower than
+            // a rider who comes up behind.
+            return (lane, cruise.max(rider.speed + 2.0));
+        }
+        return (lane, cruise);
+    }
     if coming {
         return (aside, cruise.min(PASSING_MPS));
     }
@@ -359,7 +468,11 @@ fn enter(
             let place = Place::Aside {
                 road: n as u32,
                 s: dice(seed, 72) * road.path.length(),
-                way: if dice(seed, 73) < 0.5 { 1.0 } else { -1.0 },
+                way: match road.oneway {
+                    0 if dice(seed, 73) < 0.5 => 1.0,
+                    0 => -1.0,
+                    oneway => f32::from(oneway),
+                },
             };
             spawn(&mut commands, &models, &material.0, place, seed);
             aside += 1;
@@ -437,10 +550,12 @@ fn at_an_end(network: &Network, car: &mut Car, road: u32, end: u8, rider: Option
     match network.roads[road as usize].ends[end as usize] {
         End::Dead => back,
         End::Junction(junction) => {
+            // The other roads that meet here, but for those that are
+            // driven the other way.
             let others: Vec<(u32, u8)> = network.junctions[junction as usize]
                 .iter()
                 .copied()
-                .filter(|other| *other != (road, end))
+                .filter(|other| *other != (road, end) && network.may_enter(other.0, other.1))
                 .collect();
             if others.is_empty() {
                 return back;
@@ -540,10 +655,30 @@ fn drive(
             }
             Place::WithRider { d, way } => {
                 let cruise = 16.0 * car.keenness;
-                let (wanted, speed) = match rider {
-                    Some(rider) => manners(way, cruise, network.ahead(rider.d, d), rider, oncoming),
-                    None => (way * LANE_M, cruise),
+                let lane = network.lane(d);
+                let (mut wanted, mut speed) = match rider {
+                    Some(rider) => manners(
+                        way,
+                        cruise,
+                        network.ahead(rider.d, d),
+                        rider,
+                        oncoming,
+                        lane,
+                    ),
+                    None if lane.single => (way * SINGLE_LANE_M, cruise),
+                    None => (way * LANE_M.min(lane.half - 1.0), cruise),
                 };
+                // On a single lane, another car that comes: each to its
+                // side, two wheels on the verge, slowly. Unless it has
+                // pulled over for the rider already.
+                let meeting = lane.single
+                    && on_the_road.iter().any(|(theirs, their_way)| {
+                        *their_way != way
+                            && (0.0..40.0).contains(&(network.ahead(d, *theirs) * way))
+                    });
+                if meeting && wanted.abs() < MEETING_M {
+                    (wanted, speed) = (way * MEETING_M, speed.min(MEETING_MPS));
+                }
                 // Behind another car that goes the same way: no closer
                 // than a couple of lengths. And gently away from a
                 // turning it has just come out of.
@@ -566,9 +701,9 @@ fn drive(
                 let near = rider.is_some_and(|rider| rider.keeps_off(network.ahead(rider.d, next)));
                 // Off the road at a turning, some of the time, and never
                 // across a rider who is close.
-                let turning = network
-                    .turning_between(d, next)
-                    .filter(|_| (d - next).abs() < 50.0 && !near);
+                let turning = network.turning_between(d, next).filter(|(road, end)| {
+                    (d - next).abs() < 50.0 && !near && network.may_enter(*road, *end)
+                });
                 if let Some((road, end)) = turning.filter(|_| car.roll() < 0.3) {
                     let length = network.roads[road as usize].path.length();
                     car.settling = 2.5;
@@ -617,6 +752,13 @@ impl Plugin for TrafficPlugin {
 mod tests {
     use super::*;
 
+    /// The rules on two lanes of the full width, which is what every
+    /// road was when the tests of them were written: they hold as they
+    /// were.
+    fn manners(way: f32, cruise: f32, ahead: f32, rider: Rider, oncoming: bool) -> (f32, f32) {
+        super::manners(way, cruise, ahead, rider, oncoming, Lane::lined())
+    }
+
     fn rider(across: f32) -> Rider {
         Rider {
             d: 1000.0,
@@ -645,6 +787,12 @@ mod tests {
     /// ground, and three other roads: one leaves it half-way, towards a
     /// junction 300 m away where two more start, each to a dead end.
     fn crossroads() -> Network {
+        crossroads_with("", "")
+    }
+
+    /// The same, with something more said of the road that goes east
+    /// from the junction and of the one that goes west.
+    fn crossroads_with(east: &str, west: &str) -> Network {
         let line: Vec<String> = (0..=250).map(|k| format!("[{},0,0]", k * 4)).collect();
         let json = format!(
             r#"{{"format":1,"name":"Croisée","closed":false,"length":1000,"climb":0,"base":0,
@@ -652,8 +800,8 @@ mod tests {
                "grid":{{"x0":-100,"z0":-400,"cell":600,"nx":2,"nz":2,"heights":"{}","cover":"AAAAAA==","detail":"AAAAAA=="}},
                "buildings":[],"trees":[],"landmarks":[],"wires":[],"signs":[],
                "roads":[{{"kind":0,"width":5,"points":[[500,0],[500,300]]}},
-                        {{"kind":0,"width":5,"points":[[500,300],[800,300]]}},
-                        {{"kind":0,"width":5,"points":[[500,300],[200,300]]}}]}}"#,
+                        {{"kind":0,"width":5,"points":[[500,300],[800,300]]{east}}},
+                        {{"kind":0,"width":5,"points":[[500,300],[200,300]]{west}}}]}}"#,
             line.join(","),
             "A".repeat(24),
         );
@@ -719,15 +867,112 @@ mod tests {
     }
 
     #[test]
-    fn cars_keep_off_a_single_lane() {
-        // The village's road ends in a single lane of 3.5 m: no room for
-        // a car to pass a rider. Cars drive the two lanes and the street,
-        // and take the single lane for the end of the road.
+    fn on_a_single_lane_a_car_that_meets_the_rider_pulls_onto_the_verge_and_stops() {
+        // Three metres of asphalt, or three and a half: a car and a rider
+        // do not pass each other on it.
+        for half in [1.5, 1.75] {
+            let lane = Lane { half, single: true };
+            let does = |ahead: f32, rider_across: f32| {
+                super::manners(-1.0, 16.0, ahead, rider(rider_across), false, lane)
+            };
+            // Far away, it drives the middle of the road, at its pace.
+            assert_eq!(does(300.0, 0.5), (-SINGLE_LANE_M, 16.0));
+            // Wherever the rider is across the road: the car takes the
+            // verge of the other half, slowly, all of it clear of the
+            // middle of the road and no further out than the strip that
+            // is kept for it. And there it stands, from twenty metres
+            // in front of the rider until the rider has gone by.
+            for (rider_across, side) in [(0.9, -1.0), (0.0, -1.0), (-0.9, 1.0)] {
+                let (across, speed) = does(40.0, rider_across);
+                assert_eq!(across.signum(), side);
+                assert!(speed <= 4.0 && speed > 0.0);
+                assert!(across.abs() - CAR_HALF_M > 0.5, "{across}");
+                assert!((across - rider_across).abs() >= ASIDE_M);
+                assert!(across.abs() + CAR_HALF_M <= half + Beside::PASS_M + 1e-5);
+                for ahead in [19.0, 5.0, 0.0, -5.0, -9.0] {
+                    assert_eq!(does(ahead, rider_across), (across, 0.0), "{ahead}");
+                }
+            }
+            // Then back to the road, and on its way.
+            assert_eq!(does(-11.0, 0.9), (-SINGLE_LANE_M, 16.0));
+        }
+    }
+
+    #[test]
+    fn on_a_single_lane_a_car_behind_does_not_overtake() {
+        let lane = Lane {
+            half: 1.75,
+            single: true,
+        };
+        let does =
+            |ahead: f32, cruise: f32| super::manners(1.0, cruise, ahead, rider(1.0), false, lane);
+        // It catches up: in the middle of the road all the way, and no
+        // faster than the rider, slower as it comes close. Nothing comes
+        // the other way, and still it does not go by.
+        for ahead in [-44.0, -30.0, -15.0, -7.0] {
+            let (across, speed) = does(ahead, 16.0);
+            assert_eq!(across, SINGLE_LANE_M, "{ahead}");
+            assert!(speed <= 8.0, "{ahead}: {speed}");
+        }
+        assert!(does(-10.0, 16.0).1 < does(-30.0, 16.0).1);
+        // In front of the rider, it is never the slower of the two.
+        for ahead in [3.0, 20.0, 55.0] {
+            let (across, speed) = does(ahead, 4.0);
+            assert!(across == SINGLE_LANE_M && speed >= 10.0, "{ahead}");
+        }
+    }
+
+    #[test]
+    fn two_cars_pass_each_other_on_a_single_lane() {
+        // Each to its side: on the narrowest single lane their flanks do
+        // not meet in the middle, and neither leaves the strip of verge
+        // that is kept clear for cars (where nobody walks nor parks).
+        let (one, other) = (MEETING_M, -MEETING_M);
+        assert!(one - CAR_HALF_M > other + CAR_HALF_M);
         let route = Arc::new(crate::route::tests::village());
         let network = Network::of(route.clone(), &Roadside::of(&route));
-        assert!(network.paved(100.0) && network.paved(350.0));
-        assert!(!network.paved(600.0) && !network.paved(700.0));
+        // The village's road ends in a single lane, 3.5 m wide.
+        let lane = network.lane(600.0);
+        assert!(lane.single && (lane.half - 1.75).abs() < 1e-3);
+        assert!(!network.lane(100.0).single && !network.lane(350.0).single);
+        let k = (600.0 / route.step()) as usize;
+        assert!(MEETING_M + CAR_HALF_M <= route.beside(k).pass);
+        assert!(lane.pulled_over() + CAR_HALF_M <= route.beside(k).pass + 1e-5);
+        // And it is a road for cars like the rest of it.
+        assert!(network.paved(600.0) && network.paved(100.0));
         assert!(!network.paved(-5.0) && !network.paved(route.length + 5.0));
+    }
+
+    #[test]
+    fn a_one_way_road_is_driven_one_way() {
+        // Of the two roads that leave the junction, the one that goes east
+        // is driven away from it only, the one that goes west towards it
+        // only; and a street for people on foot is no road for cars.
+        let network = crossroads_with(r#","oneway":1"#, r#","oneway":-1"#);
+        assert!(network.may_enter(1, 0) && !network.may_enter(1, 1));
+        assert!(!network.may_enter(2, 0) && network.may_enter(2, 1));
+        assert!(network.may_enter(0, 0) && network.may_enter(0, 1));
+        // A car that comes to the junction from the rider's road takes
+        // the road east, every time; one that comes up the road west has
+        // the choice of the two others.
+        for seed in 0..40 {
+            let mut car = car(seed);
+            let place = at_an_end(&network, &mut car, 0, 1, None);
+            assert_eq!(
+                place,
+                Place::Aside {
+                    road: 1,
+                    s: 0.0,
+                    way: 1.0
+                }
+            );
+            let Place::Aside { road, .. } = at_an_end(&network, &mut car, 2, 0, None) else {
+                panic!("off the roads");
+            };
+            assert!(road == 0 || road == 1);
+        }
+        let on_foot = crossroads_with(r#","foot":true"#, "");
+        assert_eq!(on_foot.roads.len(), 2);
     }
 
     #[test]

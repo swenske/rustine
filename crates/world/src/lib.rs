@@ -300,6 +300,10 @@ impl Grid {
 pub struct Beside {
     /// The edge of the road: half its width.
     pub edge: f32,
+    /// Up to where a car may pull over to let somebody by: beside a
+    /// single lane, a strip of verge that nobody walks on nor parks on;
+    /// elsewhere, the edge of the road.
+    pub pass: f32,
     /// Where people walk: from, to.
     pub walk: (f32, f32),
     /// How high above the road they walk: on a street's pavement, or a
@@ -311,9 +315,12 @@ pub struct Beside {
 
 impl Beside {
     /// How wide the strip people walk on is, and the one cars are parked
-    /// on, metres: a walker and a car fit theirs.
+    /// on, metres: a walker and a car fit theirs. And the one beside a
+    /// single lane where a car pulls over: with two wheels on the road, a
+    /// car fits it too.
     pub const WALK_M: f32 = 0.7;
     pub const PARK_M: f32 = 1.9;
+    pub const PASS_M: f32 = 1.4;
 
     /// The middle of the strip people walk on.
     pub fn walked(&self) -> f32 {
@@ -820,14 +827,19 @@ impl Route {
     /// What lies beside the road at a point of the line, on either side.
     pub fn beside(&self, index: usize) -> Beside {
         let edge = self.half_width_at(index);
-        let walk = (edge + 0.25, edge + 0.25 + Beside::WALK_M);
-        let paved = self.surfaces[index.min(self.surfaces.len() - 1)] == Surface::Paved;
+        let at = index.min(self.surfaces.len() - 1);
+        let paved = self.surfaces[at] == Surface::Paved;
         let street = self.street_at(index);
+        // Beside a single lane, room first for a car that lets one by.
+        let single = paved && self.profiles[at] == Profile::Single;
+        let pass = edge + if single { Beside::PASS_M } else { 0.0 };
+        let walk = (pass + 0.25, pass + 0.25 + Beside::WALK_M);
         // Cars beyond the walkers; in a street, beyond the pavement.
         let park =
             (walk.1 + 0.1).max(edge + self.shoulder_at(index) * f32::from(u8::from(street)) + 0.1);
         Beside {
             edge,
+            pass,
             walk,
             raised: if street { PAVEMENT_UP_M } else { -0.05 },
             park: paved.then_some((park, park + Beside::PARK_M)),
@@ -1045,6 +1057,10 @@ mod tests {
                 && street.walk.1 < street.edge + route.shoulder_at(55)
         );
         assert!(street.park.unwrap().0 > street.edge + route.shoulder_at(55));
+        // Beside the single lane, a strip to pull over on comes first.
+        let lane = route.beside(85);
+        assert_eq!((street.pass, country.pass), (street.edge, country.edge));
+        assert!((lane.pass - lane.edge - Beside::PASS_M).abs() < 1e-6 && lane.walk.0 > lane.pass);
         assert!((country.park.unwrap().0 - (country.walk.1 + 0.1)).abs() < 1e-6);
         // And of the other roads, what the file knows.
         let street = &route.ways[0];
@@ -1159,7 +1175,8 @@ mod tests {
             for index in 0..route.line.len() {
                 let beside = route.beside(index);
                 assert_eq!(beside.edge, route.half_width_at(index));
-                assert!(beside.edge < beside.walk.0 && beside.walk.0 < beside.walk.1);
+                assert!(beside.edge <= beside.pass && beside.pass < beside.walk.0);
+                assert!(beside.walk.0 < beside.walk.1);
                 assert!((beside.walk.0..beside.walk.1).contains(&beside.walked()));
                 if let Some(park) = beside.park {
                     assert!(beside.walk.1 < park.0 && park.0 < park.1);
