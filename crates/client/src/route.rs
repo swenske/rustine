@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::light::NotShadowCaster;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use directories::ProjectDirs;
@@ -191,8 +191,10 @@ pub fn find_routes(args: Res<Args>, mut course: ResMut<Course>) {
         .map(|asked| named(asked, &course.found));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn enter(
     mut commands: Commands,
+    clock: Res<crate::daylight::Clock>,
     mut course: ResMut<Course>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -262,24 +264,16 @@ pub fn enter(
             NotShadowCaster,
         ));
     }
-    // The sky has its own colours, whatever the sun and the haze do; the
-    // clouds are of this world, and fade with distance like the rest.
-    let painted = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        unlit: true,
-        fog_enabled: false,
-        // Drawn as it is, whatever works the light out.
-        opaque_render_method: bevy::material::OpaqueRendererMethod::Forward,
-        ..default()
-    });
-    commands.spawn((
-        RouteWorld,
-        Sky,
-        Mesh3d(meshes.add(sky().build_painted())),
-        MeshMaterial3d(painted),
-        NotShadowCaster,
-        NotShadowReceiver,
-    ));
+    // The sky has its own colours, the hour's (`daylight.rs`), whatever
+    // the sun and the haze do; the clouds are of this world, and fade with
+    // distance like the rest.
+    crate::daylight::spawn_sky(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        clock.hour,
+        (RouteWorld, Sky),
+    );
     commands.spawn((
         RouteWorld,
         // Brighter than a palette goes, and no shadow of theirs falls.
@@ -1321,42 +1315,6 @@ fn patches(m: &mut FlatMesh, route: &Route) {
             }
         }
     }
-}
-
-/// The sky: a dome seen from inside, the colour of the haze where it
-/// meets the ground, blue above.
-fn sky() -> FlatMesh {
-    const RADIUS: f32 = 5200.0;
-    const RINGS: usize = 54;
-    const AROUND: usize = 28;
-    // Stronger than it should look: the image's tone mapping calms it.
-    let (haze, blue) = (rgb(0xf2dcb3), brighten(rgb(0x3f93ea), 1.4));
-    let mut m = FlatMesh::new();
-    let at = |ring: usize, k: usize| {
-        // From a little below the horizon up to the zenith.
-        let up = -0.12 + (ring as f32 / RINGS as f32) * (std::f32::consts::FRAC_PI_2 + 0.12);
-        let turn = k as f32 / AROUND as f32 * std::f32::consts::TAU;
-        Vec3::new(up.cos() * turn.cos(), up.sin(), up.cos() * turn.sin()) * RADIUS
-    };
-    for ring in 0..RINGS {
-        let height = (ring as f32 + 0.5) / RINGS as f32;
-        // Haze for a hand's width above the horizon, then quickly blue.
-        let t = ((height - 0.07) / 0.3).clamp(0.0, 1.0);
-        let color = mix(haze, blue, t * t * (3.0 - 2.0 * t));
-        for k in 0..AROUND {
-            let (a, b, c, d) = (
-                at(ring, k),
-                at(ring, k + 1),
-                at(ring + 1, k + 1),
-                at(ring + 1, k),
-            );
-            // Seen from inside: faces turn away from a point beyond them.
-            let beyond = (a + c) * 2.0;
-            m.tri_outward(a, b, c, beyond, color);
-            m.tri_outward(a, c, d, beyond, color);
-        }
-    }
-    m
 }
 
 /// A few clouds over the country, flat underneath.
@@ -2655,7 +2613,7 @@ pub(crate) mod tests {
         assert!(buildings(&route).triangle_count() > 3 * 14 + 20);
         assert!(trees(&route).triangle_count() >= 5 * 12);
         assert!(landmarks(&route).triangle_count() > 100);
-        assert!(sky().triangle_count() > 500 && clouds(&route).triangle_count() > 500);
+        assert!(clouds(&route).triangle_count() > 500);
         // Far from any road, the same ground takes fewer triangles.
         let mut away = route.clone();
         for point in &mut away.line {

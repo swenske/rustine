@@ -8,6 +8,7 @@
 mod api;
 mod clock;
 mod config;
+mod daylight;
 mod devices;
 mod dlss;
 mod environment;
@@ -93,6 +94,10 @@ pub struct Args {
     /// Start the ride this many kilometres into the route.
     #[arg(long, default_value_t = 0.0, hide = true)]
     pub at: f64,
+    /// The hour a ride starts at, whatever the settings say and without
+    /// changing them: to look at the world then.
+    #[arg(long, hide = true)]
+    pub hour: Option<f32>,
     /// Look at the ride from high above: to see the country a route
     /// crosses.
     #[arg(long, hide = true)]
@@ -219,7 +224,7 @@ fn main() {
         .add_plugins(EguiPlugin::default())
         .init_state::<Screen>()
         .add_plugins((
-            scene::ScenePlugin,
+            (scene::ScenePlugin, daylight::DaylightPlugin),
             ui::UiPlugin,
             devices::DevicesPlugin,
             ride::RidePlugin,

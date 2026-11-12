@@ -1816,7 +1816,7 @@ fn dash(
 const CROSSING_S: f32 = 150.0;
 const EMPTY_S: f32 = 70.0;
 /// How far ahead of the camera it passes, and how far it flies, metres:
-/// all of it inside the sky (`route::sky`, 5200 m around).
+/// all of it inside the sky (`daylight::SKY_M` around).
 const AHEAD_M: f32 = 3200.0;
 const FLIGHT_M: f32 = 6000.0;
 /// It is drawn larger than life: at its distance an airliner is a few

@@ -169,6 +169,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `devices.rs` counts from the Ride's shifters; the gear is shown where the
   trainer has them (Zwift's protocol). The game's speed comes from the
   power as ever, never from the trainer's.
+  `daylight.rs` is the hour: twelve times as fast as a ride (a day in
+  two hours), from a start the settings choose; one light that is the
+  sun by day and the moon by night; the sky's dome repainted twice a
+  second in its corners. Where rays are traced, nothing that changes
+  over time may be a material (the rays' world would be made again each
+  time) nor a new picture for the sky (it reaches the rays too late and
+  they take a white one): colours go in a mesh's corners, and the sky's
+  light only changes strength.
   `life.rs` puts life around the road and the track (people, dogs, cows,
   cars, tractors, birds, squirrels, an airliner): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so

@@ -140,6 +140,26 @@ impl Default for Video {
     }
 }
 
+/// The hour and the weather of the world, kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ambiance {
+    /// The hour a ride starts at, 0 to 24: late in the afternoon at
+    /// first, as the game always was.
+    pub start_hour: f32,
+    /// The hour goes by during a ride: a day in two hours.
+    pub time_passes: bool,
+}
+
+impl Default for Ambiance {
+    fn default() -> Self {
+        Self {
+            start_hour: 17.0,
+            time_passes: true,
+        }
+    }
+}
+
 /// What the game does with the trainer, kept on this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -197,6 +217,9 @@ pub struct Config {
     /// The trainer's resistance.
     #[serde(default)]
     pub trainer: Trainer,
+    /// The hour and the weather.
+    #[serde(default)]
+    pub ambiance: Ambiance,
 }
 
 fn path() -> Option<PathBuf> {
@@ -252,6 +275,18 @@ mod tests {
         // It comes back as it was written.
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.video, video);
+    }
+
+    #[test]
+    fn rides_start_late_in_the_afternoon_and_the_time_passes() {
+        let config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        assert_eq!(config.ambiance, Ambiance::default());
+        assert_eq!(config.ambiance.start_hour, 17.0);
+        assert!(config.ambiance.time_passes);
+        let config: Config =
+            serde_json::from_str(r#"{"ambiance":{"start_hour":7.5,"rain":"often"}}"#).unwrap();
+        assert_eq!(config.ambiance.start_hour, 7.5);
+        assert!(config.ambiance.time_passes);
     }
 
     #[test]

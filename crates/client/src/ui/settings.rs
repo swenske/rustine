@@ -102,6 +102,25 @@ enum Asked {
     Back,
 }
 
+/// The hours a ride can start at.
+const START_HOURS: [f32; 6] = [7.0, 12.0, 15.0, 17.0, 20.5, 23.0];
+
+/// What an hour a ride starts at is called.
+fn hour_name(hour: f32) -> String {
+    let named = [
+        (7.0, "video.hour_morning"),
+        (12.0, "video.hour_noon"),
+        (15.0, "video.hour_afternoon"),
+        (17.0, "video.hour_late"),
+        (20.5, "video.hour_sunset"),
+        (23.0, "video.hour_night"),
+    ];
+    match named.iter().find(|(h, _)| (*h - hour).abs() < 0.01) {
+        Some((_, key)) => t(key).to_string(),
+        None => tr!("video.hour_other", hour = format!("{hour:.1}")),
+    }
+}
+
 /// The name of a way of smoothing edges.
 fn anti_aliasing_name(way: AntiAliasing) -> &'static str {
     match way {
@@ -264,6 +283,22 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
     });
     ui.checkbox(&mut video.bloom, t("video.bloom"));
     ui.add_space(8.0);
+    // The hour of the world, and whether it goes by.
+    title(ui, t("video.ambiance"));
+    let ambiance = &mut config.ambiance;
+    ui.horizontal(|ui| {
+        ui.label(t("video.start_hour"));
+        egui::ComboBox::from_id_salt("start-hour")
+            .selected_text(hour_name(ambiance.start_hour))
+            .show_ui(ui, |ui| {
+                for hour in START_HOURS {
+                    ui.selectable_value(&mut ambiance.start_hour, hour, hour_name(hour));
+                }
+            });
+    });
+    ui.checkbox(&mut ambiance.time_passes, t("video.time_passes"));
+    quiet(ui, t("video.time_passes_hint"));
+    ui.add_space(8.0);
     title(ui, t("video.ray_tracing"));
     if display.ray_tracing == RayTracing::Unsupported {
         quiet(ui, t("video.ray_tracing_unsupported"));
@@ -373,7 +408,12 @@ pub fn settings(
         Tab::Rides if !rides => Tab::Video,
         tab => tab,
     };
-    let before = (config.video, config.low_graphics, config.trainer);
+    let before = (
+        config.video,
+        config.low_graphics,
+        config.trainer,
+        config.ambiance,
+    );
     if let Some(url) = state.settings.open.take() {
         // A local stand-in for Strava is fine where the game is built to
         // be tried; a player's game goes to Strava or nowhere.
@@ -525,7 +565,14 @@ pub fn settings(
             }
         });
     });
-    if before != (config.video, config.low_graphics, config.trainer) {
+    if before
+        != (
+            config.video,
+            config.low_graphics,
+            config.trainer,
+            config.ambiance,
+        )
+    {
         let _ = config.save();
     }
     let session = config.server.clone().zip(config.token.clone());
