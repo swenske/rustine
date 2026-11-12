@@ -29,7 +29,7 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use rustine_world::{ROAD_HALF_WIDTH, Route, Surface, Way};
+use rustine_world::{Profile, ROAD_HALF_WIDTH, Route, Surface, Way};
 
 use crate::Screen;
 use crate::life::{Models, Path, Roadside, RouteLife, dice, spawn_car};
@@ -212,11 +212,16 @@ impl Network {
         }
     }
 
-    /// Whether the rider's road is one for cars `d` metres along.
+    /// Whether the rider's road is one for cars `d` metres along: asphalt,
+    /// and wide enough for a car to pass a rider. On a single lane it
+    /// would have to take the verge: cars leave those stretches to the
+    /// rider, and turn back where one starts as where the asphalt ends.
     fn paved(&self, d: f32) -> bool {
         // A loop has no end to come to.
         let on_it = self.route.closed || (0.0..=self.route.length).contains(&d);
-        on_it && self.route.surface(f64::from(d)) == Surface::Paved
+        on_it
+            && self.route.surface(f64::from(d)) == Surface::Paved
+            && self.route.profile(f64::from(d)) != Profile::Single
     }
 
     /// How far ahead of `from` along the rider's road `to` is, going the
@@ -711,6 +716,18 @@ mod tests {
         }
         // Never back onto the road it came by, and both others get cars.
         assert!(taken[0] == 0 && taken[1] > 5 && taken[2] > 5, "{taken:?}");
+    }
+
+    #[test]
+    fn cars_keep_off_a_single_lane() {
+        // The village's road ends in a single lane of 3.5 m: no room for
+        // a car to pass a rider. Cars drive the two lanes and the street,
+        // and take the single lane for the end of the road.
+        let route = Arc::new(crate::route::tests::village());
+        let network = Network::of(route.clone(), &Roadside::of(&route));
+        assert!(network.paved(100.0) && network.paved(350.0));
+        assert!(!network.paved(600.0) && !network.paved(700.0));
+        assert!(!network.paved(-5.0) && !network.paved(route.length + 5.0));
     }
 
     #[test]

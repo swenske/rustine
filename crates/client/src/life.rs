@@ -1164,10 +1164,12 @@ fn verge(route: &Route, built: &Built, from: usize, to: usize, side: f32) -> Opt
         // Up to where another way opens onto the road: cars turn there.
         .take_while(|k| !route.in_mouth(*k, side))
         .map(|k| {
-            let out = right_of(heading_at(route, k)) * side * route.beside(k).walked();
+            let beside = route.beside(k);
+            let out = right_of(heading_at(route, k)) * side * beside.walked();
             let p = route.line[k];
-            // On the shoulder, which slopes away from the road.
-            Vec3::new(p[0] + out.x, p[2] - 0.05, p[1] + out.y)
+            // On the shoulder, which slopes away from the road, or on a
+            // street's pavement.
+            Vec3::new(p[0] + out.x, p[2] + beside.raised, p[1] + out.y)
         })
         .take_while(|p| !built.within(Vec2::new(p.x, p.z), 0.5))
         .collect();
@@ -1746,6 +1748,36 @@ mod tests {
                 assert!(!built.within(corner, 0.3));
             }
         }
+    }
+
+    #[test]
+    fn people_walk_on_the_pavement() {
+        // In the village's street, a stroll is on the pavement: above the
+        // carriageway by its height, between the kerb and the walls.
+        let route = village();
+        let (roadside, built, line) = (Roadside::of(&route), Built::of(&route), Line::of(&route));
+        let walks = strolls(&route, &roadside, &built, 34);
+        assert!(!walks.is_empty());
+        let mut on_pavement = 0;
+        for (_, _, walk) in &walks {
+            let mut s = 0.0;
+            while s <= walk.length() {
+                let p = walk.sample(s).0;
+                let (d, k, _) = line.off(p.x, p.z).unwrap();
+                if route.street_at(k) && route.settled(k) {
+                    let edge = route.half_width_at(k);
+                    assert!(d > edge + rustine_world::KERB_M && d < edge + route.shoulder_at(k));
+                    let above = p.y - crate::route::tests::road_y(&route, p.x);
+                    assert!(
+                        (above - rustine_world::PAVEMENT_UP_M).abs() < 0.02,
+                        "{above}"
+                    );
+                    on_pavement += 1;
+                }
+                s += 1.0;
+            }
+        }
+        assert!(on_pavement > 20, "{on_pavement}");
     }
 
     #[test]

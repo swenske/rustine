@@ -14,8 +14,8 @@ use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use directories::ProjectDirs;
 use rustine_world::{
-    Building, Climate, Cover, Grid, Line, Mouth, Near, ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface,
-    Tree, Way,
+    Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
+    ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface, Tree, Way,
 };
 
 use crate::geometry::{FlatMesh, mix, rgb};
@@ -816,9 +816,10 @@ fn band_by(
     }
 }
 
-/// The road of the route, as wide as what it is made of: asphalt between
-/// its shoulders and under its lines, stones, or the earth of a track
-/// with grass in its middle.
+/// The road of the route, as wide as what it is and what it is made of.
+/// Asphalt: two lanes between their lines and their shoulders; a single
+/// lane, without a line; a street, between kerbs and pavements. Or
+/// stones, or the earth of a track with grass in its middle.
 fn road(route: &Route) -> FlatMesh {
     let mut m = FlatMesh::new();
     let points: Vec<Vec3> = route
@@ -829,12 +830,15 @@ fn road(route: &Route) -> FlatMesh {
     let dry = route.climate == Climate::Mediterranean;
     let (asphalt, stones, earth) = (rgb(ASPHALT), rgb(0xb3a88f), rgb(0xa08a66));
     let (verge, paint) = (rgb(VERGE), rgb(0xe8e2d2));
+    let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
     let grass = rgb(if dry { 0xa9a763 } else { 0x86a651 });
     let half = |k: usize| route.half_width_at(k);
     let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
+    let kind = |k: usize| route.profiles[k.min(route.profiles.len() - 1)];
+    let street = |k: usize| route.street_at(k);
     // Where another road opens onto this one, from a point of the line
-    // to the next: its mouth takes the place of the shoulder and of the
-    // edge line (`ways` draws it).
+    // to the next: its mouth takes the place of what lies beside the
+    // road and of the edge line (`ways` draws it).
     let open = |k: usize, side: f32| {
         route.mouths.iter().any(|mouth| {
             mouth.side == side
@@ -843,30 +847,64 @@ fn road(route: &Route) -> FlatMesh {
                 && k < mouth.points.1
         })
     };
-    // The shoulders: gravel beside asphalt; beside a track, what the track
-    // is made of, a little darker, down to the ground.
+    // The shoulders: gravel beside asphalt, and grass in it beside a
+    // single lane, which is mown less often than it is driven on; beside
+    // a track, what the track is made of, a little darker, down to the
+    // ground.
     let shoulder = |k: usize| route.shoulder_at(k);
     let beside = |k: usize| match surface(k) {
+        Surface::Paved if kind(k) == Profile::Single => mix(verge, grass, 0.45),
         Surface::Paved => verge,
         Surface::Gravel => brighten(stones, 0.88),
         Surface::Track | Surface::Path => mix(earth, grass, 0.5),
     };
-    band_by(
-        &mut m,
-        &points,
-        route.closed,
-        |k| (-half(k) - shoulder(k), -half(k)),
-        [-0.1, 0.03],
-        |k| (!open(k, -1.0)).then(|| beside(k)),
-    );
-    band_by(
-        &mut m,
-        &points,
-        route.closed,
-        |k| (half(k), half(k) + shoulder(k)),
-        [0.03, -0.1],
-        |k| (!open(k, 1.0)).then(|| beside(k)),
-    );
+    for side in [-1.0f32, 1.0] {
+        // From so far to so far beyond the edge of the road, on that
+        // side, and as high at the near end and at the far one.
+        let beyond = |k: usize, near: f32, far: f32| {
+            if side > 0.0 {
+                (half(k) + near, half(k) + far)
+            } else {
+                (-half(k) - far, -half(k) - near)
+            }
+        };
+        let lifts = |near: f32, far: f32| if side > 0.0 { [near, far] } else { [far, near] };
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, 0.0, shoulder(k)),
+            lifts(0.03, -0.1),
+            |k| (!street(k) && !open(k, side)).then(|| beside(k)),
+        );
+        // A street: its kerb, its pavement up to where the houses may
+        // stand, and the side of it, down to the ground.
+        let here = |k: usize| street(k) && !open(k, side);
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, 0.0, KERB_M),
+            lifts(0.04, PAVEMENT_UP_M),
+            |k| here(k).then_some(kerb),
+        );
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, KERB_M, shoulder(k)),
+            lifts(PAVEMENT_UP_M, PAVEMENT_UP_M),
+            |k| here(k).then_some(pavement),
+        );
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, shoulder(k), shoulder(k) + 0.1),
+            lifts(PAVEMENT_UP_M, -0.1),
+            |k| here(k).then_some(brighten(pavement, 0.9)),
+        );
+    }
     band_by(
         &mut m,
         &points,
@@ -882,41 +920,55 @@ fn road(route: &Route) -> FlatMesh {
             Some(brighten(made_of, 0.97 + chance(k as u32, 7) * 0.06))
         },
     );
-    // Lines on asphalt only, and only where the road has its full width.
+    // Lines on a road of two lanes, where it has its width: one along
+    // each edge, and dashes in its middle if two cars pass each other on
+    // it without a thought. A single lane has none, and a street leaves
+    // its edges to its kerbs, with a darker gutter along them.
     let lined = |k: usize| {
         surface(k) == Surface::Paved
-            && half(k) > ROAD_HALF_WIDTH - 0.02
-            && half(k + 1) > ROAD_HALF_WIDTH - 0.02
+            && kind(k) == Profile::Lined
+            && kind(k + 1) == Profile::Lined
+            && route.settled(k)
+            && route.settled(k + 1)
     };
-    for (edge, side) in [
-        (-ROAD_HALF_WIDTH + 0.3, -1.0),
-        (ROAD_HALF_WIDTH - 0.42, 1.0),
-    ] {
-        band(
+    for side in [-1.0f32, 1.0] {
+        // From so far to so far inside the edge of the road.
+        let inside = |k: usize, far: f32, near: f32| {
+            if side > 0.0 {
+                (half(k) - far, half(k) - near)
+            } else {
+                (-half(k) + near, -half(k) + far)
+            }
+        };
+        band_by(
             &mut m,
             &points,
             route.closed,
-            edge,
-            edge + 0.12,
+            |k| inside(k, 0.42, 0.30),
             [0.055, 0.055],
             |k| (lined(k) && !open(k, side)).then_some(paint),
         );
-        // Across the mouth of a side road, the line is dashes: whoever
-        // comes out of it gives way.
-        for k in (0..points.len() - 1).filter(|k| lined(*k) && open(*k, side)) {
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| inside(k, 0.3, 0.0),
+            [0.045, 0.045],
+            |k| (street(k) && street(k + 1)).then_some(brighten(asphalt, 0.84)),
+        );
+        // Across the mouth of a side road, dashes: whoever comes out of
+        // it gives way.
+        let asphalt_at = |k: &usize| surface(*k) == Surface::Paved && open(*k, side);
+        for k in (0..points.len() - 1).filter(asphalt_at) {
             let dash = [points[k], points[k].lerp(points[k + 1], 0.5)];
-            band(
-                &mut m,
-                &dash,
-                false,
-                edge,
-                edge + 0.12,
-                [0.055, 0.055],
-                |_| Some(paint),
-            );
+            let (from, to) = inside(k, 0.42, 0.30);
+            band(&mut m, &dash, false, from, to, [0.055, 0.055], |_| {
+                Some(paint)
+            });
         }
     }
     // A dash every three points.
+    let two_lanes = |k: usize| half(k) > 2.5 - 0.02 && half(k + 1) > 2.5 - 0.02;
     band(
         &mut m,
         &points,
@@ -924,7 +976,7 @@ fn road(route: &Route) -> FlatMesh {
         -0.06,
         0.06,
         [0.055, 0.055],
-        |k| (lined(k) && k % 3 == 0).then_some(paint),
+        |k| (lined(k) && two_lanes(k) && k % 3 == 0).then_some(paint),
     );
     // Between the wheels of a track, grass.
     band(
@@ -951,9 +1003,12 @@ fn lift_of(kind: u8) -> f32 {
     }
 }
 
-/// The asphalt of the route's road, and the gravel of its shoulders.
+/// The asphalt of the route's road, and the gravel of its shoulders; the
+/// kerbs and the pavements of a street.
 const ASPHALT: u32 = 0x6a6661;
 const VERGE: u32 = 0xa39a7c;
+const KERB: u32 = 0xd2ccbe;
+const PAVEMENT: u32 = 0xb9b1a2;
 
 /// Which way the route's road goes at one of its points, on the ground.
 fn heading(route: &Route, k: usize) -> Vec2 {
@@ -1125,10 +1180,27 @@ fn ways(route: &Route) -> FlatMesh {
                 }
                 m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
             }
-            // Where the road cut another road, its mouth.
             if way.kind != Way::ROAD {
                 continue;
             }
+            // Dashes in the middle of a road that has two lanes and the
+            // width for them.
+            if way.lanes.is_some_and(|lanes| lanes >= 2) && way.width >= 5.0 {
+                for k in (0..count - 1).step_by(3) {
+                    let (a, b) = (stretch[k], stretch[k + 1]);
+                    let across = (b - a).perp().normalize_or_zero() * 0.06;
+                    let corner = |p: Vec2| on_ground(p, lift + 0.015);
+                    m.quad_facing(
+                        corner(a - across),
+                        corner(a + across),
+                        corner(b + across),
+                        corner(b - across),
+                        Vec3::Y,
+                        rgb(0xe8e2d2),
+                    );
+                }
+            }
+            // Where the road cut another road, its mouth.
             for (end, cut) in [(0, cuts[0]), (count - 1, cuts[1])] {
                 let throat = |mouth: &&Mouth| Vec2::from(mouth.throat).distance(stretch[end]);
                 let nearest = route
@@ -1181,11 +1253,16 @@ fn open_mouth(m: &mut FlatMesh, route: &Route, mouth: &Mouth, end: (Vec3, Vec3),
     m.tri_facing(middle, near, first, Vec3::Y, color);
     m.tri_facing(middle, last, far, Vec3::Y, color);
     if paved {
-        let verge = rgb(VERGE);
+        // The end of the shoulder, or of the pavement, on each side.
         let ends = [(first, from, near), (last, to, far)];
         for (corner, k, band) in ends {
-            let outer = edge(k, route.shoulder_at(k), -0.1);
-            m.tri_facing(corner, outer, band, Vec3::Y, verge);
+            let (lift, color) = if route.street_at(k) {
+                (PAVEMENT_UP_M, rgb(PAVEMENT))
+            } else {
+                (-0.1, rgb(VERGE))
+            };
+            let outer = edge(k, route.shoulder_at(k), lift);
+            m.tri_facing(corner, outer, band, Vec3::Y, color);
         }
     }
 }
@@ -2236,11 +2313,42 @@ pub(crate) mod tests {
         assert!(closest >= ROAD_HALF_WIDTH + SHOULDER_M, "{closest}");
     }
 
+    /// The point of a route's line nearest to where `x` is along a road
+    /// that runs east.
+    fn at_x(route: &Route, x: f32) -> usize {
+        (0..route.line.len())
+            .min_by(|a, b| {
+                (route.line[*a][0] - x)
+                    .abs()
+                    .total_cmp(&(route.line[*b][0] - x).abs())
+            })
+            .unwrap()
+    }
+
+    /// How high the village's road is where `x` is along it: it climbs,
+    /// from one point of its line to the next.
+    pub(crate) fn road_y(route: &Route, x: f32) -> f32 {
+        let k = at_x(route, x);
+        let other = if route.line[k][0] <= x { k + 1 } else { k - 1 }.min(route.line.len() - 1);
+        let (a, b) = (route.line[k], route.line[other]);
+        let t = if a[0] == b[0] {
+            0.0
+        } else {
+            (x - a[0]) / (b[0] - a[0])
+        };
+        a[2] + (b[2] - a[2]) * t
+    }
+
+    fn same(a: [f32; 4], b: [f32; 4]) -> bool {
+        (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4)
+    }
+
     #[test]
-    fn the_shoulder_and_the_line_stop_at_a_mouth() {
-        // Where the side street comes in, on the north side of the road:
-        // no shoulder across it, and dashes for an edge line. The south
-        // side has both, as everywhere else.
+    fn the_pavement_and_the_kerb_stop_at_a_mouth() {
+        // Where the side street comes in, on the north side of the
+        // village's street: no kerb nor pavement across it, and dashes
+        // where it meets the carriageway. The south side has its kerb and
+        // its pavement, and no paint: a street has no edge lines.
         let route = village();
         let street = route
             .mouths
@@ -2251,6 +2359,7 @@ pub(crate) mod tests {
             (street.side, route.ways[street.way].kind),
             (-1.0, Way::ROAD)
         );
+        assert!(route.street_at(street.index));
         let (west, east) = (
             route.line[street.points.0][0],
             route.line[street.points.1][0],
@@ -2260,31 +2369,13 @@ pub(crate) mod tests {
             "{west} {east}"
         );
         let drawn = road(&route);
-        let same = |a: [f32; 4], b: [f32; 4]| (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4);
         // The faces of a colour that lie wholly within the stretch, north
-        // or south of the road's middle.
-        let within = |color: [f32; 4], north: bool| {
+        // or south of the road's middle and off its middle.
+        let within = |color: u32, north: bool| {
             drawn
                 .faces()
                 .filter(|(corners, face)| {
-                    same(*face, color)
-                        && corners
-                            .iter()
-                            .all(|p| p.x > west - 0.01 && p.x < east + 0.01 && (p.z < 0.0) == north)
-                })
-                .count()
-        };
-        let (verge, paint) = (rgb(VERGE), rgb(0xe8e2d2));
-        assert_eq!(within(verge, true), 0);
-        assert!(within(verge, false) >= 4);
-        // Half as much paint on the edge the street comes in by: on the
-        // south side, the edge line and nothing else; the dashes of the
-        // road's middle are on neither.
-        let quads = |north: bool| {
-            drawn
-                .faces()
-                .filter(|(corners, face)| {
-                    same(*face, paint)
+                    same(*face, rgb(color))
                         && corners.iter().all(|p| {
                             p.x > west - 0.01
                                 && p.x < east + 0.01
@@ -2292,27 +2383,107 @@ pub(crate) mod tests {
                                 && (p.z < 0.0) == north
                         })
                 })
-                .map(|(corners, _)| {
-                    let (a, b, c) = (corners[0], corners[1], corners[2]);
-                    (b - a).cross(c - a).length() / 2.0
-                })
-                .sum::<f32>()
+                .count()
         };
-        let (north, south) = (quads(true), quads(false));
-        assert!(
-            south > 0.5 && (north - south / 2.0).abs() < 0.05,
-            "{north} {south}"
-        );
+        for color in [KERB, PAVEMENT] {
+            assert_eq!(within(color, true), 0);
+            assert!(within(color, false) >= 4);
+        }
+        assert_eq!(within(VERGE, true) + within(VERGE, false), 0);
+        assert!(within(0xe8e2d2, true) >= 4);
+        assert_eq!(within(0xe8e2d2, false), 0);
     }
+
+    #[test]
+    fn a_single_lane_has_no_lines_and_a_street_has_kerbs() {
+        // The village's road, from west to east: two lanes six metres
+        // wide in the country, the street, then a single lane of 3.5 m.
+        let route = village();
+        let drawn = road(&route);
+        // What is drawn in a colour between two places along the road:
+        // how many faces, and how far from the road's middle at most.
+        let between = |color: u32, from: f32, to: f32| {
+            let faces: Vec<_> = drawn
+                .faces()
+                .filter(|(corners, face)| {
+                    same(*face, rgb(color)) && corners.iter().all(|p| p.x > from && p.x < to)
+                })
+                .collect();
+            let widest = faces
+                .iter()
+                .flat_map(|(corners, _)| corners.iter().map(|p| p.z.abs()))
+                .fold(0.0f32, f32::max);
+            (faces.len(), widest)
+        };
+        let paint = 0xe8e2d2;
+        // Two lanes: edge lines and dashes in the middle, shoulders, no
+        // kerb. No wider than the country was cleared for.
+        let country = (-190.0, -150.0);
+        assert!(between(paint, country.0, country.1).0 >= 2 * 2 * 9 + 2 * 3);
+        assert!(
+            (between(VERGE, country.0, country.1).1 - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 0.02
+        );
+        assert_eq!(between(KERB, country.0, country.1).0, 0);
+        // The street, away from the side street's mouth: kerbs, pavements
+        // up to where the walls may stand, raised; no paint, no gravel.
+        let village_street = (0.0, 80.0);
+        assert!(between(KERB, village_street.0, village_street.1).0 >= 2 * 2 * 18);
+        let (pavements, widest) = between(PAVEMENT, village_street.0, village_street.1);
+        assert!(
+            pavements >= 2 * 2 * 18 && (widest - rustine_world::WALLS_M).abs() < 0.02,
+            "{widest}"
+        );
+        assert_eq!(between(paint, village_street.0, village_street.1).0, 0);
+        assert_eq!(between(VERGE, village_street.0, village_street.1).0, 0);
+        let highest = drawn
+            .faces()
+            .filter(|(corners, _)| corners.iter().all(|p| (p.x - 40.0).abs() < 6.0))
+            .flat_map(|(corners, _)| corners.into_iter().map(|p| p.y - road_y(&route, p.x)))
+            .fold(f32::MIN, f32::max);
+        assert!((highest - PAVEMENT_UP_M).abs() < 0.01, "{highest}");
+        // The single lane: no paint at all, and 3.5 m of asphalt.
+        let lane = (125.0, 170.0);
+        assert_eq!(between(paint, lane.0, lane.1).0, 0);
+        assert_eq!(between(KERB, lane.0, lane.1).0, 0);
+        let half = route.half_width_at(at_x(&route, 150.0));
+        assert!((half - 1.75).abs() < 1e-3, "{half}");
+    }
+
+    #[test]
+    fn a_file_that_says_nothing_of_its_road_is_drawn_as_before() {
+        // Two lanes of 5.5 m with their lines and their shoulders, all
+        // along: every route made before a file could say otherwise.
+        let route = made_up();
+        let drawn = road(&route);
+        assert_eq!(drawn.triangle_count(), ROAD_AS_BEFORE);
+        let widest = drawn
+            .corners()
+            .map(|p| (p.z - 40.0).abs())
+            .fold(0.0f32, f32::max);
+        assert!((widest - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 1e-3);
+        for color in [KERB, PAVEMENT] {
+            assert_eq!(
+                drawn
+                    .faces()
+                    .filter(|(_, face)| same(*face, rgb(color)))
+                    .count(),
+                0
+            );
+        }
+    }
+
+    /// The triangles of the made-up road: 24 stretches of two shoulders,
+    /// asphalt and two edge lines (two triangles each), and a dash in
+    /// the middle of every third.
+    const ROAD_AS_BEFORE: usize = 24 * 5 * 2 + 8 * 2;
 
     #[test]
     fn a_side_road_meets_the_asphalt_at_its_height() {
         let route = village();
         let drawn = ways(&route);
-        let same = |a: [f32; 4], b: [f32; 4]| (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4);
         // Nothing of another road, a track or a path is drawn on the
-        // road: along the straight of the village, where it is z = 0.
-        let edge = ROAD_HALF_WIDTH;
+        // road, however wide it is there: along the straight of the
+        // village, where it is z = 0.
         let stream = rgb(0x5b90b4);
         for (corners, color) in drawn.faces() {
             if same(color, stream) {
@@ -2320,7 +2491,8 @@ pub(crate) mod tests {
             }
             for corner in corners {
                 if corner.x > -190.0 && corner.x < 140.0 {
-                    assert!(corner.z.abs() >= edge - 1e-3, "{corner} is on the road");
+                    let edge = route.half_width_at(at_x(&route, corner.x));
+                    assert!(corner.z.abs() >= edge - 0.05, "{corner} is on the road");
                 }
             }
         }
@@ -2331,7 +2503,8 @@ pub(crate) mod tests {
             .iter()
             .find(|mouth| (mouth.at[0] + 40.0).abs() < 1.0)
             .unwrap();
-        let throat = edge + SHOULDER_M + 0.6;
+        let edge = route.half_width_at(street.index);
+        let throat = edge + route.shoulder_at(street.index) + 0.6;
         let mouth: Vec<_> = drawn
             .faces()
             .filter(|(corners, color)| {
@@ -2349,16 +2522,10 @@ pub(crate) mod tests {
             .collect();
         assert!(along.len() >= 6);
         for p in &along {
-            let k = (street.points.0..=street.points.1)
-                .min_by(|a, b| {
-                    (route.line[*a][0] - p.x)
-                        .abs()
-                        .total_cmp(&(route.line[*b][0] - p.x).abs())
-                })
-                .unwrap();
+            let k = at_x(&route, p.x);
             assert!((p.y - route.line[k][2] - 0.04).abs() < 1e-3, "{p}");
         }
-        // And it reaches the street's own band, beyond the shoulder.
+        // And it reaches the street's own band, beyond the pavement.
         let furthest = mouth
             .iter()
             .flat_map(|(corners, _)| corners.iter().map(|p| -p.z))
@@ -2369,12 +2536,12 @@ pub(crate) mod tests {
     #[test]
     fn a_path_stops_at_the_shoulder() {
         // The village's path comes up from the south and ends on the
-        // road, at x = 60: it is drawn to the outer edge of the shoulder,
-        // which goes on across it; the track that crosses at x = -250 is
-        // drawn on both sides, and not between.
+        // street, at x = 60: it is drawn to the outer edge of the
+        // pavement, which goes on across it; the track that crosses the
+        // country road at x = -250 is drawn up to its shoulder on both
+        // sides, and not between.
         let route = village();
         let drawn = ways(&route);
-        let same = |a: [f32; 4], b: [f32; 4]| (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4);
         let closest = |color: u32, x: f32| {
             drawn
                 .faces()
@@ -2390,23 +2557,18 @@ pub(crate) mod tests {
                     }
                 })
         };
+        let kept = |x: f32| {
+            let k = at_x(&route, x);
+            route.half_width_at(k) + route.shoulder_at(k)
+        };
         let (north, south) = closest(0xa9946f, 60.0);
         assert_eq!(north, f32::MAX);
-        assert!(
-            (south - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 0.05,
-            "{south}"
-        );
-        let track = route.line.iter().position(|p| p[0] > -250.0).unwrap();
-        let bend = route.line[track][1];
+        assert!((south - kept(60.0)).abs() < 0.05, "{south}");
+        assert!((kept(60.0) - rustine_world::WALLS_M).abs() < 0.02);
+        let bend = route.line[at_x(&route, -250.0)][1];
         let (north, south) = closest(0xb8a17b, -250.0);
-        assert!(
-            (north + bend - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 0.3,
-            "{north}"
-        );
-        assert!(
-            (south - bend - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 0.3,
-            "{south}"
-        );
+        assert!((north + bend - kept(-250.0)).abs() < 0.3, "{north}");
+        assert!((south - bend - kept(-250.0)).abs() < 0.3, "{south}");
     }
 
     #[test]

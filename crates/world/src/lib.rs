@@ -28,6 +28,14 @@ pub const ROAD_HALF_WIDTH: f32 = 2.75;
 /// How wide the shoulder of an asphalt road is, on each side of it.
 pub const SHOULDER_M: f32 = 0.9;
 
+/// A street has a kerb this wide on each side, then a pavement, this
+/// high above the carriageway, as wide as there is room for between the
+/// kerb and the walls: houses stand no closer to the middle of a road
+/// than `WALLS_M` (the importer sees to it).
+pub const KERB_M: f32 = 0.15;
+pub const PAVEMENT_UP_M: f32 = 0.16;
+pub const WALLS_M: f32 = 4.0;
+
 /// The code of the country the velodrome is in: Listenbourg, which is on
 /// no map. Routes carry the code of theirs (`FR`, `ES`, `ES-CT`…).
 pub const LISTENBOURG: &str = "XL";
@@ -99,6 +107,19 @@ impl Profile {
             1 => Self::Single,
             2 => Self::Street,
             _ => Self::Lined,
+        }
+    }
+
+    /// Half the width of an asphalt road of this kind: half of what was
+    /// measured, between a lane and what the country around the road was
+    /// cleared for; else what such a road usually is. A road nothing is
+    /// said of is as wide as roads were before any of this was said.
+    pub fn half_width(self, measured: Option<f32>) -> f32 {
+        match (measured, self) {
+            (Some(width), _) => (width / 2.0).clamp(1.5, ROAD_HALF_WIDTH),
+            (None, Self::Lined) => ROAD_HALF_WIDTH,
+            (None, Self::Single) => 1.75,
+            (None, Self::Street) => 2.5,
         }
     }
 }
@@ -281,6 +302,9 @@ pub struct Beside {
     pub edge: f32,
     /// Where people walk: from, to.
     pub walk: (f32, f32),
+    /// How high above the road they walk: on a street's pavement, or a
+    /// little lower than the road, on a shoulder that slopes away.
+    pub raised: f32,
     /// Where a car may be parked, beside asphalt.
     pub park: Option<(f32, f32)>,
 }
@@ -588,8 +612,9 @@ impl Route {
             .into_iter()
             .map(|width| (width > 0.0).then_some(width))
             .collect();
-        // A road does not change width at a point: over a dozen metres
-        // each way.
+        // As wide as what it is made of, or as its kind of asphalt road;
+        // and a road does not change width at a point: over a dozen
+        // metres each way.
         let count = surfaces.len() as isize;
         let widths = (0..count)
             .map(|k| {
@@ -598,8 +623,11 @@ impl Route {
                         (k + offset).rem_euclid(count)
                     } else {
                         (k + offset).clamp(0, count - 1)
-                    };
-                    surfaces[at as usize].half_width()
+                    } as usize;
+                    match surfaces[at] {
+                        Surface::Paved => profiles[at].half_width(carriageways[at]),
+                        other => other.half_width(),
+                    }
                 });
                 around.sum::<f32>() / 7.0
             })
@@ -744,10 +772,40 @@ impl Route {
         }]
     }
 
-    /// How wide the shoulder is at a point of the line: a third of half
-    /// the road, no more than an asphalt road's.
+    /// Whether the road is a street at a point of the line: asphalt, with
+    /// a kerb and a pavement on each side.
+    pub fn street_at(&self, index: usize) -> bool {
+        let index = index.min(self.profiles.len() - 1);
+        self.profiles[index] == Profile::Street && self.surfaces[index] == Surface::Paved
+    }
+
+    /// How wide what lies between the road's edge and the country is at a
+    /// point of the line. A shoulder: a third of half the road, no more
+    /// than an asphalt road's. In a street, the kerb and the pavement.
     pub fn shoulder_at(&self, index: usize) -> f32 {
-        (self.half_width_at(index) * 0.33).clamp(0.3, SHOULDER_M)
+        let half = self.half_width_at(index);
+        if self.street_at(index) {
+            KERB_M + (WALLS_M - KERB_M - half).min(1.5)
+        } else {
+            (half * 0.33).clamp(0.3, SHOULDER_M)
+        }
+    }
+
+    /// Whether the road is as wide, at a point of the line, as its kind
+    /// there has it: not while it widens or narrows from one stretch to
+    /// the next.
+    pub fn settled(&self, index: usize) -> bool {
+        let index = index.min(self.surfaces.len() - 1);
+        (self.half_width_at(index) - self.nominal(index)).abs() < 0.02
+    }
+
+    /// Half the width the road has at a point of the line once it is
+    /// what it is there: its surface's, or its kind of asphalt road's.
+    fn nominal(&self, index: usize) -> f32 {
+        match self.surfaces[index] {
+            Surface::Paved => self.profiles[index].half_width(self.carriageways[index]),
+            other => other.half_width(),
+        }
     }
 
     /// Whether a way opens onto the road at a point of the line, on that
@@ -764,10 +822,15 @@ impl Route {
         let edge = self.half_width_at(index);
         let walk = (edge + 0.25, edge + 0.25 + Beside::WALK_M);
         let paved = self.surfaces[index.min(self.surfaces.len() - 1)] == Surface::Paved;
+        let street = self.street_at(index);
+        // Cars beyond the walkers; in a street, beyond the pavement.
+        let park =
+            (walk.1 + 0.1).max(edge + self.shoulder_at(index) * f32::from(u8::from(street)) + 0.1);
         Beside {
             edge,
             walk,
-            park: paved.then_some((walk.1 + 0.1, walk.1 + 0.1 + Beside::PARK_M)),
+            raised: if street { PAVEMENT_UP_M } else { -0.05 },
+            park: paved.then_some((park, park + Beside::PARK_M)),
         }
     }
 
@@ -961,6 +1024,28 @@ mod tests {
         assert_eq!(route.carriageway_at(0), Some(6.0));
         assert_eq!(route.carriageway_at(55), Some(5.0));
         assert_eq!(route.carriageway_at(80), None);
+        // It is as wide as it was measured, though no wider than the
+        // country was cleared for; a single lane nobody measured is 3.5 m;
+        // and it widens and narrows over a few points.
+        assert_eq!(route.half_width_at(20), ROAD_HALF_WIDTH);
+        assert!((route.half_width_at(55) - 2.5).abs() < 1e-4);
+        assert!((route.half_width_at(85) - 1.75).abs() < 1e-4);
+        assert!(route.settled(20) && route.settled(55) && route.settled(85));
+        let narrowing = route.half_width_at(70);
+        assert!(narrowing < 2.5 && narrowing > 1.75 && !route.settled(70));
+        // The street has its kerbs and pavements, up to where walls may
+        // stand; people walk on them, and cars are parked beyond.
+        assert!(route.street_at(55) && !route.street_at(20) && !route.street_at(85));
+        assert!((route.shoulder_at(55) - (WALLS_M - 2.5)).abs() < 1e-4);
+        assert_eq!(route.shoulder_at(20), SHOULDER_M);
+        let (street, country) = (route.beside(55), route.beside(20));
+        assert_eq!((street.raised, country.raised), (PAVEMENT_UP_M, -0.05));
+        assert!(
+            street.walk.0 > street.edge + KERB_M
+                && street.walk.1 < street.edge + route.shoulder_at(55)
+        );
+        assert!(street.park.unwrap().0 > street.edge + route.shoulder_at(55));
+        assert!((country.park.unwrap().0 - (country.walk.1 + 0.1)).abs() < 1e-6);
         // And of the other roads, what the file knows.
         let street = &route.ways[0];
         assert_eq!(
