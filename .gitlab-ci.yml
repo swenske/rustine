@@ -339,6 +339,8 @@ manifest:
 # says that the key, the host's and the script are in place.
 production:
   stage: verify
+  # Asked whenever: it waits for nothing of the pipeline.
+  needs: []
   variables:
     GIT_STRATEGY: none
   rules:
