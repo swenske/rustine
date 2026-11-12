@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.24.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.23.0...v0.24.0) (2026-11-12)
+
+### Features
+
+* edge posts along country roads, fences along meadows, bales in the fields ([e9ca4b7](https://gitlab.sw-servers.net/swenske/rustine/commit/e9ca4b79cc0e590ca708f5d2b223fda687b14cdb))
+* sheep, horses, roe deer, birds of prey, rabbits, joggers and other cyclists ([3b30042](https://gitlab.sw-servers.net/swenske/rustine/commit/3b300429122489b706556c598683fe87a541ee23))
+* the day goes by: morning, noon, sunset, and a starry night under the moon ([fd5f358](https://gitlab.sw-servers.net/swenske/rustine/commit/fd5f3583c001abea788b0e491f5b5ea3f5584b5d))
+* weather: fine, hazy, overcast, fog or rain, and changing ([873cd39](https://gitlab.sw-servers.net/swenske/rustine/commit/873cd3912c3834f6f2642bff65bd5fb2babbd765))
+* windows light up in the evening, and street lamps in the villages ([b4cc533](https://gitlab.sw-servers.net/swenske/rustine/commit/b4cc5336b5073fbb3b384063f4a0c2d21c0e613d))
+
+### Bug Fixes
+
+* the airliner crosses the sky the camera shows ([581ecd5](https://gitlab.sw-servers.net/swenske/rustine/commit/581ecd50de2789f7b696a61b33d37402de8b3180))
+
 ## [0.23.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.22.0...v0.23.0) (2026-11-12)
 
 ### Features
