@@ -334,6 +334,24 @@ manifest:
     - install -m 600 "$DEPLOY_SSH_KEY" ~/.ssh/id_ed25519
     - install -m 600 "$DEPLOY_KNOWN_HOSTS" ~/.ssh/known_hosts
 
+# What the server's machine says through that key, asked by hand on main:
+# which server runs there and which game is published. Changes nothing;
+# says that the key, the host's and the script are in place.
+production:
+  stage: verify
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: $DEPLOY_SSH_KEY == null || $DEPLOY_HOST == null
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+  before_script:
+    - !reference [.deploy, before_script]
+  script:
+    - ssh -o BatchMode=yes "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" status
+
 # The server first: a new game never meets an older server. And only once
 # everything of the release is built and signed.
 deploy-server:

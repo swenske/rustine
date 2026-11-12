@@ -195,7 +195,9 @@ if its manifest is signed by one of `KEYS` and names that very installer:
 whoever steals the deployment key can publish nothing of their own, and
 whoever steals the signing key still has to get in. To go back to an
 older server: `ssh deploy@host "server 0.3.0"` from a job, or the
-re-deploy button of the environment.
+re-deploy button of the environment. On `main`, the job `production`,
+started by hand, asks the machine which server runs there and which game
+is published: it changes nothing, and says that the key is in place.
 
 ## What the game does with it
 
