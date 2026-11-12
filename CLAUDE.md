@@ -137,11 +137,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and `scene::Picture` says what of the settings still holds. Rays go
   wrong on triangles tens of metres wide (far ground then flickers
   black): what is traced is made of small ones, the whole terrain
-  included (`route::terrain`). Three
+  included (`route::terrain`). Four
   things stay true: a game that did not ask, or a card that cannot, is
   built and drawn exactly as before; a game that ended badly with rays
-  starts without them the next time; and what is painted rather than lit
-  (sky, clouds) uses `build_painted` and stays out of the rays' world.
+  starts without them the next time; what is painted rather than lit
+  (sky, clouds) uses `build_painted` and stays out of the rays' world;
+  and so does what glows (windows, lamps): the engine shares the rays it
+  sends towards lights evenly among them, and the sun is to have them
+  all.
   `dlss.rs` is NVIDIA DLSS, behind the `dlss` feature (see "Licence"):
   without the feature it says "no" and the game is the same as ever; the
   engine's DLSS code only compiles with NVIDIA's SDK present, so

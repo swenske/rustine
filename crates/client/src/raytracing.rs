@@ -10,8 +10,9 @@
 //!   or not, and what they light sends some of it on;
 //! - meshes are built for it (`geometry`: the colour of a face is a place
 //!   in a palette), and each one that takes and stops light is given to
-//!   the rays ([`trace`]). What is painted (the sky) or casts no shadow
-//!   (clouds, birds) is not; what glows (windows, lamps) is, as a light.
+//!   the rays ([`trace`]). What is painted (the sky), casts no shadow
+//!   (clouds, birds) or glows (windows, lamps) is not: the sun is the one
+//!   light the rays look for.
 //!
 //! What the rays find is noisy, and the engine has one way of cleaning
 //! it, DLSS Ray Reconstruction, which only a build made with NVIDIA's
@@ -281,11 +282,17 @@ fn trace(
 }
 
 /// Whether rays are to meet a mesh: not one that is painted rather than
-/// lit, nor one that casts no shadow, unless it glows, which makes it a
-/// light.
+/// lit, nor one that casts no shadow, nor one that glows.
+///
+/// What glows would be a light to the rays, and the engine shares the
+/// rays it sends towards lights out evenly among all of them, the sun
+/// being one: with the 370 lit windows and lamps of a route of thirty
+/// kilometres it had one in 371, and the shadows came and went from
+/// frame to frame. They glow where they are seen all the same; what
+/// they would light around them, in daylight, nobody would see.
 fn traced(unlit: bool, casts_nothing: bool, emissive: LinearRgba) -> bool {
     let glows = emissive.red > 0.0 || emissive.green > 0.0 || emissive.blue > 0.0;
-    !unlit && (!casts_nothing || glows)
+    !unlit && !casts_nothing && !glows
 }
 
 #[cfg(test)]
@@ -350,12 +357,14 @@ mod tests {
     }
 
     #[test]
-    fn rays_meet_what_takes_light_and_what_gives_some() {
+    fn rays_meet_what_takes_light_and_nothing_else() {
         let (dark, warm) = (LinearRgba::BLACK, LinearRgba::new(1.7, 1.0, 0.38, 1.0));
         // The ground, a house, a rider.
         assert!(traced(false, false, dark));
-        // A lit window, a lamp: they cast nothing, and they are lights.
-        assert!(traced(false, true, warm));
+        // A lit window, a lamp: the sun is to stay the one light, and
+        // what glows stops no ray either, shadow or not.
+        assert!(!traced(false, true, warm));
+        assert!(!traced(false, false, warm));
         // A cloud, a bird: lit, but nothing of theirs is to fall on the
         // ground.
         assert!(!traced(false, true, dark));

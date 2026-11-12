@@ -1,1 +1,1 @@
-Closing the game's window no longer turns ray tracing and DLSS off at the next start.
+With ray tracing, shadows no longer move when nothing does and the rider's own is sharp: the sun is now the one light the rays follow. Closing the game's window no longer turns ray tracing and DLSS off at the next start.

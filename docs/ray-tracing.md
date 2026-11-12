@@ -20,8 +20,7 @@ it:
   of a roof, the foot of a wall and the inside of a wood get what of it
   reaches them, and no more;
 - what is lit sends some of its light on: a sunlit wall warms the street
-  in front of it, grass tints what stands on it;
-- what glows is a light: the lit windows, the lamps of the cars.
+  in front of it, grass tints what stands on it.
 
 ## What it takes
 
@@ -42,6 +41,12 @@ it:
 - Shadow maps, "shadows in the creases", "shafts of sunlight" and "fine
   shadows" are off, and greyed out in the settings: rays do the first two
   better, and the last two are made with shadow maps.
+- **The sun is the one light.** The lit windows and the lamps of the cars
+  glow where they are seen, but are no light to the rays: the engine
+  shares the rays it sends towards lights out evenly among all of them,
+  and with the 370 windows and lamps of a route of thirty kilometres the
+  sun had one in 371. Shadows then came and went from one frame to the
+  next, and what cleans the picture spread them into smears.
 - No MSAA: the renderer rays need (deferred) has one sample a pixel. TAA
   is the default and the one to keep: it is also what smooths the grain.
 - The warm haze that fades the distance is not drawn on what rays light
