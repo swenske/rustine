@@ -1,0 +1,172 @@
+#!/bin/sh
+# What a pipeline may do on the machine that runs a server, and nothing
+# else: the forced command of its deployment key (docs/release.md,
+# "From a pipeline").
+#
+#   ssh deploy@host "server <version>"   the registry's password on stdin
+#   ssh deploy@host "game <version>"     a tar of the release on stdin
+#   ssh deploy@host status
+#
+# `server` pulls the image of that version, starts the server on it and
+# waits until it says so itself; a server that does not come up is put back
+# on the version before. The password (a job's token) is used for the pull
+# and kept nowhere; without one, the image has to be public.
+#
+# `game` takes rustine-setup-<version>.exe, THIRD-PARTY-NOTICES.txt,
+# latest.json and latest.json.minisig, and publishes them in the order
+# docs/release.md gives (the manifest last) - only if the manifest is
+# signed by one of the keys this machine was told, names that version and
+# that very installer. A stolen deployment key publishes nothing of its own.
+#
+# /etc/rustine-deploy.conf (sh) says where things are:
+#   DIR=/opt/rustine                 compose.yaml, .env and download/
+#   IMAGE=registry.example.org/you/rustine    without a tag
+#   KEYS="RWQ... RWQ..."             minisign public keys of the releases
+#   URL=http://127.0.0.1:7425        where the server answers, from here
+#   KEEP=3                           installers kept
+# The compose file runs `rustine-server:${RUSTINE_VERSION}`, as the example
+# does: the pulled image is given that name.
+set -eu
+
+conf=${RUSTINE_DEPLOY_CONF:-/etc/rustine-deploy.conf}
+URL=http://127.0.0.1:7425
+KEEP=3
+# shellcheck source=/dev/null
+. "$conf"
+: "${DIR:?$conf: DIR is not set}" "${IMAGE:?$conf: IMAGE is not set}"
+host=$(hostname)
+
+set -f
+# shellcheck disable=SC2086 # word splitting of the command is the point
+set -- ${SSH_ORIGINAL_COMMAND:-}
+set +f
+usage() {
+    echo "usage: server <version> | game <version> | status" >&2
+    exit 2
+}
+[ $# -ge 1 ] || usage
+action=$1
+version=${2:-}
+case $action in
+server | game)
+    [ $# -eq 2 ] || usage
+    if ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
+        echo "not a version: $version" >&2
+        exit 2
+    fi
+    ;;
+status) [ $# -eq 1 ] || usage ;;
+*) usage ;;
+esac
+
+# The version the server gives of itself, or nothing.
+serving() {
+    curl -fsS --max-time 2 "$URL/api/v1/server" 2>/dev/null |
+        sed -n 's/.*"version":"\([^"]*\)".*/\1/p'
+}
+# The version the published manifest announces, or nothing.
+published() {
+    sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$DIR/download/latest.json" 2>/dev/null | head -n 1
+}
+# Starts the server on a version and says whether it came up on it.
+start() {
+    env=$(mktemp "$DIR/.env.XXXXXX")
+    grep -v '^RUSTINE_VERSION=' "$DIR/.env" > "$env" 2>/dev/null || true
+    echo "RUSTINE_VERSION=$1" >> "$env"
+    chmod 600 "$env"
+    mv "$env" "$DIR/.env"
+    (cd "$DIR" && docker compose up --detach) >/dev/null
+    i=0
+    while [ $i -lt 45 ]; do
+        [ "$(serving)" = "$1" ] && return 0
+        i=$((i + 1))
+        sleep 1
+    done
+    return 1
+}
+
+case $action in
+status)
+    echo "$host: server $(serving), game $(published)"
+    ;;
+
+server)
+    before=$(sed -n 's/^RUSTINE_VERSION=//p' "$DIR/.env" 2>/dev/null | head -n 1)
+    config=$(mktemp -d)
+    trap 'rm -rf "$config"' EXIT
+    password=$(cat)
+    if [ -n "$password" ]; then
+        printf '%s' "$password" | DOCKER_CONFIG=$config docker login \
+            --username "${REGISTRY_USER:-gitlab-ci-token}" --password-stdin "${IMAGE%%/*}" >/dev/null
+    fi
+    DOCKER_CONFIG=$config docker pull --quiet "$IMAGE:$version" >/dev/null
+    docker tag "$IMAGE:$version" "rustine-server:$version"
+    docker rmi "$IMAGE:$version" >/dev/null 2>&1 || true
+    if start "$version"; then
+        echo "$host: the server runs $version"
+        # The version before stays at hand; older ones go.
+        docker images rustine-server --format '{{.Tag}}' | while read -r tag; do
+            case $tag in
+            "$version" | "$before") ;;
+            *) docker rmi "rustine-server:$tag" >/dev/null 2>&1 || true ;;
+            esac
+        done
+        exit 0
+    fi
+    echo "$host: the server says '$(serving)' instead of $version" >&2
+    if [ -n "$before" ] && [ "$before" != "$version" ]; then
+        if start "$before"; then
+            echo "$host: back on $before" >&2
+        else
+            echo "$host: and $before does not come back either" >&2
+        fi
+    fi
+    exit 1
+    ;;
+
+game)
+    : "${KEYS:?$conf: KEYS is not set}"
+    installer=rustine-setup-$version.exe
+    download=$DIR/download
+    mkdir -p "$download/windows"
+    # Beside where it goes, so that putting it in place is one rename.
+    incoming=$(mktemp -d "$download/.incoming.XXXXXX")
+    trap 'rm -rf "$incoming"' EXIT
+    tar -xf - -C "$incoming" "$installer" THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig
+    for file in "$installer" THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig; do
+        if [ ! -f "$incoming/$file" ] || [ -L "$incoming/$file" ]; then
+            echo "$file is not a file of this release" >&2
+            exit 1
+        fi
+    done
+    signed=
+    for key in $KEYS; do
+        if minisign -Vqm "$incoming/latest.json" -P "$key" 2>/dev/null; then
+            signed=yes
+            break
+        fi
+    done
+    [ -n "$signed" ] || { echo "the manifest is signed by none of this machine's keys" >&2; exit 1; }
+    grep -Eq "^ *\"version\": *\"$version\"" "$incoming/latest.json" ||
+        { echo "the manifest is not that of $version" >&2; exit 1; }
+    sum=$(sha256sum "$incoming/$installer" | cut -d ' ' -f 1)
+    grep -q "\"sha256\": *\"$sum\"" "$incoming/latest.json" ||
+        { echo "the manifest is that of another installer" >&2; exit 1; }
+    grep -q "/$installer\"" "$incoming/latest.json" ||
+        { echo "the manifest does not name $installer" >&2; exit 1; }
+
+    chmod 644 "$incoming"/*
+    mv "$incoming/$installer" "$download/windows/$installer"
+    # The address that never changes: the download page falls back on it.
+    cp "$download/windows/$installer" "$incoming/rustine-setup.exe"
+    mv "$incoming/rustine-setup.exe" "$download/windows/rustine-setup.exe"
+    mv "$incoming/THIRD-PARTY-NOTICES.txt" "$download/THIRD-PARTY-NOTICES.txt"
+    mv "$incoming/latest.json.minisig" "$download/latest.json.minisig"
+    # The manifest goes last: it is what announces the release.
+    mv "$incoming/latest.json" "$download/latest.json"
+    # shellcheck disable=SC2012 # the names are ours: no space, no newline
+    ls -t "$download"/windows/rustine-setup-[0-9]*.exe | tail -n +$((KEEP + 1)) |
+        while read -r old; do rm -f "$old"; done
+    echo "$host: the game $version is published"
+    ;;
+esac
