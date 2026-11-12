@@ -1,0 +1,375 @@
+# Pipelines (docs/release.md, "From a pipeline")
+# - a branch or a merge request: what every commit must pass (`make check`,
+#   the game with DLSS, the licences), and the installer and the updater
+#   under Wine where they changed
+# - main: the same; then, by hand, `semantic-release` (the next version: its
+#   tag, the changelog) or a rehearsal of what a tag builds (`game`,
+#   `manifest`, `server-image`), which publishes nothing
+# - tag vX.Y.Z: the release. The game and its installer, the manifest
+#   signed, the server's image; then the server is deployed, the game is
+#   published, and both are asked which version they are.
+#
+# What it takes that is not in this file (docs/release.md says how):
+# runners tagged `rustine` and, for protected refs only, `rustine-release`,
+# with NVIDIA's DLSS SDK and Vulkan's headers under /opt/dlss; the
+# variables RUSTINE_PUBLIC_URL and RUSTINE_UPDATE_KEYS, and, protected,
+# SEMANTIC_RELEASE_TOKEN, RUSTINE_UPDATE_KEY (file), DEPLOY_HOST,
+# DEPLOY_SSH_KEY (file) and DEPLOY_KNOWN_HOSTS (file). Without them the
+# jobs that need them are left out.
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never                      # no branch pipeline beside a merge request's
+    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_TITLE =~ /^chore\(release\): /'
+      when: never                      # the release commit itself; its tag gets the pipeline
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      variables:                       # main and the tags: caches no branch can write to
+        RUNNER: rustine-release
+        CACHE: main
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH
+      changes:
+        compare_to: refs/heads/main
+        paths:
+          - deploy/ci/Dockerfile
+      variables:                       # a branch that changes the tools runs in its own
+        TOOLS: $CI_COMMIT_REF_SLUG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_COMMIT_BRANCH || $CI_COMMIT_TAG
+
+include:
+  # The job `semantic-release` (stage release; needs SEMANTIC_RELEASE_TOKEN)
+  # and its dry run. .releaserc.yml is its configuration.
+  - project: ci-cd/semantic-release
+    ref: v2.0.0
+    file: gitlab-ci.yml
+
+stages:
+  - tools
+  - check
+  - release
+  - build
+  - sign
+  - deploy
+  - publish
+  - verify
+
+variables:
+  RUNNER: rustine
+  TOOLS: main
+  CACHE: branches
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.0-rootless
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  # Where the runners hold what a game with DLSS is built with.
+  DLSS_SDK: /opt/dlss/DLSS
+  VULKAN_SDK: /opt/dlss/vulkan-headers
+
+default:
+  image: $CI_REGISTRY_IMAGE/ci:$TOOLS
+  tags:
+    - $RUNNER
+
+# Images are built without Docker's socket and without privileges.
+.buildkit:
+  image:
+    name: $BUILDKIT_IMAGE
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  before_script:
+    - mkdir -p ~/.docker
+    - |
+      auth=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+      printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$auth" > ~/.docker/config.json
+
+# One target directory per runner, kept from a pipeline to the next.
+.cargo:
+  timeout: 2h
+  before_script:
+    - mkdir -p /cache/target/plain /cache/target/dlss
+    - ln -sfn /cache/target/plain target
+    - ln -sfn /cache/target/dlss target-dlss
+
+# What a release is made of: by itself on a tag, by hand on main.
+.release:
+  rules:
+    - if: $RUSTINE_PUBLIC_URL == null
+      when: never
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+
+# ---- tools
+
+# The image the other jobs run in (deploy/ci/Dockerfile), rebuilt when it
+# changes: ci:main on main, ci:<branch> on a branch. BUILD_TOOLS=1 on a
+# pipeline started by hand rebuilds it without a change.
+tools:
+  extends: .buildkit
+  stage: tools
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $BUILD_TOOLS
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      changes:
+        - deploy/ci/Dockerfile
+    - if: $CI_COMMIT_REF_PROTECTED != "true"
+      changes:
+        compare_to: refs/heads/main
+        paths:
+          - deploy/ci/Dockerfile
+  script:
+    - |
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=deploy/ci --local dockerfile=deploy/ci \
+        --import-cache "type=registry,ref=$CI_REGISTRY_IMAGE/ci:cache-main" \
+        --import-cache "type=registry,ref=$CI_REGISTRY_IMAGE/ci:cache-$CACHE" \
+        --export-cache "type=registry,ref=$CI_REGISTRY_IMAGE/ci:cache-$CACHE,mode=max" \
+        --output "type=image,name=$CI_REGISTRY_IMAGE/ci:$TOOLS,push=true"
+
+# ---- check
+
+check:
+  extends: .cargo
+  stage: check
+  script:
+    - make check
+
+check-dlss:
+  extends: .cargo
+  stage: check
+  script:
+    - make check-dlss
+
+# The licences of what the game is built from, with and without DLSS.
+notices:
+  extends: .cargo
+  stage: check
+  script:
+    - make notices
+    - make notices DLSS=1
+
+scripts:
+  stage: check
+  image: koalaman/shellcheck-alpine:v0.11.0
+  script:
+    - shellcheck deploy/server/rustine-deploy scripts/set-version.sh scripts/check-release-notes.sh
+
+dockerfiles:
+  stage: check
+  image: hadolint/hadolint:v2.15.1-debian
+  script:
+    - hadolint deploy/ci/Dockerfile deploy/server/Dockerfile
+
+commits:
+  stage: check
+  image: node:24-alpine
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - npm install --silent --no-save @commitlint/cli@19 @commitlint/config-conventional@19
+    - |
+      echo "export default { extends: ['@commitlint/config-conventional'] };" > commitlint.config.mjs
+    - npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to HEAD --verbose
+
+# The installer and the game that updates itself, under Wine, where one of
+# them changed: plainly and with DLSS, the published game being the second.
+.under-wine:
+  extends: .cargo
+  stage: check
+  timeout: 3h
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: never
+    - if: $CI_COMMIT_REF_PROTECTED == "true"
+      changes: &installer
+        - installer/**/*
+        - crates/client/build.rs
+        - crates/client/src/update.rs
+        - scripts/windows-game.sh
+        - scripts/make-manifest.sh
+        - scripts/test-self-update.sh
+    - if: $CI_COMMIT_REF_PROTECTED != "true"
+      changes:
+        compare_to: refs/heads/main
+        paths: *installer
+  parallel:
+    matrix:
+      - GAME: [plain, dlss]
+  before_script:
+    - !reference [.cargo, before_script]
+    - if [ "$GAME" = dlss ]; then export DLSS=1; fi
+
+installer:
+  extends: .under-wine
+  script:
+    - make test-installer
+
+self-update:
+  extends: .under-wine
+  script:
+    - make test-self-update
+
+# ---- release
+
+# A release is asked for, on main: this job is started by hand, once the
+# checks have passed. It works out the version from the commits since the
+# last tag, writes it and the changelog, tags; the tag's pipeline does the
+# rest.
+semantic-release:
+  needs:
+    - check
+    - check-dlss
+    - notices
+  rules:
+    - if: $SEMANTIC_RELEASE_TOKEN == null
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+
+# ---- build
+
+# The Windows game and its installer, built for this instance, with NVIDIA
+# DLSS (RUSTINE_PLAIN=1 on the pipeline: without, nothing of NVIDIA's), and
+# the installer tried under Wine.
+game:
+  extends: [.cargo, .release]
+  stage: build
+  variables:
+    DLSS: "1"
+  script:
+    - if [ -n "${RUSTINE_PLAIN:-}" ]; then unset DLSS; fi
+    - export RUSTINE_DEFAULT_SERVER="${RUSTINE_PUBLIC_URL#*://}"
+    - export RUSTINE_DIRECTORY_URL="$RUSTINE_PUBLIC_URL"
+    - export RUSTINE_UPDATE_URL="$RUSTINE_PUBLIC_URL/download"
+    - make test-installer
+  artifacts:
+    expire_in: 4 weeks
+    paths:
+      - dist/rustine-setup-*.exe
+      - dist/THIRD-PARTY-NOTICES.txt
+
+# The server's image: <version> and latest for a tag, edge for a rehearsal.
+server-image:
+  extends: [.buildkit, .release]
+  stage: build
+  script:
+    - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+    - |
+      if [ -n "${CI_COMMIT_TAG:-}" ]; then
+        names="$CI_REGISTRY_IMAGE:$version,$CI_REGISTRY_IMAGE:latest"
+      else
+        names="$CI_REGISTRY_IMAGE:edge"
+      fi
+      buildctl-daemonless.sh build --frontend dockerfile.v0 \
+        --local context=. --local dockerfile=deploy/server \
+        --output "type=image,\"name=$names\",push=true"
+
+# ---- sign
+
+# The manifest that announces the release, and its signature. Nothing is
+# compiled where the key is. A rehearsal signs with a key of its own, made
+# here and thrown away.
+manifest:
+  extends: .release
+  stage: sign
+  needs:
+    - game
+  variables:
+    DLSS: "1"
+  script:
+    - if [ -n "${RUSTINE_PLAIN:-}" ]; then unset DLSS; fi
+    - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+    - |
+      scripts/make-manifest.sh "$version" "dist/rustine-setup-$version.exe" \
+        "$RUSTINE_PUBLIC_URL/download/windows" \
+        "$(cat release-notes/fr.txt)" "$(cat release-notes/en.txt)" "$(cat release-notes/de.txt)" \
+        > dist/latest.json
+      cat dist/latest.json
+    - |
+      key=${RUSTINE_UPDATE_KEY:-}
+      keys=${RUSTINE_UPDATE_KEYS:-}
+      if [ -z "${CI_COMMIT_TAG:-}" ]; then
+        minisign -G -W -f -p rehearsal.pub -s rehearsal.key > /dev/null
+        key=rehearsal.key
+        keys=$(tail -n 1 rehearsal.pub)
+      fi
+      [ -n "$key" ] || { echo "RUSTINE_UPDATE_KEY is not set: nothing to sign with"; exit 1; }
+      minisign -S -s "$key" -m dist/latest.json -t "rustine $version"
+      # Signed by a key the game was built to trust, or no game would take it.
+      trusted=
+      for public in $keys; do
+        if minisign -Vqm dist/latest.json -P "$public"; then trusted=yes; fi
+      done
+      [ -n "$trusted" ] || { echo "signed by none of RUSTINE_UPDATE_KEYS"; exit 1; }
+  artifacts:
+    expire_in: 4 weeks
+    paths:
+      - dist/latest.json
+      - dist/latest.json.minisig
+
+# ---- deploy, publish, verify
+
+# Through the forced command of a deployment key: deploy/server/rustine-deploy.
+.deploy:
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - if: $DEPLOY_SSH_KEY == null || $DEPLOY_HOST == null || $RUSTINE_PUBLIC_URL == null
+      when: never
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  environment:
+    name: production
+    url: $RUSTINE_PUBLIC_URL
+  resource_group: production
+  before_script:
+    - install -d -m 700 ~/.ssh
+    - install -m 600 "$DEPLOY_SSH_KEY" ~/.ssh/id_ed25519
+    - install -m 600 "$DEPLOY_KNOWN_HOSTS" ~/.ssh/known_hosts
+
+# The server first: a new game never meets an older server. And only once
+# everything of the release is built and signed.
+deploy-server:
+  extends: .deploy
+  stage: deploy
+  needs:
+    - server-image
+    - job: manifest
+      artifacts: false
+  script:
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | ssh -o BatchMode=yes "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "server ${CI_COMMIT_TAG#v}"
+
+publish-game:
+  extends: .deploy
+  stage: publish
+  needs:
+    - deploy-server
+    - game
+    - manifest
+  script:
+    - version=${CI_COMMIT_TAG#v}
+    - |
+      tar -C dist -cf - "rustine-setup-$version.exe" THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig |
+        ssh -o BatchMode=yes "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "game $version"
+
+# What players and games now get, asked from outside.
+verify:
+  stage: verify
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - !reference [.deploy, rules]
+  needs:
+    - job: publish-game
+      artifacts: false
+  script:
+    - version=${CI_COMMIT_TAG#v}
+    - |
+      curl -fsS "$RUSTINE_PUBLIC_URL/api/v1/server" | grep "\"version\":\"$version\""
+      curl -fsS "$RUSTINE_PUBLIC_URL/download/latest.json" | grep "\"version\": \"$version\""
+      curl -fsSI "$RUSTINE_PUBLIC_URL/download/windows/rustine-setup-$version.exe" | head -n 1
