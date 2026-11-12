@@ -1,1 +1,1 @@
-The trainer can now follow the road (Settings > Trainer, at the bottom of every menu): it makes the grade felt, with an adjustable difficulty (half to begin with, as in Zwift), and on a trainer that speaks Zwift's protocol, such as the KICKR CORE with the Zwift Cog, it has 24 virtual gears, shifted with the Zwift Ride's shifters or + and − on the keyboard. Rides sent to Strava now say, under their title, that they were ridden with Rustine, with the site's link.
+The airliner can finally be seen: it crosses the sky ahead of you, with its trails.

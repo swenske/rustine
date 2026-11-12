@@ -1,7 +1,7 @@
 //! Life around the road and the track: people out for a walk, some with
 //! their dog, cars on the other roads and parked by the houses, tractors
 //! at work, cows in the meadows, birds overhead, a squirrel across the
-//! road now and then, an airliner far above.
+//! road now and then, an airliner across the sky ahead.
 //!
 //! None of it is in a route's file: it is placed from what the file says
 //! of the land (meadows, fields, woods, houses, the other roads), the same
@@ -30,7 +30,7 @@ use crate::Screen;
 use crate::geometry::{FlatMesh, rgb};
 use crate::ride::RiderPose;
 use crate::route::{Course, VelodromeWorld};
-use crate::scene::RiderMaterial;
+use crate::scene::{MainCamera, RiderMaterial};
 use crate::velodrome;
 
 const SKIN: [u32; 3] = [0xf1c9a5, 0xd9a47c, 0x8d5a3b];
@@ -410,15 +410,18 @@ fn squirrel() -> FlatMesh {
     m
 }
 
-/// An airliner and the trail it leaves, a few thousand metres up.
+/// An airliner and the trail it leaves, a few thousand metres up. Seen
+/// against the haze, a far aeroplane is a grey shape and its trails are
+/// what is white.
 fn airliner() -> FlatMesh {
-    let white = rgb(0xf7f5f0);
+    let body = rgb(0x8a929e);
+    let wings = rgb(0x7c848f);
     let mut m = FlatMesh::new();
     m.beam(
         Vec3::new(0.0, 0.0, -19.0),
         Vec3::new(0.0, 0.0, 19.0),
         3.8,
-        white,
+        body,
     );
     for side in [-1.0, 1.0] {
         m.quad_both(
@@ -427,7 +430,7 @@ fn airliner() -> FlatMesh {
             Vec3::new(side * 17.0, 0.5, 7.5),
             Vec3::new(side * 1.5, 0.0, 3.5),
             Vec3::Y,
-            white,
+            wings,
         );
         m.quad_both(
             Vec3::new(side * 1.0, 0.5, 15.0),
@@ -435,17 +438,29 @@ fn airliner() -> FlatMesh {
             Vec3::new(side * 6.0, 0.8, 19.5),
             Vec3::new(side * 1.0, 0.5, 18.5),
             Vec3::Y,
-            white,
+            wings,
         );
-        // Two trails, which widen and thin out behind.
+        // Two trails, which widen and thin out behind: a flat ribbon and
+        // a standing one, so that one is seen from wherever, even from
+        // nearly the same height.
         let from = Vec3::new(side * 5.0, 0.0, 24.0);
+        let to = from + Vec3::new(side * 4.0, 0.0, 1500.0);
+        let trail = rgb(0xfbfaf6);
         m.quad_both(
             from - Vec3::X * 1.2,
             from + Vec3::X * 1.2,
-            from + Vec3::new(side * 4.0 + 9.0, 0.0, 1500.0),
-            from + Vec3::new(side * 4.0 - 9.0, 0.0, 1500.0),
+            to + Vec3::X * 9.0,
+            to - Vec3::X * 9.0,
             Vec3::Y,
-            rgb(0xfbfaf6),
+            trail,
+        );
+        m.quad_both(
+            from - Vec3::Y * 1.2,
+            from + Vec3::Y * 1.2,
+            to + Vec3::Y * 9.0,
+            to - Vec3::Y * 9.0,
+            Vec3::X,
+            trail,
         );
     }
     m.quad_both(
@@ -548,13 +563,18 @@ struct Dasher {
     run: Option<f32>,
 }
 
-/// The airliner: carried around the rider like the sky, across it again
-/// and again.
+/// The airliner: across the sky the camera looks at, again and again.
 #[derive(Component)]
 struct Airliner {
-    heading: f32,
+    /// Which crossing this is: each comes from another side.
+    crossing: u32,
     /// Seconds since it came over the horizon.
     since: f32,
+    /// Where this crossing passes its middle, from the camera, and which
+    /// way it flies: chosen when it starts, from where the camera looks.
+    /// It goes along with the camera, as the sky does.
+    middle: Vec3,
+    along: Vec3,
 }
 
 /// What a ride on a route brought to life: goes when the ride ends.
@@ -817,9 +837,13 @@ fn spawn_airliner(commands: &mut Commands, models: &Models, tag: impl Bundle, k:
     commands.spawn((
         tag,
         Airliner {
-            heading: dice(k, 41) * TAU,
-            // Not all rides start with it in the same corner of the sky.
-            since: dice(k, 42) * 150.0,
+            crossing: k,
+            // Not all rides start with it in the same corner of the sky,
+            // none waits long for the first one, and the camera is where
+            // the ride is by then.
+            since: CROSSING_S + EMPTY_S * 0.9 * dice(k, 42),
+            middle: Vec3::ZERO,
+            along: Vec3::X,
         },
         Mesh3d(models.airliner.clone()),
         MeshMaterial3d(models.sky.clone()),
@@ -1602,34 +1626,69 @@ fn dash(
     }
 }
 
-/// How long the airliner takes from one horizon to the other, and how
-/// long the sky stays empty after it, seconds.
+/// How long the airliner takes from one side of the sky to the other, and
+/// how long the sky stays empty after it, seconds.
 const CROSSING_S: f32 = 150.0;
 const EMPTY_S: f32 = 70.0;
+/// How far ahead of the camera it passes, and how far it flies, metres:
+/// all of it inside the sky (`route::sky`, 5200 m around).
+const AHEAD_M: f32 = 3200.0;
+const FLIGHT_M: f32 = 6000.0;
+/// It is drawn larger than life: at its distance an airliner is a few
+/// pixels, and only its trails would show.
+const AIRLINER_SCALE: f32 = 1.8;
+
+/// The height over the camera at which something `ahead` metres in front
+/// of it shows in the sky of the picture, metres. A camera that follows a
+/// rider looks down at the road and shows only a few degrees of sky, the
+/// top of which the figures of the ride cover: an airliner where
+/// airliners fly would never be seen. A third of the way up that sky, and
+/// never on the ground nor overhead.
+fn in_the_sky(camera: &Transform, projection: &Projection, ahead: f32) -> f32 {
+    let half_fov = match projection {
+        Projection::Perspective(p) => p.fov / 2.0,
+        _ => 0.4,
+    };
+    let top = camera.forward().y.asin() + half_fov;
+    let elevation = (0.35 * top).clamp(0.03, 0.45);
+    ahead * elevation.tan()
+}
 
 fn cross_the_sky(
     time: Res<Time>,
-    pose: Res<RiderPose>,
+    camera: Query<(&Transform, &Projection), (With<MainCamera>, Without<Airliner>)>,
     mut airliners: Query<(&mut Airliner, &mut Transform)>,
 ) {
+    let Ok((camera, projection)) = camera.single() else {
+        return;
+    };
     for (mut airliner, mut transform) in &mut airliners {
         airliner.since += time.delta_secs();
         if airliner.since > CROSSING_S + EMPTY_S {
+            // The next one, across what the camera looks at now, from
+            // one side or the other and a little askew.
             airliner.since = 0.0;
-            // The next one comes from somewhere else.
-            airliner.heading += 2.1;
+            airliner.crossing += 1;
+            let k = airliner.crossing;
+            let looks = camera.forward().with_y(0.0).normalize_or(Vec3::NEG_Z);
+            let across = Vec3::new(-looks.z, 0.0, looks.x);
+            let side = if dice(k, 43) < 0.5 { -1.0 } else { 1.0 };
+            let askew = (dice(k, 44) - 0.5) * 0.7;
+            airliner.along = (across * side + looks * askew).normalize();
+            airliner.middle = looks * AHEAD_M + Vec3::Y * in_the_sky(camera, projection, AHEAD_M);
         }
         // Between two crossings it waits further than anything is drawn.
         let shown = airliner.since <= CROSSING_S;
-        let along = Vec3::new(airliner.heading.cos(), 0.0, airliner.heading.sin());
-        let aside = Vec3::new(-along.z, 0.0, along.x);
-        let travelled = (airliner.since / CROSSING_S - 0.5) * 9000.0;
-        let far = if shown { 0.0 } else { 20_000.0 };
-        transform.translation = pose.position.with_y(0.0)
-            + along * travelled
-            + aside * (1900.0 + far)
-            + Vec3::Y * 1700.0;
-        transform.look_to(along, Vec3::Y);
+        let travelled = (airliner.since / CROSSING_S - 0.5) * FLIGHT_M;
+        let far = if shown {
+            Vec3::ZERO
+        } else {
+            Vec3::Y * 50_000.0
+        };
+        transform.translation =
+            camera.translation + airliner.middle + airliner.along * travelled + far;
+        transform.look_to(airliner.along, Vec3::Y);
+        transform.scale = Vec3::splat(AIRLINER_SCALE);
     }
 }
 
