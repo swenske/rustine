@@ -17,8 +17,12 @@ minisign -G -W -p update.pub -s update.key          # the key releases are signe
 minisign -G -W -p update-spare.pub -s update-spare.key   # a spare, kept somewhere else
 ```
 
-- The secret keys stay off the build machine and off the server: sign on
-  the machine you release from.
+- The secret keys stay off the server, and off any machine that builds
+  what somebody else wrote. By hand, sign on the machine you release from.
+  From a pipeline (below), the key in use is a protected variable: only
+  the jobs of protected branches and tags are given it, and the job that
+  signs compiles nothing. The spare stays offline either way, somewhere
+  else.
 - The game takes several public keys (`RUSTINE_UPDATE_KEYS`, separated by
   spaces). Build it with the spare from the first release on: should the
   key in use be lost or stolen, the spare signs the release that replaces
@@ -109,10 +113,87 @@ The server serves its `--download-dir` under `/download/`.
 4. Update the server (`make server-image`, then your deployment): it holds
    the website, and the download page.
 
-The version comes from `Cargo.toml` (`[workspace.package]`); after changing
-it, `cargo update --workspace` brings `Cargo.lock` along. Tag the commit
-`v<version>`: the download page links to the source of the version it
-offers.
+The version comes from `Cargo.toml` (`[workspace.package]`):
+`scripts/set-version.sh 0.4.0` writes it there, in `Cargo.lock` and in the
+example deployment. Tag the commit `v<version>`: the download page links
+to the source of the version it offers.
+
+## From a pipeline
+
+`.gitlab-ci.yml` does all of the above on a GitLab instance, and is how
+the official instance is released. On every branch it runs the checks
+(`make check`, `make check-dlss`, `make notices`), and the two tests under
+Wine where the installer or the updater changed.
+
+**Asking for a release** is starting the job `semantic-release` by hand, on
+`main`, once the checks have passed. [semantic-release](https://semantic-release.gitbook.io/)
+(`.releaserc.yml`) reads the commits since the last tag: a `fix:` (or a
+`perf:`, a `refactor:`) makes a patch version, a `feat:` a minor one, and
+so does a breaking change as long as the version starts with 0. Nothing
+but `docs:`, `test:`, `ci:` or `chore:` commits: no release. It then
+writes the version (`scripts/set-version.sh`) and `CHANGELOG.md`, commits
+both as `chore(release): <version>`, tags `v<version>` and makes the GitLab
+release.
+
+What the game tells players about the release is not the changelog: it is
+`release-notes/fr.txt`, `en.txt` and `de.txt`, a line or two each, which
+go into the manifest. The job refuses a release whose notes have not
+changed since the one before (`scripts/check-release-notes.sh`).
+
+**The tag's pipeline** builds the game and its installer for the instance
+(with DLSS; `RUSTINE_PLAIN=1` on the pipeline for a game without anything
+of NVIDIA's), tries the installer under Wine, writes and signs the
+manifest, builds the server's image and pushes it to the project's
+registry. Then, in this order: the server is started on the new version,
+the installer and the manifest are published (the manifest last), and
+both are asked from outside which version they are. On `main`, `game`,
+`manifest` and `server-image` can be started by hand as a rehearsal: they
+publish nothing, and the manifest is signed by a key made for the
+occasion.
+
+What it takes:
+
+- two runners with the Docker executor, tagged `rustine` and
+  `rustine-release`, the second for protected refs only and with caches
+  of its own: nothing a branch builds ends up in a release. Both mount
+  NVIDIA's DLSS SDK and Vulkan's headers, read-only, under `/opt/dlss`
+  (`DLSS/` and `vulkan-headers/`), and keep `/cache/target`,
+  `/usr/local/cargo/registry` and `/root/.cache/cargo-xwin` from one job
+  to the next. The image of the tools (`deploy/ci/Dockerfile`) and the
+  server's are built without privileges, by BuildKit; on Docker that
+  takes `security_opt = ["seccomp:unconfined", "apparmor:unconfined"]`;
+- the variables `RUSTINE_PUBLIC_URL` (e.g. `https://rustine.example.org`)
+  and `RUSTINE_UPDATE_KEYS`;
+- protected: `SEMANTIC_RELEASE_TOKEN` (a token of the account that pushes
+  the release commit and the tag: `api` and `write_repository`, and the
+  right to push to `main` and to create `v*` tags, both protected),
+  `RUSTINE_UPDATE_KEY` (a file: the secret key), and for the deployment
+  `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (files).
+
+**On the machine that runs the server**, the pipeline is let in by a key
+that can run one script and nothing else, `deploy/server/rustine-deploy`:
+
+```sh
+install -m 755 deploy/server/rustine-deploy /usr/local/bin/
+useradd --system --create-home --groups docker deploy
+# ~deploy/.ssh/authorized_keys, one line:
+#   restrict,command="/usr/local/bin/rustine-deploy" ssh-ed25519 AAAA… rustine pipeline
+cat > /etc/rustine-deploy.conf <<'CONF'
+DIR=/opt/rustine                           # compose.yaml, .env, download/
+IMAGE=registry.example.org/you/rustine     # the project's registry, no tag
+KEYS="RWQ… RWT…"                           # the public keys of your releases
+CONF
+```
+
+`deploy` must be able to write `.env` and `download/` in `DIR`, and the
+machine needs `minisign` and `curl`. The script pulls the image with the
+job's token, which it keeps nowhere, and puts the server back on the
+version before if the new one does not come up. It publishes a game only
+if its manifest is signed by one of `KEYS` and names that very installer:
+whoever steals the deployment key can publish nothing of their own, and
+whoever steals the signing key still has to get in. To go back to an
+older server: `ssh deploy@host "server 0.3.0"` from a job, or the
+re-deploy button of the environment.
 
 ## What the game does with it
 

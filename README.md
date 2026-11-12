@@ -195,8 +195,8 @@ nothing added, for weaker GPUs; `--low` asks for it from the command line.
 At the other end, "Lancer de rayons (expérimental)" works the light out by
 tracing rays on a graphics card that can, from the next start:
 [docs/ray-tracing.md](docs/ray-tracing.md) says what it does, what it
-costs, and where NVIDIA DLSS stands (in the code, behind a build feature
-no published build has yet).
+costs, and where NVIDIA DLSS stands (behind a build feature, which the
+game of the official instance is built with).
 `--no-bluetooth` skips device discovery, `--no-update` the look for a newer
 version at start (only builds made for an instance update themselves, see
 [docs/release.md](docs/release.md)). The window is 1600x900 unless the

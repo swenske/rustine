@@ -171,6 +171,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   through `make test-self-update` (Wine, two release builds), and
   `docs/release.md` stays true. `crates/client/assets/icon/` holds the logo and what
   `scripts/make-icons.sh` makes of it.
+- `.gitlab-ci.yml`: the pipeline (`docs/release.md`, "From a pipeline").
+  The checks below on every branch, and a release from a tag, in an image
+  of the tools that it builds itself (`deploy/ci/Dockerfile`: free
+  software only; Microsoft's SDK and NVIDIA's come from the runner, never
+  from an image). The version is nobody's to edit: `semantic-release`
+  (`.releaserc.yml`) works it out from the commits when a release is asked
+  for, and `scripts/set-version.sh` writes it everywhere it is.
+  `deploy/server/rustine-deploy` is all a pipeline may do on the machine
+  of a server: it publishes a game only if its manifest is signed and
+  names that installer. `renovate.json` says what Renovate proposes (no
+  lock file maintenance: `Cargo.lock` holds `prettyplease` back, for the
+  bindings DLSS is built with).
 - Shared logic goes in engine-independent crates; Bevy only appears in
   `client`.
 - A route is a profile (distance → elevation, grade, coordinates). Video,
@@ -227,6 +239,10 @@ cargo build --target x86_64-pc-windows-gnu   # Windows must keep building
 A new dependency also goes through `make notices`, which fails on a licence
 `about.toml` does not accept.
 
+The pipeline runs all of this again on every branch, with `make check-dlss`
+and, where the installer or the updater changed, both tests under Wine in
+both kinds of game: a red pipeline is to be looked at, not waited out.
+
 Some changes take more, because `make check` cannot see what they touch:
 
 - `dlss.rs`, or anything behind `feature = "dlss"`: `make check-dlss`
@@ -264,7 +280,16 @@ a second were drawn. Ray tracing runs on Mesa's software renderer
   language there). The server never words anything for the game: it
   sends codes (`crates/net`).
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
-  `chore:`).
+  `ci:`, `chore:`). The type is what the next version is made from: a
+  `fix:`, a `perf:` or a `refactor:` makes a patch version, a `feat:` a
+  minor one, and so does what breaks something (`feat!:`) before 1.0; the
+  others release nothing. So a `feat:` is something a player or whoever
+  runs a server gets, not a new test or a new job.
+- `release-notes/` says what is new since the last release, in the game's
+  three languages, a line or two each: it is what a game shows when it
+  offers the update. A change players will notice is said there, in the
+  commit that makes it; the first one after a release starts the text
+  again.
 - Dependencies are declared once in the root `Cargo.toml`
   (`[workspace.dependencies]`) and lints in `[workspace.lints]`.
 - Default rustfmt settings.
