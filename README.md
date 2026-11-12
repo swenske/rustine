@@ -294,6 +294,22 @@ The only thing `dump` ever writes to a device is `RideOn` to Zwift
 controllers, which opens their session (`--no-handshake` skips it). Trainers
 are only read and listened to.
 
+```sh
+# Drive the trainer by hand, as the game does, to try it on the bike.
+rustine-hub trainer                 # Zwift's protocol where there is one
+rustine-hub trainer --ftms --grade 3
+```
+
+`trainer` writes to the trainer: that is what it is for. It goes through
+the game's own feed: Zwift's protocol where the trainer has it (a road and
+a virtual gear), FTMS otherwise or with `--ftms` (a road). On the Ride,
+the shifters shift and the pad's up and down make the grade a percent
+steeper or gentler (Y: flat); on the keyboard, `+` or `-` shift, `g 4.5`
+asks for a 4.5 % grade, `f` for flat, and `q` quits, which hands the
+trainer back. What is written and what
+the trainer answers is shown, and recorded as `dump` records
+(`captures/trainer-<unix time>.jsonl`).
+
 ## Roadmap
 
 1. **Devices** *(done)*: Ride controllers decoded (buttons, paddles,
@@ -372,8 +388,11 @@ deploy/server/  Dockerfile and compose file for the server
 Talking to Zwift hardware relies on what the community has documented
 publicly, notably [ajchellew/zwiftplay](https://github.com/ajchellew/zwiftplay),
 [OpenBikeControl/bikecontrol](https://github.com/OpenBikeControl/bikecontrol)
-and [pymmog/virtual-cog](https://github.com/pymmog/virtual-cog), checked
-against our own captures. No code was copied from them. FTMS, Cycling Power
+and [pymmog/virtual-cog](https://github.com/pymmog/virtual-cog); for the
+trainers, [Makinolo's write-up of Zwift's trainer protocol](https://www.makinolo.com/blog/2024/10/20/zwift-trainer-protocol/)
+(made on a KICKR Core) and [WouterWisse/swift-gears](https://github.com/WouterWisse/swift-gears)
+for Zwift's 24 gear ratios; all checked against our own captures. No code
+was copied from them. FTMS, Cycling Power
 and Heart Rate follow the Bluetooth SIG specifications.
 
 Rustine is an independent interoperability project, not affiliated with or

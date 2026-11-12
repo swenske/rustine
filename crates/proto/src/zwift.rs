@@ -1,4 +1,5 @@
-//! Zwift controllers (Ride, Play, Click) over Bluetooth LE.
+//! Zwift controllers (Ride, Play, Click) over Bluetooth LE, and the
+//! trainers that speak Zwift's protocol ([`trainer`]).
 //!
 //! What is known so far, from public community work and our own captures:
 //!
@@ -21,6 +22,8 @@
 use uuid::Uuid;
 
 use crate::gatt::sig;
+
+pub mod trainer;
 
 /// Zwift, Inc. Bluetooth company identifier.
 pub const MANUFACTURER_ID: u16 = 0x094a;
@@ -241,6 +244,31 @@ impl RideState {
     }
 }
 
+/// Virtual gear shifts from the Ride's shifters, as in Zwift: those of the
+/// left hood make it easier, those of the right hood harder.
+///
+/// Fed with what is held on all the controllers together (the left one
+/// relays the right one's buttons, so a press can be seen twice), it
+/// counts each press once, when it starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shifter {
+    held: u32,
+}
+
+impl Shifter {
+    const EASIER: u32 = 1 << RideButton::LeftShift1 as u32 | 1 << RideButton::LeftShift2 as u32;
+    const HARDER: u32 = 1 << RideButton::RightShift1 as u32 | 1 << RideButton::RightShift2 as u32;
+
+    /// The gears to move by since the last call, from what is held now
+    /// ([`RideState::pressed`], or several of them or-ed): -1 easier, +1
+    /// harder, 0 when nothing new was pressed or both sides were.
+    pub fn shift(&mut self, pressed: u32) -> i32 {
+        let new = pressed & !self.held;
+        self.held = pressed;
+        i32::from(new & Self::HARDER != 0) - i32::from(new & Self::EASIER != 0)
+    }
+}
+
 /// A Zwift Ride button, valued by its bit in [`RideState::pressed`].
 /// Mapped by pressing each button of a Ride V1 (firmware 1.2.0) in turn.
 /// Each hood has two shifters on its inner side and a button on the drop;
@@ -431,6 +459,24 @@ mod tests {
             Some(ControllerType::RideLeft)
         );
         assert_eq!(ControllerType::from_manufacturer_data(&[]), None);
+    }
+
+    #[test]
+    fn shifters_shift_once_a_press() {
+        let bit = |b: RideButton| 1u32 << b as u32;
+        let mut shifter = Shifter::default();
+        assert_eq!(shifter.shift(0), 0);
+        // Right: harder, once however long it is held.
+        assert_eq!(shifter.shift(bit(RideButton::RightShift1)), 1);
+        assert_eq!(shifter.shift(bit(RideButton::RightShift1)), 0);
+        assert_eq!(shifter.shift(0), 0);
+        assert_eq!(shifter.shift(bit(RideButton::RightShift2)), 1);
+        // Left: easier; the other buttons do not shift.
+        assert_eq!(shifter.shift(bit(RideButton::LeftShift2)), -1);
+        assert_eq!(shifter.shift(bit(RideButton::A) | bit(RideButton::Up)), 0);
+        // Both hoods at once: nothing.
+        let both = bit(RideButton::LeftShift1) | bit(RideButton::RightShift1);
+        assert_eq!(shifter.shift(both), 0);
     }
 
     #[test]

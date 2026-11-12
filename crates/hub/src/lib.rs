@@ -3,4 +3,5 @@
 //! client are both built on it.
 
 pub mod ble;
+pub mod control;
 pub mod feed;

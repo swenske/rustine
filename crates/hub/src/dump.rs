@@ -45,13 +45,24 @@ enum Incoming {
 }
 
 /// JSON-lines recorder; `t` is seconds since the start of the dump.
-struct Recorder {
+pub(crate) struct Recorder {
     file: std::io::BufWriter<std::fs::File>,
     start: Instant,
 }
 
 impl Recorder {
-    fn record(&mut self, event: &str, mut fields: Value) -> Result<()> {
+    /// A new capture at `path`, or beside it rather than over another one
+    /// ([`create_new`]), and where it went.
+    pub(crate) fn create(path: &Path) -> Result<(PathBuf, Self)> {
+        let (path, file) = create_new(path)?;
+        let rec = Self {
+            file: std::io::BufWriter::new(file),
+            start: Instant::now(),
+        };
+        Ok((path, rec))
+    }
+
+    pub(crate) fn record(&mut self, event: &str, mut fields: Value) -> Result<()> {
         let t = (self.start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
         let object = fields
             .as_object_mut()
@@ -63,15 +74,16 @@ impl Recorder {
         Ok(())
     }
 
-    fn flush(&mut self) -> Result<()> {
+    pub(crate) fn flush(&mut self) -> Result<()> {
         Ok(self.file.flush()?)
     }
 }
 
-fn default_output() -> Result<PathBuf> {
+/// `captures/<what>-<unix time>.jsonl`.
+pub(crate) fn default_output(what: &str) -> Result<PathBuf> {
     let unix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     std::fs::create_dir_all("captures").context("cannot create captures/")?;
-    Ok(PathBuf::from(format!("captures/dump-{unix}.jsonl")))
+    Ok(PathBuf::from(format!("captures/{what}-{unix}.jsonl")))
 }
 
 /// Creates the capture file without ever overwriting one: if `path` exists,
@@ -103,13 +115,9 @@ fn create_new(path: &Path) -> Result<(PathBuf, std::fs::File)> {
 pub async fn run(adapter: &Adapter, options: Options) -> Result<()> {
     let wanted = match options.out {
         Some(path) => path,
-        None => default_output()?,
+        None => default_output("dump")?,
     };
-    let (path, file) = create_new(&wanted)?;
-    let mut rec = Recorder {
-        file: std::io::BufWriter::new(file),
-        start: Instant::now(),
-    };
+    let (path, mut rec) = Recorder::create(&wanted)?;
     let unix_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let adapter_info = adapter.adapter_info().await.unwrap_or_default();
     rec.record("start", json!({ "unix_ms": unix_ms, "tool": concat!("rustine-hub ", env!("CARGO_PKG_VERSION")), "adapter": adapter_info }))?;

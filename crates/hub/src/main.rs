@@ -1,10 +1,11 @@
 //! `rustine-hub`: finds the controllers, trainers and sensors around the
-//! bike and records what they say. First step towards the device layer of
-//! Rustine.
+//! bike and records what they say; and drives the trainer by hand, to try
+//! on the bike what the game does with it.
 
 mod annotate;
 mod dump;
 mod scan;
+mod trainer;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use rustine_hub::ble;
+use rustine_proto::zwift::trainer::FIRST_GEAR;
 
 #[derive(Parser)]
 #[command(name = "rustine-hub", version, about)]
@@ -60,11 +62,57 @@ enum Command {
         #[arg(long, short)]
         verbose: bool,
     },
+    /// Drive the trainer by hand, as the game does: its resistance follows
+    /// the grade typed in, and on a trainer that speaks Zwift's protocol
+    /// the Ride's shifters (or + and -) shift 24 virtual gears. Writes to
+    /// the trainer; quitting hands it back. Records what is said, as JSON
+    /// lines.
+    Trainer {
+        /// FTMS even where the trainer speaks Zwift's protocol.
+        #[arg(long)]
+        ftms: bool,
+        /// Output file. Default: captures/trainer-<unix time>.jsonl
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Grade to start on, percent.
+        #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+        grade: f32,
+        /// Virtual gear to start in, 1 (easiest) to 24.
+        #[arg(long, default_value_t = FIRST_GEAR)]
+        gear: usize,
+        /// The rider's weight, kg, for the trainer's physics.
+        #[arg(long, default_value_t = 75.0)]
+        rider_kg: f32,
+        /// The bike's weight, kg.
+        #[arg(long, default_value_t = 8.0)]
+        bike_kg: f32,
+    },
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // The trainer is driven through the feed, which finds its own adapter.
+    if let Command::Trainer {
+        ftms,
+        out,
+        grade,
+        gear,
+        rider_kg,
+        bike_kg,
+    } = cli.command
+    {
+        let options = trainer::Options {
+            adapter: cli.adapter,
+            ftms,
+            out,
+            grade_pct: grade,
+            gear,
+            rider_kg,
+            bike_kg,
+        };
+        return trainer::run(options).await;
+    }
     let adapter = ble::adapter(cli.adapter).await?;
     match cli.command {
         Command::Scan { seconds, all } => {
@@ -88,5 +136,6 @@ async fn main() -> Result<()> {
             };
             dump::run(&adapter, options).await
         }
+        Command::Trainer { .. } => unreachable!("handled above"),
     }
 }

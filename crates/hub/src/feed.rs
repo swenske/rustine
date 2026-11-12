@@ -5,8 +5,9 @@
 //! to them, reconnects when they drop, and sends what they report as
 //! [`Event`]s that a game loop can drain without blocking.
 //!
-//! The feed only listens to trainers. The only thing it writes is `RideOn`
-//! to Zwift controllers, which opens their session.
+//! The feed writes `RideOn` to Zwift controllers, which opens their
+//! session, and nothing to a trainer unless it is asked to drive it
+//! ([`Feed::wish`], `control.rs`).
 
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -18,8 +19,11 @@ use btleplug::api::{BDAddr, CharPropFlags, Peripheral as _, WriteType};
 use btleplug::platform::{Adapter, Peripheral};
 use futures::StreamExt;
 use rustine_proto::{DeviceKind, ftms, sensors, zwift};
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 
 use crate::ble;
+use crate::control::{Driver, Protocol, Wish};
 
 /// What the feed reports.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +48,27 @@ pub enum Event {
         from: BDAddr,
         state: zwift::RideState,
     },
+    /// A trainer is driven, and how; none once it is only read again
+    /// (handed back, refused, or gone).
+    Control {
+        device: Device,
+        protocol: Option<Protocol>,
+    },
+    /// With [`Options::raw`]: every notification and every write, as is.
+    Raw {
+        device: BDAddr,
+        characteristic: uuid::Uuid,
+        value: Vec<u8>,
+        written: bool,
+    },
+}
+
+/// How the feed runs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// Also report every notification and every write
+    /// ([`Event::Raw`]), for a capture.
+    pub raw: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -60,9 +85,11 @@ pub struct TrainerData {
     pub speed_kmh: Option<f32>,
 }
 
-/// Running feed; dropping it disconnects every device.
+/// Running feed; dropping it hands the trainer back and disconnects
+/// every device.
 pub struct Feed {
     events: mpsc::Receiver<Event>,
+    wish: watch::Sender<Wish>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -70,8 +97,13 @@ pub struct Feed {
 impl Feed {
     /// Starts the feed on Bluetooth adapter `adapter_index`.
     pub fn start(adapter_index: usize) -> Self {
+        Self::start_with(adapter_index, Options::default())
+    }
+
+    pub fn start_with(adapter_index: usize, options: Options) -> Self {
         let (tx, events) = mpsc::channel();
         let (stop, stopped) = tokio::sync::oneshot::channel();
+        let (wish, wished) = watch::channel(Wish::default());
         let thread = std::thread::Builder::new()
             .name("rustine-feed".to_string())
             .spawn(move || {
@@ -86,14 +118,25 @@ impl Feed {
                         return;
                     }
                 };
-                runtime.block_on(run(adapter_index, tx, stopped));
+                runtime.block_on(run(adapter_index, tx, stopped, wished, options));
             })
             .ok();
         Self {
             events,
+            wish,
             stop: Some(stop),
             thread,
         }
+    }
+
+    /// What the game wants of the trainer from now on: nothing is written
+    /// to it until [`Wish::control`].
+    pub fn wish(&self, wish: Wish) {
+        self.wish.send_if_modified(|current| {
+            let changed = *current != wish;
+            *current = wish;
+            changed
+        });
     }
 
     /// Events received since the last call, without waiting.
@@ -104,6 +147,14 @@ impl Feed {
 
 impl Drop for Feed {
     fn drop(&mut self) {
+        // The trainer is handed back before anything is disconnected, and
+        // nobody wishes anything any more: drivers that drive nothing end
+        // at once.
+        self.wish.send_modify(|wish| wish.control = false);
+        drop(std::mem::replace(
+            &mut self.wish,
+            watch::channel(Wish::default()).0,
+        ));
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -117,11 +168,15 @@ impl Drop for Feed {
 const SCAN: Duration = Duration::from_secs(5);
 /// Pause between looks once the trainer is there.
 const IDLE: Duration = Duration::from_secs(10);
+/// How long a stopping feed gives its trainer to be handed back.
+const HAND_BACK: Duration = Duration::from_secs(3);
 
 async fn run(
     adapter_index: usize,
     tx: mpsc::Sender<Event>,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
+    wish: watch::Receiver<Wish>,
+    options: Options,
 ) {
     let adapter = match ble::adapter(adapter_index).await {
         Ok(adapter) => adapter,
@@ -132,8 +187,9 @@ async fn run(
     };
     let (closed_tx, mut closed_rx) = tokio::sync::mpsc::unbounded_channel::<BDAddr>();
     let mut connected: HashMap<BDAddr, (Peripheral, Device)> = HashMap::new();
+    let mut drivers = JoinSet::new();
 
-    loop {
+    'feed: loop {
         // Forget devices whose notification stream ended.
         while let Ok(address) = closed_rx.try_recv() {
             if let Some((_, device)) = connected.remove(&address) {
@@ -172,12 +228,21 @@ async fn run(
                         "Bluetooth: connecting to {}…",
                         device.name
                     )));
+                    let link = Link {
+                        tx: &tx,
+                        closed: &closed_tx,
+                        wish: &wish,
+                        options,
+                    };
                     let setup = tokio::select! {
-                        _ = &mut stopped => { disconnect_all(&connected).await; return; }
-                        r = attach(&adapter, &f.peripheral, &device, &tx, &closed_tx) => r,
+                        _ = &mut stopped => break 'feed,
+                        r = attach(&adapter, &f.peripheral, &device, link) => r,
                     };
                     match setup {
-                        Ok(()) => {
+                        Ok(driver) => {
+                            if let Some(driver) = driver {
+                                drivers.spawn(driver.run());
+                            }
                             let _ = tx.send(Event::Connected {
                                 device: device.clone(),
                             });
@@ -206,7 +271,22 @@ async fn run(
             _ = tokio::time::sleep(wait) => {}
         }
     }
+    // The wish says no control by now: let the drivers hand their
+    // trainer back first.
+    let _ = tokio::time::timeout(HAND_BACK, async {
+        while drivers.join_next().await.is_some() {}
+    })
+    .await;
     disconnect_all(&connected).await;
+}
+
+/// What a connected device is tied to.
+#[derive(Clone, Copy)]
+struct Link<'a> {
+    tx: &'a mpsc::Sender<Event>,
+    closed: &'a tokio::sync::mpsc::UnboundedSender<BDAddr>,
+    wish: &'a watch::Receiver<Wish>,
+    options: Options,
 }
 
 async fn disconnect_all(connected: &HashMap<BDAddr, (Peripheral, Device)>) {
@@ -216,14 +296,20 @@ async fn disconnect_all(connected: &HashMap<BDAddr, (Peripheral, Device)>) {
 }
 
 /// Connects to one device, subscribes to what Rustine reads from it and
-/// forwards its notifications as events.
+/// forwards its notifications as events. A trainer comes with what is to
+/// drive it, which writes nothing until it is asked to.
 async fn attach(
     adapter: &Adapter,
     p: &Peripheral,
     device: &Device,
-    tx: &mpsc::Sender<Event>,
-    closed: &tokio::sync::mpsc::UnboundedSender<BDAddr>,
-) -> Result<()> {
+    link: Link<'_>,
+) -> Result<Option<Driver>> {
+    let Link {
+        tx,
+        closed,
+        wish,
+        options,
+    } = link;
     let status = tx.clone();
     let name = device.name.clone();
     ble::connect(adapter, p, &move |msg| {
@@ -237,7 +323,15 @@ async fn attach(
     let wanted: &[uuid::Uuid] = match device.kind {
         // Both: FTMS for power and speed, the power service for its crank
         // data, which gives a cadence that reacts at the first strokes.
-        DeviceKind::FtmsTrainer => &[ftms::INDOOR_BIKE_DATA, sensors::CYCLING_POWER_MEASUREMENT],
+        // And where the trainer answers whoever drives it: they say
+        // nothing until somebody does.
+        DeviceKind::FtmsTrainer => &[
+            ftms::INDOOR_BIKE_DATA,
+            sensors::CYCLING_POWER_MEASUREMENT,
+            ftms::CONTROL_POINT,
+            zwift::SYNC_TX_CHARACTERISTIC,
+            zwift::ASYNC_CHARACTERISTIC,
+        ],
         DeviceKind::CyclingPower => &[sensors::CYCLING_POWER_MEASUREMENT],
         DeviceKind::HeartRate => &[sensors::HEART_RATE_MEASUREMENT],
         DeviceKind::ZwiftController(_) => {
@@ -267,6 +361,17 @@ async fn attach(
             .context("write RideOn")?;
     }
 
+    let (answers_tx, answers) = tokio::sync::mpsc::unbounded_channel();
+    let driver = (device.kind == DeviceKind::FtmsTrainer).then(|| Driver {
+        peripheral: p.clone(),
+        device: device.clone(),
+        characteristics: characteristics.iter().cloned().collect(),
+        wish: wish.clone(),
+        answers,
+        events: tx.clone(),
+        raw: options.raw,
+    });
+
     let tx = tx.clone();
     let closed = closed.clone();
     let from = device.address;
@@ -275,15 +380,32 @@ async fn attach(
         let start = std::time::Instant::now();
         while let Some(n) = notifications.next().await {
             let now_s = start.elapsed().as_secs_f64();
+            if options.raw {
+                let _ = tx.send(Event::Raw {
+                    device: from,
+                    characteristic: n.uuid,
+                    value: n.value.clone(),
+                    written: false,
+                });
+            }
+            if matches!(
+                n.uuid,
+                ftms::CONTROL_POINT | zwift::SYNC_TX_CHARACTERISTIC | zwift::ASYNC_CHARACTERISTIC
+            ) {
+                // Nobody listens on a controller's.
+                let _ = answers_tx.send((n.uuid, n.value.clone()));
+            }
             if let Some(event) = decoder.decode(&n.uuid, &n.value, now_s) {
                 if tx.send(event).is_err() {
                     return;
                 }
             }
         }
+        // Also tells the driver that the trainer is gone.
+        drop(answers_tx);
         let _ = closed.send(from);
     });
-    Ok(())
+    Ok(driver)
 }
 
 /// Turns one device's notifications into events, when they carry something

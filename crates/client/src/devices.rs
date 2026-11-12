@@ -156,6 +156,8 @@ fn drain(time: Res<Time<Real>>, mut devices: ResMut<Devices>) {
             Event::Ride { from, state } => {
                 devices.ride.insert(from.to_string(), state);
             }
+            // Nothing asks the feed to drive the trainer yet.
+            Event::Control { .. } | Event::Raw { .. } => {}
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Minimal protobuf reader, enough to look inside messages whose schema is
-//! not known yet. Once a schema is settled it gets proper types.
+//! not known yet. Once a schema is settled it gets proper types. And the
+//! little writing the trainer protocol needs ([`Writer`]).
 
 use std::fmt;
 
@@ -91,6 +92,55 @@ pub fn zigzag(value: u64) -> i64 {
     ((value >> 1) as i64) ^ -((value & 1) as i64)
 }
 
+/// Builds a message field by field, in the order they are written: what
+/// the trainer protocol needs (varints, `sint32`s and nested messages).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Writer(Vec<u8>);
+
+impl Writer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn key(&mut self, number: u32, wire_type: u8) {
+        put_varint(&mut self.0, (u64::from(number) << 3) | u64::from(wire_type));
+    }
+
+    /// An unsigned integer (`uint32`, `uint64`, an enum).
+    pub fn varint(mut self, number: u32, value: u64) -> Self {
+        self.key(number, 0);
+        put_varint(&mut self.0, value);
+        self
+    }
+
+    /// A signed integer of a `sint32` or `sint64` field, zigzag-encoded.
+    pub fn sint(mut self, number: u32, value: i64) -> Self {
+        self.key(number, 0);
+        put_varint(&mut self.0, ((value << 1) ^ (value >> 63)) as u64);
+        self
+    }
+
+    /// A nested message.
+    pub fn message(mut self, number: u32, inner: Writer) -> Self {
+        self.key(number, 2);
+        put_varint(&mut self.0, inner.0.len() as u64);
+        self.0.extend_from_slice(&inner.0);
+        self
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+fn put_varint(out: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        out.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
 /// One-line rendering of a message for logs, e.g. `1=12 2=[08 01]`.
 /// Nested messages are shown as raw bytes: whether bytes are a string, a
 /// packed array or a sub-message is up to the schema.
@@ -145,6 +195,27 @@ mod tests {
     fn rejects_truncated() {
         assert_eq!(fields(&[0x12, 0x05, 0x01]), Err(Error::Truncated));
         assert_eq!(fields(&[0x08, 0x80]), Err(Error::Truncated));
+    }
+
+    #[test]
+    fn writes_what_it_reads() {
+        let buf = Writer::new()
+            .varint(1, 150)
+            .sint(2, -2)
+            .message(3, Writer::new().varint(1, 0).sint(2, 550))
+            .into_bytes();
+        assert_eq!(crate::hex(&buf), "08 96 01 10 03 1a 05 08 00 10 cc 08");
+        let got = fields(&buf).unwrap();
+        assert_eq!(got[0].value, Value::Varint(150));
+        assert_eq!(got[1].value, Value::Varint(3));
+        assert_eq!(zigzag(3), -2);
+        let Value::Bytes(inner) = got[2].value else {
+            panic!("{got:?}")
+        };
+        assert_eq!(describe(inner), "1=0 2=1100");
+        // The biggest values take their ten bytes, and read back.
+        let big = Writer::new().varint(1, u64::MAX).into_bytes();
+        assert_eq!(fields(&big).unwrap()[0].value, Value::Varint(u64::MAX));
     }
 
     #[test]

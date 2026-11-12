@@ -90,8 +90,9 @@ impl IndoorBikeData {
     }
 }
 
-/// Fitness Machine Control Point requests. Nothing writes them yet; they
-/// are here so their byte layout is pinned down by tests.
+/// Fitness Machine Control Point requests, and the trainer's answers to
+/// them (indicated on the same characteristic). Only written to a
+/// trainer whose player asked for its resistance to follow the road.
 pub mod control {
     pub const REQUEST_CONTROL: u8 = 0x00;
     pub const RESET: u8 = 0x01;
@@ -107,6 +108,40 @@ pub mod control {
 
     pub fn start() -> Vec<u8> {
         vec![START_OR_RESUME]
+    }
+
+    /// Hands the trainer back: it drops what it was told and the control.
+    pub fn reset() -> Vec<u8> {
+        vec![RESET]
+    }
+
+    /// The result of a request that went well.
+    pub const SUCCESS: u8 = 0x01;
+
+    /// The trainer's answer to a request.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Response {
+        /// The request answered: its op code.
+        pub request: u8,
+        /// [`SUCCESS`], or why not: 0x02 not supported, 0x03 invalid
+        /// parameter, 0x04 failed, 0x05 control not permitted.
+        pub result: u8,
+    }
+
+    impl Response {
+        pub fn parse(bytes: &[u8]) -> Option<Self> {
+            match bytes {
+                [RESPONSE_CODE, request, result, ..] => Some(Self {
+                    request: *request,
+                    result: *result,
+                }),
+                _ => None,
+            }
+        }
+
+        pub fn succeeded(&self) -> bool {
+            self.result == SUCCESS
+        }
     }
 
     /// ERG mode: hold `watts` whatever the cadence.
@@ -172,6 +207,19 @@ mod tests {
     fn truncated_is_rejected() {
         assert_eq!(IndoorBikeData::parse(&[0x40, 0x00, 0x28]), None);
         assert_eq!(IndoorBikeData::parse(&[0x40]), None);
+    }
+
+    #[test]
+    fn control_point_answers() {
+        let ok = control::Response::parse(&[0x80, 0x00, 0x01]).unwrap();
+        assert_eq!(ok.request, control::REQUEST_CONTROL);
+        assert!(ok.succeeded());
+        let refused = control::Response::parse(&[0x80, 0x11, 0x05]).unwrap();
+        assert_eq!(refused.request, control::SET_INDOOR_BIKE_SIMULATION);
+        assert!(!refused.succeeded());
+        assert_eq!(control::Response::parse(&[0x80, 0x00]), None);
+        assert_eq!(control::Response::parse(&[0x00, 0x00, 0x01]), None);
+        assert_eq!(control::reset(), vec![0x01]);
     }
 
     #[test]

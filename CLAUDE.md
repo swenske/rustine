@@ -23,7 +23,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   none of its code comes here (reading a file with it, out of the
   repository, to check ours is fine).
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
-  Windows), tokio, and the `rustine-hub` CLI.
+  Windows), tokio, and the `rustine-hub` CLI. `feed.rs` is what the game
+  sees of the devices; `control.rs` drives a trainer from what the game
+  wishes (`Plan` decides what to write and when, tested without
+  Bluetooth); `rustine-hub trainer` goes through the same feed.
 - `crates/sim`: physics shared by client and server. No I/O.
 - `crates/i18n`: the languages (French, English, German) and the
   catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`
