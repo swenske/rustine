@@ -1,7 +1,9 @@
 //! Life around the road and the track: people out for a walk, some with
-//! their dog, cars on the other roads and parked by the houses, tractors
-//! at work, cows in the meadows, birds overhead, a squirrel across the
-//! road now and then, an airliner across the sky ahead.
+//! their dog, some for a run, cyclists on the tracks, cars on the other
+//! roads and parked by the houses, tractors at work, cows, sheep and
+//! horses in the meadows, roe deer by the woods, birds overhead and a bird
+//! of prey higher, a squirrel or a rabbit across the road now and then,
+//! an airliner across the sky ahead.
 //!
 //! None of it is in a route's file: it is placed from what the file says
 //! of the land (meadows, fields, woods, houses, the other roads), the same
@@ -468,6 +470,121 @@ fn squirrel() -> FlatMesh {
     m
 }
 
+/// A sheep, grazing: a woolly body, a dark face, thin dark legs.
+fn sheep(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let wool = mix(rgb(0xece6d8), rgb(0xd4cbb8), dice(k, 61));
+    let dark = rgb(0x2e2a28);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.62, 0.0), Vec3::new(0.24, 0.22, 0.42), wool);
+    p.block(Vec3::new(0.0, 0.74, 0.1), Vec3::new(0.25, 0.14, 0.26), wool);
+    for (x, z) in [(-0.13, -0.28), (0.13, -0.28), (-0.13, 0.3), (0.13, 0.3)] {
+        p.block(Vec3::new(x, 0.2, z), Vec3::new(0.035, 0.2, 0.04), dark);
+    }
+    let grazing = dice(k, 62) < 0.65;
+    let head = if grazing {
+        Vec3::new(0.0, 0.32, -0.58)
+    } else {
+        Vec3::new(0.0, 0.78, -0.52)
+    };
+    p.block(head, Vec3::new(0.08, 0.1, 0.13), dark);
+}
+
+/// A horse: tall, long-legged, its mane and tail darker.
+fn horse(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let coats = [0x7a4a2c, 0x3a2a22, 0xa0703e, 0xd9cbb5, 0x5a3c28];
+    let coat = rgb(coats[(dice(k, 63) * coats.len() as f32) as usize % coats.len()]);
+    let mane = mix(coat, rgb(0x1c1714), 0.6);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 1.32, 0.0), Vec3::new(0.27, 0.3, 0.82), coat);
+    for (x, z) in [(-0.17, -0.6), (0.17, -0.6), (-0.17, 0.62), (0.17, 0.62)] {
+        p.block(Vec3::new(x, 0.55, z), Vec3::new(0.065, 0.55, 0.075), coat);
+        p.block(Vec3::new(x, 0.05, z), Vec3::new(0.07, 0.05, 0.08), mane);
+    }
+    let grazing = dice(k, 64) < 0.6;
+    let (neck, head, tilt) = if grazing {
+        (
+            Vec3::new(0.0, 0.95, -1.05),
+            Vec3::new(0.0, 0.4, -1.25),
+            -0.8,
+        )
+    } else {
+        (Vec3::new(0.0, 1.75, -0.95), Vec3::new(0.0, 2.05, -1.2), 0.6)
+    };
+    p.tilted(
+        neck,
+        Vec3::new(0.13, 0.18, 0.42),
+        Quat::from_rotation_x(tilt),
+        coat,
+    );
+    p.tilted(
+        head,
+        Vec3::new(0.11, 0.13, 0.3),
+        Quat::from_rotation_x(tilt * 0.6),
+        coat,
+    );
+    p.tilted(
+        Vec3::new(0.0, 1.15, 0.92),
+        Vec3::new(0.06, 0.38, 0.06),
+        Quat::from_rotation_x(0.35),
+        mane,
+    );
+}
+
+/// A roe deer at the edge of a wood: slim, on thin legs, a pale rump.
+fn deer(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let coat = mix(rgb(0x8a5a34), rgb(0xa06a3e), dice(k, 65));
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.92, 0.0), Vec3::new(0.15, 0.18, 0.46), coat);
+    p.block(
+        Vec3::new(0.0, 0.95, 0.47),
+        Vec3::new(0.13, 0.12, 0.03),
+        rgb(0xeee6d8),
+    );
+    for (x, z) in [(-0.09, -0.36), (0.09, -0.36), (-0.09, 0.36), (0.09, 0.36)] {
+        p.block(Vec3::new(x, 0.38, z), Vec3::new(0.03, 0.38, 0.035), coat);
+    }
+    let grazing = dice(k, 66) < 0.5;
+    let (neck, head, tilt) = if grazing {
+        (Vec3::new(0.0, 0.62, -0.58), Vec3::new(0.0, 0.3, -0.7), -0.9)
+    } else {
+        (Vec3::new(0.0, 1.25, -0.52), Vec3::new(0.0, 1.5, -0.62), 0.5)
+    };
+    p.tilted(
+        neck,
+        Vec3::new(0.07, 0.1, 0.24),
+        Quat::from_rotation_x(tilt),
+        coat,
+    );
+    p.block(head, Vec3::new(0.07, 0.08, 0.15), coat);
+}
+
+/// A rabbit, grey-brown with a white scut.
+fn rabbit() -> FlatMesh {
+    let coat = rgb(0x8f7d66);
+    let mut m = FlatMesh::new();
+    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
+    p.block(Vec3::new(0.0, 0.1, 0.0), Vec3::new(0.065, 0.07, 0.12), coat);
+    p.block(
+        Vec3::new(0.0, 0.17, -0.12),
+        Vec3::new(0.045, 0.045, 0.06),
+        coat,
+    );
+    for x in [-0.025, 0.025] {
+        p.tilted(
+            Vec3::new(x, 0.26, -0.11),
+            Vec3::new(0.012, 0.06, 0.02),
+            Quat::from_rotation_x(0.3),
+            coat,
+        );
+    }
+    p.block(
+        Vec3::new(0.0, 0.13, 0.13),
+        Vec3::new(0.03, 0.03, 0.02),
+        rgb(0xf2efe8),
+    );
+    m
+}
+
 /// An airliner and the trail it leaves, a few thousand metres up. Seen
 /// against the haze, a far aeroplane is a grey shape and its trails are
 /// what is white.
@@ -651,6 +768,7 @@ pub(crate) struct Models {
     /// A body and a wing, dark birds then white ones.
     birds: [(Handle<Mesh>, Handle<Mesh>); 2],
     squirrel: Handle<Mesh>,
+    rabbit: Handle<Mesh>,
     airliner: Handle<Mesh>,
     /// What shines by itself: lamps, white then red.
     lamp: Handle<StandardMaterial>,
@@ -718,6 +836,7 @@ fn build_models(
             ),
         ],
         squirrel: meshes.add(squirrel().build()),
+        rabbit: meshes.add(rabbit().build()),
         airliner: meshes.add(airliner().build_painted()),
         // Bright enough to glow in the haze of the evening.
         lamp: materials.add(shining(LinearRgba::new(60.0, 52.0, 34.0, 1.0))),
@@ -759,7 +878,14 @@ fn spawn_walker(
 ) {
     let mat = MeshMaterial3d(material.clone());
     let (body, leg) = &models.walkers[k as usize % models.walkers.len()];
-    let pace = 1.1 + 0.4 * dice(k, 11);
+    // Some go for a run, without a dog.
+    let runs = dice(k, 16) < 0.25;
+    let pace = if runs {
+        2.5 + 0.8 * dice(k, 11)
+    } else {
+        1.1 + 0.4 * dice(k, 11)
+    };
+    let (stride, reach) = if runs { (3.1, 0.85) } else { (4.6, 0.5) };
     let traveller = Traveller {
         path: path.clone(),
         s: dice(k, 12) * path.length(),
@@ -774,8 +900,8 @@ fn spawn_walker(
             for (side, phase) in [(-0.09, 0.0), (0.09, PI)] {
                 p.spawn((
                     Swing {
-                        rate: pace * 4.6,
-                        reach: 0.5,
+                        rate: pace * stride,
+                        reach,
                         phase,
                     },
                     Mesh3d(leg.clone()),
@@ -783,7 +909,7 @@ fn spawn_walker(
                     Transform::from_xyz(side, HIP, 0.0),
                 ));
             }
-            if !with_dog {
+            if !with_dog || runs {
                 return;
             }
             let (dog, legs) = &models.dogs[(dice(k, 15) * 4.0) as usize % models.dogs.len()];
@@ -1104,22 +1230,30 @@ pub fn still(route: &Route) -> FlatMesh {
             }
             herds += 1;
             first_herd.get_or_insert(km(k));
-            for head in 0..3 + (dice(seed, 54) * 5.0) as u32 {
+            // Cows mostly; a flock of sheep, or a few horses.
+            let kind = dice(seed, 58);
+            let (count, spread) = match kind {
+                k if k < 0.55 => (3 + (dice(seed, 54) * 5.0) as u32, 13.0),
+                k if k < 0.85 => (6 + (dice(seed, 54) * 9.0) as u32, 9.0),
+                _ => (2 + (dice(seed, 54) * 3.0) as u32, 16.0),
+            };
+            for head in 0..count {
                 let cow_seed = seed.wrapping_mul(31).wrapping_add(head);
                 let a = dice(cow_seed, 55) * TAU;
-                let p = centre + Vec2::new(a.cos(), a.sin()) * (3.0 + dice(cow_seed, 56) * 13.0);
+                let p = centre + Vec2::new(a.cos(), a.sin()) * (3.0 + dice(cow_seed, 56) * spread);
                 if cover_at(route, p) == Some(Cover::Meadow) && !roadside.within(p, 9.0) {
-                    cow(
-                        &mut m,
-                        on_ground(route, p),
-                        dice(cow_seed, 57) * TAU,
-                        cow_seed,
-                    );
+                    let (at, turn) = (on_ground(route, p), dice(cow_seed, 57) * TAU);
+                    match kind {
+                        k if k < 0.55 => cow(&mut m, at, turn, cow_seed),
+                        k if k < 0.85 => sheep(&mut m, at, turn, cow_seed),
+                        _ => horse(&mut m, at, turn, cow_seed),
+                    }
                 }
             }
         }
     }
 
+    let deer_seen = roe_deer(route, &roadside, &built, &mut m);
     let posts = edge_posts(route, &roadside, &built, &mut m);
     let fenced = fences(route, &roadside, &built, &mut m);
     let bales = hay(route, &roadside, &built, &mut m);
@@ -1134,7 +1268,7 @@ pub fn still(route: &Route) -> FlatMesh {
     info!(
         "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
          (first at km {first_parked:.1?}), {posts} edge posts, {fenced:.0} m of fence, \
-         {bales} bales",
+         {bales} bales, {deer_seen} roe deer",
         route.name
     );
     m
@@ -1220,6 +1354,45 @@ fn fences(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) -
         }
     }
     fenced
+}
+
+/// Roe deer at the edge of the woods, out in the open a little way from
+/// the trees, a few together. How many.
+fn roe_deer(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) -> usize {
+    let every = (60.0 / route.step().max(0.5)).ceil() as usize;
+    let (mut groups, mut deer_seen) = (0, 0);
+    let open = |p: Vec2| {
+        matches!(
+            cover_at(route, p),
+            Some(Cover::Meadow | Cover::Crop | Cover::Grass | Cover::Fallow)
+        )
+    };
+    for k in (0..route.line.len()).step_by(every) {
+        let seed = k as u32 ^ 0xdee5;
+        if groups >= 30 || dice(seed, 71) > 0.25 {
+            continue;
+        }
+        let side = if dice(seed, 72) < 0.5 { 1.0 } else { -1.0 };
+        let p = roadside.points[k]
+            + right_of(heading_at(route, k)) * side * (30.0 + dice(seed, 73) * 110.0);
+        let edge = (0..8).any(|n| {
+            let a = n as f32 / 8.0 * TAU;
+            cover_at(route, p + Vec2::new(a.cos(), a.sin()) * 14.0) == Some(Cover::Forest)
+        });
+        if !open(p) || !edge || built.within(p, 30.0) || roadside.within(p, 25.0) {
+            continue;
+        }
+        groups += 1;
+        for n in 0..1 + (dice(seed, 74) * 3.0) as u32 {
+            let k = seed.wrapping_mul(13).wrapping_add(n);
+            let at = p + Vec2::new(dice(k, 75) - 0.5, dice(k, 76) - 0.5) * 7.0;
+            if open(at) {
+                deer(m, on_ground(route, at), dice(k, 77) * TAU, k);
+                deer_seen += 1;
+            }
+        }
+    }
+    deer_seen
 }
 
 /// Round bales in some of the fields along the road, in the rows a baler
@@ -1480,9 +1653,120 @@ fn rambles(route: &Route, roadside: &Roadside) -> Vec<(u32, Path)> {
     found
 }
 
+/// The tracks and paths near the road that nobody walks ([`rambles`]
+/// takes the others), long enough to ride: other cyclists' rides.
+fn rides(route: &Route, roadside: &Roadside) -> Vec<(u32, Path)> {
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let clear = off_the_roads(route, &line, &ways);
+    let mut found = Vec::new();
+    for (n, way) in route.ways.iter().enumerate() {
+        let seed = n as u32 ^ 0xface;
+        if !(way.kind == Way::PATH || way.kind == Way::TRACK) || found.len() >= 8 {
+            continue;
+        }
+        // Not a walkers' one, and not all the others.
+        if dice(seed, 73) <= 0.3 || dice(seed, 128) > 0.35 {
+            continue;
+        }
+        let near = way
+            .points
+            .iter()
+            .any(|p| roadside.within(Vec2::from(*p), 150.0));
+        if !near {
+            continue;
+        }
+        if let Some(path) = ramble(route, way, &clear).filter(|p| p.length() > 250.0) {
+            found.push((seed, path));
+        }
+    }
+    found
+}
+
+/// Another cyclist's colours: a jersey, shorts, a bike, a helmet.
+fn rider_colors(k: u32) -> crate::rider::Colors {
+    let jerseys = [
+        0xd94f3d, 0x2f6fb5, 0xf2c14e, 0x3a9d6a, 0xf4f2ec, 0x7a3fa0, 0x1f2a36,
+    ];
+    let frames = [0x1f1f22, 0xc9302c, 0x2f5f9e, 0xe8e6e0, 0x4a8c4a, 0xf0a020];
+    let pick =
+        |list: &[u32], b: u32| rgb(list[(dice(k, b) * list.len() as f32) as usize % list.len()]);
+    let jersey = pick(&jerseys, 131);
+    crate::rider::Colors {
+        frame: pick(&frames, 132),
+        wheel: rgb(0x26272a),
+        jersey,
+        sleeves: jersey,
+        shorts: rgb(0x1c1d21),
+        skin: pick(&SKIN, 133),
+        helmet: pick(&[0xf4f2ec, 0x1f2a36, 0xd94f3d, 0x2f6fb5], 134),
+    }
+}
+
+/// A cyclist of the country, whose cranks and wheels turn as it goes.
+#[derive(Component)]
+struct Pedalling;
+
+fn pedal(
+    time: Res<Time>,
+    mut riders: Query<(&Traveller, &mut crate::rider::Rig), With<Pedalling>>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    for (traveller, mut rig) in &mut riders {
+        let speed = traveller.speed.abs();
+        rig.crank_angle = (rig.crank_angle + 85.0 / 60.0 * TAU * dt) % TAU;
+        rig.wheel_angle = (rig.wheel_angle - speed / crate::rider::WHEEL_RADIUS * dt) % TAU;
+    }
+}
+
+/// A bird of prey, alone, gliding round high up.
+fn spawn_raptor(
+    commands: &mut Commands,
+    models: &Models,
+    material: &Handle<StandardMaterial>,
+    tag: impl Bundle + Clone,
+    centre: Vec3,
+    k: u32,
+) {
+    let (body, wing) = &models.birds[0];
+    let mat = MeshMaterial3d(material.clone());
+    let circling = Circling {
+        centre,
+        radius: 35.0 + dice(k, 141) * 35.0,
+        turn: if dice(k, 142) < 0.5 { 0.12 } else { -0.12 },
+        phase: dice(k, 143) * TAU,
+    };
+    commands
+        .spawn((
+            tag,
+            circling,
+            Mesh3d(body.clone()),
+            mat.clone(),
+            Transform::from_scale(Vec3::splat(3.2)),
+            Visibility::default(),
+            NotShadowCaster,
+        ))
+        .with_children(|p| {
+            for side in [1.0, -1.0] {
+                p.spawn((
+                    // It glides, and only now and then beats its wings.
+                    Flap {
+                        side,
+                        rate: 1.4,
+                        phase: dice(k, 144) * TAU,
+                    },
+                    Mesh3d(wing.clone()),
+                    mat.clone(),
+                    Transform::from_scale(Vec3::new(side, 1.0, 1.0)),
+                    NotShadowCaster,
+                ));
+            }
+        });
+}
+
 /// Brings a route to life, when a ride on it starts.
 fn enter_route(
     mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
     course: Res<Course>,
     models: Res<Models>,
     material: Res<RiderMaterial>,
@@ -1496,6 +1780,7 @@ fn enter_route(
     let material = &material.0;
     let step = route.step().max(0.5);
     let (mut walkers, mut tractors, mut flights, mut squirrels) = (0, 0, 0, 0);
+    let (mut raptors, mut rabbits) = (0, 0);
     // Where the first of each kind is, kilometres along: to go and look.
     let km = |k: usize| k as f32 * step / 1000.0;
     let (mut first_stroll, mut first_tractor, mut first_squirrel) = (None, None, None);
@@ -1511,6 +1796,25 @@ fn enter_route(
             seed,
         );
         walkers += 1;
+    }
+
+    // Riders on the tracks and paths nobody walks.
+    let mut cyclists = 0;
+    for (seed, path) in rides(route, &roadside) {
+        let colors = rider_colors(seed);
+        let rider = crate::rider::spawn(&mut commands, &mut meshes, material, &colors);
+        let speed = 4.5 + 2.5 * dice(seed, 121);
+        commands.entity(rider).insert((
+            RouteLife,
+            Traveller {
+                s: dice(seed, 122) * path.length(),
+                path: Arc::new(path),
+                speed: if dice(seed, 123) < 0.5 { speed } else { -speed },
+                right: 0.5,
+            },
+            Pedalling,
+        ));
+        cyclists += 1;
     }
 
     // And on the verge where there are houses: a village.
@@ -1592,6 +1896,45 @@ fn enter_route(
             flights += 1;
         }
 
+        // A bird of prey, turning slowly high over the fields.
+        let field = here + out * (40.0 + dice(seed, 124) * 120.0);
+        if raptors < 8
+            && dice(seed, 125) < 0.05
+            && matches!(cover_at(route, field), Some(Cover::Crop | Cover::Meadow))
+        {
+            let centre = on_ground(route, field) + Vec3::Y * (55.0 + dice(seed, 126) * 40.0);
+            spawn_raptor(&mut commands, &models, material, RouteLife, centre, seed);
+            raptors += 1;
+        }
+
+        // A rabbit in the open by the road, which bolts across it.
+        let reach = route.half_width_at(k) + 3.0;
+        let (from, to) = (here + out * reach, here - out * reach);
+        let open = |p: Vec2| matches!(cover_at(route, p), Some(Cover::Meadow | Cover::Grass));
+        if rabbits < 20
+            && dice(seed, 127) < 0.12
+            && open(from + out * 3.0)
+            && open(to - out * 3.0)
+            && !built.within(from, 20.0)
+        {
+            let y = route.line[k][2] + 0.03;
+            let from = Vec3::new(from.x, y, from.y);
+            commands.spawn((
+                RouteLife,
+                Dasher {
+                    from,
+                    to: Vec3::new(to.x, y, to.y),
+                    run: None,
+                },
+                Mesh3d(models.rabbit.clone()),
+                MeshMaterial3d(material.clone()),
+                Transform::from_translation(from)
+                    .with_rotation(Quat::from_rotation_y(facing(-out))),
+                Visibility::default(),
+            ));
+            rabbits += 1;
+        }
+
         // A squirrel where the road goes through the woods: it waits on
         // one side, and will cross.
         let reach = route.half_width_at(k) + 2.5;
@@ -1622,7 +1965,8 @@ fn enter_route(
     info!(
         "life on {}: {walkers} walkers (in a village from km {first_stroll:.1?}), \
          {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \
-         squirrels (km {first_squirrel:.1?}), placed in {} ms",
+         squirrels (km {first_squirrel:.1?}), {cyclists} cyclists, {raptors} birds of prey, \
+         {rabbits} rabbits, placed in {} ms",
         route.name,
         started.elapsed().as_millis()
     );
@@ -1892,7 +2236,7 @@ impl Plugin for LifePlugin {
             enter_route.after(crate::route::enter),
         )
         .add_systems(OnExit(Screen::Ride), leave_route)
-        .add_systems(Update, (travel, swing, fly, dash, cross_the_sky));
+        .add_systems(Update, (travel, swing, fly, dash, cross_the_sky, pedal));
     }
 }
 
@@ -2110,14 +2454,26 @@ mod tests {
         person(&mut m, Vec3::X * 9.0, 0.0, 3, false);
         person(&mut m, Vec3::X * 11.0, 0.0, 4, true);
         tractor(&mut m, 5);
-        assert!(m.triangle_count() > 400);
+        for k in 0..6 {
+            let at = Vec3::new(k as f32 * 3.0, 0.0, 6.0);
+            sheep(&mut m, at, 0.2, k);
+            horse(&mut m, at + Vec3::Z * 4.0, 1.1, k);
+            deer(&mut m, at + Vec3::Z * 8.0, 2.0, k);
+        }
+        assert!(m.triangle_count() > 1000);
         // Nothing is drawn under the ground it stands on, nor absurdly
         // tall.
         assert!(
             m.corners().all(|p| (-0.05..3.0).contains(&p.y)),
             "a corner out of bounds"
         );
-        for model in [squirrel(), airliner(), wing(rgb(0)), bird_body(rgb(0))] {
+        for model in [
+            squirrel(),
+            rabbit(),
+            airliner(),
+            wing(rgb(0)),
+            bird_body(rgb(0)),
+        ] {
             assert!(model.triangle_count() > 0);
         }
         // The people in the stand, and the cars behind it.

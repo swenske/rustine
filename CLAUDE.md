@@ -181,8 +181,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   then over a minute, held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
   shows the rain around the camera, all blended, through `daylight.rs`.
-  `life.rs` puts life around the road and the track (people, dogs, cows,
-  cars, tractors, birds, squirrels, an airliner): placed from what a
+  `life.rs` puts life around the road and the track (people, some
+  running, dogs, cows, sheep, horses, roe deer, cars, tractors, birds and
+  birds of prey, squirrels, rabbits, other cyclists on the tracks, an
+  airliner that crosses the sky the camera shows): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so
   the same at every ride and on every machine. What does not move goes
   into the world's own meshes (`life::still`), what moves is drawn from a
