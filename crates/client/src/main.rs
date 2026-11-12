@@ -101,6 +101,11 @@ pub struct Args {
     /// changing them: to look at the world then.
     #[arg(long, hide = true)]
     pub hour: Option<f32>,
+    /// The hour stays where it starts in this run's rides, whatever the
+    /// settings say: the sun holds still, to tell what its moving does to
+    /// the picture.
+    #[arg(long, hide = true)]
+    pub hold_hour: bool,
     /// The weather of this run's rides, the same way.
     #[arg(long, hide = true, value_enum)]
     pub weather: Option<config::WeatherChoice>,

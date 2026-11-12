@@ -431,7 +431,7 @@ fn tick(
     let ride = *screen.get() == Screen::Ride;
     if !ride || !*riding {
         clock.hour = start(&args, &config);
-    } else if config.ambiance.time_passes {
+    } else if config.ambiance.time_passes && !args.hold_hour {
         clock.hour = (clock.hour + time.delta_secs() * SPEED / 3600.0).rem_euclid(24.0);
     }
     *riding = ride;
