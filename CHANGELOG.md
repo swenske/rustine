@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.22.0...v0.23.0) (2026-11-12)
+
+### Features
+
+* **hub:** drive a trainer: the road's grade, and Zwift's virtual gears ([e2a9312](https://gitlab.sw-servers.net/swenske/rustine/commit/e2a93120e3547b4cb006ceba98c6df8e8358f6a0))
+* **server:** rides sent to Strava say they were ridden with Rustine ([baa52e1](https://gitlab.sw-servers.net/swenske/rustine/commit/baa52e12a30aca2252a8b3c9f5b9607c1c1ff157))
+* the trainer follows the road, with 24 virtual gears on a Zwift-protocol trainer ([4733853](https://gitlab.sw-servers.net/swenske/rustine/commit/4733853201a657cccf6215340e8333dd5a06ffca))
+
 ## [0.22.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.21.0...v0.22.0) (2026-11-12)
 
 ### Features
