@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.25.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.24.0...v0.25.0) (2026-11-12)
+
+### Features
+
+* routes shared by the server, downloaded by the game ([d9fd879](https://gitlab.sw-servers.net/swenske/rustine/commit/d9fd8791b739b942bc4d4d276de317488cd2f008))
+
+### Bug Fixes
+
+* Up and Down change the simulated power of the demo ([4acc11b](https://gitlab.sw-servers.net/swenske/rustine/commit/4acc11b7b9a80f51f0c4bc4d206fe53d6209b601))
+
 ## [0.24.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.23.0...v0.24.0) (2026-11-12)
 
 ### Features
