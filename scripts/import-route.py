@@ -1058,17 +1058,36 @@ for road in roads_known:
     for a, b in zip(road["points"], road["points"][1:]):
         k = max(1, int(math.ceil(math.dist(a[:2], b[:2]) / 4.0)))
         dense += [tuple(None if a[c] is None or b[c] is None else a[c] + (b[c] - a[c]) * q / k for c in range(3)) for q in range(1, k + 1)]
-    under = [route_distance(p[0], p[1])[0] < 6.5 for p in dense]
+    off = [route_distance(p[0], p[1])[0] for p in dense]
+    under = [d < 6.5 for d in off]
+    # A piece of the route's own road, however short: it is drawn already.
+    if all(under) and not own:
+        dropped += 1; continue
     # Where it runs along the route for more than a crossing takes, it is the route: only the rest is drawn.
     pieces, i = [], 0
     while i < len(dense):
         j = i
         while j < len(dense) and under[j] == under[i]: j += 1
         if under[i] and j - i >= 6: pieces.append(None)
-        elif pieces and pieces[-1] is not None: pieces[-1] += dense[i:j]
-        else: pieces.append(dense[i:j])
+        elif pieces and pieces[-1] is not None: pieces[-1] = (pieces[-1][0], j)
+        else: pieces.append((i, j))
         i = j
-    kept = [piece for piece in pieces if piece is not None]
+    def towards_the_road(at, way):
+        """The points of a cut stretch, from its end `at` on, that bring a side road down to the route's road:
+        as long as they come closer, until one is on the asphalt. None for a road that only runs beside it."""
+        found, q = [], at
+        while 0 <= q < len(dense) and under[q] and len(found) < 10 and (not found or off[q] < off[found[-1]]):
+            found.append(q)
+            if off[q] < 1.0: return found
+            q += way
+        return None
+    kept = []
+    for piece in pieces:
+        if piece is None: continue
+        i, j = piece
+        before = towards_the_road(i - 1, -1) if i > 0 else None
+        after = towards_the_road(j, 1) if j < len(dense) else None
+        kept.append([dense[q] for q in reversed(before or [])] + dense[i:j] + [dense[q] for q in after or []])
     if len(kept) == 1 and len(pieces) == 1: kept = [road["points"]]             # untouched: as it was given
     if len(kept) < len(pieces): dropped += 1
     for piece in kept:

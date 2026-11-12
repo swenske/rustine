@@ -11,7 +11,7 @@ file moved; scripts/route-diff.py says more), then:
 
 The village is a route like any other: `rustine --demo --route scripts/tests/village.route.json` rides it.
 """
-import base64, json, os, subprocess, sys, tempfile, unittest
+import base64, json, math, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import village
@@ -32,6 +32,17 @@ def imported():
         if run.returncode != 0:
             raise AssertionError(f"import-route.py failed:\n{run.stdout}\n{run.stderr}")
         with open(out, "rb") as written: return written.read(), run.stdout
+
+
+def to_segment(x, z, a, b):
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz or 1e-9)))
+    return math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)
+
+
+def off(points, x, z):
+    """How far a point is from a line of points."""
+    return min(to_segment(x, z, a, b) for a, b in zip(points, points[1:]))
 
 
 def differences(old, new):
@@ -93,6 +104,29 @@ class TheImporter(unittest.TestCase):
         self.assertEqual([sign["name"] for sign in route["signs"]], [village.NAME])
         # Asphalt all along: the file then says nothing of surfaces.
         self.assertNotIn("surfaces", route)
+
+    def test_side_roads_reach_the_asphalt(self):
+        # A way that comes to the road ends on it, not a few metres short of it: the road that leaves at a
+        # shallow angle was cut where it stops running along the route, 6.5 m from its middle.
+        line = [p[:2] for p in self.route["line"]]
+        for way in self.route["roads"]:
+            if way["kind"] > PATH: continue
+            points = way["points"]
+            for end, before in ((points[0], points[1]), (points[-1], points[-2])):
+                d = off(line, *end)
+                coming = off(line, *before) > d + 0.5
+                self.assertFalse(coming and 2.75 < d < 12.0, f"a way of kind {way['kind']} stops {d:.1f} m from the middle of the road, at {end}")
+        shallow = next(way for way in self.route["roads"] if way["points"][-1] == [380.0, -120.0])
+        self.assertLess(off(line, *shallow["points"][0]), 1.0)
+
+    def test_the_road_is_not_drawn_twice(self):
+        # The stretches of the ridden road are roads of the data too, the shortest ones included: none is
+        # written as another road. What goes on beyond the two ends of the ride is.
+        line = [p[:2] for p in self.route["line"]]
+        for way in self.route["roads"]:
+            if way["kind"] != ROAD: continue
+            self.assertTrue(any(off(line, *p) >= 6.5 for p in way["points"]), f"the road is drawn again from {way['points'][0]} to {way['points'][-1]}")
+        self.assertEqual(sum(1 for way in self.route["roads"] if way["kind"] == ROAD), 5)
 
 
 if __name__ == "__main__":

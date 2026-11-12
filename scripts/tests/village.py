@@ -93,7 +93,7 @@ STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)
 WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
 ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
 HEDGES = [[(-380, 85), (-300, 85)],          # into the pond
-          [(0, 7.0), (120, 7.0)]]            # along the road, across the path
+          [(0, 4.2), (120, 4.2)]]            # along the road, a step from its shoulder, and across the path
 WHEAT, MEADOW = box(-200, 120, 180, 280), box(-190, 20, -130, 110)
 VILLAGE = box(-150, -130, 100, 60)
 # outline, nature, usage, height
