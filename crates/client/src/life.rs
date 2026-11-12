@@ -1110,6 +1110,10 @@ fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Parked>
         if dice(seed, 61) > 0.4 || last.is_some_and(|l: usize| k < l + 4) {
             continue;
         }
+        // Nobody parks across the mouth of a side road.
+        if (k.saturating_sub(1)..=k + 1).any(|at| route.in_mouth(at, side)) {
+            continue;
+        }
         let heading = heading_at(route, k);
         let at = roadside.points[k] + right_of(heading) * side * out;
         let nose = if dice(seed, 62) < 0.5 {
@@ -1157,6 +1161,8 @@ fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Parked>
 /// is the walkers', as far as no wall stands in the way.
 fn verge(route: &Route, built: &Built, from: usize, to: usize, side: f32) -> Option<Path> {
     let points = (from..=to.min(route.line.len() - 1))
+        // Up to where another way opens onto the road: cars turn there.
+        .take_while(|k| !route.in_mouth(*k, side))
         .map(|k| {
             let out = right_of(heading_at(route, k)) * side * route.beside(k).walked();
             let p = route.line[k];
@@ -1700,11 +1706,7 @@ mod tests {
         assert!(!touches(&[], Vec2::ZERO, 2.0));
     }
 
-    /// The village the route importer is tried on: a street with houses on
-    /// both sides, a path that ends at the road, a track that crosses it.
-    fn village() -> Route {
-        Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap()
-    }
+    use crate::route::tests::village;
 
     #[test]
     fn walkers_and_parked_cars_never_share_ground() {
@@ -1742,6 +1744,39 @@ mod tests {
                 let (d, k, _) = line.off(corner.x, corner.y).unwrap();
                 assert!(d >= route.beside(k).walk.1 - 1e-3, "{d} at {corner}");
                 assert!(!built.within(corner, 0.3));
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_parks_or_strolls_across_a_junction() {
+        // The village's side street comes onto the road between its
+        // houses: its mouth is the cars', the ones that turn there.
+        let route = village();
+        assert!(route.mouths.len() >= 4, "{:?}", route.mouths);
+        let (roadside, built, line) = (Roadside::of(&route), Built::of(&route), Line::of(&route));
+        let side_of = |p: Vec2, k: usize, away: [f32; 2]| {
+            let _ = p;
+            right_of(heading_at(&route, k))
+                .dot(Vec2::from(away))
+                .signum()
+        };
+        for car in parked_cars(&route, &roadside, &built) {
+            let (_, k, away) = line.off(car.at.x, car.at.y).unwrap();
+            assert!(
+                !route.in_mouth(k, side_of(car.at, k, away)),
+                "a car at {}",
+                car.at
+            );
+        }
+        for (_, _, walk) in strolls(&route, &roadside, &built, 34) {
+            let mut s = 0.0;
+            while s <= walk.length() {
+                let p = walk.sample(s).0;
+                let (_, k, away) = line.off(p.x, p.z).unwrap();
+                let p = Vec2::new(p.x, p.z);
+                assert!(!route.in_mouth(k, side_of(p, k, away)), "a walker at {p}");
+                s += 1.0;
             }
         }
     }

@@ -12,9 +12,11 @@
 use base64::Engine;
 use serde::Deserialize;
 
+mod junction;
 mod near;
 mod tidy;
 
+pub use junction::Mouth;
 pub use near::{Line, Near, Ways, to_segment};
 
 /// The version of the file this crate reads.
@@ -22,6 +24,9 @@ pub const FORMAT: u32 = 1;
 
 /// Half the width of the road a route is ridden on, metres.
 pub const ROAD_HALF_WIDTH: f32 = 2.75;
+
+/// How wide the shoulder of an asphalt road is, on each side of it.
+pub const SHOULDER_M: f32 = 0.9;
 
 /// The code of the country the velodrome is in: Listenbourg, which is on
 /// no map. Routes carry the code of theirs (`FR`, `ES`, `ES-CT`…).
@@ -446,6 +451,8 @@ pub struct Route {
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
     pub ways: Vec<Way>,
+    /// Where those ways open onto the road.
+    pub mouths: Vec<Mouth>,
     pub landmarks: Vec<Landmark>,
     pub wires: Vec<Vec<[f32; 2]>>,
     pub signs: Vec<Sign>,
@@ -550,11 +557,14 @@ impl Route {
             buildings: file.buildings,
             trees: file.trees,
             ways: file.roads,
+            mouths: Vec::new(),
             landmarks: file.landmarks,
             wires: file.wires,
             signs: file.signs,
         };
+        junction::tidy(&mut route);
         tidy::trees(&mut route);
+        route.mouths = junction::mouths(&route);
         Ok(route)
     }
 
@@ -648,6 +658,21 @@ impl Route {
         }]
     }
 
+    /// How wide the shoulder is at a point of the line: a third of half
+    /// the road, no more than an asphalt road's.
+    pub fn shoulder_at(&self, index: usize) -> f32 {
+        (self.half_width_at(index) * 0.33).clamp(0.3, SHOULDER_M)
+    }
+
+    /// Whether a way opens onto the road at a point of the line, on that
+    /// side of it (1 on the right): no shoulder there, and no place to
+    /// park or to stroll.
+    pub fn in_mouth(&self, index: usize, side: f32) -> bool {
+        self.mouths
+            .iter()
+            .any(|mouth| mouth.side == side && (mouth.points.0..=mouth.points.1).contains(&index))
+    }
+
     /// What lies beside the road at a point of the line, on either side.
     pub fn beside(&self, index: usize) -> Beside {
         let edge = self.half_width_at(index);
@@ -717,6 +742,23 @@ mod tests {
     /// The same with other trees, and something more said in the file. Its
     /// south-east cell, beyond the loop, is a pond.
     fn square_with(more: &str, trees: &str) -> Route {
+        square_of(
+            more,
+            trees,
+            r#"{"kind":2,"width":3,"points":[[0,0],[15,15]]},{"kind":0,"width":5,"points":[[0,0],[9,0]],"heights":[1,2]}"#,
+            0.0,
+        )
+    }
+
+    /// The square with its road on the ground (which is ten metres higher
+    /// than the square's own line), and these ways: to see how they meet.
+    fn crossroads(ways: &str) -> Route {
+        square_of("", "[]", ways, 10.0)
+    }
+
+    /// The same again, with other ways than a track and a bridge, and its
+    /// road `lift` metres higher.
+    fn square_of(more: &str, trees: &str, ways: &str, lift: f32) -> Route {
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
         let (nx, nz) = (3usize, 3usize);
         let mut heights = Vec::new();
@@ -734,7 +776,7 @@ mod tests {
                 2 => (300.0 - d, 100.0),
                 _ => (0.0, 400.0 - d),
             };
-            line.push(format!("[{x},{z},{}]", x / 10.0));
+            line.push(format!("[{x},{z},{}]", x / 10.0 + lift));
         }
         let mut cover = vec![0u8; nx * nz];
         cover[4] = 1;
@@ -747,7 +789,7 @@ mod tests {
                "grid":{{"x0":-100,"z0":-100,"cell":100,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
                "buildings":[[2,9.5,[[0,0],[10,0],[10,6],[0,6]]]],
                "trees":{trees},
-               "roads":[{{"kind":2,"width":3,"points":[[0,0],[5,5]]}},{{"kind":0,"width":5,"points":[[0,0],[9,0]],"heights":[1,2]}}],
+               "roads":[{ways}],
                "landmarks":[{{"kind":"pylon","x":1,"z":2,"height":27.5}}],
                "wires":[[[0,0],[100,0]]],
                "signs":[{{"at":120,"name":"Le Bourg"}}]}}"#,
@@ -811,6 +853,83 @@ mod tests {
     }
 
     #[test]
+    fn a_side_road_that_ends_on_the_road_is_a_mouth() {
+        // The square's first side runs east along z = 0. A road five
+        // metres wide comes down to it from the north, at x = 50, and ends
+        // on its middle.
+        let route = crossroads(r#"{"kind":0,"width":5,"points":[[50,-40],[50,0]]}"#);
+        let [mouth] = &route.mouths[..] else {
+            panic!("{:?}", route.mouths)
+        };
+        // On the left of a road that goes east, at its edge.
+        assert_eq!((mouth.way, mouth.side, mouth.across), (0, -1.0, None));
+        assert!((mouth.at[0] - 50.0).abs() < 1e-2 && (mouth.at[1] + ROAD_HALF_WIDTH).abs() < 1e-2);
+        assert!(mouth.away[0].abs() < 1e-3 && (mouth.away[1] + 1.0).abs() < 1e-3);
+        // Its own band stops beyond the shoulder; the edge of the road is
+        // open for its width and its flare, in whole steps of the line.
+        assert!((mouth.throat[1] + ROAD_HALF_WIDTH + SHOULDER_M + 0.6).abs() < 1e-2);
+        assert_eq!(mouth.points, (11, 14));
+        assert!(route.in_mouth(12, -1.0) && route.in_mouth(14, -1.0));
+        assert!(!route.in_mouth(12, 1.0) && !route.in_mouth(15, -1.0));
+        // A path that ends there opens less of the shoulder.
+        let path = crossroads(r#"{"kind":3,"width":1.2,"points":[[50,-40],[50,0]]}"#);
+        assert_eq!(path.mouths[0].points, (12, 13));
+        assert!((path.mouths[0].throat[1] + ROAD_HALF_WIDTH + SHOULDER_M).abs() < 1e-2);
+    }
+
+    #[test]
+    fn a_stub_that_stops_short_is_carried_to_the_road() {
+        // Cut by an import eight metres from the middle of the road, and
+        // heading for it: it is carried on, and opens onto the road.
+        let route = crossroads(r#"{"kind":0,"width":5,"points":[[50,-40],[50,-8]]}"#);
+        let end = route.ways[0].points.last().unwrap();
+        assert!(end[1] > -ROAD_HALF_WIDTH && end[1] < 0.0, "{end:?}");
+        assert_eq!(route.mouths.len(), 1);
+        // One that ends where another way starts is not short of anything.
+        let joined = crossroads(
+            r#"{"kind":0,"width":5,"points":[[50,-40],[50,-8]]},{"kind":2,"width":3,"points":[[50,-8],[80,-30]]}"#,
+        );
+        assert_eq!(joined.ways[0].points.len(), 2);
+        assert!(joined.mouths.is_empty());
+    }
+
+    #[test]
+    fn a_way_that_crosses_makes_a_mouth_on_each_side() {
+        let route = crossroads(r#"{"kind":2,"width":3,"points":[[30,-30],[30,30]]}"#);
+        let [north, south] = &route.mouths[..] else {
+            panic!("{:?}", route.mouths)
+        };
+        assert_eq!((north.side, south.side), (-1.0, 1.0));
+        assert_eq!((north.across, south.across), (Some(1), Some(0)));
+        assert!(north.at[1] < 0.0 && south.at[1] > 0.0);
+        // One that only brushes the edge of the road opens nothing.
+        let brushing = crossroads(r#"{"kind":2,"width":3,"points":[[20,-12],[40,-2],[60,-12]]}"#);
+        assert!(brushing.mouths.is_empty(), "{:?}", brushing.mouths);
+    }
+
+    #[test]
+    fn a_bridge_is_no_mouth() {
+        // Its own heights: it passes over the road, and joins nothing.
+        let route =
+            crossroads(r#"{"kind":0,"width":5,"points":[[50,-40],[50,40]],"heights":[12,12]}"#);
+        assert!(route.mouths.is_empty());
+        assert_eq!(route.ways.len(), 1);
+    }
+
+    #[test]
+    fn a_piece_of_the_riders_own_road_is_not_another_road() {
+        // Twenty metres of the road itself, as the data has them, a little
+        // off its middle: older files hold such pieces. A road that runs
+        // nine metres beside it is another road, and is left alone.
+        let route = crossroads(
+            r#"{"kind":0,"width":6,"points":[[20,0.5],[40,0.5]]},{"kind":0,"width":4,"points":[[10,-9],[90,-9]]}"#,
+        );
+        assert_eq!(route.ways.len(), 1);
+        assert_eq!(route.ways[0].points, [[10.0, -9.0], [90.0, -9.0]]);
+        assert!(route.mouths.is_empty());
+    }
+
+    #[test]
     fn the_strips_beside_a_road_never_overlap() {
         // Whatever the road is made of and however wide: its edge, then
         // people, then parked cars, each on their own ground.
@@ -835,15 +954,15 @@ mod tests {
 
     #[test]
     fn a_tree_on_a_way_in_a_stream_or_in_water_is_left_out() {
-        // The square has a track from its first corner to (5, 5), three
+        // The square has a track from its first corner to (15, 15), three
         // metres wide, and a pond beyond the loop. A wood knows of
         // neither: of four trees, one on the track and one in the pond go.
         let route = square_with(
             "",
-            "[[4.5,6.5,9,0],[12,14,9,0],[150,150,9,0],[150,95,9,0],[5.5,16,12.5,1]]",
+            "[[4.5,6.5,9,0],[22,14,9,0],[150,150,9,0],[150,95,9,0],[5.5,16,12.5,1]]",
         );
         let stand: Vec<[f32; 2]> = route.trees.iter().map(|tree| [tree.0, tree.1]).collect();
-        assert_eq!(stand, [[12.0, 14.0], [150.0, 95.0], [5.5, 16.0]]);
+        assert_eq!(stand, [[22.0, 14.0], [150.0, 95.0], [5.5, 16.0]]);
     }
 
     #[test]
