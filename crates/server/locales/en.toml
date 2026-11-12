@@ -113,6 +113,11 @@ requests = "Requests waiting"
 no_requests = "No request waiting."
 accounts = "Accounts"
 directory = "Directory"
+routes = "Shared routes"
+routes_intro = "The routes offered to every member: their game downloads them and keeps them up to date. A file named like a route already there replaces it."
+no_routes = "No shared route."
+route_file = "Route file (.route.json)"
+route_send = "Add or replace"
 
 [web.reset]
 title = "Password"
@@ -171,6 +176,7 @@ rides = "Your rides"
 rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route."
 rides_who = "They are shown to you only. You can delete one from the game at any time."
 rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
+rides_routes = "The routes the administrators add are offered to every member, whose game downloads them. A route made from someone's track shows everyone where it goes: an administrator adds one only with that person's consent."
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
@@ -211,6 +217,7 @@ strava_refused = "Strava would not link this account. Start again from the game.
 missing_permission = "At Strava, the box that lets activities be added must stay ticked. Start again from the game."
 strava_unavailable = "This server has no application at Strava."
 not_linked = "This account is not linked with Strava."
+invalid_route = "This file is not a route the game can read."
 
 [js.download]
 megabytes = "{n} MB"
@@ -241,6 +248,10 @@ confirm_disable = "Disable the account of {name}?"
 confirm_delete = "Delete the account of {name} for good?"
 confirm_suspend = "Take {name} out of the directory?"
 confirm_delete_listing = "Delete {name} from the directory?"
+route_facts = "{km} km · {climb} m of climbing · {size} MB · {date}"
+route_remove = "Remove"
+route_choose = "Choose a route file first."
+confirm_route_remove = "Stop offering “{name}” to the members?"
 
 [js.admin.state]
 unverified = "address to confirm"

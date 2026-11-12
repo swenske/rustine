@@ -186,6 +186,12 @@ impl Ui {
         });
     }
 
+    /// Whether this server shares routes, with a member logged in to get
+    /// them.
+    pub fn shares_routes(&self) -> bool {
+        self.user.is_some() && self.server_info.as_ref().is_some_and(|info| info.routes)
+    }
+
     /// Whether this server keeps its players' rides: an older one does
     /// not, and nothing is recorded for it.
     pub fn keeps_rides(&self) -> bool {
@@ -265,7 +271,8 @@ impl Plugin for UiPlugin {
         i18n::start(config.language.as_deref());
         app.init_resource::<Ui>()
             .insert_resource(config)
-            .add_systems(Startup, first_screen.after(crate::route::find_routes))
+            // Once the routes are listed: this computer's, then the server's.
+            .add_systems(Startup, first_screen.after(crate::shared_routes::list_kept))
             .add_systems(Update, receive)
             .add_systems(EguiPrimaryContextPass, draw);
         #[cfg(debug_assertions)]
@@ -1299,6 +1306,7 @@ mod tests {
             directory: false,
             activities: false,
             strava: false,
+            routes: false,
         };
         assert_eq!(newer_game_needed(&info(None), "0.1.0"), None);
         assert_eq!(

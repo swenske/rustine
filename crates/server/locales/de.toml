@@ -113,6 +113,11 @@ requests = "Wartende Anfragen"
 no_requests = "Keine wartende Anfrage."
 accounts = "Konten"
 directory = "Verzeichnis"
+routes = "Geteilte Strecken"
+routes_intro = "Die Strecken, die allen Mitgliedern angeboten werden: Ihr Spiel lädt sie herunter und hält sie aktuell. Eine Datei mit dem Namen einer vorhandenen Strecke ersetzt diese."
+no_routes = "Keine geteilte Strecke."
+route_file = "Streckendatei (.route.json)"
+route_send = "Hinzufügen oder ersetzen"
 
 [web.reset]
 title = "Passwort"
@@ -171,6 +176,7 @@ rides = "Deine Fahrten"
 rides_what = "Wenn eine Fahrt endet, schickt dein Spiel sie an den Server, der sie aufbewahrt: ihr Datum, die Strecke und für jede Sekunde die Distanz, die Geschwindigkeit, die Leistung, die Trittfrequenz, die Herzfrequenz, wenn du einen Brustgurt trägst, die Höhe und die Position auf der Strecke."
 rides_who = "Sie werden nur dir gezeigt. Du kannst eine Fahrt jederzeit im Spiel löschen."
 rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung, und unter ihrem Titel eine Zeile, die sagt, dass sie mit Rustine gefahren wurden, mit der Adresse dieser Website. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
+rides_routes = "Die Strecken, die die Administratoren hinzufügen, werden allen Mitgliedern angeboten, deren Spiel sie herunterlädt. Eine Strecke aus der Aufzeichnung einer Person zeigt allen, wo sie entlangführt: Ein Administrator fügt eine solche nur mit dem Einverständnis dieser Person hinzu."
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
@@ -211,6 +217,7 @@ strava_refused = "Strava wollte dieses Konto nicht verknüpfen. Beginne im Spiel
 missing_permission = "Bei Strava muss das Häkchen gesetzt bleiben, das das Hinzufügen von Aktivitäten erlaubt. Beginne im Spiel von vorn."
 strava_unavailable = "Dieser Server hat keine Anwendung bei Strava."
 not_linked = "Dieses Konto ist nicht mit Strava verknüpft."
+invalid_route = "Diese Datei ist keine Strecke, die das Spiel lesen kann."
 
 [js.download]
 megabytes = "{n} MB"
@@ -241,6 +248,10 @@ confirm_disable = "Das Konto von {name} deaktivieren?"
 confirm_delete = "Das Konto von {name} endgültig löschen?"
 confirm_suspend = "{name} aus dem Verzeichnis nehmen?"
 confirm_delete_listing = "{name} aus dem Verzeichnis löschen?"
+route_facts = "{km} km · {climb} Höhenmeter · {size} MB · {date}"
+route_remove = "Entfernen"
+route_choose = "Wähle zuerst eine Streckendatei."
+confirm_route_remove = "„{name}“ den Mitgliedern nicht mehr anbieten?"
 
 [js.admin.state]
 unverified = "Adresse zu bestätigen"

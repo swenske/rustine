@@ -78,6 +78,10 @@ pub struct ServerInfo {
     /// server's own at Strava.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strava: bool,
+    /// Whether this server shares routes with its members
+    /// (`rustine_net::routes`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routes: bool,
 }
 
 /// How a server takes new players.
@@ -290,6 +294,9 @@ pub enum ErrorCode {
     MissingPermission,
     /// The account is not linked with the site, or no longer.
     NotLinked,
+    /// Not a route file this server can share: not one at all, or one of
+    /// a format the game does not read.
+    InvalidRoute,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

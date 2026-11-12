@@ -50,6 +50,9 @@ pub struct Settings {
     /// This server's application at Strava, when it has one: its players
     /// can then link their account there.
     pub strava: Option<crate::strava::App>,
+    /// Where the files of the routes shared with the members are; none
+    /// shares no route.
+    pub routes_dir: Option<PathBuf>,
 }
 
 #[derive(Clone)]

@@ -119,6 +119,11 @@ requests = "Demandes en attente"
 no_requests = "Aucune demande en attente."
 accounts = "Comptes"
 directory = "Annuaire"
+routes = "Parcours partagés"
+routes_intro = "Les parcours proposés à tous les membres : leur jeu les télécharge et les tient à jour. Un fichier du même nom qu'un parcours déjà là le remplace."
+no_routes = "Aucun parcours partagé."
+route_file = "Fichier de parcours (.route.json)"
+route_send = "Ajouter ou remplacer"
 
 [web.reset]
 title = "Mot de passe"
@@ -177,6 +182,7 @@ rides = "Tes sorties"
 rides_what = "Quand une sortie se termine, ton jeu l'envoie au serveur, qui la garde : sa date, le parcours, et pour chaque seconde la distance, la vitesse, la puissance, la cadence, la fréquence cardiaque si tu portes une ceinture, l'altitude et la position sur le parcours."
 rides_who = "Elles ne sont montrées qu'à toi. Tu peux en supprimer une depuis le jeu, à tout moment."
 rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage, et sous leur titre une ligne qui dit qu'elles ont été faites avec Rustine, avec l'adresse de ce site. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
+rides_routes = "Les parcours que les administrateurs ajoutent sont proposés à tous les membres, dont le jeu les télécharge. Un parcours fait de la trace de quelqu'un montre à tous par où elle passe : un administrateur n'en ajoute un qu'avec l'accord de cette personne."
 how_long = "Combien de temps"
 how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
 how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
@@ -217,6 +223,7 @@ strava_refused = "Strava n'a pas voulu relier ce compte. Recommence depuis le je
 missing_permission = "Chez Strava, il faut laisser cochée la case qui permet d'ajouter des activités. Recommence depuis le jeu."
 strava_unavailable = "Ce serveur n'a pas d'application chez Strava."
 not_linked = "Ce compte n'est pas relié à Strava."
+invalid_route = "Ce fichier n'est pas un parcours que le jeu sait lire."
 
 [js.download]
 megabytes = "{n} Mo"
@@ -247,6 +254,10 @@ confirm_disable = "Désactiver le compte de {name} ?"
 confirm_delete = "Supprimer définitivement le compte de {name} ?"
 confirm_suspend = "Retirer {name} de l'annuaire ?"
 confirm_delete_listing = "Supprimer {name} de l'annuaire ?"
+route_facts = "{km} km · {climb} m de dénivelé · {size} Mo · {date}"
+route_remove = "Retirer"
+route_choose = "Choisis d'abord un fichier de parcours."
+confirm_route_remove = "Ne plus proposer « {name} » aux membres ?"
 
 [js.admin.state]
 unverified = "adresse à confirmer"

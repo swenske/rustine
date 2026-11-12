@@ -140,6 +140,7 @@ async fn serve(options: Options) -> Result<()> {
         handle,
         directory: options.directory,
         strava,
+        routes_dir: Some(options.data.join("routes")),
     };
     let state = AppState::new(conn, setup, settings, mailer)?;
     maintenance::spawn(state.clone(), backups);

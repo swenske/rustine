@@ -25,6 +25,7 @@ mod rider;
 mod route;
 mod scene;
 mod screenshot;
+mod shared_routes;
 mod traffic;
 mod trainer;
 mod ui;
@@ -241,7 +242,7 @@ fn main() {
             traffic::TrafficPlugin,
             trainer::TrainerPlugin,
             recorder::RecorderPlugin,
-            route::RoutePlugin,
+            (route::RoutePlugin, shared_routes::SharedRoutesPlugin),
             screenshot::ScreenshotPlugin,
             icon::IconPlugin,
             update::UpdatePlugin,

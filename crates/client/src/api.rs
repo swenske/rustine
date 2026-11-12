@@ -9,6 +9,7 @@ use rustine_net::api::{
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
+use rustine_net::routes::SharedRoute;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -214,6 +215,39 @@ impl Client {
 
     pub fn server_info(&self) -> Result<ServerInfo, ApiError> {
         self.get("/server", None)
+    }
+
+    /// For what takes minutes: the files of routes, on a slow line.
+    pub fn downloading(server: &str) -> Self {
+        Self::within(server, Duration::from_secs(900))
+    }
+
+    /// The routes the server shares with its members.
+    pub fn shared_routes(&self, token: &str) -> Result<Vec<SharedRoute>, ApiError> {
+        self.get("/routes", Some(token))
+    }
+
+    /// A shared route's file, as the server keeps it: gzipped.
+    pub fn shared_route(&self, token: &str, id: i64) -> Result<Vec<u8>, ApiError> {
+        let mut resp = self
+            .agent
+            .get(&self.url(&format!("/routes/{id}")))
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(ApiError::Refused {
+                status,
+                code: None,
+                message: String::new(),
+            });
+        }
+        resp.body_mut()
+            .with_config()
+            .limit(64 << 20)
+            .read_to_vec()
+            .map_err(|e| ApiError::Network(e.to_string()))
     }
 
     pub fn setup(&self, req: &SetupRequest) -> Result<Session, ApiError> {

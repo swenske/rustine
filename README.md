@@ -267,6 +267,13 @@ of its road is. Who rides without an account finds the same list: `--demo`
 alone opens it when there are routes, and `--route` also takes the name of
 one (`rustine --demo --route my-loop`). A route is ridden alone for now.
 
+A server can share routes with its members: an administrator adds a route
+file on the website's administration page (a file of the same name
+replaces the route), and every member's game downloads the routes it
+lacks when it logs in, keeps them, and lists them with its own; they stay
+there to be ridden offline. A route of the computer and one of the server
+of the same name and length are listed once.
+
 A ride starts at the edge of the road, a foot on the ground: the bike
 leaves when you pedal, and waits when you stop, even on a descent.
 
@@ -283,7 +290,8 @@ the file says of the land, the same at every ride. Only the cars come
 where a rider can ride.
 
 A route made from a loop around your home says where you live: keep it to
-yourself, or start the track somewhere else.
+yourself, or start the track somewhere else, and share someone's route on
+a server only with their consent.
 
 ### Devices
 

@@ -71,6 +71,7 @@ velodrome = "Velodrom von Lurenberg"
 velodrome_detail = "{lap}-m-Bahn"
 none = "Keine Strecke auf diesem Computer: Eine Strecke ist eine Datei, die in den Streckenordner gehört."
 open_folder = "Streckenordner öffnen"
+fetching = "Strecken vom Server: {done} von {total} heruntergeladen…"
 
 [country]
 listenbourg = "Listenbourg"

@@ -77,6 +77,8 @@ pub struct Course {
     /// The place just entered, and for how many seconds more it is
     /// announced.
     pub entered: Option<(String, f32)>,
+    /// The server's routes being fetched: how many are done, of how many.
+    pub fetching: Option<(usize, usize)>,
 }
 
 /// What a route's world is made of, to take it away after the ride.

@@ -1,5 +1,6 @@
 // The administrators' page: the accounts asked for, to approve or refuse,
-// and the others, to switch off, on, or remove.
+// and the others, to switch off, on, or remove; the routes shared with the
+// members, to add, replace or remove.
 //
 // Everything a person typed (names, messages) is put in the page as text,
 // never as HTML.
@@ -44,6 +45,61 @@ const action = (label, className, user, method, path, confirmation) =>
 const listingAction = (label, className, listing, method, path, confirmation) =>
   button(label, className, `@${listing.handle}`, () => directory(method, `/admin/instances/${listing.id}${path}`), confirmation);
 
+
+// The routes shared with the members, when this server shares some.
+async function routes() {
+  const answer = await api("GET", "/routes");
+  const section = document.getElementById("routes");
+  section.hidden = answer.status !== 200;
+  if (answer.status !== 200) return;
+  const list = document.getElementById("shared-routes");
+  list.replaceChildren();
+  for (const route of answer.body) {
+    const item = element("li");
+    const title = element("p", "who");
+    title.append(element("strong", null, route.name));
+    if (route.country) title.append(` · ${route.country}`);
+    const facts = t("admin.route_facts", {
+      km: (route.length_m / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 }),
+      climb: Math.round(route.climb_m).toLocaleString(LOCALE),
+      size: (route.size / 1048576).toLocaleString(LOCALE, { maximumFractionDigits: 1 }),
+      date: when(route.updated_at),
+    });
+    item.append(title, element("p", "meta", facts));
+    item.append(
+      buttons(
+        button(t("admin.route_remove"), "button quiet", route.name,
+          () => api("DELETE", `/admin/routes/${route.id}`),
+          t("admin.confirm_route_remove", { name: route.name })),
+      ),
+    );
+    list.append(item);
+  }
+  document.getElementById("no-routes").hidden = list.children.length > 0;
+}
+
+// Sends a route file as it is: it is shared, or replaces the one of its
+// name.
+onSubmit(document.getElementById("route-form"), async (form) => {
+  const file = form.get("file");
+  if (!file || !file.size) return t("admin.route_choose");
+  const response = await fetch("/api/v1/admin/routes", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Accept-Language": LANG, "Content-Type": "application/json" },
+    body: file,
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    // Not JSON: the refusal says so in general terms.
+  }
+  if (response.status >= 400) return refusal({ status: response.status, body });
+  document.getElementById("route-form").reset();
+  await routes();
+  return null;
+});
 
 // The directory's entries, when this server keeps one.
 async function instances() {
@@ -134,6 +190,7 @@ async function lists() {
     item.append(buttons(...row));
     accounts.append(item);
   }
+  await routes();
   await instances();
 }
 

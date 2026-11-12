@@ -71,6 +71,7 @@ velodrome = "Lurenberg velodrome"
 velodrome_detail = "{lap} m track"
 none = "No route on this computer: a route is a file to put in the routes folder."
 open_folder = "Open the routes folder"
+fetching = "Routes from the server: {done} of {total} downloaded…"
 
 [country]
 listenbourg = "Listenbourg"

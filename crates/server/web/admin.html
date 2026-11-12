@@ -44,6 +44,20 @@
       <h2>{{admin.accounts}}</h2>
       <ul class="people" id="accounts"></ul>
 
+      <div id="routes" hidden>
+        <h2>{{admin.routes}}</h2>
+        <p class="note">{{admin.routes_intro}}</p>
+        <p class="note" id="no-routes" hidden>{{admin.no_routes}}</p>
+        <ul class="people" id="shared-routes"></ul>
+        <form id="route-form">
+          <label>{{admin.route_file}}
+            <input name="file" type="file" accept=".json,application/json" required>
+          </label>
+          <p class="error" hidden></p>
+          <p><button class="button" type="submit">{{admin.route_send}}</button></p>
+        </form>
+      </div>
+
       <div id="directory" hidden>
         <h2>{{admin.directory}}</h2>
         <ul class="people" id="listings"></ul>

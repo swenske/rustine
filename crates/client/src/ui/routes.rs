@@ -166,6 +166,13 @@ pub fn routes(
                 }
             }
         });
+        if let Some((done, total)) = course.fetching {
+            ui.label(
+                RichText::new(tr!("routes.fetching", done = done, total = total))
+                    .small()
+                    .color(MUTED),
+            );
+        }
         for group in groups(&course.found, sort, |key| t(key).to_string()) {
             ui.add_space(6.0);
             ui.label(RichText::new(t(group.key)).strong().color(MUTED));

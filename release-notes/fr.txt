@@ -1,1 +1,2 @@
+Les parcours partagés par le serveur arrivent dans le jeu : il télécharge à la connexion ceux qui lui manquent, les tient à jour, et ils restent là pour rouler hors ligne.
 En démo, les touches haut et bas changent la puissance simulée.

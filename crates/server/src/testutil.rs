@@ -121,6 +121,32 @@ impl TestServer {
         }
     }
 
+    /// An API call with a body sent as it is (a file), and a bearer token.
+    pub async fn send(&self, method: &str, path: &str, token: &str, body: Vec<u8>) -> Answer {
+        let req = Request::builder()
+            .method(method)
+            .uri(format!("{}{path}", rustine_net::api::PREFIX))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let resp = self.app.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        let body = resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        Answer {
+            status,
+            headers,
+            body,
+        }
+    }
+
     pub async fn get(&self, path: &str) -> Answer {
         self.request("GET", path, &[], None).await
     }

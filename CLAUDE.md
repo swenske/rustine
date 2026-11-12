@@ -93,6 +93,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   each ride itself, so one sent twice is kept once; the samples are
   stored compressed beside what they add up to; a rider's rides are shown
   to nobody else, administrators included (somebody else's is a 404).
+  `api/routes.rs` shares routes with the members
+  (`rustine_net::routes`): an administrator sends a route file from the
+  website's admin page, the server reads it as the game does
+  (`rustine_world`) and keeps it gzipped in the data directory
+  (`routes/`, out of the database and its daily copies); a file of the
+  same name replaces the route. Members list them and download them,
+  nobody else.
   What a server stores about people is said on its privacy page
   (`web.privacy` in the catalogues): a change to one is a change to the
   other.
@@ -122,7 +129,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`rides/<id>.rec` in the data directory), locked while it is written,
   sent when the ride ends or at the next login, and deleted once the
   server has it; a journal is only ever sent to the server and the
-  account it was ridden for. `ui/settings.rs` is where a player links
+  account it was ridden for.
+  `shared_routes.rs` brings the server's routes when a session starts:
+  kept per server in the data directory (`routes/<server>/`), a file
+  renamed into place only once it is byte for byte the one listed, and
+  listed with this computer's routes (one of the same name and length
+  is this computer's), offline too. `ui/settings.rs` is where a player links
   Strava: the game opens the address the server gives only when it is
   Strava's own, and never sees a token. Its other page is the video
   settings (`config::Video`, kept on the computer, reached from the foot

@@ -1,0 +1,151 @@
+//! Routes shared with the members, as an administrator and a member meet
+//! them: added from the website, listed and downloaded by a game.
+
+use axum::http::StatusCode;
+use rustine_net::api::{ErrorBody, ErrorCode, Registration, ServerInfo};
+use rustine_net::routes::SharedRoute;
+use sha2::{Digest, Sha256};
+
+use super::flows::SITE;
+use super::routes::unpack;
+use crate::state::Settings;
+use crate::testutil::{TestServer, parse};
+
+/// A route of a village that does not exist (the importer's own test):
+/// nobody's track.
+const VILLAGE: &[u8] = include_bytes!("../../../../scripts/tests/village.route.json");
+
+fn sharing(dir: &std::path::Path) -> TestServer {
+    TestServer::with(Settings {
+        name: "Test".into(),
+        public_url: Some(SITE.into()),
+        registration: Registration::Approval,
+        routes_dir: Some(dir.to_path_buf()),
+        ..Settings::default()
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn code(body: &[u8]) -> Option<ErrorCode> {
+    serde_json::from_slice::<ErrorBody>(body).ok()?.code
+}
+
+#[tokio::test]
+async fn an_administrator_shares_a_route_and_every_member_gets_it() {
+    let dir = std::env::temp_dir().join(format!("rustine-routes-{}", std::process::id()));
+    let server = sharing(&dir);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+
+    // The server says it shares routes.
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).routes);
+
+    // Nobody but a member sees the list; only an administrator adds.
+    let (status, _) = server.call("GET", "/routes", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let refused = server
+        .send("POST", "/admin/routes", &lea.token, VILLAGE.to_vec())
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+
+    // What is not a route file is refused, and nothing is kept.
+    for junk in [b"not json".to_vec(), br#"{"format":1}"#.to_vec()] {
+        let refused = server
+            .send("POST", "/admin/routes", &admin.token, junk)
+            .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+        assert_eq!(code(&refused.body), Some(ErrorCode::InvalidRoute));
+    }
+
+    // Shared: named and measured as the file says, with its fingerprint.
+    let added = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED);
+    let route: SharedRoute = serde_json::from_slice(&added.body).unwrap();
+    let summary = rustine_world::Route::summary(std::str::from_utf8(VILLAGE).unwrap()).unwrap();
+    assert_eq!(route.name, summary.name);
+    assert_eq!(route.length_m, summary.length);
+    assert_eq!(route.sha256, hex(&Sha256::digest(VILLAGE)));
+    assert_eq!(route.size, VILLAGE.len() as u64);
+
+    // A member's game lists it, and downloads the very same file.
+    let (status, list) = server.call("GET", "/routes", Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let list: Vec<SharedRoute> = parse(list);
+    assert_eq!(list, vec![route.clone()]);
+    let file = server
+        .request(
+            "GET",
+            &format!("/api/v1/routes/{}", route.id),
+            &[("authorization", &format!("Bearer {}", lea.token))],
+            None,
+        )
+        .await;
+    assert_eq!(file.status, StatusCode::OK);
+    assert_eq!(file.header("content-type"), "application/gzip");
+    assert_eq!(unpack(&file.body).unwrap(), VILLAGE);
+
+    // Added again under the same name: the same route, replaced.
+    let again = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    let replaced: SharedRoute = serde_json::from_slice(&again.body).unwrap();
+    assert_eq!(replaced.id, route.id);
+    let (_, list) = server.call("GET", "/routes", Some(&lea.token), None).await;
+    assert_eq!(parse::<Vec<SharedRoute>>(list).len(), 1);
+
+    // A route file is far larger than what the server takes elsewhere.
+    let mut larger: serde_json::Value = serde_json::from_slice(VILLAGE).unwrap();
+    larger["padding"] = "x".repeat(1 << 20).into();
+    let larger = serde_json::to_vec(&larger).unwrap();
+    let added = server
+        .send("POST", "/admin/routes", &admin.token, larger.clone())
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED);
+    let replaced: SharedRoute = serde_json::from_slice(&added.body).unwrap();
+    assert_eq!(
+        (replaced.id, replaced.size),
+        (route.id, larger.len() as u64)
+    );
+    let file = server
+        .request(
+            "GET",
+            &format!("/api/v1/routes/{}", route.id),
+            &[("authorization", &format!("Bearer {}", lea.token))],
+            None,
+        )
+        .await;
+    assert_eq!(unpack(&file.body).unwrap(), larger);
+
+    // Removed: gone from the list, its file gone from the disk.
+    let path = format!("/admin/routes/{}", route.id);
+    let (status, _) = server.call("DELETE", &path, Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = server.call("DELETE", &path, Some(&admin.token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = server.call("GET", "/routes", Some(&lea.token), None).await;
+    assert!(parse::<Vec<SharedRoute>>(list).is_empty());
+    let (status, _) = server
+        .call(
+            "GET",
+            &format!("/routes/{}", route.id),
+            Some(&lea.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_server_without_a_place_for_them_shares_none() {
+    let server = TestServer::new();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(!parse::<ServerInfo>(info).routes);
+}

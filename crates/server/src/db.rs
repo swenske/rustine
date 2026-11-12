@@ -161,6 +161,22 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX activity_exports_due ON activity_exports(state, next_try_at);
 ",
+    // The routes the administrators share with the members: what the list
+    // says of each; the files themselves are in the data directory
+    // (`routes/<id>.route.json.gz`), out of the daily copies.
+    "
+    CREATE TABLE routes (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT NOT NULL UNIQUE,
+        country    TEXT,
+        length_m   REAL NOT NULL,
+        climb_m    REAL NOT NULL,
+        sha256     TEXT NOT NULL,
+        size       INTEGER NOT NULL,
+        added_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_at INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1284,6 +1300,72 @@ pub fn purge_expired_sessions(conn: &Connection) -> Result<usize> {
     Ok(conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now()])?)
 }
 
+/// The routes shared with the members, by name.
+pub fn routes(conn: &Connection) -> Result<Vec<rustine_net::routes::SharedRoute>> {
+    let mut query = conn.prepare(
+        "SELECT id, name, country, length_m, climb_m, sha256, size, updated_at
+         FROM routes ORDER BY name",
+    )?;
+    let rows = query.query_map([], route_of)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn route(conn: &Connection, id: i64) -> Result<Option<rustine_net::routes::SharedRoute>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, name, country, length_m, climb_m, sha256, size, updated_at
+             FROM routes WHERE id = ?1",
+            [id],
+            route_of,
+        )
+        .optional()?)
+}
+
+fn route_of(row: &rusqlite::Row) -> rusqlite::Result<rustine_net::routes::SharedRoute> {
+    Ok(rustine_net::routes::SharedRoute {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        country: row.get(2)?,
+        length_m: row.get::<_, f64>(3)? as f32,
+        climb_m: row.get::<_, f64>(4)? as f32,
+        sha256: row.get(5)?,
+        size: row.get::<_, i64>(6)?.max(0) as u64,
+        updated_at: row.get(7)?,
+    })
+}
+
+/// Shares a route, or replaces the one of the same name: its number.
+pub fn put_route(
+    conn: &Connection,
+    route: &rustine_net::routes::SharedRoute,
+    by: i64,
+) -> Result<i64> {
+    Ok(conn.query_row(
+        "INSERT INTO routes (name, country, length_m, climb_m, sha256, size, added_by, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(name) DO UPDATE SET country = excluded.country,
+             length_m = excluded.length_m, climb_m = excluded.climb_m,
+             sha256 = excluded.sha256, size = excluded.size,
+             added_by = excluded.added_by, updated_at = excluded.updated_at
+         RETURNING id",
+        rusqlite::params![
+            route.name,
+            route.country,
+            f64::from(route.length_m),
+            f64::from(route.climb_m),
+            route.sha256,
+            route.size as i64,
+            by,
+            route.updated_at
+        ],
+        |row| row.get(0),
+    )?)
+}
+
+/// Stops sharing a route: whether there was one.
+pub fn delete_route(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.execute("DELETE FROM routes WHERE id = ?1", [id])? > 0)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

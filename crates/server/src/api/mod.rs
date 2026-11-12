@@ -8,6 +8,9 @@ mod connections;
 #[cfg(test)]
 mod flows;
 mod register;
+mod routes;
+#[cfg(test)]
+mod routes_flows;
 mod server;
 mod session;
 #[cfg(test)]
@@ -69,6 +72,15 @@ pub fn router() -> Router<AppState> {
         .route("/connections/strava/link", post(connections::link))
         .route("/connections/strava/pending", post(connections::pending))
         .route("/connections/strava/callback", post(connections::callback))
+        // Routes are shared as files of several megabytes: only adding
+        // one takes more than the server's small bodies.
+        .route("/routes", get(routes::list))
+        .route("/routes/{id}", get(routes::file))
+        .route(
+            "/admin/routes",
+            post(routes::add).layer(DefaultBodyLimit::max(routes::MAX_BODY_BYTES)),
+        )
+        .route("/admin/routes/{id}", delete(routes::remove))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))

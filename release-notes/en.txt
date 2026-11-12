@@ -1,1 +1,2 @@
+Routes shared by the server come to the game: it downloads the ones it lacks when you log in, keeps them up to date, and they stay there to ride offline.
 In the demo, the Up and Down keys change the simulated power.
