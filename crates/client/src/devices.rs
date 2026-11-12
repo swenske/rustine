@@ -1,16 +1,21 @@
 //! The bike's devices, as the game sees them: latest trainer readings,
-//! heart rate, Zwift controller state, connection status.
+//! heart rate, Zwift controller state, connection status; and what the
+//! game wants of the trainer ([`Devices::wish`]), which the feed only
+//! writes to it once the player asked for its resistance.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use bevy::app::{AppExit, OnAppExitSystems};
 use bevy::prelude::*;
+use rustine_hub::control::{Protocol, Wish};
 use rustine_hub::feed::{Event, Feed};
 use rustine_proto::DeviceKind;
-use rustine_proto::zwift::{AnalogInput, RideState};
+use rustine_proto::zwift::{AnalogInput, RideState, Shifter};
 
 use crate::Args;
 use crate::i18n::{t, tr};
+use crate::trainer::Gear;
 
 /// Readings older than this are treated as gone (the trainer stopped
 /// talking).
@@ -35,6 +40,13 @@ pub struct Devices {
     cadence_rpm: Option<(f64, f32)>,
     heart_rate: Option<(f64, u16)>,
     ride: HashMap<String, RideState>,
+    /// How the trainer is driven; none while it is only read.
+    pub control: Option<Protocol>,
+    /// The virtual gear, on a trainer that has them.
+    pub gear: Gear,
+    shifter: Shifter,
+    /// Gears asked for with the shifters since the ride last looked.
+    shifts: i32,
 }
 
 impl Devices {
@@ -57,6 +69,24 @@ impl Devices {
     /// Whether the game looks for devices at all.
     pub fn bluetooth_on(&self) -> bool {
         self.feed.is_some()
+    }
+
+    /// Whether the trainer shifts virtual gears.
+    pub fn gears(&self) -> bool {
+        self.control.is_some_and(Protocol::gears)
+    }
+
+    /// The gears asked for with the Ride's shifters since the last call:
+    /// -1 a gear easier, +1 harder.
+    pub fn take_shifts(&mut self) -> i32 {
+        std::mem::take(&mut self.shifts)
+    }
+
+    /// What the game wants of the trainer from now on.
+    pub fn wish(&self, wish: Wish) {
+        if let Some(Ok(feed)) = self.feed.as_ref().map(Mutex::lock) {
+            feed.wish(wish);
+        }
     }
 
     /// The paddles: how far each is pulled out and how hard any is pushed
@@ -84,7 +114,17 @@ impl Plugin for DevicesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Devices>()
             .add_systems(Startup, start)
-            .add_systems(PreUpdate, drain);
+            .add_systems(PreUpdate, drain)
+            .add_systems(Last, stop.in_set(OnAppExitSystems));
+    }
+}
+
+/// The game ends: the trainer is handed back and every device let go
+/// now, while the game waits for it, rather than whenever what is left
+/// of the game goes.
+fn stop(mut exits: MessageReader<AppExit>, mut devices: ResMut<Devices>) {
+    if exits.read().next().is_some() {
+        drop(devices.feed.take());
     }
 }
 
@@ -116,6 +156,10 @@ fn drain(time: Res<Time<Real>>, mut devices: ResMut<Devices>) {
             Event::Disconnected { device } => {
                 info!("bluetooth: lost {} ({:?})", device.name, device.kind)
             }
+            Event::Control { device, protocol } => match protocol {
+                Some(p) => info!("trainer: {} driven ({p:?})", device.name),
+                None => info!("trainer: {} only read", device.name),
+            },
             _ => {}
         }
         match event {
@@ -135,7 +179,10 @@ fn drain(time: Res<Time<Real>>, mut devices: ResMut<Devices>) {
             Event::Disconnected { device } => {
                 devices.status = tr!("devices.disconnected", name = device.name);
                 match device.kind {
-                    DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => devices.trainer = None,
+                    DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                        devices.trainer = None;
+                        devices.control = None;
+                    }
                     DeviceKind::ZwiftController(t) => {
                         let label = t.label();
                         devices.controllers.retain(|c| c != label);
@@ -155,9 +202,14 @@ fn drain(time: Res<Time<Real>>, mut devices: ResMut<Devices>) {
             Event::HeartRate { bpm } => devices.heart_rate = Some((now, bpm)),
             Event::Ride { from, state } => {
                 devices.ride.insert(from.to_string(), state);
+                // The left controller relays the right one: a press is
+                // counted once, however many report it.
+                let held = devices.ride.values().fold(0, |all, s| all | s.pressed);
+                let shift = devices.shifter.shift(held);
+                devices.shifts += shift;
             }
-            // Nothing asks the feed to drive the trainer yet.
-            Event::Control { .. } | Event::Raw { .. } => {}
+            Event::Control { protocol, .. } => devices.control = protocol,
+            Event::Raw { .. } => {}
         }
     }
 }

@@ -25,6 +25,7 @@ mod route;
 mod scene;
 mod screenshot;
 mod traffic;
+mod trainer;
 mod ui;
 mod update;
 mod velodrome;
@@ -122,7 +123,8 @@ pub struct Args {
     /// `unverified`, `pending`, `directory`, `locker`, `routes`, `rides`
     /// (the menu of somebody who rode), `activity`, `settings` or
     /// `settings-new` (before Strava is linked), `video` (the video
-    /// settings, without an account) or `settings-video`; `ride` starts a ride as
+    /// settings, without an account), `trainer` (the trainer's, the same)
+    /// or `settings-video`; `ride` starts a ride as
     /// soon as the menu is reached, `latest` opens the latest ride,
     /// `connections` the account's settings. Development builds only.
     #[cfg(debug_assertions)]
@@ -224,6 +226,7 @@ fn main() {
             presence::PresencePlugin,
             life::LifePlugin,
             traffic::TrafficPlugin,
+            trainer::TrainerPlugin,
             recorder::RecorderPlugin,
             route::RoutePlugin,
             screenshot::ScreenshotPlugin,

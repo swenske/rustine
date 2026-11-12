@@ -1,4 +1,5 @@
-//! What the rider sees while riding: power, cadence, speed, laps.
+//! What the rider sees while riding: power, cadence, speed, the virtual
+//! gear, laps.
 
 use bevy_egui::egui::{self, Align2, Color32, CornerRadius, RichText};
 
@@ -8,6 +9,7 @@ use crate::i18n::{number, t, tr, trn};
 use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 use crate::route::Course;
+use crate::trainer::Gear;
 use rustine_world::Surface;
 
 /// Riders named in the list of who is on the track.
@@ -77,6 +79,15 @@ pub fn hud(
                             ui.horizontal(|ui| {
                                 ui.label(big(value));
                                 ui.label(unit(u));
+                            });
+                        });
+                    }
+                    if devices.gears() {
+                        ui.vertical(|ui| {
+                            ui.label(label(t("hud.gear")));
+                            ui.horizontal(|ui| {
+                                ui.label(big(devices.gear.0.to_string()));
+                                ui.label(unit(&format!("/ {}", Gear::COUNT)));
                             });
                         });
                     }
@@ -228,10 +239,11 @@ pub fn hud(
         PowerSource::Simulated => t("hud.source_simulated").to_string(),
         PowerSource::Keyboard => t("hud.source_keyboard").to_string(),
     };
-    let hint = if quits {
-        t("hud.hint_quit")
-    } else {
-        t("hud.hint_menu")
+    let hint = match (quits, devices.gears()) {
+        (true, false) => t("hud.hint_quit"),
+        (false, false) => t("hud.hint_menu"),
+        (true, true) => t("hud.hint_quit_gears"),
+        (false, true) => t("hud.hint_menu_gears"),
     };
     if let Some(route) = &course.route {
         // The place just entered, as a road sign would say it.

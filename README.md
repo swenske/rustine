@@ -20,16 +20,19 @@ friends, and send your rides to Strava.
 - **`rustine-hub`**, a command-line tool that finds the controllers, trainers
   and sensors around the bike and records what they send.
 
-The trainer is only read for now: its resistance does not follow the game
-yet.
+Once asked to, in the settings, the game sets the trainer's resistance
+from the road: the grade on any FTMS trainer, and 24 virtual gears on a
+trainer that speaks Zwift's protocol (the Wahoo KICKR CORE with the Zwift
+Cog, for one), shifted with the Zwift Ride.
 
 ## Hardware
 
 | Device | Firmware | Status |
 |---|---|---|
 | Zwift Ride controllers (V1) | 1.2.0 | buttons and paddles decoded |
-| Wahoo KICKR CORE (Zwift One, Zwift Cog) | 1.5.36 | power, cadence and speed read |
-| Any FTMS trainer, BLE power meter, BLE heart rate strap | – | standard profiles, decoded |
+| Wahoo KICKR CORE (Zwift One, Zwift Cog) | 1.5.36 | power, cadence and speed read; grade and 24 virtual gears through Zwift's protocol |
+| Any FTMS trainer | – | power, cadence and speed read; grade through FTMS simulation |
+| BLE power meter, BLE heart rate strap | – | standard profiles, decoded |
 
 > **Do not update your Zwift Ride controllers past firmware 1.2.0** (nor use a
 > Click V2): later firmware only works with an app after a handshake that
@@ -187,6 +190,16 @@ connected, to try the controllers without pedalling). Pull a Zwift Ride
 paddle out to change line (left: down towards the inside, right: up the
 banking), push one in to brake; on a keyboard, Left/Right and Space.
 
+"Home-trainer", at the bottom of every menu, is where the trainer's
+resistance is asked to follow the road; until then nothing is ever written
+to it. The trainer then feels the road's grade, times a difficulty (half
+of it at first, as in Zwift; the game's speed always follows the real
+grade). On a trainer that speaks Zwift's protocol it also has 24 virtual
+gears, from gear 12: the shifters on the inside of the Ride's hoods shift
+them, left for easier and right for harder (+ and - on a keyboard), and
+the trainer works the resistance out itself. Unticking the box, or
+quitting, hands the trainer back. Not in a demo, nor with simulated power.
+
 "Vidéo", at the bottom of every menu, sets the window (full screen, also
 with F11; size; vertical sync) and what the picture is made with
 (anti-aliasing, lens blur, ambient occlusion, shafts of sunlight, shadows,
@@ -315,10 +328,10 @@ the trainer answers is shown, and recorded as `dump` records
 1. **Devices** *(done)*: Ride controllers decoded (buttons, paddles,
    battery) and trainer read (power, cadence, speed), tested against real
    captures, on Linux and Windows.
-2. **Riding** *(physics done)*: speed from power on any grade; next,
-   virtual shifting on the trainer, through
-   FTMS simulation first, then Zwift's own trainer protocol, which handles
-   gear changes in the trainer itself.
+2. **Riding** *(done)*: speed from power on any grade; the trainer's
+   resistance from the road, through FTMS simulation, and virtual
+   shifting through Zwift's own trainer protocol, which handles gear
+   changes in the trainer itself.
 3. **Rides out** *(started)*: rides kept with the account, saved as FIT
    files marked as virtual rides, and sent to Strava *(done)*. Strava's
    OAuth needs a client secret that an open-source app cannot ship, so the

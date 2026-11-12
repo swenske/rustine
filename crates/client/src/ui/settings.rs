@@ -1,9 +1,11 @@
-//! Paramètres, in two pages. "Sorties": where the player's rides go on
+//! Paramètres, in three pages. "Sorties": where the player's rides go on
 //! to (Strava, when the server has an application there), and whether
 //! what goes says where the ride went; it takes an account. "Vidéo": the
 //! window and what the picture is made with (`config::Video`), kept on
-//! this computer and followed at once; it is reached from the foot of
-//! every menu, account or not.
+//! this computer and followed at once. "Home-trainer": whether its
+//! resistance follows the road, how much of the grade it makes felt, and
+//! how the trainer is driven (`config::Trainer`, `trainer.rs`). The last
+//! two are reached from the foot of every menu, account or not.
 //!
 //! Linking an account happens in the browser: this screen asks the
 //! server for the way to Strava, opens it, and waits for the link to
@@ -19,9 +21,12 @@ use super::{Reply, Ui};
 use crate::Screen;
 use crate::api::Client;
 use crate::config::{AntiAliasing, Config, DlssMode};
+use crate::devices::Devices;
 use crate::i18n::{t, tr};
 use crate::raytracing::RayTracing;
+use crate::trainer::Gear;
 use crate::video::Display;
+use rustine_hub::control::Protocol;
 
 /// Strava's own orange, for what leads there.
 pub const STRAVA: Color32 = Color32::from_rgb(0xfc, 0x52, 0x00);
@@ -38,6 +43,8 @@ pub enum Tab {
     Rides,
     /// The window and the picture.
     Video,
+    /// The trainer's resistance.
+    Trainer,
 }
 
 /// What this screen knows.
@@ -120,6 +127,45 @@ fn dlss_name(mode: DlssMode) -> &'static str {
 
 /// The page of the window and the picture. What it changes goes into
 /// `config`, which the caller saves.
+/// The trainer's page: what the player wants of it, and what it is.
+fn trainer_page(ui: &mut egui::Ui, config: &mut Config, devices: &Devices, demo: bool) {
+    let quiet = |ui: &mut egui::Ui, text: &str| {
+        ui.add(egui::Label::new(RichText::new(text).small().color(MUTED)).wrap());
+    };
+    let title = |ui: &mut egui::Ui, text: &str| {
+        ui.label(RichText::new(text).strong().color(MUTED));
+    };
+    let trainer = &mut config.trainer;
+    title(ui, t("trainer.resistance_title"));
+    ui.checkbox(&mut trainer.resistance, t("trainer.resistance"));
+    quiet(ui, t("trainer.resistance_hint"));
+    ui.add_space(4.0);
+    ui.add_enabled_ui(trainer.resistance, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(t("trainer.difficulty"));
+            ui.add(egui::Slider::new(&mut trainer.difficulty_pct, 0..=100).suffix(" %"));
+        });
+        quiet(ui, t("trainer.difficulty_hint"));
+    });
+    ui.add_space(8.0);
+    title(ui, t("trainer.state"));
+    let state = match (&devices.trainer, devices.control) {
+        _ if !devices.bluetooth_on() => t("trainer.no_bluetooth").to_string(),
+        (None, _) => t("trainer.none").to_string(),
+        (Some(name), Some(Protocol::Zwift)) => {
+            tr!("trainer.zwift", name = name, gears = Gear::COUNT)
+        }
+        (Some(name), Some(Protocol::Ftms)) => tr!("trainer.ftms", name = name),
+        (Some(name), None) if demo => tr!("trainer.demo", name = name),
+        (Some(name), None) if trainer.resistance => tr!("trainer.taking", name = name),
+        (Some(name), None) => tr!("trainer.read", name = name),
+    };
+    ui.add(egui::Label::new(state).wrap());
+    if devices.gears() {
+        quiet(ui, t("trainer.gears_hint"));
+    }
+}
+
 fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_forced: bool) {
     let quiet = |ui: &mut egui::Ui, text: &str| {
         ui.label(RichText::new(text).small().color(MUTED));
@@ -307,12 +353,15 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
     ui.add_space(8.0);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn settings(
     ctx: &egui::Context,
     state: &mut Ui,
     config: &mut Config,
     display: &Display,
     low_forced: bool,
+    devices: &Devices,
+    demo: bool,
     footer: &Footer,
     next: &mut NextState<Screen>,
 ) -> Option<FooterAction> {
@@ -320,12 +369,11 @@ pub fn settings(
     let busy = state.busy();
     // The page of the rides is an account's, on a server that keeps them.
     let rides = state.user.is_some() && state.keeps_rides();
-    let tab = if rides {
-        state.settings.tab
-    } else {
-        Tab::Video
+    let tab = match state.settings.tab {
+        Tab::Rides if !rides => Tab::Video,
+        tab => tab,
     };
-    let before = (config.video, config.low_graphics);
+    let before = (config.video, config.low_graphics, config.trainer);
     if let Some(url) = state.settings.open.take() {
         // A local stand-in for Strava is fine where the game is built to
         // be tried; a player's game goes to Strava or nowhere.
@@ -355,14 +403,20 @@ pub fn settings(
     let subtitle = match tab {
         Tab::Rides => t("settings.subtitle"),
         Tab::Video => t("video.subtitle"),
+        Tab::Trainer => t("trainer.subtitle"),
     };
     let action = card(ctx, t("settings.title"), subtitle, footer, |ui| {
-        if rides {
+        {
             ui.horizontal(|ui| {
-                for (page, name) in [
+                let pages = [
                     (Tab::Rides, t("settings.tab_rides")),
                     (Tab::Video, t("settings.tab_video")),
-                ] {
+                    (Tab::Trainer, t("settings.tab_trainer")),
+                ];
+                for (page, name) in pages
+                    .into_iter()
+                    .filter(|(page, _)| rides || *page != Tab::Rides)
+                {
                     let name = if page == tab {
                         RichText::new(name).strong().color(Color32::WHITE)
                     } else {
@@ -377,6 +431,13 @@ pub fn settings(
         }
         if tab == Tab::Video {
             video_page(ui, config, display, low_forced);
+            if ui.button(t("common.back")).clicked() {
+                asked = Asked::Back;
+            }
+            return;
+        }
+        if tab == Tab::Trainer {
+            trainer_page(ui, config, devices, demo);
             if ui.button(t("common.back")).clicked() {
                 asked = Asked::Back;
             }
@@ -464,7 +525,7 @@ pub fn settings(
             }
         });
     });
-    if before != (config.video, config.low_graphics) {
+    if before != (config.video, config.low_graphics, config.trainer) {
         let _ = config.save();
     }
     let session = config.server.clone().zip(config.token.clone());

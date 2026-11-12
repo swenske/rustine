@@ -55,6 +55,8 @@ pub fn style(ctx: &egui::Context) {
 pub struct Footer {
     /// The way to the video settings: not where one already is there.
     pub video: bool,
+    /// The way to the trainer's: the same.
+    pub trainer: bool,
 }
 
 /// What the player asked for in a card's last line.
@@ -63,6 +65,8 @@ pub enum FooterAction {
     OpenLogs,
     /// The settings of the window and the picture.
     OpenVideo,
+    /// The trainer's.
+    OpenTrainer,
     SetLanguage(Lang),
 }
 
@@ -115,6 +119,14 @@ pub fn card(
                                 .clicked()
                         {
                             action = Some(FooterAction::OpenVideo);
+                        }
+                        if footer.trainer
+                            && ui
+                                .link(small(t("footer.trainer")))
+                                .on_hover_text(t("footer.trainer_hint"))
+                                .clicked()
+                        {
+                            action = Some(FooterAction::OpenTrainer);
                         }
                         // The languages, each under its own name.
                         ui.spacing_mut().item_spacing.x = 8.0;

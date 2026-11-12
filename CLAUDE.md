@@ -163,6 +163,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   features are listed
   one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
   feature to add there, and megabytes in every download.
+  `trainer.rs` is what the game asks of the trainer, every frame (the
+  feed writes only what changed): the road's grade around the rider times
+  the difficulty, flat outside a ride, and the virtual gear, which
+  `devices.rs` counts from the Ride's shifters; the gear is shown where the
+  trainer has them (Zwift's protocol). The game's speed comes from the
+  power as ever, never from the trainer's.
   `life.rs` puts life around the road and the track (people, dogs, cows,
   cars, tractors, birds, squirrels, an airliner): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so
@@ -220,13 +226,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 
 ## Hardware safety
 
-- Nothing writes to a trainer unless the user asked for that command. `dump`
-  only listens to trainers; its only write is `RideOn` to Zwift controllers.
+- Nothing writes to a trainer unless the user asked for that command: in
+  the game, ticking "the trainer follows the grade" (`config::Trainer`, off
+  at first, never in `--demo` nor with `--simulate-power`); on the command
+  line, `rustine-hub trainer`. `dump` only listens to trainers; its only
+  write is `RideOn` to Zwift controllers.
 - Never suggest or perform a controller firmware update: Zwift Ride firmware
   newer than 1.2.0 is locked to Zwift.
-- When Zwift-protocol virtual shifting gets implemented, turn it off when
-  the app stops or the trainer disconnects (KICKR CORE firmware 1.5.36 fixed
-  a bug where it stayed on).
+- Zwift-protocol virtual shifting ends when the game stops, when the box is
+  unticked and when the trainer disconnects: the trainer is disconnected,
+  FTMS reset first (`hub/src/control.rs`; KICKR CORE firmware 1.5.36 fixed a
+  bug where the mode outlived the app). That stays true.
 
 ## Licence
 

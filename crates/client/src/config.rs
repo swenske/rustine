@@ -140,6 +140,28 @@ impl Default for Video {
     }
 }
 
+/// What the game does with the trainer, kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trainer {
+    /// The trainer's resistance follows the road (and, on a trainer that
+    /// speaks Zwift's protocol, the virtual gear): nothing is written to
+    /// a trainer before the player asks for it here.
+    pub resistance: bool,
+    /// How much of the road's grade the trainer makes felt, percent: as
+    /// in Zwift, half at first.
+    pub difficulty_pct: u8,
+}
+
+impl Default for Trainer {
+    fn default() -> Self {
+        Self {
+            resistance: false,
+            difficulty_pct: 50,
+        }
+    }
+}
+
 #[derive(Resource, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -172,6 +194,9 @@ pub struct Config {
     /// The window and the picture.
     #[serde(default)]
     pub video: Video,
+    /// The trainer's resistance.
+    #[serde(default)]
+    pub trainer: Trainer,
 }
 
 fn path() -> Option<PathBuf> {
@@ -227,6 +252,23 @@ mod tests {
         // It comes back as it was written.
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.video, video);
+    }
+
+    #[test]
+    fn the_trainer_is_only_read_until_the_player_says_otherwise() {
+        // A file from before: nothing is written to the trainer.
+        let config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        assert_eq!(config.trainer, Trainer::default());
+        assert!(!config.trainer.resistance);
+        assert_eq!(config.trainer.difficulty_pct, 50);
+        // What a file says is kept, and what it does not say is a first
+        // start's.
+        let config: Config =
+            serde_json::from_str(r#"{"trainer":{"resistance":true,"gears":"zwift"}}"#).unwrap();
+        assert!(config.trainer.resistance);
+        assert_eq!(config.trainer.difficulty_pct, 50);
+        let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(again.trainer, config.trainer);
     }
 
     #[test]

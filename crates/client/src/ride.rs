@@ -3,7 +3,7 @@
 //! Power comes from the trainer when one is connected. Without one, the
 //! arrow keys set it (or it is simulated in demo mode). Outside a ride the
 //! rider keeps circling at an easy pace, as a backdrop for the menus.
-//! The trainer is only read: its resistance is not controlled yet.
+//! What the trainer's resistance does is `trainer.rs`'s.
 
 use std::f32::consts::TAU;
 

@@ -12,6 +12,9 @@ mod settings;
 mod theme;
 mod update;
 
+/// What the physics weighs a rider who did not say, kg.
+pub use locker::DEFAULT_WEIGHT_KG;
+
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -370,9 +373,13 @@ fn first_screen(
             next.set(Screen::Routes);
             return;
         }
-        if screen == "video" {
+        if screen == "video" || screen == "trainer" {
             // As from the foot of the first screen: no account.
-            ui.settings.tab = settings::Tab::Video;
+            ui.settings.tab = if screen == "video" {
+                settings::Tab::Video
+            } else {
+                settings::Tab::Trainer
+            };
             ui.settings.back = Some(Screen::Connect);
             next.set(Screen::Settings);
             return;
@@ -768,6 +775,8 @@ fn draw(
         // Not where one is already there, nor over an update.
         video: !updater.busy()
             && !(here == Screen::Settings && ui_state.settings.tab == settings::Tab::Video),
+        trainer: !updater.busy()
+            && !(here == Screen::Settings && ui_state.settings.tab == settings::Tab::Trainer),
     };
     // An update has the screen until it is done or declined, but never
     // during a ride.
@@ -982,6 +991,8 @@ fn draw(
             &mut config,
             &display,
             args.low,
+            &devices,
+            args.demo || args.simulate_power,
             &footer,
             &mut next,
         ),
@@ -1163,6 +1174,13 @@ fn apply_footer(
         Some(FooterAction::OpenVideo) => {
             ui.settings.tab = settings::Tab::Video;
             // Back to where it was asked from.
+            if here != Screen::Settings {
+                ui.settings.back = Some(here);
+                next.set(Screen::Settings);
+            }
+        }
+        Some(FooterAction::OpenTrainer) => {
+            ui.settings.tab = settings::Tab::Trainer;
             if here != Screen::Settings {
                 ui.settings.back = Some(here);
                 next.set(Screen::Settings);
