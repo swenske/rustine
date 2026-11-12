@@ -95,6 +95,10 @@ pub struct Args {
     /// changing them: to try it, or to capture it.
     #[arg(long, hide = true)]
     pub ray_tracing: bool,
+    /// And no rays in this run, where the settings have them: to look at
+    /// each way of making the picture on one machine.
+    #[arg(long, hide = true, conflicts_with = "ray_tracing")]
+    pub no_ray_tracing: bool,
     /// DLSS Super Resolution in this run (`auto`, `quality`, `balanced`,
     /// `performance`, `ultra_performance`, `dlaa`), the same way.
     #[arg(long, hide = true)]
@@ -179,10 +183,10 @@ fn main() {
     let light_mode = args.low || settings.low_graphics;
     // Asked for on the command line, rays and DLSS are this run's
     // business only: no mark, and the settings are left as they are.
-    let tried = if args.ray_tracing || args.dlss.is_some() {
+    let tried = if args.ray_tracing || args.no_ray_tracing || args.dlss.is_some() {
         let video = args.video(&settings.video);
         raytracing::decided(
-            args.ray_tracing || video.ray_tracing,
+            (args.ray_tracing || video.ray_tracing) && !args.no_ray_tracing,
             dlss::BUILT_IN && video.dlss != config::DlssMode::Off,
             light_mode,
             false,

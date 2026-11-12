@@ -125,7 +125,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `docs/ray-tracing.md`), decided when the game starts: the renderer is
   deferred, `FlatMesh` builds meshes whose faces point at their colour
   in a palette instead of carrying it (rays do not read vertex colours),
-  and `scene::Picture` says what of the settings still holds. Three
+  and `scene::Picture` says what of the settings still holds. Rays go
+  wrong on triangles tens of metres wide (far ground then flickers
+  black): what is traced is made of small ones, the whole terrain
+  included (`route::terrain`). Three
   things stay true: a game that did not ask, or a card that cannot, is
   built and drawn exactly as before; a game that ended badly with rays
   starts without them the next time; and what is painted rather than lit
@@ -269,9 +272,12 @@ with `--demo --screenshot shot.png` (add `--server <addr>` instead of
 in the routes directory and no `--route`, a demo opens on the choice of a
 road) and look at the image. `--ray-tracing` and `--dlss MODE` (hidden
 options) make that one run trace rays or use DLSS without touching the
-saved settings, and the log of a `--screenshot` run says how many frames
-a second were drawn. Ray tracing runs on Mesa's software renderer
-(lavapipe), slowly; DLSS only on an NVIDIA card.
+saved settings (`--no-ray-tracing` and `--dlss off`: without them), and
+the log of a `--screenshot` run says how many frames a second were
+drawn. A picture does not show what flickers: `--screenshots 8` saves
+eight frames in a row, and with the rider still (`--demo-power=-100`)
+what differs between them does. Ray tracing runs on Mesa's software
+renderer (lavapipe), slowly; DLSS only on an NVIDIA card.
 
 ## Conventions
 

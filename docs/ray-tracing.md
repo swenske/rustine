@@ -47,6 +47,18 @@ it:
 - The warm haze that fades the distance is not drawn on what rays light
   (the engine applies it in the light pass that Solari replaces). The sky
   and the clouds keep theirs.
+- **The whole country in small triangles.** On triangles tens of metres
+  wide, what the engine works out of the light goes wrong: patches of a
+  far hillside turn black from one frame to the next, and whatever cleans
+  the picture drags them about. Far from the road, where the ground is
+  otherwise drawn as slabs of forty metres, a game that traces rays draws
+  every cell of it: two or three times the triangles of the ground (some
+  seven million for a route in the mountains), in the graphics card's
+  memory and when a ride starts.
+- **A smaller sun.** Rays know how wide the sun is and draw the half-light
+  its real width leaves around every shadow; what cleans the grain then
+  spreads it wider. The sun is a fifth as wide to the rays: shadows have
+  edges, as the shadow maps draw them and as flat faces ask for.
 - **Grain.** Rays give a noisy picture. The game asks Solari to reuse what
   rays find from pixel to pixel and from frame to frame (ReSTIR), and TAA
   blends frames: what is left is a fine grain, most visible in the shade
@@ -145,8 +157,12 @@ Microsoft's toolchain, so that game is built for
 
 `--ray-tracing` and `--dlss MODE` (`auto`, `quality`… `dlaa`) start one
 game with them whatever the settings say and without changing them, to
-try them or to capture them; with `--screenshot`, the log says how many
-frames a second were drawn before the capture.
+try them or to capture them; `--no-ray-tracing` and `--dlss off` start
+one without, where the settings have them. With `--screenshot`, the log
+says how many frames a second were drawn before the capture, and
+`--screenshots 8` saves eight frames in a row instead of one: with the
+rider standing still (`--demo-power=-100`), whatever differs between
+them is what flickers, which no single picture shows.
 
 ## How it is made
 

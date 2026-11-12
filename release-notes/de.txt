@@ -1,1 +1,1 @@
-Seitenstraßen münden jetzt wirklich in deine Straße, Spaziergänger und geparkte Autos haben am Straßenrand jeweils ihren eigenen Streifen, Bäume stehen nicht mehr auf Wegen oder im Wasser, und der Boden wird dort gezeichnet, wo er wirklich ist.
+Mit Raytracing haben Schatten wieder scharfe Kanten, und ferne Berge flackern nicht mehr. Seitenstraßen münden jetzt wirklich in deine Straße, Spaziergänger und geparkte Autos haben am Straßenrand jeweils ihren eigenen Streifen, und kein Baum steht mehr auf einem Weg oder im Wasser.
