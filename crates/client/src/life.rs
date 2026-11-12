@@ -7,7 +7,9 @@
 //! of the land (meadows, fields, woods, houses, the other roads), the same
 //! at every ride. Nothing ever stands or moves where a rider can ride:
 //! what is parked or walks keeps to the verge, and cars keep to the other
-//! roads.
+//! roads. Beside the road each has a strip of its own (`Route::beside`):
+//! people walk next to the road, cars are parked beyond them, and neither
+//! is ever on the other's ground.
 //!
 //! What does not move (cows, parked cars, the people in the stand) goes
 //! into the world's own meshes and costs nothing more to draw. What moves
@@ -22,7 +24,7 @@ use std::sync::Arc;
 
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
-use rustine_world::{Building, Climate, Cover, Route, Surface, Way};
+use rustine_world::{Beside, Building, Climate, Cover, Line, Near, Route, Tree, Way, Ways};
 
 use crate::Screen;
 use crate::geometry::{FlatMesh, rgb};
@@ -592,9 +594,8 @@ fn build_models(
     let walkers = (0..6)
         .map(|k| (one(&|p| torso(p, k)), one(&|p| leg(p, k))))
         .collect();
-    // The hand that holds the lead, from where the dog trots: ahead of its
-    // walker and to the right.
-    let hand = Vec3::new(-0.36, 0.85, 0.75);
+    // The hand that holds the lead, from where the dog trots.
+    let hand = Vec3::new(WALKER_HALF_M - 0.055, 0.85, 0.0) - DOG_AHEAD;
     let dogs = (0..4)
         .map(|k| {
             (
@@ -654,6 +655,21 @@ fn build_models(
     commands.insert_resource(models);
 }
 
+/// How far a walker's arms reach from its middle, metres.
+const WALKER_HALF_M: f32 = 0.3;
+/// Half the width of a car with its wheels, and half its length.
+const CAR_HALF_M: Vec2 = Vec2::new(0.94, 2.1);
+/// Where a dog trots, from its walker: straight ahead, on the walker's own
+/// line. A walker turns about at each end of its line: a dog at its side
+/// would be on the road one way, among the parked cars the other.
+const DOG_AHEAD: Vec3 = Vec3::new(0.0, 0.0, -1.15);
+// Each fits the strip it is given beside a road.
+const _: () = assert!(
+    2.0 * WALKER_HALF_M <= Beside::WALK_M
+        && 2.0 * CAR_HALF_M.x <= Beside::PARK_M
+        && DOG_AHEAD.x == 0.0
+);
+
 /// Somebody who walks along a line, alone or with a dog.
 fn spawn_walker(
     commands: &mut Commands,
@@ -696,7 +712,7 @@ fn spawn_walker(
             p.spawn((
                 Mesh3d(dog.clone()),
                 mat.clone(),
-                Transform::from_xyz(0.6, 0.0, -0.75),
+                Transform::from_translation(DOG_AHEAD),
             ))
             .with_children(|d| {
                 for (z, phase) in [(-0.2, 0.0), (0.2, PI)] {
@@ -1021,35 +1037,11 @@ pub fn still(route: &Route) -> FlatMesh {
     }
 
     // Cars parked on the verge, in front of some of the houses.
-    let mut last = None;
-    for (k, side) in houses_by_the_road(route, &roadside) {
-        let seed = k as u32 ^ 0x5eed;
-        let paved = route.surfaces.get(k) == Some(&Surface::Paved);
-        if !paved || dice(seed, 61) > 0.4 || last.is_some_and(|l: usize| k < l + 4) {
-            continue;
-        }
-        let heading = heading_at(route, k);
-        let out = route.half_width_at(k) + 1.7;
-        let p = roadside.points[k] + right_of(heading) * side * out;
-        // Not where the road comes back on itself, nor in a stream, nor
-        // in the wall of a house that stands at the edge of the road.
-        let clear = roadside
-            .nearest(p)
-            .is_some_and(|(_, d)| d > route.half_width_at(k) + 1.2);
-        if !clear || cover_at(route, p) == Some(Cover::Water) || built.within(p, 2.5) {
-            continue;
-        }
-        last = Some(k);
+    for parked_car in parked_cars(route, &roadside, &built) {
         parked += 1;
-        first_parked.get_or_insert(km(k));
-        // Level with the road, on the ground or just over a ditch.
-        let y = route.grid.height(p.x, p.y).max(route.line[k][2] - 0.25);
-        let nose = if dice(seed, 62) < 0.5 {
-            heading
-        } else {
-            -heading
-        };
-        car(&mut m, Vec3::new(p.x, y, p.y), facing(nose), seed, true);
+        first_parked.get_or_insert(km(parked_car.k));
+        let at = Vec3::new(parked_car.at.x, parked_car.y, parked_car.at.y);
+        car(&mut m, at, facing(parked_car.nose), parked_car.seed, true);
     }
     info!(
         "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
@@ -1059,18 +1051,216 @@ pub fn still(route: &Route) -> FlatMesh {
     m
 }
 
-/// A stretch of verge to walk along, beside the road: as far as no wall
-/// stands in the way.
+/// A car parked beside the road.
+struct Parked {
+    at: Vec2,
+    y: f32,
+    /// The way it points.
+    nose: Vec2,
+    seed: u32,
+    /// The point of the road it is parked at.
+    k: usize,
+}
+
+impl Parked {
+    /// How far a point of the ground is from the car: 0 under it.
+    #[cfg(test)]
+    fn distance(&self, p: Vec2) -> f32 {
+        let from = p - self.at;
+        let across = from.dot(right_of(self.nose)).abs() - CAR_HALF_M.x;
+        let along = from.dot(self.nose).abs() - CAR_HALF_M.y;
+        Vec2::new(across.max(0.0), along.max(0.0)).length()
+    }
+
+    /// Its four corners and the middles of its sides.
+    fn outline(&self) -> [Vec2; 8] {
+        let (right, ahead) = (right_of(self.nose) * CAR_HALF_M.x, self.nose * CAR_HALF_M.y);
+        [
+            (1.0, 1.0),
+            (1.0, 0.0),
+            (1.0, -1.0),
+            (0.0, -1.0),
+            (-1.0, -1.0),
+            (-1.0, 0.0),
+            (-1.0, 1.0),
+            (0.0, 1.0),
+        ]
+        .map(|(x, z)| self.at + right * x + ahead * z)
+    }
+}
+
+/// The cars parked beside the road, in front of some of the houses: on
+/// the strip that is theirs, beyond the one people walk on.
+fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Parked> {
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    // Trees, and how far from each a car stands: a trunk, or a bush.
+    let mut trees: Near<(Vec2, f32)> = Near::new();
+    for tree in &route.trees {
+        let keep = if tree.3 == Tree::HEDGE { 2.4 } else { 1.4 };
+        trees.add(tree.0, tree.1, (Vec2::new(tree.0, tree.1), keep));
+    }
+    let (mut cars, mut last) = (Vec::new(), None);
+    for (k, side) in houses_by_the_road(route, roadside) {
+        let seed = k as u32 ^ 0x5eed;
+        let beside = route.beside(k);
+        // Beside asphalt only.
+        let Some(out) = beside.parked() else {
+            continue;
+        };
+        if dice(seed, 61) > 0.4 || last.is_some_and(|l: usize| k < l + 4) {
+            continue;
+        }
+        let heading = heading_at(route, k);
+        let at = roadside.points[k] + right_of(heading) * side * out;
+        let nose = if dice(seed, 62) < 0.5 {
+            heading
+        } else {
+            -heading
+        };
+        // Level with the road, on the ground or just over a ditch.
+        let y = route.grid.height(at.x, at.y).max(route.line[k][2] - 0.25);
+        let car = Parked {
+            at,
+            y,
+            nose,
+            seed,
+            k,
+        };
+        // All of it beyond where people walk, wherever the road goes
+        // from here and where it comes back on itself; in no wall of a
+        // house that stands at the edge of the road; on no other road,
+        // path or stream; in no tree, and not in a pond.
+        let outline = car.outline();
+        let on_its_strip = outline
+            .iter()
+            .all(|p| line.off(p.x, p.y).is_none_or(|(d, ..)| d >= beside.walk.1));
+        let in_a_wall = outline.iter().any(|p| built.within(*p, 0.3));
+        let on_a_way = ways.within(at.x, at.y, |way| Some(way.width / 2.0 + 1.2));
+        let in_a_tree = trees
+            .around(at.x, at.y)
+            .any(|(tree, keep)| tree.distance(at) < keep);
+        if !on_its_strip
+            || in_a_wall
+            || on_a_way
+            || in_a_tree
+            || cover_at(route, at) == Some(Cover::Water)
+        {
+            continue;
+        }
+        last = Some(k);
+        cars.push(car);
+    }
+    cars
+}
+
+/// A stretch of verge to walk along, beside the road: on the strip that
+/// is the walkers', as far as no wall stands in the way.
 fn verge(route: &Route, built: &Built, from: usize, to: usize, side: f32) -> Option<Path> {
     let points = (from..=to.min(route.line.len() - 1))
         .map(|k| {
-            let out = right_of(heading_at(route, k)) * side * (route.half_width_at(k) + 0.55);
+            let out = right_of(heading_at(route, k)) * side * route.beside(k).walked();
             let p = route.line[k];
-            Vec3::new(p[0] + out.x, p[2] + 0.02, p[1] + out.y)
+            // On the shoulder, which slopes away from the road.
+            Vec3::new(p[0] + out.x, p[2] - 0.05, p[1] + out.y)
         })
         .take_while(|p| !built.within(Vec2::new(p.x, p.z), 0.5))
         .collect();
     Path::new(points).filter(|path| path.length() > 25.0)
+}
+
+/// Where people stroll in the villages: stretches of verge where houses
+/// stand, with the point of the road each starts at and the dice of who
+/// walks it. No more than `room` of them.
+fn strolls(
+    route: &Route,
+    roadside: &Roadside,
+    built: &Built,
+    room: usize,
+) -> Vec<(usize, u32, Path)> {
+    let step = route.step().max(0.5);
+    let houses = houses_by_the_road(route, roadside);
+    let stretch = (90.0 / step).ceil() as usize;
+    let (mut found, mut next) = (Vec::new(), 0);
+    for (n, (k, side)) in houses.iter().enumerate() {
+        let seed = *k as u32 ^ 0xbeef;
+        let neighbours = houses[n..]
+            .iter()
+            .take_while(|(other, _)| *other < k + stretch)
+            .count();
+        if *k < next || neighbours < 3 || found.len() >= room || dice(seed, 74) > 0.5 {
+            continue;
+        }
+        if let Some(path) = verge(route, built, *k, k + stretch, *side) {
+            found.push((*k, seed, path));
+            next = k + stretch;
+        }
+    }
+    found
+}
+
+/// The walk a path or a track offers: the longest stretch of it that
+/// `clear` allows, every few metres of it on the ground. A path that
+/// crosses a road is two walks, and nobody is led across.
+fn ramble(route: &Route, way: &Way, clear: &dyn Fn(Vec2) -> bool) -> Option<Path> {
+    let mut dense: Vec<Vec2> = Vec::new();
+    for pair in way.points.windows(2) {
+        let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+        let pieces = (a.distance(b) / 4.0).ceil().max(1.0) as usize;
+        dense.extend((0..pieces).map(|piece| a.lerp(b, piece as f32 / pieces as f32)));
+    }
+    dense.extend(way.points.last().map(|last| Vec2::from(*last)));
+    let longest = dense
+        .split(|p| !clear(*p))
+        .max_by_key(|stretch| stretch.len())?;
+    let points = longest
+        .iter()
+        .map(|p| on_ground(route, *p) + Vec3::Y * 0.07)
+        .collect();
+    Path::new(points).filter(|path| path.length() > 60.0)
+}
+
+/// Where a walker of the paths has no business: on the road and on what
+/// lies beside it, and on the roads cars drive on.
+fn off_the_roads<'a>(
+    route: &'a Route,
+    line: &'a Line<'a>,
+    ways: &'a Ways<'a>,
+) -> impl Fn(Vec2) -> bool + 'a {
+    move |p: Vec2| {
+        let off_the_road = line.off(p.x, p.y).is_none_or(|(d, k, _)| {
+            let beside = route.beside(k);
+            d > beside.park.map_or(beside.walk.1, |park| park.1) + 0.4
+        });
+        let on_a_road = ways.within(p.x, p.y, |way| {
+            matches!(way.kind, Way::ROAD | Way::MOTORWAY).then_some(way.width / 2.0 + 0.5)
+        });
+        off_the_road && !on_a_road
+    }
+}
+
+/// The walks on the paths and the tracks near the road, with the dice of
+/// who goes on each.
+fn rambles(route: &Route, roadside: &Roadside) -> Vec<(u32, Path)> {
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let clear = off_the_roads(route, &line, &ways);
+    let mut found = Vec::new();
+    for (n, way) in route.ways.iter().enumerate() {
+        let seed = n as u32 ^ 0xface;
+        if !(way.kind == Way::PATH || way.kind == Way::TRACK) || found.len() >= 18 {
+            continue;
+        }
+        let near = way
+            .points
+            .iter()
+            .any(|p| roadside.within(Vec2::from(*p), 120.0));
+        if !near || dice(seed, 73) > 0.3 {
+            continue;
+        }
+        if let Some(path) = ramble(route, way, &clear) {
+            found.push((seed, path));
+        }
+    }
+    found
 }
 
 /// Brings a route to life, when a ride on it starts.
@@ -1094,63 +1284,30 @@ fn enter_route(
     let (mut first_stroll, mut first_tractor, mut first_squirrel) = (None, None, None);
 
     // People on the paths and the tracks.
-    for (n, way) in route.ways.iter().enumerate() {
-        let seed = n as u32 ^ 0xface;
-        if !(way.kind == Way::PATH || way.kind == Way::TRACK) || walkers >= 18 {
-            continue;
-        }
-        let points: Vec<Vec3> = way
-            .points
-            .iter()
-            .map(|p| Vec2::new(p[0], p[1]))
-            .filter(|p| !roadside.within(*p, 8.0))
-            .map(|p| on_ground(route, p) + Vec3::Y * 0.07)
-            .collect();
-        let near = points
-            .iter()
-            .any(|p| roadside.within(Vec2::new(p.x, p.z), 120.0));
-        if !near || dice(seed, 73) > 0.3 {
-            continue;
-        }
-        if let Some(path) = Path::new(points).filter(|path| path.length() > 60.0) {
-            spawn_walker(
-                &mut commands,
-                &models,
-                material,
-                RouteLife,
-                &Arc::new(path),
-                seed,
-            );
-            walkers += 1;
-        }
+    for (seed, path) in rambles(route, &roadside) {
+        spawn_walker(
+            &mut commands,
+            &models,
+            material,
+            RouteLife,
+            &Arc::new(path),
+            seed,
+        );
+        walkers += 1;
     }
 
     // And on the verge where there are houses: a village.
-    let houses = houses_by_the_road(route, &roadside);
-    let stretch = (90.0 / step).ceil() as usize;
-    let mut next = 0;
-    for (n, (k, side)) in houses.iter().enumerate() {
-        let seed = *k as u32 ^ 0xbeef;
-        let neighbours = houses[n..]
-            .iter()
-            .take_while(|(other, _)| *other < k + stretch)
-            .count();
-        if *k < next || neighbours < 3 || walkers >= 34 || dice(seed, 74) > 0.5 {
-            continue;
-        }
-        if let Some(path) = verge(route, &built, *k, k + stretch, *side) {
-            spawn_walker(
-                &mut commands,
-                &models,
-                material,
-                RouteLife,
-                &Arc::new(path),
-                seed,
-            );
-            walkers += 1;
-            first_stroll.get_or_insert(km(*k));
-            next = k + stretch;
-        }
+    for (k, seed, path) in strolls(route, &roadside, &built, 34 - walkers) {
+        spawn_walker(
+            &mut commands,
+            &models,
+            material,
+            RouteLife,
+            &Arc::new(path),
+            seed,
+        );
+        walkers += 1;
+        first_stroll.get_or_insert(km(k));
     }
 
     let every = (40.0 / step).ceil() as usize;
@@ -1541,6 +1698,87 @@ mod tests {
         assert!(!touches(&house, Vec2::new(13.0, 3.0), 2.0));
         assert!(!touches(&house, Vec2::new(5.0, -4.0), 2.0));
         assert!(!touches(&[], Vec2::ZERO, 2.0));
+    }
+
+    /// The village the route importer is tried on: a street with houses on
+    /// both sides, a path that ends at the road, a track that crosses it.
+    fn village() -> Route {
+        Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap()
+    }
+
+    #[test]
+    fn walkers_and_parked_cars_never_share_ground() {
+        let route = village();
+        let (roadside, built, line) = (Roadside::of(&route), Built::of(&route), Line::of(&route));
+        let cars = parked_cars(&route, &roadside, &built);
+        let walks = strolls(&route, &roadside, &built, 34);
+        assert!(
+            !cars.is_empty() && !walks.is_empty(),
+            "nobody in the village"
+        );
+        for (_, _, walk) in &walks {
+            let mut s = 0.0;
+            while s <= walk.length() {
+                let p = walk.sample(s).0;
+                let p = Vec2::new(p.x, p.z);
+                // Arms' length from any car, and off the road by as much.
+                for car in &cars {
+                    assert!(
+                        car.distance(p) > WALKER_HALF_M,
+                        "a walker at {p} is in a car"
+                    );
+                }
+                let (d, k, _) = line.off(p.x, p.y).unwrap();
+                assert!(
+                    d >= route.half_width_at(k) + WALKER_HALF_M - 1e-3,
+                    "{d} at {p}"
+                );
+                s += 0.5;
+            }
+        }
+        // And no car has a wheel where people walk, let alone on the road.
+        for car in &cars {
+            for corner in car.outline() {
+                let (d, k, _) = line.off(corner.x, corner.y).unwrap();
+                assert!(d >= route.beside(k).walk.1 - 1e-3, "{d} at {corner}");
+                assert!(!built.within(corner, 0.3));
+            }
+        }
+    }
+
+    #[test]
+    fn a_walk_on_a_path_ends_at_the_road() {
+        // The village's track crosses the road and its path ends on it:
+        // a walk is on one side, and stops short of what lies beside the
+        // road; nor does it lead onto a road with cars.
+        let route = village();
+        let (line, ways) = (Line::of(&route), Ways::of(&route));
+        let clear = off_the_roads(&route, &line, &ways);
+        let mut walks = 0;
+        for way in &route.ways {
+            if !matches!(way.kind, Way::PATH | Way::TRACK) {
+                continue;
+            }
+            let walk = ramble(&route, way, &clear).expect("a walk on each");
+            walks += 1;
+            let (mut s, mut sides) = (0.0, Vec::new());
+            while s <= walk.length() {
+                let p = walk.sample(s).0;
+                let (d, k, away) = line.off(p.x, p.z).unwrap_or((f32::MAX, 0, [0.0; 2]));
+                let beside = route.beside(k);
+                assert!(d > beside.park.unwrap().1, "{d} from the road at {p}");
+                if d < 60.0 {
+                    let heading = heading_at(&route, k);
+                    sides.push(right_of(heading).dot(Vec2::from(away)) > 0.0);
+                }
+                s += 1.0;
+            }
+            assert!(
+                sides.iter().all(|side| *side == sides[0]),
+                "the walk crosses the road"
+            );
+        }
+        assert_eq!(walks, 2);
     }
 
     #[test]

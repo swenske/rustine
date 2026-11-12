@@ -241,6 +241,38 @@ impl Grid {
     }
 }
 
+/// What lies beside the road at one of its points, strip after strip from
+/// its edge outwards: where people walk, then where cars are parked. In
+/// metres from the middle of the road. The strips share no ground, and
+/// none is on the road, which is the rider's from edge to edge: whoever
+/// puts something beside a road takes its place from here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beside {
+    /// The edge of the road: half its width.
+    pub edge: f32,
+    /// Where people walk: from, to.
+    pub walk: (f32, f32),
+    /// Where a car may be parked, beside asphalt.
+    pub park: Option<(f32, f32)>,
+}
+
+impl Beside {
+    /// How wide the strip people walk on is, and the one cars are parked
+    /// on, metres: a walker and a car fit theirs.
+    pub const WALK_M: f32 = 0.7;
+    pub const PARK_M: f32 = 1.9;
+
+    /// The middle of the strip people walk on.
+    pub fn walked(&self) -> f32 {
+        (self.walk.0 + self.walk.1) / 2.0
+    }
+
+    /// The middle of the strip cars are parked on, where there is one.
+    pub fn parked(&self) -> Option<f32> {
+        self.park.map(|(from, to)| (from + to) / 2.0)
+    }
+}
+
 /// A building: what it is, how high its walls are, and its outline.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Building(pub u8, pub f32, pub Vec<[f32; 2]>);
@@ -616,6 +648,18 @@ impl Route {
         }]
     }
 
+    /// What lies beside the road at a point of the line, on either side.
+    pub fn beside(&self, index: usize) -> Beside {
+        let edge = self.half_width_at(index);
+        let walk = (edge + 0.25, edge + 0.25 + Beside::WALK_M);
+        let paved = self.surfaces[index.min(self.surfaces.len() - 1)] == Surface::Paved;
+        Beside {
+            edge,
+            walk,
+            park: paved.then_some((walk.1 + 0.1, walk.1 + 0.1 + Beside::PARK_M)),
+        }
+    }
+
     /// Half the width of the road `distance` metres from its start.
     pub fn half_width(&self, distance: f64) -> f32 {
         let (index, t) = self.segment(distance);
@@ -764,6 +808,29 @@ mod tests {
         parcels.cover = vec![1, 1, 1, 1];
         parcels.detail = vec![0x10, 0x10, 0x10, 0x20];
         assert_eq!(parcels.cut_corner(1, 1, 0), Some((0, 0)));
+    }
+
+    #[test]
+    fn the_strips_beside_a_road_never_overlap() {
+        // Whatever the road is made of and however wide: its edge, then
+        // people, then parked cars, each on their own ground.
+        for code in 0..4 {
+            let route = square_with(&format!(r#""surfaces":[[0,0],[40,{code}]],"#), "[]");
+            for index in 0..route.line.len() {
+                let beside = route.beside(index);
+                assert_eq!(beside.edge, route.half_width_at(index));
+                assert!(beside.edge < beside.walk.0 && beside.walk.0 < beside.walk.1);
+                assert!((beside.walk.0..beside.walk.1).contains(&beside.walked()));
+                if let Some(park) = beside.park {
+                    assert!(beside.walk.1 < park.0 && park.0 < park.1);
+                    assert_eq!(route.surfaces[index], Surface::Paved);
+                }
+                assert_eq!(
+                    beside.park.is_some(),
+                    route.surfaces[index] == Surface::Paved
+                );
+            }
+        }
     }
 
     #[test]

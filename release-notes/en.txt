@@ -1,1 +1,1 @@
-Fixes and improvements.
+Walkers and parked cars each keep to their own strip beside the road, trees no longer stand on paths or in the water, and the ground is drawn where it really is.
