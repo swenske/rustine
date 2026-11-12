@@ -12,6 +12,11 @@
 use base64::Engine;
 use serde::Deserialize;
 
+mod near;
+mod tidy;
+
+pub use near::{Line, Near, Ways, to_segment};
+
 /// The version of the file this crate reads.
 pub const FORMAT: u32 = 1;
 
@@ -487,7 +492,7 @@ impl Route {
                 around.sum::<f32>() / 7.0
             })
             .collect();
-        Ok(Self {
+        let mut route = Self {
             name: file.name,
             sources: file.sources,
             climate: file.climate,
@@ -516,7 +521,9 @@ impl Route {
             landmarks: file.landmarks,
             wires: file.wires,
             signs: file.signs,
-        })
+        };
+        tidy::trees(&mut route);
+        Ok(route)
     }
 
     /// The distance between two points of the line.
@@ -757,6 +764,59 @@ mod tests {
         parcels.cover = vec![1, 1, 1, 1];
         parcels.detail = vec![0x10, 0x10, 0x10, 0x20];
         assert_eq!(parcels.cut_corner(1, 1, 0), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_tree_on_a_way_in_a_stream_or_in_water_is_left_out() {
+        // The square has a track from its first corner to (5, 5), three
+        // metres wide, and a pond beyond the loop. A wood knows of
+        // neither: of four trees, one on the track and one in the pond go.
+        let route = square_with(
+            "",
+            "[[4.5,6.5,9,0],[12,14,9,0],[150,150,9,0],[150,95,9,0],[5.5,16,12.5,1]]",
+        );
+        let stand: Vec<[f32; 2]> = route.trees.iter().map(|tree| [tree.0, tree.1]).collect();
+        assert_eq!(stand, [[12.0, 14.0], [150.0, 95.0], [5.5, 16.0]]);
+    }
+
+    #[test]
+    fn a_bush_by_the_road_is_moved_back() {
+        // A bush four metres high is 3.6 m across at its foot: 4.2 m from
+        // the middle of an asphalt road, it hangs over the shoulder. It is
+        // moved back, straight away from the road; a trunk is left there.
+        let route = square_with("", "[[50,4.2,4,2],[60,4.2,12,0],[70,9,4,2]]");
+        let [bush, trunk, far] = route.trees[..] else {
+            panic!("{:?}", route.trees)
+        };
+        assert_eq!(bush.0, 50.0);
+        assert!(
+            (bush.1 - (ROAD_HALF_WIDTH + 0.3 + 1.8 + 0.1)).abs() < 1e-3,
+            "{bush:?}"
+        );
+        assert_eq!((trunk.0, trunk.1), (60.0, 4.2));
+        assert_eq!((far.0, far.1), (70.0, 9.0));
+        // Beside a path, one rider wide, it may stand closer.
+        let path = square_with(r#""surfaces":[[0,3]],"#, "[[50,2.0,4,2],[60,3.0,4,2]]");
+        assert!((path.trees[0].1 - (0.75 + 0.3 + 1.8 + 0.1)).abs() < 1e-3);
+        assert_eq!(path.trees[1].1, 3.0);
+        // On the road itself there is nowhere to move it to.
+        let on_it = square_with("", "[[50,0,4,2]]");
+        assert!(on_it.trees.is_empty());
+    }
+
+    #[test]
+    fn a_file_the_importer_made_loses_no_tree() {
+        // The importer applies the same rule, a few centimetres stricter:
+        // the route it makes of the village of its tests is read as it is.
+        let json = include_str!("../../../scripts/tests/village.route.json");
+        let said: serde_json::Value = serde_json::from_str(json).unwrap();
+        let said: Vec<Tree> = serde_json::from_value(said["trees"].clone()).unwrap();
+        let route = Route::parse(json).unwrap();
+        assert!(said.len() > 500);
+        assert_eq!(route.trees.len(), said.len());
+        for (read, said) in route.trees.iter().zip(&said) {
+            assert_eq!((read.0, read.1), (said.0, said.1));
+        }
     }
 
     #[test]

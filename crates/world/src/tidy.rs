@@ -1,0 +1,68 @@
+//! What a route file says that is not drawn as said.
+//!
+//! A wood knows nothing of the path that goes through it, nor a hedge of
+//! the pond it runs into: files made before the importer knew better hold
+//! trees on paths, in streams and in the water. They are taken out when a
+//! route is read, by the rule the importer now applies itself
+//! (`scripts/import-route.py`, "trees keep off the ways"), which is a few
+//! centimetres stricter: nothing is taken from a file it made.
+
+use crate::near::{Line, Ways};
+use crate::{Cover, Route, Tree, Way};
+
+/// How far around its middle a tree stands at the height of a rider: a
+/// trunk, or a bush down to the ground.
+fn foot(tree: &Tree) -> f32 {
+    match tree.3 {
+        Tree::HEDGE => (0.45 * tree.2).clamp(1.2, 1.9),
+        Tree::ORCHARD => 1.7,
+        Tree::OLIVE => (0.5 * tree.2).min(2.0),
+        _ => 0.6,
+    }
+}
+
+/// How far from the middle of a way no tree stands: half its width and a
+/// margin, wider beside a road than beside a path or a stream.
+fn reach(way: &Way) -> f32 {
+    way.width / 2.0
+        + if matches!(way.kind, Way::ROAD | Way::MOTORWAY) {
+            1.0
+        } else {
+            0.6
+        }
+}
+
+/// Takes out of a route the trees that stand on a way, in a stream or in
+/// the water, and moves back the bushes that hang over its road.
+pub(crate) fn trees(route: &mut Route) {
+    let mut kept = Vec::with_capacity(route.trees.len());
+    {
+        let (line, ways) = (Line::of(route), Ways::of(route));
+        // A bridge: what stands under it stays.
+        let on_a_way =
+            |x: f32, z: f32| ways.within(x, z, |way| way.heights.is_none().then(|| reach(way)));
+        for tree in &route.trees {
+            let mut tree = *tree;
+            if let Some((d, k, away)) = line.off(tree.0, tree.1) {
+                let need = route.surfaces[k].half_width() + (0.3 + foot(&tree)).max(1.2);
+                if d < need {
+                    // A bush that would hang over the road: further back,
+                    // where it is its whole width away. Where the road
+                    // comes back on itself, that may be onto its other
+                    // stretch.
+                    tree.0 += away[0] * (need + 0.1 - d);
+                    tree.1 += away[1] * (need + 0.1 - d);
+                    if line.off(tree.0, tree.1).is_some_and(|(d, ..)| d < need) {
+                        continue;
+                    }
+                }
+            }
+            if on_a_way(tree.0, tree.1) || route.grid.cover_at(tree.0, tree.1) == Some(Cover::Water)
+            {
+                continue;
+            }
+            kept.push(tree);
+        }
+    }
+    route.trees = kept;
+}

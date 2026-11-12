@@ -1151,8 +1151,19 @@ for way in roads:
 def on_a_way(x, z):
     return any(to_segment(x, z, a, b)[0] < reach + 0.05 for a, b, reach in way_parts.near(x, z))
 def in_water(x, z):
-    i, j = int((x - X0) / CELL), int((z - Z0) / CELL)
-    return 0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] == WATER
+    """Water at a point, as the game draws the ground (crates/world, Grid::cut_corner): the cell's cover, but for
+    a corner of it that its three neighbours, alike and unlike it, take. On the cut itself, either."""
+    fx, fz = (x - X0) / CELL, (z - Z0) / CELL
+    i, j = int(math.floor(fx)), int(math.floor(fz))
+    if not (0 <= i < NX and 0 <= j < NZ): return False
+    said = lambda i, j: (cover[j * NX + i], detail[j * NX + i])
+    tx, tz = fx - i, fz - j
+    ai, aj = i + 1 if tx >= 0.5 else i - 1, j + 1 if tz >= 0.5 else j - 1
+    if 0 <= ai < NX and 0 <= aj < NZ and said(ai, aj) != said(i, j) and said(ai, aj) == said(ai, j) == said(i, aj):
+        corner = min(tx, 1 - tx) + min(tz, 1 - tz)
+        if corner < 0.49: return cover[aj * NX + ai] == WATER
+        if corner < 0.51: return WATER in (cover[j * NX + i], cover[aj * NX + ai])
+    return cover[j * NX + i] == WATER
 standing, moved_back, on_ways, in_the_water = [], 0, 0, 0
 for x, z, h, kind in trees:
     x, z, h = round(x, 1), round(z, 1), round(h, 1)
