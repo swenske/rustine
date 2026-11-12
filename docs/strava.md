@@ -79,7 +79,10 @@ for no right to do that.
 - The link only lets the server add activities (`activity:write`). It
   asks for nothing else and reads nothing at Strava.
 - To Strava goes the ride's FIT file, its title, and the game's own
-  identifier for it, which keeps a ride sent twice from showing twice.
+  identifier for it, which keeps a ride sent twice from showing twice;
+  and, under the title, a line in the rider's language saying the ride
+  was ridden with Rustine, with the address of the server's site
+  (`RUSTINE_PUBLIC_URL`; no line where it is not set).
 - Unlinking, deleting the account, or an administrator deleting it, gives
   the tokens back to Strava (`/oauth/revoke`) and erases them here.
 

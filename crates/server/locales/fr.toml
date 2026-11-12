@@ -176,7 +176,7 @@ connections_nothing_else = "Aucun traceur, aucune publicité, rien de chargé de
 rides = "Tes sorties"
 rides_what = "Quand une sortie se termine, ton jeu l'envoie au serveur, qui la garde : sa date, le parcours, et pour chaque seconde la distance, la vitesse, la puissance, la cadence, la fréquence cardiaque si tu portes une ceinture, l'altitude et la position sur le parcours."
 rides_who = "Elles ne sont montrées qu'à toi. Tu peux en supprimer une depuis le jeu, à tout moment."
-rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
+rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage, et sous leur titre une ligne qui dit qu'elles ont été faites avec Rustine, avec l'adresse de ce site. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
 how_long = "Combien de temps"
 how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
 how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
@@ -350,3 +350,6 @@ body = """
 Bonjour,
 
 Ceci est un essai : si tu lis ce message, le serveur sait envoyer des e-mails."""
+
+[strava]
+description = "Roulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : {site}"

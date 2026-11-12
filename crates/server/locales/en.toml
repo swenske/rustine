@@ -170,7 +170,7 @@ connections_nothing_else = "No tracker, no advertising, nothing loaded from anot
 rides = "Your rides"
 rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route."
 rides_who = "They are shown to you only. You can delete one from the game at any time."
-rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
+rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
@@ -344,3 +344,6 @@ body = """
 Hello,
 
 This is a test: if you read this message, the server can send e-mails."""
+
+[strava]
+description = "Ridden with Rustine, the free and open-source indoor cycling game for Linux and Windows: {site}"

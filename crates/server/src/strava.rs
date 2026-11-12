@@ -19,6 +19,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use rustine_i18n::Lang;
 use rustine_net::connections::ExportError;
 use serde::Deserialize;
 
@@ -297,14 +298,23 @@ fn upload_of(text: &str) -> Result<Upload, Failure> {
     })
 }
 
+/// What a ride says on Strava under its name, in its rider's language:
+/// that it was ridden with Rustine, and where Rustine is to be had, this
+/// server's site. Nothing where the server was not told its address.
+pub fn description(site: &str, lang: Lang) -> Option<String> {
+    let site = site.trim_end_matches('/');
+    (!site.is_empty()).then(|| crate::i18n::format(lang, "strava.description", &[("site", &site)]))
+}
+
 /// Hands Strava a ride's file: a virtual ride, on a trainer, under the
-/// name the game gave it. `external_id` is ours for it: Strava takes the
-/// same one once.
+/// name the game gave it and with `description` under it. `external_id`
+/// is ours for it: Strava takes the same one once.
 pub fn upload(
     app: &App,
     access_token: &str,
     file: &[u8],
     name: &str,
+    description: Option<&str>,
     external_id: &str,
 ) -> Result<Upload, Failure> {
     let boundary = format!(
@@ -319,7 +329,8 @@ pub fn upload(
         ("name", name),
         ("external_id", external_id),
     ];
-    for (field, value) in fields {
+    let about = description.map(|text| ("description", text));
+    for (field, value) in fields.into_iter().chain(about) {
         let _ = write!(
             body,
             "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n"
@@ -420,6 +431,10 @@ fn step(state: &AppState, app: &App, export: &DueExport) -> Step {
     let Some(link) = link else {
         return Step::Failed(ExportError::NotLinked, None);
     };
+    // In the rider's language, as their mails are.
+    let lang = db::lang_of(&state.db(), export.user_id).unwrap_or_default();
+    let texts = state.texts().speaking(lang);
+    let about = description(texts.site, texts.lang);
     let asked =
         fresh(state, app, export.user_id, &link.tokens).and_then(|access| match export.upload_id {
             Some(id) => upload_status(app, &access, id),
@@ -427,7 +442,7 @@ fn step(state: &AppState, app: &App, export: &DueExport) -> Step {
                 let file = file_of(state, export)
                     .map_err(|e| Failure::Refused(format!("no file: {e:#}")))?;
                 let ours = format!("rustine-{}", export.client_id);
-                upload(app, &access, &file, &export.title, &ours)
+                upload(app, &access, &file, &export.title, about.as_deref(), &ours)
             }
         });
     match asked {
@@ -555,6 +570,25 @@ pub fn unlink(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ride_says_where_rustine_is_to_be_had() {
+        for lang in Lang::ALL {
+            let said = description("https://rustine.example.org/", lang).unwrap();
+            assert!(said.ends_with("https://rustine.example.org"), "{said}");
+            assert!(said.contains("Rustine"), "{said}");
+            assert!(!said.contains('{'), "{said}");
+        }
+        assert_eq!(
+            description("https://rustine.example.org", Lang::Fr).as_deref(),
+            Some(
+                "Roulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : \
+                 https://rustine.example.org"
+            )
+        );
+        // A server that does not know its address says nothing.
+        assert_eq!(description("", Lang::En), None);
+    }
 
     #[test]
     fn the_way_to_strava_names_what_is_asked() {

@@ -458,7 +458,8 @@ async fn rides_on_a_trainer_go_on_to_strava() {
     assert_eq!(fake.uploads.lock().unwrap().len(), 1);
 
     // What Strava got: the ride's own file, as a virtual ride on a
-    // trainer, under its title and the game's name for it.
+    // trainer, under its title and the game's name for it, and a line
+    // about Rustine.
     let (_, detail) = server
         .call(
             "GET",
@@ -479,6 +480,8 @@ async fn rides_on_a_trainer_go_on_to_strava() {
             "name=\"trainer\"\r\n\r\n1\r\n",
             "name=\"name\"\r\n\r\nSortie du soir\r\n",
             "name=\"external_id\"\r\n\r\nrustine-00000000000000000000000000000002\r\n",
+            // And where Rustine is to be had, in the rider's language.
+            "name=\"description\"\r\n\r\nRoulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : https://rustine.example.org\r\n",
         ] {
             assert!(contains(&got.body, field.as_bytes()), "{field}");
         }

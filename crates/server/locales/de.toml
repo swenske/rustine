@@ -170,7 +170,7 @@ connections_nothing_else = "Kein Tracker, keine Werbung, nichts, was von einer a
 rides = "Deine Fahrten"
 rides_what = "Wenn eine Fahrt endet, schickt dein Spiel sie an den Server, der sie aufbewahrt: ihr Datum, die Strecke und für jede Sekunde die Distanz, die Geschwindigkeit, die Leistung, die Trittfrequenz, die Herzfrequenz, wenn du einen Brustgurt trägst, die Höhe und die Position auf der Strecke."
 rides_who = "Sie werden nur dir gezeigt. Du kannst eine Fahrt jederzeit im Spiel löschen."
-rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
+rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung, und unter ihrem Titel eine Zeile, die sagt, dass sie mit Rustine gefahren wurden, mit der Adresse dieser Website. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
@@ -344,3 +344,6 @@ body = """
 Hallo,
 
 dies ist ein Test: Wenn du diese Nachricht liest, kann der Server E-Mails senden."""
+
+[strava]
+description = "Gefahren mit Rustine, dem freien Indoor-Radspiel für Linux und Windows: {site}"

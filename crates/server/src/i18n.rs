@@ -236,8 +236,9 @@ mod tests {
                 by_start.iter().any(|start| key.starts_with(start))
                     || scripts.contains(&format!("\"{script_key}\""))
             } else {
-                // The mails: `mail.rs` writes each of them in its tests.
-                key.starts_with("mail.")
+                // The mails: `mail.rs` writes each of them in its tests;
+                // what Strava is given, `strava.rs`.
+                key.starts_with("mail.") || key.starts_with("strava.")
             };
             assert!(used, "{key} is not used");
         }
