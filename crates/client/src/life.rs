@@ -284,15 +284,19 @@ fn edge_post(m: &mut FlatMesh, at: Vec3, turn: f32) {
     );
 }
 
-/// A length of paddock fence: a post at `from`, and two rails to `to`.
-fn fence(m: &mut FlatMesh, from: Vec3, to: Vec3) {
-    let wood = rgb(0x8a6a48);
+/// A post of a paddock fence.
+fn fence_post(m: &mut FlatMesh, at: Vec3) {
     m.cuboid(
-        from + Vec3::Y * 0.55,
+        at + Vec3::Y * 0.55,
         Vec3::new(0.05, 0.55, 0.05),
         Quat::IDENTITY,
-        wood,
+        rgb(0x8a6a48),
     );
+}
+
+/// A length of paddock fence: a post at `from`, and two rails to `to`.
+fn fence(m: &mut FlatMesh, from: Vec3, to: Vec3) {
+    fence_post(m, from);
     let across = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
     for high in [0.48, 0.92] {
         let (a, b) = (from + Vec3::Y * high, to + Vec3::Y * high);
@@ -736,6 +740,47 @@ struct Dasher {
     to: Vec3,
     /// How far across it is, from 0 to 1; none while it waits.
     run: Option<f32>,
+    /// Across, it stays there until the rider who sent it has gone.
+    resting: bool,
+}
+
+impl Dasher {
+    fn new(from: Vec3, to: Vec3) -> Self {
+        Self {
+            from,
+            to,
+            run: None,
+            resting: false,
+        }
+    }
+
+    /// Goes on for `dt` seconds with the rider at `rider`: where it is, and
+    /// whether it has just come across.
+    fn step(&mut self, rider: Vec3, dt: f32) -> (Vec3, bool) {
+        let away = rider.distance(self.from);
+        let Some(run) = self.run else {
+            if self.resting {
+                self.resting = away < 40.0;
+            } else if (14.0..34.0).contains(&away) {
+                // Somebody is coming, and is not here yet: off it goes.
+                self.run = Some(0.0);
+            }
+            return (self.from, false);
+        };
+        let across = self.from.distance(self.to).max(1.0);
+        let run = (run + 5.5 * dt / across).min(1.0);
+        let hop = (run * across * 4.0).sin().abs() * 0.14;
+        let at = self.from.lerp(self.to, run) + Vec3::Y * hop;
+        if run < 1.0 {
+            self.run = Some(run);
+            return (at, false);
+        }
+        // It waits on the other side for the next one, not for this rider.
+        (self.from, self.to) = (self.to, self.from);
+        self.run = None;
+        self.resting = rider.distance(self.from) < 40.0;
+        (self.from, true)
+    }
 }
 
 /// The airliner: across the sky the camera looks at, again and again.
@@ -1255,7 +1300,8 @@ pub fn still(route: &Route) -> FlatMesh {
 
     let deer_seen = roe_deer(route, &roadside, &built, &mut m);
     let posts = edge_posts(route, &roadside, &built, &mut m);
-    let fenced = fences(route, &roadside, &built, &mut m);
+    let (fenced, first_fence) = fences(route, &roadside, &built, &mut m);
+    let first_fence = first_fence.map(km);
     let bales = hay(route, &roadside, &built, &mut m);
 
     // Cars parked on the verge, in front of some of the houses.
@@ -1267,7 +1313,7 @@ pub fn still(route: &Route) -> FlatMesh {
     }
     info!(
         "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
-         (first at km {first_parked:.1?}), {posts} edge posts, {fenced:.0} m of fence, \
+         (first at km {first_parked:.1?}), {posts} edge posts, {fenced:.0} m of fence (first at km {first_fence:.1?}), \
          {bales} bales, {deer_seen} roe deer",
         route.name
     );
@@ -1325,35 +1371,89 @@ fn edge_posts(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMes
 }
 
 /// Paddock fences where a meadow comes to the road, a little beyond the
-/// posts. How long, metres.
-fn fences(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) -> f32 {
+/// posts, in whole runs (`fence_runs`). How long, metres, and the point
+/// of the road the first starts by.
+fn fences(
+    route: &Route,
+    roadside: &Roadside,
+    built: &Built,
+    m: &mut FlatMesh,
+) -> (f32, Option<usize>) {
     let (line, ways) = (Line::of(route), Ways::of(route));
     let every = (3.0 / route.step().max(0.5)).round().max(1.0) as usize;
     let mut fenced = 0.0;
+    let mut first: Option<usize> = None;
     for side in [1.0, -1.0] {
-        let mut last: Option<Vec3> = None;
-        for k in (0..route.line.len()).step_by(every) {
-            let beside = route.beside(k);
-            let at =
-                roadside.points[k] + right_of(heading_at(route, k)) * side * (beside.walk.1 + 1.3);
-            let fenced_here = !route.street_at(k)
-                && cover_at(route, at) == Some(Cover::Meadow)
-                && by_the_road(route, &line, &ways, built, k, side, at);
-            if !fenced_here {
-                last = None;
-                continue;
-            }
-            let here = on_ground(route, at);
-            if let Some(from) = last
-                && from.distance(here) < 6.0
+        let spots: Vec<_> = (0..route.line.len())
+            .step_by(every)
+            .map(|k| {
+                let beside = route.beside(k);
+                let at = roadside.points[k]
+                    + right_of(heading_at(route, k)) * side * (beside.walk.1 + 1.3);
+                let may =
+                    !route.street_at(k) && by_the_road(route, &line, &ways, built, k, side, at);
+                may.then(|| {
+                    let meadow = cover_at(route, at) == Some(Cover::Meadow);
+                    (on_ground(route, at), meadow)
+                })
+            })
+            .collect();
+        for run in fence_runs(&spots) {
+            // Where it starts, as a point of the road: the nearest spot.
+            if let Some(n) = spots
+                .iter()
+                .position(|spot| spot.is_some_and(|(at, _)| at == run[0]))
             {
-                fence(m, from, here);
-                fenced += from.distance(here);
+                first = Some(first.map_or(n * every, |k| k.min(n * every)));
             }
-            last = Some(here);
+            for pair in run.windows(2) {
+                fence(m, pair[0], pair[1]);
+                fenced += pair[0].distance(pair[1]);
+            }
+            fence_post(m, run[run.len() - 1]);
         }
     }
-    fenced
+    (fenced, first)
+}
+
+/// The runs of fence along one side of the road, from spots three metres
+/// apart: where a fence may stand (some), and whether a meadow is there.
+/// A run goes along the meadow and over a gap of a spot or two the map
+/// of the land puts elsewhere (its cells do not follow a paddock's edge);
+/// it stops where a fence may not stand, and one shorter than a paddock's
+/// side is not put up at all.
+fn fence_runs(spots: &[Option<(Vec3, bool)>]) -> Vec<Vec<Vec3>> {
+    const GAP: usize = 2;
+    const SHORTEST: usize = 6;
+    let mut runs = Vec::new();
+    let mut run: Vec<Vec3> = Vec::new();
+    let mut gap: Vec<Vec3> = Vec::new();
+    let mut close = |run: &mut Vec<Vec3>| {
+        if run.len() >= SHORTEST {
+            runs.push(std::mem::take(run));
+        }
+        run.clear();
+    };
+    for spot in spots {
+        match *spot {
+            Some((at, true)) => {
+                for at in gap.drain(..).chain([at]) {
+                    // A jump (the road turned sharply): another run.
+                    if run.last().is_some_and(|last| last.distance(at) > 6.0) {
+                        close(&mut run);
+                    }
+                    run.push(at);
+                }
+            }
+            Some((at, false)) if !run.is_empty() && gap.len() < GAP => gap.push(at),
+            _ => {
+                close(&mut run);
+                gap.clear();
+            }
+        }
+    }
+    close(&mut run);
+    runs
 }
 
 /// Roe deer at the edge of the woods, out in the open a little way from
@@ -1921,11 +2021,7 @@ fn enter_route(
             let from = Vec3::new(from.x, y, from.y);
             commands.spawn((
                 RouteLife,
-                Dasher {
-                    from,
-                    to: Vec3::new(to.x, y, to.y),
-                    run: None,
-                },
+                Dasher::new(from, Vec3::new(to.x, y, to.y)),
                 Mesh3d(models.rabbit.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(from)
@@ -1946,11 +2042,7 @@ fn enter_route(
             let from = Vec3::new(from.x, y, from.y);
             commands.spawn((
                 RouteLife,
-                Dasher {
-                    from,
-                    to: Vec3::new(to.x, y, to.y),
-                    run: None,
-                },
+                Dasher::new(from, Vec3::new(to.x, y, to.y)),
                 Mesh3d(models.squirrel.clone()),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(from)
@@ -2124,33 +2216,19 @@ fn dash(
 ) {
     let dt = time.delta_secs().min(0.1);
     for (mut dasher, mut transform) in &mut squirrels {
-        match dasher.run {
-            // Somebody is coming, and is not here yet: off it goes.
-            None => {
-                let away = pose.position.distance(dasher.from);
-                if (14.0..34.0).contains(&away) {
-                    dasher.run = Some(0.0);
-                }
+        if dasher.run.is_none() && !dasher.resting {
+            // Waiting: nothing moves until somebody comes.
+            let away = pose.position.distance(dasher.from);
+            if !(14.0..34.0).contains(&away) {
+                continue;
             }
-            Some(run) => {
-                let across = dasher.from.distance(dasher.to).max(1.0);
-                let run = (run + 5.5 * dt / across).min(1.0);
-                let hop = (run * across * 4.0).sin().abs() * 0.14;
-                transform.translation = dasher.from.lerp(dasher.to, run) + Vec3::Y * hop;
-                if run >= 1.0 {
-                    // It waits on the other side for the next one.
-                    let (from, to) = (dasher.to, dasher.from);
-                    (dasher.from, dasher.to) = (from, to);
-                    transform.look_to((to - from).normalize_or(Vec3::X), Vec3::Y);
-                    dasher.run = None;
-                    // But not for this rider, who is still close.
-                    if pose.position.distance(from) < 40.0 {
-                        dasher.run = Some(1.0);
-                    }
-                } else {
-                    dasher.run = Some(run);
-                }
-            }
+        }
+        let (at, across) = dasher.step(pose.position, dt);
+        transform.translation = at;
+        if across {
+            // Facing the road it came over.
+            let back = (dasher.to - dasher.from).normalize_or(Vec3::X);
+            transform.look_to(back, Vec3::Y);
         }
     }
 }
@@ -2243,6 +2321,58 @@ impl Plugin for LifePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fences_go_in_whole_runs() {
+        let at = |n: usize| Vec3::new(n as f32 * 3.0, 0.0, 0.0);
+        // m: meadow, o: other land, x: no fence may stand.
+        let spots = |plan: &str| -> Vec<Option<(Vec3, bool)>> {
+            plan.chars()
+                .enumerate()
+                .map(|(n, c)| match c {
+                    'm' => Some((at(n), true)),
+                    'o' => Some((at(n), false)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let lengths =
+            |plan: &str| -> Vec<usize> { fence_runs(&spots(plan)).iter().map(Vec::len).collect() };
+        // A gap of one or two spots of other land is fenced over.
+        assert_eq!(lengths("mmmmomommmoommm"), [15]);
+        // Three is the end of the paddock, and what is left is too short.
+        assert_eq!(lengths("mmmmmmooommm"), [6]);
+        // Where a fence may not stand, it stops.
+        assert_eq!(lengths("mmmmmmmxmmmmmmm"), [7, 7]);
+        // Other land after a run is not fenced.
+        assert_eq!(lengths("mmmmmmoo"), [6]);
+        // A lone length is never put up.
+        assert_eq!(lengths("ommo"), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn a_squirrel_crosses_once_and_stays_across() {
+        let (near, far) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 9.0));
+        let mut squirrel = Dasher::new(near, far);
+        // A rider who stops 20 m away, by the side it waits on.
+        let rider = Vec3::new(20.0, 0.0, 0.0);
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            seen.push(squirrel.step(rider, 1.0 / 30.0).0);
+        }
+        let landed = seen.iter().position(|at| *at == far).unwrap();
+        assert!(landed > 10, "it ran across");
+        assert!(
+            seen[landed..].iter().all(|at| *at == far),
+            "and stayed there"
+        );
+        // Once the rider has gone, the next one sends it back.
+        squirrel.step(Vec3::new(0.0, 0.0, 80.0), 0.1);
+        let back = (0..200)
+            .map(|_| squirrel.step(Vec3::new(20.0, 0.0, 9.0), 1.0 / 30.0).0)
+            .last();
+        assert_eq!(back, Some(near));
+    }
 
     #[test]
     fn a_line_is_gone_along_at_an_even_pace() {

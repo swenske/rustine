@@ -1,2 +1,1 @@
-Die vom Server geteilten Strecken kommen ins Spiel: Es lädt beim Anmelden herunter, was fehlt, hält sie aktuell, und sie bleiben zum Fahren ohne Verbindung da.
-In der Demo ändern die Tasten hoch und runter die simulierte Leistung.
+Eichhörnchen flackern nach dem Überqueren der Straße nicht mehr auf beiden Seiten, und Zäune sind aus einem Stück.
