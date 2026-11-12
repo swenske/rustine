@@ -31,6 +31,7 @@ mod ui;
 mod update;
 mod velodrome;
 mod video;
+mod weather;
 
 use std::path::PathBuf;
 
@@ -98,6 +99,9 @@ pub struct Args {
     /// changing them: to look at the world then.
     #[arg(long, hide = true)]
     pub hour: Option<f32>,
+    /// The weather of this run's rides, the same way.
+    #[arg(long, hide = true, value_enum)]
+    pub weather: Option<config::WeatherChoice>,
     /// Look at the ride from high above: to see the country a route
     /// crosses.
     #[arg(long, hide = true)]
@@ -224,7 +228,11 @@ fn main() {
         .add_plugins(EguiPlugin::default())
         .init_state::<Screen>()
         .add_plugins((
-            (scene::ScenePlugin, daylight::DaylightPlugin),
+            (
+                scene::ScenePlugin,
+                daylight::DaylightPlugin,
+                weather::WeatherPlugin,
+            ),
             ui::UiPlugin,
             devices::DevicesPlugin,
             ride::RidePlugin,

@@ -140,6 +140,34 @@ impl Default for Video {
     }
 }
 
+/// The weather a ride has: changing, or held to one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum WeatherChoice {
+    Fine,
+    Hazy,
+    Overcast,
+    Fog,
+    Rain,
+    /// Drawn at the start of a ride, and changing now and then. Also what
+    /// a file says that names a weather this build does not know (which
+    /// serde wants last).
+    #[default]
+    #[serde(other)]
+    Changing,
+}
+
+impl WeatherChoice {
+    pub const ALL: [Self; 6] = [
+        Self::Changing,
+        Self::Fine,
+        Self::Hazy,
+        Self::Overcast,
+        Self::Fog,
+        Self::Rain,
+    ];
+}
+
 /// The hour and the weather of the world, kept on this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -149,6 +177,7 @@ pub struct Ambiance {
     pub start_hour: f32,
     /// The hour goes by during a ride: a day in two hours.
     pub time_passes: bool,
+    pub weather: WeatherChoice,
 }
 
 impl Default for Ambiance {
@@ -156,6 +185,7 @@ impl Default for Ambiance {
         Self {
             start_hour: 17.0,
             time_passes: true,
+            weather: WeatherChoice::Changing,
         }
     }
 }
@@ -287,6 +317,12 @@ mod tests {
             serde_json::from_str(r#"{"ambiance":{"start_hour":7.5,"rain":"often"}}"#).unwrap();
         assert_eq!(config.ambiance.start_hour, 7.5);
         assert!(config.ambiance.time_passes);
+        assert_eq!(config.ambiance.weather, WeatherChoice::Changing);
+        // A weather a newer game knows and this one does not: changing.
+        let config: Config =
+            serde_json::from_str(r#"{"token":"t","ambiance":{"weather":"snow"}}"#).unwrap();
+        assert_eq!(config.ambiance.weather, WeatherChoice::Changing);
+        assert_eq!(config.token.as_deref(), Some("t"));
     }
 
     #[test]

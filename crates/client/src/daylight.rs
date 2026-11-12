@@ -24,7 +24,9 @@ use bevy::prelude::*;
 use crate::config::Config;
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::raytracing::RayTracing;
+use crate::route::Course;
 use crate::scene::MainCamera;
+use crate::weather::{Conditions, FAR_M, Weather};
 use crate::{Args, Screen};
 
 /// Hours of the day that go by in an hour of riding: a day in two.
@@ -233,6 +235,22 @@ impl Daylight {
         color
     }
 
+    /// The same hour in this weather: less sun, a greyer sky, fewer stars,
+    /// more light around under the clouds.
+    pub fn weathered(mut self, c: &Conditions) -> Self {
+        self.illuminance *= c.sun;
+        self.ambient *= c.around;
+        let lum = |x: [f32; 4]| 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+        let level = (lum(self.zenith) + lum(self.horizon)) / 2.0;
+        let grey = [level * 0.95, level * 0.98, level * 1.04, 1.0];
+        self.zenith = mix(self.zenith, grey, c.grey);
+        self.horizon = mix(self.horizon, grey, c.grey);
+        self.glow_strength *= 1.0 - c.grey;
+        self.stars *= 1.0 - c.cover;
+        self.moon_shown *= 1.0 - 0.9 * c.cover;
+        self
+    }
+
     /// How much of the day's light the sky sends, 0 to 1.
     pub fn sky_light(&self) -> f32 {
         let high = elevation(self.sun);
@@ -422,9 +440,12 @@ fn tick(
 /// Puts the hour's light on the world: the sun or the moon, the light
 /// around, the haze, the clear colour, the exposure; and, where rays are
 /// traced, how strong the sky's light is.
+#[allow(clippy::too_many_arguments)]
 fn light(
     mut commands: Commands,
     clock: Res<Clock>,
+    weather: Res<Weather>,
+    course: Res<Course>,
     rays: Res<RayTracing>,
     mut clear: ResMut<ClearColor>,
     mut sun: Query<(&mut DirectionalLight, &mut Transform), Without<MainCamera>>,
@@ -439,7 +460,7 @@ fn light(
         With<MainCamera>,
     >,
 ) {
-    let daylight = Daylight::at(clock.hour);
+    let daylight = Daylight::at(clock.hour).weathered(&weather.conditions);
     let color = |c: [f32; 4]| Color::linear_rgba(c[0], c[1], c[2], 1.0);
     for (mut light, mut transform) in &mut sun {
         light.color = color(daylight.light_color);
@@ -456,6 +477,22 @@ fn light(
     ambient.color = color(daylight.ambient_color);
     ambient.brightness = daylight.ambient;
     fog.color = horizon;
+    // As far as the haze of the place lets one see, or the weather.
+    let base = if course.route.is_some() {
+        crate::route::ROAD_HAZE
+    } else {
+        crate::scene::HAZE
+    };
+    if let bevy::pbr::FogFalloff::Linear { start, end } = base {
+        let seeing = weather.conditions.seeing_m;
+        let end = end.min(seeing);
+        let start = if seeing < FAR_M {
+            start.min(end * 0.08)
+        } else {
+            start
+        };
+        fog.falloff = bevy::pbr::FogFalloff::Linear { start, end };
+    }
     let glow = daylight.light_color;
     fog.directional_light_color =
         Color::linear_rgba(glow[0], glow[1], glow[2], 0.35 * (1.0 - daylight.night));
@@ -480,8 +517,9 @@ fn light(
 const SKY_LIGHT: f32 = 1500.0;
 
 /// Lights what is to be lit at this hour, and puts out the rest.
-fn light_up(clock: Res<Clock>, mut lamps: Query<(&Lamp, &mut Visibility)>) {
-    let night = Daylight::at(clock.hour).night;
+fn light_up(clock: Res<Clock>, weather: Res<Weather>, mut lamps: Query<(&Lamp, &mut Visibility)>) {
+    // Lamps come on earlier under a grey sky.
+    let night = (Daylight::at(clock.hour).night + 0.3 * weather.conditions.grey).min(1.0);
     for (lamp, mut visibility) in &mut lamps {
         let wanted = if night >= lamp.0 {
             Visibility::Inherited
@@ -501,14 +539,16 @@ const PAINT_EVERY_S: f32 = 0.5;
 /// it is, now and then. Their colours are in their corners, never in a
 /// material: where rays are traced, a material that changes has the
 /// engine make the rays' whole world again.
+#[allow(clippy::too_many_arguments)]
 fn paint_sky(
     time: Res<Time<Real>>,
     clock: Res<Clock>,
+    weather: Res<Weather>,
     mut meshes: ResMut<Assets<Mesh>>,
     domes: Query<(&Dome, &Mesh3d)>,
     mut moons: Query<(&mut Transform, &mut Visibility, &Mesh3d), With<MoonDisc>>,
     mut since: Local<f32>,
-    mut painted: Local<Option<f32>>,
+    mut painted: Local<Option<(f32, Conditions)>>,
 ) {
     *since += time.delta_secs();
     let fresh = domes.iter().count() > 0 && painted.is_none();
@@ -520,11 +560,11 @@ fn paint_sky(
         *painted = None;
         return;
     }
-    if *painted == Some(clock.hour) {
+    if *painted == Some((clock.hour, weather.conditions)) {
         return;
     }
-    *painted = Some(clock.hour);
-    let daylight = Daylight::at(clock.hour);
+    *painted = Some((clock.hour, weather.conditions));
+    let daylight = Daylight::at(clock.hour).weathered(&weather.conditions);
     for (dome, mesh) in &domes {
         if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
             paint(&mut mesh, dome, &daylight);

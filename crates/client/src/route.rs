@@ -51,7 +51,7 @@ const NEAR_M: f32 = 420.0;
 const TREES_NEAR_M: f32 = 140.0;
 
 /// The haze over a route: the country shows for kilometres.
-const ROAD_HAZE: FogFalloff = FogFalloff::Linear {
+pub(crate) const ROAD_HAZE: FogFalloff = FogFalloff::Linear {
     start: 350.0,
     end: 4200.0,
 };
@@ -294,6 +294,17 @@ pub fn enter(
         mat.clone(),
         NotShadowCaster,
     ));
+    // More of them as the weather turns, and a grey sheet when overcast.
+    for (layer, from) in [(Layer::More, 0.3), (Layer::Sheet, 0.7)] {
+        commands.spawn((
+            RouteWorld,
+            Mesh3d(meshes.add(more_clouds(&route, layer).build_painted())),
+            mat.clone(),
+            NotShadowCaster,
+            crate::weather::CloudLayer(from),
+            Visibility::Hidden,
+        ));
+    }
     info!(
         "route {}: {:.1} km, {} triangles ({}) in {} pieces, built in {} ms",
         route.name,
@@ -1403,6 +1414,59 @@ fn clouds(route: &Route) -> FlatMesh {
             m.icosahedron(
                 at + aside,
                 Vec3::new(radius, radius * 0.38, radius * 0.8),
+                shade,
+                white,
+            );
+        }
+    }
+    m
+}
+
+/// The clouds the weather adds to a fine day's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    /// As many again, and more.
+    More,
+    /// A low grey sheet over all of the sky.
+    Sheet,
+}
+
+fn more_clouds(route: &Route, layer: Layer) -> FlatMesh {
+    let g = &route.grid;
+    let centre = Vec3::new(
+        g.x0 + g.nx as f32 * g.cell / 2.0,
+        0.0,
+        g.z0 + g.nz as f32 * g.cell / 2.0,
+    );
+    let (count, low, high, white, shade) = match layer {
+        Layer::More => (90u32, 330.0, 280.0, rgb(0xf4f2ee), rgb(0xc9c8c8)),
+        Layer::Sheet => (230, 250.0, 120.0, rgb(0xc4c6ca), rgb(0x9a9ea5)),
+    };
+    let first = if layer == Layer::More { 1000 } else { 2000 };
+    let mut m = FlatMesh::new();
+    for n in first..first + count {
+        let turn = chance(n, 21) * std::f32::consts::TAU;
+        let away = chance(n, 22).sqrt() * 4800.0;
+        let at = centre
+            + Vec3::new(
+                turn.cos() * away,
+                low + chance(n, 23) * high,
+                turn.sin() * away,
+            );
+        let size = match layer {
+            Layer::More => 70.0 + chance(n, 24) * 120.0,
+            Layer::Sheet => 220.0 + chance(n, 24) * 160.0,
+        };
+        for puff in 0..3u32 {
+            let aside = Vec3::new(
+                (chance(n, 30 + puff) - 0.5) * size * 2.0,
+                chance(n, 40 + puff) * size * 0.12,
+                (chance(n, 50 + puff) - 0.5) * size * 1.2,
+            );
+            let radius = size * (0.6 + chance(n, 60 + puff) * 0.45);
+            m.icosahedron(
+                at + aside,
+                Vec3::new(radius, radius * 0.3, radius * 0.85),
                 shade,
                 white,
             );

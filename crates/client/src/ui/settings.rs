@@ -20,7 +20,7 @@ use super::theme::{Footer, FooterAction, MUTED, card, show_error};
 use super::{Reply, Ui};
 use crate::Screen;
 use crate::api::Client;
-use crate::config::{AntiAliasing, Config, DlssMode};
+use crate::config::{AntiAliasing, Config, DlssMode, WeatherChoice};
 use crate::devices::Devices;
 use crate::i18n::{t, tr};
 use crate::raytracing::RayTracing;
@@ -100,6 +100,18 @@ enum Asked {
     Auto(bool),
     Position(bool),
     Back,
+}
+
+/// What a weather is called.
+fn weather_name(choice: WeatherChoice) -> &'static str {
+    match choice {
+        WeatherChoice::Changing => t("video.weather_changing"),
+        WeatherChoice::Fine => t("video.weather_fine"),
+        WeatherChoice::Hazy => t("video.weather_hazy"),
+        WeatherChoice::Overcast => t("video.weather_overcast"),
+        WeatherChoice::Fog => t("video.weather_fog"),
+        WeatherChoice::Rain => t("video.weather_rain"),
+    }
 }
 
 /// The hours a ride can start at.
@@ -298,6 +310,16 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
     });
     ui.checkbox(&mut ambiance.time_passes, t("video.time_passes"));
     quiet(ui, t("video.time_passes_hint"));
+    ui.horizontal(|ui| {
+        ui.label(t("video.weather"));
+        egui::ComboBox::from_id_salt("weather")
+            .selected_text(weather_name(ambiance.weather))
+            .show_ui(ui, |ui| {
+                for choice in WeatherChoice::ALL {
+                    ui.selectable_value(&mut ambiance.weather, choice, weather_name(choice));
+                }
+            });
+    });
     ui.add_space(8.0);
     title(ui, t("video.ray_tracing"));
     if display.ray_tracing == RayTracing::Unsupported {

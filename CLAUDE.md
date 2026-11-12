@@ -177,6 +177,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   time) nor a new picture for the sky (it reaches the rays too late and
   they take a white one): colours go in a mesh's corners, and the sky's
   light only changes strength.
+  `weather.rs` is the weather: drawn at a ride's start, turning now and
+  then over a minute, held by the settings or `--weather`; it dims the
+  sun, greys the sky, shows more layers of clouds, shortens the haze and
+  shows the rain around the camera, all blended, through `daylight.rs`.
   `life.rs` puts life around the road and the track (people, dogs, cows,
   cars, tractors, birds, squirrels, an airliner): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so
