@@ -496,8 +496,8 @@ fn record(mut recorder: ResMut<Recorder>, session: Res<RideSession>, course: Res
     }
     let (altitude_dm, position) = match &course.route {
         Some(route) => (
-            Some((route.altitude(at_m) * 10.0).round() as i32),
-            route.position(at_m),
+            Some((route.altitude(session.road_m()) * 10.0).round() as i32),
+            route.position(session.road_m()),
         ),
         None => (
             None,

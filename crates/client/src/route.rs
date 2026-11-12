@@ -359,7 +359,7 @@ fn announce(
     mut course: ResMut<Course>,
     mut before: Local<f64>,
 ) {
-    let now = session.motion.distance_m;
+    let now = session.road_m();
     let from = std::mem::replace(&mut *before, now);
     let Some(route) = course.route.clone() else {
         return;

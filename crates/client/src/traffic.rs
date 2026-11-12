@@ -603,7 +603,7 @@ fn drive(
     };
     let dt = time.delta_secs().min(0.1);
     let rider = (*screen.get() == Screen::Ride).then(|| Rider {
-        d: session.motion.distance_m as f32,
+        d: session.road_m() as f32,
         across: session.lateral_m - ROAD_HALF_WIDTH,
         speed: session.motion.speed_mps,
     });

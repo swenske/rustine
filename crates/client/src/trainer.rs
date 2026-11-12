@@ -122,7 +122,7 @@ fn wish(
 ) {
     let riding = *screen.get() == Screen::Ride;
     let grade = match &course.route {
-        Some(route) if riding => road_grade(route, session.motion.distance_m),
+        Some(route) if riding => road_grade(route, session.road_m()),
         _ => 0.0,
     };
     devices.wish(Wish {

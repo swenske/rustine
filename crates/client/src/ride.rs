@@ -85,6 +85,15 @@ pub struct RideSession {
     /// Distance driving the rider's position (the menu backdrop keeps its
     /// own, so a ride always starts on the line).
     backdrop_m: f64,
+    /// On a road that is not a loop, the distance ridden when the rider
+    /// last went back to its start (see [`end_of_road`]).
+    pass_from_m: f64,
+    /// Seconds since the rider went back to the start of the road, while
+    /// the picture comes back.
+    back_since_s: Option<f32>,
+    /// How dark the picture is, from 0 to 1: at the end of a road that is
+    /// not a loop, on the way back to its start.
+    pub dark: f32,
 }
 
 impl Default for RideSession {
@@ -112,6 +121,9 @@ impl Default for RideSession {
             crank_angle: 0.0,
             wheel_angle: 0.0,
             backdrop_m: f64::from(velodrome::finish_line_m()) - 60.0,
+            pass_from_m: 0.0,
+            back_since_s: None,
+            dark: 0.0,
         }
     }
 }
@@ -119,6 +131,13 @@ impl Default for RideSession {
 impl RideSession {
     pub fn laps(&self) -> u32 {
         (self.motion.distance_m / f64::from(LAP_M)) as u32
+    }
+
+    /// Where the rider is on a route's road, metres from its start: the
+    /// distance ridden, but for the times the end of a road that is not a
+    /// loop sent the rider back to its start.
+    pub fn road_m(&self) -> f64 {
+        self.motion.distance_m - self.pass_from_m
     }
 
     /// Where the rider is along the track's measurement line, metres;
@@ -205,6 +224,30 @@ const CAMERA_UP_M: f32 = 4.4;
 /// who keeps to the edge without going there itself, where the houses
 /// are.
 const CAMERA_ACROSS_M: f32 = 1.2;
+
+/// Over how many metres before the end of a road that is not a loop the
+/// picture goes dark, and how many seconds it takes to come back at its
+/// start.
+const DARKENS_OVER_M: f64 = 25.0;
+const LIGHTENS_IN_S: f32 = 1.5;
+
+/// The end of a road that is not a loop, `left` metres ahead (none on a
+/// loop, or on the track): the picture darkens on the way there, and the
+/// rider goes back to the road's start when it is black, the picture
+/// coming back there. How dark it is, whether the rider goes back now,
+/// and the seconds since the last time.
+fn end_of_road(left: Option<f64>, back_since_s: Option<f32>, dt: f32) -> (f32, bool, Option<f32>) {
+    let back_since_s = back_since_s.map(|s| s + dt).filter(|s| *s < LIGHTENS_IN_S);
+    let lightening = back_since_s.map_or(0.0, |s| 1.0 - s / LIGHTENS_IN_S);
+    let Some(left) = left else {
+        return (lightening, false, back_since_s);
+    };
+    if left <= 0.0 {
+        return (1.0, true, Some(0.0));
+    }
+    let darkening = (1.0 - left / DARKENS_OVER_M).clamp(0.0, 1.0) as f32;
+    (darkening.max(lightening), false, back_since_s)
+}
 
 /// The point of a route's road `distance` metres from its start, `across`
 /// metres to the right of its middle and `up` above it. Before the start
@@ -345,7 +388,7 @@ pub fn advance(
         // The slope of the road under the wheels, and what the road is
         // made of: stones and earth roll less well than asphalt. A
         // velodrome is level, and its boards roll best.
-        let at = session.motion.distance_m;
+        let at = session.road_m();
         let (grade, surface) = match &course.route {
             Some(route) => (route.along(at).grade, route.surface(at)),
             None => (0.0, Surface::Paved),
@@ -356,6 +399,18 @@ pub fn advance(
         session.grade = grade;
         session.surface = surface;
         session.motion.step_braking(&rider, power, grade, brake, dt);
+        // The end of a road that is not a loop: back to its start, in the
+        // dark. What was ridden still counts.
+        let left = course
+            .route
+            .as_ref()
+            .filter(|route| !route.closed)
+            .map(|route| f64::from(route.length) - session.road_m());
+        let back;
+        (session.dark, back, session.back_since_s) = end_of_road(left, session.back_since_s, dt);
+        if back {
+            session.pass_from_m = session.motion.distance_m;
+        }
 
         let mut steer = paddles.right_pull - paddles.left_pull;
         if keys.pressed(KeyCode::ArrowRight) {
@@ -370,7 +425,7 @@ pub fn advance(
         if let Some(route) = &course.route {
             // A road is narrower than the velodrome, and a path narrower
             // than a road.
-            let (low, high) = route::lines(route, session.motion.distance_m);
+            let (low, high) = route::lines(route, session.road_m());
             session.lateral_m = session.lateral_m.clamp(low, high);
         }
     }
@@ -410,7 +465,7 @@ fn place_rider(
     {
         // On a road: along its middle line, so far to its right, tilted
         // with its slope.
-        let here = route.along(session.motion.distance_m);
+        let here = route.along(session.road_m());
         let forward = Vec3::new(here.forward[0], 0.0, here.forward[1]);
         let right = Vec3::new(-forward.z, 0.0, forward.x);
         let across = session.lateral_m - rustine_world::ROAD_HALF_WIDTH;
@@ -428,7 +483,7 @@ fn place_rider(
         }
         // The camera follows over the road itself and looks up it: it
         // turns as the road does, and never stands in a house.
-        let at = session.motion.distance_m;
+        let at = session.road_m();
         let eye = road_point(
             route,
             at - CAMERA_BEHIND_M,
@@ -487,6 +542,30 @@ fn leave_ride(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_end_of_a_road_leads_back_to_its_start_in_the_dark() {
+        let dt = 0.1;
+        // Far from the end, or on a loop: nothing.
+        assert_eq!(end_of_road(Some(500.0), None, dt), (0.0, false, None));
+        assert_eq!(end_of_road(None, None, dt), (0.0, false, None));
+        // Darker and darker on the way.
+        let (half, back, _) = end_of_road(Some(DARKENS_OVER_M / 2.0), None, dt);
+        assert!((half - 0.5).abs() < 1e-6 && !back);
+        // At the end, black, and back to the start.
+        assert_eq!(end_of_road(Some(-0.3), None, dt), (1.0, true, Some(0.0)));
+        // Where the picture comes back, as the seconds go.
+        let mut since = Some(0.0);
+        let mut darks = Vec::new();
+        for _ in 0..20 {
+            let (dark, back, s) = end_of_road(Some(20_000.0), since, dt);
+            assert!(!back);
+            darks.push(dark);
+            since = s;
+        }
+        assert!(darks.windows(2).all(|w| w[1] <= w[0]), "{darks:?}");
+        assert_eq!((darks[19], since), (0.0, None));
+    }
 
     fn hold(steer: f32, speed: f32, seconds: f32, from: (f32, f32)) -> (f32, f32) {
         let dt = 1.0 / 60.0;

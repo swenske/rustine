@@ -1,1 +1,2 @@
 Squirrels no longer flicker on both sides of the road after crossing it, and fences come in one piece.
+At the end of a route that is not a loop, you start again from the beginning, without having to quit.

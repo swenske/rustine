@@ -55,6 +55,17 @@ pub fn hud(
             .color(Color32::from_rgb(0xb8, 0xb2, 0xa6))
     };
 
+    // The picture goes dark on the way from the end of a road back to
+    // its start; the figures stay.
+    if session.dark > 0.0 {
+        let alpha = (session.dark.clamp(0.0, 1.0) * 255.0).round() as u8;
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.content_rect(),
+            0.0,
+            Color32::from_black_alpha(alpha),
+        );
+    }
+
     egui::Area::new(egui::Id::new("hud-left"))
         .anchor(Align2::LEFT_TOP, [24.0, 24.0])
         .show(ctx, |ui| {
@@ -132,7 +143,7 @@ pub fn hud(
                             ),
                             (
                                 t("hud.altitude"),
-                                format!("{:.0}", route.altitude(session.motion.distance_m)),
+                                format!("{:.0}", route.altitude(session.road_m())),
                                 "m",
                             ),
                         ]
@@ -315,10 +326,7 @@ pub fn hud(
                         ));
                         from = to;
                     }
-                    let done = session
-                        .motion
-                        .distance_m
-                        .rem_euclid(f64::from(route.length));
+                    let done = session.road_m().rem_euclid(f64::from(route.length));
                     let here = ((done / f64::from(route.length)) * (count - 1) as f64) as usize;
                     let mark = at(here.min(count - 1));
                     painter.line_segment(

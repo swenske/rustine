@@ -1,1 +1,2 @@
 Les écureuils ne clignotent plus des deux côtés de la route après l'avoir traversée, et les clôtures sont d'un seul tenant.
+Au bout d'un parcours qui n'est pas une boucle, tu repars du début, sans avoir à quitter.
