@@ -27,7 +27,7 @@ use bevy::prelude::*;
 use rustine_world::{Beside, Building, Climate, Cover, Line, Near, Route, Tree, Way, Ways};
 
 use crate::Screen;
-use crate::geometry::{FlatMesh, rgb};
+use crate::geometry::{FlatMesh, mix, rgb};
 use crate::ride::RiderPose;
 use crate::route::{Course, VelodromeWorld};
 use crate::scene::{MainCamera, RiderMaterial};
@@ -258,6 +258,64 @@ fn cow(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
         Vec3::new(0.11, 0.09, 0.05),
         rgb(0xd9a79b),
     );
+}
+
+/// A post at the edge of a country road, as French and Spanish roads
+/// have every fifty metres: white, a black band near the top, and a
+/// reflector each way.
+fn edge_post(m: &mut FlatMesh, at: Vec3, turn: f32) {
+    let mut p = pen(m, at, turn);
+    p.block(
+        Vec3::new(0.0, 0.5, 0.0),
+        Vec3::new(0.05, 0.5, 0.035),
+        rgb(0xf0efe9),
+    );
+    p.block(
+        Vec3::new(0.0, 0.86, 0.0),
+        Vec3::new(0.052, 0.07, 0.037),
+        rgb(0x26272a),
+    );
+    p.block(
+        Vec3::new(0.0, 0.72, 0.0),
+        Vec3::new(0.035, 0.03, 0.04),
+        rgb(0xd9452b),
+    );
+}
+
+/// A length of paddock fence: a post at `from`, and two rails to `to`.
+fn fence(m: &mut FlatMesh, from: Vec3, to: Vec3) {
+    let wood = rgb(0x8a6a48);
+    m.cuboid(
+        from + Vec3::Y * 0.55,
+        Vec3::new(0.05, 0.55, 0.05),
+        Quat::IDENTITY,
+        wood,
+    );
+    let across = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
+    for high in [0.48, 0.92] {
+        let (a, b) = (from + Vec3::Y * high, to + Vec3::Y * high);
+        let rail = Vec3::Y * 0.05;
+        m.quad_both(
+            a - rail,
+            b - rail,
+            b + rail,
+            a + rail,
+            across,
+            rgb(0x9c7b55),
+        );
+    }
+}
+
+/// A round bale of hay, lying on its side: eight faces round, as a
+/// wheel is drawn.
+fn bale(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let straw = mix(rgb(0xd8b45e), rgb(0xb89048), dice(k, 85));
+    let mut p = pen(m, at, turn);
+    let half = Vec3::new(0.62, 0.72 * 0.92, 0.72 * 0.38);
+    for eighth in 0..4 {
+        let tilt = Quat::from_rotation_x(eighth as f32 * PI / 4.0);
+        p.tilted(Vec3::Y * 0.7, half, tilt, straw);
+    }
 }
 
 /// A car: its paint, and whether its lamps are painted on (a car that is
@@ -1016,7 +1074,9 @@ fn houses_by_the_road(route: &Route, roadside: &Roadside) -> Vec<(usize, f32)> {
 }
 
 /// What stands still along a route and goes into its own meshes: the cows
-/// in the meadows, the cars parked by the houses.
+/// in the meadows and the fences along them, the cars parked by the
+/// houses, the posts at the edges of country roads, the bales in the
+/// fields.
 pub fn still(route: &Route) -> FlatMesh {
     let mut m = FlatMesh::new();
     let roadside = Roadside::of(route);
@@ -1060,6 +1120,10 @@ pub fn still(route: &Route) -> FlatMesh {
         }
     }
 
+    let posts = edge_posts(route, &roadside, &built, &mut m);
+    let fenced = fences(route, &roadside, &built, &mut m);
+    let bales = hay(route, &roadside, &built, &mut m);
+
     // Cars parked on the verge, in front of some of the houses.
     for parked_car in parked_cars(route, &roadside, &built) {
         parked += 1;
@@ -1069,10 +1133,131 @@ pub fn still(route: &Route) -> FlatMesh {
     }
     info!(
         "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
-         (first at km {first_parked:.1?})",
+         (first at km {first_parked:.1?}), {posts} edge posts, {fenced:.0} m of fence, \
+         {bales} bales",
         route.name
     );
     m
+}
+
+/// Whether something may stand at `p`, `out` metres from the middle of
+/// the road at its point `k`, on the `side` it is on: beyond where people
+/// walk however the road goes from there and wherever it comes back,
+/// away from houses, not at the mouth of a side road, on no other way and
+/// not in water.
+fn by_the_road(
+    route: &Route,
+    line: &Line,
+    ways: &Ways,
+    built: &Built,
+    k: usize,
+    side: f32,
+    p: Vec2,
+) -> bool {
+    let beside = route.beside(k);
+    line.off(p.x, p.y)
+        .is_none_or(|(d, ..)| d >= beside.walk.1 + 0.2)
+        && !(k.saturating_sub(3)..=k + 3).any(|at| route.in_mouth(at, side))
+        && !built.within(p, 12.0)
+        && !ways.within(p.x, p.y, |way| Some(way.width / 2.0 + 0.6))
+        && cover_at(route, p) != Some(Cover::Water)
+}
+
+/// The posts at the edges of the country roads, every fifty metres on
+/// either side: beyond where people walk, on asphalt that is not a
+/// street. How many.
+fn edge_posts(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) -> usize {
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let every = (50.0 / route.step().max(0.5)).round().max(1.0) as usize;
+    let mut posts = 0;
+    for k in (0..route.line.len()).step_by(every) {
+        let beside = route.beside(k);
+        if route.street_at(k) || beside.park.is_none() {
+            continue;
+        }
+        let heading = heading_at(route, k);
+        for side in [1.0, -1.0] {
+            let at = roadside.points[k] + right_of(heading) * side * (beside.walk.1 + 0.35);
+            if !by_the_road(route, &line, &ways, built, k, side, at) {
+                continue;
+            }
+            // Level with the road, on the ground or just over a ditch.
+            let y = route.grid.height(at.x, at.y).max(route.line[k][2] - 0.4);
+            edge_post(m, Vec3::new(at.x, y, at.y), facing(heading));
+            posts += 1;
+        }
+    }
+    posts
+}
+
+/// Paddock fences where a meadow comes to the road, a little beyond the
+/// posts. How long, metres.
+fn fences(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) -> f32 {
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let every = (3.0 / route.step().max(0.5)).round().max(1.0) as usize;
+    let mut fenced = 0.0;
+    for side in [1.0, -1.0] {
+        let mut last: Option<Vec3> = None;
+        for k in (0..route.line.len()).step_by(every) {
+            let beside = route.beside(k);
+            let at =
+                roadside.points[k] + right_of(heading_at(route, k)) * side * (beside.walk.1 + 1.3);
+            let fenced_here = !route.street_at(k)
+                && cover_at(route, at) == Some(Cover::Meadow)
+                && by_the_road(route, &line, &ways, built, k, side, at);
+            if !fenced_here {
+                last = None;
+                continue;
+            }
+            let here = on_ground(route, at);
+            if let Some(from) = last
+                && from.distance(here) < 6.0
+            {
+                fence(m, from, here);
+                fenced += from.distance(here);
+            }
+            last = Some(here);
+        }
+    }
+    fenced
+}
+
+/// Round bales in some of the fields along the road, in the rows a baler
+/// leaves them in. How many.
+fn hay(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) -> usize {
+    let ways = Ways::of(route);
+    let every = (40.0 / route.step().max(0.5)).ceil() as usize;
+    let (mut fields, mut bales) = (0, 0);
+    for k in (0..route.line.len()).step_by(every) {
+        let seed = k as u32 ^ 0xba1e;
+        if fields >= 120 || dice(seed, 81) > 0.15 {
+            continue;
+        }
+        let side = if dice(seed, 82) < 0.5 { 1.0 } else { -1.0 };
+        let away = 25.0 + dice(seed, 83) * 110.0;
+        let centre = roadside.points[k] + right_of(heading_at(route, k)) * side * away;
+        if cover_at(route, centre) != Some(Cover::Crop) {
+            continue;
+        }
+        fields += 1;
+        let row = dice(seed, 84) * TAU;
+        let along = Vec2::new(row.cos(), row.sin());
+        let count = 3 + (dice(seed, 86) * 6.0) as u32;
+        for n in 0..count {
+            let k = seed.wrapping_mul(17).wrapping_add(n);
+            let lay = (n as f32 - count as f32 / 2.0) * 11.0 + (dice(k, 87) - 0.5) * 4.0;
+            let p = centre + along * lay + right_of(along) * (dice(k, 88) - 0.5) * 5.0;
+            if cover_at(route, p) == Some(Cover::Crop)
+                && !roadside.within(p, 12.0)
+                && !built.within(p, 2.0)
+                && !ways.within(p.x, p.y, |way| Some(way.width / 2.0 + 1.5))
+            {
+                bale(m, on_ground(route, p), row + (dice(k, 89) - 0.5) * 0.6, k);
+                bales += 1;
+            }
+        }
+    }
+    bales
 }
 
 /// A car parked beside the road.
