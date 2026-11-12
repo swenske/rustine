@@ -38,9 +38,11 @@ it:
 
 ## What is different in a game that traces rays
 
-- Shadow maps, "shadows in the creases", "shafts of sunlight" and "fine
-  shadows" are off, and greyed out in the settings: rays do the first two
-  better, and the last two are made with shadow maps.
+- Shadows from shadow maps, "shadows in the creases" and "fine shadows"
+  are off, and the last two greyed out in the settings: rays do the first
+  two better, and the third is the size of the shadow maps. "Shafts of
+  sunlight" stay: they are drawn in a haze that rays do not see, and the
+  sun keeps a shadow map for them alone, which nothing else reads.
 - **The sun is the one light.** The lit windows and the lamps of the cars
   glow where they are seen, but are no light to the rays: the engine
   shares the rays it sends towards lights out evenly among all of them,

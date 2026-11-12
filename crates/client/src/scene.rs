@@ -120,7 +120,8 @@ pub fn spawn_world(
         DirectionalLight {
             color: Color::srgb(1.0, 0.9, 0.76),
             illuminance: 11_000.0,
-            // Rays find what is in the shade by themselves.
+            // Rays find what is in the shade by themselves: whether the
+            // sun still has shadow maps is `apply_quality`'s to say.
             shadow_maps_enabled: !ray_tracing.on(),
             ..default()
         },
@@ -337,10 +338,12 @@ impl Picture {
             None => video.anti_aliasing,
         };
         if traced {
-            // Rays take the place of the shadow maps, of what is made
-            // with them (the shafts) and of what fakes what rays find
-            // (the darkened creases). The renderer they need knows one
-            // sample a pixel, which leaves out MSAA and the light mode.
+            // Rays take the place of the shadow maps and of what fakes
+            // what rays find (the darkened creases). The shafts stay:
+            // the haze they are drawn in is no surface for rays, and the
+            // sun keeps a shadow map for them alone. The renderer rays
+            // need knows one sample a pixel, which leaves out MSAA and
+            // the light mode.
             return Self {
                 traced,
                 dlss,
@@ -353,7 +356,7 @@ impl Picture {
                 sharpening: video.sharpening,
                 bokeh: video.bokeh,
                 ambient_occlusion: false,
-                light_shafts: false,
+                light_shafts: video.light_shafts,
                 fine_shadows: false,
             };
         }
@@ -396,6 +399,7 @@ fn apply_quality(
     config: Res<Config>,
     camera: Query<Entity, With<MainCamera>>,
     mut shadows: ResMut<DirectionalLightShadowMap>,
+    mut sun: Query<&mut DirectionalLight>,
     ray_tracing: Res<RayTracing>,
     sky_light: Option<Res<SkyLight>>,
     dlss: Res<DlssSupport>,
@@ -418,6 +422,14 @@ fn apply_quality(
     let size = if picture.fine_shadows { 4096 } else { 2048 };
     if shadows.size != size {
         shadows.size = size;
+    }
+    // Where rays are traced, the sun's shadow maps are for the shafts
+    // alone: nothing else reads them.
+    let maps = !picture.traced || picture.light_shafts;
+    for mut sun in &mut sun {
+        if sun.shadow_maps_enabled != maps {
+            sun.shadow_maps_enabled = maps;
+        }
     }
     let mut camera = commands.entity(camera);
     let temporal = picture.anti_aliasing == AntiAliasing::Temporal;
@@ -688,14 +700,21 @@ mod tests {
             ..video
         };
         assert!(!Picture::of(false, &msaa, false, none).ambient_occlusion);
-        // Rays: nothing that is made with shadow maps or fakes what they
-        // find, one sample a pixel, and no light mode.
+        // Rays: no shadows from maps, nothing that fakes what rays find,
+        // one sample a pixel, and no light mode; the shafts in the haze
+        // as the settings have them.
         for low in [false, true] {
             let traced = Picture::of(low, &msaa, true, none);
             assert!(traced.traced && traced.bokeh && traced.sharpening);
-            assert!(!traced.ambient_occlusion && !traced.light_shafts && !traced.fine_shadows);
+            assert!(!traced.ambient_occlusion && !traced.fine_shadows);
+            assert!(traced.light_shafts);
             assert_eq!(traced.anti_aliasing, AntiAliasing::Temporal);
         }
+        let no_shafts = Video {
+            light_shafts: false,
+            ..video
+        };
+        assert!(!Picture::of(false, &no_shafts, true, none).light_shafts);
         let fxaa = Video {
             anti_aliasing: AntiAliasing::Fxaa,
             ..video

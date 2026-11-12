@@ -207,13 +207,13 @@ fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_for
         } else {
             t("video.ambient_occlusion_not")
         });
-        for (setting, name) in [
-            (&mut video.light_shafts, t("video.light_shafts")),
-            (&mut video.fine_shadows, t("video.fine_shadows")),
-        ] {
-            ui.add_enabled(!traced, egui::Checkbox::new(setting, name))
-                .on_disabled_hover_text(t("video.ray_tracing_instead"));
-        }
+        // The shafts are drawn in the haze whatever lights the rest.
+        ui.checkbox(&mut video.light_shafts, t("video.light_shafts"));
+        ui.add_enabled(
+            !traced,
+            egui::Checkbox::new(&mut video.fine_shadows, t("video.fine_shadows")),
+        )
+        .on_disabled_hover_text(t("video.ray_tracing_instead"));
         ui.checkbox(&mut video.sharpening, t("video.sharpening"));
     });
     ui.checkbox(&mut video.bloom, t("video.bloom"));
