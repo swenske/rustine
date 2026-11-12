@@ -155,7 +155,7 @@ scripts:
   stage: check
   image: koalaman/shellcheck-alpine:v0.11.0
   script:
-    - shellcheck deploy/server/rustine-deploy scripts/set-version.sh scripts/check-release-notes.sh
+    - shellcheck deploy/server/rustine-deploy deploy/server/test-deploy.sh scripts/set-version.sh scripts/check-release-notes.sh
 
 dockerfiles:
   stage: check

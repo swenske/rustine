@@ -251,6 +251,8 @@ Some changes take more, because `make check` cannot see what they touch:
   Windows game is built with: `make test-installer` and
   `make test-self-update`, plainly and with `DLSS=1` (the published game
   is the second kind, `docs/release.md`).
+- `deploy/server/rustine-deploy`: `deploy/server/test-deploy.sh`, which
+  needs Docker (a registry and a server of its own, thrown away).
 - `crates/server/web/`: a look at the pages in a browser.
 - what the picture is made with (`scene.rs`, `raytracing.rs`,
   `geometry.rs`): a ride captured in each way of making it, the light

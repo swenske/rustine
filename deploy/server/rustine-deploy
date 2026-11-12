@@ -75,7 +75,7 @@ start() {
     echo "RUSTINE_VERSION=$1" >> "$env"
     chmod 600 "$env"
     mv "$env" "$DIR/.env"
-    (cd "$DIR" && docker compose up --detach) >/dev/null
+    (cd "$DIR" && docker compose --progress quiet up --detach) >/dev/null
     i=0
     while [ $i -lt 45 ]; do
         [ "$(serving)" = "$1" ] && return 0
