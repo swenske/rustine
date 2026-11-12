@@ -67,6 +67,11 @@ pub struct Args {
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 8.0)]
     pub screenshot_after: f32,
+    /// Save this many frames in a row rather than one, as FILE-000.png,
+    /// FILE-001.png and so on: in a scene that stands still, what changes
+    /// from a frame to the next is what flickers.
+    #[arg(long, default_value_t = 1, hide = true)]
+    pub screenshots: u32,
     /// Lighter graphics: the picture with nothing added (no ambient
     /// occlusion, depth of field, light shafts nor TAA).
     #[arg(long)]
