@@ -137,6 +137,18 @@ impl FlatMesh {
         self.positions.iter().map(|p| Vec3::from_array(*p))
     }
 
+    /// The middle of each four-sided face and which way it looks, for a
+    /// mesh made of them only (as `faces_of` makes one).
+    pub fn quad_middles(&self) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
+        self.positions
+            .chunks_exact(6)
+            .zip(self.normals.chunks_exact(6))
+            .map(|(corners, normals)| {
+                let middle = corners.iter().map(|c| Vec3::from_array(*c)).sum::<Vec3>() / 6.0;
+                (middle, Vec3::from_array(normals[0]))
+            })
+    }
+
     /// Every triangle: its three corners and its colour.
     #[cfg(test)]
     pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], [f32; 4])> + '_ {

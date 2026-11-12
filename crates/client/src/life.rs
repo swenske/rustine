@@ -1211,6 +1211,7 @@ pub(crate) fn spawn_car(
         ))
         .with_children(|p| {
             p.spawn((
+                crate::night::Headlamps,
                 Mesh3d(models.headlamps.clone()),
                 MeshMaterial3d(models.lamp.clone()),
                 NotShadowCaster,

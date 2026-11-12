@@ -450,7 +450,7 @@ pub fn advance(
     session.wheel_angle = (session.wheel_angle - speed / rider::WHEEL_RADIUS * dt) % TAU;
 }
 
-fn place_rider(
+pub(crate) fn place_rider(
     time: Res<Time>,
     screen: Res<State<Screen>>,
     session: Res<RideSession>,
@@ -480,6 +480,7 @@ fn place_rider(
             rig.crank_angle = session.crank_angle;
             rig.wheel_angle = session.wheel_angle;
             rig.stand = session.stand;
+            rig.braking = session.brake > 0.05;
         }
         // The camera follows over the road itself and looks up it: it
         // turns as the road does, and never stands in a house.
@@ -513,6 +514,7 @@ fn place_rider(
         rig.crank_angle = session.crank_angle;
         rig.wheel_angle = session.wheel_angle;
         rig.stand = session.stand;
+        rig.braking = session.brake > 0.05;
     }
     *pose = RiderPose {
         position,

@@ -63,6 +63,8 @@ pub struct Rig {
     pub wheel_angle: f32,
     /// From 0, riding, to 1, stopped with the right foot on the ground.
     pub stand: f32,
+    /// The brakes are on: the brake lamp shows (`night.rs`).
+    pub braking: bool,
 }
 
 /// Carries `stand` towards a foot on the ground when `stopped`, back on

@@ -229,7 +229,19 @@ pub fn enter(
     };
     let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
     let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
-    let (lamp_posts, lamp_heads) = street_lamps(&route);
+    let (lamp_posts, lamp_heads, lamp_lights) = street_lamps(&route);
+    // Where their light falls, at night (`night.rs`).
+    let mut window_lights = Vec::new();
+    for (windows, from) in [
+        (&lit, crate::daylight::EVENING),
+        (&late, crate::daylight::LATE),
+    ] {
+        window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
+    }
+    commands.insert_resource(crate::night::Nightscape {
+        lamps: lamp_lights,
+        windows: window_lights,
+    });
     let parts = [
         // Rays want the whole country in small triangles.
         ("ground", terrain(&route, !ray_tracing.on())),
@@ -332,6 +344,7 @@ fn leave(
     mut velodrome: Query<&mut Visibility, With<VelodromeWorld>>,
     mut haze: Query<&mut DistanceFog>,
 ) {
+    commands.remove_resource::<crate::night::Nightscape>();
     for entity in &world {
         commands.entity(entity).despawn();
     }
@@ -1346,8 +1359,10 @@ fn patches(m: &mut FlatMesh, route: &Route) {
 /// The street lamps of the villages: every thirty metres along a street,
 /// on one side then the other, at the kerb, their arm over the road five
 /// metres up. The posts, and apart the lamps, which glow at night.
-fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh) {
-    let (mut posts, mut heads) = (FlatMesh::new(), FlatMesh::new());
+/// The lamps along the streets: their posts, their heads, and where their
+/// light comes from.
+fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh, Vec<Vec3>) {
+    let (mut posts, mut heads, mut lights) = (FlatMesh::new(), FlatMesh::new(), Vec::new());
     let every = (30.0 / route.step().max(0.5)).round().max(1.0) as usize;
     let (grey, last) = (rgb(0x5a5e64), route.line.len() - 1);
     for (n, k) in (0..route.line.len()).step_by(every).enumerate() {
@@ -1382,8 +1397,31 @@ fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh) {
             turn,
             [1.0; 4],
         );
+        lights.push(over - Vec3::Y * 0.25);
     }
-    (posts, heads)
+    (posts, heads, lights)
+}
+
+/// Where the light of lit windows falls: a little in front of each side
+/// of a house that has some, one for the windows a few metres apart.
+fn lights_of(windows: &FlatMesh) -> Vec<Vec3> {
+    let mut sides: std::collections::BTreeMap<(i32, i32, i32), (Vec3, Vec3, f32)> =
+        std::collections::BTreeMap::new();
+    for (middle, facing) in windows.quad_middles() {
+        let key = (
+            (middle.x / 6.0).floor() as i32,
+            (middle.z / 6.0).floor() as i32,
+            (facing.z.atan2(facing.x) / std::f32::consts::FRAC_PI_2).round() as i32,
+        );
+        let side = sides.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0.0));
+        side.0 += middle;
+        side.1 += facing;
+        side.2 += 1.0;
+    }
+    sides
+        .into_values()
+        .map(|(sum, facing, n)| sum / n + facing.normalize_or_zero() * 1.6)
+        .collect()
 }
 
 /// A few clouds over the country, flat underneath.

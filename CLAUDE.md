@@ -206,6 +206,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   place there from `Route::beside` and from nowhere else, so that people
   and parked cars are never on each other's ground, and keeps out of the
   mouths of the side roads.
+  `night.rs` lights the night where the picture is made without rays
+  (rays take only the sun and what glows): a handful of lights, none
+  casting a shadow, moved to the nearest street lamps, lit windows and
+  cars as the rider goes, and the bike's own lamps (the rear one
+  brighter under the brakes). A light is never a new material: lamps
+  are shown or hidden.
   `traffic.rs` drives the cars: the other roads are a network (ends that
   meet are a junction, an end by the rider's road a turning onto it), and
   a car on the rider's road follows the rules at the top of that file

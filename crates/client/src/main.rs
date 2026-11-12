@@ -17,6 +17,7 @@ mod i18n;
 mod icon;
 mod life;
 mod logfile;
+mod night;
 mod presence;
 mod raytracing;
 mod recorder;
@@ -233,6 +234,7 @@ fn main() {
                 scene::ScenePlugin,
                 daylight::DaylightPlugin,
                 weather::WeatherPlugin,
+                night::NightPlugin,
             ),
             ui::UiPlugin,
             devices::DevicesPlugin,
