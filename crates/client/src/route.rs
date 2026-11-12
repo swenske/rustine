@@ -197,6 +197,7 @@ pub fn enter(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     material: Res<RiderMaterial>,
+    ray_tracing: Res<crate::raytracing::RayTracing>,
     mut velodrome: Query<&mut Visibility, With<VelodromeWorld>>,
     mut haze: Query<&mut DistanceFog>,
 ) {
@@ -223,7 +224,8 @@ pub fn enter(
         ) < 0.2
     });
     let parts = [
-        ("ground", terrain(&route)),
+        // Rays want the whole country in small triangles.
+        ("ground", terrain(&route, !ray_tracing.on())),
         ("road", road(&route)),
         ("ways", ways(&route)),
         ("buildings", houses),
@@ -598,11 +600,43 @@ fn temperate_ground(cover: Cover, tint: u8) -> u32 {
 /// edge of a field turns a corner, that corner of the cell goes to its
 /// neighbours (`Grid::cut_corner`): the edge runs at an angle instead of
 /// in steps.
-fn terrain(route: &Route) -> FlatMesh {
+///
+/// Far from the road, a block of cells is one slab between its four
+/// corners, where `slabs` allows. Where a slab lies against cells drawn
+/// one by one, its side follows theirs, node by node: no gap is left
+/// between the two, through which the underside of the country would
+/// show.
+///
+/// Not where rays are traced: on triangles tens of metres wide, what the
+/// engine works out of the light goes wrong, patches of a far hillside
+/// turn black from one frame to the next, and what cleans the picture
+/// drags them about. The whole country is then drawn cell by cell.
+fn terrain(route: &Route, slabs: bool) -> FlatMesh {
     const BLOCK: usize = 4;
     let g = &route.grid;
     let near = Nearness::of(route);
     let mut m = FlatMesh::new();
+    // The blocks, and which are drawn as slabs.
+    let (across, down) = (g.nx.div_ceil(BLOCK), g.nz.div_ceil(BLOCK));
+    let slab: Vec<bool> = (0..across * down)
+        .map(|k| {
+            let (bi, bj) = (k % across * BLOCK, k / across * BLOCK);
+            let (ei, ej) = ((bi + BLOCK).min(g.nx), (bj + BLOCK).min(g.nz));
+            let (ci, cj) = ((bi + ei) / 2, (bj + ej) / 2);
+            let (x, z) = (g.x0 + ci as f32 * g.cell, g.z0 + cj as f32 * g.cell);
+            slabs && !near.within(x, z, NEAR_M)
+        })
+        .collect();
+    // Whether the block next to one (so many blocks east, so many south)
+    // is drawn cell by cell.
+    let detailed = |bi: usize, bj: usize, east: isize, south: isize| {
+        let (i, j) = ((bi / BLOCK) as isize + east, (bj / BLOCK) as isize + south);
+        i >= 0
+            && j >= 0
+            && (i as usize) < across
+            && (j as usize) < down
+            && !slab[j as usize * across + i as usize]
+    };
     let node = |i: usize, j: usize| {
         Vec3::new(
             g.x0 + i as f32 * g.cell,
@@ -624,9 +658,55 @@ fn terrain(route: &Route) -> FlatMesh {
     for bj in (0..g.nz).step_by(BLOCK) {
         for bi in (0..g.nx).step_by(BLOCK) {
             let (ei, ej) = ((bi + BLOCK).min(g.nx), (bj + BLOCK).min(g.nz));
-            let centre = node((bi + ei) / 2, (bj + ej) / 2);
-            if !near.within(centre.x, centre.z, NEAR_M) {
-                patch(&mut m, bi, bj, ei, ej, color((bi + ei) / 2, (bj + ej) / 2));
+            if slab[bj / BLOCK * across + bi / BLOCK] {
+                let (ci, cj) = ((bi + ei) / 2, (bj + ej) / 2);
+                let own = color(ci, cj);
+                // Its sides, clockwise from the north one: which lie
+                // against cells drawn one by one.
+                let sides = [
+                    detailed(bi, bj, 0, -1),
+                    detailed(bi, bj, 1, 0),
+                    detailed(bi, bj, 0, 1),
+                    detailed(bi, bj, -1, 0),
+                ];
+                if sides.iter().all(|side| !side) {
+                    patch(&mut m, bi, bj, ei, ej, own);
+                    continue;
+                }
+                // A fan from its middle to its rim: every node of the
+                // sides that have neighbours in detail, the two ends of
+                // the others.
+                let mut rim: Vec<Vec3> = Vec::new();
+                let corners = [(bi, bj), (ei, bj), (ei, ej), (bi, ej)];
+                for (side, follows) in sides.into_iter().enumerate() {
+                    let (from, to) = (corners[side], corners[(side + 1) % 4]);
+                    let steps = if follows {
+                        from.0.abs_diff(to.0).max(from.1.abs_diff(to.1))
+                    } else {
+                        1
+                    };
+                    for step in 0..steps {
+                        let at = |a: usize, b: usize| {
+                            if b >= a {
+                                a + (b - a) * step / steps
+                            } else {
+                                a - (a - b) * step / steps
+                            }
+                        };
+                        rim.push(node(at(from.0, to.0), at(from.1, to.1)));
+                    }
+                }
+                let middle = node(ci, cj);
+                for k in 0..rim.len() {
+                    let shade = if k % 2 == 0 { 1.0 } else { 0.985 };
+                    m.tri_facing(
+                        middle,
+                        rim[k],
+                        rim[(k + 1) % rim.len()],
+                        Vec3::Y,
+                        brighten(own, shade),
+                    );
+                }
                 continue;
             }
             for j in bj..ej {
@@ -1994,13 +2074,25 @@ pub(crate) mod tests {
 
     /// The same again, on a ground covered as said, cell by cell.
     fn made_up_on(more: &str, cover: &[u8], detail: &[u8]) -> Route {
+        made_up_ground(more, cover, detail, 10, &|i, j| (i * 12 + j * 3) as i16)
+    }
+
+    /// And again, on cells of `cell` metres whose nodes are as high as
+    /// `height` says, in decimetres.
+    fn made_up_ground(
+        more: &str,
+        cover: &[u8],
+        detail: &[u8],
+        cell: u32,
+        height: &dyn Fn(usize, usize) -> i16,
+    ) -> Route {
         use base64::Engine;
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
         let (nx, nz) = MADE_UP;
         let mut heights = Vec::new();
         for j in 0..=nz {
             for i in 0..=nx {
-                heights.extend_from_slice(&((i * 12 + j * 3) as i16).to_le_bytes());
+                heights.extend_from_slice(&height(i, j).to_le_bytes());
             }
         }
         let line: Vec<String> = (0..25)
@@ -2009,7 +2101,7 @@ pub(crate) mod tests {
         let json = format!(
             r#"{{"format":1,"name":"Essai",{more}"closed":false,"length":96,"climb":11,"base":50,
                "line":[{}],
-               "grid":{{"x0":0,"z0":0,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "grid":{{"x0":0,"z0":0,"cell":{cell},"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
                "buildings":[[0,6,[[20,10],[30,10],[30,17],[20,17]]],
                             [2,18,[[50,55],[70,55],[70,65],[50,65]]],
                             [1,5,[[80,10],[100,10],[100,14],[86,14],[86,30],[80,30]]]],
@@ -2320,10 +2412,13 @@ pub(crate) mod tests {
     #[test]
     fn the_south_has_its_own_colours_trees_and_houses() {
         let mut route = made_up();
-        let green = terrain(&route);
+        let green = terrain(&route, true);
         route.climate = Climate::Mediterranean;
         // The same ground, in other colours: as many triangles.
-        assert_eq!(terrain(&route).triangle_count(), green.triangle_count());
+        assert_eq!(
+            terrain(&route, true).triangle_count(),
+            green.triangle_count()
+        );
         for cover in [Cover::Grass, Cover::Crop, Cover::Meadow, Cover::Garden] {
             let north = ground_color(cover, 0, 8, 3, 4, Climate::Temperate);
             let south = ground_color(cover, 0, 8, 3, 4, Climate::Mediterranean);
@@ -2388,7 +2483,7 @@ pub(crate) mod tests {
     #[test]
     fn every_part_of_a_route_is_built() {
         let route = made_up();
-        let ground = terrain(&route);
+        let ground = terrain(&route, true);
         // Two triangles a cell.
         assert_eq!(ground.triangle_count(), 2 * MADE_UP.0 * MADE_UP.1);
         assert!(road(&route).triangle_count() > 24 * 2 * 3);
@@ -2404,7 +2499,12 @@ pub(crate) mod tests {
         for point in &mut away.line {
             point[1] += 5000.0;
         }
-        assert!(terrain(&away).triangle_count() < ground.triangle_count());
+        assert!(terrain(&away, true).triangle_count() < ground.triangle_count());
+        // Unless rays are traced: they want small triangles everywhere.
+        assert_eq!(
+            terrain(&away, false).triangle_count(),
+            ground.triangle_count()
+        );
     }
 
     #[test]
@@ -2429,7 +2529,7 @@ pub(crate) mod tests {
             cover[j * nx + i] = kind;
         }
         let route = made_up_on("", &cover, &vec![0u8; nx * nz]);
-        let (g, ground) = (&route.grid, terrain(&route));
+        let (g, ground) = (&route.grid, terrain(&route, true));
         let faces: Vec<_> = ground.faces().collect();
         assert!(faces.len() > 2 * nx * nz, "no corner was cut");
         for (corners, _) in &faces {
@@ -2474,6 +2574,47 @@ pub(crate) mod tests {
             }
         }
         assert!(seen > 250, "{seen}");
+    }
+
+    #[test]
+    fn the_far_ground_leaves_no_gap_against_the_near() {
+        // The made-up road on cells of a hundred metres: a country of
+        // 1200 m by 800, hilly, of which only the corner the road is in
+        // is drawn cell by cell. The rest is slabs of four cells by four,
+        // and where a slab lies against cells its side has their nodes:
+        // every side of every triangle is the side of another, but on
+        // the rim of the country.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let hilly = |i: usize, j: usize| ((i * 7 + j * 13) % 5 * 90) as i16;
+        let route = made_up_ground("", &grass, &grass, 100, &hilly);
+        let ground = terrain(&route, true);
+        // Some of it in detail (two triangles a cell), some of it not.
+        assert!(ground.triangle_count() > 2 * 16 && ground.triangle_count() < 2 * nx * nz);
+        let key = |p: Vec3| {
+            (
+                (p.x * 10.0).round() as i64,
+                (p.y * 100.0).round() as i64,
+                (p.z * 10.0).round() as i64,
+            )
+        };
+        let mut sides: HashMap<_, u32> = HashMap::new();
+        for (corners, _) in ground.faces() {
+            for k in 0..3 {
+                let (a, b) = (key(corners[k]), key(corners[(k + 1) % 3]));
+                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        let (east, south) = ((nx * 100 * 10) as i64, (nz * 100 * 10) as i64);
+        for ((a, b), count) in sides {
+            let on_the_rim = (a.0 == b.0 && (a.0 == 0 || a.0 == east))
+                || (a.2 == b.2 && (a.2 == 0 || a.2 == south));
+            assert_eq!(
+                count,
+                if on_the_rim { 1 } else { 2 },
+                "the side from {a:?} to {b:?}"
+            );
+        }
     }
 
     #[test]
