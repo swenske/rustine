@@ -1,1 +1,1 @@
-Straßen haben ihre echte Breite und ihr echtes Gesicht: zwei Spuren mit ihren Linien, eine einzelne Spur ohne Markierung, eine Dorfstraße mit Bordsteinen und Gehwegen. Seitenstraßen münden jetzt wirklich in deine Straße, Spaziergänger und geparkte Autos haben jeweils ihren Platz, und kein Baum steht mehr auf einem Weg oder im Wasser. Mit Raytracing haben Schatten wieder scharfe Kanten, und ferne Berge flackern nicht mehr.
+Das Schließen des Spielfensters schaltet Raytracing und DLSS beim nächsten Start nicht mehr ab.

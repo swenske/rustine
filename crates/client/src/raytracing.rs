@@ -32,7 +32,7 @@ use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use bevy::app::AppExit;
+use bevy::app::{AppExit, OnAppExitSystems};
 use bevy::light::NotShadowCaster;
 use bevy::pbr::DefaultOpaqueRendererMethod;
 use bevy::prelude::*;
@@ -187,7 +187,10 @@ impl Plugin for RayTracingPlugin {
         app.init_resource::<RayTracing>()
             .init_resource::<Palette>()
             .insert_resource(GaveUp(self.0.gave_up))
-            .add_systems(Last, went_well);
+            // After whatever ends the game in the last part of a frame
+            // (its window closed): otherwise it may look before the game
+            // is told to end, and there is no next frame to look again.
+            .add_systems(Last, went_well.in_set(OnAppExitSystems));
         if self.0.gave_up {
             warn!("ray tracing, DLSS: the last game with one did not end well, both are off");
         }

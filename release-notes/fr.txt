@@ -1,1 +1,1 @@
-Les routes ont leur vraie largeur et leur vrai visage : deux voies avec leurs lignes, voie unique sans marquage, rue avec bordures et trottoirs. Les routes latérales s'ouvrent vraiment sur la tienne, promeneurs et voitures garées ont chacun leur place, et plus aucun arbre ne pousse sur un chemin ou dans l'eau. Avec le lancer de rayons, les ombres ont de nouveau des bords nets et les montagnes au loin ne clignotent plus.
+Fermer la fenêtre du jeu ne coupe plus le lancer de rayons ni DLSS au démarrage suivant.
