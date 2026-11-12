@@ -1132,6 +1132,45 @@ for points, width in SRC.streams():
         roads.append({"kind": 4, "width": width, "points": [[round(x, 1), round(z, 1)] for x, z in points]})
 print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn, {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
+# ---------------------------------------------------------------- trees keep off the ways, the streams and the water
+# Decided on what the file says (positions to the decimetre, the ways as they are written), so that the game,
+# which checks the same when it reads a route, finds nothing left to take out. A wood knows nothing of the path
+# that goes through it, nor a hedge of the pond it runs into.
+def foot(height, kind):
+    """How far around its middle a tree stands at the height of a rider: a trunk, or a bush down to the ground."""
+    if kind == HEDGE: return min(max(0.45 * height, 1.2), 1.9)
+    if kind == FRUIT_TREE: return 1.7
+    if kind == OLIVE_TREE: return min(0.5 * height, 2.0)
+    return 0.6
+way_parts = Hash(25.0)
+for way in roads:
+    if "heights" in way: continue                    # a bridge: what stands under it stays
+    reach = way["width"] / 2 + (1.0 if way["kind"] in (0, 1) else 0.6)
+    for a, b in zip(way["points"], way["points"][1:]):
+        for x, z in densify([a, b], 12.0): way_parts.add(x, z, (a, b, reach))
+def on_a_way(x, z):
+    return any(to_segment(x, z, a, b)[0] < reach + 0.05 for a, b, reach in way_parts.near(x, z))
+def in_water(x, z):
+    i, j = int((x - X0) / CELL), int((z - Z0) / CELL)
+    return 0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] == WATER
+standing, moved_back, on_ways, in_the_water = [], 0, 0, 0
+for x, z, h, kind in trees:
+    x, z, h = round(x, 1), round(z, 1), round(h, 1)
+    d, k, ux, uz, _ = off_the_line(x, z)
+    need = HALF[surface[k]] + max(1.2, 0.3 + foot(h, kind)) if k >= 0 else 0.0
+    if d < need + 0.05:
+        # A bush that would hang over the road: a little further back, where it is its whole width away.
+        x, z = round(x + ux * (need + 0.15 - d), 1), round(z + uz * (need + 0.15 - d), 1)
+        moved_back += 1
+        # Where the road comes back on itself, back from one stretch is onto the other.
+        if off_the_line(x, z)[0] < need + 0.05:
+            on_ways += 1; continue
+    if on_a_way(x, z): on_ways += 1
+    elif in_water(x, z): in_the_water += 1
+    else: standing.append((x, z, h, kind))
+print(f"trees: {moved_back} moved back from the road, {on_ways} left out on a way or in a stream, {in_the_water} in the water; {len(standing)} stand")
+trees = standing
+
 landmarks = SRC.landmarks(canopy)
 wires = [[[round(x, 1), round(z, 1)] for x, z in wire] for wire in SRC.wires()]
 

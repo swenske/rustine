@@ -20,7 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN = os.path.join(HERE, "village.route.json")
 ROAD, MOTORWAY, TRACK, PATH, STREAM = range(5)
 GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD = range(7)
-BROADLEAF, CONIFER, HEDGE, FRUIT_TREE = range(4)
+BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
+ROAD_HALF = 2.75
 
 
 def imported():
@@ -104,6 +105,34 @@ class TheImporter(unittest.TestCase):
         self.assertEqual([sign["name"] for sign in route["signs"]], [village.NAME])
         # Asphalt all along: the file then says nothing of surfaces.
         self.assertNotIn("surfaces", route)
+
+    def test_no_tree_stands_on_a_way_in_a_stream_or_in_water(self):
+        # The wood knows nothing of the stream that runs through it, nor the conifers of their track, nor the
+        # hedge of the pond it ends in: the trees that would stand there are left out, and nothing else is.
+        route, grid = self.route, self.route["grid"]
+        cover = base64.b64decode(grid["cover"])
+        ways = [(way, way["width"] / 2 + (1.0 if way["kind"] in (ROAD, MOTORWAY) else 0.6)) for way in route["roads"] if "heights" not in way]
+        for x, z, height, kind in route["trees"]:
+            for way, reach in ways:
+                self.assertGreaterEqual(off(way["points"], x, z), reach, f"a tree at {x}, {z} stands on a way of kind {way['kind']}")
+            i, j = int((x - grid["x0"]) / grid["cell"]), int((z - grid["z0"]) / grid["cell"])
+            self.assertNotEqual(cover[j * grid["nx"] + i], WATER, f"a tree at {x}, {z} stands in water")
+        self.assertIn("37 left out on a way or in a stream, 7 in the water", self.log)
+        # What stands along them still does: the stream has its wood on both banks.
+        stream = next(way for way in route["roads"] if way["kind"] == STREAM)
+        banks = [tree for tree in route["trees"] if off(stream["points"], tree[0], tree[1]) < 8.0]
+        self.assertGreater(len(banks), 30)
+
+    def test_a_bush_by_the_road_keeps_its_whole_width_off_it(self):
+        # The hedge along the village street is a step from the shoulder: its bushes, which reach the ground and
+        # are as wide as they are, are moved back until none hangs over the road. A trunk may stand closer.
+        line = [p[:2] for p in self.route["line"]]
+        hedge = [tree for tree in self.route["trees"] if tree[3] == HEDGE and 0 <= tree[0] <= 120 and 0 < tree[1] < 12]
+        self.assertGreater(len(hedge), 15)
+        for x, z, height, kind in hedge:
+            foot = min(max(0.45 * height, 1.2), 1.9)
+            self.assertGreaterEqual(off(line, x, z), ROAD_HALF + 0.3 + foot, f"the bush at {x}, {z} hangs over the road")
+        self.assertRegex(self.log, r"trees: [1-9]\d* moved back from the road")
 
     def test_side_roads_reach_the_asphalt(self):
         # A way that comes to the road ends on it, not a few metres short of it: the road that leaves at a
