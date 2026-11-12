@@ -227,11 +227,28 @@ cargo build --target x86_64-pc-windows-gnu   # Windows must keep building
 A new dependency also goes through `make notices`, which fails on a licence
 `about.toml` does not accept.
 
+Some changes take more, because `make check` cannot see what they touch:
+
+- `dlss.rs`, or anything behind `feature = "dlss"`: `make check-dlss`
+  (needs NVIDIA's SDK, `docs/ray-tracing.md`).
+- the installer, the updater, `scripts/windows-game.sh`, or what the
+  Windows game is built with: `make test-installer` and
+  `make test-self-update`, plainly and with `DLSS=1` (the published game
+  is the second kind, `docs/release.md`).
+- `crates/server/web/`: a look at the pages in a browser.
+- what the picture is made with (`scene.rs`, `raytracing.rs`,
+  `geometry.rs`): a ride captured in each way of making it, the light
+  mode and ray tracing included, since each is another renderer path.
+
 To see what the game looks like without a person in front of it, run it
 with `--demo --screenshot shot.png` (add `--server <addr>` instead of
 `--demo` to capture the menus, `--route FILE` to ride a route; with routes
 in the routes directory and no `--route`, a demo opens on the choice of a
-road) and look at the image.
+road) and look at the image. `--ray-tracing` and `--dlss MODE` (hidden
+options) make that one run trace rays or use DLSS without touching the
+saved settings, and the log of a `--screenshot` run says how many frames
+a second were drawn. Ray tracing runs on Mesa's software renderer
+(lavapipe), slowly; DLSS only on an NVIDIA card.
 
 ## Conventions
 
