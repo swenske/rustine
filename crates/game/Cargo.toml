@@ -22,6 +22,7 @@ directories.workspace = true
 glam.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
+rustine-sim.workspace = true
 rustine-world.workspace = true
 serde.workspace = true
 serde_json.workspace = true

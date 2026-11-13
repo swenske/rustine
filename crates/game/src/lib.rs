@@ -10,6 +10,7 @@ pub mod environment;
 pub mod geometry;
 pub mod i18n;
 pub mod life;
+pub mod ride;
 pub mod rider;
 pub mod route;
 pub mod traffic;

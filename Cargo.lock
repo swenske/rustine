@@ -4980,6 +4980,7 @@ dependencies = [
  "glam",
  "rustine-i18n",
  "rustine-net",
+ "rustine-sim",
  "rustine-world",
  "serde",
  "serde_json",
