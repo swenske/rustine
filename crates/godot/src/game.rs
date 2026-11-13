@@ -1,16 +1,17 @@
 //! The game's node, at the root of the main scene: a run of the game,
 //! frame after frame.
 //!
-//! For now a ride: on the velodrome, or on a route (`--route`), its world
-//! as `rustine-game` builds it, the rider, the light of the hour and the
-//! weather, and the camera that follows;
-//! `--screenshot` captures it as the Bevy game did. The rider's power is
-//! the trainer's, the keyboard's, or simulated (`--demo`,
-//! `--simulate-power`). Nothing is asked of the trainer yet: it is only
-//! read.
+//! The menus (`rustine_game::menus`, drawn by `menus/`) over the
+//! velodrome, the camera turning around it; a ride, on the velodrome or on
+//! a route (`course.rs`), with the light of the hour and the weather, the
+//! night's lights, what lives around, the others on the track, the HUD,
+//! and the camera that follows. A demo goes straight to the ride, or to
+//! the choice of a road. `--screenshot` captures it as the Bevy game did.
+//! The rider's power is the trainer's, the keyboard's, or simulated
+//! (`--demo`, `--simulate-power`); what is asked of the trainer is
+//! `rustine_game::trainer::wish`'s to say.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use clap::{CommandFactory, FromArgMatches, Parser};
@@ -28,31 +29,37 @@ use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
+use rustine_game::menus::routes::sorted_by;
+use rustine_game::menus::{Menus, Screen};
 use rustine_game::night::Lighting;
 use rustine_game::picture::Picture;
 use rustine_game::presence::Presence;
+use rustine_game::recorder::Recorder;
 use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
-use rustine_game::route::{self as roads, ROAD_HAZE_M};
+use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
+use rustine_game::shared_routes::Shared;
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
+use rustine_game::update::Updater;
 use rustine_game::weather::{self, RAIN_BOX, RAIN_FALLS, Weather};
 use rustine_game::window::parse_size;
+use rustine_game::{i18n, logfile};
 use rustine_world::ROAD_HALF_WIDTH;
-use rustine_world::Route;
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
+use crate::course::{self, Course};
 use crate::hud::HudView;
 use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
+use crate::menus::screens::Context;
+use crate::menus::{Action, Field, MenusView};
 use crate::mesh::{array_mesh, glow_at, material, painted};
 use crate::night::{NightLights, placed};
 use crate::rider::{Body, Rig};
-use crate::sky::Sky;
 use crate::together::Together;
-use crate::traffic::Traffic;
 use crate::world::Drawn;
 
 /// Further than this from where it should be, the camera jumps there
@@ -75,21 +82,36 @@ pub struct RustineGame {
     base: Base<Node3D>,
     args: Args,
     config: Config,
+    menus: Menus,
+    view: Option<MenusView>,
+    /// The routes of this computer, and the server's kept here.
+    found: Vec<Found>,
+    shared: Shared,
+    fetching: Option<(usize, usize)>,
+    /// The route chosen to ride next: none is the velodrome.
+    chosen: Option<PathBuf>,
+    recorder: Recorder,
+    updater: Updater,
+    /// The previous run ended in a panic.
+    crashed: bool,
+    /// The screen of the last frame: what changed is done once.
+    screen_before: Option<Screen>,
     session: RideSession,
-    /// The route ridden; none on the velodrome.
-    route: Option<Arc<Route>>,
-    drawn: Option<Drawn>,
+    /// The ride on a route, while there is one.
+    course: Option<Course>,
+    /// The velodrome, its land and who walks around it: there always,
+    /// hidden during a ride on a route.
+    velodrome: Option<(Drawn, Life)>,
+    material: Option<Gd<StandardMaterial3D>>,
+    models: Option<Models>,
     weather: Weather,
     clock: Clock,
     light: Option<Light>,
-    sky: Option<Sky>,
     night_lights: Option<NightLights>,
-    life: Option<Life>,
     hud: Option<HudView>,
     presence: Presence,
     together: Option<Together>,
     signs: Signs,
-    traffic: Option<Traffic>,
     /// The rain around the camera, and how far it has fallen.
     rain: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
     fallen: f32,
@@ -105,10 +127,8 @@ pub struct RustineGame {
     shots: Option<Shots>,
     /// Seconds since the game started.
     seconds: f32,
-    /// Up and Down, as they were held at the last frame.
-    held: (bool, bool),
-    /// + and -, the same.
-    shifting: (bool, bool),
+    /// Up, Down, + and -, Escape, as they were held at the last frame.
+    held: [bool; 5],
     /// When the log last said what the devices read.
     readings_at: f32,
 }
@@ -120,20 +140,29 @@ impl INode3D for RustineGame {
             base,
             args: Args::parse_from(["rustine"]),
             config: Config::default(),
+            menus: Menus::default(),
+            view: None,
+            found: Vec::new(),
+            shared: Shared::default(),
+            fetching: None,
+            chosen: None,
+            recorder: Recorder::default(),
+            updater: Updater::new(),
+            crashed: false,
+            screen_before: None,
             session: RideSession::default(),
-            route: None,
-            drawn: None,
+            course: None,
+            velodrome: None,
+            material: None,
+            models: None,
             weather: Weather::default(),
             clock: Clock::default(),
             light: None,
-            sky: None,
             night_lights: None,
-            life: None,
             hud: None,
             presence: Presence::default(),
             together: None,
             signs: Signs::default(),
-            traffic: None,
             rain: None,
             fallen: 0.0,
             car_lamps: None,
@@ -144,21 +173,20 @@ impl INode3D for RustineGame {
             eye: None,
             shots: None,
             seconds: 0.0,
-            held: (false, false),
-            shifting: (false, false),
+            held: [false; 5],
             readings_at: 0.0,
         }
     }
 
     fn ready(&mut self) {
-        crate::log::start();
+        self.crashed = crate::log::start();
         info!(
             "graphics: {}",
             RenderingServer::singleton().get_video_adapter_name()
         );
         self.args = command_line();
         self.config = Config::load();
-        rustine_game::i18n::start(self.config.language.as_deref());
+        i18n::start(self.config.language.as_deref());
         let video = self.args.video(&self.config.video);
         let asked = self.args.size.as_deref().and_then(parse_size);
         if let Some(mut window) = self.base().get_window() {
@@ -171,25 +199,12 @@ impl INode3D for RustineGame {
         self.shots = Shots::of(&self.args);
 
         let material = material();
-        self.route = self.args.route.clone().and_then(|asked| open_route(&asked));
-        let drawn = match &self.route {
-            Some(route) => Drawn::route(route, &material),
-            None => Drawn::velodrome(&material),
-        };
-        self.base_mut().add_child(&drawn.root);
-        self.drawn = Some(drawn);
         let models = Models::new(&material);
-        let life = match &self.route {
-            Some(route) => Life::route(route, &models),
-            None => Life::velodrome(&models),
-        };
+        let drawn = Drawn::velodrome(&material);
+        let life = Life::velodrome(&models);
+        self.base_mut().add_child(&drawn.root);
         self.base_mut().add_child(&life.root);
-        self.life = Some(life);
-        if let Some(route) = self.route.clone() {
-            let traffic = Traffic::of(route, &models);
-            self.base_mut().add_child(&traffic.root);
-            self.traffic = Some(traffic);
-        }
+        self.velodrome = Some((drawn, life));
         self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
         // The rain: streaks in a box around the camera, two boxes high,
         // which fall through it; painted, in the haze.
@@ -207,8 +222,6 @@ impl INode3D for RustineGame {
         self.base_mut().add_child(&body.root);
         self.body = Some(body);
 
-        let held = weather::held(self.args.weather, self.config.ambiance.weather);
-        self.weather = Weather::starting(held, weather::fresh_seed());
         self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
         let mut light = Light::new();
         light.picture(&picture);
@@ -219,12 +232,6 @@ impl INode3D for RustineGame {
         let night_lights = NightLights::new();
         self.base_mut().add_child(&night_lights.root);
         self.night_lights = Some(night_lights);
-        if self.route.is_some() {
-            let mut sky = Sky::new();
-            sky.paint(&self.daylight(), painted_dim(&self.daylight()));
-            self.base_mut().add_child(&sky.root);
-            self.sky = Some(sky);
-        }
         let mut camera = Camera3D::new_alloc();
         camera.set_fov(FOV_DEG);
         camera.set_near(0.1);
@@ -232,34 +239,58 @@ impl INode3D for RustineGame {
         self.base_mut().add_child(&camera);
         camera.make_current();
         self.camera = Some(camera);
+        let together = Together::new(&material);
+        self.base_mut().add_child(&together.root);
+        self.together = Some(together);
+        self.material = Some(material);
+        self.models = Some(models);
 
-        self.session = RideSession::start(
-            RideSession::default().rider,
-            self.config.weight_kg,
-            self.route.as_deref(),
-            self.args.at,
-        );
         self.devices
             .start(!self.args.no_bluetooth, self.args.adapter);
-        // Together, on the track, with an account; a demo rides alone.
-        if !self.args.demo
-            && self.route.is_none()
-            && let (Some(server), Some(token)) =
-                (self.config.server.clone(), self.config.token.clone())
-        {
-            self.presence.connect(&server, token);
-            let together = Together::new(&material);
-            self.base_mut().add_child(&together.root);
-            self.together = Some(together);
-        }
         let hud = HudView::new();
         self.base_mut().add_child(&hud.layer);
         self.hud = Some(hud);
+        let view = MenusView::new();
+        self.base_mut().add_child(&view.layer);
+        self.view = Some(view);
+
+        // The routes of this computer, then the server's kept here.
+        if let Some(dir) = roads::routes_dir() {
+            self.found.extend(roads::find(&dir));
+        }
+        self.shared
+            .list_kept(self.config.server.as_deref(), &mut self.found);
+        // A demo rides at once (after the choice of a road where there are
+        // routes and none was named); else the menus open on what the
+        // remembered server allows.
+        if self.args.demo {
+            self.chosen = self
+                .args
+                .route
+                .as_deref()
+                .map(|asked| roads::named(asked, &self.found));
+            if self.chosen.is_none() && !self.found.is_empty() {
+                self.menus.screen = Screen::Routes;
+            } else {
+                // Nowhere to go back to: Escape quits.
+                self.menus.ride_from = Screen::Ride;
+                self.menus.screen = Screen::Ride;
+            }
+        } else {
+            let server = self.args.server.clone();
+            self.menus.start(&mut self.config, server.as_deref());
+        }
+        let check = !(self.args.no_update || self.args.demo || self.args.screenshot.is_some());
+        self.updater.start(check, self.args.unattended_update);
     }
 
     /// The game ends: the trainer is handed back and every device let go
-    /// now, rather than whenever what is left of the game goes.
+    /// now, rather than whenever what is left of the game goes; the ride
+    /// on its way is kept.
     fn exit_tree(&mut self) {
+        if self.course.is_some() || self.menus.screen == Screen::Ride {
+            self.leave_ride();
+        }
         self.devices.stop();
         self.presence.leave();
     }
@@ -269,19 +300,61 @@ impl INode3D for RustineGame {
         self.seconds += delta as f32;
         let now = f64::from(self.seconds);
         self.devices.drain(now);
-        let keys = Keyboard::singleton();
-        if keys.is_key_pressed(Key::ESCAPE) {
+
+        // What the player did on the menus, and what the server answered.
+        let actions = self.view.as_mut().map(MenusView::take).unwrap_or_default();
+        for action in actions {
+            self.apply(action);
+        }
+        self.menus
+            .receive(&mut self.config, &self.recorder, &mut self.updater);
+        if self.updater.follow() {
+            // An unattended update started the new game.
             self.quit();
             return;
         }
-        // Up and Down set the simulated power, ten watts a press.
-        let held = (keys.is_key_pressed(Key::UP), keys.is_key_pressed(Key::DOWN));
-        let pressed = |now: bool, before: bool| f32::from(u8::from(now && !before));
-        let up_down = 10.0 * (pressed(held.0, self.held.0) - pressed(held.1, self.held.1));
+        self.shared.start(
+            self.menus.shares_routes(),
+            self.config.server.as_deref(),
+            self.config.token.as_deref(),
+            &mut self.found,
+        );
+        self.shared.follow(&mut self.found, &mut self.fetching);
+
+        // What a change of screen does, once.
+        let screen = self.menus.screen;
+        if self.screen_before != Some(screen) {
+            self.arrive(screen);
+            self.screen_before = Some(screen);
+        }
+        let riding = screen == Screen::Ride;
+
+        let keys = Keyboard::singleton();
+        let held = [
+            keys.is_key_pressed(Key::UP),
+            keys.is_key_pressed(Key::DOWN),
+            keys.is_key_label_pressed(Key::PLUS) || keys.is_key_pressed(Key::KP_ADD),
+            keys.is_key_label_pressed(Key::MINUS) || keys.is_key_pressed(Key::KP_SUBTRACT),
+            keys.is_key_pressed(Key::ESCAPE),
+        ];
+        let before = self.held;
         self.held = held;
-        // Paddles: pushed in, they brake (so does Space); pulled out, they
-        // move the rider's line: left paddle (or the Left key) down towards
-        // the inside, right paddle (or Right) up the banking.
+        let pressed = |k: usize| f32::from(u8::from(held[k] && !before[k]));
+        if riding && pressed(4) > 0.0 {
+            // Back to where the ride was started from; a demo that went
+            // straight to the ride has nowhere to go back to.
+            if self.menus.ride_from == Screen::Ride {
+                self.quit();
+                return;
+            }
+            self.menus.screen = self.menus.ride_from;
+        }
+
+        // Up and Down set the simulated power, ten watts a press. Paddles:
+        // pushed in, they brake (so does Space); pulled out, they move the
+        // rider's line: left paddle (or the Left key) down towards the
+        // inside, right paddle (or Right) up the banking.
+        let up_down = 10.0 * (pressed(0) - pressed(1));
         let paddles = self.devices.paddles();
         let brake = if keys.is_key_pressed(Key::SPACE) {
             1.0
@@ -318,22 +391,17 @@ impl INode3D for RustineGame {
                 devices.heart_rate(now),
             );
         }
-        let route = self.route.clone();
-        // The gears: + and -, and the Ride's shifters, on a trainer that
-        // has them.
-        let shifting = (
-            keys.is_key_label_pressed(Key::PLUS) || keys.is_key_pressed(Key::KP_ADD),
-            keys.is_key_label_pressed(Key::MINUS) || keys.is_key_pressed(Key::KP_SUBTRACT),
-        );
-        let by = pressed(shifting.0, self.shifting.0) - pressed(shifting.1, self.shifting.1);
-        self.shifting = shifting;
-        self.devices.shift(by as i32, true);
+        let route = self.course.as_ref().map(|course| course.route.clone());
+        // The gears: + and -, and the Ride's shifters, during a ride and
+        // on a trainer that has them.
+        self.devices.shift((pressed(2) - pressed(3)) as i32, riding);
         // What is asked of the trainer, every frame: the feed writes only
         // what changed, and only what the player asked for
         // (`trainer::wish`: never in a demo nor with simulated power).
-        let grade = route
-            .as_deref()
-            .map_or(0.0, |route| road_grade(route, self.session.road_m()));
+        let grade = match &route {
+            Some(route) if riding => road_grade(route, self.session.road_m()),
+            _ => 0.0,
+        };
         self.devices.wish(trainer::wish(
             &self.config,
             self.args.demo,
@@ -341,18 +409,22 @@ impl INode3D for RustineGame {
             grade,
             self.devices.gear,
         ));
-        self.session.step(&input, route.as_deref(), true, dt);
-        let (position, rotation, pose) = self.session.pose(route.as_deref(), true, self.seconds);
-        let held = weather::held(self.args.weather, self.config.ambiance.weather);
-        self.weather.ride_on(held, dt);
-        let passes = self.config.ambiance.time_passes && !self.args.hold_hour;
-        self.clock.ride_on(passes, dt);
+        self.session.step(&input, route.as_deref(), riding, dt);
+        let (position, rotation, pose) = self.session.pose(route.as_deref(), riding, self.seconds);
+        if riding {
+            self.recorder.record(&self.session, route.as_deref());
+            let held = weather::held(self.args.weather, self.config.ambiance.weather);
+            self.weather.ride_on(held, dt);
+            let passes = self.config.ambiance.time_passes && !self.args.hold_hour;
+            self.clock.ride_on(passes, dt);
+        }
         let conditions = self.weather.conditions;
         // Lamps come on earlier under a grey sky.
         let night = (Daylight::at(self.clock.hour).night + 0.3 * conditions.grey).min(1.0);
         let dim = painted_dim(&self.daylight());
-        if let Some(drawn) = &mut self.drawn {
-            drawn.show(night, conditions.cover, dim);
+        if let Some(course) = &mut self.course {
+            course.drawn.show(night, conditions.cover, dim);
+            course.sky.carry(pose.position);
         }
         // The light and the sky, the hour's, twice a second.
         self.since_painted += dt;
@@ -362,8 +434,8 @@ impl INode3D for RustineGame {
             if let Some(light) = &mut self.light {
                 light.set(&daylight, haze);
             }
-            if let Some(sky) = &mut self.sky {
-                sky.paint(&daylight, painted_dim(&daylight));
+            if let Some(course) = &mut self.course {
+                course.sky.paint(&daylight, painted_dim(&daylight));
             }
         }
         let rig = Rig {
@@ -376,9 +448,9 @@ impl INode3D for RustineGame {
             body.place(position, rotation, rig);
             body.lamps(night >= EVENING, braking, dim);
         }
-        if let Some(traffic) = &mut self.traffic {
-            traffic.drive(
-                Some(Rider {
+        if let Some(course) = &mut self.course {
+            course.traffic.drive(
+                riding.then(|| Rider {
                     d: self.session.road_m() as f32,
                     across: self.session.lateral_m - ROAD_HALF_WIDTH,
                     speed: self.session.motion.speed_mps,
@@ -393,28 +465,32 @@ impl INode3D for RustineGame {
         }
         if let Some(lights) = &mut self.night_lights {
             let cars = self
-                .traffic
+                .course
                 .as_ref()
-                .map(Traffic::placed)
+                .map(|course| course.traffic.placed())
                 .unwrap_or_default();
             let lighting = Lighting::now(
                 self.clock.hour,
                 conditions.grey,
-                self.drawn
+                self.course
                     .as_ref()
-                    .and_then(|drawn| drawn.nightscape.as_ref()),
+                    .and_then(|course| course.drawn.nightscape.as_ref()),
                 placed(position, rotation),
                 braking,
                 &cars,
             );
             lights.place(&lighting);
         }
-        if let Some(sky) = &mut self.sky {
-            sky.carry(pose.position);
-        }
 
-        let on_road = route.is_some();
-        let (target, wanted) = if on_road && self.args.high {
+        let on_road = route.is_some() && riding;
+        let (target, wanted) = if !riding {
+            // The menus: around the velodrome, slowly.
+            let a = self.seconds * 0.04;
+            (
+                Vec3::new(0.0, 2.0, 0.0),
+                Vec3::new(a.cos() * 95.0, 42.0, a.sin() * 70.0),
+            )
+        } else if on_road && self.args.high {
             // From high above and behind: the country the road crosses.
             let target = pose.position + pose.forward * 260.0;
             let wanted =
@@ -460,17 +536,26 @@ impl INode3D for RustineGame {
             streaks.set_albedo(Color::from_rgb(dim, dim, dim));
         }
         if let Some(light) = &mut self.light {
-            light.focus(eye.distance(pose.position + Vec3::Y * 0.9));
+            let focus = if riding {
+                pose.position + Vec3::Y * 0.9
+            } else {
+                target
+            };
+            light.focus(eye.distance(focus));
         }
         if let Some(together) = &mut self.together {
             together.step(&mut self.presence, &mut self.session, now, dt, eye);
         }
-        if let Some(life) = &mut self.life {
-            let looking = Eye {
-                at: eye,
-                forward: (target - eye).normalize_or(Vec3::NEG_Z),
-                half_fov: (FOV_DEG / 2.0).to_radians(),
-            };
+        let looking = Eye {
+            at: eye,
+            forward: (target - eye).normalize_or(Vec3::NEG_Z),
+            half_fov: (FOV_DEG / 2.0).to_radians(),
+        };
+        let life = match &mut self.course {
+            Some(course) => Some(&mut course.life),
+            None => self.velodrome.as_mut().map(|(_, life)| life),
+        };
+        if let Some(life) = life {
             life.step(self.seconds, dt, pose.position, &looking, night, dim);
         }
         if let Some(camera) = &mut self.camera {
@@ -480,21 +565,37 @@ impl INode3D for RustineGame {
 
         self.signs
             .ride_on(route.as_deref(), self.session.road_m(), dt);
+        let size = self
+            .base()
+            .get_viewport()
+            .map(|v| v.get_visible_rect().size)
+            .unwrap_or(Vector2::new(1600.0, 900.0));
         let hud = Hud::of(
             &self.session,
             &self.devices,
             &self.presence,
             route.as_deref(),
             self.signs.shown(),
-            // A demo has nowhere to go back to.
-            true,
+            self.menus.ride_from == Screen::Ride,
         );
-        let size = self
-            .base()
-            .get_viewport()
-            .map(|v| v.get_visible_rect().size);
-        if let (Some(view), Some(size)) = (&mut self.hud, size) {
-            view.show(&hud, size);
+        if let Some(view) = &mut self.hud {
+            view.layer.set_visible(riding);
+            if riding {
+                view.show(&hud, size);
+            }
+        }
+        if let Some(view) = &mut self.view {
+            let context = Context {
+                menus: &self.menus,
+                config: &self.config,
+                devices: &self.devices,
+                found: &self.found,
+                fetching: self.fetching,
+                demo: self.args.demo,
+                crashed: self.crashed,
+                waiting: self.recorder.waiting.load(Ordering::SeqCst),
+            };
+            view.show(&context, size);
         }
 
         self.capture();
@@ -502,6 +603,207 @@ impl INode3D for RustineGame {
 }
 
 impl RustineGame {
+    /// What arriving on a screen does.
+    fn arrive(&mut self, screen: Screen) {
+        let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
+        if screen == Screen::Ride {
+            self.enter_ride();
+            return;
+        }
+        if was_riding {
+            self.leave_ride();
+        }
+        match screen {
+            // Back on the menu with rides the server has not taken:
+            // another try.
+            Screen::Menu => {
+                if self.recorder.waiting.load(Ordering::SeqCst) > 0
+                    && let (Some(server), Some(token), Some(username)) = (
+                        &self.config.server,
+                        &self.config.token,
+                        &self.config.username,
+                    )
+                {
+                    self.recorder.send_waiting(server, token, username);
+                }
+            }
+            // A fetching that went wrong is tried again when the routes
+            // are looked at.
+            Screen::Routes => self.shared.try_again(),
+            _ => {}
+        }
+    }
+
+    /// A ride starts: on the route chosen, or the velodrome.
+    fn enter_ride(&mut self) {
+        let route = self.chosen.take().and_then(|path| course::open(&path));
+        if let (Some(route), Some(material), Some(models)) =
+            (route.clone(), &self.material, &self.models)
+        {
+            let course = Course::new(route, material, models);
+            self.base_mut().add_child(&course.root);
+            self.course = Some(course);
+        }
+        if let Some((drawn, life)) = &mut self.velodrome {
+            let shown = route.is_none();
+            drawn.root.set_visible(shown);
+            life.root.set_visible(shown);
+        }
+        self.session = RideSession::start(
+            self.session.rider,
+            self.config.weight_kg,
+            route.as_deref(),
+            self.args.at,
+        );
+        let held = weather::held(self.args.weather, self.config.ambiance.weather);
+        self.weather = Weather::starting(held, weather::fresh_seed());
+        self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
+        self.since_painted = PAINT_EVERY_S;
+        self.signs.forget();
+        self.eye = None;
+        // A ride with an account on a server that keeps rides is kept; a
+        // demo, or a try without an account, is not.
+        let from_menu = self.menus.ride_from == Screen::Menu;
+        let keep =
+            !self.args.demo && from_menu && self.config.token.is_some() && self.menus.keeps_rides();
+        self.recorder.start(
+            keep,
+            self.config.server.as_deref(),
+            self.config.username.as_deref(),
+            route.as_deref(),
+        );
+        // Together only from the menu of a logged-in player, and on the
+        // track: a route is ridden alone for now.
+        if !self.args.demo
+            && from_menu
+            && route.is_none()
+            && let (Some(server), Some(token)) =
+                (self.config.server.clone(), self.config.token.clone())
+        {
+            self.presence.connect(&server, token);
+        }
+    }
+
+    /// The ride is over: its journal closed and sent, the others left,
+    /// the route's world gone, the velodrome back.
+    fn leave_ride(&mut self) {
+        self.recorder.finish(
+            self.config.server.as_deref(),
+            self.config.token.as_deref(),
+            self.config.username.as_deref(),
+        );
+        self.presence.leave();
+        if let Some(course) = self.course.take() {
+            course.free();
+        }
+        if let Some((drawn, life)) = &mut self.velodrome {
+            drawn.root.set_visible(true);
+            life.root.set_visible(true);
+        }
+        self.weather = Weather::default();
+        self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
+        self.since_painted = PAINT_EVERY_S;
+        self.eye = None;
+    }
+
+    /// What the player did on a card.
+    fn apply(&mut self, action: Action) {
+        let m = &mut self.menus;
+        match action {
+            Action::Typed(field, text) => {
+                let slot = match field {
+                    Field::Server => &mut m.server,
+                    Field::Code => &mut m.code,
+                    Field::Username => &mut m.username,
+                    Field::DisplayName => &mut m.display_name,
+                    Field::Email => &mut m.email,
+                    Field::Password => &mut m.password,
+                    Field::PasswordAgain => &mut m.password_again,
+                    Field::Message => &mut m.message,
+                };
+                *slot = text;
+            }
+            Action::Focused(_) => {}
+            Action::CheckServer => {
+                if !m.busy() && !m.server.trim().is_empty() {
+                    m.picked = None;
+                    m.check_server();
+                }
+            }
+            Action::Pick(k) => {
+                if let Some(instance) = m.directory.get(k).cloned() {
+                    m.pick(&instance);
+                }
+            }
+            Action::OtherServer(other) => {
+                m.other_server = other;
+                m.error = None;
+            }
+            Action::TryWithoutAccount => m.try_without_account(&self.found),
+            Action::Show(screen) => {
+                match screen {
+                    Screen::Routes => m.tried_from = None,
+                    Screen::Register => m.error = None,
+                    Screen::Locker => m.notice = None,
+                    _ => {}
+                }
+                m.screen = screen;
+            }
+            Action::Login => {
+                if !m.busy() {
+                    m.login();
+                }
+            }
+            Action::Setup => m.setup(),
+            Action::Register => m.register(),
+            Action::Resend => m.resend(),
+            Action::Forgot => open_page(&m.page("/reset")),
+            Action::Administration => open_page(&m.page("/admin")),
+            Action::Ride(path) => {
+                self.chosen = path;
+                let page = self.menus.routes_page(self.args.demo);
+                self.menus.ride(&page);
+            }
+            Action::Sort(by) => {
+                let sort = self.config.routes_sort.unwrap_or_default();
+                self.config.routes_sort = Some(sorted_by(sort, by));
+                let _ = self.config.save();
+            }
+            Action::BackFromRoutes => {
+                if let Some(back) = m.routes_page(self.args.demo).back {
+                    m.screen = back;
+                }
+            }
+            Action::OpenRoutesFolder => {
+                if let Some(dir) = roads::routes_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    logfile::show(&dir);
+                }
+            }
+            Action::Quit => self.quit(),
+            Action::LogOut => m.logout(self.config.token.clone()),
+            Action::OpenRide(id) => {
+                let ride = m
+                    .rides
+                    .latest
+                    .iter()
+                    .flatten()
+                    .find(|ride| ride.id == id)
+                    .cloned();
+                if let Some(ride) = ride {
+                    m.open_ride(ride, self.config.token.clone());
+                }
+            }
+            Action::Settings(tab) => m.open_settings(tab, self.config.token.clone()),
+            Action::Logs => logfile::open_dir(),
+            Action::Language(lang) => {
+                i18n::set_language(lang);
+                self.config.language = Some(lang.code().to_string());
+                let _ = self.config.save();
+            }
+        }
+    }
+
     /// The light of this hour, under this weather.
     fn daylight(&self) -> Daylight {
         Daylight::at(self.clock.hour).weathered(&self.weather.conditions)
@@ -509,7 +811,7 @@ impl RustineGame {
 
     /// As far as the haze of the place lets one see, or the weather.
     fn haze(&self) -> (f32, f32) {
-        let base = if self.route.is_some() {
+        let base = if self.course.is_some() {
             ROAD_HAZE_M
         } else {
             HAZE_M
@@ -549,20 +851,10 @@ impl RustineGame {
     }
 }
 
-/// The route asked for: a file, or the name of one of the routes
-/// directory's.
-fn open_route(asked: &Path) -> Option<Arc<Route>> {
-    let found = roads::routes_dir()
-        .map(|dir| roads::find(&dir))
-        .unwrap_or_default();
-    let path = roads::named(asked, &found);
-    match roads::read(&path) {
-        Ok(route) => Some(Arc::new(route)),
-        Err(e) => {
-            // The velodrome is still there to ride.
-            warn!("route {}: {e}", path.display());
-            None
-        }
+/// Opens a page of the server's website in the browser.
+fn open_page(url: &str) {
+    if Os::singleton().shell_open(url) != Error::OK {
+        warn!("cannot open {url}");
     }
 }
 

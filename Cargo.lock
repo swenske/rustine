@@ -5103,9 +5103,11 @@ name = "rustine-godot"
 version = "0.26.0"
 dependencies = [
  "clap",
+ "epaint_default_fonts",
  "glam 0.33.12",
  "godot",
  "rustine-game",
+ "rustine-net",
  "rustine-world",
  "tracing",
  "tracing-subscriber",

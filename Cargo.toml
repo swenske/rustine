@@ -56,6 +56,8 @@ serde_json = "1.0.154"
 glam = "0.33.12"
 # The game in Godot (`crates/godot`): Godot 4.7's API.
 godot = { version = "0.5.5", features = ["api-4-7"] }
+# The menus' fonts, egui's own: the Godot game looks as the Bevy one did.
+epaint_default_fonts = "0.36.2"
 sha2 = "0.11.1"
 # The computer's language, for the game's own.
 sys-locale = "0.3.2"

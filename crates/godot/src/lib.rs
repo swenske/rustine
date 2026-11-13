@@ -8,11 +8,13 @@
 //! on the main thread each frame.
 
 mod convert;
+mod course;
 mod game;
 mod hud;
 mod life;
 mod light;
 mod log;
+mod menus;
 mod mesh;
 mod night;
 mod rider;

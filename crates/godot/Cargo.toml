@@ -14,9 +14,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 clap.workspace = true
+epaint_default_fonts.workspace = true
 glam.workspace = true
 godot.workspace = true
 rustine-game.workspace = true
+rustine-net.workspace = true
 rustine-world.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
