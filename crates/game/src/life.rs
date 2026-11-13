@@ -790,6 +790,7 @@ pub fn trail(
 }
 
 /// A line to go along: its points, and how far along it each one is.
+#[derive(Debug, Clone)]
 pub struct Path {
     points: Vec<Vec3>,
     at: Vec<f32>,
@@ -1652,6 +1653,7 @@ pub fn rider_colors(k: u32) -> crate::rider::Colors {
 /// What moves around a route, and where: placed from what the route says
 /// of its land, the same at every ride. What draws the game gives each
 /// its meshes and moves it.
+#[derive(Debug, Clone)]
 pub enum Mover {
     /// Someone out for a walk, up and down a path, from a number of theirs.
     Walker {

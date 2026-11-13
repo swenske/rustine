@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod i18n;
 pub mod life;
 pub mod logfile;
+pub mod motion;
 pub mod night;
 pub mod presence;
 pub mod recorder;
