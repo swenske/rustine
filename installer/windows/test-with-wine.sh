@@ -89,17 +89,28 @@ wineserver -k 2>/dev/null || true
 
 step "update over a game that stays open"
 rm -f "$logs/rustine.log"
-cp "$work/sleeper.exe" "$app/rustine.exe"
+# A stand-in that stays open longer than any update takes, however much
+# the installer has to unpack and however busy the machine: the update is
+# to be done while it still runs. (Time alone says nothing: an installer
+# with NVIDIA's libraries takes longer to unpack than a game takes to
+# close.)
+cat > "$work/stayer.c" <<'C'
+#include <windows.h>
+int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) { Sleep(90000); return 0; }
+C
+x86_64-w64-mingw32-gcc -mwindows -o "$work/stayer.exe" "$work/stayer.c"
+cp "$work/stayer.exe" "$app/rustine.exe"
 run wine "$app/rustine.exe" &
+game=$!
 sleep 3
 marks=$(dirname "$installer")/install.progress
 rm -f "$marks"
 start=$(date +%s)
 run wine "$installer" /S /UPDATE /STAY || fail "the update exited with $?"
 waited=$(( $(date +%s) - start ))
-[ "$waited" -lt 6 ] || fail "the update waited for the game ($waited s) instead of moving it aside"
+kill -0 "$game" 2>/dev/null || fail "the update waited for the game ($waited s) instead of moving it aside"
 [ "$(wc -c < "$app/rustine.exe")" -eq "$real_size" ] || fail "the game was not replaced"
-[ "$(wc -c < "$app/rustine.old.exe")" -eq "$(wc -c < "$work/sleeper.exe")" ] || fail "the running game was not moved aside"
+[ "$(wc -c < "$app/rustine.old.exe")" -eq "$(wc -c < "$work/stayer.exe")" ] || fail "the running game was not moved aside"
 [ "$(cat "$marks")" = "100" ] || fail "the installer did not say it was done: $(cat "$marks" 2>/dev/null)"
 [ ! -e "$profile/Desktop/Rustine.lnk" ] || fail "an update must leave the desktop alone"
 sleep 4
