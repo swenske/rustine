@@ -49,7 +49,7 @@ RequestExecutionLevel user
 !endif
 
 !define APP "Rustine"
-!define ICON "${ROOT}/crates/client/assets/icon/rustine.ico"
+!define ICON "${ROOT}/godot/icon.ico"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
 !define SETTINGS_KEY "Software\${APP}"
 ; How long an update waits for the running game to close, in half seconds.

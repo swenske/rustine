@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/client"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server"]
 
 [workspace.package]
 version = "0.27.0"
@@ -23,24 +23,10 @@ argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
 flate2 = "1.1.11"
 base64 = "0.23.1"
-# Only what the game uses: a 3D scene drawn in code, egui for the menus. No
-# audio, glTF, sprites, Bevy UI, text, picking, scenes nor gamepads: with
-# every default feature the Windows executable was 50 % larger.
-bevy = { version = "0.20.1", default-features = false, features = [
-    "default_app", "std", "multi_threaded",
-    "bevy_winit", "bevy_window", "x11", "wayland", "keyboard", "mouse",
-    "bevy_camera", "bevy_color", "bevy_image", "bevy_mesh", "bevy_shader", "bevy_material", "bevy_light",
-    "bevy_render", "bevy_core_pipeline", "bevy_pbr", "bevy_anti_alias", "bevy_post_process",
-    # Light by tracing rays: experimental, asked for in the video settings.
-    "bevy_solari",
-    "hdr", "png", "ktx2", "zstd_rust", "tonemapping_luts",
-] }
-bevy_egui = { version = "0.43.1", default-features = false, features = ["render", "default_fonts", "manage_clipboard", "open_url"] }
 btleplug = "0.13.5"
 clap = { version = "4.6.7", features = ["derive", "env"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 directories = "6.0.0"
-embed-resource = "3.0.12"
 futures = "0.3.34"
 http-body-util = "0.1.5"
 include_dir = "0.7.4"
@@ -52,11 +38,11 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-# The same as Bevy's, so that the game's vectors are the engine's while both are built.
+# The game's vectors, which Godot's are made from.
 glam = "0.33.12"
 # The game in Godot (`crates/godot`): Godot 4.7's API.
 godot = { version = "0.5.5", features = ["api-4-7"] }
-# The menus' fonts, egui's own: the Godot game looks as the Bevy one did.
+# The menus' fonts: egui's, which the menus have had since the first one.
 epaint_default_fonts = "0.36.2"
 sha2 = "0.11.1"
 # The computer's language, for the game's own.
@@ -75,8 +61,6 @@ tungstenite = { version = "0.29.0", features = ["rustls-tls-webpki-roots"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 ureq = "3.5.1"
 uuid = "1.29.0"
-# Bevy's own, to name its window type; its features are Bevy's choice.
-winit = { version = "0.30.13", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -84,14 +68,12 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
-# Bevy is slow unoptimised; dependencies are built with optimisations even
-# in debug builds.
+# A world is slow to build unoptimised; dependencies are built with
+# optimisations even in debug builds.
 [profile.dev.package."*"]
 opt-level = 2
 
-# One codegen unit and thin LTO let the linker drop what is not used: the
-# Windows game went from 127 MB to 80 MB (and to 53 MB with the features
-# above), for a release build of six to eight minutes.
+# One codegen unit and thin LTO let the linker drop what is not used.
 [profile.release]
 strip = true
 lto = "thin"

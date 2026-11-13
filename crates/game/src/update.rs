@@ -23,10 +23,9 @@
 //! an older release cannot be pushed back, since only a strictly newer
 //! version is ever installed. A build without the URL or the keys (a
 //! development build, a fork) never updates itself.
-
 //!
 //! What the game shell does: start it, follow it every frame, and show its
-//! stage (`rustine-client`'s `ui/update.rs`).
+//! stage (`crates/godot`'s menus, `menus/update.rs` here for their words).
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};

@@ -18,9 +18,10 @@
 //! is a few hundred small things at most, drawn from a handful of meshes.
 //!
 //! Model frame, as for a rider: forward is -Z, up is +Y, the origin is on
+//! the ground.
 //!
 //! Here: the shapes of what lives, where it is placed, and how some of it
-//! moves; what draws the game spawns and moves it (`rustine-client`'s
+//! moves; what draws the game spawns and moves it (`crates/godot`'s
 //! `life.rs`).
 
 use std::collections::HashMap;

@@ -89,8 +89,9 @@ players had before Godot, built from its tag by its own Makefile, as it
 was published (which takes what that version's DLSS build took: NVIDIA's
 SDK, `docs/ray-tracing.md` of that tag): the new game must start in its
 place, find the player's routes and settings, and leave nothing of
-NVIDIA's behind. It is the check of the passage, until the first release
-of the Godot game.
+NVIDIA's behind. It is the check of the passage from the last Bevy game
+(0.27 was the first Godot one), worth running after a change to the
+installer for as long as players may still have 0.26.
 
 ## Publishing
 

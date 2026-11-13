@@ -54,7 +54,7 @@ pub fn station(s: f32) -> Station {
     let st = straight_m();
     let bend = PI * RADIUS_M;
     // Work in a (u, v) plane seen from above, v pointing north; x = u and
-    // z = -v in Bevy's Y-up world.
+    // z = -v in the world, whose up is +Y.
     let (u, v, du, dv, progress) = if s < st {
         (-st / 2.0 + s, -RADIUS_M, 1.0, 0.0, None)
     } else if s < st + bend {
@@ -275,7 +275,7 @@ pub fn stand_mesh() -> FlatMesh {
     let mut m = FlatMesh::new();
     let st = straight_m();
     let half_len = st / 2.0 - 2.0;
-    // Home straight: z = +RADIUS_M in (u, v), i.e. Bevy z = -RADIUS_M; the
+    // Home straight: v = +RADIUS_M in (u, v), i.e. z = -RADIUS_M; the
     // wall stands about WIDTH_M * cos(12°) further out.
     let wall_z = -(RADIUS_M + WIDTH_M * BANK_STRAIGHT_DEG.to_radians().cos()) - 0.15;
     let concrete = rgb(0xc9c0ad);

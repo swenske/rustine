@@ -42,8 +42,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   not exist, built as France's data would describe it, and has to write
   the route kept there again; `scripts/route-diff.py` says what a change
   moved in a real route);
-  `crates/client/src/route.rs` draws them and `ride.rs` rides them (the
-  slope goes to the physics). A route made from someone's track is
+  `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
+  (the slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.
   Reading a route also puts right what a file says that is not to be
   drawn as said (trees on a way or in water, `tidy.rs`; side roads that
@@ -118,37 +118,21 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   tested.
 - `crates/game`: what the game is made of, whatever engine draws it
   (glam, no engine): the world a route or the track is built into
-  (`geometry::FlatMesh` and the builders), what lives in it and the
-  traffic, the hour and the weather, the ride (`RideSession::step`), the
+  (`geometry::FlatMesh`, one colour per face, and the builders: no art
+  assets), what lives in it and the traffic, the hour and the weather,
+  the ride (`RideSession::step`), the rider (`rider.rs`: its meshes and
+  how its parts move, from its own `Rig`; there can be several), the
   devices, what is asked of the trainer (`trainer::wish`, where the
-  hardware rule below is kept), riding together, the game's services
-  (server, updates, rides kept, shared routes, settings, log), its
-  texts (`locales/`) and its command line. Its threads pass plain data;
-  a game shell calls its steps every frame and draws what they say. The
-  game is moving from Bevy to Godot: `crates/client` is frozen (no
-  release until the Godot game ships) and goes once Godot has caught
-  up. What is said of the client's files below holds where that code
-  now lives, here.
-- `crates/godot`: the game in Godot 4.7, being built to take the Bevy
-  client's place: a library Godot loads (godot-rust,
-  `godot/rustine.gdextension`), whose `RustineGame` node is the root of
-  `godot/main.tscn`. A `FlatMesh` becomes Godot's mesh with each
-  triangle's corners turned the other way (Godot's front faces) and its
-  colours linear. Nothing of Godot leaves the main thread. The crate
-  denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
-  says the library is an extension, may use it. `godot/` is the Godot
-  project in text files (`project.godot`, scenes, `export_presets.cfg`):
-  the game runs with `godot --path godot -- <the game's options>`, and
-  the options Godot does not know reach the game as well (a shortcut of
-  the Bevy game says `rustine.exe --low`).
-- `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
-  built in code with `geometry::FlatMesh` (one colour per face, one shared
-  vertex-coloured material); no art assets yet. A rider (`rider.rs`) has
-  its own meshes, recoloured in place, and moves from its own `Rig`: there
-  can be several. `presence.rs` draws the others: a thread holds the
-  connection during a ride, and each rider is carried from its last word
-  to now (`Drawn::follow`). Looking at it takes two games logged in as two
-  riders: debug builds go straight to a ride with `--preview ride`.
+  hardware rule below is kept), riding together, the menus' model
+  (`menus/`: which screen is up, what it holds, what it asks the
+  server), the game's services (server, updates, rides kept, shared
+  routes, settings, log), its texts (`locales/`) and its command line.
+  Its threads pass plain data; the game shell (`crates/godot`) calls its
+  steps every frame and draws what they say.
+  `presence.rs` is riding together: a thread holds the connection during
+  a ride, and each rider is carried from its last word to now. Looking at
+  it takes two games logged in as two riders: debug builds go straight
+  to a ride with `--preview ride`.
   `recorder.rs` keeps a ride started from the menu of an account: a line
   for each second of the ride's own clock in a journal
   (`rides/<id>.rec` in the data directory), locked while it is written,
@@ -159,51 +143,22 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   kept per server in the data directory (`routes/<server>/`), a file
   renamed into place only once it is byte for byte the one listed, and
   listed with this computer's routes (one of the same name and length
-  is this computer's), offline too. `ui/settings.rs` is where a player links
-  Strava: the game opens the address the server gives only when it is
-  Strava's own, and never sees a token. Its other page is the video
-  settings (`config::Video`, kept on the computer, reached from the foot
-  of every menu): `video.rs` makes the window follow them and
-  `scene::apply_quality` the picture, at once. A new setting is a field
-  whose default is what a first start has; a file written by an older or
-  a newer game never loses the rest of what it says (tests in
-  `config.rs`). The page is looked at with `--preview video`, a way of
-  making the picture with a `"video": {…}` in the configuration of a
-  `--demo --screenshot` run.
-  `raytracing.rs` is the experimental ray tracing (the engine's Solari,
-  `docs/ray-tracing.md`), decided when the game starts: the renderer is
-  deferred, `FlatMesh` builds meshes whose faces point at their colour
-  in a palette instead of carrying it (rays do not read vertex colours),
-  and `scene::Picture` says what of the settings still holds. Rays go
-  wrong on triangles tens of metres wide (far ground then flickers
-  black): what is traced is made of small ones, the whole terrain
-  included (`route::terrain`). Four
-  things stay true: a game that did not ask, or a card that cannot, is
-  built and drawn exactly as before; a game that ended badly with rays
-  starts without them the next time; what is painted rather than lit
-  (sky, clouds) uses `build_painted` and stays out of the rays' world;
-  and so does what glows (windows, lamps): the engine shares the rays it
-  sends towards lights evenly among them, and the sun is to have them
-  all. A painted mesh never takes the world's material (under rays its
-  colour comes from a palette it has no place in), and the clouds are
-  painted from the hour under rays (`daylight::PaintedClouds`): lit by
-  the rays, their undersides took the hills' green and showed as olive
-  slabs over the mountains.
-  `dlss.rs` is NVIDIA DLSS, behind the `dlss` feature (see "Licence"):
-  without the feature it says "no" and the game is the same as ever; the
-  engine's DLSS code only compiles with NVIDIA's SDK present, so
-  `make check` cannot see it and a change there is checked by building
-  with the feature (`make check-dlss`). Even in a build that has it,
-  NVIDIA's code runs only in a game whose player turned DLSS on: it is
-  started with the renderer or not at all (`dlss::engine`), under the
-  same mark as rays. That stays true: a published game must start the
-  same on a card that is not NVIDIA's as it did before DLSS. The menus make two kinds of calls
-  (`ui/mod.rs`): the one a screen waits for (`Ui::run`, one at a time,
-  with a spinner) and those nothing waits for (`Ui::run_quietly`), which
-  go with the session. Bevy's
-  features are listed
-  one by one in the root `Cargo.toml`: a new need (audio, text, glTF…) is a
-  feature to add there, and megabytes in every download.
+  is this computer's), offline too.
+  The menus make two kinds of calls (`menus/mod.rs`): the one a screen
+  waits for (`Menus::run`, one at a time, with a spinner) and those
+  nothing waits for (`Menus::run_quietly`), which go with the session.
+  `menus/settings.rs` is where a player links Strava: the game opens the
+  address the server gives only when it is Strava's own, and never sees
+  a token. Its other pages are the video settings (`config::Video`, kept
+  on the computer, reached from the foot of every menu), which the
+  window and the picture follow at once (`picture::Picture` says what of
+  them holds, the light mode first), and the trainer's. A new setting is
+  a field whose default is what a first start has; a file written by an
+  older or a newer game never loses the rest of what it says (tests in
+  `config.rs`; what 0.26 said of rays and DLSS is read and let go). The
+  pages are looked at with `--preview video` and `--preview trainer`,
+  a way of making the picture with a `"video": {…}` in the
+  configuration of a `--demo --screenshot` run.
   `trainer.rs` is what the game asks of the trainer, every frame (the
   feed writes only what changed): the road's grade around the rider times
   the difficulty, flat outside a ride, and the virtual gear, which
@@ -213,11 +168,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `daylight.rs` is the hour: twelve times as fast as a ride (a day in
   two hours), from a start the settings choose; one light that is the
   sun by day and the moon by night; the sky's dome repainted twice a
-  second in its corners. Where rays are traced, nothing that changes
-  over time may be a material (the rays' world would be made again each
-  time) nor a new picture for the sky (it reaches the rays too late and
-  they take a white one): colours go in a mesh's corners, and the sky's
-  light only changes strength.
+  second in its corners, never a new material.
   `weather.rs` is the weather: drawn at a ride's start, turning now and
   then over a minute, held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
@@ -229,18 +180,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   route says of its land, with numbers drawn from positions (`dice`), so
   the same at every ride and on every machine. What does not move goes
   into the world's own meshes (`life::still`), what moves is drawn from a
-  handful of shared meshes. Nothing of it ever stands or moves where a
-  rider can ride (a rider may take the whole width of the road): what is
-  parked or walks keeps to the verge, and out of the walls. It takes its
-  place there from `Route::beside` and from nowhere else, so that people
-  and parked cars are never on each other's ground, and keeps out of the
-  mouths of the side roads.
-  `night.rs` lights the night where the picture is made without rays
-  (rays take only the sun and what glows): a handful of lights, none
-  casting a shadow, moved to the nearest street lamps, lit windows and
-  cars as the rider goes, and the bike's own lamps (the rear one
-  brighter under the brakes). A light is never a new material: lamps
-  are shown or hidden.
+  handful of shared meshes (`motion.rs` moves it). Nothing of it ever
+  stands or moves where a rider can ride (a rider may take the whole
+  width of the road): what is parked or walks keeps to the verge, and out
+  of the walls. It takes its place there from `Route::beside` and from
+  nowhere else, so that people and parked cars are never on each other's
+  ground, and keeps out of the mouths of the side roads.
+  `night.rs` says where the night's light comes from: a handful of
+  lights, none casting a shadow, moved to the nearest street lamps, lit
+  windows and cars as the rider goes, and the bike's own lamps (the rear
+  one brighter under the brakes). A light is never a new material:
+  lamps are shown or hidden.
   `traffic.rs` drives the cars: the other roads are a network (ends that
   meet are a junction, an end by the rider's road a turning onto it), and
   a car on the rider's road follows the rules at the top of that file
@@ -249,13 +199,35 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and is never run into from behind; on a single lane it pulls over
   onto the verge and waits for the rider to go by, and does not overtake
   at all. A change there keeps those true.
+- `crates/godot`: the game, in Godot 4.7 (up to 0.26 it was a Bevy game,
+  `crates/client`, whose look it took): a library Godot loads
+  (godot-rust, `godot/rustine.gdextension`), whose `RustineGame` node
+  (`game.rs`) is the root of `godot/main.tscn`. It draws what
+  `rustine-game` says: the world and the course of a ride (`world.rs`,
+  `course.rs`), the light of the hour and the weather (`light.rs`,
+  `sky.rs`), the night's lights (`night.rs`), life and traffic, the
+  riders (`rider.rs`, and `together.rs` for the others, their names
+  above them), the HUD, and the menus (`menus/`, built in code from
+  `rustine_game::menus`, again whenever what they show changes). A
+  `FlatMesh` becomes Godot's mesh with each triangle's corners turned the
+  other way (Godot's front faces) and its colours linear (`mesh.rs`):
+  one material for what is lit, others for what is painted (the sky)
+  and what glows. Nothing of Godot leaves the main thread. A key a test
+  presses is read from its event, not from how the key is held: under
+  software rendering a press can be shorter than a frame. The crate
+  denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
+  says the library is an extension, may use it. `godot/` is the Godot
+  project in text files (`project.godot`, scenes, `export_presets.cfg`,
+  the icons): the game runs with `godot --path godot -- <the game's
+  options>` once `cargo build -p rustine-godot` has built the library
+  (in a fresh checkout, `godot --headless --path godot --import` first),
+  and the options Godot does not know reach the game as well (the
+  installer's light-mode shortcut says `rustine.exe --low`).
 - `scripts/game.sh` builds the game a release is made of: the library of
   `crates/godot` (for Windows `x86_64-pc-windows-msvc`, through
   cargo-xwin; `make check` keeps building `x86_64-pc-windows-gnu`), then
   Godot's export of `godot/` around it (`export_presets.cfg`, which says
-  the version the executable carries). Releases are no longer built with
-  DLSS: what the Bevy game had of it waits for the Bevy game to go.
-  `make linux-archive` makes the Linux game, which the manifest offers
+  the version the executable carries). `make linux-archive` makes the Linux game, which the manifest offers
   too; games on Linux say it is out and do not install it.
   `godot/GODOT-COPYRIGHT.txt` is Godot's own list of what it is made of
   and under which licences, for the version the game is exported with:
@@ -269,8 +241,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   left) (`crates/game/src/update.rs`: a minisign-signed manifest, a
   strictly newer version, a download checked against it). A change to either goes
   through `make test-self-update` (Wine, two release builds), and
-  `docs/release.md` stays true. `crates/client/assets/icon/` holds the logo and what
-  `scripts/make-icons.sh` makes of it.
+  `docs/release.md` stays true. `assets/icon/` holds the logo, and
+  `scripts/make-icons.sh` makes the game's icons (`godot/icon.*`) and the
+  website's from it.
 - `.gitlab-ci.yml`: the pipeline (`docs/release.md`, "From a pipeline").
   The checks below on every branch, and a release from a tag, in an image
   of the tools that it builds itself (`deploy/ci/Dockerfile`: free
@@ -280,13 +253,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   for, and `scripts/set-version.sh` writes it everywhere it is.
   `deploy/server/rustine-deploy` is all a pipeline may do on the machine
   of a server: it publishes a game only if its manifest is signed and
-  names that installer (and that Linux archive). `renovate.json` says what Renovate proposes (no
-  lock file maintenance: `Cargo.lock` holds `prettyplease` back, and
-  keeps `bindgen` on `syn` 2, for the bindings DLSS is built with; a new
-  dependency can make cargo move `bindgen` to `syn` 3, which
-  `make check-dlss` then refuses).
-- Shared logic goes in engine-independent crates; Bevy only appears in
-  `client`.
+  names that installer (and that Linux archive). `renovate.json` says
+  what Renovate proposes (godot-rust together, as it goes with a
+  version of Godot: the one of `godot/project.godot` and of the
+  pipeline's image).
+- Shared logic goes in engine-independent crates; Godot only appears in
+  `crates/godot` and `godot/`.
 - A route is a profile (distance → elevation, grade, coordinates). Video,
   procedural 3D and real topography are interchangeable ways of showing it.
 - Linux and Windows are both first-class: no platform-only dependency in a
@@ -312,14 +284,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 Rustine is GPL-3.0-or-later (`LICENSE`, `license.workspace = true` in every
 crate). Dependencies and any third-party code must be GPL-3.0 compatible:
 MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, LGPL and the like are fine;
-GPL-2.0-only, proprietary or non-commercial licences are not.
-
-One exception, decided by the copyright holder and written down in
-`LICENSE-DLSS.md`: NVIDIA's DLSS SDK, in builds made with the client's
-`dlss` feature and only there. It is not a precedent: another proprietary
-library takes another decision of his, not a line added to that file.
-Nothing of NVIDIA's is ever committed (the SDK is fetched by whoever
-builds, `DLSS_SDK`), and a build without the feature has nothing of it.
+GPL-2.0-only, proprietary or non-commercial licences are not. Godot is
+MIT; what it is made of is in `godot/GODOT-COPYRIGHT.txt`, which the
+notices carry. (Games 0.20 to 0.26 had NVIDIA DLSS under a permission
+of the copyright holder, `LICENSE-DLSS.md` of those tags; it went with
+them, and is no precedent.)
 
 ## Protocol sources
 
@@ -352,33 +321,31 @@ is to be looked at, not waited out.
 
 Some changes take more, because `make check` cannot see what they touch:
 
-- `dlss.rs`, or anything behind `feature = "dlss"`: `make check-dlss`
-  (needs NVIDIA's SDK, `docs/ray-tracing.md`).
 - the installer, the updater, `scripts/game.sh`, or what the game is
   exported with (`godot/export_presets.cfg`): `make test-installer` and
-  `make test-self-update`. Until the first release of the Godot game,
-  `make test-self-update FROM=v0.26.0 DLSS=1` too: the passage from the
-  Bevy game players have (`docs/release.md`).
+  `make test-self-update`. While players may still have 0.26, a change
+  to the installer also goes through `make test-self-update FROM=v0.26.0
+  DLSS=1` (on the box: it builds that tag's Bevy game, with NVIDIA's
+  SDK), the passage from the last Bevy game (`docs/release.md`).
 - `deploy/server/rustine-deploy`: `deploy/server/test-deploy.sh`, which
   needs Docker (a registry and a server of its own, thrown away).
 - `crates/server/web/`: a look at the pages in a browser.
-- what the picture is made with (`scene.rs`, `raytracing.rs`,
-  `geometry.rs`): a ride captured in each way of making it, the light
-  mode and ray tracing included, since each is another renderer path.
+- what the picture is made with (`crates/godot`'s `light.rs`,
+  `video.rs`, `mesh.rs`, `sky.rs`; `geometry.rs`): a ride captured in the
+  full picture and in the light mode, by day and by night.
 
 To see what the game looks like without a person in front of it, run it
-with `--demo --screenshot shot.png` (add `--server <addr>` instead of
-`--demo` to capture the menus, `--route FILE` to ride a route; with routes
-in the routes directory and no `--route`, a demo opens on the choice of a
-road) and look at the image. `--ray-tracing` and `--dlss MODE` (hidden
-options) make that one run trace rays or use DLSS without touching the
-saved settings (`--no-ray-tracing` and `--dlss off`: without them), and
-the log of a `--screenshot` run says how many frames a second were
-drawn. A picture does not show what flickers: `--screenshots 8` saves
-eight frames in a row, and with the rider still (`--demo-power=-100`)
-what differs between them does (`--screenshots-every 0.5` spaces them
-out, for what wavers more slowly). Ray tracing runs on Mesa's software
-renderer (lavapipe), slowly; DLSS only on an NVIDIA card.
+with `godot --path godot -- --demo --screenshot shot.png` (add
+`--server <addr>` instead of `--demo` to capture the menus, `--route
+FILE` to ride a route; with routes in the routes directory and no
+`--route`, a demo opens on the choice of a road; `--hour` and `--weather`
+hold the hour and the weather) and look at the image; the log of a
+`--screenshot` run says how many frames a second were drawn. It runs on
+Mesa's software renderer (lavapipe) under Xvfb, slowly. A picture does
+not show what flickers: `--screenshots 8` saves eight frames in a row,
+and with the rider still (`--demo-power=-100`) what differs between
+them does (`--screenshots-every 0.5` spaces them out, for what wavers
+more slowly).
 
 ## Conventions
 

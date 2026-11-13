@@ -9,10 +9,12 @@ friends, and send your rides to Strava.
 
 **Status: early.** What exists today:
 
-- **the game** (`rustine`, Windows and Linux): log in to a Rustine server,
-  or try it without an account, then ride an open-air velodrome with your
-  trainer's power, in a low-poly, flat-shaded world; on Windows it comes as
-  an installer that needs no administrator rights;
+- **the game** (`rustine`, Windows and Linux, made with
+  [Godot](https://godotengine.org)): log in to a Rustine server, or try it
+  without an account, then ride an open-air velodrome or a real road with
+  your trainer's power, in a low-poly, flat-shaded world; on Windows it
+  comes as an installer that needs no administrator rights, on Linux as an
+  archive to unpack anywhere;
 - **the server** (`rustine-server`): accounts, the first one becoming the
   administrator with a one-time setup code, the others asked for by their
   owners, with an e-mail address to verify and the administrator's
@@ -48,42 +50,32 @@ Bluetooth LE API. Nothing in the shared crates may depend on one platform.
 ## Build
 
 On Linux, Rust (stable) plus the D-Bus headers BlueZ is reached through,
-and the audio, input and window libraries the game uses:
+and [Godot](https://godotengine.org) 4.7 for the game:
 
 ```sh
-sudo apt install pkg-config libdbus-1-dev bluez \
-    libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
-cargo build --release
+sudo apt install pkg-config libdbus-1-dev bluez
+cargo build                                    # the server, rustine-hub, the game's library
+godot --headless --path godot --import         # once, in a fresh checkout
+godot --path godot -- --demo                   # the game, options after --
 ```
 
-The Linux binary needs glibc 2.34 or newer, `libdbus-1` and a running
-`bluetoothd`.
+`godot/` is the game's Godot project and `crates/godot` the Rust it
+loads; everything else the game is (its world, its menus, its services)
+is plain Rust in `crates/game`. The game needs glibc 2.34 or newer,
+`libdbus-1`, a graphics card with Vulkan, and a running `bluetoothd`.
 
-Windows binaries are cross-compiled from Linux:
+`make check` runs what every commit must pass, the Windows build
+included (`x86_64-pc-windows-gnu`: `gcc-mingw-w64-x86-64` and that Rust
+target).
 
-```sh
-sudo apt install gcc-mingw-w64-x86-64
-rustup target add x86_64-pc-windows-gnu
-cargo build --release --target x86_64-pc-windows-gnu
-```
-
-The resulting `.exe` only depends on Windows system libraries and has been
-used with the hardware above.
-
-`make check` runs what every commit must pass.
-
-The game is moving to [Godot](https://godotengine.org) 4.7: `godot/` is
-the project, `crates/godot` the Rust it loads. `godot --path godot` runs
-it once `cargo build -p rustine-godot` has built that library (and, in a
-fresh checkout, `godot --headless --path godot --import` has made Godot
-aware of it), and
-`scripts/game.sh` exports it for Windows or Linux, which is what a release
-is made of: `make installer` builds the Windows installer into `dist/` (it
-needs Godot with its export templates, cargo-xwin, NSIS's `makensis`, and
-[cargo-about](https://github.com/EmbarkStudios/cargo-about) for the notices
-of third-party licences it ships), `make linux-archive` the Linux game.
-[docs/release.md](docs/release.md) tells how a release is built, signed
-and published so that the game updates itself from your server.
+`scripts/game.sh` exports the game for Windows or Linux, which is what a
+release is made of: `make installer` builds the Windows installer into
+`dist/` (it needs Godot's export templates, cargo-xwin, NSIS's
+`makensis`, and [cargo-about](https://github.com/EmbarkStudios/cargo-about)
+for the notices of third-party licences it ships), `make linux-archive`
+the Linux game. [docs/release.md](docs/release.md) tells how a release is
+built, signed and published so that the game updates itself from your
+server.
 
 ## Usage
 
@@ -158,6 +150,10 @@ rustine --demo                              # straight to a ride, no server
 rustine --demo --screenshot shot.png        # save a frame after 8 s and quit
 ```
 
+`rustine` is the installed game (`rustine.exe` on Windows, `rustine` in
+the Linux archive); from the sources, `godot --path godot --` takes its
+place.
+
 The game speaks French, English and German: the computer's language at
 first, then whichever is picked at the foot of a menu (FR · EN · DE).
 
@@ -213,11 +209,6 @@ with F11; size; vertical sync) and what the picture is made with
 (anti-aliasing, lens blur, ambient occlusion, shafts of sunlight, shadows,
 sharpness, bloom), all remembered. Its "Mode léger" is the picture with
 nothing added, for weaker GPUs; `--low` asks for it from the command line.
-At the other end, "Lancer de rayons (expérimental)" works the light out by
-tracing rays on a graphics card that can, from the next start:
-[docs/ray-tracing.md](docs/ray-tracing.md) says what it does, what it
-costs, and where NVIDIA DLSS stands (behind a build feature, which the
-game of the official instance is built with).
 `--no-bluetooth` skips device discovery, `--no-update` the look for a newer
 version at start (only builds made for an instance update themselves, see
 [docs/release.md](docs/release.md)). The window is 1600x900 unless the
@@ -359,8 +350,8 @@ the trainer answers is shown, and recorded as `dump` records
    track into a route (elevation from a terrain model, not from the GPS;
    stops removed) and play the video back at the rider's pace. Faces and
    number plates must be blurred before a video route is shared publicly.
-5. **3D worlds** *(started)*: the Bevy client and its first world, an
-   open-air velodrome; real roads from a GPX track, with the relief and
+5. **3D worlds** *(started)*: the game (in Bevy up to 0.26, in Godot
+   since 0.27) and its first world, an open-air velodrome; real roads from a GPX track, with the relief and
    the landscape of public data *(first version: France, see "Routes"
    below)*; next, seeded procedural roads and terrain, and the same for
    other countries (OpenStreetMap, open elevation models).
@@ -405,8 +396,12 @@ crates/
 ├─ hub/     Bluetooth LE through btleplug: the device feed + the rustine-hub CLI
 ├─ sim/     rider physics, shared by client and server (no I/O)
 ├─ net/     client/server messages, the directory's, and the rules both enforce (no I/O)
-├─ server/  rustine-server: axum, SQLite, Argon2
-└─ client/  rustine, the game: Bevy, egui menus
+├─ i18n/    the languages and their catalogues of texts (no I/O)
+├─ world/   routes: the file format and what reads it (no I/O)
+├─ game/    what the game is made of, whatever engine draws it: world, life, ride, menus, services
+├─ godot/   the game in Godot: the library Godot loads
+└─ server/  rustine-server: axum, SQLite, Argon2
+godot/      the game's Godot project
 installer/  the Windows installer (NSIS)
 deploy/     the server's Docker files
 deploy/server/  Dockerfile and compose file for the server
@@ -440,6 +435,6 @@ version. It is distributed in the hope that it will be useful, but WITHOUT
 ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
 FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
 
-One additional permission goes with it: a build made with NVIDIA DLSS,
-which is not free software, may be passed on. [LICENSE-DLSS.md](LICENSE-DLSS.md)
-has its words and what it does not change.
+The game is made with Godot, under the MIT licence;
+[godot/GODOT-COPYRIGHT.txt](godot/GODOT-COPYRIGHT.txt) says what Godot is
+made of, and the game carries it with the notices of its other parts.

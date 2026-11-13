@@ -53,39 +53,6 @@ impl AntiAliasing {
     pub const ALL: [Self; 4] = [Self::Temporal, Self::Fxaa, Self::Multisample, Self::None];
 }
 
-/// NVIDIA DLSS Super Resolution: off, or how much smaller than the
-/// screen the picture is drawn before it is made sharp (`dlss.rs`). In
-/// NVIDIA's own order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DlssMode {
-    /// NVIDIA's choice for the size of the screen.
-    Auto,
-    Quality,
-    Balanced,
-    Performance,
-    UltraPerformance,
-    /// Drawn at the size of the screen: for the edges only.
-    Dlaa,
-    /// Also what a file says that names a mode this build does not know
-    /// (which serde wants last).
-    #[default]
-    #[serde(other)]
-    Off,
-}
-
-impl DlssMode {
-    pub const ALL: [Self; 7] = [
-        Self::Off,
-        Self::Auto,
-        Self::Quality,
-        Self::Balanced,
-        Self::Performance,
-        Self::UltraPerformance,
-        Self::Dlaa,
-    ];
-}
-
 /// How the game is shown: the window, and what the picture is made with.
 /// What a file does not say is as a first start has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,14 +79,6 @@ pub struct Video {
     pub light_shafts: bool,
     /// Shadows drawn finer.
     pub fine_shadows: bool,
-    /// Light worked out by tracing rays, on a graphics card that can:
-    /// experimental, and from the next start.
-    pub ray_tracing: bool,
-    /// DLSS Super Resolution, in a build and on a card that have it.
-    pub dlss: DlssMode,
-    /// DLSS Ray Reconstruction, when rays are traced and Super
-    /// Resolution is on.
-    pub dlss_ray_reconstruction: bool,
 }
 
 impl Default for Video {
@@ -135,9 +94,6 @@ impl Default for Video {
             ambient_occlusion: true,
             light_shafts: true,
             fine_shadows: true,
-            ray_tracing: false,
-            dlss: DlssMode::Off,
-            dlss_ray_reconstruction: true,
         }
     }
 }
@@ -286,11 +242,9 @@ mod tests {
             serde_json::from_str(r#"{"language":"fr","low_graphics":true}"#).unwrap();
         assert_eq!(config.video, Video::default());
         assert!(config.low_graphics);
-        // A first start: a window, frames that wait for the screen, and
-        // no experiment.
+        // A first start: a window, frames that wait for the screen.
         let video = Video::default();
         assert!(!video.fullscreen && video.size.is_none() && video.vsync);
-        assert!(!video.ray_tracing);
         assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
     }
 
@@ -349,12 +303,30 @@ mod tests {
         // A way of smoothing this build does not know, and a setting it
         // has never heard of: the session written beside them is kept.
         let config: Config = serde_json::from_str(
-            r#"{"token":"t","video":{"anti_aliasing":"fsr4","dlss":"turbo","upscaling":"quality","vsync":false}}"#,
+            r#"{"token":"t","video":{"anti_aliasing":"fsr4","upscaling":"quality","vsync":false}}"#,
         )
         .unwrap();
         assert_eq!(config.token.as_deref(), Some("t"));
         assert_eq!(config.video.anti_aliasing, AntiAliasing::Temporal);
-        assert_eq!(config.video.dlss, DlssMode::Off);
         assert!(!config.video.vsync);
+    }
+
+    #[test]
+    fn the_settings_of_a_game_that_traced_rays_are_read() {
+        // What 0.26 kept of rays and DLSS, which this game has not: the
+        // rest of the video settings, and of the file, holds.
+        let config: Config = serde_json::from_str(
+            r#"{"token":"t","video":{"bokeh":false,"ray_tracing":true,"dlss":"quality","dlss_ray_reconstruction":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(config.token.as_deref(), Some("t"));
+        assert!(!config.video.bokeh);
+        assert_eq!(
+            Video {
+                bokeh: true,
+                ..config.video
+            },
+            Video::default()
+        );
     }
 }

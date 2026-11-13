@@ -123,12 +123,7 @@ mod tests {
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut all = String::new();
-        for dir in [
-            "crates/game/src",
-            "crates/client/src",
-            "crates/godot/src",
-            "godot",
-        ] {
+        for dir in ["crates/game/src", "crates/godot/src", "godot"] {
             read(&root.join(dir), &mut all);
         }
         all

@@ -5,15 +5,13 @@
 //! settings say otherwise) and, during a ride, goes by twelve times as
 //! fast as the ride: a whole day in two hours of riding.
 //!
-//! One light is the sun by day and the moon by night: where rays are
-//! traced it stays the only light there is (`raytracing.rs`). The night
-//! is a stylised one: a dark blue sky with its stars and its moon, and a
+//! One light is the sun by day and the moon by night. The night is a
+//! stylised one: a dark blue sky with its stars and its moon, and a
 //! road that still reads.
 //!
 //! The sky is a dome painted from inside, the colours of its faces worked
 //! out again twice a second; the haze, the clear colour behind it, the
-//! light around (or, where rays are traced, the sky's own light) and the
-//! camera's exposure follow the same hour.
+//! light around and the camera's exposure follow the same hour.
 //!
 //! Here: the hour and what it decides (where the sun and the moon are, the
 //! light's colour and strength, the sky's colours, the haze, the dark),
@@ -269,12 +267,6 @@ impl Daylight {
         self
     }
 
-    /// How much of the day's light the sky sends, 0 to 1.
-    pub fn sky_light(&self) -> f32 {
-        let high = elevation(self.sun);
-        amount([(-12.0, 0.06), (-4.0, 0.2), (6.0, 0.75), (20.0, 1.0)], high)
-    }
-
     /// The camera opens up in the dark, as eyes do.
     pub fn exposure(&self) -> f32 {
         EV100_BLENDER - 1.6 * self.night
@@ -290,23 +282,6 @@ pub const LATE: f32 = 0.6;
 pub struct Dome {
     pub towards: Vec<Vec3>,
     pub star: Vec<bool>,
-}
-
-/// The colour of a cloud's corner facing `normal` at this hour: lit from
-/// above by the sun or the moon, from all around by the sky, and dim at
-/// night, as the light worked out without rays has it.
-pub fn cloud_color(base: [f32; 4], normal: Vec3, daylight: &Daylight) -> [f32; 4] {
-    let towards = daylight.light.dot(normal).max(0.0);
-    let day = 1.0 - daylight.night;
-    let around = mix(daylight.horizon, rgb(0xffffff), 0.5);
-    let strength = 0.2 + 0.8 * day;
-    std::array::from_fn(|i| {
-        if i == 3 {
-            return base[3];
-        }
-        let light = daylight.light_color[i] * 0.55 * towards + around[i] * 0.55;
-        base[i] * light * strength
-    })
 }
 
 /// How far the sky is: past everything drawn of a route, inside what the
@@ -427,21 +402,6 @@ pub fn moon_disc() -> FlatMesh {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn painted_clouds_are_lit_from_above_and_dim_at_night() {
-        let white = rgb(0xf4f2ee);
-        let noon = Daylight::at(13.0);
-        let (top, under) = (
-            cloud_color(white, Vec3::Y, &noon),
-            cloud_color(white, Vec3::NEG_Y, &noon),
-        );
-        assert!(top[1] > under[1] && under[1] > 0.2, "{top:?} {under:?}");
-        // Grey, not green, underneath.
-        assert!((under[0] - under[1]).abs() < 0.1 && (under[1] - under[2]).abs() < 0.15);
-        let night = cloud_color(white, Vec3::Y, &Daylight::at(1.0));
-        assert!(night[1] < top[1] * 0.5, "{night:?}");
-    }
 
     #[test]
     fn the_sun_rises_in_the_east_and_sets_in_the_west() {

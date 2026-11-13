@@ -15,11 +15,12 @@
 #      is started again as a machine nobody sits at (--unattended-update)
 #      and does both by itself.
 #
-# FROM=v0.26.0 (a tag) makes the first game that version, built from its
-# own tree by its own Makefile (with DLSS=1, as it was published): the
-# passage from the Bevy game to the Godot game, which also checks that the
-# new game finds what the old one kept (its routes, its settings) and
-# that nothing of NVIDIA's stays.
+# FROM=vX.Y.Z (a tag) makes the first game that version, built from its
+# own tree by its own Makefile, with what that tag's build takes.
+# FROM=v0.26.0 DLSS=1 is the last Bevy game, as it was published: the
+# passage from it to the Godot game, which also checks that the new game
+# finds what the old one kept (its routes, its settings) and that nothing
+# of NVIDIA's stays.
 #
 # RUSTINE_TEST_SHOTS=DIR keeps a picture of the screen at each step there
 # (needs xwd and ImageMagick's convert).

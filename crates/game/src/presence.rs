@@ -689,7 +689,7 @@ mod tests {
     /// The encrypted way, which nothing local exercises: against a real
     /// HTTPS server that has no track, the handshake must succeed and the
     /// refusal be read as an end, not as a lost connection.
-    /// `RUSTINE_TEST_TLS_SERVER=www.example.org cargo test -p rustine-client encrypted -- --ignored`
+    /// `RUSTINE_TEST_TLS_SERVER=www.example.org cargo test -p rustine-game encrypted -- --ignored`
     #[test]
     #[ignore = "needs the network, and a server to name"]
     fn an_encrypted_server_without_a_track_is_told_apart() {

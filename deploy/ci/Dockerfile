@@ -45,19 +45,19 @@ ARG CARGO_XWIN_VERSION=0.23.1
 # renovate: datasource=crate depName=cargo-about
 ARG CARGO_ABOUT_VERSION=0.9.3
 
-# In the order of what they are for: the Linux game and the tests; the
-# Windows game, for the checks (mingw-w64) and for a release (Microsoft's
-# toolchain: clang-cl, lld-link and llvm-rc, which cargo-xwin drives); the
-# installer, the manifest and its signature; the installer and the game
-# under Wine, without a screen nor a graphics card; the icons; a release
-# on its way to a server.
+# In the order of what they are for: the Linux game (D-Bus, which BlueZ is
+# reached through) and the tests; the Windows game, for the checks
+# (mingw-w64) and for a release (Microsoft's toolchain: clang-cl, lld-link
+# and llvm-rc, which cargo-xwin drives); the installer, the manifest and
+# its signature; the installer and the game under Wine, without a screen
+# nor a graphics card; the icons; a release on its way to a server.
 # hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-        pkg-config libdbus-1-dev libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev \
-        gcc-mingw-w64-x86-64 clang libclang-dev lld llvm cmake ninja-build \
-        nsis poppler-utils python3 minisign \
-        wine wine64 xvfb xauth xdotool mesa-vulkan-drivers libvulkan1 libxkbcommon-x11-0 \
+        pkg-config libdbus-1-dev \
+        gcc-mingw-w64-x86-64 clang lld llvm \
+        nsis python3 minisign \
+        wine wine64 xvfb xauth xdotool mesa-vulkan-drivers libvulkan1 \
         fonts-dejavu-core \
         librsvg2-bin icoutils \
         openssh-client \

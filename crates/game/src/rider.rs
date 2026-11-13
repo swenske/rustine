@@ -6,7 +6,7 @@
 //! origin is on the ground between the wheels.
 //!
 //! Here are its shapes and how its parts move; what draws the game places
-//! the parts (`rustine-client`'s `rider.rs`, Godot's rider).
+//! the parts (`crates/godot`'s `rider.rs`).
 
 use glam::{Quat, Vec3};
 use rustine_net::appearance::Appearance;

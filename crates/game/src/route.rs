@@ -7,7 +7,7 @@
 //!
 //! Here: what a route's world is built of, as meshes, and how routes are
 //! found and named. Riding one, in whatever draws the game, is the
-//! shell's (`rustine-client`'s `route.rs`).
+//! shell's (`crates/godot`'s `course.rs`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

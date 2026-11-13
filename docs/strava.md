@@ -24,7 +24,7 @@ What follows is for whoever runs a server. Players only see a button.
    - **the application's icon**: Strava shows it to players beside the
      name, where they allow the link and in the list of what they have
      linked. Rustine sends none: the picture is the one uploaded on this
-     page, and `crates/client/assets/icon/rustine-512.png` is the game's.
+     page, and `assets/icon/rustine-512.png` is the game's.
 3. Note the **Client ID** and the **Client Secret**.
 
 ## Telling the server

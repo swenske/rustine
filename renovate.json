@@ -15,10 +15,10 @@
       "addLabels": ["breaking"]
     },
     {
-      "description": "The engine and what moves with it, in one merge request",
+      "description": "godot-rust goes with the Godot of godot/project.godot and of the pipeline's image",
       "matchManagers": ["cargo"],
-      "matchPackageNames": ["/^bevy/", "winit"],
-      "groupName": "bevy"
+      "matchPackageNames": ["godot", "/^godot-/"],
+      "groupName": "godot-rust"
     },
     {
       "description": "What the pipeline runs in and with releases nothing",

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::config::{Video, WeatherChoice};
+use crate::config::WeatherChoice;
 
 #[derive(Parser, Clone, Debug)]
 #[command(name = "rustine", version, about)]
@@ -77,18 +77,6 @@ pub struct Args {
     /// crosses.
     #[arg(long, hide = true)]
     pub high: bool,
-    /// Trace rays in this run, whatever the settings say and without
-    /// changing them: to try it, or to capture it.
-    #[arg(long, hide = true)]
-    pub ray_tracing: bool,
-    /// And no rays in this run, where the settings have them: to look at
-    /// each way of making the picture on one machine.
-    #[arg(long, hide = true, conflicts_with = "ray_tracing")]
-    pub no_ray_tracing: bool,
-    /// DLSS Super Resolution in this run (`auto`, `quality`, `balanced`,
-    /// `performance`, `ultra_performance`, `dlaa`), the same way.
-    #[arg(long, hide = true)]
-    pub dlss: Option<String>,
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,
@@ -110,18 +98,4 @@ pub struct Args {
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
-}
-
-impl Args {
-    /// The video settings of this run: those that are kept, but for what
-    /// the command line says of DLSS.
-    pub fn video(&self, kept: &Video) -> Video {
-        let mut video = *kept;
-        if let Some(mode) = &self.dlss {
-            // A name this build does not know is "off".
-            video.dlss =
-                serde_json::from_value(serde_json::Value::String(mode.clone())).unwrap_or_default();
-        }
-        video
-    }
 }

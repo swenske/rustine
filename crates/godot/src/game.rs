@@ -956,7 +956,7 @@ impl RustineGame {
     /// say (`--size` and `--low` have their say): what of the picture is
     /// the light's, for it to take.
     fn make_picture(&mut self) -> Picture {
-        let video = self.args.video(&self.config.video);
+        let video = self.config.video;
         let asked = self.args.size.as_deref().and_then(parse_size);
         if let Some(mut window) = self.base().get_window() {
             crate::video::window(&mut window, &video, asked);
@@ -1029,7 +1029,7 @@ fn open_page(url: &str) {
 }
 
 /// What the game was told: what follows `--`, and what Godot left of the
-/// rest (a shortcut of the Bevy game says `rustine.exe --low`). Godot's
+/// rest (the installer's light-mode shortcut says `rustine.exe --low`). Godot's
 /// own words are not the game's, and are let be.
 fn command_line() -> Args {
     let os = Os::singleton();

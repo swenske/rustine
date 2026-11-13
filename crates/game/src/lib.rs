@@ -1,8 +1,8 @@
 //! What the Rustine game is made of, whatever engine draws it: the world a
 //! route or the velodrome is built into, what lives in it, the ride, and
 //! the game's services (its server, its updates, its rides kept). No engine
-//! here: a game shell (`crates/client` with Bevy, then Godot) turns its
-//! meshes into the engine's and its state into a picture.
+//! here: the game shell (`crates/godot`, in Godot) turns its meshes into
+//! the engine's and its state into a picture.
 
 pub mod api;
 pub mod args;

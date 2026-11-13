@@ -6,6 +6,9 @@
 //! project's main scene (`godot/main.tscn`). Nothing of Godot ever goes to
 //! another thread: the game crate's threads hand over plain data, taken in
 //! on the main thread each frame.
+//!
+//! "The Bevy game", in what is said here, is the game up to 0.26, which
+//! this one replaced and whose look it took (tag `v0.26.0`, `crates/client`).
 
 mod convert;
 mod course;
