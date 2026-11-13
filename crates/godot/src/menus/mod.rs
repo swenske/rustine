@@ -17,7 +17,7 @@ use rustine_game::config::SortBy;
 use rustine_game::i18n::Lang;
 use rustine_game::menus::Screen;
 use rustine_game::menus::locker::Part;
-use rustine_game::menus::settings::Tab;
+use rustine_game::menus::settings::{Change, Tab};
 
 use self::screens::Context;
 use self::ui::{Actions, Card, full};
@@ -72,6 +72,30 @@ pub enum Action {
     Weight(f32),
     SaveLocker,
     BackToMenu,
+    /// The settings: a page, a change, Strava, back.
+    Tab(Tab),
+    Change(Change),
+    LinkStrava,
+    StopWaiting,
+    Unlink,
+    StravaAuto(bool),
+    Position(bool),
+    LeaveSettings,
+    /// A ride looked at: back, delete (asked, then said), to Strava, its
+    /// page there, its file, a site's page to hand the file to.
+    CloseRide,
+    ConfirmDelete(bool),
+    DeleteRide,
+    SendStrava,
+    ViewStrava,
+    SaveRide,
+    Open(&'static str),
+    /// The update: install it (again), later, start the new game, or
+    /// offer again the one put off.
+    Install,
+    Later,
+    Restart,
+    UpdateAgain,
 }
 
 impl Action {
@@ -80,7 +104,10 @@ impl Action {
     fn changes_the_card(&self) -> bool {
         !matches!(
             self,
-            Action::Typed(..) | Action::Focused(_) | Action::Weight(_)
+            Action::Typed(..)
+                | Action::Focused(_)
+                | Action::Weight(_)
+                | Action::Change(Change::Difficulty(_))
         )
     }
 }

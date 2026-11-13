@@ -86,6 +86,17 @@ pub fn theme() -> Gd<Theme> {
     theme.set_stylebox("pressed", "Button", &button_style(0xdfd0b6));
     theme.set_stylebox("disabled", "Button", &button_style(0xf3ede2));
     theme.set_stylebox("focus", "Button", &godot::classes::StyleBoxEmpty::new_gd());
+    // Boxes to tick are drawn bare, as egui draws them.
+    for name in [
+        "normal",
+        "hover",
+        "pressed",
+        "disabled",
+        "focus",
+        "hover_pressed",
+    ] {
+        theme.set_stylebox(name, "CheckBox", &godot::classes::StyleBoxEmpty::new_gd());
+    }
     // Each a style of its own: a `Gd` shares the one it was cloned from.
     let field = |border: u32| {
         let mut style = panel_style(0xfffdf8, 10, 8.0);
@@ -174,8 +185,7 @@ pub fn link(caption: &str, size: i32, actions: &Actions, action: Action) -> Gd<L
     link
 }
 
-/// A box to tick, queuing `action(ticked)` (the settings' pages).
-#[allow(dead_code)]
+/// A box to tick, queuing `action(ticked)`.
 pub fn check(
     caption: &str,
     ticked: bool,

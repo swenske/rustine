@@ -11,6 +11,7 @@ pub mod locker;
 pub mod rides;
 pub mod routes;
 pub mod settings;
+pub mod update;
 
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;

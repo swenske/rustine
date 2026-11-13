@@ -15,9 +15,13 @@ use rustine_net::connections::{ConnectionSettings, Connections};
 
 use super::{Menus, Reply, Screen};
 use crate::api::Client;
+use rustine_hub::control::Protocol;
+
 use crate::config::{AntiAliasing, Config, WeatherChoice};
+use crate::devices::Devices;
 use crate::i18n::t;
 use crate::tr;
+use crate::trainer::Gear;
 
 /// Seconds between two looks at the server while a linking goes on in
 /// the browser.
@@ -116,6 +120,82 @@ pub fn anti_aliasing_name(way: AntiAliasing) -> &'static str {
         AntiAliasing::Fxaa => t("video.aa_fxaa"),
         AntiAliasing::Multisample => t("video.aa_multisample"),
         AntiAliasing::None => t("video.aa_none"),
+    }
+}
+
+/// Where the trainer stands, in the player's words: found or not, and
+/// driven how (`demo`: a demo, or simulated power, drives nothing).
+pub fn trainer_state(devices: &Devices, resistance: bool, demo: bool) -> String {
+    match (&devices.trainer, devices.control) {
+        _ if !devices.bluetooth_on() => t("trainer.no_bluetooth").to_string(),
+        (None, _) => t("trainer.none").to_string(),
+        (Some(name), Some(Protocol::Zwift)) => {
+            tr!("trainer.zwift", name = name, gears = Gear::COUNT)
+        }
+        (Some(name), Some(Protocol::Ftms)) => tr!("trainer.ftms", name = name),
+        (Some(name), None) if demo => tr!("trainer.demo", name = name),
+        (Some(name), None) if resistance => tr!("trainer.taking", name = name),
+        (Some(name), None) => tr!("trainer.read", name = name),
+    }
+}
+
+/// A change on the video or the trainer's page, kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Change {
+    Fullscreen(bool),
+    /// None: the game's own choice for the screen.
+    Size(Option<(u32, u32)>),
+    Vsync(bool),
+    /// The light mode.
+    Low(bool),
+    AntiAliasing(AntiAliasing),
+    Bokeh(bool),
+    Occlusion(bool),
+    Shafts(bool),
+    FineShadows(bool),
+    Sharpening(bool),
+    Bloom(bool),
+    StartHour(f32),
+    TimePasses(bool),
+    Weather(WeatherChoice),
+    Resistance(bool),
+    /// Percent of the road's grade.
+    Difficulty(u8),
+}
+
+impl Change {
+    pub fn apply(self, config: &mut Config) {
+        let video = &mut config.video;
+        match self {
+            Self::Fullscreen(on) => video.fullscreen = on,
+            Self::Size(size) => video.size = size,
+            Self::Vsync(on) => video.vsync = on,
+            Self::Low(on) => config.low_graphics = on,
+            Self::AntiAliasing(way) => video.anti_aliasing = way,
+            Self::Bokeh(on) => video.bokeh = on,
+            Self::Occlusion(on) => video.ambient_occlusion = on,
+            Self::Shafts(on) => video.light_shafts = on,
+            Self::FineShadows(on) => video.fine_shadows = on,
+            Self::Sharpening(on) => video.sharpening = on,
+            Self::Bloom(on) => video.bloom = on,
+            Self::StartHour(hour) => config.ambiance.start_hour = hour,
+            Self::TimePasses(on) => config.ambiance.time_passes = on,
+            Self::Weather(choice) => config.ambiance.weather = choice,
+            Self::Resistance(on) => config.trainer.resistance = on,
+            Self::Difficulty(pct) => config.trainer.difficulty_pct = pct.min(100),
+        }
+    }
+
+    /// Whether the picture or the window is to be made again.
+    pub fn video(self) -> bool {
+        !matches!(
+            self,
+            Self::StartHour(_)
+                | Self::TimePasses(_)
+                | Self::Weather(_)
+                | Self::Resistance(_)
+                | Self::Difficulty(_)
+        )
     }
 }
 
@@ -286,6 +366,21 @@ mod tests {
             export_position: true,
         });
         assert!(!settings.linked());
+    }
+
+    #[test]
+    fn a_change_goes_where_it_belongs() {
+        let mut config = Config::default();
+        Change::Resistance(true).apply(&mut config);
+        Change::Difficulty(250).apply(&mut config);
+        Change::Low(true).apply(&mut config);
+        Change::Size(Some((1280, 720))).apply(&mut config);
+        Change::Weather(WeatherChoice::Rain).apply(&mut config);
+        assert!(config.trainer.resistance && config.low_graphics);
+        assert_eq!(config.trainer.difficulty_pct, 100);
+        assert_eq!(config.video.size, Some((1280, 720)));
+        assert_eq!(config.ambiance.weather, WeatherChoice::Rain);
+        assert!(Change::Bloom(false).video() && !Change::Resistance(true).video());
     }
 
     #[test]

@@ -30,6 +30,7 @@ use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::menus::routes::sorted_by;
+use rustine_game::menus::settings::Tab;
 use rustine_game::menus::{Menus, Screen};
 use rustine_game::night::Lighting;
 use rustine_game::picture::Picture;
@@ -42,7 +43,7 @@ use rustine_game::screenshot::Shots;
 use rustine_game::shared_routes::Shared;
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
-use rustine_game::update::Updater;
+use rustine_game::update::{Stage, Updater};
 use rustine_game::weather::{self, RAIN_BOX, RAIN_FALLS, Weather};
 use rustine_game::window::parse_size;
 use rustine_game::{i18n, logfile};
@@ -131,6 +132,8 @@ pub struct RustineGame {
     held: [bool; 5],
     /// When the log last said what the devices read.
     readings_at: f32,
+    /// The graphics card, as its driver names it.
+    gpu: String,
 }
 
 #[godot_api]
@@ -175,27 +178,20 @@ impl INode3D for RustineGame {
             seconds: 0.0,
             held: [false; 5],
             readings_at: 0.0,
+            gpu: String::new(),
         }
     }
 
     fn ready(&mut self) {
         self.crashed = crate::log::start();
-        info!(
-            "graphics: {}",
-            RenderingServer::singleton().get_video_adapter_name()
-        );
+        self.gpu = RenderingServer::singleton()
+            .get_video_adapter_name()
+            .to_string();
+        info!("graphics: {}", self.gpu);
         self.args = command_line();
         self.config = Config::load();
         i18n::start(self.config.language.as_deref());
-        let video = self.args.video(&self.config.video);
-        let asked = self.args.size.as_deref().and_then(parse_size);
-        if let Some(mut window) = self.base().get_window() {
-            crate::video::window(&mut window, &video, asked);
-        }
-        let picture = Picture::of(self.args.low, &video);
-        if let Some(mut viewport) = self.base().get_viewport() {
-            crate::video::smoothing(&mut viewport, &picture);
-        }
+        let picture = self.make_picture();
         self.shots = Shots::of(&self.args);
 
         let material = material();
@@ -225,6 +221,7 @@ impl INode3D for RustineGame {
         self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
         let mut light = Light::new();
         light.picture(&picture);
+        let _ = picture;
         self.base_mut().add_child(&light.sun);
         self.base_mut().add_child(&light.node);
         light.set(&self.daylight(), self.haze());
@@ -281,7 +278,9 @@ impl INode3D for RustineGame {
             self.menus.start(&mut self.config, server.as_deref());
         }
         let check = !(self.args.no_update || self.args.demo || self.args.screenshot.is_some());
-        self.updater.start(check, self.args.unattended_update);
+        if !self.updater.busy() {
+            self.updater.start(check, self.args.unattended_update);
+        }
     }
 
     /// The game ends: the trainer is handed back and every device let go
@@ -335,6 +334,15 @@ impl INode3D for RustineGame {
             self.screen_before = Some(screen);
         }
         let riding = screen == Screen::Ride;
+        match screen {
+            Screen::Settings => {
+                if let Some(url) = self.menus.follow_strava(&self.config, now) {
+                    open_page(&url);
+                }
+            }
+            Screen::Activity => self.menus.look_after_strava(&self.config, now),
+            _ => {}
+        }
 
         let keys = Keyboard::singleton();
         let held = [
@@ -613,6 +621,10 @@ impl INode3D for RustineGame {
                 demo: self.args.demo,
                 crashed: self.crashed,
                 waiting: self.recorder.waiting.load(Ordering::SeqCst),
+                screen: screen_size(),
+                gpu: self.gpu.clone(),
+                low_forced: self.args.low,
+                updater: &self.updater,
             };
             view.show(&context, size);
         }
@@ -627,6 +639,11 @@ impl RustineGame {
     fn preview(&mut self) -> bool {
         #[cfg(debug_assertions)]
         if let Some(screen) = self.args.preview.clone() {
+            // The update's screens, without a release to install.
+            if let Some(stage) = rustine_game::update::preview(&screen) {
+                self.updater.stage = stage;
+                return true;
+            }
             return self.menus.preview(&screen, &mut self.found);
         }
         false
@@ -836,6 +853,65 @@ impl RustineGame {
             }
             Action::Weight(kg) => self.config.weight_kg = Some(kg),
             Action::SaveLocker => self.menus.save_locker(&self.config),
+            Action::Tab(tab) => {
+                m.settings.tab = tab;
+                // Opened on another page: the server was not asked yet.
+                if tab == Tab::Rides
+                    && m.settings.connections.is_none()
+                    && let Some(token) = self.config.token.clone()
+                {
+                    m.fetch_connections(token);
+                }
+            }
+            Action::Change(change) => {
+                change.apply(&mut self.config);
+                let _ = self.config.save();
+                // Followed at once.
+                if change.video() {
+                    let picture = self.make_picture();
+                    if let Some(light) = &mut self.light {
+                        light.picture(&picture);
+                    }
+                }
+            }
+            Action::LinkStrava => m.link_strava(&self.config),
+            Action::StopWaiting => m.settings.linking = false,
+            Action::Unlink => m.unlink_strava(&self.config),
+            Action::StravaAuto(auto) => m.strava_auto(&self.config, auto),
+            Action::Position(position) => m.export_position(&self.config, position),
+            Action::LeaveSettings => m.leave_settings(),
+            Action::CloseRide => m.close_ride(),
+            Action::ConfirmDelete(asked) => m.confirm_delete(asked),
+            Action::DeleteRide => m.delete_ride(&self.config),
+            Action::SendStrava => m.send_to_strava(&self.config),
+            Action::ViewStrava => {
+                if let Some(url) = m.strava_page() {
+                    open_page(&url);
+                }
+            }
+            Action::SaveRide => {
+                if let Some(dir) = m.save_ride() {
+                    logfile::show(&dir);
+                }
+            }
+            Action::Open(url) => open_page(url),
+            Action::Install => {
+                let offer = match &self.updater.stage {
+                    Stage::Offered(offer) | Stage::Failed { offer, .. } => Some(offer.clone()),
+                    _ => None,
+                };
+                if let Some(offer) = offer {
+                    self.updater.install(offer);
+                }
+            }
+            Action::Later => self.updater.later(),
+            Action::UpdateAgain => self.updater.offer_again(),
+            Action::Restart => {
+                // The new game starts; this one has done its time.
+                if self.updater.restart() {
+                    self.quit();
+                }
+            }
             Action::BackToMenu => {
                 m.notice = None;
                 m.error = None;
@@ -847,6 +923,22 @@ impl RustineGame {
                 let _ = self.config.save();
             }
         }
+    }
+
+    /// The window and how the picture is smoothed, as the video settings
+    /// say (`--size` and `--low` have their say): what of the picture is
+    /// the light's, for it to take.
+    fn make_picture(&mut self) -> Picture {
+        let video = self.args.video(&self.config.video);
+        let asked = self.args.size.as_deref().and_then(parse_size);
+        if let Some(mut window) = self.base().get_window() {
+            crate::video::window(&mut window, &video, asked);
+        }
+        let picture = Picture::of(self.args.low || self.config.low_graphics, &video);
+        if let Some(mut viewport) = self.base().get_viewport() {
+            crate::video::smoothing(&mut viewport, &picture);
+        }
+        picture
     }
 
     /// The light of this hour, under this weather.
@@ -894,6 +986,12 @@ impl RustineGame {
     fn quit(&mut self) {
         self.base().get_tree().quit();
     }
+}
+
+/// The screen's size, once it is known.
+fn screen_size() -> Option<(u32, u32)> {
+    let size = godot::classes::DisplayServer::singleton().screen_get_size();
+    (size.x > 0 && size.y > 0).then_some((size.x as u32, size.y as u32))
 }
 
 /// Opens a page of the server's website in the browser.
