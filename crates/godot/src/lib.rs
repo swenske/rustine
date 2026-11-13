@@ -12,6 +12,7 @@ mod game;
 mod log;
 mod mesh;
 mod rider;
+mod world;
 
 mod entry {
     //! The one thing godot-rust cannot do without `unsafe`: say that this

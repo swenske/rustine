@@ -1,13 +1,16 @@
 //! The game's node, at the root of the main scene: a run of the game,
 //! frame after frame.
 //!
-//! For now the velodrome: its world as `rustine-game` builds it, the
-//! rider, the light of the hour, and the camera that follows;
+//! For now a ride: on the velodrome, or on a route (`--route`), its world
+//! as `rustine-game` builds it, the rider, the light of the hour and the
+//! weather, and the camera that follows;
 //! `--screenshot` captures it as the Bevy game did. The rider's power is
 //! the trainer's, the keyboard's, or simulated (`--demo`,
 //! `--simulate-power`). Nothing is asked of the trainer yet: it is only
 //! read.
 
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use clap::{CommandFactory, FromArgMatches, Parser};
@@ -27,18 +30,23 @@ use rustine_game::daylight::Daylight;
 use rustine_game::devices::Devices;
 use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
+use rustine_game::route::{self as roads, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
+use rustine_game::weather::{self, Weather};
 use rustine_game::window::parse_size;
-use rustine_game::{environment, life, velodrome};
+use rustine_world::Route;
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, srgb, vector};
-use crate::mesh::{instance, material};
+use crate::mesh::material;
 use crate::rider::{Body, Rig};
+use crate::world::Drawn;
 
 /// Further than this from where it should be, the camera jumps there
 /// instead of gliding (metres).
 const CUT: f32 = 400.0;
+/// The same on a road, where the camera is never far behind its rider.
+const ROAD_CUT: f32 = 40.0;
 /// The haze around the velodrome: where it starts, where it hides all.
 const HAZE_M: (f32, f32) = (140.0, 900.0);
 /// How often the log says what the devices read, seconds.
@@ -51,6 +59,11 @@ pub struct RustineGame {
     args: Args,
     config: Config,
     session: RideSession,
+    /// The route ridden; none on the velodrome.
+    route: Option<Arc<Route>>,
+    drawn: Option<Drawn>,
+    weather: Weather,
+    hour: f32,
     devices: Devices,
     body: Option<Body>,
     camera: Option<Gd<Camera3D>>,
@@ -73,6 +86,10 @@ impl INode3D for RustineGame {
             args: Args::parse_from(["rustine"]),
             config: Config::default(),
             session: RideSession::default(),
+            route: None,
+            drawn: None,
+            weather: Weather::default(),
+            hour: 0.0,
             devices: Devices::default(),
             body: None,
             camera: None,
@@ -101,23 +118,22 @@ impl INode3D for RustineGame {
         self.shots = Shots::of(&self.args);
 
         let material = material();
-        for mesh in [
-            velodrome::track_mesh(&velodrome::Palette::default()),
-            velodrome::stand_mesh(),
-            environment::ground_mesh(),
-            environment::trees_mesh(),
-            life::velodrome_still(),
-        ] {
-            let node = instance(&mesh, &material);
-            self.base_mut().add_child(&node);
-        }
+        self.route = self.args.route.clone().and_then(|asked| open_route(&asked));
+        let drawn = match &self.route {
+            Some(route) => Drawn::route(route, &material),
+            None => Drawn::velodrome(&material),
+        };
+        self.base_mut().add_child(&drawn.root);
+        self.drawn = Some(drawn);
         let look = self.config.appearance.unwrap_or_default();
         let body = Body::new(&Colors::from(&look), &material);
         self.base_mut().add_child(&body.root);
         self.body = Some(body);
 
-        let hour = self.args.hour.unwrap_or(self.config.ambiance.start_hour);
-        self.light(hour);
+        let held = weather::held(self.args.weather, self.config.ambiance.weather);
+        self.weather = Weather::starting(held, weather::fresh_seed());
+        self.hour = self.args.hour.unwrap_or(self.config.ambiance.start_hour);
+        self.light(self.hour);
         let mut camera = Camera3D::new_alloc();
         camera.set_fov(45.0);
         camera.set_near(0.1);
@@ -129,7 +145,7 @@ impl INode3D for RustineGame {
         self.session = RideSession::start(
             RideSession::default().rider,
             self.config.weight_kg,
-            None,
+            self.route.as_deref(),
             self.args.at,
         );
         self.devices
@@ -196,8 +212,17 @@ impl INode3D for RustineGame {
                 devices.heart_rate(now),
             );
         }
-        self.session.step(&input, None, true, dt);
-        let (position, rotation, pose) = self.session.pose(None, true, self.seconds);
+        let route = self.route.clone();
+        self.session.step(&input, route.as_deref(), true, dt);
+        let (position, rotation, pose) = self.session.pose(route.as_deref(), true, self.seconds);
+        let held = weather::held(self.args.weather, self.config.ambiance.weather);
+        self.weather.ride_on(held, dt);
+        let conditions = self.weather.conditions;
+        if let Some(drawn) = &mut self.drawn {
+            // Lamps come on earlier under a grey sky.
+            let night = (Daylight::at(self.hour).night + 0.3 * conditions.grey).min(1.0);
+            drawn.show(night, conditions.cover);
+        }
         let rig = Rig {
             crank_angle: self.session.crank_angle,
             wheel_angle: self.session.wheel_angle,
@@ -207,11 +232,38 @@ impl INode3D for RustineGame {
             body.place(position, rotation, rig);
         }
 
-        // Behind the rider, above and outside the track, gliding there.
-        let target = pose.position + Vec3::Y;
-        let wanted = target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0;
+        let on_road = route.is_some();
+        let (target, wanted) = if on_road && self.args.high {
+            // From high above and behind: the country the road crosses.
+            let target = pose.position + pose.forward * 260.0;
+            let wanted =
+                pose.position - pose.forward * 260.0 + Vec3::Y * 210.0 + pose.outward * 60.0;
+            (target, wanted)
+        } else if on_road {
+            // Over the road behind the rider, looking up the road and at
+            // the country ahead (`RiderPose::chase`).
+            let behind = pose.position - pose.forward * 8.5 + Vec3::Y * 4.4;
+            let (eye, look) = pose
+                .chase
+                .unwrap_or((behind, pose.position + pose.forward * 7.0));
+            (look, eye)
+        } else {
+            // Behind the rider, above and outside the track.
+            let target = pose.position + Vec3::Y;
+            (
+                target,
+                target - pose.forward * 9.5 + Vec3::Y * 6.5 + pose.outward * 4.0,
+            )
+        };
+        // Gliding there; but a jump is a cut, not a flight through the
+        // houses.
+        let cut = if on_road && !self.args.high {
+            ROAD_CUT
+        } else {
+            CUT
+        };
         let eye = match self.eye {
-            Some(eye) if eye.distance(wanted) <= CUT => eye.lerp(wanted, 1.0 - (-3.0 * dt).exp()),
+            Some(eye) if eye.distance(wanted) <= cut => eye.lerp(wanted, 1.0 - (-3.0 * dt).exp()),
             _ => wanted,
         };
         self.eye = Some(eye);
@@ -263,8 +315,13 @@ impl RustineGame {
         world.set_glow_enabled(true);
         world.set_fog_enabled(true);
         world.set_fog_mode(FogMode::DEPTH);
-        world.set_fog_depth_begin(HAZE_M.0);
-        world.set_fog_depth_end(HAZE_M.1);
+        let haze = if self.route.is_some() {
+            ROAD_HAZE_M
+        } else {
+            HAZE_M
+        };
+        world.set_fog_depth_begin(haze.0);
+        world.set_fog_depth_end(haze.1);
         world.set_fog_light_color(srgb(day.horizon));
         world.set_fog_sky_affect(0.0);
         if !self.args.low {
@@ -312,6 +369,23 @@ impl RustineGame {
 
     fn quit(&mut self) {
         self.base().get_tree().quit();
+    }
+}
+
+/// The route asked for: a file, or the name of one of the routes
+/// directory's.
+fn open_route(asked: &Path) -> Option<Arc<Route>> {
+    let found = roads::routes_dir()
+        .map(|dir| roads::find(&dir))
+        .unwrap_or_default();
+    let path = roads::named(asked, &found);
+    match roads::read(&path) {
+        Ok(route) => Some(Arc::new(route)),
+        Err(e) => {
+            // The velodrome is still there to ride.
+            warn!("route {}: {e}", path.display());
+            None
+        }
     }
 }
 

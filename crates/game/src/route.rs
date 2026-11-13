@@ -2002,8 +2002,8 @@ pub struct World {
     /// The clouds of every day; brighter than a palette goes, and casting
     /// no shadow.
     pub clouds: FlatMesh,
-    /// The clouds more weather shows, from how grey it is
-    /// (`weather::Conditions::grey`): more of them, then a sheet.
+    /// The clouds more weather shows, from how much of the sky it covers
+    /// (`weather::Conditions::cover`): more of them, then a sheet.
     pub more_clouds: Vec<(FlatMesh, f32)>,
     /// How many triangles each part has, for the log.
     pub shares: Vec<(&'static str, usize)>,

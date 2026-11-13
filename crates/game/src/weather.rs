@@ -176,6 +176,26 @@ impl Weather {
         }
     }
 
+    /// A ride's weather as it starts: the one the player holds, else
+    /// drawn by `seed` (the ride's own dice).
+    pub fn starting(held: Option<Kind>, seed: u32) -> Self {
+        let kind = held.unwrap_or_else(|| Kind::first(dice(seed, 90)));
+        Self::of(kind, seed)
+    }
+
+    /// A frame of a ride later, `dt` seconds: the weather the player
+    /// holds, as soon as it changes; else it holds, then turns.
+    pub fn ride_on(&mut self, held: Option<Kind>, dt: f32) {
+        match held {
+            Some(kind) => {
+                if self.kind != kind || self.turning.is_some() {
+                    *self = Self::of(kind, self.roll);
+                }
+            }
+            None => self.tick(dt),
+        }
+    }
+
     /// Moves the weather on by `dt` seconds of riding: it holds, then
     /// turns to the next.
     pub fn tick(&mut self, dt: f32) {
@@ -204,6 +224,21 @@ impl Weather {
             None => self.kind.conditions(),
         };
     }
+}
+
+/// The weather the player holds, if any: the command line's (`--weather`),
+/// else the settings'.
+pub fn held(asked: Option<WeatherChoice>, settings: WeatherChoice) -> Option<Kind> {
+    asked
+        .and_then(Kind::from_choice)
+        .or_else(|| Kind::from_choice(settings))
+}
+
+/// Dice for a ride of its own, from the clock.
+pub fn fresh_seed() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(7, |d| d.subsec_nanos() ^ d.as_secs() as u32)
 }
 
 pub fn hold(roll: u32) -> f32 {

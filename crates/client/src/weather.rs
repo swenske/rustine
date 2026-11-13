@@ -8,7 +8,6 @@ pub use rustine_game::weather::*;
 
 use crate::config::Config;
 use crate::geometry::BevyMesh;
-use crate::life::dice;
 use crate::scene::MainCamera;
 use crate::{Args, Screen};
 
@@ -58,9 +57,7 @@ fn spawn_rain(
 
 /// What the settings, or the command line, hold the weather to.
 fn held(args: &Args, config: &Config) -> Option<Kind> {
-    args.weather
-        .and_then(Kind::from_choice)
-        .or_else(|| Kind::from_choice(config.ambiance.weather))
+    rustine_game::weather::held(args.weather, config.ambiance.weather)
 }
 
 /// Draws a ride's weather when it starts, moves it on during the ride;
@@ -76,21 +73,17 @@ fn change(
     let ride = *screen.get() == Screen::Ride;
     if ride && !*riding {
         // A new ride: its own dice.
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(7, |d| d.subsec_nanos() ^ d.as_secs() as u32);
-        let kind = held(&args, &config).unwrap_or_else(|| Kind::first(dice(seed, 90)));
-        *weather = Weather(rustine_game::weather::Weather::of(kind, seed));
+        let seed = rustine_game::weather::fresh_seed();
+        *weather = Weather(rustine_game::weather::Weather::starting(
+            held(&args, &config),
+            seed,
+        ));
     } else if !ride {
         if weather.kind != Kind::Fine || weather.turning.is_some() {
             *weather = Weather::default();
         }
-    } else if let Some(kind) = held(&args, &config) {
-        if weather.kind != kind || weather.turning.is_some() {
-            *weather = Weather(rustine_game::weather::Weather::of(kind, weather.roll));
-        }
     } else {
-        weather.tick(time.delta_secs());
+        weather.ride_on(held(&args, &config), time.delta_secs());
     }
     *riding = ride;
 }
