@@ -12,6 +12,7 @@ mod game;
 mod light;
 mod log;
 mod mesh;
+mod night;
 mod rider;
 mod sky;
 mod world;

@@ -20,8 +20,9 @@ use godot::global::{Error, Key};
 use godot::prelude::*;
 use rustine_game::args::Args;
 use rustine_game::config::Config;
-use rustine_game::daylight::{Clock, Daylight};
+use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
+use rustine_game::night::Lighting;
 use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
 use rustine_game::route::{self as roads, ROAD_HAZE_M};
@@ -34,6 +35,7 @@ use tracing::{debug, info, warn};
 use crate::convert::{quaternion, vector};
 use crate::light::{Light, painted_dim};
 use crate::mesh::material;
+use crate::night::{NightLights, placed};
 use crate::rider::{Body, Rig};
 use crate::sky::Sky;
 use crate::world::Drawn;
@@ -64,6 +66,7 @@ pub struct RustineGame {
     clock: Clock,
     light: Option<Light>,
     sky: Option<Sky>,
+    night_lights: Option<NightLights>,
     /// Seconds since the light and the sky were last made the hour's.
     since_painted: f32,
     devices: Devices,
@@ -94,6 +97,7 @@ impl INode3D for RustineGame {
             clock: Clock::default(),
             light: None,
             sky: None,
+            night_lights: None,
             since_painted: 0.0,
             devices: Devices::default(),
             body: None,
@@ -143,6 +147,9 @@ impl INode3D for RustineGame {
         self.base_mut().add_child(&light.node);
         light.set(&self.daylight(), self.haze());
         self.light = Some(light);
+        let night_lights = NightLights::new();
+        self.base_mut().add_child(&night_lights.root);
+        self.night_lights = Some(night_lights);
         if self.route.is_some() {
             let mut sky = Sky::new();
             sky.paint(&self.daylight(), painted_dim(&self.daylight()));
@@ -235,10 +242,11 @@ impl INode3D for RustineGame {
         let passes = self.config.ambiance.time_passes && !self.args.hold_hour;
         self.clock.ride_on(passes, dt);
         let conditions = self.weather.conditions;
+        // Lamps come on earlier under a grey sky.
+        let night = (Daylight::at(self.clock.hour).night + 0.3 * conditions.grey).min(1.0);
+        let dim = painted_dim(&self.daylight());
         if let Some(drawn) = &mut self.drawn {
-            // Lamps come on earlier under a grey sky.
-            let night = (Daylight::at(self.clock.hour).night + 0.3 * conditions.grey).min(1.0);
-            drawn.show(night, conditions.cover);
+            drawn.show(night, conditions.cover, dim);
         }
         // The light and the sky, the hour's, twice a second.
         self.since_painted += dt;
@@ -257,8 +265,23 @@ impl INode3D for RustineGame {
             wheel_angle: self.session.wheel_angle,
             stand: self.session.stand,
         };
+        let braking = self.session.brake > 0.05;
         if let Some(body) = &mut self.body {
             body.place(position, rotation, rig);
+            body.lamps(night >= EVENING, braking, dim);
+        }
+        if let Some(lights) = &mut self.night_lights {
+            let lighting = Lighting::now(
+                self.clock.hour,
+                conditions.grey,
+                self.drawn
+                    .as_ref()
+                    .and_then(|drawn| drawn.nightscape.as_ref()),
+                placed(position, rotation),
+                braking,
+                &[],
+            );
+            lights.place(&lighting);
         }
         if let Some(sky) = &mut self.sky {
             sky.carry(pose.position);

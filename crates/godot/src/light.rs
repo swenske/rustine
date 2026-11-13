@@ -27,7 +27,7 @@ use crate::convert::{quaternion, srgb};
 
 /// What the Bevy game's camera makes of light by day: a lux of light on
 /// a white face that looks at it is this much of white.
-fn day() -> f32 {
+pub fn day() -> f32 {
     1.0 / (1.2 * 2f32.powf(EV100_BLENDER))
 }
 

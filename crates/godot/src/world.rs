@@ -3,14 +3,14 @@
 
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{MeshInstance3D, Node3D, StandardMaterial3D};
-use godot::obj::{Gd, NewAlloc, NewGd};
+use godot::obj::{Gd, NewAlloc};
+use rustine_game::night::Nightscape;
 use rustine_game::route::World;
 use rustine_game::{environment, life, velodrome};
 use rustine_world::Route;
 use tracing::info;
 
-use crate::convert::srgb;
-use crate::mesh::instance;
+use crate::mesh::{glow_at, glowing, instance};
 
 /// The world being ridden, and what in it changes with the hour and the
 /// weather.
@@ -20,6 +20,10 @@ pub struct Drawn {
     pub lamps: Vec<(Gd<MeshInstance3D>, f32)>,
     /// The clouds more weather shows, and the cover they show from.
     pub cloud_layers: Vec<(Gd<MeshInstance3D>, f32)>,
+    /// What the lamps glow with, and how strongly in the Bevy game.
+    lamp: Option<(Gd<StandardMaterial3D>, f32)>,
+    /// Where the night's lights go, on a route.
+    pub nightscape: Option<Nightscape>,
 }
 
 impl Drawn {
@@ -39,6 +43,8 @@ impl Drawn {
             root,
             lamps: Vec::new(),
             cloud_layers: Vec::new(),
+            lamp: None,
+            nightscape: None,
         }
     }
 
@@ -53,7 +59,9 @@ impl Drawn {
         for tile in &world.tiles {
             root.add_child(&instance(tile, material));
         }
-        let lamp = lamp_material();
+        // The lit windows and the street lamps' heads: warm, glowing by
+        // themselves.
+        let (lamp, strongest) = glowing([1.0, 0.78, 0.45, 1.0], [1.7, 1.0, 0.38]);
         let mut lamps = Vec::new();
         for (tile, from) in &world.glowing {
             let mut node = instance(tile, &lamp);
@@ -92,12 +100,18 @@ impl Drawn {
             root,
             lamps,
             cloud_layers,
+            lamp: Some((lamp, strongest)),
+            nightscape: Some(world.nightscape),
         }
     }
 
-    /// Lights what glows from this darkness (0 by day, 1 at night) and
+    /// Lights what glows from this darkness (0 by day, 1 at night), as
+    /// strong as the Bevy game's `by` the painted colours' dimming, and
     /// shows the clouds this cover of the sky has.
-    pub fn show(&mut self, night: f32, cover: f32) {
+    pub fn show(&mut self, night: f32, cover: f32, by: f32) {
+        if let Some((material, strongest)) = &mut self.lamp {
+            glow_at(material, *strongest, by);
+        }
         for (lamp, from) in &mut self.lamps {
             let wanted = night >= *from;
             if lamp.is_visible() != wanted {
@@ -111,15 +125,4 @@ impl Drawn {
             }
         }
     }
-}
-
-/// The lit windows and the street lamps' heads: warm, glowing by
-/// themselves (as the Bevy game's: emissive 1.7, 1.0, 0.38, linear).
-fn lamp_material() -> Gd<StandardMaterial3D> {
-    let mut material = StandardMaterial3D::new_gd();
-    material.set_albedo(srgb([1.0, 0.78, 0.45, 1.0]));
-    material.set_feature(godot::classes::base_material_3d::Feature::EMISSION, true);
-    material.set_emission(srgb([1.0, 1.0 / 1.7, 0.38 / 1.7, 1.0]));
-    material.set_emission_energy_multiplier(1.7);
-    material
 }

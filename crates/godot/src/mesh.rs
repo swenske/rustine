@@ -74,6 +74,29 @@ pub fn painted() -> Gd<StandardMaterial3D> {
     material
 }
 
+/// What glows by itself (a lit window, a lamp), as the Bevy game's
+/// emissive `glow` (linear); its strength is the shell's to bring down as
+/// the camera opens ([`glow_at`]).
+pub fn glowing(albedo: [f32; 4], glow: [f32; 3]) -> (Gd<StandardMaterial3D>, f32) {
+    let mut material = StandardMaterial3D::new_gd();
+    material.set_albedo(crate::convert::srgb(albedo));
+    material.set_feature(godot::classes::base_material_3d::Feature::EMISSION, true);
+    let strongest = glow[0].max(glow[1]).max(glow[2]).max(1e-6);
+    material.set_emission(crate::convert::srgb([
+        glow[0] / strongest,
+        glow[1] / strongest,
+        glow[2] / strongest,
+        1.0,
+    ]));
+    (material, strongest)
+}
+
+/// A glowing material as strong as the Bevy game's, `by` the painted
+/// colours' dimming (`light::painted_dim`).
+pub fn glow_at(material: &mut Gd<StandardMaterial3D>, strongest: f32, by: f32) {
+    material.set_emission_energy_multiplier(strongest * by);
+}
+
 /// A node that draws this mesh with that material.
 pub fn instance(m: &FlatMesh, material: &Gd<StandardMaterial3D>) -> Gd<MeshInstance3D> {
     let mut node = MeshInstance3D::new_alloc();
