@@ -1,0 +1,700 @@
+//! The menus, whatever draws them: which screen is up, what the player
+//! typed, what the server answered, and what each answer leads to. A game
+//! shell draws the screen [`Menus::screen`] names from this state, calls
+//! the methods for what the player does, and [`Menus::receive`] every
+//! frame. Calls to the server run on threads of their own: the one a
+//! screen waits for ([`Menus::run`], one at a time), and those nothing
+//! waits for ([`Menus::run_quietly`]), which go with the session.
+
+pub mod account;
+pub mod rides;
+pub mod routes;
+pub mod settings;
+
+use std::sync::Mutex;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc;
+
+use rustine_net::activity::{ActivityDetail, ActivitySummary};
+use rustine_net::api::{
+    AccountState, AccountStatus, LoginRequest, Registration, ServerInfo, Session, SetupRequest,
+    UserInfo,
+};
+use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
+use rustine_net::directory::{Instance, validate_url};
+use rustine_net::rules::{self, PasswordError, UsernameError};
+use rustine_net::version::Version;
+use tracing::warn;
+
+use crate::api::{ApiError, Client, normalize_server};
+use crate::config::Config;
+use crate::i18n::{self, t};
+use crate::recorder::Recorder;
+use crate::route::Found;
+use crate::tr;
+use crate::update::Updater;
+
+/// Shown as an example in the server field.
+pub const EXAMPLE_SERVER: &str = "rustine.example.org";
+
+/// The server a build proposes until the player chooses one: set when the
+/// game is built for the players of an instance, absent otherwise.
+pub const DEFAULT_SERVER: Option<&str> = option_env!("RUSTINE_DEFAULT_SERVER");
+
+/// The server whose directory of instances the game offers to choose from,
+/// e.g. `https://rustine.example.org`: set when the game is built, absent
+/// otherwise (the address is then typed).
+pub const DIRECTORY: Option<&str> = option_env!("RUSTINE_DIRECTORY_URL");
+
+/// The screens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Screen {
+    #[default]
+    Connect,
+    Setup,
+    Login,
+    /// Asking for an account.
+    Register,
+    /// Where an account that cannot log in yet stands.
+    Account,
+    Menu,
+    /// Where to ride: the velodrome, or one of this computer's routes,
+    /// country by country.
+    Routes,
+    /// The Vestiaire: the rider's colours and the cyclist's weight.
+    Locker,
+    /// One of the rider's rides, looked at closely.
+    Activity,
+    /// Where rides go on to: Strava, and what they say.
+    Settings,
+    Ride,
+}
+
+/// Answers from background calls.
+pub enum Reply {
+    Server(String, Result<ServerInfo, ApiError>),
+    Session(Result<Session, ApiError>),
+    Me(Result<UserInfo, ApiError>),
+    LoggedOut,
+    /// An account was asked for.
+    Registered(Result<AccountStatus, ApiError>),
+    /// The verification mail was asked for again.
+    Resent(Result<(), ApiError>),
+    /// How many accounts wait for this administrator.
+    Requests(Result<usize, ApiError>),
+    /// The instances the directory lists.
+    Directory(Result<Vec<Instance>, ApiError>),
+    /// The rider's colours were saved with the account.
+    Profile(Result<UserInfo, ApiError>),
+    /// The rider's latest rides.
+    Rides(Result<Vec<ActivitySummary>, ApiError>),
+    /// One of them, second by second.
+    Ride(i64, Result<Box<ActivityDetail>, ApiError>),
+    /// One of them was to be forgotten.
+    RideDeleted(i64, Result<(), ApiError>),
+    /// Where the player's rides go on to.
+    Connections(Result<Connections, ApiError>),
+    /// The way to Strava, to link an account there.
+    LinkStarted(Result<LinkStart, ApiError>),
+    Unlinked(Result<(), ApiError>),
+    /// Where a ride stands at Strava: `asked` when the player sent it
+    /// there, not when the game merely looked.
+    Export {
+        id: i64,
+        asked: bool,
+        answer: Result<Export, ApiError>,
+    },
+}
+
+/// What the menus remember while the player types.
+#[derive(Default)]
+pub struct Menus {
+    /// The screen that is up.
+    pub screen: Screen,
+    pub server: String,
+    pub server_info: Option<ServerInfo>,
+    pub code: String,
+    pub username: String,
+    pub display_name: String,
+    pub password: String,
+    pub password_again: String,
+    pub email: String,
+    /// A word for the administrator, when asking for an account.
+    pub message: String,
+    pub error: Option<String>,
+    /// Good news to show, such as a mail sent again.
+    pub notice: Option<String>,
+    pub user: Option<UserInfo>,
+    /// Where the account stands, when it cannot log in yet.
+    pub account_state: Option<AccountState>,
+    /// Accounts waiting for this administrator.
+    pub requests: usize,
+    /// The instances to choose from, once the directory answered.
+    pub directory: Vec<Instance>,
+    pub directory_asked: bool,
+    /// The player would rather type an address than choose from the list.
+    pub other_server: bool,
+    /// The handle of the instance picked in the list, until it answers.
+    pub picked: Option<String>,
+    /// The screen "try without an account" was asked on, to go back to
+    /// from the choice of a road; none in demo mode, and none for who
+    /// comes to that choice from the menu.
+    pub tried_from: Option<Screen>,
+    /// Where the ride being ridden was started from.
+    pub ride_from: Screen,
+    /// What was ridden, as far as the server said.
+    pub rides: rides::Rides,
+    /// Where rides go on to, as far as the server said.
+    pub settings: settings::Settings,
+    /// The call the screen waits for: one at a time.
+    pending: Option<Mutex<mpsc::Receiver<Reply>>>,
+    /// Calls nothing waits for: their answers change what a screen shows
+    /// when they come. They belong to a session, and go with it.
+    quiet: Vec<Mutex<mpsc::Receiver<Reply>>>,
+}
+
+impl Menus {
+    /// Whether the screen waits for the server.
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Runs a call the screen waits for: one at a time, with a spinner.
+    pub fn run(&mut self, job: impl FnOnce() -> Reply + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.pending = Some(Mutex::new(rx));
+        self.error = None;
+        self.notice = None;
+    }
+
+    /// Runs a call nobody waits for: no spinner, and what the screen says
+    /// stays.
+    pub fn run_quietly(&mut self, job: impl FnOnce() -> Reply + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(job());
+        });
+        self.quiet.push(Mutex::new(rx));
+    }
+
+    /// Where the game opens: on what the remembered server allows (see
+    /// [`Menus::answer`]), or on the choice of a server. `asked`: the
+    /// command line's `--server`.
+    pub fn start(&mut self, config: &mut Config, asked: Option<&str>) {
+        if let Some(server) = asked
+            && config.server.as_deref() != Some(server)
+        {
+            config.server = Some(server.to_string());
+            config.token = None;
+        }
+        self.server = config
+            .server
+            .clone()
+            .or_else(|| DEFAULT_SERVER.map(str::to_string))
+            .unwrap_or_default();
+        self.username = config.username.clone().unwrap_or_default();
+        if !self.server.trim().is_empty() {
+            self.check_server();
+        }
+    }
+
+    /// Asks the server typed or picked who it is.
+    pub fn check_server(&mut self) {
+        let server = self.server.clone();
+        self.run(move || {
+            let info = Client::new(&server).server_info();
+            Reply::Server(server, info)
+        });
+    }
+
+    /// Asks the directory for the instances to choose from, once.
+    pub fn ask_directory(&mut self) {
+        if let Some(directory) = DIRECTORY.filter(|_| !self.directory_asked && !self.busy()) {
+            self.directory_asked = true;
+            self.run(move || Reply::Directory(Client::new(directory).directory()));
+        }
+    }
+
+    /// Picks an instance of the directory.
+    pub fn pick(&mut self, instance: &Instance) {
+        self.server = instance.url.clone();
+        self.picked = Some(instance.handle.clone());
+        self.check_server();
+    }
+
+    /// Logs in with what was typed.
+    pub fn login(&mut self) {
+        let server = self.server.clone();
+        let req = LoginRequest {
+            username: self.username.trim().to_lowercase(),
+            password: self.password.clone(),
+        };
+        self.run(move || Reply::Session(Client::new(&server).login(&req)));
+    }
+
+    /// Makes the first account, the administrator's, with the setup code.
+    pub fn setup(&mut self) {
+        let server = self.server.clone();
+        let address = self.email.trim().to_string();
+        let req = SetupRequest {
+            code: self.code.trim().to_string(),
+            username: self.username.trim().to_string(),
+            password: self.password.clone(),
+            display_name: Some(self.display_name.trim().to_string()).filter(|d| !d.is_empty()),
+            email: Some(address).filter(|a| !a.is_empty()),
+        };
+        self.run(move || Reply::Session(Client::new(&server).setup(&req)));
+    }
+
+    /// Whether what was typed on the setup screen can be sent, and what
+    /// is not right in it (none while nothing is typed).
+    pub fn setup_form(&self) -> (bool, Option<String>) {
+        let problem = if self.code.trim().is_empty() {
+            None
+        } else if let Some(p) = username_problem(self.username.trim()) {
+            (!self.username.is_empty()).then(|| p.to_string())
+        } else if let Some(p) = password_problem(&self.password) {
+            (!self.password.is_empty()).then_some(p)
+        } else if self.password != self.password_again {
+            (!self.password_again.is_empty()).then(|| t("error.passwords_differ").to_string())
+        } else {
+            None
+        };
+        let address = self.email.trim();
+        let address_ok = address.is_empty() || rules::validate_email(address).is_ok();
+        let ready = !self.code.trim().is_empty()
+            && username_problem(self.username.trim()).is_none()
+            && password_problem(&self.password).is_none()
+            && self.password == self.password_again
+            && address_ok;
+        (ready, problem)
+    }
+
+    /// Logs out: the session ends here and on the server.
+    pub fn logout(&mut self, token: Option<String>) {
+        let server = self.server.clone();
+        if let Some(token) = token {
+            self.run(move || {
+                let _ = Client::new(&server).logout(&token);
+                Reply::LoggedOut
+            });
+        }
+    }
+
+    /// Asks how many accounts wait for approval, for an administrator.
+    pub fn count_requests(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Requests(
+                Client::new(&server)
+                    .requests(&token)
+                    .map(|requests| requests.len()),
+            )
+        });
+    }
+
+    /// Whether this server shares routes, with a member logged in to get
+    /// them.
+    pub fn shares_routes(&self) -> bool {
+        self.user.is_some() && self.server_info.as_ref().is_some_and(|info| info.routes)
+    }
+
+    /// Whether this server keeps its players' rides: an older one does
+    /// not, and nothing is recorded for it.
+    pub fn keeps_rides(&self) -> bool {
+        self.server_info
+            .as_ref()
+            .is_some_and(|info| info.activities)
+    }
+
+    /// Whether this server takes requests for accounts.
+    pub fn takes_accounts(&self) -> bool {
+        self.server_info
+            .as_ref()
+            .is_some_and(|i| i.registration == Registration::Approval)
+    }
+
+    /// The server's name, or its address while it has not said.
+    pub fn server_name(&self) -> String {
+        self.server_info
+            .as_ref()
+            .map(|i| i.name.clone())
+            .unwrap_or_else(|| self.server.clone())
+    }
+
+    /// Asks for the rider's latest rides.
+    pub fn fetch_rides(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Rides(Client::new(&server).activities(&token, rides::LATEST))
+        });
+    }
+
+    /// Opens a ride of the list, and asks for its seconds.
+    pub fn open_ride(&mut self, ride: ActivitySummary, token: Option<String>) {
+        let (server, id) = (self.server.clone(), ride.id);
+        self.rides.shown = Some(rides::Shown::new(ride));
+        self.error = None;
+        self.screen = Screen::Activity;
+        if let Some(token) = token {
+            self.run_quietly(move || {
+                Reply::Ride(id, Client::new(&server).activity(&token, id).map(Box::new))
+            });
+        }
+    }
+
+    /// Asks where the player's rides go on to.
+    pub fn fetch_connections(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Connections(Client::new(&server).connections(&token)));
+    }
+
+    /// Changes it.
+    pub fn set_connections(&mut self, token: String, change: ConnectionSettings) {
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Connections(Client::new(&server).set_connections(&token, &change))
+        });
+    }
+
+    /// What the menus knew of a session is not the next one's.
+    pub fn forget_session(&mut self) {
+        self.quiet.clear();
+        self.settings = settings::Settings::default();
+        self.rides = rides::Rides {
+            sent_seen: self.rides.sent_seen,
+            ..Default::default()
+        };
+        self.requests = 0;
+    }
+
+    /// The address of a page of the server's website.
+    pub fn page(&self, path: &str) -> String {
+        format!(
+            "{}{path}?lang={}",
+            normalize_server(&self.server),
+            i18n::language().code()
+        )
+    }
+
+    /// The menu's title and its second line: who is logged in, as
+    /// name@instance, and whether they run it.
+    pub fn greeting(&self, config: &Config) -> (String, String) {
+        let display = self
+            .user
+            .as_ref()
+            .map(|u| u.display_name.clone())
+            .unwrap_or_default();
+        // Riders are name@instance: its handle when it has one.
+        let home = config.handle.clone().unwrap_or_else(|| host(&self.server));
+        let role = match &self.user {
+            Some(u) if u.is_admin => {
+                tr!("menu.administrator", who = format!("{}@{home}", u.username))
+            }
+            Some(u) => format!("{}@{home}", u.username),
+            None => String::new(),
+        };
+        (tr!("menu.hello", name = display), role)
+    }
+
+    /// The way into a ride without an account, from this screen: straight
+    /// to the velodrome, or to the choice of a road on a computer that has
+    /// routes; back to the same screen afterwards.
+    pub fn try_without_account(&mut self, found: &[Found]) {
+        self.tried_from = Some(self.screen);
+        self.ride_from = self.screen;
+        self.screen = if found.is_empty() {
+            Screen::Ride
+        } else {
+            Screen::Routes
+        };
+    }
+
+    /// Takes in what the server answered, every frame.
+    pub fn receive(&mut self, config: &mut Config, recorder: &Recorder, updater: &mut Updater) {
+        let mut replies = Vec::new();
+        let waited = self
+            .pending
+            .as_ref()
+            .and_then(|rx| rx.lock().ok().and_then(|rx| rx.try_recv().ok()));
+        if let Some(reply) = waited {
+            self.pending = None;
+            replies.push(reply);
+        }
+        if !self.quiet.is_empty() {
+            // An answer is taken, a call that died is forgotten, the
+            // others are still on their way.
+            self.quiet
+                .retain(|rx| match rx.lock().ok().map(|rx| rx.try_recv()) {
+                    Some(Ok(reply)) => {
+                        replies.push(reply);
+                        false
+                    }
+                    Some(Err(mpsc::TryRecvError::Empty)) => true,
+                    _ => false,
+                });
+        }
+        for reply in replies {
+            self.answer(reply, config, recorder, updater);
+        }
+        // A ride reached the server: the list on the menu is no longer
+        // the latest.
+        let sent = recorder.sent.load(Ordering::SeqCst);
+        if sent != self.rides.sent_seen {
+            self.rides.sent_seen = sent;
+            if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
+                self.fetch_rides(token);
+            }
+        }
+    }
+
+    /// A session starts: the rides this computer still holds for it go to
+    /// the server, and the menu asks for the latest.
+    fn rides_of_the_session(&mut self, config: &Config, recorder: &Recorder) {
+        let (Some(server), Some(token), Some(username)) =
+            (&config.server, &config.token, &config.username)
+        else {
+            return;
+        };
+        if self.keeps_rides() {
+            self.fetch_rides(token.clone());
+            self.fetch_connections(token.clone());
+            recorder.send_waiting(server, token, username);
+        }
+    }
+
+    /// What an answer of the server leads to.
+    pub fn answer(
+        &mut self,
+        reply: Reply,
+        config: &mut Config,
+        recorder: &Recorder,
+        updater: &mut Updater,
+    ) {
+        match reply {
+            Reply::Server(server, Ok(info)) => {
+                // A session belongs to the server that gave it: never show
+                // its token to another one.
+                if config.server.as_deref() != Some(server.as_str()) {
+                    config.token = None;
+                }
+                config.server = Some(server.clone());
+                // Its short name: the directory's word for it, else its
+                // own.
+                config.handle = self.picked.take().or_else(|| info.handle.clone());
+                let _ = config.save();
+                let ours = env!("CARGO_PKG_VERSION");
+                let needed = newer_game_needed(&info, ours);
+                let initialized = info.initialized;
+                self.server_info = Some(info);
+                if let Some(needed) = needed {
+                    self.error = Some(tr!("connect.too_old", ours = ours, needed = needed));
+                    self.screen = Screen::Connect;
+                    // An update that was put off is what this server asks
+                    // for.
+                    updater.require(needed);
+                } else if !initialized {
+                    self.screen = Screen::Setup;
+                } else if let Some(token) = config.token.clone() {
+                    self.run(move || Reply::Me(Client::new(&server).me(&token)));
+                } else {
+                    self.screen = Screen::Login;
+                }
+            }
+            Reply::Server(_, Err(e)) => {
+                self.picked = None;
+                self.error = Some(e.message());
+                self.screen = Screen::Connect;
+            }
+            Reply::Profile(Ok(user)) => {
+                self.user = Some(user);
+                self.notice = Some(t("locker.saved").to_string());
+            }
+            Reply::Profile(Err(e)) => self.error = Some(e.message()),
+            Reply::Directory(Ok(instances)) => {
+                self.directory = usable(instances);
+            }
+            Reply::Directory(Err(e)) => {
+                // The address can still be typed.
+                warn!("directory: {}", e.message());
+            }
+            Reply::Session(Ok(session)) => {
+                config.token = Some(session.token.clone());
+                config.username = Some(session.user.username.clone());
+                let _ = config.save();
+                let is_admin = session.user.is_admin;
+                wear(config, &session.user);
+                self.forget_session();
+                self.user = Some(session.user);
+                self.password.clear();
+                self.password_again.clear();
+                self.code.clear();
+                self.message.clear();
+                self.account_state = None;
+                self.screen = Screen::Menu;
+                self.rides_of_the_session(config, recorder);
+                if is_admin {
+                    self.count_requests(session.token);
+                }
+            }
+            Reply::Session(Err(e)) => match e.account_state() {
+                // The password is right: say where the account stands
+                // rather than refuse.
+                Some(state) => {
+                    self.account_state = Some(state);
+                    self.screen = Screen::Account;
+                }
+                None => self.error = Some(e.message()),
+            },
+            Reply::Me(Ok(user)) => {
+                let is_admin = user.is_admin;
+                wear(config, &user);
+                self.forget_session();
+                self.user = Some(user);
+                self.screen = Screen::Menu;
+                self.rides_of_the_session(config, recorder);
+                if let Some(token) = config.token.clone().filter(|_| is_admin) {
+                    self.count_requests(token);
+                }
+            }
+            Reply::Registered(Ok(status)) => {
+                self.account_state = Some(status.state);
+                self.screen = Screen::Account;
+            }
+            Reply::Registered(Err(e)) | Reply::Resent(Err(e)) => self.error = Some(e.message()),
+            Reply::Resent(Ok(())) => {
+                self.notice = Some(t("account.sent_again").to_string());
+            }
+            Reply::Requests(Ok(waiting)) => self.requests = waiting,
+            // Not worth a word: the menu simply shows no count.
+            Reply::Requests(Err(_)) => {}
+            Reply::Rides(Ok(rides)) => {
+                self.rides.latest = Some(rides);
+                self.rides.failed = false;
+            }
+            Reply::Rides(Err(e)) => {
+                warn!("rides: {}", e.message());
+                self.rides.failed = self.rides.latest.is_none();
+            }
+            // Answers about a ride no longer looked at are nobody's.
+            Reply::Ride(id, answer) => {
+                if let Some(shown) = self.rides.shown.as_mut().filter(|s| s.summary.id == id) {
+                    match answer {
+                        Ok(detail) => shown.detail = Some(*detail),
+                        Err(e) => shown.failed = Some(e.message()),
+                    }
+                }
+            }
+            Reply::RideDeleted(id, Ok(())) => {
+                if let Some(latest) = &mut self.rides.latest {
+                    latest.retain(|ride| ride.id != id);
+                }
+                self.rides.shown = None;
+                self.screen = Screen::Menu;
+                // The list has room for an older one.
+                if let Some(token) = config.token.clone() {
+                    self.fetch_rides(token);
+                }
+            }
+            Reply::RideDeleted(_, Err(e)) => self.error = Some(e.message()),
+            Reply::Connections(Ok(connections)) => {
+                self.settings.connections = Some(connections);
+                self.settings.failed = false;
+                // The link shows: the wait for the browser is over.
+                if self.settings.linked() {
+                    self.settings.linking = false;
+                }
+            }
+            Reply::Connections(Err(e)) => {
+                warn!("connections: {}", e.message());
+                self.settings.failed = self.settings.connections.is_none();
+            }
+            Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
+            Reply::Unlinked(Ok(())) => {
+                if let Some(connections) = &mut self.settings.connections {
+                    connections.strava = None;
+                }
+            }
+            Reply::LinkStarted(Err(e)) | Reply::Unlinked(Err(e)) => self.error = Some(e.message()),
+            Reply::Export { id, answer, asked } => match answer {
+                Ok(export) => self.rides.set_export(id, export),
+                Err(e) if asked => self.error = Some(e.message()),
+                // A look that gave nothing: the next one may.
+                Err(_) => {}
+            },
+            Reply::Me(Err(e)) => {
+                self.forget_session();
+                if e.is_unauthorized() {
+                    config.token = None;
+                    let _ = config.save();
+                    self.screen = Screen::Login;
+                } else {
+                    self.error = Some(e.message());
+                    self.screen = Screen::Connect;
+                }
+            }
+            Reply::LoggedOut => {
+                config.token = None;
+                let _ = config.save();
+                self.user = None;
+                self.forget_session();
+                recorder.forget_session();
+                self.screen = Screen::Login;
+            }
+        }
+    }
+}
+
+/// Dresses the rider as the account says, when it says: the server's
+/// word is the one others see.
+fn wear(config: &mut Config, user: &UserInfo) {
+    if user.appearance.is_some() && config.appearance != user.appearance {
+        config.appearance = user.appearance;
+        let _ = config.save();
+    }
+}
+
+/// The entries of a directory the game will offer: those with an address
+/// it would connect to, each handle once.
+pub fn usable(instances: Vec<Instance>) -> Vec<Instance> {
+    let mut kept: Vec<Instance> = Vec::new();
+    for instance in instances {
+        let fine = validate_url(&instance.url).is_ok()
+            && rules::validate_username(&instance.handle).is_ok()
+            && !kept.iter().any(|k| k.handle == instance.handle);
+        if fine {
+            kept.push(instance);
+        }
+    }
+    kept
+}
+
+/// The version a server asks for, when this build is older.
+pub fn newer_game_needed(info: &ServerInfo, ours: &str) -> Option<Version> {
+    let needed = Version::parse(info.min_client.as_deref()?)?;
+    (Version::parse(ours)? < needed).then_some(needed)
+}
+
+pub fn username_problem(name: &str) -> Option<&'static str> {
+    rules::validate_username(name).err().map(|e| match e {
+        UsernameError::Length => t("error.username_length"),
+        UsernameError::Characters => t("error.username_characters"),
+        UsernameError::Start => t("error.username_start"),
+    })
+}
+
+pub fn password_problem(password: &str) -> Option<String> {
+    rules::validate_password(password).err().map(|e| match e {
+        PasswordError::TooShort => tr!("error.password_too_short", n = rules::PASSWORD_MIN_CHARS),
+        PasswordError::TooLong => tr!("error.password_too_long", n = rules::PASSWORD_MAX_CHARS),
+    })
+}
+
+/// A server's host, from its address.
+pub fn host(server: &str) -> String {
+    let s = server.split("://").last().unwrap_or(server);
+    s.split([':', '/']).next().unwrap_or(s).to_string()
+}

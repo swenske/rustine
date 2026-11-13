@@ -1,0 +1,613 @@
+//! What was ridden: the latest rides on the menu, and one of them looked
+//! at closely, with its file to take elsewhere and its way to Strava.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use directories::{ProjectDirs, UserDirs};
+use rustine_net::activity::{ActivityDetail, ActivitySummary, Samples, Source, fit};
+use rustine_net::connections::{Export, ExportError, ExportState};
+
+use super::settings::strava_page;
+use super::{Menus, Reply, Screen};
+use crate::api::Client;
+use crate::clock;
+use crate::config::Config;
+use crate::i18n::{number, t};
+use crate::{tr, trn};
+
+/// As many rides as the menu shows.
+pub const LATEST: usize = 5;
+
+/// The texts that name the months, January first.
+const MONTHS: [&str; 12] = [
+    "month.january",
+    "month.february",
+    "month.march",
+    "month.april",
+    "month.may",
+    "month.june",
+    "month.july",
+    "month.august",
+    "month.september",
+    "month.october",
+    "month.november",
+    "month.december",
+];
+
+/// Where a file is handed over by hand: the pages of the two sites most
+/// rides go to. Garmin offers independent applications no other way in.
+pub const GARMIN_IMPORT: &str = "https://connect.garmin.com/app/import-data";
+pub const STRAVA_IMPORT: &str = "https://www.strava.com/upload/select";
+
+/// Seconds between two looks at a ride on its way to Strava.
+const LOOK_EVERY_S: f64 = 3.0;
+
+/// The rides of the rider logged in, as far as the menus know them.
+#[derive(Default)]
+pub struct Rides {
+    /// The latest, the most recent first; none until the server said.
+    pub latest: Option<Vec<ActivitySummary>>,
+    /// The server could not say.
+    pub failed: bool,
+    /// The one being looked at.
+    pub shown: Option<Shown>,
+    /// How many rides this game had sent when the list was last asked for.
+    pub sent_seen: usize,
+}
+
+/// A ride being looked at.
+pub struct Shown {
+    pub summary: ActivitySummary,
+    /// Its seconds, once the server gave them.
+    pub detail: Option<ActivityDetail>,
+    /// Why they will not come.
+    pub failed: Option<String>,
+    /// Deleting it was asked for, and waits for a yes.
+    pub confirm: bool,
+    /// Where its file was saved.
+    pub notice: Option<String>,
+    /// When to ask again where it stands at Strava, while it is on its
+    /// way there.
+    next_look: f64,
+}
+
+impl Shown {
+    pub fn new(summary: ActivitySummary) -> Self {
+        Self {
+            summary,
+            detail: None,
+            failed: None,
+            confirm: false,
+            notice: None,
+            next_look: 0.0,
+        }
+    }
+}
+
+impl Rides {
+    /// A ride's standing at Strava changed: wherever the ride shows.
+    pub fn set_export(&mut self, id: i64, export: Export) {
+        if let Some(shown) = self.shown.as_mut().filter(|s| s.summary.id == id) {
+            shown.summary.strava = Some(export.clone());
+        }
+        let listed = self.latest.iter_mut().flatten().find(|ride| ride.id == id);
+        if let Some(ride) = listed {
+            ride.strava = Some(export);
+        }
+    }
+}
+
+/// What the menu says of the latest rides.
+pub enum Latest<'a> {
+    /// Still asking.
+    Waiting,
+    /// The server could not say.
+    Failed,
+    None,
+    Rides(&'a [ActivitySummary]),
+}
+
+impl Rides {
+    pub fn latest(&self) -> Latest<'_> {
+        match &self.latest {
+            Some(list) if list.is_empty() => Latest::None,
+            Some(list) => Latest::Rides(&list[..list.len().min(LATEST)]),
+            None if self.failed => Latest::Failed,
+            None => Latest::Waiting,
+        }
+    }
+}
+
+/// How many rides this computer still holds for the server, in words.
+pub fn waiting(count: usize) -> Option<String> {
+    (count > 0).then(|| trn!("menu.rides_waiting", count))
+}
+
+/// Why a ride is not at Strava, in the player's words.
+pub fn failure(export: &Export) -> String {
+    match export.error {
+        Some(ExportError::NotLinked) => t("activity.strava_not_linked").to_string(),
+        Some(ExportError::Unauthorized) => t("activity.strava_unauthorized").to_string(),
+        Some(ExportError::Unreachable) => t("activity.strava_unreachable").to_string(),
+        Some(ExportError::Refused) => match export.detail.as_deref() {
+            Some(detail) => tr!("activity.strava_refused", detail = detail),
+            None => t("activity.strava_failed").to_string(),
+        },
+        Some(ExportError::Unknown) | None => t("activity.strava_failed").to_string(),
+    }
+}
+
+/// When a ride started, on the clock it was ridden by.
+fn started(ride: &ActivitySummary) -> clock::Shown {
+    let offset = ride
+        .utc_offset_s
+        .unwrap_or_else(|| clock::local_offset_s(ride.started_at));
+    clock::shown(ride.started_at, offset)
+}
+
+fn month(at: &clock::Shown) -> &'static str {
+    t(MONTHS[(at.month as usize).clamp(1, 12) - 1])
+}
+
+/// A ride in a line of the menu: its day, how far, how long, how high.
+pub fn brief(ride: &ActivitySummary) -> String {
+    let at = started(ride);
+    let day = tr!("activity.day", day = at.day, month = month(&at));
+    let km = number(f64::from(ride.distance_m) / 1000.0, 1);
+    let time = clock::span(ride.moving_s);
+    if ride.climb_m >= 1.0 {
+        tr!(
+            "menu.ride_detail_climb",
+            day = day,
+            km = km,
+            time = time,
+            climb = format!("{:.0}", ride.climb_m)
+        )
+    } else {
+        tr!("menu.ride_detail", day = day, km = km, time = time)
+    }
+}
+
+/// The day and the time a ride started, and what its power came from.
+pub fn headline(ride: &ActivitySummary) -> String {
+    let at = started(ride);
+    let when = tr!(
+        "activity.when",
+        day = at.day,
+        month = month(&at),
+        year = at.year,
+        hour = at.hour,
+        minute = format!("{:02}", at.minute)
+    );
+    match ride.source {
+        Source::Trainer => tr!("activity.on_trainer", when = when),
+        Source::Keyboard => tr!("activity.on_keyboard", when = when),
+        Source::Simulated => tr!("activity.simulated", when = when),
+        Source::Unknown => when,
+    }
+}
+
+/// What a ride adds up to: a name, a number, its unit.
+pub fn figures(ride: &ActivitySummary) -> Vec<(&'static str, String, &'static str)> {
+    let whole = |value: f32| format!("{value:.0}");
+    let mut all = vec![
+        (
+            t("activity.distance"),
+            number(f64::from(ride.distance_m) / 1000.0, 1),
+            "km",
+        ),
+        (t("activity.time"), clock::span(ride.moving_s), ""),
+    ];
+    if ride.climb_m >= 1.0 {
+        all.push((t("activity.climb"), whole(ride.climb_m), "m"));
+    }
+    if ride.moving_s > 0 {
+        let kmh = f64::from(ride.distance_m) / f64::from(ride.moving_s) * 3.6;
+        all.push((t("activity.speed"), number(kmh, 1), "km/h"));
+    }
+    if let Some(watts) = ride.avg_power_w {
+        all.push((t("activity.power"), watts.to_string(), "W"));
+    }
+    if let Some(watts) = ride.max_power_w {
+        all.push((t("activity.power_max"), watts.to_string(), "W"));
+    }
+    if let Some(rpm) = ride.avg_cadence_rpm {
+        all.push((
+            t("activity.cadence"),
+            rpm.to_string(),
+            t("hud.cadence_unit"),
+        ));
+    }
+    if let Some(bpm) = ride.avg_heart_bpm {
+        all.push((t("activity.heart"), bpm.to_string(), "bpm"));
+    }
+    if let Some(bpm) = ride.max_heart_bpm {
+        all.push((t("activity.heart_max"), bpm.to_string(), "bpm"));
+    }
+    all.push((t("activity.energy"), ride.energy_kj.to_string(), "kJ"));
+    all
+}
+
+/// A column of a ride brought down to at most `points` values: the mean
+/// of each stretch.
+pub fn means<T: Copy + Into<f64>>(values: &[T], points: usize) -> Vec<f32> {
+    let points = points.clamp(1, values.len().max(1));
+    (0..points)
+        .filter_map(|k| {
+            let from = k * values.len() / points;
+            let to = ((k + 1) * values.len() / points).clamp(from, values.len());
+            let stretch = &values[from..to];
+            let sum: f64 = stretch.iter().map(|v| (*v).into()).sum();
+            (!stretch.is_empty()).then(|| (sum / stretch.len() as f64) as f32)
+        })
+        .collect()
+}
+
+/// The heart, without the holes a strap leaves: a second that says
+/// nothing takes the one before.
+pub fn beats(heart_bpm: &[u8]) -> Vec<u8> {
+    let first = heart_bpm.iter().copied().find(|bpm| *bpm > 0).unwrap_or(0);
+    heart_bpm
+        .iter()
+        .scan(first, |last, bpm| {
+            if *bpm > 0 {
+                *last = *bpm;
+            }
+            Some(*last)
+        })
+        .collect()
+}
+
+fn bounds(values: &[f32]) -> (f32, f32) {
+    values.iter().fold((f32::MAX, f32::MIN), |(low, high), v| {
+        (low.min(*v), high.max(*v))
+    })
+}
+
+/// A ride's chart, from its first second to its last, each part from 0
+/// (bottom, left) to 1 (top, right): the ground it went over (a bar for
+/// each point, its top), and over it the power and the heart, each to its
+/// own scale.
+pub struct Chart {
+    pub ground: Vec<f32>,
+    pub power: Vec<f32>,
+    /// None without a heart strap.
+    pub heart: Option<Vec<f32>>,
+}
+
+impl Chart {
+    /// For `points` points across.
+    pub fn of(samples: &Samples, points: usize) -> Self {
+        let ground = means(&samples.altitude_dm, points);
+        let ground = if ground.is_empty() {
+            Vec::new()
+        } else {
+            let (low, high) = bounds(&ground);
+            // Ten metres of relief at least: a flat road is drawn flat.
+            let span = (high - low).max(100.0);
+            ground
+                .iter()
+                .map(|dm| 0.08 + 0.55 * (dm - low) / span)
+                .collect()
+        };
+        let scaled = |values: Vec<f32>, low: f32, high: f32| {
+            let span = (high - low).max(1.0);
+            values
+                .iter()
+                .map(|value| ((value - low) / span).clamp(0.0, 1.0))
+                .collect::<Vec<_>>()
+        };
+        let heart = means(&beats(&samples.heart_bpm), points);
+        let heart = heart.iter().any(|bpm| *bpm > 0.0).then(|| {
+            let (low, high) = bounds(&heart);
+            scaled(heart.clone(), low - 25.0, high + 5.0)
+        });
+        let power = means(&samples.power_w, points);
+        let (_, most) = bounds(&power);
+        let power = scaled(power, 0.0, most.max(100.0) * 1.05);
+        Self {
+            ground,
+            power,
+            heart,
+        }
+    }
+}
+
+/// Where a ride's file goes: the player's downloads, where files to hand
+/// to a website are looked for; else beside the game's own files.
+fn export_dir() -> Option<PathBuf> {
+    UserDirs::new()
+        .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
+        .or_else(|| {
+            ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.data_local_dir().join("exports"))
+        })
+}
+
+/// The name of a ride's file: the day and the time it started.
+pub fn file_name(ride: &ActivitySummary) -> String {
+    let at = started(ride);
+    format!(
+        "rustine-{:04}-{:02}-{:02}-{:02}{:02}.fit",
+        at.year, at.month, at.day, at.hour, at.minute
+    )
+}
+
+/// Writes the ride as a FIT file, with or without where it went, and
+/// says where the file is.
+fn save(detail: &ActivityDetail, position: bool) -> Result<PathBuf, String> {
+    let dir = export_dir().ok_or_else(|| "no directory".to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(file_name(&detail.summary));
+    fs::write(&path, fit(detail, position)).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// What the ride's screen offers about Strava.
+pub enum StravaLine {
+    /// The server has no application there.
+    Nothing,
+    /// On its way.
+    Queued,
+    /// There: the way to its page.
+    Sent,
+    /// Not there, why, and the way to send it again.
+    Failed(String),
+    /// Not sent yet: the way to send it (an account is linked).
+    Send,
+    /// Not sent, and no account linked: what to do.
+    Hint,
+}
+
+impl Menus {
+    /// What the ride's screen says of Strava.
+    pub fn strava_line(&self) -> StravaLine {
+        let offered = self.server_info.as_ref().is_some_and(|info| info.strava);
+        let Some(shown) = &self.rides.shown else {
+            return StravaLine::Nothing;
+        };
+        if !offered {
+            return StravaLine::Nothing;
+        }
+        match shown
+            .summary
+            .strava
+            .as_ref()
+            .map(|export| (export, export.state))
+        {
+            Some((_, ExportState::Queued)) => StravaLine::Queued,
+            Some((_, ExportState::Sent)) => StravaLine::Sent,
+            Some((export, ExportState::Failed)) => StravaLine::Failed(failure(export)),
+            Some((_, ExportState::Unknown)) => StravaLine::Nothing,
+            None if self.settings.linked() => StravaLine::Send,
+            None => StravaLine::Hint,
+        }
+    }
+
+    /// While the ride looked at is on its way to Strava, asks after it now
+    /// and then (`now`: the game's clock, seconds).
+    pub fn look_after_strava(&mut self, config: &Config, now: f64) {
+        let session = config.server.clone().zip(config.token.clone());
+        let look = self.rides.shown.as_mut().and_then(|shown| {
+            let on_its_way = shown
+                .summary
+                .strava
+                .as_ref()
+                .is_some_and(|export| export.state == ExportState::Queued);
+            (on_its_way && now >= shown.next_look).then(|| {
+                shown.next_look = now + LOOK_EVERY_S;
+                shown.summary.id
+            })
+        });
+        if let Some((id, (server, token))) = look.zip(session) {
+            self.run_quietly(move || Reply::Export {
+                id,
+                asked: false,
+                answer: Client::new(&server).export_state(&token, id),
+            });
+        }
+    }
+
+    /// Back to the menu from a ride.
+    pub fn close_ride(&mut self) {
+        self.rides.shown = None;
+        self.error = None;
+        self.screen = Screen::Menu;
+    }
+
+    /// Asks for a yes before deleting (`true`), or takes it back.
+    pub fn confirm_delete(&mut self, asked: bool) {
+        if let Some(shown) = &mut self.rides.shown {
+            shown.confirm = asked;
+        }
+    }
+
+    /// Writes the ride's file; says where its folder is, to show it.
+    pub fn save_ride(&mut self) -> Option<PathBuf> {
+        let position = self.settings.with_position();
+        let saved = self
+            .rides
+            .shown
+            .as_ref()
+            .and_then(|shown| shown.detail.as_ref())
+            .map(|detail| save(detail, position));
+        match saved {
+            Some(Ok(path)) => {
+                self.error = None;
+                if let Some(shown) = &mut self.rides.shown {
+                    shown.notice = Some(tr!("activity.saved", file = path.display()));
+                }
+                path.parent().map(Path::to_path_buf)
+            }
+            Some(Err(why)) => {
+                self.error = Some(tr!("activity.save_failed", detail = why));
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// Deletes the ride looked at.
+    pub fn delete_ride(&mut self, config: &Config) {
+        let session = config.server.clone().zip(config.token.clone());
+        let id = self.rides.shown.as_ref().map(|shown| shown.summary.id);
+        if let (Some(id), Some((server, token))) = (id, session) {
+            self.run(move || {
+                Reply::RideDeleted(id, Client::new(&server).delete_activity(&token, id))
+            });
+        }
+    }
+
+    /// Sends the ride looked at to Strava.
+    pub fn send_to_strava(&mut self, config: &Config) {
+        let session = config.server.clone().zip(config.token.clone());
+        let id = self.rides.shown.as_ref().map(|shown| shown.summary.id);
+        if let (Some(id), Some((server, token))) = (id, session) {
+            self.run(move || Reply::Export {
+                id,
+                asked: true,
+                answer: Client::new(&server).export_to_strava(&token, id),
+            });
+        }
+    }
+
+    /// The ride's page at Strava, which is at Strava: nothing else is
+    /// opened.
+    pub fn strava_page(&self) -> Option<String> {
+        self.rides
+            .shown
+            .as_ref()
+            .and_then(|shown| shown.summary.strava.as_ref())
+            .and_then(|export| export.url.clone())
+            .filter(|url| strava_page(url))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ride() -> ActivitySummary {
+        ActivitySummary {
+            id: 7,
+            // 2026-11-11 08:05 UTC.
+            started_at: 1_794_384_300,
+            utc_offset_s: Some(3600),
+            title: "Tour du lac".to_string(),
+            route: Some("Tour du lac".to_string()),
+            country: Some("FR".to_string()),
+            source: Source::Trainer,
+            elapsed_s: 3800,
+            moving_s: 3723,
+            distance_m: 24_640.0,
+            climb_m: 180.4,
+            avg_power_w: Some(185),
+            max_power_w: Some(420),
+            avg_heart_bpm: None,
+            max_heart_bpm: None,
+            avg_cadence_rpm: Some(88),
+            energy_kj: 703,
+            has_position: true,
+            strava: None,
+        }
+    }
+
+    #[test]
+    fn a_ride_that_did_not_get_to_strava_says_why() {
+        let failed = |error, detail: Option<&str>| Export {
+            state: ExportState::Failed,
+            error,
+            detail: detail.map(str::to_string),
+            ..Export::default()
+        };
+        assert_eq!(
+            failure(&failed(
+                Some(ExportError::Refused),
+                Some("The file is empty")
+            )),
+            "Strava n'en a pas voulu : The file is empty"
+        );
+        assert_eq!(
+            failure(&failed(Some(ExportError::Unauthorized), None)),
+            "Pas envoyée : Strava ne reconnaît plus le lien. Relie ton compte dans Paramètres."
+        );
+        for odd in [Some(ExportError::Unknown), None, Some(ExportError::Refused)] {
+            assert_eq!(failure(&failed(odd, None)), "Pas envoyée vers Strava.");
+        }
+        let mut rides = Rides {
+            latest: Some(vec![ride()]),
+            shown: Some(Shown::new(ride())),
+            ..Rides::default()
+        };
+        let sent = Export {
+            state: ExportState::Sent,
+            ..Export::default()
+        };
+        rides.set_export(7, sent.clone());
+        rides.set_export(8, failed(None, None));
+        assert_eq!(rides.shown.unwrap().summary.strava, Some(sent.clone()));
+        assert_eq!(rides.latest.unwrap()[0].strava, Some(sent));
+    }
+
+    #[test]
+    fn every_month_has_its_name() {
+        for key in MONTHS {
+            assert_ne!(t(key), key);
+        }
+    }
+
+    #[test]
+    fn a_ride_is_told_in_a_line_and_in_a_headline() {
+        let ride = ride();
+        assert_eq!(brief(&ride), "11 novembre · 24,6 km · 1:02:03 · 180 m D+");
+        assert_eq!(headline(&ride), "11 novembre 2026 à 9:05 · au home-trainer");
+        let flat = ActivitySummary {
+            climb_m: 0.0,
+            source: Source::Unknown,
+            ..ride.clone()
+        };
+        assert_eq!(brief(&flat), "11 novembre · 24,6 km · 1:02:03");
+        assert_eq!(headline(&flat), "11 novembre 2026 à 9:05");
+        assert_eq!(file_name(&ride), "rustine-2026-11-11-0905.fit");
+    }
+
+    #[test]
+    fn only_what_a_ride_has_is_shown() {
+        let ride = ride();
+        let names: Vec<&str> = figures(&ride).iter().map(|f| f.0).collect();
+        assert_eq!(
+            names,
+            [
+                "DISTANCE",
+                "TEMPS",
+                "DÉNIVELÉ",
+                "VITESSE MOY.",
+                "PUISSANCE MOY.",
+                "PUISSANCE MAX",
+                "CADENCE MOY.",
+                "ÉNERGIE"
+            ]
+        );
+        let speed = &figures(&ride)[3];
+        assert_eq!((speed.1.as_str(), speed.2), ("23,8", "km/h"));
+        let with_strap = ActivitySummary {
+            avg_heart_bpm: Some(142),
+            max_heart_bpm: Some(171),
+            ..ride
+        };
+        assert_eq!(figures(&with_strap).len(), 10);
+    }
+
+    #[test]
+    fn a_chart_takes_the_mean_of_each_stretch() {
+        let values: Vec<u16> = (0..100).collect();
+        assert_eq!(means(&values, 4), [12.0, 37.0, 62.0, 87.0]);
+        assert_eq!(means(&[5u8, 7], 10), [5.0, 7.0]);
+        assert!(means::<u8>(&[], 10).is_empty());
+        assert_eq!(
+            beats(&[0, 0, 120, 0, 125, 0]),
+            [120, 120, 120, 120, 125, 125]
+        );
+        assert_eq!(beats(&[0, 0]), [0, 0]);
+    }
+}

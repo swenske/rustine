@@ -1,0 +1,290 @@
+//! Paramètres, in three pages. "Sorties": where the player's rides go on
+//! to (Strava, when the server has an application there), and whether
+//! what goes says where the ride went; it takes an account. "Vidéo": the
+//! window and what the picture is made with (`config::Video`), kept on
+//! this computer and followed at once. "Home-trainer": whether its
+//! resistance follows the road, and how much of the grade it makes felt
+//! (`config::Trainer`). The last two are reached from the foot of every
+//! menu, account or not.
+//!
+//! Linking an account happens in the browser: the server is asked for the
+//! way to Strava, which the shell opens, and the link is waited for.
+//! Nothing of Strava's ever comes to the game: no password, no token.
+
+use rustine_net::connections::{ConnectionSettings, Connections};
+
+use super::{Menus, Reply, Screen};
+use crate::api::Client;
+use crate::config::{AntiAliasing, Config, WeatherChoice};
+use crate::i18n::t;
+use crate::tr;
+
+/// Seconds between two looks at the server while a linking goes on in
+/// the browser.
+const LOOK_EVERY_S: f64 = 3.0;
+
+/// The pages of this screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// Where rides go on to.
+    #[default]
+    Rides,
+    /// The window and the picture.
+    Video,
+    /// The trainer's resistance.
+    Trainer,
+}
+
+/// What this screen knows.
+#[derive(Default)]
+pub struct Settings {
+    pub tab: Tab,
+    /// The screen this one was opened from, to go back to; the menu when
+    /// none is said.
+    pub back: Option<Screen>,
+    /// What the server said of the account; none until it did.
+    pub connections: Option<Connections>,
+    /// The server could not say.
+    pub failed: bool,
+    /// The way to Strava the server gave: to be opened, once.
+    pub open: Option<String>,
+    /// The browser is at Strava: the server is asked now and then
+    /// whether the link is made.
+    pub linking: bool,
+    next_look: f64,
+}
+
+impl Settings {
+    /// Whether the account's rides can be sent to Strava.
+    pub fn linked(&self) -> bool {
+        self.connections
+            .as_ref()
+            .and_then(|connections| connections.strava.as_ref())
+            .is_some_and(|link| !link.broken)
+    }
+
+    /// Whether what leaves says where the ride went: yes, until the
+    /// player said otherwise.
+    pub fn with_position(&self) -> bool {
+        self.connections
+            .as_ref()
+            .is_none_or(|connections| connections.export_position)
+    }
+}
+
+/// Whether an address is one of Strava's own: the only kind the game
+/// opens when a server says "this is the way to Strava".
+pub fn strava_page(url: &str) -> bool {
+    url.starts_with("https://www.strava.com/")
+}
+
+/// What a weather is called.
+pub fn weather_name(choice: WeatherChoice) -> &'static str {
+    match choice {
+        WeatherChoice::Changing => t("video.weather_changing"),
+        WeatherChoice::Fine => t("video.weather_fine"),
+        WeatherChoice::Hazy => t("video.weather_hazy"),
+        WeatherChoice::Overcast => t("video.weather_overcast"),
+        WeatherChoice::Fog => t("video.weather_fog"),
+        WeatherChoice::Rain => t("video.weather_rain"),
+    }
+}
+
+/// The hours a ride can start at.
+pub const START_HOURS: [f32; 6] = [7.0, 12.0, 15.0, 17.0, 20.5, 23.0];
+
+/// What an hour a ride starts at is called.
+pub fn hour_name(hour: f32) -> String {
+    let named = [
+        (7.0, "video.hour_morning"),
+        (12.0, "video.hour_noon"),
+        (15.0, "video.hour_afternoon"),
+        (17.0, "video.hour_late"),
+        (20.5, "video.hour_sunset"),
+        (23.0, "video.hour_night"),
+    ];
+    match named.iter().find(|(h, _)| (*h - hour).abs() < 0.01) {
+        Some((_, key)) => t(key).to_string(),
+        None => tr!("video.hour_other", hour = format!("{hour:.1}")),
+    }
+}
+
+/// The name of a way of smoothing edges.
+pub fn anti_aliasing_name(way: AntiAliasing) -> &'static str {
+    match way {
+        AntiAliasing::Temporal => t("video.aa_temporal"),
+        AntiAliasing::Fxaa => t("video.aa_fxaa"),
+        AntiAliasing::Multisample => t("video.aa_multisample"),
+        AntiAliasing::None => t("video.aa_none"),
+    }
+}
+
+impl Menus {
+    /// Opens the settings on a page, from this screen.
+    pub fn open_settings(&mut self, tab: Tab, token: Option<String>) {
+        self.error = None;
+        self.settings.tab = tab;
+        if self.screen != Screen::Settings {
+            self.settings.back = (self.screen != Screen::Menu).then_some(self.screen);
+        }
+        if tab == Tab::Rides
+            && self.settings.connections.is_none()
+            && let Some(token) = token
+        {
+            self.fetch_connections(token);
+        }
+        self.screen = Screen::Settings;
+    }
+
+    /// The page to show: "Sorties" takes an account on a server that
+    /// keeps rides.
+    pub fn settings_tab(&self) -> Tab {
+        let rides = self.user.is_some() && self.keeps_rides();
+        match self.settings.tab {
+            Tab::Rides if !rides => Tab::Video,
+            tab => tab,
+        }
+    }
+
+    /// Back to where the settings were opened from.
+    pub fn leave_settings(&mut self) {
+        self.settings.linking = false;
+        self.error = None;
+        self.screen = self.settings.back.take().unwrap_or(Screen::Menu);
+    }
+
+    /// Every frame on the settings (`now`: the game's clock, seconds):
+    /// the way to Strava the server gave, if it is Strava's (or anything,
+    /// in a build made to be tried), to be opened; and while the browser
+    /// is there, the server asked now and then whether the link is made.
+    pub fn follow_strava(&mut self, config: &Config, now: f64) -> Option<String> {
+        let mut opened = None;
+        if let Some(url) = self.settings.open.take() {
+            if strava_page(&url) || cfg!(debug_assertions) {
+                opened = Some(url);
+                self.settings.linking = true;
+                self.settings.next_look = now + LOOK_EVERY_S;
+            } else {
+                self.error = Some(t("settings.strava_odd").to_string());
+            }
+        }
+        if self.settings.linking && now >= self.settings.next_look {
+            self.settings.next_look = now + LOOK_EVERY_S;
+            if let Some(token) = config.token.clone() {
+                self.fetch_connections(token);
+            }
+        }
+        opened
+    }
+
+    /// Asks the server for the way to Strava.
+    pub fn link_strava(&mut self, config: &Config) {
+        if let Some((server, token)) = config.server.clone().zip(config.token.clone()) {
+            self.run(move || Reply::LinkStarted(Client::new(&server).strava_link(&token)));
+        }
+    }
+
+    pub fn unlink_strava(&mut self, config: &Config) {
+        if let Some((server, token)) = config.server.clone().zip(config.token.clone()) {
+            self.settings.linking = false;
+            self.run(move || Reply::Unlinked(Client::new(&server).strava_unlink(&token)));
+        }
+    }
+
+    /// Whether rides go to Strava by themselves: shown at once, the
+    /// server's word follows.
+    pub fn strava_auto(&mut self, config: &Config, auto: bool) {
+        if let Some(link) = self
+            .settings
+            .connections
+            .as_mut()
+            .and_then(|connections| connections.strava.as_mut())
+        {
+            link.auto = auto;
+        }
+        let change = ConnectionSettings {
+            strava_auto: Some(auto),
+            ..ConnectionSettings::default()
+        };
+        if let Some(token) = config.token.clone() {
+            self.set_connections(token, change);
+        }
+    }
+
+    /// Whether what leaves says where the ride went.
+    pub fn export_position(&mut self, config: &Config, position: bool) {
+        if let Some(connections) = &mut self.settings.connections {
+            connections.export_position = position;
+        }
+        let change = ConnectionSettings {
+            export_position: Some(position),
+            ..ConnectionSettings::default()
+        };
+        if let Some(token) = config.token.clone() {
+            self.set_connections(token, change);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustine_net::connections::StravaLink;
+
+    use super::*;
+
+    #[test]
+    fn only_stravas_own_pages_are_opened() {
+        assert!(strava_page(
+            "https://www.strava.com/oauth/authorize?client_id=1"
+        ));
+        for other in [
+            "http://www.strava.com/oauth/authorize",
+            "https://www.strava.com.example.org/oauth/authorize",
+            "https://example.org/?https://www.strava.com/",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert!(!strava_page(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_link_strava_took_back_sends_nothing() {
+        let mut settings = Settings::default();
+        assert!(!settings.linked() && settings.with_position());
+        let link = |broken| StravaLink {
+            athlete: "Léa".into(),
+            linked_at: 0,
+            auto: true,
+            broken,
+        };
+        settings.connections = Some(Connections {
+            strava: Some(link(false)),
+            export_position: false,
+        });
+        assert!(settings.linked() && !settings.with_position());
+        settings.connections = Some(Connections {
+            strava: Some(link(true)),
+            export_position: true,
+        });
+        assert!(!settings.linked());
+    }
+
+    #[test]
+    fn every_hour_and_weather_has_its_name() {
+        for hour in START_HOURS {
+            assert!(!hour_name(hour).starts_with("video."));
+        }
+        assert!(hour_name(9.5).contains("9.5"));
+        for choice in [
+            WeatherChoice::Changing,
+            WeatherChoice::Fine,
+            WeatherChoice::Hazy,
+            WeatherChoice::Overcast,
+            WeatherChoice::Fog,
+            WeatherChoice::Rain,
+        ] {
+            assert!(!weather_name(choice).starts_with("video."));
+        }
+    }
+}

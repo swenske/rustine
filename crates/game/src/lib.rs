@@ -16,6 +16,7 @@ pub mod hud;
 pub mod i18n;
 pub mod life;
 pub mod logfile;
+pub mod menus;
 pub mod motion;
 pub mod night;
 pub mod picture;
