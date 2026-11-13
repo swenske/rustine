@@ -1,0 +1,484 @@
+//! What lives around the road or the track and moves: people out for a
+//! walk or a run, their dogs, the country's cyclists, tractors, flights
+//! of birds and a bird of prey, rabbits and squirrels that cross, and
+//! what flies across the sky. Where each is is `rustine_game::life`'s to
+//! say, how it moves `rustine_game::motion`'s; here they are drawn from a
+//! handful of shared meshes, and moved every frame.
+
+use std::sync::Arc;
+
+use glam::{Quat, Vec3};
+use godot::builtin::Color;
+use godot::classes::base_material_3d::Transparency;
+use godot::classes::geometry_instance_3d::ShadowCastingSetting;
+use godot::classes::{ArrayMesh, MeshInstance3D, Node3D, StandardMaterial3D};
+use godot::obj::{Gd, NewAlloc};
+use rustine_game::geometry::{FlatMesh, rgb};
+use rustine_game::life::{
+    Craft, DOG_AHEAD, Dasher, Mover, PAINT, Pen, TRACTORS, WALKER_HALF_M, airliner, bird_body, car,
+    dog_body, dog_legs, headlamps, leg, light_aircraft, movers, pen, rabbit, rear_lamps,
+    rider_colors, squirrel, strobe, torso, tractor, trail, wing,
+};
+use rustine_game::motion::{
+    self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
+};
+use rustine_world::Route;
+
+use crate::convert::{quaternion, vector};
+use crate::mesh::{array_mesh, glowing, painted};
+use crate::rider::{Body, Rig};
+
+/// The meshes living things are drawn from, made once.
+pub struct Models {
+    walkers: Vec<(Gd<ArrayMesh>, Gd<ArrayMesh>)>,
+    dogs: Vec<(Gd<ArrayMesh>, Gd<ArrayMesh>)>,
+    pub cars: Vec<Gd<ArrayMesh>>,
+    pub headlamps: Gd<ArrayMesh>,
+    pub rear_lamps: Gd<ArrayMesh>,
+    tractors: Vec<Gd<ArrayMesh>>,
+    /// A body and a wing, dark birds then white ones.
+    birds: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
+    squirrel: Gd<ArrayMesh>,
+    rabbit: Gd<ArrayMesh>,
+    /// What crosses the sky ([`Craft`]), and its trail.
+    aircraft: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
+    strobe: Gd<ArrayMesh>,
+    /// What the world is drawn with.
+    pub material: Gd<StandardMaterial3D>,
+    /// What is too far up for the haze and the shadows, and the trails,
+    /// which thin out to nothing.
+    sky: Gd<StandardMaterial3D>,
+    trail: Gd<StandardMaterial3D>,
+    /// What shines by itself: a car's lamps, white then red, and how
+    /// strongly in the Bevy game.
+    pub lamp: (Gd<StandardMaterial3D>, f32),
+    pub rear_lamp: (Gd<StandardMaterial3D>, f32),
+}
+
+fn drawn(draw: &dyn Fn(&mut Pen)) -> Gd<ArrayMesh> {
+    let mut m = FlatMesh::new();
+    draw(&mut pen(&mut m, Vec3::ZERO, 0.0));
+    array_mesh(&m)
+}
+
+fn solid(draw: &dyn Fn(&mut FlatMesh)) -> Gd<ArrayMesh> {
+    let mut m = FlatMesh::new();
+    draw(&mut m);
+    array_mesh(&m)
+}
+
+impl Models {
+    pub fn new(material: &Gd<StandardMaterial3D>) -> Self {
+        let walkers = (0..WALKER_LOOKS)
+            .map(|k| (drawn(&|p| torso(p, k)), drawn(&|p| leg(p, k))))
+            .collect();
+        // The hand that holds the lead, from where the dog trots.
+        let hand = Vec3::new(WALKER_HALF_M - 0.055, 0.85, 0.0) - DOG_AHEAD;
+        let dogs = (0..DOG_LOOKS)
+            .map(|k| {
+                (
+                    drawn(&|p| dog_body(p, k, Some(hand))),
+                    drawn(&|p| dog_legs(p, k)),
+                )
+            })
+            .collect();
+        let cars = (0..PAINT.len() as u32 * 2)
+            .map(|k| solid(&|m| car(m, Vec3::ZERO, 0.0, k, false)))
+            .collect();
+        let tractors = (0..TRACTORS.len() as u32)
+            .map(|k| solid(&|m| tractor(m, k * 7)))
+            .collect();
+        let (dark, white) = (rgb(0x2f2c2a), rgb(0xf4f2ec));
+        let mut trail_material = painted();
+        trail_material.set_transparency(Transparency::ALPHA);
+        Self {
+            walkers,
+            dogs,
+            cars,
+            headlamps: array_mesh(&headlamps()),
+            rear_lamps: array_mesh(&rear_lamps()),
+            tractors,
+            birds: [
+                (array_mesh(&bird_body(dark)), array_mesh(&wing(dark))),
+                (array_mesh(&bird_body(white)), array_mesh(&wing(white))),
+            ],
+            squirrel: array_mesh(&squirrel()),
+            rabbit: array_mesh(&rabbit()),
+            aircraft: [
+                (
+                    array_mesh(&light_aircraft()),
+                    // A short one, by day.
+                    array_mesh(&trail(
+                        &[Vec3::new(0.0, 0.2, 4.3)],
+                        60.0,
+                        0.3,
+                        2.5,
+                        0xffffff,
+                        0.45,
+                    )),
+                ),
+                (
+                    array_mesh(&airliner()),
+                    // Shorter than a real one, and faint: it is night.
+                    array_mesh(&trail(
+                        &[Vec3::new(-5.0, 0.0, 22.0), Vec3::new(5.0, 0.0, 22.0)],
+                        450.0,
+                        2.4,
+                        10.0,
+                        0xd6d9df,
+                        0.55,
+                    )),
+                ),
+            ],
+            strobe: array_mesh(&strobe()),
+            material: material.clone(),
+            sky: painted(),
+            trail: trail_material,
+            // Bright enough to glow in the haze of the evening.
+            lamp: glowing([1.0, 1.0, 1.0, 1.0], [60.0, 52.0, 34.0]),
+            rear_lamp: glowing([1.0, 1.0, 1.0, 1.0], [22.0, 1.2, 0.8]),
+        }
+    }
+}
+
+/// A part of something, drawn with a mesh: a node under `parent`.
+pub fn part(
+    parent: &mut Gd<Node3D>,
+    mesh: &Gd<ArrayMesh>,
+    material: &Gd<StandardMaterial3D>,
+    shadow: bool,
+) -> Gd<MeshInstance3D> {
+    let mut node = MeshInstance3D::new_alloc();
+    node.set_mesh(mesh);
+    node.set_material_override(material);
+    if !shadow {
+        node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+    }
+    parent.add_child(&node);
+    node
+}
+
+/// Something alive, and what moves of it.
+enum Living {
+    Walker {
+        root: Gd<Node3D>,
+        traveller: Traveller,
+        legs: Vec<(Gd<MeshInstance3D>, Swing)>,
+    },
+    Cyclist {
+        body: Body,
+        traveller: Traveller,
+        rig: Rig,
+    },
+    Tractor {
+        root: Gd<Node3D>,
+        traveller: Traveller,
+    },
+    Bird {
+        root: Gd<Node3D>,
+        bird: Bird,
+        wings: Vec<(Gd<MeshInstance3D>, Flap)>,
+    },
+    Dasher {
+        root: Gd<Node3D>,
+        dasher: Dasher,
+    },
+    Aloft {
+        root: Gd<Node3D>,
+        crossing: Crossing,
+        /// Each craft, and the airliner's strobe.
+        crafts: Vec<(Craft, Gd<Node3D>)>,
+        strobe: Gd<MeshInstance3D>,
+    },
+}
+
+/// What a ride brought to life.
+pub struct Life {
+    pub root: Gd<Node3D>,
+    living: Vec<Living>,
+    sky: Gd<StandardMaterial3D>,
+    trail: Gd<StandardMaterial3D>,
+}
+
+/// Where the camera is and looks, for what crosses the sky.
+pub struct Eye {
+    pub at: Vec3,
+    pub forward: Vec3,
+    /// Half its field of view, up and down, radians.
+    pub half_fov: f32,
+}
+
+impl Life {
+    /// What lives along a route.
+    pub fn route(route: &Route, models: &Models) -> Self {
+        let mut life = Self::empty(models);
+        for mover in movers(route) {
+            life.add(mover, models);
+        }
+        life.aloft(models, route.line.len() as u32);
+        life
+    }
+
+    /// Who strolls around the velodrome, and the birds over it.
+    pub fn velodrome(models: &Models) -> Self {
+        let mut life = Self::empty(models);
+        for mover in motion::around_the_velodrome() {
+            life.add(mover, models);
+        }
+        life.aloft(models, 7);
+        life
+    }
+
+    fn empty(models: &Models) -> Self {
+        Self {
+            root: Node3D::new_alloc(),
+            living: Vec::new(),
+            sky: models.sky.clone(),
+            trail: models.trail.clone(),
+        }
+    }
+
+    fn add(&mut self, mover: Mover, models: &Models) {
+        let material = &models.material;
+        match mover {
+            Mover::Walker { seed, path } => {
+                let walker = Walker::new(seed, Arc::new(path));
+                let mut root = Node3D::new_alloc();
+                let (body, leg) = &models.walkers[walker.look as usize % models.walkers.len()];
+                part(&mut root, body, material, true);
+                let mut legs = Vec::new();
+                for (at, swing) in walker.legs {
+                    let mut node = part(&mut root, leg, material, true);
+                    node.set_position(vector(at));
+                    legs.push((node, swing));
+                }
+                if let Some(dog) = walker.dog {
+                    let (body, dog_leg) = &models.dogs[dog.look as usize % models.dogs.len()];
+                    let mut node = Node3D::new_alloc();
+                    node.set_position(vector(dog.at));
+                    part(&mut node, body, material, true);
+                    for (at, swing) in dog.legs {
+                        let mut leg = part(&mut node, dog_leg, material, true);
+                        leg.set_position(vector(at));
+                        legs.push((leg, swing));
+                    }
+                    root.add_child(&node);
+                }
+                self.root.add_child(&root);
+                self.living.push(Living::Walker {
+                    root,
+                    traveller: walker.traveller,
+                    legs,
+                });
+            }
+            Mover::Cyclist {
+                seed,
+                path,
+                s,
+                speed,
+            } => {
+                let body = Body::new(&rider_colors(seed), material);
+                self.root.add_child(&body.root);
+                self.living.push(Living::Cyclist {
+                    body,
+                    traveller: Traveller {
+                        path: Arc::new(path),
+                        s,
+                        speed,
+                        right: 0.5,
+                    },
+                    rig: Rig::default(),
+                });
+            }
+            Mover::Tractor { n, path, s, speed } => {
+                let mut root = Node3D::new_alloc();
+                part(
+                    &mut root,
+                    &models.tractors[n % models.tractors.len()],
+                    material,
+                    true,
+                );
+                self.root.add_child(&root);
+                self.living.push(Living::Tractor {
+                    root,
+                    traveller: Traveller {
+                        path: Arc::new(path),
+                        s,
+                        speed,
+                        right: 0.0,
+                    },
+                });
+            }
+            Mover::Birds {
+                centre,
+                white,
+                seed,
+            } => {
+                for bird in motion::flock(seed, centre) {
+                    self.bird(models, usize::from(white), bird);
+                }
+            }
+            Mover::Raptor { centre, seed } => self.bird(models, 0, motion::raptor(seed, centre)),
+            Mover::Rabbit { from, to, facing } => {
+                self.dasher(&models.rabbit, material, from, to, facing)
+            }
+            Mover::Squirrel { from, to, facing } => {
+                self.dasher(&models.squirrel, material, from, to, facing)
+            }
+        }
+    }
+
+    fn bird(&mut self, models: &Models, kind: usize, bird: Bird) {
+        let (body, wing) = &models.birds[kind];
+        let mut root = Node3D::new_alloc();
+        root.set_scale(vector(Vec3::splat(bird.scale)));
+        part(&mut root, body, &models.material, false);
+        let mut wings = Vec::new();
+        for flap in bird.wings {
+            let mut node = part(&mut root, wing, &models.material, false);
+            node.set_scale(vector(Vec3::new(flap.side, 1.0, 1.0)));
+            wings.push((node, flap));
+        }
+        self.root.add_child(&root);
+        self.living.push(Living::Bird { root, bird, wings });
+    }
+
+    fn dasher(
+        &mut self,
+        mesh: &Gd<ArrayMesh>,
+        material: &Gd<StandardMaterial3D>,
+        from: Vec3,
+        to: Vec3,
+        facing: f32,
+    ) {
+        let mut root = Node3D::new_alloc();
+        part(&mut root, mesh, material, true);
+        root.set_position(vector(from));
+        root.set_quaternion(quaternion(Quat::from_rotation_y(facing)));
+        self.root.add_child(&root);
+        self.living.push(Living::Dasher {
+            root,
+            dasher: Dasher::new(from, to),
+        });
+    }
+
+    /// What crosses the sky the camera looks at, again and again.
+    fn aloft(&mut self, models: &Models, k: u32) {
+        let mut root = Node3D::new_alloc();
+        let mut crafts = Vec::new();
+        let mut strobe = None;
+        for craft in Craft::ALL {
+            let (plane, trail) = &models.aircraft[craft as usize];
+            let mut node = Node3D::new_alloc();
+            part(&mut node, plane, &self.sky, false);
+            part(&mut node, trail, &self.trail, false);
+            if craft == Craft::Airliner {
+                let mut light = part(&mut node, &models.strobe, &self.sky, false);
+                light.set_visible(false);
+                strobe = Some(light);
+            }
+            node.set_visible(false);
+            root.add_child(&node);
+            crafts.push((craft, node));
+        }
+        self.root.add_child(&root);
+        if let Some(strobe) = strobe {
+            self.living.push(Living::Aloft {
+                root,
+                crossing: Crossing::new(k),
+                crafts,
+                strobe,
+            });
+        }
+    }
+
+    /// A frame later: `t` the game's clock, `dt` the frame, `rider` where
+    /// the rider is (rabbits and squirrels cross as it comes), `eye` the
+    /// camera, `night` the darkness (what flies), `dim` what painted
+    /// colours are brought down by (`light::painted_dim`).
+    pub fn step(&mut self, t: f32, dt: f32, rider: Vec3, eye: &Eye, night: f32, dim: f32) {
+        let grey = Color::from_rgb(dim, dim, dim);
+        self.sky.set_albedo(grey);
+        self.trail.set_albedo(grey);
+        for living in &mut self.living {
+            match living {
+                Living::Walker {
+                    root,
+                    traveller,
+                    legs,
+                } => {
+                    let (at, turn) = traveller.step(dt);
+                    root.set_position(vector(at));
+                    root.set_quaternion(quaternion(turn));
+                    for (leg, swing) in legs {
+                        leg.set_quaternion(quaternion(swing.at(t)));
+                    }
+                }
+                Living::Cyclist {
+                    body,
+                    traveller,
+                    rig,
+                } => {
+                    let (at, turn) = traveller.step(dt);
+                    (rig.crank_angle, rig.wheel_angle) =
+                        motion::pedal(rig.crank_angle, rig.wheel_angle, traveller.speed, dt);
+                    body.place(at, turn, *rig);
+                }
+                Living::Tractor { root, traveller } => {
+                    let (at, turn) = traveller.step(dt);
+                    root.set_position(vector(at));
+                    root.set_quaternion(quaternion(turn));
+                }
+                Living::Bird { root, bird, wings } => {
+                    let (at, turn) = bird.circling.at(t);
+                    root.set_position(vector(at));
+                    root.set_quaternion(quaternion(turn));
+                    for (wing, flap) in wings {
+                        wing.set_quaternion(quaternion(flap.at(t)));
+                    }
+                }
+                Living::Dasher { root, dasher } => {
+                    if dasher.run.is_none() && !dasher.resting {
+                        // Waiting: nothing moves until somebody comes.
+                        let away = rider.distance(dasher.from);
+                        if !(14.0..34.0).contains(&away) {
+                            continue;
+                        }
+                    }
+                    let (at, across) = dasher.step(rider, dt);
+                    root.set_position(vector(at));
+                    if across {
+                        // Facing the road it came over.
+                        let back = (dasher.to - dasher.from).normalize_or(Vec3::X);
+                        root.set_quaternion(quaternion(rustine_game::ride::looking_to(
+                            back,
+                            Vec3::Y,
+                        )));
+                    }
+                }
+                Living::Aloft {
+                    root,
+                    crossing,
+                    crafts,
+                    strobe,
+                } => {
+                    let (at, turn, scale) =
+                        crossing.step(dt, night, eye.at, eye.forward, eye.half_fov);
+                    root.set_position(vector(at));
+                    root.set_quaternion(quaternion(turn));
+                    root.set_scale(vector(Vec3::splat(scale)));
+                    for (craft, node) in crafts.iter_mut() {
+                        let shown = *craft == crossing.craft;
+                        if node.is_visible() != shown {
+                            node.set_visible(shown);
+                        }
+                    }
+                    let lit = motion::blinks(t, 1.2, 0.09);
+                    if strobe.is_visible() != lit {
+                        strobe.set_visible(lit);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -9,12 +9,14 @@
 
 mod convert;
 mod game;
+mod life;
 mod light;
 mod log;
 mod mesh;
 mod night;
 mod rider;
 mod sky;
+mod traffic;
 mod world;
 
 mod entry {

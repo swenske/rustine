@@ -15,7 +15,9 @@ use std::sync::atomic::Ordering;
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
-use godot::classes::{Camera3D, INode3D, Input as Keyboard, Node3D, Os, RenderingServer};
+use godot::classes::{
+    Camera3D, INode3D, Input as Keyboard, Node3D, Os, RenderingServer, StandardMaterial3D,
+};
 use godot::global::{Error, Key};
 use godot::prelude::*;
 use rustine_game::args::Args;
@@ -27,17 +29,21 @@ use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
 use rustine_game::route::{self as roads, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
+use rustine_game::traffic::Rider;
 use rustine_game::weather::{self, Weather};
 use rustine_game::window::parse_size;
+use rustine_world::ROAD_HALF_WIDTH;
 use rustine_world::Route;
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
+use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
-use crate::mesh::material;
+use crate::mesh::{glow_at, material};
 use crate::night::{NightLights, placed};
 use crate::rider::{Body, Rig};
 use crate::sky::Sky;
+use crate::traffic::Traffic;
 use crate::world::Drawn;
 
 /// Further than this from where it should be, the camera jumps there
@@ -47,6 +53,8 @@ const CUT: f32 = 400.0;
 const ROAD_CUT: f32 = 40.0;
 /// The haze around the velodrome: where it starts, where it hides all.
 const HAZE_M: (f32, f32) = (140.0, 900.0);
+/// The camera's field of view, up and down, degrees: the Bevy game's.
+const FOV_DEG: f32 = 45.0;
 /// How often the light and the sky are made the hour's, seconds.
 const PAINT_EVERY_S: f32 = 0.5;
 /// How often the log says what the devices read, seconds.
@@ -67,6 +75,10 @@ pub struct RustineGame {
     light: Option<Light>,
     sky: Option<Sky>,
     night_lights: Option<NightLights>,
+    life: Option<Life>,
+    traffic: Option<Traffic>,
+    /// What the cars' lamps glow with.
+    car_lamps: Option<[(Gd<StandardMaterial3D>, f32); 2]>,
     /// Seconds since the light and the sky were last made the hour's.
     since_painted: f32,
     devices: Devices,
@@ -98,6 +110,9 @@ impl INode3D for RustineGame {
             light: None,
             sky: None,
             night_lights: None,
+            life: None,
+            traffic: None,
+            car_lamps: None,
             since_painted: 0.0,
             devices: Devices::default(),
             body: None,
@@ -134,6 +149,19 @@ impl INode3D for RustineGame {
         };
         self.base_mut().add_child(&drawn.root);
         self.drawn = Some(drawn);
+        let models = Models::new(&material);
+        let life = match &self.route {
+            Some(route) => Life::route(route, &models),
+            None => Life::velodrome(&models),
+        };
+        self.base_mut().add_child(&life.root);
+        self.life = Some(life);
+        if let Some(route) = self.route.clone() {
+            let traffic = Traffic::of(route, &models);
+            self.base_mut().add_child(&traffic.root);
+            self.traffic = Some(traffic);
+        }
+        self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
         let look = self.config.appearance.unwrap_or_default();
         let body = Body::new(&Colors::from(&look), &material);
         self.base_mut().add_child(&body.root);
@@ -157,7 +185,7 @@ impl INode3D for RustineGame {
             self.sky = Some(sky);
         }
         let mut camera = Camera3D::new_alloc();
-        camera.set_fov(45.0);
+        camera.set_fov(FOV_DEG);
         camera.set_near(0.1);
         camera.set_far(6000.0);
         self.base_mut().add_child(&camera);
@@ -270,7 +298,27 @@ impl INode3D for RustineGame {
             body.place(position, rotation, rig);
             body.lamps(night >= EVENING, braking, dim);
         }
+        if let Some(traffic) = &mut self.traffic {
+            traffic.drive(
+                Some(Rider {
+                    d: self.session.road_m() as f32,
+                    across: self.session.lateral_m - ROAD_HALF_WIDTH,
+                    speed: self.session.motion.speed_mps,
+                }),
+                dt,
+            );
+        }
+        if let Some(lamps) = &mut self.car_lamps {
+            for (material, strongest) in lamps {
+                glow_at(material, *strongest, dim);
+            }
+        }
         if let Some(lights) = &mut self.night_lights {
+            let cars = self
+                .traffic
+                .as_ref()
+                .map(Traffic::placed)
+                .unwrap_or_default();
             let lighting = Lighting::now(
                 self.clock.hour,
                 conditions.grey,
@@ -279,7 +327,7 @@ impl INode3D for RustineGame {
                     .and_then(|drawn| drawn.nightscape.as_ref()),
                 placed(position, rotation),
                 braking,
-                &[],
+                &cars,
             );
             lights.place(&lighting);
         }
@@ -322,6 +370,14 @@ impl INode3D for RustineGame {
             _ => wanted,
         };
         self.eye = Some(eye);
+        if let Some(life) = &mut self.life {
+            let looking = Eye {
+                at: eye,
+                forward: (target - eye).normalize_or(Vec3::NEG_Z),
+                half_fov: (FOV_DEG / 2.0).to_radians(),
+            };
+            life.step(self.seconds, dt, pose.position, &looking, night, dim);
+        }
         if let Some(camera) = &mut self.camera {
             camera.set_position(vector(eye));
             camera.set_quaternion(quaternion(looking_to(target - eye, Vec3::Y)));
