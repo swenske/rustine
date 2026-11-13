@@ -18,6 +18,7 @@ pub mod life;
 pub mod logfile;
 pub mod motion;
 pub mod night;
+pub mod picture;
 pub mod presence;
 pub mod recorder;
 pub mod ride;

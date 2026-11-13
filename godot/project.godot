@@ -16,6 +16,5 @@ window/size/viewport_height=900
 renderer/rendering_method="forward_plus"
 ; Vulkan on Windows too, as on Linux and as the Bevy game had it.
 rendering_device/driver.windows="vulkan"
-anti_aliasing/quality/use_taa=true
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3

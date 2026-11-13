@@ -18,6 +18,7 @@ mod night;
 mod rider;
 mod sky;
 mod traffic;
+mod video;
 mod world;
 
 mod entry {

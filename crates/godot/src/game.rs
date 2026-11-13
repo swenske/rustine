@@ -29,6 +29,7 @@ use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::night::Lighting;
+use rustine_game::picture::Picture;
 use rustine_game::presence::Presence;
 use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
@@ -151,11 +152,14 @@ impl INode3D for RustineGame {
         self.args = command_line();
         self.config = Config::load();
         rustine_game::i18n::start(self.config.language.as_deref());
-        if let Some((width, height)) = self.args.size.as_deref().and_then(parse_size) {
-            let size = Vector2i::new(width as i32, height as i32);
-            if let Some(mut window) = self.base().get_window() {
-                window.set_size(size);
-            }
+        let video = self.args.video(&self.config.video);
+        let asked = self.args.size.as_deref().and_then(parse_size);
+        if let Some(mut window) = self.base().get_window() {
+            crate::video::window(&mut window, &video, asked);
+        }
+        let picture = Picture::of(self.args.low, &video);
+        if let Some(mut viewport) = self.base().get_viewport() {
+            crate::video::smoothing(&mut viewport, &picture);
         }
         self.shots = Shots::of(&self.args);
 
@@ -199,7 +203,8 @@ impl INode3D for RustineGame {
         let held = weather::held(self.args.weather, self.config.ambiance.weather);
         self.weather = Weather::starting(held, weather::fresh_seed());
         self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
-        let mut light = Light::new(self.args.low);
+        let mut light = Light::new();
+        light.picture(&picture);
         self.base_mut().add_child(&light.sun);
         self.base_mut().add_child(&light.node);
         light.set(&self.daylight(), self.haze());
@@ -412,6 +417,9 @@ impl INode3D for RustineGame {
             // one box and again.
             rain.set_position(vector(eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.fallen)));
             streaks.set_albedo(Color::from_rgb(dim, dim, dim));
+        }
+        if let Some(light) = &mut self.light {
+            light.focus(eye.distance(pose.position + Vec3::Y * 0.9));
         }
         if let Some(life) = &mut self.life {
             let looking = Eye {

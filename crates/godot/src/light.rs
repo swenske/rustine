@@ -18,10 +18,11 @@ use godot::classes::directional_light_3d::ShadowMode;
 use godot::classes::environment::{AmbientSource, BgMode, FogMode, ToneMapper};
 use godot::classes::light_3d::Param;
 use godot::classes::{
-    CameraAttributesPractical, DirectionalLight3D, Environment, WorldEnvironment,
+    CameraAttributesPractical, DirectionalLight3D, Environment, RenderingServer, WorldEnvironment,
 };
-use godot::obj::{Gd, NewAlloc, NewGd};
+use godot::obj::{Gd, NewAlloc, NewGd, Singleton};
 use rustine_game::daylight::{Daylight, EV100_BLENDER};
+use rustine_game::picture::Picture;
 
 use crate::convert::{quaternion, srgb};
 
@@ -54,11 +55,14 @@ pub struct Light {
     pub node: Gd<WorldEnvironment>,
     environment: Gd<Environment>,
     exposure: Gd<CameraAttributesPractical>,
+    /// The sun draws shafts through the haze (the video settings).
+    shafts: bool,
+    /// What is out of focus blurs as through a lens.
+    bokeh: bool,
 }
 
 impl Light {
-    /// `low`: the light mode, the picture with nothing added.
-    pub fn new(low: bool) -> Self {
+    pub fn new() -> Self {
         let mut sun = DirectionalLight3D::new_alloc();
         sun.set_shadow(true);
         sun.set_shadow_mode(ShadowMode::PARALLEL_4_SPLITS);
@@ -77,9 +81,6 @@ impl Light {
         environment.set_fog_mode(FogMode::DEPTH);
         environment.set_fog_density(1.0);
         environment.set_fog_sky_affect(0.0);
-        if !low {
-            environment.set_ssao_enabled(true);
-        }
         let mut exposure = CameraAttributesPractical::new_gd();
         exposure.set_auto_exposure_enabled(false);
         let mut node = WorldEnvironment::new_alloc();
@@ -90,7 +91,37 @@ impl Light {
             node,
             environment,
             exposure,
+            shafts: false,
+            bokeh: false,
         }
+    }
+
+    /// What of the picture is the light's: the glow, the darkened
+    /// corners, the shafts, the lens, and how fine the sun's shadows are.
+    pub fn picture(&mut self, picture: &Picture) {
+        self.environment.set_glow_enabled(picture.bloom);
+        self.environment.set_ssao_enabled(picture.ambient_occlusion);
+        self.shafts = picture.light_shafts;
+        self.bokeh = picture.bokeh;
+        self.exposure.set_dof_blur_far_enabled(picture.bokeh);
+        self.exposure.set_dof_blur_near_enabled(picture.bokeh);
+        let size = if picture.fine_shadows { 4096 } else { 2048 };
+        RenderingServer::singleton().directional_shadow_atlas_set_size(size, true);
+    }
+
+    /// Where the lens focuses: on the rider, `distance` metres away. The
+    /// country beyond softens a little, what passes between the camera
+    /// and the rider more.
+    pub fn focus(&mut self, distance: f32) {
+        if !self.bokeh {
+            return;
+        }
+        self.exposure.set_dof_blur_far_distance(distance + 20.0);
+        self.exposure.set_dof_blur_far_transition(300.0);
+        self.exposure
+            .set_dof_blur_near_distance((distance - 2.5).max(0.5));
+        self.exposure.set_dof_blur_near_transition(2.0);
+        self.exposure.set_dof_blur_amount(0.06);
     }
 
     /// The light of `daylight` (weathered), with the haze from `haze.0`
@@ -122,5 +153,16 @@ impl Light {
         // The haze glows towards the sun, by day.
         self.environment
             .set_fog_sun_scatter(0.35 * (1.0 - daylight.night));
+        // The sun's shafts through a light haze, while it is well up.
+        let up = daylight.light.normalize_or(Vec3::Y).y;
+        let density = 0.0004 * ((up - 0.05) / 0.15).clamp(0.0, 1.0);
+        let shafts = self.shafts && density > 0.0;
+        self.environment.set_volumetric_fog_enabled(shafts);
+        if shafts {
+            self.environment.set_volumetric_fog_density(density);
+            self.environment.set_volumetric_fog_anisotropy(0.7);
+            self.environment.set_volumetric_fog_length(160.0);
+            self.environment.set_volumetric_fog_sky_affect(0.0);
+        }
     }
 }
