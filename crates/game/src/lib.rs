@@ -12,6 +12,7 @@ pub mod daylight;
 pub mod devices;
 pub mod environment;
 pub mod geometry;
+pub mod hud;
 pub mod i18n;
 pub mod life;
 pub mod logfile;

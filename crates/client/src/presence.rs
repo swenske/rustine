@@ -9,8 +9,6 @@ use bevy_egui::egui::{self, Align2, Color32, FontId};
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use rustine_game::presence::{Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, short};
 
-pub use rustine_game::presence::Link;
-
 use crate::config::Config;
 use crate::ride::{self, RideOrigin, RideSession};
 use crate::rider::{self, Colors, Rig};

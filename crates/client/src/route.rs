@@ -33,9 +33,8 @@ pub struct Course {
     pub chosen: Option<PathBuf>,
     /// The route under the wheels; none on the velodrome.
     pub route: Option<Arc<Route>>,
-    /// The place just entered, and for how many seconds more it is
-    /// announced.
-    pub entered: Option<(String, f32)>,
+    /// The places entered, as road signs.
+    pub signs: rustine_game::hud::Signs,
     /// The server's routes being fetched: how many are done, of how many.
     pub fetching: Option<(usize, usize)>,
 }
@@ -236,7 +235,7 @@ fn leave(
         fog.falloff = crate::scene::HAZE;
     }
     course.route = None;
-    course.entered = None;
+    course.signs.forget();
 }
 
 /// Keeps the sky around the rider: its horizon is always as far.
@@ -247,23 +246,9 @@ fn carry_sky(pose: Res<crate::ride::RiderPose>, mut sky: Query<&mut Transform, W
 }
 
 /// Says the name of a place as the rider passes its sign.
-fn announce(
-    time: Res<Time>,
-    session: Res<crate::ride::RideSession>,
-    mut course: ResMut<Course>,
-    mut before: Local<f64>,
-) {
-    let now = session.road_m();
-    let from = std::mem::replace(&mut *before, now);
-    let Some(route) = course.route.clone() else {
-        return;
-    };
-    if let Some(name) = route.sign_between(from, now).filter(|_| now > from) {
-        course.entered = Some((name.to_string(), 7.0));
-    } else if let Some((_, left)) = &mut course.entered {
-        *left -= time.delta_secs();
-        if *left <= 0.0 {
-            course.entered = None;
-        }
-    }
+fn announce(time: Res<Time>, session: Res<crate::ride::RideSession>, mut course: ResMut<Course>) {
+    let course = &mut *course;
+    course
+        .signs
+        .ride_on(course.route.as_deref(), session.road_m(), time.delta_secs());
 }

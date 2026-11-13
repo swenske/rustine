@@ -1,0 +1,327 @@
+//! What the rider sees while riding, in words and figures: power,
+//! cadence, speed, the virtual gear, the heart, laps or the road's slope
+//! and height, distance and time, who else is on the track, the place
+//! just entered, the route's profile, and what the keys do. A game shell
+//! lays it out ([`Hud::of`] every frame).
+
+use rustine_world::{Route, Surface};
+
+use crate::devices::Devices;
+use crate::i18n::{number, t};
+use crate::presence::{Link, Presence};
+use crate::ride::{PowerSource, RideSession};
+use crate::trainer::Gear;
+use crate::{tr, trn};
+
+/// Riders named in the list of who is on the track.
+const RIDERS_SHOWN: usize = 8;
+/// How long a place's name is shown once entered, seconds.
+const SIGN_S: f32 = 7.0;
+/// Points of the profile, about.
+const PROFILE_POINTS: usize = 280;
+
+/// A figure: what it is, its value, its unit (may be empty).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Figure {
+    pub name: String,
+    pub value: String,
+    pub unit: String,
+}
+
+fn figure(name: &str, value: String, unit: &str) -> Figure {
+    Figure {
+        name: name.to_string(),
+        value,
+        unit: unit.to_string(),
+    }
+}
+
+/// The others on the track, or why there are none to see.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Others {
+    Nobody,
+    Word(String),
+    /// Each: name, where they are in words, speed; and how many more.
+    Riders {
+        rows: Vec<[String; 3]>,
+        more: Option<String>,
+    },
+}
+
+/// The route's profile, and where the rider is on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Profile {
+    /// The line, in pieces of one surface (paved or not): each point
+    /// from 0 to 1 along (x) and up (y, from the lowest point to the
+    /// highest).
+    pub pieces: Vec<(Vec<(f32, f32)>, bool)>,
+    /// Where the rider is, the same way.
+    pub here: (f32, f32),
+    /// How far along, of how far, the climb, and the surface off the
+    /// asphalt.
+    pub caption: String,
+    /// Where the route's data comes from.
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hud {
+    /// How dark the picture is on the way from the end of a road back to
+    /// its start (the figures stay).
+    pub dark: f32,
+    /// Power, cadence, speed; the gear, the heart.
+    pub left: Vec<Figure>,
+    /// The brakes are on.
+    pub brake: Option<String>,
+    /// Laps, or the road's slope and height; distance and time.
+    pub right: Vec<Figure>,
+    pub others: Others,
+    /// The Ride's controllers are asleep: what to do.
+    pub controllers_asleep: Option<String>,
+    /// The place just entered, as a road sign would say it.
+    pub place: Option<String>,
+    pub profile: Option<Profile>,
+    /// Where the power comes from, and what the keys do.
+    pub bottom: String,
+}
+
+/// Where another rider is, in words.
+pub fn gap_text(gap_m: f32) -> String {
+    if gap_m.abs() < 2.0 {
+        t("hud.level").to_string()
+    } else if gap_m > 0.0 {
+        tr!("hud.ahead", m = format!("{gap_m:.0}"))
+    } else {
+        tr!("hud.behind", m = format!("{:.0}", -gap_m))
+    }
+}
+
+impl Hud {
+    /// What to show now. `place`: the place just entered ([`Signs`]);
+    /// `quits`: Escape leaves the game rather than the ride.
+    pub fn of(
+        session: &RideSession,
+        devices: &Devices,
+        presence: &Presence,
+        route: Option<&Route>,
+        place: Option<&str>,
+        quits: bool,
+    ) -> Self {
+        let mut left = vec![
+            figure(t("hud.power"), format!("{:.0}", session.power_w), "W"),
+            figure(
+                t("hud.cadence"),
+                format!("{:.0}", session.cadence_rpm),
+                t("hud.cadence_unit"),
+            ),
+            figure(
+                t("hud.speed"),
+                number(f64::from(session.motion.speed_kmh()), 1),
+                "km/h",
+            ),
+        ];
+        if devices.gears() {
+            left.push(figure(
+                t("hud.gear"),
+                devices.gear.0.to_string(),
+                &format!("/ {}", Gear::COUNT),
+            ));
+        }
+        if let Some(hr) = session.heart_rate {
+            left.push(figure(t("hud.heart"), hr.to_string(), "bpm"));
+        }
+        let elapsed = session.motion.elapsed_s as u64;
+        let mut right = match route {
+            Some(route) => vec![
+                figure(
+                    t("hud.grade"),
+                    number(f64::from(session.grade) * 100.0, 1),
+                    "%",
+                ),
+                figure(
+                    t("hud.altitude"),
+                    format!("{:.0}", route.altitude(session.road_m())),
+                    "m",
+                ),
+            ],
+            None => vec![figure(t("hud.laps"), session.laps().to_string(), "")],
+        };
+        right.push(figure(
+            t("hud.distance"),
+            number(session.motion.distance_m / 1000.0, 2),
+            "km",
+        ));
+        right.push(figure(
+            t("hud.time"),
+            format!(
+                "{}:{:02}:{:02}",
+                elapsed / 3600,
+                elapsed / 60 % 60,
+                elapsed % 60
+            ),
+            "",
+        ));
+        let source = match session.source {
+            PowerSource::Trainer => tr!(
+                "hud.source_trainer",
+                name = devices.trainer.clone().unwrap_or_default()
+            ),
+            PowerSource::Simulated => t("hud.source_simulated").to_string(),
+            PowerSource::Keyboard => t("hud.source_keyboard").to_string(),
+        };
+        let hint = match (quits, devices.gears()) {
+            (true, false) => t("hud.hint_quit"),
+            (false, false) => t("hud.hint_menu"),
+            (true, true) => t("hud.hint_quit_gears"),
+            (false, true) => t("hud.hint_menu_gears"),
+        };
+        Self {
+            dark: session.dark.clamp(0.0, 1.0),
+            left,
+            brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
+            right,
+            others: others(session, presence),
+            controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
+                .then(|| t("hud.controllers_asleep").to_string()),
+            place: route.and(place).map(str::to_string),
+            profile: route.map(|route| profile(route, session)),
+            bottom: format!("{source}   ·   {hint}"),
+        }
+    }
+}
+
+fn others(session: &RideSession, presence: &Presence) -> Others {
+    let others = presence.others(session.track_m());
+    let word = match presence.link() {
+        Link::Off => None,
+        Link::Connecting => Some(t("hud.connecting")),
+        Link::Lost => Some(t("hud.lost")),
+        Link::Unsupported => Some(t("hud.unsupported")),
+        Link::Refused => Some(t("hud.refused")),
+        Link::Online if others.is_empty() => Some(t("hud.alone")),
+        Link::Online => None,
+    };
+    if let Some(word) = word {
+        return Others::Word(word.to_string());
+    }
+    if others.is_empty() {
+        return Others::Nobody;
+    }
+    Others::Riders {
+        rows: others
+            .iter()
+            .take(RIDERS_SHOWN)
+            .map(|other| {
+                [
+                    other.name.clone(),
+                    gap_text(other.gap_m),
+                    format!("{:.0} km/h", other.speed_kmh),
+                ]
+            })
+            .collect(),
+        more: (others.len() > RIDERS_SHOWN).then(|| trn!("hud.more", others.len() - RIDERS_SHOWN)),
+    }
+}
+
+fn profile(route: &Route, session: &RideSession) -> Profile {
+    let (low, high) = route
+        .line
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(low, high), p| {
+            (low.min(p[2]), high.max(p[2]))
+        });
+    let span = (high - low).max(20.0);
+    let count = route.line.len();
+    let at = |k: usize| {
+        (
+            k as f32 / (count - 1).max(1) as f32,
+            (route.line[k][2] - low) / span,
+        )
+    };
+    // Pale where the road is paved, the colour of sand where it is not.
+    let every = (count / PROFILE_POINTS).max(1);
+    let samples: Vec<usize> = (0..count).step_by(every).collect();
+    let paved = |k: usize| route.surfaces[k] == Surface::Paved;
+    let mut pieces = Vec::new();
+    let mut from = 0;
+    while from + 1 < samples.len() {
+        let mut to = from + 1;
+        while to + 1 < samples.len() && paved(samples[to]) == paved(samples[from]) {
+            to += 1;
+        }
+        pieces.push((
+            samples[from..=to].iter().map(|k| at(*k)).collect(),
+            paved(samples[from]),
+        ));
+        from = to;
+    }
+    let done = session.road_m().rem_euclid(f64::from(route.length));
+    let here = ((done / f64::from(route.length)) * (count - 1) as f64) as usize;
+    let (done_km, total_km) = (
+        number(done / 1000.0, 1),
+        number(f64::from(route.length) / 1000.0, 1),
+    );
+    let climb = format!("{:.0}", route.climb);
+    let off_asphalt = match session.surface {
+        Surface::Paved => None,
+        Surface::Gravel => Some(t("hud.surface_gravel")),
+        Surface::Track => Some(t("hud.surface_track")),
+        Surface::Path => Some(t("hud.surface_path")),
+    };
+    let caption = match off_asphalt {
+        Some(surface) => tr!(
+            "hud.of_route_on",
+            done = done_km,
+            total = total_km,
+            climb = climb,
+            surface = surface
+        ),
+        None => tr!(
+            "hud.of_route",
+            done = done_km,
+            total = total_km,
+            climb = climb
+        ),
+    };
+    Profile {
+        pieces,
+        here: at(here.min(count - 1)),
+        caption,
+        source: route.sources.first().cloned(),
+    }
+}
+
+/// The places a ride enters, as road signs: each named for a while.
+#[derive(Debug, Clone, Default)]
+pub struct Signs {
+    entered: Option<(String, f32)>,
+    before: f64,
+}
+
+impl Signs {
+    /// The rider now at `now_m` along the road, `dt` seconds later.
+    pub fn ride_on(&mut self, route: Option<&Route>, now_m: f64, dt: f32) {
+        let from = std::mem::replace(&mut self.before, now_m);
+        let Some(route) = route else {
+            return;
+        };
+        if let Some(name) = route.sign_between(from, now_m).filter(|_| now_m > from) {
+            self.entered = Some((name.to_string(), SIGN_S));
+        } else if let Some((_, left)) = &mut self.entered {
+            *left -= dt;
+            if *left <= 0.0 {
+                self.entered = None;
+            }
+        }
+    }
+
+    /// The place just entered, while it is named.
+    pub fn shown(&self) -> Option<&str> {
+        self.entered.as_ref().map(|(name, _)| name.as_str())
+    }
+
+    /// A new ride: no place entered yet.
+    pub fn forget(&mut self) {
+        self.entered = None;
+    }
+}
