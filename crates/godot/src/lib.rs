@@ -9,9 +9,11 @@
 
 mod convert;
 mod game;
+mod light;
 mod log;
 mod mesh;
 mod rider;
+mod sky;
 mod world;
 
 mod entry {

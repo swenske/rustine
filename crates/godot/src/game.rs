@@ -15,18 +15,12 @@ use std::sync::atomic::Ordering;
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
-use godot::classes::directional_light_3d::ShadowMode;
-use godot::classes::environment::{AmbientSource, BgMode, FogMode, ToneMapper};
-use godot::classes::light_3d::Param;
-use godot::classes::{
-    Camera3D, CameraAttributesPractical, DirectionalLight3D, Environment, INode3D,
-    Input as Keyboard, Node3D, Os, ProceduralSkyMaterial, RenderingServer, Sky, WorldEnvironment,
-};
+use godot::classes::{Camera3D, INode3D, Input as Keyboard, Node3D, Os, RenderingServer};
 use godot::global::{Error, Key};
 use godot::prelude::*;
 use rustine_game::args::Args;
 use rustine_game::config::Config;
-use rustine_game::daylight::Daylight;
+use rustine_game::daylight::{Clock, Daylight};
 use rustine_game::devices::Devices;
 use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
@@ -37,9 +31,11 @@ use rustine_game::window::parse_size;
 use rustine_world::Route;
 use tracing::{debug, info, warn};
 
-use crate::convert::{quaternion, srgb, vector};
+use crate::convert::{quaternion, vector};
+use crate::light::{Light, painted_dim};
 use crate::mesh::material;
 use crate::rider::{Body, Rig};
+use crate::sky::Sky;
 use crate::world::Drawn;
 
 /// Further than this from where it should be, the camera jumps there
@@ -49,6 +45,8 @@ const CUT: f32 = 400.0;
 const ROAD_CUT: f32 = 40.0;
 /// The haze around the velodrome: where it starts, where it hides all.
 const HAZE_M: (f32, f32) = (140.0, 900.0);
+/// How often the light and the sky are made the hour's, seconds.
+const PAINT_EVERY_S: f32 = 0.5;
 /// How often the log says what the devices read, seconds.
 const READINGS_EVERY_S: f32 = 10.0;
 
@@ -63,7 +61,11 @@ pub struct RustineGame {
     route: Option<Arc<Route>>,
     drawn: Option<Drawn>,
     weather: Weather,
-    hour: f32,
+    clock: Clock,
+    light: Option<Light>,
+    sky: Option<Sky>,
+    /// Seconds since the light and the sky were last made the hour's.
+    since_painted: f32,
     devices: Devices,
     body: Option<Body>,
     camera: Option<Gd<Camera3D>>,
@@ -89,7 +91,10 @@ impl INode3D for RustineGame {
             route: None,
             drawn: None,
             weather: Weather::default(),
-            hour: 0.0,
+            clock: Clock::default(),
+            light: None,
+            sky: None,
+            since_painted: 0.0,
             devices: Devices::default(),
             body: None,
             camera: None,
@@ -132,8 +137,18 @@ impl INode3D for RustineGame {
 
         let held = weather::held(self.args.weather, self.config.ambiance.weather);
         self.weather = Weather::starting(held, weather::fresh_seed());
-        self.hour = self.args.hour.unwrap_or(self.config.ambiance.start_hour);
-        self.light(self.hour);
+        self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
+        let mut light = Light::new(self.args.low);
+        self.base_mut().add_child(&light.sun);
+        self.base_mut().add_child(&light.node);
+        light.set(&self.daylight(), self.haze());
+        self.light = Some(light);
+        if self.route.is_some() {
+            let mut sky = Sky::new();
+            sky.paint(&self.daylight(), painted_dim(&self.daylight()));
+            self.base_mut().add_child(&sky.root);
+            self.sky = Some(sky);
+        }
         let mut camera = Camera3D::new_alloc();
         camera.set_fov(45.0);
         camera.set_near(0.1);
@@ -217,11 +232,25 @@ impl INode3D for RustineGame {
         let (position, rotation, pose) = self.session.pose(route.as_deref(), true, self.seconds);
         let held = weather::held(self.args.weather, self.config.ambiance.weather);
         self.weather.ride_on(held, dt);
+        let passes = self.config.ambiance.time_passes && !self.args.hold_hour;
+        self.clock.ride_on(passes, dt);
         let conditions = self.weather.conditions;
         if let Some(drawn) = &mut self.drawn {
             // Lamps come on earlier under a grey sky.
-            let night = (Daylight::at(self.hour).night + 0.3 * conditions.grey).min(1.0);
+            let night = (Daylight::at(self.clock.hour).night + 0.3 * conditions.grey).min(1.0);
             drawn.show(night, conditions.cover);
+        }
+        // The light and the sky, the hour's, twice a second.
+        self.since_painted += dt;
+        if self.since_painted >= PAINT_EVERY_S {
+            self.since_painted = 0.0;
+            let (daylight, haze) = (self.daylight(), self.haze());
+            if let Some(light) = &mut self.light {
+                light.set(&daylight, haze);
+            }
+            if let Some(sky) = &mut self.sky {
+                sky.paint(&daylight, painted_dim(&daylight));
+            }
         }
         let rig = Rig {
             crank_angle: self.session.crank_angle,
@@ -230,6 +259,9 @@ impl INode3D for RustineGame {
         };
         if let Some(body) = &mut self.body {
             body.place(position, rotation, rig);
+        }
+        if let Some(sky) = &mut self.sky {
+            sky.carry(pose.position);
         }
 
         let on_road = route.is_some();
@@ -277,67 +309,19 @@ impl INode3D for RustineGame {
 }
 
 impl RustineGame {
-    /// The sun (or the moon) of this hour, the sky and the haze.
-    fn light(&mut self, hour: f32) {
-        let day = Daylight::at(hour);
-        // A light under the horizon would light the haze from below: it
-        // stays just over it.
-        let towards = day.light.normalize_or(Vec3::Y);
-        let towards = Vec3::new(towards.x, towards.y.max(0.03), towards.z).normalize();
-        let up = if towards.y.abs() < 0.99 {
-            Vec3::Y
-        } else {
-            Vec3::NEG_Z
-        };
-        let mut sun = DirectionalLight3D::new_alloc();
-        sun.set_quaternion(quaternion(looking_to(-towards, up)));
-        sun.set_color(srgb(day.light_color));
-        sun.set_param(Param::ENERGY, 1.25 * day.illuminance / 12_000.0);
-        sun.set_shadow(day.illuminance > 300.0);
-        sun.set_shadow_mode(ShadowMode::PARALLEL_4_SPLITS);
-        sun.set_param(Param::SHADOW_MAX_DISTANCE, 260.0);
-        self.base_mut().add_child(&sun);
+    /// The light of this hour, under this weather.
+    fn daylight(&self) -> Daylight {
+        Daylight::at(self.clock.hour).weathered(&self.weather.conditions)
+    }
 
-        let mut sky_material = ProceduralSkyMaterial::new_gd();
-        sky_material.set_sky_top_color(srgb(day.zenith));
-        sky_material.set_sky_horizon_color(srgb(day.horizon));
-        sky_material.set_ground_horizon_color(srgb(day.horizon));
-        sky_material.set_ground_bottom_color(srgb(day.horizon));
-        let mut sky = Sky::new_gd();
-        sky.set_material(&sky_material);
-
-        let mut world = Environment::new_gd();
-        world.set_background(BgMode::SKY);
-        world.set_sky(&sky);
-        world.set_ambient_source(AmbientSource::SKY);
-        world.set_ambient_light_energy(1.6 + (0.4 - 1.6) * day.night);
-        world.set_tonemapper(ToneMapper::AGX);
-        world.set_glow_enabled(true);
-        world.set_fog_enabled(true);
-        world.set_fog_mode(FogMode::DEPTH);
-        let haze = if self.route.is_some() {
+    /// As far as the haze of the place lets one see, or the weather.
+    fn haze(&self) -> (f32, f32) {
+        let base = if self.route.is_some() {
             ROAD_HAZE_M
         } else {
             HAZE_M
         };
-        world.set_fog_depth_begin(haze.0);
-        world.set_fog_depth_end(haze.1);
-        world.set_fog_light_color(srgb(day.horizon));
-        world.set_fog_sky_affect(0.0);
-        if !self.args.low {
-            world.set_ssao_enabled(true);
-            world.set_ssil_enabled(true);
-        }
-        // The camera opens up as it gets dark, as a camera does.
-        let mut exposure = CameraAttributesPractical::new_gd();
-        exposure.set_auto_exposure_enabled(true);
-        exposure.set_auto_exposure_scale(0.45);
-        exposure.set_auto_exposure_speed(4.0);
-        exposure.set_auto_exposure_max_sensitivity(300.0);
-        let mut node = WorldEnvironment::new_alloc();
-        node.set_environment(&world);
-        node.set_camera_attributes(&exposure);
-        self.base_mut().add_child(&node);
+        self.weather.conditions.haze(base)
     }
 
     /// Saves the frames `--screenshot` asks for, and closes the game once

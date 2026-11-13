@@ -15,8 +15,13 @@ use crate::convert::{linear, vector};
 /// a face where its corners turn the other way than they do in the game's
 /// meshes: each triangle's second and third corners swap.
 pub fn array_mesh(m: &FlatMesh) -> Gd<ArrayMesh> {
+    repainted(m, m.colors())
+}
+
+/// The same, in other colours: one for each corner.
+pub fn repainted(m: &FlatMesh, colors: &[[f32; 4]]) -> Gd<ArrayMesh> {
     let mut mesh = ArrayMesh::new_gd();
-    let (positions, normals, colors) = (m.positions(), m.normals(), m.colors());
+    let (positions, normals) = (m.positions(), m.normals());
     if positions.is_empty() {
         return mesh;
     }
@@ -55,6 +60,17 @@ pub fn material() -> Gd<StandardMaterial3D> {
     material.set_roughness(0.92);
     material.set_metallic(0.0);
     material.set_specular(0.08);
+    material
+}
+
+/// What is painted rather than lit (the sky): its corners' colours as
+/// they are, linear, out of the haze, under no light and casting nothing.
+pub fn painted() -> Gd<StandardMaterial3D> {
+    let mut material = StandardMaterial3D::new_gd();
+    material.set_shading_mode(godot::classes::base_material_3d::ShadingMode::UNSHADED);
+    material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material.set_flag(Flags::DISABLE_FOG, true);
     material
 }
 

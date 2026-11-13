@@ -31,7 +31,7 @@ use crate::geometry::{BevyMesh, mix, rgb};
 use crate::raytracing::RayTracing;
 use crate::route::Course;
 use crate::scene::MainCamera;
-use crate::weather::{Conditions, FAR_M, Weather};
+use crate::weather::{Conditions, Weather};
 use crate::{Args, Screen};
 
 /// The hour of the day, as a resource.
@@ -104,13 +104,6 @@ impl Plugin for DaylightPlugin {
     }
 }
 
-/// The hour a ride starts at: the settings', or the command line's.
-fn start(args: &Args, config: &Config) -> f32 {
-    args.hour
-        .unwrap_or(config.ambiance.start_hour)
-        .rem_euclid(24.0)
-}
-
 /// Moves the hour on during a ride, if the settings say time passes;
 /// elsewhere the hour is the start's.
 fn tick(
@@ -123,9 +116,10 @@ fn tick(
 ) {
     let ride = *screen.get() == Screen::Ride;
     if !ride || !*riding {
-        clock.hour = start(&args, &config);
-    } else if config.ambiance.time_passes && !args.hold_hour {
-        clock.hour = (clock.hour + time.delta_secs() * SPEED / 3600.0).rem_euclid(24.0);
+        clock.0 = rustine_game::daylight::Clock::starting(args.hour, config.ambiance.start_hour);
+    } else {
+        let passes = config.ambiance.time_passes && !args.hold_hour;
+        clock.ride_on(passes, time.delta_secs());
     }
     *riding = ride;
 }
@@ -177,13 +171,7 @@ fn light(
         crate::scene::HAZE
     };
     if let bevy::pbr::FogFalloff::Linear { start, end } = base {
-        let seeing = weather.conditions.seeing_m;
-        let end = end.min(seeing);
-        let start = if seeing < FAR_M {
-            start.min(end * 0.08)
-        } else {
-            start
-        };
+        let (start, end) = weather.conditions.haze((start, end));
         fog.falloff = bevy::pbr::FogFalloff::Linear { start, end };
     }
     let glow = daylight.light_color;

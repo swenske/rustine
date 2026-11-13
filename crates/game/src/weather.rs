@@ -120,6 +120,19 @@ pub struct Conditions {
 }
 
 impl Conditions {
+    /// The haze of a place (`base`: where it starts and where it hides
+    /// all, metres) under this weather: no further than one sees, and
+    /// starting nearer where one does not see far.
+    pub fn haze(&self, base: (f32, f32)) -> (f32, f32) {
+        let end = base.1.min(self.seeing_m);
+        let start = if self.seeing_m < FAR_M {
+            base.0.min(end * 0.08)
+        } else {
+            base.0
+        };
+        (start, end)
+    }
+
     pub fn blend(self, to: Self, t: f32) -> Self {
         if t <= 0.0 {
             return self;

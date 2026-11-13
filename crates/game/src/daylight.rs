@@ -43,6 +43,25 @@ impl Default for Clock {
     }
 }
 
+impl Clock {
+    /// The hour a ride starts at: the command line's (`--hour`), else the
+    /// settings'.
+    pub fn starting(asked: Option<f32>, settings: f32) -> Self {
+        Self {
+            hour: asked.unwrap_or(settings).rem_euclid(24.0),
+        }
+    }
+
+    /// `dt` seconds of riding later: the hour moves on, `SPEED` times as
+    /// fast as the ride, if time passes (the settings say so, and not
+    /// `--hold-hour`).
+    pub fn ride_on(&mut self, passes: bool, dt: f32) {
+        if passes {
+            self.hour = (self.hour + dt * SPEED / 3600.0).rem_euclid(24.0);
+        }
+    }
+}
+
 /// A summer's day in France: how high the pole star is, how far north
 /// the sun is that day, and the hour it is highest (summer time).
 const LATITUDE: f32 = 46.0;
