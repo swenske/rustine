@@ -20,7 +20,9 @@ use rustine_world::{
 };
 use tracing::{info, warn};
 
+use crate::daylight::{EVENING, LATE};
 use crate::geometry::{FlatMesh, mix, rgb};
+use crate::night::Nightscape;
 
 /// Where a rider starts across the road, metres from its left edge: at
 /// its right edge, where one stops, as close to it as one may ride.
@@ -1984,6 +1986,87 @@ pub fn landmarks(route: &Route) -> FlatMesh {
         }
     }
     m
+}
+
+/// What a route's world is made of, ready for a game shell to draw.
+pub struct World {
+    /// All that neither moves nor glows, in one mesh for each square of
+    /// ground (`TILE_M`): one thing to draw, or to leave out, for each.
+    pub tiles: Vec<FlatMesh>,
+    /// What glows in the dark, by squares too: the windows lit from the
+    /// evening, those lit later, and the street lamps' heads, each with
+    /// the darkness it lights up from (`daylight::Lamp`).
+    pub glowing: Vec<(FlatMesh, f32)>,
+    /// Where the night's lights go (`night.rs`).
+    pub nightscape: Nightscape,
+    /// The clouds of every day; brighter than a palette goes, and casting
+    /// no shadow.
+    pub clouds: FlatMesh,
+    /// The clouds more weather shows, from how grey it is
+    /// (`weather::Conditions::grey`): more of them, then a sheet.
+    pub more_clouds: Vec<(FlatMesh, f32)>,
+    /// How many triangles each part has, for the log.
+    pub shares: Vec<(&'static str, usize)>,
+    pub triangles: usize,
+}
+
+impl World {
+    /// The world of a route; `slabs`: the ground far from the road in
+    /// large slabs (not where rays are traced, `terrain`).
+    pub fn build(route: &Route, slabs: bool) -> Self {
+        let houses = buildings(route);
+        // Behind a window in five a lamp is lit from the evening, behind
+        // one more in three at night: which, by where it is.
+        let behind = |corner: Vec3| {
+            chance(
+                (corner.x * 7.0) as i32 as u32,
+                (corner.z * 7.0 + corner.y * 31.0) as i32 as u32,
+            )
+        };
+        let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
+        let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
+        let (lamp_posts, lamp_heads, lamp_lights) = street_lamps(route);
+        // Where their light falls, at night.
+        let mut window_lights = Vec::new();
+        for (windows, from) in [(&lit, EVENING), (&late, LATE)] {
+            window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
+        }
+        let parts = [
+            ("ground", terrain(route, slabs)),
+            ("road", road(route)),
+            ("ways", ways(route)),
+            ("buildings", houses),
+            ("trees", trees(route)),
+            ("landmarks", landmarks(route)),
+            ("lamps", lamp_posts),
+            ("life", crate::life::still(route)),
+        ];
+        let (mut whole, mut shares) = (FlatMesh::new(), Vec::new());
+        for (name, part) in parts {
+            shares.push((name, part.triangle_count()));
+            whole.append(part);
+        }
+        let triangles = whole.triangle_count();
+        let mut glowing = Vec::new();
+        for (lights, from) in [(lit, EVENING), (late, LATE), (lamp_heads, EVENING)] {
+            glowing.extend(lights.tiles(TILE_M).into_iter().map(|tile| (tile, from)));
+        }
+        Self {
+            tiles: whole.tiles(TILE_M),
+            glowing,
+            nightscape: Nightscape {
+                lamps: lamp_lights,
+                windows: window_lights,
+            },
+            clouds: clouds(route),
+            more_clouds: [(Layer::More, 0.3), (Layer::Sheet, 0.7)]
+                .into_iter()
+                .map(|(layer, from)| (more_clouds(route, layer), from))
+                .collect(),
+            shares,
+            triangles,
+        }
+    }
 }
 
 /// Routes for tests: the importer's village and small made-up ones; open

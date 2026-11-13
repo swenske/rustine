@@ -15,7 +15,7 @@ use rustine_world::Route;
 
 pub use rustine_game::route::*;
 
-use crate::geometry::{BevyMesh, FlatMesh, rgb};
+use crate::geometry::BevyMesh;
 use crate::scene::RiderMaterial;
 use crate::{Args, Screen};
 
@@ -109,51 +109,10 @@ pub fn enter(
     };
     let started = std::time::Instant::now();
     let mat = MeshMaterial3d(material.0.clone());
-    let houses = buildings(&route);
-    // Behind a window in five a lamp is lit from the evening, behind one
-    // more in three at night: which, by where it is.
-    let behind = |corner: Vec3| {
-        chance(
-            (corner.x * 7.0) as i32 as u32,
-            (corner.z * 7.0 + corner.y * 31.0) as i32 as u32,
-        )
-    };
-    let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
-    let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
-    let (lamp_posts, lamp_heads, lamp_lights) = street_lamps(&route);
-    // Where their light falls, at night (`night.rs`).
-    let mut window_lights = Vec::new();
-    for (windows, from) in [
-        (&lit, crate::daylight::EVENING),
-        (&late, crate::daylight::LATE),
-    ] {
-        window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
-    }
-    commands.insert_resource(crate::night::Nightscape(rustine_game::night::Nightscape {
-        lamps: lamp_lights,
-        windows: window_lights,
-    }));
-    let parts = [
-        // Rays want the whole country in small triangles.
-        ("ground", terrain(&route, !ray_tracing.on())),
-        ("road", road(&route)),
-        ("ways", ways(&route)),
-        ("buildings", houses),
-        ("trees", trees(&route)),
-        ("landmarks", landmarks(&route)),
-        ("lamps", lamp_posts),
-        ("life", crate::life::still(&route)),
-    ];
-    // All of it in one mesh for each square of ground: one thing to draw,
-    // or to leave out, for each square.
-    let (mut whole, mut shares) = (FlatMesh::new(), Vec::new());
-    for (name, part) in parts {
-        shares.push(format!("{name} {}", part.triangle_count()));
-        whole.append(part);
-    }
-    let (triangles, mut pieces) = (whole.triangle_count(), 0);
-    for tile in whole.tiles(TILE_M) {
-        pieces += 1;
+    let world = rustine_game::route::World::build(&route, !ray_tracing.on());
+    commands.insert_resource(crate::night::Nightscape(world.nightscape));
+    let pieces = world.tiles.len();
+    for tile in world.tiles {
         let (mesh, around) = tile.build_still();
         commands.spawn((RouteWorld, Mesh3d(meshes.add(mesh)), mat.clone(), around));
     }
@@ -164,23 +123,17 @@ pub fn enter(
         emissive: LinearRgba::new(1.7, 1.0, 0.38, 1.0),
         ..default()
     });
-    for (lights, from) in [
-        (lit, crate::daylight::EVENING),
-        (late, crate::daylight::LATE),
-        (lamp_heads, crate::daylight::EVENING),
-    ] {
-        for tile in lights.tiles(TILE_M) {
-            let (mesh, around) = tile.build_still();
-            commands.spawn((
-                RouteWorld,
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(lamp.clone()),
-                around,
-                NotShadowCaster,
-                crate::daylight::Lamp(from),
-                Visibility::Hidden,
-            ));
-        }
+    for (tile, from) in world.glowing {
+        let (mesh, around) = tile.build_still();
+        commands.spawn((
+            RouteWorld,
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(lamp.clone()),
+            around,
+            NotShadowCaster,
+            crate::daylight::Lamp(from),
+            Visibility::Hidden,
+        ));
     }
     // The sky has its own colours, the hour's (`daylight.rs`), whatever
     // the sun and the haze do; the clouds are of this world, and fade with
@@ -215,7 +168,7 @@ pub fn enter(
         }
     }));
     let painted = |mesh: &Mesh| rays.then(|| crate::daylight::PaintedClouds::of(mesh));
-    let mesh = clouds(&route).build_painted();
+    let mesh = world.clouds.build_painted();
     let paint = painted(&mesh);
     let mut sky_clouds = commands.spawn((
         RouteWorld,
@@ -227,8 +180,8 @@ pub fn enter(
         sky_clouds.insert(paint);
     }
     // More of them as the weather turns, and a grey sheet when overcast.
-    for (layer, from) in [(Layer::More, 0.3), (Layer::Sheet, 0.7)] {
-        let mesh = more_clouds(&route, layer).build_painted();
+    for (layer, from) in world.more_clouds {
+        let mesh = layer.build_painted();
         let paint = painted(&mesh);
         let mut more = commands.spawn((
             RouteWorld,
@@ -242,11 +195,16 @@ pub fn enter(
             more.insert(paint);
         }
     }
+    let shares: Vec<String> = world
+        .shares
+        .iter()
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect();
     info!(
         "route {}: {:.1} km, {} triangles ({}) in {} pieces, built in {} ms",
         route.name,
         route.length / 1000.0,
-        triangles,
+        world.triangles,
         shares.join(", "),
         pieces,
         started.elapsed().as_millis()
