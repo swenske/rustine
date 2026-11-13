@@ -1,3 +1,1 @@
-Rustine has a new game engine: the same world and the same rides, in a lighter download.
-Rustine can now be downloaded for Linux too, from the website's “Download” page.
-Ray tracing and DLSS, which were on trial, are no longer offered in “Video”.
+Fixed: the first screen lists the servers to choose from again.

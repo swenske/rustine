@@ -1,3 +1,1 @@
-Rustine hat eine neue Spiel-Engine: dieselbe Welt und dieselben Fahrten, in einem kleineren Download.
-Rustine gibt es jetzt auch für Linux, auf der Seite „Herunterladen“ der Website.
-Raytracing und DLSS, die zur Probe da waren, werden unter „Video“ nicht mehr angeboten.
+Behoben: Der erste Bildschirm zeigt wieder die Liste der Server.

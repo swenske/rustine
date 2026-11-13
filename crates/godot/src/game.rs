@@ -349,6 +349,8 @@ impl INode3D for RustineGame {
         }
         let riding = screen == Screen::Ride;
         match screen {
+            // The instances to choose from, asked once.
+            Screen::Connect => self.menus.ask_directory(),
             Screen::Settings => {
                 if let Some(url) = self.menus.follow_strava(&self.config, now) {
                     open_page(&url);
