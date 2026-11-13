@@ -23,8 +23,10 @@ directories.workspace = true
 flate2.workspace = true
 glam.workspace = true
 minisign-verify.workspace = true
+rustine-hub.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
+rustine-proto.workspace = true
 rustine-sim.workspace = true
 rustine-world.workspace = true
 rustls.workspace = true
@@ -33,6 +35,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sys-locale.workspace = true
 tracing.workspace = true
+tungstenite.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]

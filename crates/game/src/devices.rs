@@ -1,0 +1,217 @@
+//! The bike's devices, as the game sees them: latest trainer readings,
+//! heart rate, Zwift controller state, connection status; and what the
+//! game wants of the trainer ([`Devices::wish`]), which the feed only
+//! writes to it once the player asked for its resistance.
+//!
+//! What the game shell does: start it, drain it every frame, and stop it
+//! when the game ends.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use rustine_hub::control::{Protocol, Wish};
+use rustine_hub::feed::{Event, Feed};
+use rustine_proto::DeviceKind;
+use rustine_proto::zwift::{AnalogInput, RideState, Shifter};
+use tracing::info;
+
+use crate::i18n::t;
+use crate::tr;
+use crate::trainer::Gear;
+
+/// Readings older than this are treated as gone (the trainer stopped
+/// talking).
+const STALE_S: f64 = 3.0;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Paddles {
+    pub left_pull: f32,
+    pub right_pull: f32,
+    /// The harder of the two paddles pushed in.
+    pub push: f32,
+}
+
+#[derive(Default)]
+pub struct Devices {
+    feed: Option<Mutex<Feed>>,
+    pub status: String,
+    pub trainer: Option<String>,
+    pub controllers: Vec<String>,
+    pub heart_strap: Option<String>,
+    power_w: Option<(f64, f32)>,
+    cadence_rpm: Option<(f64, f32)>,
+    heart_rate: Option<(f64, u16)>,
+    ride: HashMap<String, RideState>,
+    /// How the trainer is driven; none while it is only read.
+    pub control: Option<Protocol>,
+    /// The virtual gear, on a trainer that has them.
+    pub gear: Gear,
+    shifter: Shifter,
+    /// Gears asked for with the shifters since the ride last looked.
+    shifts: i32,
+}
+
+impl Devices {
+    fn fresh<T: Copy>(value: Option<(f64, T)>, now: f64) -> Option<T> {
+        value.filter(|(t, _)| now - t < STALE_S).map(|(_, v)| v)
+    }
+
+    pub fn power_w(&self, now: f64) -> Option<f32> {
+        Self::fresh(self.power_w, now)
+    }
+
+    pub fn cadence_rpm(&self, now: f64) -> Option<f32> {
+        Self::fresh(self.cadence_rpm, now)
+    }
+
+    pub fn heart_rate(&self, now: f64) -> Option<u16> {
+        Self::fresh(self.heart_rate, now)
+    }
+
+    /// Whether the game looks for devices at all.
+    pub fn bluetooth_on(&self) -> bool {
+        self.feed.is_some()
+    }
+
+    /// Whether the trainer shifts virtual gears.
+    pub fn gears(&self) -> bool {
+        self.control.is_some_and(Protocol::gears)
+    }
+
+    /// The gears asked for with the Ride's shifters since the last call:
+    /// -1 a gear easier, +1 harder.
+    pub fn take_shifts(&mut self) -> i32 {
+        std::mem::take(&mut self.shifts)
+    }
+
+    /// What the game wants of the trainer from now on.
+    pub fn wish(&self, wish: Wish) {
+        if let Some(Ok(feed)) = self.feed.as_ref().map(Mutex::lock) {
+            feed.wish(wish);
+        }
+    }
+
+    /// The paddles: how far each is pulled out and how hard any is pushed
+    /// in, 0 to 1. The left controller relays the right paddle, so each
+    /// paddle keeps its strongest report across controllers.
+    pub fn paddles(&self) -> Paddles {
+        let mut p = Paddles::default();
+        for state in self.ride.values() {
+            for a in &state.analog {
+                match a.slot {
+                    AnalogInput::LEFT_PADDLE => p.left_pull = p.left_pull.max(a.pull()),
+                    AnalogInput::RIGHT_PADDLE => p.right_pull = p.right_pull.max(a.pull()),
+                    _ => continue,
+                }
+                p.push = p.push.max(a.push());
+            }
+        }
+        p
+    }
+
+    /// Starts looking for the devices, unless the game was told not to
+    /// (`--no-bluetooth`).
+    pub fn start(&mut self, bluetooth: bool, adapter: usize) {
+        if !bluetooth {
+            self.status = t("devices.bluetooth_off").to_string();
+            return;
+        }
+        self.status = t("devices.bluetooth_starting").to_string();
+        self.feed = Some(Mutex::new(Feed::start(adapter)));
+    }
+
+    /// The game ends: the trainer is handed back and every device let go
+    /// now, while the game waits for it, rather than whenever what is left
+    /// of the game goes.
+    pub fn stop(&mut self) {
+        drop(self.feed.take());
+    }
+
+    /// Takes in what the devices said since the last call; `now` is the
+    /// game's clock, seconds.
+    pub fn drain(&mut self, now: f64) {
+        let events: Vec<Event> = match &self.feed {
+            Some(feed) => match feed.lock() {
+                Ok(feed) => feed.drain().collect(),
+                Err(_) => return,
+            },
+            None => return,
+        };
+        for event in events {
+            match &event {
+                Event::Status(s) => info!("bluetooth: {s}"),
+                Event::Connected { device } => info!(
+                    "bluetooth: connected to {} ({:?})",
+                    device.name, device.kind
+                ),
+                Event::Disconnected { device } => {
+                    info!("bluetooth: lost {} ({:?})", device.name, device.kind)
+                }
+                Event::Control { device, protocol } => match protocol {
+                    Some(p) => info!("trainer: {} driven ({p:?})", device.name),
+                    None => info!("trainer: {} only read", device.name),
+                },
+                _ => {}
+            }
+            match event {
+                Event::Status(s) => self.status = s,
+                Event::Connected { device } => {
+                    self.status = tr!("devices.connected", name = device.name);
+                    match device.kind {
+                        DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                            self.trainer = Some(device.name)
+                        }
+                        DeviceKind::ZwiftController(t) => {
+                            self.controllers.push(t.label().to_string())
+                        }
+                        DeviceKind::HeartRate => self.heart_strap = Some(device.name),
+                    }
+                }
+                Event::Disconnected { device } => {
+                    self.status = tr!("devices.disconnected", name = device.name);
+                    match device.kind {
+                        DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                            self.trainer = None;
+                            self.control = None;
+                        }
+                        DeviceKind::ZwiftController(t) => {
+                            let label = t.label();
+                            self.controllers.retain(|c| c != label);
+                            self.ride.remove(&device.address.to_string());
+                        }
+                        DeviceKind::HeartRate => self.heart_strap = None,
+                    }
+                }
+                Event::Trainer(d) => {
+                    if let Some(p) = d.power_w {
+                        self.power_w = Some((now, f32::from(p.max(0))));
+                    }
+                    if let Some(c) = d.cadence_rpm {
+                        self.cadence_rpm = Some((now, c));
+                    }
+                }
+                Event::HeartRate { bpm } => self.heart_rate = Some((now, bpm)),
+                Event::Ride { from, state } => {
+                    self.ride.insert(from.to_string(), state);
+                    // The left controller relays the right one: a press is
+                    // counted once, however many report it.
+                    let held = self.ride.values().fold(0, |all, s| all | s.pressed);
+                    let shift = self.shifter.shift(held);
+                    self.shifts += shift;
+                }
+                Event::Control { protocol, .. } => self.control = protocol,
+                Event::Raw { .. } => {}
+            }
+        }
+    }
+
+    /// Shifts by `by` gears (the keyboard's), and by those the Ride's
+    /// shifters asked for, during a ride (`riding`) and on a trainer that
+    /// has gears; presses elsewhere are let go.
+    pub fn shift(&mut self, by: i32, riding: bool) {
+        let by = by + self.take_shifts();
+        if by != 0 && riding && self.gears() {
+            self.gear = self.gear.shifted(by);
+        }
+    }
+}

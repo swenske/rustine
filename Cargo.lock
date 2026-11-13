@@ -4981,8 +4981,10 @@ dependencies = [
  "flate2",
  "glam",
  "minisign-verify",
+ "rustine-hub",
  "rustine-i18n",
  "rustine-net",
+ "rustine-proto",
  "rustine-sim",
  "rustine-world",
  "rustls",
@@ -4991,6 +4993,7 @@ dependencies = [
  "sha2",
  "sys-locale",
  "tracing",
+ "tungstenite",
  "ureq",
 ]
 

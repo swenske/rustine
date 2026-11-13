@@ -12,9 +12,6 @@ mod settings;
 mod theme;
 mod update;
 
-/// What the physics weighs a rider who did not say, kg.
-pub use locker::DEFAULT_WEIGHT_KG;
-
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;

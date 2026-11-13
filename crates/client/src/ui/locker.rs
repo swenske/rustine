@@ -21,8 +21,7 @@ const KIT: &[u32] = &[
 ];
 const SKIN: &[u32] = &[0xf6d7c3, 0xe9c4a6, 0xd9a47c, 0xb97f55, 0x8d5a3b, 0x5c3a24];
 
-/// The weight assumed until the cyclist gives theirs, kg.
-pub const DEFAULT_WEIGHT_KG: f32 = 75.0;
+use rustine_game::config::DEFAULT_WEIGHT_KG;
 
 struct Part {
     /// The key of its name in the catalogues.

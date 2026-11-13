@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 #[cfg(test)]
 use rustine_game::ride::looking_to;
-pub use rustine_game::ride::{Input, PowerSource, on_track, start_line};
+pub use rustine_game::ride::{Input, PowerSource};
 
 use crate::config::Config;
 use crate::devices::Devices;

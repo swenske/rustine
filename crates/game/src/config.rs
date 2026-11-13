@@ -9,6 +9,9 @@ use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
+/// The weight assumed until the cyclist gives theirs, kg.
+pub const DEFAULT_WEIGHT_KG: f32 = 75.0;
+
 /// What the routes of a country are sorted by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
