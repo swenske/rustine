@@ -129,6 +129,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   release until the Godot game ships) and goes once Godot has caught
   up. What is said of the client's files below holds where that code
   now lives, here.
+- `crates/godot`: the game in Godot 4.7, being built to take the Bevy
+  client's place: a library Godot loads (godot-rust,
+  `godot/rustine.gdextension`), whose `RustineGame` node is the root of
+  `godot/main.tscn`. A `FlatMesh` becomes Godot's mesh with each
+  triangle's corners turned the other way (Godot's front faces) and its
+  colours linear. Nothing of Godot leaves the main thread. The crate
+  denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
+  says the library is an extension, may use it. `godot/` is the Godot
+  project in text files (`project.godot`, scenes, `export_presets.cfg`):
+  the game runs with `godot --path godot -- <the game's options>`, and
+  the options Godot does not know reach the game as well (a shortcut of
+  the Bevy game says `rustine.exe --low`).
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. A rider (`rider.rs`) has

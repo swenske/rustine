@@ -1,0 +1,27 @@
+//! Rustine in Godot: the engine draws the world, shows the menus and makes
+//! the game a program; `rustine-game` decides everything else, and this
+//! crate passes between the two.
+//!
+//! What Godot sees of it is the `RustineGame` node, at the root of the
+//! project's main scene (`godot/main.tscn`). Nothing of Godot ever goes to
+//! another thread: the game crate's threads hand over plain data, taken in
+//! on the main thread each frame.
+
+mod convert;
+mod game;
+mod log;
+mod mesh;
+mod rider;
+
+mod entry {
+    //! The one thing godot-rust cannot do without `unsafe`: say that this
+    //! library is a Godot extension.
+    #![allow(unsafe_code)]
+
+    use godot::prelude::*;
+
+    struct Rustine;
+
+    #[gdextension]
+    unsafe impl ExtensionLibrary for Rustine {}
+}
