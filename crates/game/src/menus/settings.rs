@@ -226,6 +226,24 @@ impl Menus {
     }
 }
 
+/// An account linked with Strava, to look at the screen.
+#[cfg(debug_assertions)]
+pub fn preview(linked: bool) -> Settings {
+    use rustine_net::connections::StravaLink;
+    Settings {
+        connections: Some(Connections {
+            strava: linked.then(|| StravaLink {
+                athlete: "Léa Dupont".to_string(),
+                linked_at: 1_794_332_520,
+                auto: true,
+                broken: false,
+            }),
+            export_position: true,
+        }),
+        ..Settings::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rustine_net::connections::StravaLink;

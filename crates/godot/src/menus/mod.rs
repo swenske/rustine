@@ -16,6 +16,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::SortBy;
 use rustine_game::i18n::Lang;
 use rustine_game::menus::Screen;
+use rustine_game::menus::locker::Part;
 use rustine_game::menus::settings::Tab;
 
 use self::screens::Context;
@@ -66,13 +67,21 @@ pub enum Action {
     Settings(Tab),
     Logs,
     Language(Lang),
+    /// The locker: a part's colour, the weight, keep it, back.
+    Colour(Part, u32),
+    Weight(f32),
+    SaveLocker,
+    BackToMenu,
 }
 
 impl Action {
     /// Whether the card is to be built again after it: not for what is
     /// typed, which the field shows already.
     fn changes_the_card(&self) -> bool {
-        !matches!(self, Action::Typed(..) | Action::Focused(_))
+        !matches!(
+            self,
+            Action::Typed(..) | Action::Focused(_) | Action::Weight(_)
+        )
     }
 }
 

@@ -13,7 +13,7 @@ use rustine_game::rider::{
 };
 
 use crate::convert::{quaternion, vector};
-use crate::mesh::{glow_at, glowing, instance};
+use crate::mesh::{array_mesh, glow_at, glowing, instance};
 
 /// What moves a body: as the ride says.
 #[derive(Debug, Clone, Copy, Default)]
@@ -26,6 +26,9 @@ pub struct Rig {
 
 pub struct Body {
     pub root: Gd<Node3D>,
+    /// The frame and the cyclist's body.
+    frame: Gd<MeshInstance3D>,
+    torso: Gd<MeshInstance3D>,
     wheels: Vec<(f32, Gd<MeshInstance3D>)>,
     crank: Gd<MeshInstance3D>,
     /// Each segment of a leg: its side (-1 left, 1 right), whether it is
@@ -40,8 +43,10 @@ impl Body {
     /// A body in these colours, drawn with this material.
     pub fn new(colors: &Colors, material: &Gd<StandardMaterial3D>) -> Self {
         let mut root = Node3D::new_alloc();
-        root.add_child(&instance(&frame_mesh(colors), material));
-        root.add_child(&instance(&body_mesh(colors), material));
+        let frame = instance(&frame_mesh(colors), material);
+        let torso = instance(&body_mesh(colors), material);
+        root.add_child(&frame);
+        root.add_child(&torso);
         let wheel = wheel_mesh(colors);
         let wheels: Vec<_> = [WHEELBASE_HALF, -WHEELBASE_HALF]
             .into_iter()
@@ -87,10 +92,30 @@ impl Body {
         });
         Self {
             root,
+            frame,
+            torso,
             wheels,
             crank,
             legs,
             lamps,
+        }
+    }
+
+    /// Other colours: its meshes are made again where they are.
+    pub fn recolor(&mut self, colors: &Colors) {
+        self.frame.set_mesh(&array_mesh(&frame_mesh(colors)));
+        self.torso.set_mesh(&array_mesh(&body_mesh(colors)));
+        let wheel = array_mesh(&wheel_mesh(colors));
+        for (_, node) in &mut self.wheels {
+            node.set_mesh(&wheel);
+        }
+        self.crank.set_mesh(&array_mesh(&crank_mesh(colors)));
+        let (thigh, shin) = (
+            array_mesh(&thigh_mesh(colors)),
+            array_mesh(&shin_mesh(colors)),
+        );
+        for (_, upper, node) in &mut self.legs {
+            node.set_mesh(if *upper { &thigh } else { &shin });
         }
     }
 

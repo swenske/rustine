@@ -483,6 +483,123 @@ impl Menus {
     }
 }
 
+/// Rides that are nobody's, to look at the screens that show some.
+#[cfg(debug_assertions)]
+pub fn preview() -> Rides {
+    // Fifty-eight minutes over two hills.
+    let mut samples = Samples::default();
+    let mut metres = 0.0;
+    for second in 0..3480 {
+        let s = f64::from(second);
+        let hill = (s / 554.0).sin();
+        let speed = 7.6 - 2.6 * (s / 554.0).cos() + 0.4 * (s / 37.0).sin();
+        metres += speed;
+        samples.distance_dm.push((metres * 10.0) as u32);
+        samples.speed_cms.push((speed * 100.0) as u16);
+        let power = 195.0 + 55.0 * (s / 554.0).cos() + 22.0 * (s / 53.0).sin();
+        samples
+            .power_w
+            .push((power + 12.0 * (s / 7.0).sin()) as u16);
+        samples
+            .cadence_rpm
+            .push((86.0 + 6.0 * (s / 120.0).sin()) as u8);
+        let heart = 141.0 + 16.0 * (s / 554.0 - 0.5).cos() + 3.0 * (s / 45.0).sin();
+        samples.heart_bpm.push(heart as u8);
+        let altitude = 152.0 + 85.0 * hill + 9.0 * (s / 170.0).sin();
+        samples.altitude_dm.push((altitude * 10.0) as i32);
+    }
+    let ride = |id: i64, title: &str, started_at: i64, source: Source, samples: &Samples| {
+        let totals = samples.totals();
+        ActivitySummary {
+            id,
+            started_at,
+            utc_offset_s: Some(3600),
+            title: title.to_string(),
+            route: None,
+            country: None,
+            source,
+            elapsed_s: totals.elapsed_s,
+            moving_s: totals.moving_s,
+            distance_m: totals.distance_m,
+            climb_m: totals.climb_m,
+            avg_power_w: totals.avg_power_w,
+            max_power_w: totals.max_power_w,
+            avg_heart_bpm: totals.avg_heart_bpm,
+            max_heart_bpm: totals.max_heart_bpm,
+            avg_cadence_rpm: totals.avg_cadence_rpm,
+            energy_kj: totals.energy_kj,
+            has_position: samples.has_position(),
+            strava: None,
+        }
+    };
+    // Shorter ones, and one on the track: no hill there.
+    let part = |seconds: usize, flat: bool| Samples {
+        distance_dm: samples.distance_dm[..seconds].to_vec(),
+        speed_cms: samples.speed_cms[..seconds].to_vec(),
+        power_w: samples.power_w[..seconds].to_vec(),
+        cadence_rpm: samples.cadence_rpm[..seconds].to_vec(),
+        heart_bpm: samples.heart_bpm[..seconds].to_vec(),
+        altitude_dm: if flat {
+            Vec::new()
+        } else {
+            samples.altitude_dm[..seconds].to_vec()
+        },
+        ..Samples::default()
+    };
+    // Tuesday 10 November 2026, 18:42 in Paris, and the days before.
+    let evening = 1_794_332_520;
+    let day = 86_400;
+    let mut hills = ride(5, "La corniche", evening, Source::Trainer, &samples);
+    hills.strava = Some(Export {
+        state: ExportState::Sent,
+        url: Some("https://www.strava.com/activities/1".to_string()),
+        ..Export::default()
+    });
+    let latest = vec![
+        hills.clone(),
+        ride(
+            4,
+            t("routes.velodrome"),
+            evening - day - 3_000,
+            Source::Trainer,
+            &part(1500, true),
+        ),
+        ride(
+            3,
+            "Tour du lac",
+            evening - 3 * day + 2_000,
+            Source::Trainer,
+            &part(2700, false),
+        ),
+        ride(
+            2,
+            "Les trois clochers",
+            evening - 6 * day,
+            Source::Keyboard,
+            &part(900, false),
+        ),
+        ride(
+            1,
+            "Tour du lac",
+            evening - 9 * day - 7_000,
+            Source::Trainer,
+            &part(3100, false),
+        ),
+    ];
+    Rides {
+        latest: Some(latest),
+        failed: false,
+        shown: Some(Shown {
+            detail: Some(ActivityDetail {
+                summary: hills.clone(),
+                samples,
+            }),
+            ..Shown::new(hills)
+        }),
+        sent_seen: 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

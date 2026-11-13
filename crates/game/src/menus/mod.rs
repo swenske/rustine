@@ -7,6 +7,7 @@
 //! waits for ([`Menus::run_quietly`]), which go with the session.
 
 pub mod account;
+pub mod locker;
 pub mod rides;
 pub mod routes;
 pub mod settings;
@@ -645,6 +646,102 @@ impl Menus {
                 self.screen = Screen::Login;
             }
         }
+    }
+}
+
+/// Screens that otherwise take a server and an account in the right
+/// state to reach, to look at them (`--preview`, development builds):
+/// `locker`, `routes`, `video`, `trainer`, `rides`, `activity`,
+/// `settings`, `settings-new`, `settings-video`, `directory`,
+/// `register`, `unverified`, `pending`. Says whether it was one.
+#[cfg(debug_assertions)]
+impl Menus {
+    pub fn preview(&mut self, screen: &str, found: &mut Vec<Found>) -> bool {
+        match screen {
+            "locker" => self.screen = Screen::Locker,
+            "routes" => {
+                // A few routes that are nobody's, in countries enough to
+                // show the list.
+                let route = |name: &str, country: Option<&str>, km: f32, climb: f32| Found {
+                    path: std::path::PathBuf::from(format!("{name}.route.json")),
+                    name: name.to_string(),
+                    length_m: km * 1000.0,
+                    climb_m: climb,
+                    country: country.map(str::to_string),
+                };
+                *found = vec![
+                    route("Tour du lac", Some("FR"), 24.6, 180.0),
+                    route("Les trois clochers", Some("FR"), 11.3, 98.0),
+                    route("La corniche", Some("ES-CT"), 43.8, 513.0),
+                    route("Meseta", Some("ES"), 61.2, 240.0),
+                    route("Vieux fichier", None, 8.0, 35.0),
+                ];
+                self.tried_from = Some(Screen::Connect);
+                self.screen = Screen::Routes;
+            }
+            "video" | "trainer" => {
+                // As from the foot of the first screen: no account.
+                self.settings.tab = if screen == "video" {
+                    settings::Tab::Video
+                } else {
+                    settings::Tab::Trainer
+                };
+                self.settings.back = Some(Screen::Connect);
+                self.screen = Screen::Settings;
+            }
+            "rides" | "activity" | "settings" | "settings-new" | "settings-video" => {
+                // Somebody who rode, on a server that kept it and has an
+                // application at Strava.
+                self.rides = rides::preview();
+                self.settings = settings::preview(screen != "settings-new");
+                if screen == "settings-video" {
+                    self.settings.tab = settings::Tab::Video;
+                }
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.screen = match screen {
+                    "rides" => Screen::Menu,
+                    "activity" => Screen::Activity,
+                    _ => Screen::Settings,
+                };
+            }
+            "directory" => {
+                let instance = |handle: &str, name: &str, description: &str| Instance {
+                    handle: handle.to_string(),
+                    name: name.to_string(),
+                    url: format!("https://{handle}.example.org"),
+                    description: description.to_string(),
+                };
+                self.directory = vec![
+                    instance("rustine", "Rustine", "Le serveur du projet."),
+                    instance("copains", "Les Copains", "Un serveur entre amis, à Lyon."),
+                ];
+                self.directory_asked = true;
+                self.screen = Screen::Connect;
+            }
+            "register" | "unverified" | "pending" => {
+                self.server = EXAMPLE_SERVER.to_string();
+                self.account_state = match screen {
+                    "unverified" => Some(AccountState::Unverified),
+                    "pending" => Some(AccountState::Pending),
+                    _ => None,
+                };
+                self.screen = if self.account_state.is_some() {
+                    Screen::Account
+                } else {
+                    Screen::Register
+                };
+            }
+            _ => return false,
+        }
+        true
     }
 }
 

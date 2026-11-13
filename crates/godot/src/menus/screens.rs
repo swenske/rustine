@@ -2,12 +2,13 @@
 
 use godot::builtin::Vector2;
 use godot::classes::control::{MouseFilter, SizeFlags};
-use godot::classes::{Button, LineEdit, PanelContainer, VBoxContainer};
+use godot::classes::{Button, HFlowContainer, LineEdit, PanelContainer, SpinBox, VBoxContainer};
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::api::is_unencrypted;
-use rustine_game::config::{Config, SortBy};
+use rustine_game::config::{Config, DEFAULT_WEIGHT_KG, SortBy};
 use rustine_game::devices::Devices;
 use rustine_game::i18n::{self, Lang, number, t};
+use rustine_game::menus::locker::{Part, WEIGHT_KG};
 use rustine_game::menus::rides::{Latest, brief, waiting};
 use rustine_game::menus::routes::{HOME, groups};
 use rustine_game::menus::settings::Tab;
@@ -61,6 +62,9 @@ impl Context<'_> {
             self.config.routes_sort,
             i18n::language().code(),
         );
+        if m.screen == Screen::Locker {
+            s += &format!("|{:?}|{:?}", self.config.appearance, self.config.weight_kg);
+        }
         if matches!(m.screen, Screen::Menu | Screen::Routes) {
             let d = self.devices;
             s += &format!(
@@ -499,10 +503,11 @@ pub fn card(context: &Context, actions: &Actions, fields: &mut Vec<(Field, Gd<Li
             card
         }
         Screen::Account => account(context, actions, fields),
+        Screen::Locker => locker(context, actions),
         Screen::Menu => menu(context, actions),
         Screen::Routes => routes(context, actions),
         // The other screens come with the next pieces of the menus.
-        Screen::Locker | Screen::Activity | Screen::Settings | Screen::Ride => {
+        Screen::Activity | Screen::Settings | Screen::Ride => {
             let mut card = Card::new(t("menu.ride"), "");
             card.body.add_child(&button(
                 t("common.back"),
@@ -680,6 +685,78 @@ fn account(context: &Context, actions: &Actions, fields: &mut Vec<(Field, Gd<Lin
             card
         }
     }
+}
+
+/// A row of colours to pick one from: each a round swatch, the one worn
+/// ringed.
+fn swatches(part: Part, current: u32, actions: &Actions) -> Gd<HFlowContainer> {
+    let mut flow = HFlowContainer::new_alloc();
+    flow.add_theme_constant_override("h_separation", 5);
+    flow.add_theme_constant_override("v_separation", 5);
+    for &hex in part.palette() {
+        let mut swatch = button("", true, actions, Action::Colour(part, hex));
+        let chosen = current == hex;
+        for name in ["normal", "hover", "pressed"] {
+            let mut style = godot::classes::StyleBoxFlat::new_gd();
+            style.set_bg_color(rgb(hex));
+            style.set_corner_radius_all(12);
+            style.set_border_width_all(if chosen { 3 } else { 1 });
+            style.set_border_color(rgb(if chosen { INK } else { MUTED }));
+            swatch.add_theme_stylebox_override(name, &style);
+        }
+        swatch.set_custom_minimum_size(Vector2::new(24.0, 24.0));
+        flow.add_child(&swatch);
+    }
+    flow
+}
+
+/// The Vestiaire: the colours of the rider, tried on at once, and the
+/// cyclist's weight.
+fn locker(context: &Context, actions: &Actions) -> Card {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut look = context.config.appearance.unwrap_or_default();
+    let weight = context.config.weight_kg.unwrap_or(DEFAULT_WEIGHT_KG);
+    let mut card = Card::new(t("locker.title"), t("locker.subtitle"));
+    let b = &mut card.body;
+    // Seven rows of colours: closer together than a form's fields.
+    b.add_theme_constant_override("separation", 6);
+    for part in Part::ALL {
+        muted(b, part.label());
+        b.add_child(&swatches(part, part.of(&mut look).0, actions));
+    }
+    let mut r = row();
+    r.add_child(&word(t("locker.weight"), 14, MUTED));
+    let mut kg = SpinBox::new_alloc();
+    kg.set_min(f64::from(WEIGHT_KG.0));
+    kg.set_max(f64::from(WEIGHT_KG.1));
+    kg.set_step(1.0);
+    kg.set_value_no_signal(f64::from(weight.round()));
+    kg.set_suffix("kg");
+    let typed = actions.clone();
+    kg.signals()
+        .value_changed()
+        .connect(move |value: f64| typed.borrow_mut().push(Action::Weight(value as f32)));
+    r.add_child(&kg);
+    b.add_child(&r);
+    muted(b, t("locker.weight_note"));
+    if let Some(notice) = &m.notice {
+        b.add_child(&text(notice, 18, INK));
+    }
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("locker.save"),
+        !busy,
+        actions,
+        Action::SaveLocker,
+    ));
+    let mut r = row();
+    r.add_child(&link(t("common.back"), 18, actions, Action::BackToMenu));
+    b.add_child(&r);
+    if busy {
+        spinner(b, "");
+    }
+    card
 }
 
 fn menu(context: &Context, actions: &Actions) -> Card {

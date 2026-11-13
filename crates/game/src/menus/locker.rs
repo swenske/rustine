@@ -1,0 +1,130 @@
+//! The Vestiaire: the colours of the rider, tried on at once, and the
+//! cyclist's weight.
+
+use rustine_net::api::Profile;
+use rustine_net::appearance::{Appearance, Rgb};
+
+use super::{Menus, Reply};
+use crate::api::Client;
+use crate::config::Config;
+use crate::i18n::t;
+
+/// Colours for the kit and the bike: the game's own palette, and a few
+/// more that sit well next to it.
+pub const KIT: &[u32] = &[
+    0xe76f51, 0xf4a261, 0xe9c46a, 0x80b918, 0x2a9d8f, 0x3a86ff, 0x264653, 0x6a4c93, 0xef476f,
+    0xd62828, 0xf4f1de, 0x8d99ae, 0x2b2d42, 0x1b1b1e,
+];
+pub const SKIN: &[u32] = &[0xf6d7c3, 0xe9c4a6, 0xd9a47c, 0xb97f55, 0x8d5a3b, 0x5c3a24];
+
+/// The weights the cyclist can say, kg.
+pub const WEIGHT_KG: (f32, f32) = (35.0, 150.0);
+
+/// A part of the rider that has its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Part {
+    Jersey,
+    Sleeves,
+    Shorts,
+    Helmet,
+    Frame,
+    Wheels,
+    Skin,
+}
+
+impl Part {
+    pub const ALL: [Self; 7] = [
+        Self::Jersey,
+        Self::Sleeves,
+        Self::Shorts,
+        Self::Helmet,
+        Self::Frame,
+        Self::Wheels,
+        Self::Skin,
+    ];
+
+    /// The text that names it.
+    pub fn label(self) -> &'static str {
+        t(match self {
+            Self::Jersey => "locker.jersey",
+            Self::Sleeves => "locker.sleeves",
+            Self::Shorts => "locker.shorts",
+            Self::Helmet => "locker.helmet",
+            Self::Frame => "locker.frame",
+            Self::Wheels => "locker.wheels",
+            Self::Skin => "locker.skin",
+        })
+    }
+
+    /// The colours it can have.
+    pub fn palette(self) -> &'static [u32] {
+        match self {
+            Self::Skin => SKIN,
+            _ => KIT,
+        }
+    }
+
+    /// Its colour in a look.
+    pub fn of(self, look: &mut Appearance) -> &mut Rgb {
+        match self {
+            Self::Jersey => &mut look.jersey,
+            Self::Sleeves => &mut look.sleeves,
+            Self::Shorts => &mut look.shorts,
+            Self::Helmet => &mut look.helmet,
+            Self::Frame => &mut look.frame,
+            Self::Wheels => &mut look.wheels,
+            Self::Skin => &mut look.skin,
+        }
+    }
+}
+
+impl Menus {
+    /// Keeps the locker's choices: on this computer, and the colours with
+    /// the account (the weight stays here).
+    pub fn save_locker(&mut self, config: &Config) {
+        let _ = config.save();
+        match config.token.clone() {
+            Some(token) => {
+                let server = self.server.clone();
+                let profile = Profile {
+                    display_name: None,
+                    appearance: Some(config.appearance.unwrap_or_default()),
+                };
+                self.run(move || {
+                    Reply::Profile(Client::new(&server).update_profile(&token, &profile))
+                });
+            }
+            None => self.notice = Some(t("locker.saved_here").to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_part_has_its_colour_and_the_default_is_on_offer() {
+        let defaults = Appearance::default();
+        let mut look = defaults;
+        for (n, part) in Part::ALL.iter().enumerate() {
+            // The default can be picked again after trying another.
+            let current = *part.of(&mut look);
+            assert!(part.palette().contains(&current.0), "{}", part.label());
+            // Each part is its own.
+            *part.of(&mut look) = Rgb(n as u32);
+        }
+        let all = [
+            look.jersey,
+            look.sleeves,
+            look.shorts,
+            look.helmet,
+            look.frame,
+            look.wheels,
+            look.skin,
+        ];
+        for (n, colour) in all.iter().enumerate() {
+            assert_eq!(colour.0, n as u32);
+        }
+    }
+}

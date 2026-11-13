@@ -166,7 +166,7 @@ enum Living {
         legs: Vec<(Gd<MeshInstance3D>, Swing)>,
     },
     Cyclist {
-        body: Body,
+        body: Box<Body>,
         traveller: Traveller,
         rig: Rig,
     },
@@ -280,7 +280,7 @@ impl Life {
                 let body = Body::new(&rider_colors(seed), material);
                 self.root.add_child(&body.root);
                 self.living.push(Living::Cyclist {
-                    body,
+                    body: Box::new(body),
                     traveller: Traveller {
                         path: Arc::new(path),
                         s,

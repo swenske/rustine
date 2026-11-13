@@ -276,7 +276,7 @@ impl INode3D for RustineGame {
                 self.menus.ride_from = Screen::Ride;
                 self.menus.screen = Screen::Ride;
             }
-        } else {
+        } else if !self.preview() {
             let server = self.args.server.clone();
             self.menus.start(&mut self.config, server.as_deref());
         }
@@ -321,6 +321,13 @@ impl INode3D for RustineGame {
         );
         self.shared.follow(&mut self.found, &mut self.fetching);
 
+        // `--preview ride`: from the menu straight to the track.
+        #[cfg(debug_assertions)]
+        if self.args.preview.as_deref() == Some("ride") && self.menus.screen == Screen::Menu {
+            self.args.preview = None;
+            self.menus.ride_from = Screen::Menu;
+            self.menus.screen = Screen::Ride;
+        }
         // What a change of screen does, once.
         let screen = self.menus.screen;
         if self.screen_before != Some(screen) {
@@ -483,7 +490,19 @@ impl INode3D for RustineGame {
         }
 
         let on_road = route.is_some() && riding;
-        let (target, wanted) = if !riding {
+        let (target, wanted) = if screen == Screen::Locker {
+            // Close, level with the rider and turning around it. The card
+            // covers the left of the screen: the camera looks a little to
+            // the rider's left, so that the rider stands on the right.
+            let a = self.seconds * 0.35;
+            let target = pose.position + Vec3::Y * 0.9;
+            let around = pose.forward * a.cos() + pose.outward * a.sin();
+            let eye = target + around * 3.6 + Vec3::Y * 0.5;
+            let right = (target - eye).cross(Vec3::Y).normalize_or(Vec3::X);
+            // No gliding: the rider is moving, and must stay in frame.
+            self.eye = None;
+            (target - right * 0.9, eye)
+        } else if !riding {
             // The menus: around the velodrome, slowly.
             let a = self.seconds * 0.04;
             (
@@ -603,6 +622,16 @@ impl INode3D for RustineGame {
 }
 
 impl RustineGame {
+    /// `--preview`: a screen that otherwise takes a server and an account
+    /// in the right state to reach (development builds only).
+    fn preview(&mut self) -> bool {
+        #[cfg(debug_assertions)]
+        if let Some(screen) = self.args.preview.clone() {
+            return self.menus.preview(&screen, &mut self.found);
+        }
+        false
+    }
+
     /// What arriving on a screen does.
     fn arrive(&mut self, screen: Screen) {
         let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
@@ -796,6 +825,22 @@ impl RustineGame {
             }
             Action::Settings(tab) => m.open_settings(tab, self.config.token.clone()),
             Action::Logs => logfile::open_dir(),
+            Action::Colour(part, hex) => {
+                // Tried on at once: the rider wears what is chosen.
+                let mut look = self.config.appearance.unwrap_or_default();
+                part.of(&mut look).0 = hex;
+                self.config.appearance = Some(look);
+                if let Some(body) = &mut self.body {
+                    body.recolor(&Colors::from(&look));
+                }
+            }
+            Action::Weight(kg) => self.config.weight_kg = Some(kg),
+            Action::SaveLocker => self.menus.save_locker(&self.config),
+            Action::BackToMenu => {
+                m.notice = None;
+                m.error = None;
+                m.screen = Screen::Menu;
+            }
             Action::Language(lang) => {
                 i18n::set_language(lang);
                 self.config.language = Some(lang.code().to_string());

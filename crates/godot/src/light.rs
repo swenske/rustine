@@ -18,7 +18,8 @@ use godot::classes::directional_light_3d::ShadowMode;
 use godot::classes::environment::{AmbientSource, BgMode, FogMode, ToneMapper};
 use godot::classes::light_3d::Param;
 use godot::classes::{
-    CameraAttributesPractical, DirectionalLight3D, Environment, RenderingServer, WorldEnvironment,
+    CameraAttributesPractical, DirectionalLight3D, Environment, ProceduralSkyMaterial,
+    RenderingServer, Sky, WorldEnvironment,
 };
 use godot::obj::{Gd, NewAlloc, NewGd, Singleton};
 use rustine_game::daylight::{Daylight, EV100_BLENDER};
@@ -54,6 +55,7 @@ pub struct Light {
     pub sun: Gd<DirectionalLight3D>,
     pub node: Gd<WorldEnvironment>,
     environment: Gd<Environment>,
+    backdrop: Gd<ProceduralSkyMaterial>,
     exposure: Gd<CameraAttributesPractical>,
     /// The sun draws shafts through the haze (the video settings).
     shafts: bool,
@@ -68,10 +70,16 @@ impl Light {
         sun.set_shadow_mode(ShadowMode::PARALLEL_4_SPLITS);
         sun.set_param(Param::SHADOW_MAX_DISTANCE, 260.0);
 
-        // Behind everything, the colour of the horizon; on a route, the
-        // sky's dome (`sky.rs`) is in front of it.
+        // Behind everything, the colour of the horizon (a sky of one
+        // colour: a plain background colour came out dark); on a route,
+        // the sky's dome (`sky.rs`) is in front of it.
+        let mut backdrop = ProceduralSkyMaterial::new_gd();
+        backdrop.set_sun_angle_max(0.0);
+        let mut sky = Sky::new_gd();
+        sky.set_material(&backdrop);
         let mut environment = Environment::new_gd();
-        environment.set_background(BgMode::COLOR);
+        environment.set_background(BgMode::SKY);
+        environment.set_sky(&sky);
         environment.set_ambient_source(AmbientSource::COLOR);
         environment.set_tonemapper(ToneMapper::AGX);
         environment.set_glow_enabled(true);
@@ -90,6 +98,7 @@ impl Light {
             sun,
             node,
             environment,
+            backdrop,
             exposure,
             shafts: false,
             bokeh: false,
@@ -144,8 +153,13 @@ impl Light {
         self.exposure.set_exposure_multiplier(opens(daylight));
         // Painted, not lit: as bright whatever the camera does.
         let dim = painted_dim(daylight);
-        self.environment.set_bg_color(srgb(daylight.horizon));
-        self.environment.set_bg_energy_multiplier(dim);
+        let horizon = srgb(daylight.horizon);
+        self.backdrop.set_sky_top_color(horizon);
+        self.backdrop.set_sky_horizon_color(horizon);
+        self.backdrop.set_ground_horizon_color(horizon);
+        self.backdrop.set_ground_bottom_color(horizon);
+        self.backdrop.set_sky_energy_multiplier(dim);
+        self.backdrop.set_ground_energy_multiplier(dim);
         self.environment.set_fog_depth_begin(haze.0);
         self.environment.set_fog_depth_end(haze.1);
         self.environment.set_fog_light_color(srgb(daylight.horizon));
