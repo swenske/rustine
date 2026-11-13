@@ -29,7 +29,7 @@ use bevy::prelude::*;
 use rustine_world::{Beside, Building, Climate, Cover, Line, Near, Route, Tree, Way, Ways};
 
 use crate::Screen;
-use crate::geometry::{FlatMesh, mix, rgb};
+use crate::geometry::{BevyMesh, FlatMesh, mix, rgb};
 use crate::ride::RiderPose;
 use crate::route::{Course, VelodromeWorld};
 use crate::scene::{MainCamera, RiderMaterial};

@@ -14,7 +14,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 
 use crate::daylight::{Clock, Daylight, EVENING, Lamp};
-use crate::geometry::{FlatMesh, rgb};
+use crate::geometry::{BevyMesh, FlatMesh, rgb};
 use crate::ride::{LocalRider, RideSession};
 use crate::rider::{RiderRoot, Rig};
 use crate::weather::Weather;

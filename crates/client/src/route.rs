@@ -18,7 +18,7 @@ use rustine_world::{
     ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface, Tree, Way,
 };
 
-use crate::geometry::{FlatMesh, mix, rgb};
+use crate::geometry::{BevyMesh, FlatMesh, mix, rgb};
 use crate::scene::RiderMaterial;
 use crate::{Args, Screen};
 

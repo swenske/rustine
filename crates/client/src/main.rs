@@ -11,7 +11,6 @@ mod config;
 mod daylight;
 mod devices;
 mod dlss;
-mod environment;
 mod geometry;
 mod i18n;
 mod icon;
@@ -31,9 +30,10 @@ mod traffic;
 mod trainer;
 mod ui;
 mod update;
-mod velodrome;
 mod video;
 mod weather;
+
+use rustine_game::{environment, velodrome};
 
 use std::path::PathBuf;
 

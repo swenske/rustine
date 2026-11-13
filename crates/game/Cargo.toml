@@ -1,0 +1,23 @@
+[package]
+name = "rustine-game"
+description = "What the Rustine game is made of, whatever engine draws it: the world it builds, what lives in it, the ride and the game's services."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Tests read French: what they expect is written in it. The game shells'
+# tests turn this on (their dev-dependency on this crate).
+french-tests = []
+
+[dependencies]
+glam.workspace = true
+rustine-i18n.workspace = true
+rustine-net.workspace = true
+sys-locale.workspace = true
+
+[lints]
+workspace = true

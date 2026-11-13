@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/server", "crates/client"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/server", "crates/client"]
 
 [workspace.package]
 version = "0.26.0"
@@ -17,6 +17,7 @@ rustine-sim = { path = "crates/sim" }
 rustine-net = { path = "crates/net" }
 rustine-i18n = { path = "crates/i18n" }
 rustine-world = { path = "crates/world" }
+rustine-game = { path = "crates/game" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
@@ -51,6 +52,8 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+# The same as Bevy's, so that the game's vectors are the engine's while both are built.
+glam = "0.33.12"
 sha2 = "0.11.1"
 # The computer's language, for the game's own.
 sys-locale = "0.3.2"

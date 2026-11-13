@@ -2,7 +2,7 @@
 //! away, and trees. Everything comes from a seed, so it is the same on every
 //! run (and, later, on every player's machine).
 
-use bevy::prelude::*;
+use glam::{Vec2, Vec3};
 
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::velodrome;

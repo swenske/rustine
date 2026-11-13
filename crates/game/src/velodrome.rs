@@ -8,7 +8,7 @@
 
 use std::f32::consts::PI;
 
-use bevy::prelude::*;
+use glam::{Quat, Vec3};
 
 use crate::geometry::{FlatMesh, mix, rgb};
 

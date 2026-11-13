@@ -22,7 +22,7 @@ use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
 
 use crate::config::Config;
-use crate::geometry::{FlatMesh, mix, rgb};
+use crate::geometry::{BevyMesh, FlatMesh, mix, rgb};
 use crate::raytracing::RayTracing;
 use crate::route::Course;
 use crate::scene::MainCamera;

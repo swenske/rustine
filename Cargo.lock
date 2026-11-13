@@ -4952,6 +4952,7 @@ dependencies = [
  "embed-resource",
  "flate2",
  "minisign-verify",
+ "rustine-game",
  "rustine-hub",
  "rustine-i18n",
  "rustine-net",
@@ -4966,6 +4967,16 @@ dependencies = [
  "tungstenite",
  "ureq",
  "winit",
+]
+
+[[package]]
+name = "rustine-game"
+version = "0.26.0"
+dependencies = [
+ "glam",
+ "rustine-i18n",
+ "rustine-net",
+ "sys-locale",
 ]
 
 [[package]]

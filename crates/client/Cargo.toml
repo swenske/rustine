@@ -26,6 +26,7 @@ chrono.workspace = true
 clap.workspace = true
 directories.workspace = true
 minisign-verify.workspace = true
+rustine-game.workspace = true
 rustine-hub.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
@@ -44,6 +45,7 @@ winit.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
+rustine-game = { workspace = true, features = ["french-tests"] }
 
 [build-dependencies]
 embed-resource.workspace = true

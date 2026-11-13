@@ -29,6 +29,7 @@ use bevy::solari::prelude::SolariLighting;
 
 use crate::config::{AntiAliasing, Config, DlssMode, Video};
 use crate::dlss::DlssSupport;
+use crate::geometry::BevyMesh;
 use crate::raytracing::{Palette, RayTracing, SkyLight};
 use crate::ride::{LocalRider, RiderPose};
 use crate::rider::{Colors, RiderMeshes};

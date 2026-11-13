@@ -19,7 +19,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::prelude::*;
 
 use crate::config::{Config, WeatherChoice};
-use crate::geometry::{FlatMesh, rgb};
+use crate::geometry::{BevyMesh, FlatMesh, rgb};
 use crate::life::dice;
 use crate::scene::MainCamera;
 use crate::{Args, Screen};
