@@ -7,5 +7,7 @@
 pub mod environment;
 pub mod geometry;
 pub mod i18n;
+pub mod life;
 pub mod rider;
+pub mod route;
 pub mod velodrome;

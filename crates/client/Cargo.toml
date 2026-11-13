@@ -45,7 +45,7 @@ winit.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
-rustine-game = { workspace = true, features = ["french-tests"] }
+rustine-game = { workspace = true, features = ["testing"] }
 
 [build-dependencies]
 embed-resource.workspace = true

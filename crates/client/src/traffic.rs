@@ -929,7 +929,7 @@ mod tests {
         // that is kept clear for cars (where nobody walks nor parks).
         let (one, other) = (MEETING_M, -MEETING_M);
         assert!(one - CAR_HALF_M > other + CAR_HALF_M);
-        let route = Arc::new(crate::route::tests::village());
+        let route = Arc::new(rustine_game::route::tests::village());
         let network = Network::of(route.clone(), &Roadside::of(&route));
         // The village's road ends in a single lane, 3.5 m wide.
         let lane = network.lane(600.0);

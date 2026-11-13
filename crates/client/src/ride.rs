@@ -609,7 +609,7 @@ mod tests {
     fn the_camera_stays_over_the_road() {
         // The made-up road runs east along z = 40, from x = 10 to x = 106,
         // climbing 12 %; it is not a loop.
-        let route = crate::route::tests::made_up();
+        let route = rustine_game::route::tests::made_up();
         let point = road_point(&route, 50.0, 1.0, 2.0);
         assert!((point.x - 60.0).abs() < 1e-3 && (point.z - 41.0).abs() < 1e-3);
         assert!((point.y - (60.0 * 0.12 + 2.0)).abs() < 1e-3, "{point}");

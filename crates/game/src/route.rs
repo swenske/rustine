@@ -1,0 +1,2685 @@
+//! Riding a route: a real road, with its relief and its landscape
+//! (`rustine_world`), drawn the way the rest of the game is: flat faces,
+//! one colour each, a handful of meshes.
+//!
+//! Routes are files in the `routes` directory next to the game's
+//! configuration; `--route FILE` rides one straight away.
+//!
+//! Here: what a route's world is built of, as meshes, and how routes are
+//! found and named. Riding one, in whatever draws the game, is the
+//! shell's (`rustine-client`'s `route.rs`).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use directories::ProjectDirs;
+use glam::{Quat, Vec2, Vec3};
+use rustine_world::{
+    Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
+    ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface, Tree, Way,
+};
+use tracing::{info, warn};
+
+use crate::geometry::{FlatMesh, mix, rgb};
+
+/// Where a rider starts across the road, metres from its left edge: at
+/// its right edge, where one stops, as close to it as one may ride.
+pub const START_LINE_M: f32 = 2.0 * ROAD_HALF_WIDTH - EDGE_M;
+/// How close to the edges a rider may go.
+pub const EDGE_M: f32 = 0.5;
+/// The lines a rider may keep to across the road `distance` metres from
+/// its start, in metres from the left edge of a paved road: from the left
+/// of what the road is there to its right. A track is narrower than a
+/// road, and a path narrower still.
+pub fn lines(route: &Route, distance: f64) -> (f32, f32) {
+    let half = route.half_width(distance);
+    let edge = EDGE_M.min(half * 0.4);
+    (ROAD_HALF_WIDTH - half + edge, ROAD_HALF_WIDTH + half - edge)
+}
+/// How far the corners of a house drawn as a box may stand from its real
+/// outline.
+pub const BOX_SLACK_M: f32 = 0.9;
+// A rider starts on the road, right of its middle.
+const _: () =
+    assert!(START_LINE_M > ROAD_HALF_WIDTH && START_LINE_M <= 2.0 * ROAD_HALF_WIDTH - EDGE_M);
+/// The side of the squares the world is drawn in: what stands on those
+/// out of sight is left out.
+pub const TILE_M: f32 = 320.0;
+/// The terrain keeps its detail this close to the road, metres.
+pub const NEAR_M: f32 = 420.0;
+/// Trees get their full shape this close to the road.
+pub const TREES_NEAR_M: f32 = 140.0;
+
+/// The haze over a route, metres: clear up to the first, gone into the
+/// sky's colour at the second.
+pub const ROAD_HAZE_M: (f32, f32) = (350.0, 4200.0);
+
+/// A route found on this computer.
+pub struct Found {
+    pub path: PathBuf,
+    pub name: String,
+    pub length_m: f32,
+    pub climb_m: f32,
+    /// The code of the country it is in, when its file says.
+    pub country: Option<String>,
+}
+
+/// Where route files go: the `routes` directory next to the game's
+/// configuration.
+pub fn routes_dir() -> Option<PathBuf> {
+    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("routes"))
+}
+
+pub fn read(path: &Path) -> Result<Route, String> {
+    let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    Route::parse(&json)
+}
+
+/// The file `--route` names: itself when it is one, else the route of the
+/// routes directory called so, by its file (with or without what ends
+/// it) or by its own name.
+pub fn named(asked: &Path, found: &[Found]) -> PathBuf {
+    if asked.is_file() {
+        return asked.to_path_buf();
+    }
+    // A file's name, without what ends a route's.
+    let short = |name: &str| {
+        name.trim_end_matches(".json")
+            .trim_end_matches(".route")
+            .to_string()
+    };
+    let wanted = asked.to_string_lossy().to_lowercase();
+    let is_it = |route: &&Found| {
+        let file = route
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        short(&wanted) == short(&file) || wanted == route.name.to_lowercase()
+    };
+    // What names nothing is left as it is: reading it will say so.
+    found
+        .iter()
+        .find(is_it)
+        .map_or_else(|| asked.to_path_buf(), |route| route.path.clone())
+}
+
+/// The routes of a directory, sorted by file: only what a list shows of
+/// each (the rest is read when it is ridden).
+pub fn find(dir: &Path) -> Vec<Found> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort();
+    let started = std::time::Instant::now();
+    let mut found = Vec::new();
+    for path in files {
+        let summary = std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|json| Route::summary(&json));
+        match summary {
+            Ok(route) => found.push(Found {
+                path,
+                name: route.name,
+                length_m: route.length,
+                climb_m: route.climb,
+                country: route.country,
+            }),
+            Err(e) => warn!("route {}: {e}", path.display()),
+        }
+    }
+    info!(
+        "{} route(s) in {}, listed in {} ms",
+        found.len(),
+        dir.display(),
+        started.elapsed().as_millis()
+    );
+    found
+}
+
+/// A number between 0 and 1 from two integers: the same every time.
+pub fn chance(a: u32, b: u32) -> f32 {
+    let mut h = a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca6b) ^ 0x5275_7374;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    h ^= h >> 15;
+    (h & 0xffff) as f32 / 65535.0
+}
+
+pub fn brighten(color: [f32; 4], by: f32) -> [f32; 4] {
+    [color[0] * by, color[1] * by, color[2] * by, color[3]]
+}
+
+/// How far a point is from the road, roughly: to the nearest of a few of
+/// its points.
+pub struct Nearness(Vec<Vec2>);
+
+impl Nearness {
+    fn of(route: &Route) -> Self {
+        Self(
+            route
+                .line
+                .iter()
+                .step_by(8)
+                .map(|p| Vec2::new(p[0], p[1]))
+                .collect(),
+        )
+    }
+
+    fn within(&self, x: f32, z: f32, metres: f32) -> bool {
+        let here = Vec2::new(x, z);
+        self.0
+            .iter()
+            .any(|p| p.distance_squared(here) < metres * metres)
+    }
+}
+
+/// The road's middle line, to tell exactly how far from it a point is:
+/// for what stands close to the road.
+pub struct Corridor {
+    points: Vec<Vec2>,
+    closed: bool,
+    /// The segments that pass through each square of ground.
+    squares: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl Corridor {
+    /// The side of a square; also how far the distance is known.
+    const SQUARE_M: f32 = 16.0;
+
+    fn square(p: Vec2) -> (i32, i32) {
+        (
+            (p.x / Self::SQUARE_M).floor() as i32,
+            (p.y / Self::SQUARE_M).floor() as i32,
+        )
+    }
+
+    fn of(route: &Route) -> Self {
+        let points: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
+        let mut corridor = Self {
+            points,
+            closed: route.closed,
+            squares: HashMap::new(),
+        };
+        for k in 0..corridor.segments() {
+            let (a, b) = corridor.segment(k);
+            let (from, to) = (Self::square(a.min(b)), Self::square(a.max(b)));
+            for i in from.0..=to.0 {
+                for j in from.1..=to.1 {
+                    corridor.squares.entry((i, j)).or_default().push(k as u32);
+                }
+            }
+        }
+        corridor
+    }
+
+    fn segments(&self) -> usize {
+        if self.closed {
+            self.points.len()
+        } else {
+            self.points.len().saturating_sub(1)
+        }
+    }
+
+    fn segment(&self, k: usize) -> (Vec2, Vec2) {
+        (self.points[k], self.points[(k + 1) % self.points.len()])
+    }
+
+    /// The distance from `p` to the road's middle line; `f32::MAX`
+    /// further away than a square.
+    fn distance(&self, p: Vec2) -> f32 {
+        let (i, j) = Self::square(p);
+        let mut nearest = f32::MAX;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for k in self.squares.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let (a, b) = self.segment(*k as usize);
+                    nearest = nearest.min(to_segment(p, a, b));
+                }
+            }
+        }
+        nearest
+    }
+
+    /// Whether `p` is on the road or its shoulders, or within `margin`
+    /// of them.
+    fn covers(&self, p: Vec2, margin: f32) -> bool {
+        self.distance(p) < ROAD_HALF_WIDTH + SHOULDER_M + margin
+    }
+
+    /// The same for a wall from `a` to `b`, a metre at a time.
+    fn covers_wall(&self, a: Vec2, b: Vec2, margin: f32) -> bool {
+        let pieces = a.distance(b).ceil().max(1.0) as usize;
+        (0..=pieces).any(|k| self.covers(a.lerp(b, k as f32 / pieces as f32), margin))
+    }
+}
+
+/// The distance from `p` to the segment from `a` to `b`.
+pub fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let along = b - a;
+    let t = ((p - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    p.distance(a + along * t)
+}
+
+/// The distance from `p` to an outline.
+pub fn to_outline(outline: &[Vec2], p: Vec2) -> f32 {
+    (0..outline.len())
+        .map(|k| to_segment(p, outline[k], outline[(k + 1) % outline.len()]))
+        .fold(f32::MAX, f32::min)
+}
+
+/// The middle of an outline: of its area.
+pub fn middle_of(outline: &[Vec2]) -> Vec2 {
+    // From its first corner: sums of small numbers.
+    let origin = outline[0];
+    let (mut sum, mut area) = (Vec2::ZERO, 0.0);
+    for k in 0..outline.len() {
+        let (a, c) = (
+            outline[k] - origin,
+            outline[(k + 1) % outline.len()] - origin,
+        );
+        let cross = a.perp_dot(c);
+        sum += (a + c) * cross;
+        area += cross;
+    }
+    if area.abs() < 1e-3 {
+        outline.iter().sum::<Vec2>() / outline.len() as f32
+    } else {
+        origin + sum / (3.0 * area)
+    }
+}
+
+/// The colour of a cell of ground.
+pub fn ground_color(
+    cover: Cover,
+    tint: u8,
+    shade: u8,
+    i: usize,
+    j: usize,
+    climate: Climate,
+) -> [f32; 4] {
+    let base = if climate == Climate::Mediterranean {
+        // In summer, when one rides there: what is not watered is straw.
+        match cover {
+            Cover::Grass if tint == 1 => 0x9a9a5c,
+            Cover::Grass => 0xa9a763,
+            Cover::Crop => match tint {
+                0 => 0xd4c07a, // stubble
+                4 => 0x7fa24a, // a watered garden
+                _ => 0xc4b26b,
+            },
+            Cover::Meadow => 0xb5ad68,
+            Cover::Forest => match tint {
+                2 => 0x3f5f3a,
+                1 => 0x4a6a3c,
+                _ => 0x55733d,
+            },
+            Cover::Water => 0x3f86b6,
+            Cover::Garden => 0xcabf9f,
+            Cover::Orchard => 0x9ea45c,
+            Cover::Fallow => 0xb39d6a,
+            Cover::Sport => 0x7fae52,
+            Cover::Cemetery => 0xb5ad96,
+            Cover::Scrub if tint == 1 => 0x7f8c52,
+            Cover::Scrub => 0x8c9160,
+            Cover::Vineyard => 0x8f9a50,
+            Cover::Olives => 0xb3a672,
+            Cover::Rock => 0xb8ad98,
+            Cover::Sand if tint == 1 => 0xcbbf9b,
+            Cover::Sand => 0xe6d5a6,
+        }
+    } else {
+        temperate_ground(cover, tint)
+    };
+    // A parcel has its own shade, and no two cells are quite the same.
+    let parcel = 0.93 + f32::from(shade) / 15.0 * 0.14;
+    let grain = 0.975 + chance(i as u32, j as u32) * 0.05;
+    brighten(rgb(base), parcel * grain)
+}
+
+/// The colours of a green country.
+pub fn temperate_ground(cover: Cover, tint: u8) -> u32 {
+    match cover {
+        Cover::Grass if tint == 1 => 0x8f9a56,
+        Cover::Grass => 0x8db250,
+        Cover::Crop => match tint {
+            0 => 0xa9b955, // wheat, still green
+            1 => 0xcdbf63, // barley, turning
+            2 => 0xe6c92c, // rapeseed in flower
+            3 => 0xa98a5d, // maize, just up: mostly earth
+            4 => 0x6d9a45, // beet
+            5 => 0x8faa48, // sunflower
+            6 => 0x8fb3c7, // flax in flower
+            7 => 0x86aa4b, // peas and beans
+            8 => 0x6a9b58, // alfalfa
+            _ => 0xa6ae5d,
+        },
+        Cover::Meadow => 0x7fb04e,
+        Cover::Forest => match tint {
+            2 => 0x34583a,
+            1 => 0x3f6539,
+            _ => 0x4a7038,
+        },
+        Cover::Water => 0x5b90b4,
+        Cover::Garden => 0x93ad5c,
+        Cover::Orchard => 0x86ad52,
+        Cover::Fallow => 0x9c9d60,
+        Cover::Sport => 0x6fb44c,
+        Cover::Cemetery => 0xaaa790,
+        Cover::Scrub => 0x7f9456,
+        Cover::Vineyard => 0x86a04a,
+        Cover::Olives => 0x9aa15f,
+        Cover::Rock => 0xa9a393,
+        Cover::Sand => 0xdccb9a,
+    }
+}
+
+/// The ground: every cell near the road, blocks of them further away.
+///
+/// What covers the ground is known cell by cell, and is drawn where the
+/// file has it: a cell is two triangles of its own colour. Where the
+/// edge of a field turns a corner, that corner of the cell goes to its
+/// neighbours (`Grid::cut_corner`): the edge runs at an angle instead of
+/// in steps.
+///
+/// Far from the road, a block of cells is one slab between its four
+/// corners, where `slabs` allows. Where a slab lies against cells drawn
+/// one by one, its side follows theirs, node by node: no gap is left
+/// between the two, through which the underside of the country would
+/// show.
+///
+/// Not where rays are traced: on triangles tens of metres wide, what the
+/// engine works out of the light goes wrong, patches of a far hillside
+/// turn black from one frame to the next, and what cleans the picture
+/// drags them about. The whole country is then drawn cell by cell.
+pub fn terrain(route: &Route, slabs: bool) -> FlatMesh {
+    const BLOCK: usize = 4;
+    let g = &route.grid;
+    let near = Nearness::of(route);
+    let mut m = FlatMesh::new();
+    // The blocks, and which are drawn as slabs.
+    let (across, down) = (g.nx.div_ceil(BLOCK), g.nz.div_ceil(BLOCK));
+    let slab: Vec<bool> = (0..across * down)
+        .map(|k| {
+            let (bi, bj) = (k % across * BLOCK, k / across * BLOCK);
+            let (ei, ej) = ((bi + BLOCK).min(g.nx), (bj + BLOCK).min(g.nz));
+            let (ci, cj) = ((bi + ei) / 2, (bj + ej) / 2);
+            let (x, z) = (g.x0 + ci as f32 * g.cell, g.z0 + cj as f32 * g.cell);
+            slabs && !near.within(x, z, NEAR_M)
+        })
+        .collect();
+    // Whether the block next to one (so many blocks east, so many south)
+    // is drawn cell by cell.
+    let detailed = |bi: usize, bj: usize, east: isize, south: isize| {
+        let (i, j) = ((bi / BLOCK) as isize + east, (bj / BLOCK) as isize + south);
+        i >= 0
+            && j >= 0
+            && (i as usize) < across
+            && (j as usize) < down
+            && !slab[j as usize * across + i as usize]
+    };
+    let node = |i: usize, j: usize| {
+        Vec3::new(
+            g.x0 + i as f32 * g.cell,
+            g.node(i, j),
+            g.z0 + j as f32 * g.cell,
+        )
+    };
+    let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z), p.z);
+    let color = |i: usize, j: usize| {
+        let (cover, tint, shade) = g.cover(i, j);
+        ground_color(cover, tint, shade, i, j, route.climate)
+    };
+    let patch = |m: &mut FlatMesh, i0: usize, j0: usize, i1: usize, j1: usize, color: [f32; 4]| {
+        let (nw, ne, se, sw) = (node(i0, j0), node(i1, j0), node(i1, j1), node(i0, j1));
+        // Split the way `Grid::height` reads it.
+        m.tri_facing(nw, ne, se, Vec3::Y, color);
+        m.tri_facing(nw, se, sw, Vec3::Y, brighten(color, 0.985));
+    };
+    for bj in (0..g.nz).step_by(BLOCK) {
+        for bi in (0..g.nx).step_by(BLOCK) {
+            let (ei, ej) = ((bi + BLOCK).min(g.nx), (bj + BLOCK).min(g.nz));
+            if slab[bj / BLOCK * across + bi / BLOCK] {
+                let (ci, cj) = ((bi + ei) / 2, (bj + ej) / 2);
+                let own = color(ci, cj);
+                // Its sides, clockwise from the north one: which lie
+                // against cells drawn one by one.
+                let sides = [
+                    detailed(bi, bj, 0, -1),
+                    detailed(bi, bj, 1, 0),
+                    detailed(bi, bj, 0, 1),
+                    detailed(bi, bj, -1, 0),
+                ];
+                if sides.iter().all(|side| !side) {
+                    patch(&mut m, bi, bj, ei, ej, own);
+                    continue;
+                }
+                // A fan from its middle to its rim: every node of the
+                // sides that have neighbours in detail, the two ends of
+                // the others.
+                let mut rim: Vec<Vec3> = Vec::new();
+                let corners = [(bi, bj), (ei, bj), (ei, ej), (bi, ej)];
+                for (side, follows) in sides.into_iter().enumerate() {
+                    let (from, to) = (corners[side], corners[(side + 1) % 4]);
+                    let steps = if follows {
+                        from.0.abs_diff(to.0).max(from.1.abs_diff(to.1))
+                    } else {
+                        1
+                    };
+                    for step in 0..steps {
+                        let at = |a: usize, b: usize| {
+                            if b >= a {
+                                a + (b - a) * step / steps
+                            } else {
+                                a - (a - b) * step / steps
+                            }
+                        };
+                        rim.push(node(at(from.0, to.0), at(from.1, to.1)));
+                    }
+                }
+                let middle = node(ci, cj);
+                for k in 0..rim.len() {
+                    let shade = if k % 2 == 0 { 1.0 } else { 0.985 };
+                    m.tri_facing(
+                        middle,
+                        rim[k],
+                        rim[(k + 1) % rim.len()],
+                        Vec3::Y,
+                        brighten(own, shade),
+                    );
+                }
+                continue;
+            }
+            for j in bj..ej {
+                for i in bi..ei {
+                    let own = color(i, j);
+                    let cuts: [Option<(usize, usize)>; 4] =
+                        std::array::from_fn(|corner| g.cut_corner(i, j, corner));
+                    if cuts.iter().all(Option::is_none) {
+                        patch(&mut m, i, j, i + 1, j + 1, own);
+                        continue;
+                    }
+                    // The corners, clockwise from the north-west; the
+                    // middle of the side that leaves each, and of the cell.
+                    let corners =
+                        [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)].map(|(i, j)| node(i, j));
+                    let middles: [Vec3; 4] = std::array::from_fn(|k| {
+                        on_ground((corners[k] + corners[(k + 1) % 4]) / 2.0)
+                    });
+                    let middle = on_ground((corners[0] + corners[2]) / 2.0);
+                    for k in 0..4 {
+                        let (after, before) = (middles[k], middles[(k + 3) % 4]);
+                        let Some((oi, oj)) = cuts[k] else {
+                            m.quad_facing(corners[k], after, middle, before, Vec3::Y, own);
+                            continue;
+                        };
+                        let theirs = color(oi, oj);
+                        if k % 2 == 0 {
+                            // The cell's crease runs through this corner:
+                            // both sides of the cut bend on it.
+                            let on_crease = on_ground((after + before) / 2.0);
+                            m.tri_facing(corners[k], after, on_crease, Vec3::Y, theirs);
+                            m.tri_facing(corners[k], on_crease, before, Vec3::Y, theirs);
+                            m.tri_facing(after, middle, on_crease, Vec3::Y, own);
+                            m.tri_facing(on_crease, middle, before, Vec3::Y, own);
+                        } else {
+                            m.tri_facing(corners[k], after, before, Vec3::Y, theirs);
+                            m.tri_facing(after, middle, before, Vec3::Y, own);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+/// A band along a line of points: from `from` to `to` metres to the right
+/// of it (negative: to the left), `lift` above each point.
+pub fn band(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    from: f32,
+    to: f32,
+    lift: [f32; 2],
+    color: impl Fn(usize) -> Option<[f32; 4]>,
+) {
+    band_by(m, points, closed, |_| (from, to), lift, color);
+}
+
+/// The same, as wide at each point as `across` says: from so far to so
+/// far to the right of the line.
+pub fn band_by(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+    color: impl Fn(usize) -> Option<[f32; 4]>,
+) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let side = |k: usize| {
+        let before = if k == 0 {
+            if closed { n - 1 } else { 0 }
+        } else {
+            k - 1
+        };
+        let after = if k + 1 == n {
+            if closed { 0 } else { n - 1 }
+        } else {
+            k + 1
+        };
+        let along = (points[after] - points[before])
+            .with_y(0.0)
+            .normalize_or(Vec3::X);
+        Vec3::new(-along.z, 0.0, along.x)
+    };
+    let edges: Vec<(Vec3, Vec3)> = (0..n)
+        .map(|k| {
+            let (right, (from, to)) = (side(k), across(k));
+            (
+                points[k] + right * from + Vec3::Y * lift[0],
+                points[k] + right * to + Vec3::Y * lift[1],
+            )
+        })
+        .collect();
+    let last = if closed { n } else { n - 1 };
+    for k in 0..last {
+        let Some(color) = color(k) else {
+            continue;
+        };
+        let (a, b) = (edges[k], edges[(k + 1) % n]);
+        m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+    }
+}
+
+/// The road of the route, as wide as what it is and what it is made of.
+/// Asphalt: two lanes between their lines and their shoulders; a single
+/// lane, without a line; a street, between kerbs and pavements. Or
+/// stones, or the earth of a track with grass in its middle.
+pub fn road(route: &Route) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let points: Vec<Vec3> = route
+        .line
+        .iter()
+        .map(|p| Vec3::new(p[0], p[2], p[1]))
+        .collect();
+    let dry = route.climate == Climate::Mediterranean;
+    let (asphalt, stones, earth) = (rgb(ASPHALT), rgb(0xb3a88f), rgb(0xa08a66));
+    let (verge, paint) = (rgb(VERGE), rgb(0xe8e2d2));
+    let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
+    let grass = rgb(if dry { 0xa9a763 } else { 0x86a651 });
+    let half = |k: usize| route.half_width_at(k);
+    let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
+    let kind = |k: usize| route.profiles[k.min(route.profiles.len() - 1)];
+    let street = |k: usize| route.street_at(k);
+    // Where another road opens onto this one, from a point of the line
+    // to the next: its mouth takes the place of what lies beside the
+    // road and of the edge line (`ways` draws it).
+    let open = |k: usize, side: f32| {
+        route.mouths.iter().any(|mouth| {
+            mouth.side == side
+                && route.ways[mouth.way].kind == Way::ROAD
+                && mouth.points.0 <= k
+                && k < mouth.points.1
+        })
+    };
+    // The shoulders: gravel beside asphalt, and grass in it beside a
+    // single lane, which is mown less often than it is driven on; beside
+    // a track, what the track is made of, a little darker, down to the
+    // ground.
+    let shoulder = |k: usize| route.shoulder_at(k);
+    let beside = |k: usize| match surface(k) {
+        Surface::Paved if kind(k) == Profile::Single => mix(verge, grass, 0.45),
+        Surface::Paved => verge,
+        Surface::Gravel => brighten(stones, 0.88),
+        Surface::Track | Surface::Path => mix(earth, grass, 0.5),
+    };
+    for side in [-1.0f32, 1.0] {
+        // From so far to so far beyond the edge of the road, on that
+        // side, and as high at the near end and at the far one.
+        let beyond = |k: usize, near: f32, far: f32| {
+            if side > 0.0 {
+                (half(k) + near, half(k) + far)
+            } else {
+                (-half(k) - far, -half(k) - near)
+            }
+        };
+        let lifts = |near: f32, far: f32| if side > 0.0 { [near, far] } else { [far, near] };
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, 0.0, shoulder(k)),
+            lifts(0.03, -0.1),
+            |k| (!street(k) && !open(k, side)).then(|| beside(k)),
+        );
+        // A street: its kerb, its pavement up to where the houses may
+        // stand, and the side of it, down to the ground.
+        let here = |k: usize| street(k) && !open(k, side);
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, 0.0, KERB_M),
+            lifts(0.04, PAVEMENT_UP_M),
+            |k| here(k).then_some(kerb),
+        );
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, KERB_M, shoulder(k)),
+            lifts(PAVEMENT_UP_M, PAVEMENT_UP_M),
+            |k| here(k).then_some(pavement),
+        );
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| beyond(k, shoulder(k), shoulder(k) + 0.1),
+            lifts(PAVEMENT_UP_M, -0.1),
+            |k| here(k).then_some(brighten(pavement, 0.9)),
+        );
+    }
+    band_by(
+        &mut m,
+        &points,
+        route.closed,
+        |k| (-half(k), half(k)),
+        [0.04, 0.04],
+        |k| {
+            let made_of = match surface(k) {
+                Surface::Paved => asphalt,
+                Surface::Gravel => stones,
+                Surface::Track | Surface::Path => earth,
+            };
+            Some(brighten(made_of, 0.97 + chance(k as u32, 7) * 0.06))
+        },
+    );
+    // Lines on a road of two lanes, where it has its width: one along
+    // each edge, and dashes in its middle if two cars pass each other on
+    // it without a thought. A single lane has none, and a street leaves
+    // its edges to its kerbs, with a darker gutter along them.
+    let lined = |k: usize| {
+        surface(k) == Surface::Paved
+            && kind(k) == Profile::Lined
+            && kind(k + 1) == Profile::Lined
+            && route.settled(k)
+            && route.settled(k + 1)
+    };
+    for side in [-1.0f32, 1.0] {
+        // From so far to so far inside the edge of the road.
+        let inside = |k: usize, far: f32, near: f32| {
+            if side > 0.0 {
+                (half(k) - far, half(k) - near)
+            } else {
+                (-half(k) + near, -half(k) + far)
+            }
+        };
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| inside(k, 0.42, 0.30),
+            [0.055, 0.055],
+            |k| (lined(k) && !open(k, side)).then_some(paint),
+        );
+        band_by(
+            &mut m,
+            &points,
+            route.closed,
+            |k| inside(k, 0.3, 0.0),
+            [0.045, 0.045],
+            |k| (street(k) && street(k + 1)).then_some(brighten(asphalt, 0.84)),
+        );
+        // Across the mouth of a side road, dashes: whoever comes out of
+        // it gives way.
+        let asphalt_at = |k: &usize| surface(*k) == Surface::Paved && open(*k, side);
+        for k in (0..points.len() - 1).filter(asphalt_at) {
+            let dash = [points[k], points[k].lerp(points[k + 1], 0.5)];
+            let (from, to) = inside(k, 0.42, 0.30);
+            band(&mut m, &dash, false, from, to, [0.055, 0.055], |_| {
+                Some(paint)
+            });
+        }
+    }
+    // A dash every three points.
+    let two_lanes = |k: usize| half(k) > 2.5 - 0.02 && half(k + 1) > 2.5 - 0.02;
+    band(
+        &mut m,
+        &points,
+        route.closed,
+        -0.06,
+        0.06,
+        [0.055, 0.055],
+        |k| (lined(k) && two_lanes(k) && k % 3 == 0).then_some(paint),
+    );
+    // Between the wheels of a track, grass.
+    band(
+        &mut m,
+        &points,
+        route.closed,
+        -0.3,
+        0.3,
+        [0.055, 0.055],
+        |k| (surface(k) == Surface::Track).then_some(brighten(grass, 0.95)),
+    );
+    m
+}
+
+/// How high above the ground each kind of way lies. No two alike: where
+/// two kinds meet, neither shimmers through the other.
+pub fn lift_of(kind: u8) -> f32 {
+    match kind {
+        Way::STREAM => 0.05,
+        Way::PATH => 0.06,
+        Way::TRACK => 0.08,
+        Way::ROAD => 0.10,
+        _ => 0.12,
+    }
+}
+
+/// The asphalt of the route's road, and the gravel of its shoulders; the
+/// kerbs and the pavements of a street.
+pub const ASPHALT: u32 = 0x6a6661;
+pub const VERGE: u32 = 0xa39a7c;
+pub const KERB: u32 = 0xd2ccbe;
+pub const PAVEMENT: u32 = 0xb9b1a2;
+
+/// Which way the route's road goes at one of its points, on the ground.
+pub fn heading(route: &Route, k: usize) -> Vec2 {
+    let n = route.line.len();
+    let (before, after) = if route.closed {
+        ((k + n - 1) % n, (k + 1) % n)
+    } else {
+        (k.saturating_sub(1), (k + 1).min(n - 1))
+    };
+    let (a, b) = (route.line[before], route.line[after]);
+    Vec2::new(b[0] - a[0], b[1] - a[1]).normalize_or(Vec2::X)
+}
+
+/// The other roads, the tracks, the paths and the streams, laid on the
+/// ground.
+///
+/// None is drawn on the route's road: a road, a track or a path stops at
+/// the road's shoulder and goes on beyond it if it crosses; a stream goes
+/// under. A road that opens onto the route's gets a mouth: the route's
+/// asphalt, from the end of the side road's own band to the edge of the
+/// road, at the height of the road.
+pub fn ways(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let road = Corridor::of(route);
+    let line = Line::of(route);
+    let last = route.line.len() - 1;
+    let mut m = FlatMesh::new();
+    // How far inside what the road keeps to itself a point is: its
+    // asphalt and its shoulder, and `more` beyond them. Negative outside.
+    // Beyond the two ends of a road that has ends, nothing is the road's:
+    // what goes on from there is drawn up to it.
+    let kept = |p: Vec2, more: f32| {
+        let Some((d, k, _)) = line.off(p.x, p.y) else {
+            return -1e3;
+        };
+        if !route.closed && (k == 0 || k == last) {
+            let ahead = (p - Vec2::new(route.line[k][0], route.line[k][1])).dot(heading(route, k));
+            if (k == 0 && ahead < 0.0) || (k == last && ahead > 0.0) {
+                return -1e3;
+            }
+        }
+        route.half_width_at(k) + route.shoulder_at(k) + more - d
+    };
+    let on_ground = |p: Vec2, lift: f32| Vec3::new(p.x, g.height(p.x, p.y) + lift, p.y);
+    for (n, way) in route.ways.iter().enumerate() {
+        let stream = way.kind == Way::STREAM;
+        let lift = lift_of(way.kind);
+        let color = match way.kind {
+            // The same asphalt as the route's road: where they join, one road.
+            Way::ROAD => rgb(ASPHALT),
+            Way::MOTORWAY => rgb(0x6c6b6e),
+            Way::TRACK => rgb(0xb8a17b),
+            Way::PATH => rgb(0xa9946f),
+            _ => rgb(0x5b90b4),
+        };
+        // Every few metres, so that the band follows the ground.
+        let mut points: Vec<Vec3> = Vec::new();
+        for (k, pair) in way.points.windows(2).enumerate() {
+            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+            // A stream in shorter pieces: it stops at the road's edge.
+            let piece = if stream { 2.0 } else { 5.0 };
+            let pieces = (a.distance(b) / piece).ceil().max(1.0) as usize;
+            for piece in 0..pieces + usize::from(k + 2 == way.points.len()) {
+                let t = piece as f32 / pieces as f32;
+                let at = a.lerp(b, t);
+                let y = match &way.heights {
+                    Some(heights) if heights.len() == way.points.len() => {
+                        heights[k] + (heights[k + 1] - heights[k]) * t
+                    }
+                    _ => g.height(at.x, at.y),
+                };
+                points.push(Vec3::new(at.x, y, at.y));
+            }
+        }
+        let half = way.width / 2.0;
+        if way.heights.is_some() {
+            band(&mut m, &points, false, -half, half, [lift, lift], |_| {
+                Some(color)
+            });
+            // A bridge has sides.
+            let rail = rgb(0xc9c2b2);
+            for edge in [-half - 0.25, half] {
+                band(
+                    &mut m,
+                    &points,
+                    false,
+                    edge,
+                    edge + 0.25,
+                    [lift + 0.9, lift + 0.9],
+                    |_| Some(rail),
+                );
+            }
+            continue;
+        }
+        // What of it is to be drawn, stretch by stretch, and whether each
+        // end of a stretch is one the road cut.
+        let flat: Vec<Vec2> = points.iter().map(|p| Vec2::new(p.x, p.z)).collect();
+        let mut stretches: Vec<(Vec<Vec2>, [bool; 2])> = Vec::new();
+        if stream {
+            stretches.push((flat, [false; 2]));
+        } else {
+            // Another road keeps a step further back: its mouth starts
+            // there.
+            let more = if way.kind == Way::ROAD { 0.6 } else { 0.0 };
+            let inside: Vec<f32> = flat.iter().map(|p| kept(*p, more)).collect();
+            // The point between two of the way where the road's own
+            // ground begins.
+            let cut = |on: Vec2, off: Vec2| {
+                let (mut a, mut b) = (on, off);
+                for _ in 0..12 {
+                    let middle = (a + b) / 2.0;
+                    if kept(middle, more) > 0.0 {
+                        a = middle;
+                    } else {
+                        b = middle;
+                    }
+                }
+                b
+            };
+            let mut current: Option<(Vec<Vec2>, [bool; 2])> = None;
+            for k in 0..flat.len() {
+                if inside[k] > 0.0 {
+                    if let Some((mut stretch, mut ends)) = current.take() {
+                        stretch.push(cut(flat[k], flat[k - 1]));
+                        ends[1] = true;
+                        stretches.push((stretch, ends));
+                    }
+                    continue;
+                }
+                let (stretch, _) = current.get_or_insert_with(|| {
+                    if k > 0 {
+                        (vec![cut(flat[k - 1], flat[k])], [true, false])
+                    } else {
+                        (Vec::new(), [false; 2])
+                    }
+                });
+                stretch.push(flat[k]);
+            }
+            stretches.extend(current);
+        }
+        for (stretch, cuts) in &stretches {
+            let count = stretch.len();
+            if count < 2 {
+                continue;
+            }
+            // Each edge on its own ground: the band leans with the slope.
+            // Round a bend it is as wide as on the straight.
+            let mut edges = Vec::with_capacity(count);
+            for k in 0..count {
+                let before = (stretch[k] - stretch[k.saturating_sub(1)]).normalize_or_zero();
+                let after = (stretch[(k + 1).min(count - 1)] - stretch[k]).normalize_or_zero();
+                let along = (before + after).normalize_or(Vec2::X);
+                let wider = if before == Vec2::ZERO || after == Vec2::ZERO {
+                    1.0
+                } else {
+                    (1.0 / ((1.0 + before.dot(after)) / 2.0).max(1e-3).sqrt()).min(1.5)
+                };
+                let right = Vec2::new(-along.y, along.x) * half * wider;
+                edges.push((
+                    on_ground(stretch[k] - right, lift),
+                    on_ground(stretch[k] + right, lift),
+                ));
+            }
+            for (k, pair) in edges.windows(2).enumerate() {
+                // A stream goes under the road, never over it.
+                let middle = (stretch[k] + stretch[k + 1]) / 2.0;
+                if stream && road.covers(middle, half) {
+                    continue;
+                }
+                m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
+            }
+            if way.kind != Way::ROAD {
+                continue;
+            }
+            // Dashes in the middle of a road that has two lanes and the
+            // width for them.
+            if way.lanes.is_some_and(|lanes| lanes >= 2) && way.width >= 5.0 {
+                for k in (0..count - 1).step_by(3) {
+                    let (a, b) = (stretch[k], stretch[k + 1]);
+                    let across = (b - a).perp().normalize_or_zero() * 0.06;
+                    let corner = |p: Vec2| on_ground(p, lift + 0.015);
+                    m.quad_facing(
+                        corner(a - across),
+                        corner(a + across),
+                        corner(b + across),
+                        corner(b - across),
+                        Vec3::Y,
+                        rgb(0xe8e2d2),
+                    );
+                }
+            }
+            // Where the road cut another road, its mouth.
+            for (end, cut) in [(0, cuts[0]), (count - 1, cuts[1])] {
+                let throat = |mouth: &&Mouth| Vec2::from(mouth.throat).distance(stretch[end]);
+                let nearest = route
+                    .mouths
+                    .iter()
+                    .filter(|mouth| mouth.way == n)
+                    .min_by(|a, b| throat(a).total_cmp(&throat(b)));
+                if let Some(mouth) = nearest.filter(|mouth| cut && throat(mouth) < 4.0) {
+                    open_mouth(&mut m, route, mouth, edges[end], color);
+                }
+            }
+        }
+    }
+    patches(&mut m, route);
+    m
+}
+
+/// The mouth of a side road: the ground between the end of its band and
+/// the edge of the route's road, over the stretch of that edge it opens.
+/// It is made of the road's asphalt where the road has some, at the
+/// height of the road along its edge, and comes down to the side road's
+/// own. On each side of it, the end of the shoulder it interrupts.
+pub fn open_mouth(
+    m: &mut FlatMesh,
+    route: &Route,
+    mouth: &Mouth,
+    end: (Vec3, Vec3),
+    own: [f32; 4],
+) {
+    let (from, to) = mouth.points;
+    // A point of the road's edge, or `out` metres beyond it.
+    let edge = |k: usize, out: f32, lift: f32| {
+        let p = route.line[k];
+        let along = heading(route, k);
+        let right = Vec2::new(-along.y, along.x) * mouth.side;
+        let at = Vec2::new(p[0], p[1]) + right * (route.half_width_at(k) + out);
+        Vec3::new(at.x, p[2] + lift, at.y)
+    };
+    let paved = route.surfaces[mouth.index.min(route.surfaces.len() - 1)] == Surface::Paved;
+    let color = if paved { rgb(ASPHALT) } else { own };
+    let edges: Vec<Vec3> = (from..=to).map(|k| edge(k, 0.0, 0.04)).collect();
+    let (Some(first), Some(last)) = (edges.first().copied(), edges.last().copied()) else {
+        return;
+    };
+    // The two corners of the band's end: the one by the first point of
+    // the stretch, and the other.
+    let (near, far) = if end.0.distance(first) <= end.1.distance(first) {
+        end
+    } else {
+        (end.1, end.0)
+    };
+    let middle = (near + far) / 2.0;
+    for pair in edges.windows(2) {
+        m.tri_facing(middle, pair[0], pair[1], Vec3::Y, color);
+    }
+    m.tri_facing(middle, near, first, Vec3::Y, color);
+    m.tri_facing(middle, last, far, Vec3::Y, color);
+    if paved {
+        // The end of the shoulder, or of the pavement, on each side.
+        let ends = [(first, from, near), (last, to, far)];
+        for (corner, k, band) in ends {
+            let (lift, color) = if route.street_at(k) {
+                (PAVEMENT_UP_M, rgb(PAVEMENT))
+            } else {
+                (-0.1, rgb(VERGE))
+            };
+            let outer = edge(k, route.shoulder_at(k), lift);
+            m.tri_facing(corner, outer, band, Vec3::Y, color);
+        }
+    }
+}
+
+/// Where ways end together, a patch of ground fills the corner their
+/// square ends leave open: as wide as the widest of them, and made of it.
+pub fn patches(m: &mut FlatMesh, route: &Route) {
+    let g = &route.grid;
+    let joins = |way: &Way| way.kind != Way::STREAM && way.heights.is_none();
+    let mut ends: Near<(usize, [f32; 2])> = Near::new();
+    for (n, way) in route.ways.iter().enumerate().filter(|(_, way)| joins(way)) {
+        for end in [way.points.first(), way.points.last()]
+            .into_iter()
+            .flatten()
+        {
+            ends.add(end[0], end[1], (n, *end));
+        }
+    }
+    for (n, way) in route.ways.iter().enumerate().filter(|(_, way)| joins(way)) {
+        for end in [way.points.first(), way.points.last()]
+            .into_iter()
+            .flatten()
+        {
+            let here = Vec2::from(*end);
+            // The others that end here; the widest of all makes the patch,
+            // and the first of them draws it.
+            let others: Vec<usize> = ends
+                .around(end[0], end[1])
+                .filter(|(other, at)| *other != n && Vec2::from(*at).distance(here) < 1.5)
+                .map(|(other, _)| other)
+                .collect();
+            let wider = |a: usize, b: usize| {
+                let (wa, wb) = (route.ways[a].width, route.ways[b].width);
+                wa > wb || (wa == wb && a < b)
+            };
+            if others.is_empty() || others.iter().any(|other| wider(*other, n)) {
+                continue;
+            }
+            let (radius, lift) = (way.width / 2.0, lift_of(way.kind));
+            let color = match way.kind {
+                Way::ROAD => rgb(ASPHALT),
+                Way::MOTORWAY => rgb(0x6c6b6e),
+                Way::TRACK => rgb(0xb8a17b),
+                _ => rgb(0xa9946f),
+            };
+            let around: Vec<Vec3> = (0..8)
+                .map(|k| {
+                    let turn = k as f32 / 8.0 * std::f32::consts::TAU;
+                    let at = here + Vec2::new(turn.cos(), turn.sin()) * radius;
+                    Vec3::new(at.x, g.height(at.x, at.y) + lift, at.y)
+                })
+                .collect();
+            let centre = Vec3::new(here.x, g.height(here.x, here.y) + lift, here.y);
+            for k in 0..8 {
+                m.tri_facing(centre, around[k], around[(k + 1) % 8], Vec3::Y, color);
+            }
+        }
+    }
+}
+
+/// The street lamps of the villages: every thirty metres along a street,
+/// on one side then the other, at the kerb, their arm over the road five
+/// metres up. The posts, and apart the lamps, which glow at night.
+/// The lamps along the streets: their posts, their heads, and where their
+/// light comes from.
+pub fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh, Vec<Vec3>) {
+    let (mut posts, mut heads, mut lights) = (FlatMesh::new(), FlatMesh::new(), Vec::new());
+    let every = (30.0 / route.step().max(0.5)).round().max(1.0) as usize;
+    let (grey, last) = (rgb(0x5a5e64), route.line.len() - 1);
+    for (n, k) in (0..route.line.len()).step_by(every).enumerate() {
+        let side = if n % 2 == 0 { 1.0 } else { -1.0 };
+        if !route.street_at(k) || (k.saturating_sub(2)..=k + 2).any(|at| route.in_mouth(at, side)) {
+            continue;
+        }
+        let (a, b) = (
+            route.line[k.saturating_sub(1)],
+            route.line[(k + 1).min(last)],
+        );
+        let ahead = Vec3::new(b[0] - a[0], 0.0, b[1] - a[1]).normalize_or(Vec3::X);
+        let out = Vec3::new(-ahead.z, 0.0, ahead.x) * side;
+        let beside = route.beside(k);
+        let p = route.line[k];
+        // On the kerb, between the road and where people walk.
+        let foot = Vec3::new(p[0], p[2] + beside.raised, p[1]) + out * (beside.edge + 0.12);
+        let top = foot + Vec3::Y * 5.2;
+        let over = top - out * 1.1;
+        posts.beam(foot, top, 0.12, grey);
+        posts.beam(top, over + out * 0.1, 0.08, grey);
+        let turn = Quat::from_rotation_arc(Vec3::X, out);
+        posts.cuboid(
+            over - Vec3::Y * 0.06,
+            Vec3::new(0.32, 0.07, 0.16),
+            turn,
+            grey,
+        );
+        heads.cuboid(
+            over - Vec3::Y * 0.14,
+            Vec3::new(0.28, 0.025, 0.13),
+            turn,
+            [1.0; 4],
+        );
+        lights.push(over - Vec3::Y * 0.25);
+    }
+    (posts, heads, lights)
+}
+
+/// Where the light of lit windows falls: a little in front of each side
+/// of a house that has some, one for the windows a few metres apart.
+pub fn lights_of(windows: &FlatMesh) -> Vec<Vec3> {
+    let mut sides: std::collections::BTreeMap<(i32, i32, i32), (Vec3, Vec3, f32)> =
+        std::collections::BTreeMap::new();
+    for (middle, facing) in windows.quad_middles() {
+        let key = (
+            (middle.x / 6.0).floor() as i32,
+            (middle.z / 6.0).floor() as i32,
+            (facing.z.atan2(facing.x) / std::f32::consts::FRAC_PI_2).round() as i32,
+        );
+        let side = sides.entry(key).or_insert((Vec3::ZERO, Vec3::ZERO, 0.0));
+        side.0 += middle;
+        side.1 += facing;
+        side.2 += 1.0;
+    }
+    sides
+        .into_values()
+        .map(|(sum, facing, n)| sum / n + facing.normalize_or_zero() * 1.6)
+        .collect()
+}
+
+/// A few clouds over the country, flat underneath.
+pub fn clouds(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let centre = Vec3::new(
+        g.x0 + g.nx as f32 * g.cell / 2.0,
+        0.0,
+        g.z0 + g.nz as f32 * g.cell / 2.0,
+    );
+    let (white, shade) = (rgb(0xfbf8f1), rgb(0xd9d6d2));
+    let mut m = FlatMesh::new();
+    for n in 0..34u32 {
+        let turn = chance(n, 21) * std::f32::consts::TAU;
+        let away = 600.0 + chance(n, 22).sqrt() * 4200.0;
+        let at = centre
+            + Vec3::new(
+                turn.cos() * away,
+                330.0 + chance(n, 23) * 260.0,
+                turn.sin() * away,
+            );
+        let size = 70.0 + chance(n, 24) * 110.0;
+        for puff in 0..4u32 {
+            let aside = Vec3::new(
+                (chance(n, 30 + puff) - 0.5) * size * 2.2,
+                chance(n, 40 + puff) * size * 0.18,
+                (chance(n, 50 + puff) - 0.5) * size * 1.1,
+            );
+            let radius = size * (0.55 + chance(n, 60 + puff) * 0.5);
+            m.icosahedron(
+                at + aside,
+                Vec3::new(radius, radius * 0.38, radius * 0.8),
+                shade,
+                white,
+            );
+        }
+    }
+    m
+}
+
+/// The clouds the weather adds to a fine day's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// As many again, and more.
+    More,
+    /// A low grey sheet over all of the sky.
+    Sheet,
+}
+
+pub fn more_clouds(route: &Route, layer: Layer) -> FlatMesh {
+    let g = &route.grid;
+    let centre = Vec3::new(
+        g.x0 + g.nx as f32 * g.cell / 2.0,
+        0.0,
+        g.z0 + g.nz as f32 * g.cell / 2.0,
+    );
+    let (count, low, high, white, shade) = match layer {
+        Layer::More => (90u32, 330.0, 280.0, rgb(0xf4f2ee), rgb(0xc9c8c8)),
+        Layer::Sheet => (230, 250.0, 120.0, rgb(0xc4c6ca), rgb(0x9a9ea5)),
+    };
+    let first = if layer == Layer::More { 1000 } else { 2000 };
+    let mut m = FlatMesh::new();
+    for n in first..first + count {
+        let turn = chance(n, 21) * std::f32::consts::TAU;
+        let away = chance(n, 22).sqrt() * 4800.0;
+        let at = centre
+            + Vec3::new(
+                turn.cos() * away,
+                low + chance(n, 23) * high,
+                turn.sin() * away,
+            );
+        let size = match layer {
+            Layer::More => 70.0 + chance(n, 24) * 120.0,
+            Layer::Sheet => 220.0 + chance(n, 24) * 160.0,
+        };
+        for puff in 0..3u32 {
+            let aside = Vec3::new(
+                (chance(n, 30 + puff) - 0.5) * size * 2.0,
+                chance(n, 40 + puff) * size * 0.12,
+                (chance(n, 50 + puff) - 0.5) * size * 1.2,
+            );
+            let radius = size * (0.6 + chance(n, 60 + puff) * 0.45);
+            m.icosahedron(
+                at + aside,
+                Vec3::new(radius, radius * 0.3, radius * 0.85),
+                shade,
+                white,
+            );
+        }
+    }
+    m
+}
+
+/// A flat face of four corners, seen from outside `inside`.
+pub fn face(m: &mut FlatMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3, inside: Vec3, color: [f32; 4]) {
+    m.tri_outward(a, b, c, inside, color);
+    m.tri_outward(a, c, d, inside, color);
+}
+
+/// The colour of a window's glass: what a lit window is told by.
+pub const GLASS: u32 = 0x3f4c5a;
+
+/// The windows, shutters and door of a wall from `from` to `to` (at the
+/// foot of the wall), `tall` high, seen from the side `out` points to.
+pub fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, kind: u8, n: u32) {
+    let length = from.distance(to);
+    let along = (to - from) / length.max(1e-3);
+    let (glass, door) = (rgb(GLASS), rgb(0x6b4a34));
+    let shutters = [0x7f97aa, 0x6b8c6d, 0x8c4d3c, 0xd9d2c0, 0x5d7186].map(rgb);
+    let shutter = shutters[(chance(n, 11) * shutters.len() as f32) as usize % shutters.len()];
+    let pane =
+        |m: &mut FlatMesh, centre: f32, foot: f32, width: f32, height: f32, color: [f32; 4]| {
+            let a = from + along * (centre - width / 2.0) + Vec3::Y * foot + out * 0.05;
+            let b = a + along * width;
+            m.quad_facing(a, b, b + Vec3::Y * height, a + Vec3::Y * height, out, color);
+        };
+    let church = matches!(kind, Building::CHURCH | Building::CHAPEL);
+    let (spacing, width, height, storey) = if church {
+        (5.0, 0.9, (tall * 0.5).min(4.5), tall)
+    } else {
+        (3.3, 1.0, 1.25, 2.8)
+    };
+    let columns = (length / spacing).floor() as u32;
+    let storeys = ((tall - 0.6) / storey).floor().clamp(1.0, 4.0) as u32;
+    if columns == 0 || tall < 2.4 {
+        return;
+    }
+    // One door per house, on a wall chosen by the house itself.
+    let door_at = (!church && chance(n, 12) < 0.55)
+        .then(|| (chance(n, 13) * columns as f32) as u32 % columns);
+    for column in 0..columns {
+        let centre = (column as f32 + 0.5) / columns as f32 * length;
+        for level in 0..storeys {
+            let foot = 0.4
+                + if church {
+                    tall * 0.3
+                } else {
+                    0.95 + level as f32 * storey
+                };
+            if foot + height > tall + 0.3 {
+                continue;
+            }
+            if level == 0 && door_at == Some(column) {
+                pane(m, centre, 0.4, 1.0, 2.1, door);
+                continue;
+            }
+            pane(m, centre, foot, width, height, glass);
+            if !church {
+                for side in [-1.0, 1.0] {
+                    pane(
+                        m,
+                        centre + side * (width / 2.0 + 0.2),
+                        foot,
+                        0.36,
+                        height,
+                        shutter,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Cuts a simple outline into triangles: ears off, one at a time.
+pub fn triangles_of(outline: &[Vec2]) -> Vec<[Vec2; 3]> {
+    let turn = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
+    let mut ring: Vec<Vec2> = outline.to_vec();
+    let area: f32 = (0..ring.len())
+        .map(|k| ring[k].perp_dot(ring[(k + 1) % ring.len()]))
+        .sum();
+    if area < 0.0 {
+        ring.reverse();
+    }
+    let mut out = Vec::new();
+    while ring.len() > 3 {
+        let count = ring.len();
+        let ear = (0..count).find(|&k| {
+            let (a, b, c) = (
+                ring[(k + count - 1) % count],
+                ring[k],
+                ring[(k + 1) % count],
+            );
+            turn(a, b, c) > 1e-4
+                && !ring.iter().any(|&p| {
+                    p != a
+                        && p != b
+                        && p != c
+                        && turn(a, b, p) >= 0.0
+                        && turn(b, c, p) >= 0.0
+                        && turn(c, a, p) >= 0.0
+                })
+        });
+        // An outline that crosses itself has no ear left: stop there.
+        let Some(k) = ear else { break };
+        out.push([
+            ring[(k + count - 1) % count],
+            ring[k],
+            ring[(k + 1) % count],
+        ]);
+        ring.remove(k);
+    }
+    if ring.len() == 3 {
+        out.push([ring[0], ring[1], ring[2]]);
+    }
+    out
+}
+
+/// A building. One whose outline is close to a rectangle is a house of
+/// cards: a box turned like its longest wall, under a roof with two
+/// slopes. One with wings or a yard keeps its outline, under a flat roof.
+/// Close to the road, walls have their windows.
+pub fn building(
+    m: &mut FlatMesh,
+    g: &Grid,
+    road: &Corridor,
+    b: &Building,
+    n: u32,
+    close: bool,
+    climate: Climate,
+) {
+    let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
+    if outline.len() < 3 {
+        return;
+    }
+    let count = outline.len();
+    let (mut axis, mut longest, mut area) = (Vec2::X, 0.0f32, 0.0f32);
+    for k in 0..count {
+        let (a, c) = (outline[k], outline[(k + 1) % count]);
+        area += a.perp_dot(c);
+        if a.distance(c) > longest {
+            longest = a.distance(c);
+            axis = (c - a) / longest.max(1e-3);
+        }
+    }
+    let clockwise = area < 0.0;
+    let area = area.abs() / 2.0;
+    let across = Vec2::new(-axis.y, axis.x);
+    let (mut u, mut v) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+    for p in &outline {
+        u = [u[0].min(p.dot(axis)), u[1].max(p.dot(axis))];
+        v = [v[0].min(p.dot(across)), v[1].max(p.dot(across))];
+    }
+    let (hu, hv) = ((u[1] - u[0]) / 2.0, (v[1] - v[0]) / 2.0);
+    if hu < 0.8 || hv < 0.8 {
+        return;
+    }
+    let flat = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+    let pick = |colors: &[u32], salt: u32| {
+        rgb(colors[(chance(n, salt) * colors.len() as f32) as usize % colors.len()])
+    };
+    let south = climate == Climate::Mediterranean;
+    let (walls, roof, pitch) = match b.0 {
+        // In the south: stone under round tiles, and whitewashed houses
+        // under roofs that slope little.
+        Building::CHURCH | Building::CHAPEL if south => (rgb(0xd9c9a3), rgb(0xb0623f), 0.6),
+        Building::HOUSE if south => (
+            pick(&[0xf4f0e6, 0xf7f3ea, 0xeee6d6, 0xf2ece0, 0xe6d3ae], 1),
+            pick(&[0xb8623f, 0xa9573a, 0xc06c45, 0x9c5236], 2),
+            0.42,
+        ),
+        Building::CHURCH | Building::CHAPEL => (rgb(0xdccfb0), rgb(0x5f6672), 1.15),
+        Building::CASTLE => (rgb(0xe8dcc0), rgb(0x596070), 0.9),
+        Building::TOWER => (rgb(0xd5c8a8), rgb(0x6b5a4c), 1.4),
+        Building::BARN => (
+            pick(&[0xcfc7b2, 0xb9b3a4, 0xa58a68, 0xd8cdb4], 1),
+            pick(&[0x8e9499, 0x6f8a6c, 0x9a6b4c, 0x7d8388], 2),
+            0.28,
+        ),
+        Building::SHED => (
+            pick(&[0xb39672, 0xcfc4ac, 0x9f8463], 1),
+            pick(&[0x8a8f93, 0x8a5a44, 0x6f7578], 2),
+            0.3,
+        ),
+        _ => (
+            pick(&[0xeadfc6, 0xdccdae, 0xf1e9da, 0xe3c9a0, 0xd9cdb8], 1),
+            pick(&[0xa95e41, 0x9b5239, 0x8b5a45, 0xb0694a, 0x5d6470], 2),
+            0.75,
+        ),
+    };
+    // A church's height is its steeple's, which stands on its own.
+    let tall = if matches!(b.0, Building::CHURCH | Building::CHAPEL) {
+        b.1.min(10.5)
+    } else {
+        b.1
+    };
+    let windows = close && !matches!(b.0, Building::BARN | Building::SHED);
+    let ground = outline
+        .iter()
+        .map(|c| g.height(c.x, c.y))
+        .fold(f32::MAX, f32::min)
+        - 0.4;
+    let eaves = ground + 0.4 + tall;
+    let filled = area / (4.0 * hu * hv);
+    let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
+    // The ridge runs the long way.
+    let (along, side, ha, hs) = if hu >= hv {
+        (axis, across, hu, hv)
+    } else {
+        (across, axis, hv, hu)
+    };
+    let corners = [
+        centre - along * ha - side * hs,
+        centre + along * ha - side * hs,
+        centre + along * ha + side * hs,
+        centre - along * ha + side * hs,
+    ];
+    let rise = if b.0 == Building::HOUSE {
+        (hs * pitch).min(4.2)
+    } else {
+        hs * pitch
+    };
+    // A box under two slopes stands for a house whose outline is one, or
+    // nearly, as long as the box keeps off the road. Any other house has
+    // its walls where they really are.
+    let compact = filled >= 0.72;
+    let boxed = compact
+        && corners
+            .iter()
+            .all(|corner| to_outline(&outline, *corner) < BOX_SLACK_M)
+        && !(0..4).any(|k| road.covers_wall(corners[k], corners[(k + 1) % 4], 0.2));
+    if !boxed {
+        for k in 0..count {
+            let (a, c) = (outline[k], outline[(k + 1) % count]);
+            let edge = c - a;
+            if edge.length() < 0.3 {
+                continue;
+            }
+            let side = if clockwise { -1.0 } else { 1.0 };
+            let out = Vec3::new(edge.y, 0.0, -edge.x).normalize_or(Vec3::X) * side;
+            let wall = brighten(
+                walls,
+                0.92 + 0.08 * out.dot(Vec3::new(-0.6, 0.0, 0.5)).abs(),
+            );
+            m.quad_facing(
+                flat(a, ground),
+                flat(c, ground),
+                flat(c, eaves),
+                flat(a, eaves),
+                out,
+                wall,
+            );
+            if windows {
+                openings(
+                    m,
+                    flat(a, ground),
+                    flat(c, ground),
+                    tall,
+                    out,
+                    b.0,
+                    n + k as u32,
+                );
+            }
+        }
+        if compact {
+            // Not quite a box: a slope above each wall, up to a ridge
+            // that runs the long way through the middle of the house.
+            let middle = middle_of(&outline);
+            let reach = (ha - hs).max(0.0) * 0.9;
+            let on_ridge = |p: Vec2| {
+                flat(
+                    middle + along * (p - middle).dot(along).clamp(-reach, reach),
+                    eaves + rise,
+                )
+            };
+            let inside = flat(middle, ground);
+            for k in 0..count {
+                let (a, c) = (outline[k], outline[(k + 1) % count]);
+                let shade = if ((a + c) / 2.0 - middle).dot(side) < 0.0 {
+                    0.9
+                } else {
+                    1.0
+                };
+                face(
+                    m,
+                    flat(a, eaves),
+                    flat(c, eaves),
+                    on_ridge(c),
+                    on_ridge(a),
+                    inside,
+                    brighten(roof, shade),
+                );
+            }
+        } else {
+            // Wings, a yard: a flat roof over the outline as it is.
+            for [a, c, d] in triangles_of(&outline) {
+                m.tri_facing(
+                    flat(a, eaves),
+                    flat(c, eaves),
+                    flat(d, eaves),
+                    Vec3::Y,
+                    roof,
+                );
+            }
+        }
+        return;
+    }
+    let inside = flat(centre, ground + tall / 2.0);
+    let low: Vec<Vec3> = corners.iter().map(|c| flat(*c, ground)).collect();
+    let high: Vec<Vec3> = corners.iter().map(|c| flat(*c, eaves)).collect();
+    for k in 0..4 {
+        let l = (k + 1) % 4;
+        // A wall in the shade of its own house is a little darker.
+        let wall = brighten(walls, if k % 2 == 0 { 1.0 } else { 0.93 });
+        face(m, low[k], low[l], high[l], high[k], inside, wall);
+        if windows {
+            let out = ((low[k] + low[l]) / 2.0 - inside)
+                .with_y(0.0)
+                .normalize_or(Vec3::X);
+            openings(m, low[k], low[l], tall, out, b.0, n + k as u32);
+        }
+    }
+    let ridge = [
+        flat(centre - along * ha, eaves + rise),
+        flat(centre + along * ha, eaves + rise),
+    ];
+    face(m, high[0], high[1], ridge[1], ridge[0], inside, roof);
+    face(
+        m,
+        high[3],
+        high[2],
+        ridge[1],
+        ridge[0],
+        inside,
+        brighten(roof, 0.9),
+    );
+    m.tri_outward(high[0], high[3], ridge[0], inside, walls);
+    m.tri_outward(high[1], high[2], ridge[1], inside, walls);
+}
+
+pub fn buildings(route: &Route) -> FlatMesh {
+    let near = Nearness::of(route);
+    let road = Corridor::of(route);
+    let mut m = FlatMesh::new();
+    for (n, b) in route.buildings.iter().enumerate() {
+        let close = b.2.first().is_some_and(|p| near.within(p[0], p[1], 130.0));
+        building(
+            &mut m,
+            &route.grid,
+            &road,
+            b,
+            n as u32 * 7,
+            close,
+            route.climate,
+        );
+    }
+    m
+}
+
+/// A lump with twelve faces: the crown of a tree seen from afar.
+pub fn lump(
+    m: &mut FlatMesh,
+    centre: Vec3,
+    radius: f32,
+    height: f32,
+    color: [f32; 4],
+    top: [f32; 4],
+) {
+    const SIDES: usize = 6;
+    let ring: [Vec3; SIDES] = std::array::from_fn(|k| {
+        let a = k as f32 / SIDES as f32 * std::f32::consts::TAU;
+        centre + Vec3::new(a.cos() * radius, 0.0, a.sin() * radius)
+    });
+    let (up, down) = (
+        centre + Vec3::Y * height * 0.8,
+        centre - Vec3::Y * height * 0.55,
+    );
+    for k in 0..SIDES {
+        let (a, b) = (ring[k], ring[(k + 1) % SIDES]);
+        m.tri_outward(a, b, up, centre, if k % 3 == 0 { top } else { color });
+        m.tri_outward(a, b, down, centre, brighten(color, 0.82));
+    }
+}
+
+pub fn trees(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let near = Nearness::of(route);
+    let mut m = FlatMesh::new();
+    let trunk = rgb(0x7d5638);
+    let leaves = [0x4f7a3a, 0x5f8f3e, 0x3f6b3a, 0x76a144, 0x658f3c].map(rgb);
+    let (pine, hedge, light) = (rgb(0x2f5d3a), rgb(0x4d7a3c), rgb(0xb5d36b));
+    let (umbrella, olive) = (rgb(0x41693a), rgb(0x86956a));
+    for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
+        let n = n as u32;
+        let base = Vec3::new(x, g.height(x, z) - 0.25, z);
+        let close = near.within(x, z, TREES_NEAR_M);
+        let turn = chance(n, 3) * 3.0;
+        match kind {
+            Tree::CONIFER => {
+                let radius = (height * 0.2).clamp(1.6, 4.5);
+                if close {
+                    m.beam(
+                        base,
+                        base + Vec3::Y * height * 0.25,
+                        height * 0.035 + 0.15,
+                        trunk,
+                    );
+                    for (k, (r, h, lift)) in
+                        [(1.0, 0.5, 0.18), (0.75, 0.45, 0.42), (0.5, 0.4, 0.62)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        m.cone(
+                            base + Vec3::Y * height * lift,
+                            radius * r,
+                            height * h,
+                            6,
+                            turn + k as f32,
+                            mix(pine, light, 0.07 * k as f32),
+                        );
+                    }
+                } else {
+                    m.cone(
+                        base + Vec3::Y * height * 0.12,
+                        radius,
+                        height * 0.9,
+                        5,
+                        turn,
+                        pine,
+                    );
+                }
+            }
+            Tree::PINE => {
+                // A bare trunk and a wide, flat crown.
+                let radius = (height * 0.42).clamp(2.2, 5.5);
+                let crown = base + Vec3::Y * (height - radius * 0.3);
+                let color = brighten(umbrella, 0.9 + chance(n, 4) * 0.2);
+                if close {
+                    m.beam(base, crown, height * 0.03 + 0.18, trunk);
+                    m.icosahedron(
+                        crown,
+                        Vec3::new(radius, radius * 0.42, radius),
+                        color,
+                        mix(color, light, 0.3),
+                    );
+                } else {
+                    lump(
+                        &mut m,
+                        crown,
+                        radius,
+                        radius * 0.45,
+                        color,
+                        mix(color, light, 0.25),
+                    );
+                }
+            }
+            Tree::OLIVE => {
+                // Low, round and grey-green.
+                let color = brighten(olive, 0.9 + chance(n, 4) * 0.2);
+                let crown = base + Vec3::Y * height * 0.62;
+                if close {
+                    m.beam(base, crown, 0.32, trunk);
+                }
+                lump(
+                    &mut m,
+                    crown,
+                    height * 0.5,
+                    height * 0.42,
+                    color,
+                    mix(color, light, 0.25),
+                );
+            }
+            Tree::HEDGE => {
+                let color = brighten(hedge, 0.9 + chance(n, 4) * 0.2);
+                // Down to the ground: a bush has no trunk to stand on.
+                let radius = (height * 0.45).clamp(1.2, 3.2);
+                lump(
+                    &mut m,
+                    base + Vec3::Y * (0.25 + height * 0.36),
+                    radius,
+                    height * 0.66,
+                    color,
+                    mix(color, light, 0.3),
+                );
+            }
+            _ => {
+                let color = leaves[(chance(n, 5) * leaves.len() as f32) as usize % leaves.len()];
+                let (height, radius) = if kind == Tree::ORCHARD {
+                    (height, 1.7)
+                } else {
+                    (height, (height * 0.3).clamp(2.0, 6.5))
+                };
+                let crown = base + Vec3::Y * (height - radius * 0.85);
+                if close {
+                    m.beam(base, crown, height * 0.03 + 0.2, trunk);
+                    m.icosahedron(
+                        crown,
+                        Vec3::new(radius, radius * 0.88, radius),
+                        color,
+                        mix(color, light, 0.45),
+                    );
+                } else {
+                    lump(
+                        &mut m,
+                        crown,
+                        radius,
+                        radius * 0.9,
+                        color,
+                        mix(color, light, 0.35),
+                    );
+                }
+            }
+        }
+    }
+    m
+}
+
+/// A column with `sides` faces, from one radius at its foot to another at
+/// its top, closed above.
+pub fn column(
+    m: &mut FlatMesh,
+    foot: Vec3,
+    radii: [f32; 2],
+    height: f32,
+    sides: u32,
+    color: [f32; 4],
+) {
+    let at = |k: u32, radius: f32, y: f32| {
+        let a = k as f32 / sides as f32 * std::f32::consts::TAU;
+        foot + Vec3::new(a.cos() * radius, y, a.sin() * radius)
+    };
+    let inside = foot + Vec3::Y * height / 2.0;
+    let top = foot + Vec3::Y * height;
+    for k in 0..sides {
+        let shade = brighten(
+            color,
+            0.88 + 0.12
+                * (k as f32 / sides as f32 * std::f32::consts::TAU)
+                    .cos()
+                    .abs(),
+        );
+        face(
+            m,
+            at(k, radii[0], 0.0),
+            at(k + 1, radii[0], 0.0),
+            at(k + 1, radii[1], height),
+            at(k, radii[1], height),
+            inside,
+            shade,
+        );
+        m.tri_outward(
+            at(k, radii[1], height),
+            at(k + 1, radii[1], height),
+            top,
+            inside,
+            color,
+        );
+    }
+}
+
+/// What stands out above the fields: pylons and their lines, water
+/// towers, steeples, crosses.
+pub fn landmarks(route: &Route) -> FlatMesh {
+    let g = &route.grid;
+    let mut m = FlatMesh::new();
+    let on_ground = |x: f32, z: f32| Vec3::new(x, g.height(x, z) - 0.2, z);
+    let (steel, concrete, stone, slate) =
+        (rgb(0x8d949b), rgb(0xd3ccbf), rgb(0xdccfb0), rgb(0x5f6672));
+    let mut pylons: Vec<(Vec3, f32)> = Vec::new();
+    for mark in &route.landmarks {
+        let foot = on_ground(mark.x, mark.z);
+        let h = mark.height.max(2.0);
+        match mark.kind.as_str() {
+            "pylon" => {
+                // Four legs leaning in, and three arms.
+                let top = foot + Vec3::Y * h;
+                for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                    m.beam(
+                        foot + Vec3::new(dx * 3.2, 0.0, dz * 3.2),
+                        top + Vec3::new(dx * 0.5, 0.0, dz * 0.5),
+                        0.35,
+                        steel,
+                    );
+                }
+                for level in [0.72, 0.86, 1.0] {
+                    let arm = if level == 0.86 { 7.0 } else { 5.0 };
+                    m.beam(
+                        top.with_y(foot.y + h * level) - Vec3::X * arm,
+                        top.with_y(foot.y + h * level) + Vec3::X * arm,
+                        0.3,
+                        steel,
+                    );
+                }
+                pylons.push((foot, h));
+            }
+            "water_tower" => {
+                column(&mut m, foot, [3.0, 2.6], h * 0.68, 8, concrete);
+                column(
+                    &mut m,
+                    foot + Vec3::Y * h * 0.68,
+                    [3.2, 7.0],
+                    h * 0.2,
+                    8,
+                    concrete,
+                );
+                column(
+                    &mut m,
+                    foot + Vec3::Y * h * 0.88,
+                    [7.0, 6.4],
+                    h * 0.12,
+                    8,
+                    brighten(concrete, 0.95),
+                );
+            }
+            "steeple" => {
+                let tower = h * 0.55;
+                m.cuboid(
+                    foot + Vec3::Y * tower / 2.0,
+                    Vec3::new(2.6, tower / 2.0, 2.6),
+                    Quat::IDENTITY,
+                    stone,
+                );
+                m.cone(
+                    foot + Vec3::Y * tower,
+                    3.4,
+                    h - tower,
+                    4,
+                    std::f32::consts::FRAC_PI_4,
+                    slate,
+                );
+            }
+            "cross" => {
+                let stone = rgb(0xc9c2b2);
+                m.cuboid(
+                    foot + Vec3::Y * 0.4,
+                    Vec3::new(0.6, 0.4, 0.6),
+                    Quat::IDENTITY,
+                    stone,
+                );
+                m.beam(
+                    foot + Vec3::Y * 0.8,
+                    foot + Vec3::Y * (h + 0.8),
+                    0.22,
+                    stone,
+                );
+                m.beam(
+                    foot + Vec3::new(-0.7, h * 0.72 + 0.8, 0.0),
+                    foot + Vec3::new(0.7, h * 0.72 + 0.8, 0.0),
+                    0.2,
+                    stone,
+                );
+            }
+            "chimney" => column(&mut m, foot, [1.3, 0.9], h, 6, rgb(0xa5694c)),
+            "lighthouse" => {
+                // A white tower, a gallery, and the lantern under its cap.
+                let (white, dark) = (rgb(0xf3efe4), rgb(0x3d4650));
+                column(&mut m, foot, [2.4, 1.7], h * 0.78, 8, white);
+                column(&mut m, foot + Vec3::Y * h * 0.78, [2.3, 2.3], 0.35, 8, dark);
+                column(
+                    &mut m,
+                    foot + Vec3::Y * (h * 0.78 + 0.35),
+                    [1.3, 1.3],
+                    h * 0.14,
+                    8,
+                    rgb(0xcfe3ea),
+                );
+                m.cone(
+                    foot + Vec3::Y * (h * 0.92 + 0.35),
+                    1.7,
+                    h * 0.08,
+                    8,
+                    0.0,
+                    dark,
+                );
+            }
+            _ => {
+                m.beam(foot, foot + Vec3::Y * h, 0.35, steel);
+            }
+        }
+    }
+    // The lines, from pylon to pylon: three wires at the height of the arms.
+    let wire = rgb(0x4a4d52);
+    for line in &route.wires {
+        let hung: Vec<Vec3> = line
+            .iter()
+            .map(|p| {
+                let foot = on_ground(p[0], p[1]);
+                let height = pylons
+                    .iter()
+                    .min_by(|a, b| {
+                        a.0.distance_squared(foot)
+                            .total_cmp(&b.0.distance_squared(foot))
+                    })
+                    .filter(|(at, _)| at.distance(foot) < 30.0)
+                    .map_or(24.0, |(_, h)| h * 0.86);
+                foot + Vec3::Y * height
+            })
+            .collect();
+        for pair in hung.windows(2) {
+            let along = (pair[1] - pair[0]).with_y(0.0).normalize_or(Vec3::X);
+            let across = Vec3::new(-along.z, 0.0, along.x);
+            for offset in [-6.5, 0.0, 6.5] {
+                let lift = if offset == 0.0 { 3.5 } else { 0.0 };
+                m.beam(
+                    pair[0] + across * offset + Vec3::Y * lift,
+                    pair[1] + across * offset + Vec3::Y * lift,
+                    0.12,
+                    wire,
+                );
+            }
+        }
+    }
+    m
+}
+
+/// Routes for tests: the importer's village and small made-up ones; open
+/// to the game shells' tests through the `testing` feature.
+#[cfg(any(test, feature = "testing"))]
+#[allow(dead_code)]
+pub mod tests {
+    use super::*;
+
+    #[test]
+    fn an_outline_is_cut_into_triangles_that_cover_it() {
+        let area = |t: &[Vec2; 3]| ((t[1] - t[0]).perp_dot(t[2] - t[0]) / 2.0).abs();
+        // An L: 3 x 3 with a 2 x 2 corner taken out, either way round.
+        let mut l = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(3.0, 0.0),
+            Vec2::new(3.0, 1.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(1.0, 3.0),
+            Vec2::new(0.0, 3.0),
+        ];
+        for _ in 0..2 {
+            let cut = triangles_of(&l);
+            assert_eq!(cut.len(), 4);
+            assert!((cut.iter().map(area).sum::<f32>() - 5.0).abs() < 1e-3);
+            l.reverse();
+        }
+        assert_eq!(triangles_of(&l[..3]).len(), 1);
+    }
+
+    /// The village the route importer is tried on (`scripts/tests`): a
+    /// road that runs east along z = 0 between x = -200 and 200, houses on
+    /// both sides, a side street that comes onto it from the north at
+    /// x = -40, a path that ends on it from the south at x = 60, a track
+    /// that crosses it at x = -250.
+    pub fn village() -> Route {
+        Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap()
+    }
+
+    /// A small made-up route: a straight road climbing east across a
+    /// field and a wood, with one of everything on it.
+    pub fn made_up() -> Route {
+        made_up_with("")
+    }
+
+    /// The same, with something more said in the file.
+    fn made_up_with(more: &str) -> Route {
+        // A patchwork: no two cells alike.
+        let cover: Vec<u8> = (0..MADE_UP.0 * MADE_UP.1)
+            .map(|k| [0u8, 1, 1, 3, 4, 5, 2][k % 7])
+            .collect();
+        let detail: Vec<u8> = (0..MADE_UP.0 * MADE_UP.1)
+            .map(|k| (((k % 16) << 4) | (k % 9)) as u8)
+            .collect();
+        made_up_on(more, &cover, &detail)
+    }
+
+    /// The cells of the made-up route's ground, east-west and north-south.
+    const MADE_UP: (usize, usize) = (12, 8);
+
+    /// The same again, on a ground covered as said, cell by cell.
+    fn made_up_on(more: &str, cover: &[u8], detail: &[u8]) -> Route {
+        made_up_ground(more, cover, detail, 10, &|i, j| (i * 12 + j * 3) as i16)
+    }
+
+    /// And again, on cells of `cell` metres whose nodes are as high as
+    /// `height` says, in decimetres.
+    fn made_up_ground(
+        more: &str,
+        cover: &[u8],
+        detail: &[u8],
+        cell: u32,
+        height: &dyn Fn(usize, usize) -> i16,
+    ) -> Route {
+        use base64::Engine;
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let (nx, nz) = MADE_UP;
+        let mut heights = Vec::new();
+        for j in 0..=nz {
+            for i in 0..=nx {
+                heights.extend_from_slice(&height(i, j).to_le_bytes());
+            }
+        }
+        let line: Vec<String> = (0..25)
+            .map(|k| format!("[{},{},{}]", 10 + k * 4, 40, (10 + k * 4) as f32 * 0.12))
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Essai",{more}"closed":false,"length":96,"climb":11,"base":50,
+               "line":[{}],
+               "grid":{{"x0":0,"z0":0,"cell":{cell},"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "buildings":[[0,6,[[20,10],[30,10],[30,17],[20,17]]],
+                            [2,18,[[50,55],[70,55],[70,65],[50,65]]],
+                            [1,5,[[80,10],[100,10],[100,14],[86,14],[86,30],[80,30]]]],
+               "trees":[[15,60,12,0],[25,62,14,1],[35,64,4,2],[45,66,4,3],[110,70,18,0]],
+               "roads":[{{"kind":2,"width":3,"points":[[5,70],[60,75],[115,60]]}},
+                        {{"kind":0,"width":5,"points":[[60,5],[60,30]],"heights":[9,10]}},
+                        {{"kind":4,"width":2,"points":[[0,20],[40,25]]}}],
+               "landmarks":[{{"kind":"pylon","x":100,"z":60,"height":27}},{{"kind":"water_tower","x":10,"z":10,"height":30}},
+                            {{"kind":"steeple","x":48,"z":60,"height":22}},{{"kind":"cross","x":70,"z":36,"height":3}},
+                            {{"kind":"chimney","x":90,"z":40,"height":12}},{{"kind":"antenna","x":5,"z":5,"height":20}}],
+               "wires":[[[100,60],[20,70]]],
+               "signs":[{{"at":40,"name":"Le Bourg"}}]}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(cover),
+            encode(detail),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_route_is_named_by_its_file_or_by_its_name() {
+        let route = |path: &str, name: &str| Found {
+            path: PathBuf::from(path),
+            name: name.to_string(),
+            length_m: 1000.0,
+            climb_m: 10.0,
+            country: None,
+        };
+        let found = [
+            route("/routes/tour-du-lac.route.json", "Tour du lac"),
+            route("/routes/col.json", "Le col"),
+        ];
+        for asked in [
+            "tour-du-lac",
+            "tour-du-lac.route",
+            "Tour-du-Lac.route.json",
+            "tour du lac",
+        ] {
+            assert_eq!(named(Path::new(asked), &found), found[0].path, "{asked}");
+        }
+        assert_eq!(named(Path::new("col"), &found), found[1].path);
+        assert_eq!(named(Path::new("le col"), &found), found[1].path);
+        assert_eq!(
+            named(Path::new("elsewhere.json"), &found),
+            PathBuf::from("elsewhere.json")
+        );
+    }
+
+    #[test]
+    fn the_distance_to_the_road_is_exact_close_to_it() {
+        // The made-up road runs east along z = 40, from x = 10 to x = 106.
+        let road = Corridor::of(&made_up());
+        assert!((road.distance(Vec2::new(51.3, 43.5)) - 3.5).abs() < 1e-3);
+        assert!((road.distance(Vec2::new(60.0, 31.0)) - 9.0).abs() < 1e-3);
+        // Past its end, the distance to its last point.
+        assert!((road.distance(Vec2::new(109.0, 44.0)) - 5.0).abs() < 1e-3);
+        assert_eq!(road.distance(Vec2::new(60.0, 400.0)), f32::MAX);
+        assert!(
+            road.covers(Vec2::new(30.0, 43.6), 0.0) && !road.covers(Vec2::new(30.0, 43.7), 0.0)
+        );
+        assert!(road.covers_wall(Vec2::new(30.0, 60.0), Vec2::new(30.5, 43.0), 0.0));
+        assert!(!road.covers_wall(Vec2::new(30.0, 60.0), Vec2::new(60.0, 44.0), 0.0));
+    }
+
+    #[test]
+    fn a_house_is_never_drawn_on_the_road() {
+        let mut route = made_up();
+        // Two houses whose outlines keep off the road, but not the box
+        // around them: one at an angle to the road, whose box would reach
+        // across it, and one end-on, a little askew, whose box would
+        // stand on the shoulder.
+        route.buildings = vec![
+            Building(
+                Building::HOUSE,
+                6.0,
+                vec![[30.0, 44.2], [40.0, 44.2], [62.0, 60.0], [52.0, 60.0]],
+            ),
+            Building(
+                Building::HOUSE,
+                6.0,
+                vec![[70.0, 43.9], [76.0, 43.9], [76.8, 56.0], [70.8, 56.0]],
+            ),
+        ];
+        let houses = buildings(&route);
+        assert!(houses.triangle_count() > 30, "{}", houses.triangle_count());
+        let closest = houses
+            .corners()
+            .map(|p| (p.z - 40.0).abs())
+            .fold(f32::MAX, f32::min);
+        assert!(closest >= ROAD_HALF_WIDTH + SHOULDER_M, "{closest}");
+        // Their roofs rise above their walls all the same.
+        let top = houses.corners().map(|p| p.y).fold(f32::MIN, f32::max);
+        let ground = route.grid.height(35.0, 44.2);
+        assert!(top > ground + 6.5, "{top} over {ground}");
+        // Further from the road, a square house is a box under two
+        // slopes: four walls, two slopes and two gables.
+        route.buildings = vec![Building(
+            Building::BARN,
+            5.0,
+            vec![[40.0, 60.0], [52.0, 60.0], [52.0, 68.0], [40.0, 68.0]],
+        )];
+        route.line.iter_mut().for_each(|p| p[1] -= 400.0);
+        assert_eq!(buildings(&route).triangle_count(), 4 * 2 + 2 * 2 + 2);
+    }
+
+    #[test]
+    fn a_stream_stops_at_the_road() {
+        let mut route = made_up();
+        let streams = |route: &Route| {
+            let mut only = route.clone();
+            only.ways.retain(|way| way.kind == Way::STREAM);
+            ways(&only)
+        };
+        // The made-up stream comes from the north-west and ends at
+        // (40, 25): far from the road, all of it is drawn.
+        let whole = streams(&route).triangle_count();
+        assert!(whole > 10);
+        // Carried across the road, it is cut where the road is.
+        for way in &mut route.ways {
+            if way.kind == Way::STREAM {
+                way.points = vec![[40.0, 20.0], [40.0, 60.0]];
+            }
+        }
+        let cut = streams(&route);
+        assert!(cut.triangle_count() > 10);
+        let closest = cut
+            .corners()
+            .filter(|p| (p.x - 40.0).abs() < 0.1)
+            .map(|p| (p.z - 40.0).abs())
+            .fold(f32::MAX, f32::min);
+        assert!(closest >= ROAD_HALF_WIDTH + SHOULDER_M, "{closest}");
+    }
+
+    /// The point of a route's line nearest to where `x` is along a road
+    /// that runs east.
+    fn at_x(route: &Route, x: f32) -> usize {
+        (0..route.line.len())
+            .min_by(|a, b| {
+                (route.line[*a][0] - x)
+                    .abs()
+                    .total_cmp(&(route.line[*b][0] - x).abs())
+            })
+            .unwrap()
+    }
+
+    /// How high the village's road is where `x` is along it: it climbs,
+    /// from one point of its line to the next.
+    pub fn road_y(route: &Route, x: f32) -> f32 {
+        let k = at_x(route, x);
+        let other = if route.line[k][0] <= x { k + 1 } else { k - 1 }.min(route.line.len() - 1);
+        let (a, b) = (route.line[k], route.line[other]);
+        let t = if a[0] == b[0] {
+            0.0
+        } else {
+            (x - a[0]) / (b[0] - a[0])
+        };
+        a[2] + (b[2] - a[2]) * t
+    }
+
+    fn same(a: [f32; 4], b: [f32; 4]) -> bool {
+        (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4)
+    }
+
+    #[test]
+    fn the_pavement_and_the_kerb_stop_at_a_mouth() {
+        // Where the side street comes in, on the north side of the
+        // village's street: no kerb nor pavement across it, and dashes
+        // where it meets the carriageway. The south side has its kerb and
+        // its pavement, and no paint: a street has no edge lines.
+        let route = village();
+        let street = route
+            .mouths
+            .iter()
+            .find(|mouth| (mouth.at[0] + 40.0).abs() < 1.0)
+            .expect("the side street's mouth");
+        assert_eq!(
+            (street.side, route.ways[street.way].kind),
+            (-1.0, Way::ROAD)
+        );
+        assert!(route.street_at(street.index));
+        let (west, east) = (
+            route.line[street.points.0][0],
+            route.line[street.points.1][0],
+        );
+        assert!(
+            west < -43.0 && east > -37.0 && east - west < 16.0,
+            "{west} {east}"
+        );
+        let drawn = road(&route);
+        // The faces of a colour that lie wholly within the stretch, north
+        // or south of the road's middle and off its middle.
+        let within = |color: u32, north: bool| {
+            drawn
+                .faces()
+                .filter(|(corners, face)| {
+                    same(*face, rgb(color))
+                        && corners.iter().all(|p| {
+                            p.x > west - 0.01
+                                && p.x < east + 0.01
+                                && p.z.abs() > 1.0
+                                && (p.z < 0.0) == north
+                        })
+                })
+                .count()
+        };
+        for color in [KERB, PAVEMENT] {
+            assert_eq!(within(color, true), 0);
+            assert!(within(color, false) >= 4);
+        }
+        assert_eq!(within(VERGE, true) + within(VERGE, false), 0);
+        assert!(within(0xe8e2d2, true) >= 4);
+        assert_eq!(within(0xe8e2d2, false), 0);
+    }
+
+    #[test]
+    fn a_single_lane_has_no_lines_and_a_street_has_kerbs() {
+        // The village's road, from west to east: two lanes six metres
+        // wide in the country, the street, then a single lane of 3.5 m.
+        let route = village();
+        let drawn = road(&route);
+        // What is drawn in a colour between two places along the road:
+        // how many faces, and how far from the road's middle at most.
+        let between = |color: u32, from: f32, to: f32| {
+            let faces: Vec<_> = drawn
+                .faces()
+                .filter(|(corners, face)| {
+                    same(*face, rgb(color)) && corners.iter().all(|p| p.x > from && p.x < to)
+                })
+                .collect();
+            let widest = faces
+                .iter()
+                .flat_map(|(corners, _)| corners.iter().map(|p| p.z.abs()))
+                .fold(0.0f32, f32::max);
+            (faces.len(), widest)
+        };
+        let paint = 0xe8e2d2;
+        // Two lanes: edge lines and dashes in the middle, shoulders, no
+        // kerb. No wider than the country was cleared for.
+        let country = (-190.0, -150.0);
+        assert!(between(paint, country.0, country.1).0 >= 2 * 2 * 9 + 2 * 3);
+        assert!(
+            (between(VERGE, country.0, country.1).1 - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 0.02
+        );
+        assert_eq!(between(KERB, country.0, country.1).0, 0);
+        // The street, away from the side street's mouth: kerbs, pavements
+        // up to where the walls may stand, raised; no paint, no gravel.
+        let village_street = (0.0, 80.0);
+        assert!(between(KERB, village_street.0, village_street.1).0 >= 2 * 2 * 18);
+        let (pavements, widest) = between(PAVEMENT, village_street.0, village_street.1);
+        assert!(
+            pavements >= 2 * 2 * 18 && (widest - rustine_world::WALLS_M).abs() < 0.02,
+            "{widest}"
+        );
+        assert_eq!(between(paint, village_street.0, village_street.1).0, 0);
+        assert_eq!(between(VERGE, village_street.0, village_street.1).0, 0);
+        let highest = drawn
+            .faces()
+            .filter(|(corners, _)| corners.iter().all(|p| (p.x - 40.0).abs() < 6.0))
+            .flat_map(|(corners, _)| corners.into_iter().map(|p| p.y - road_y(&route, p.x)))
+            .fold(f32::MIN, f32::max);
+        assert!((highest - PAVEMENT_UP_M).abs() < 0.01, "{highest}");
+        // The single lane: no paint at all, and 3.5 m of asphalt.
+        let lane = (125.0, 170.0);
+        assert_eq!(between(paint, lane.0, lane.1).0, 0);
+        assert_eq!(between(KERB, lane.0, lane.1).0, 0);
+        let half = route.half_width_at(at_x(&route, 150.0));
+        assert!((half - 1.75).abs() < 1e-3, "{half}");
+    }
+
+    #[test]
+    fn a_file_that_says_nothing_of_its_road_is_drawn_as_before() {
+        // Two lanes of 5.5 m with their lines and their shoulders, all
+        // along: every route made before a file could say otherwise.
+        let route = made_up();
+        let drawn = road(&route);
+        assert_eq!(drawn.triangle_count(), ROAD_AS_BEFORE);
+        let widest = drawn
+            .corners()
+            .map(|p| (p.z - 40.0).abs())
+            .fold(0.0f32, f32::max);
+        assert!((widest - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 1e-3);
+        for color in [KERB, PAVEMENT] {
+            assert_eq!(
+                drawn
+                    .faces()
+                    .filter(|(_, face)| same(*face, rgb(color)))
+                    .count(),
+                0
+            );
+        }
+    }
+
+    /// The triangles of the made-up road: 24 stretches of two shoulders,
+    /// asphalt and two edge lines (two triangles each), and a dash in
+    /// the middle of every third.
+    const ROAD_AS_BEFORE: usize = 24 * 5 * 2 + 8 * 2;
+
+    #[test]
+    fn a_side_road_meets_the_asphalt_at_its_height() {
+        let route = village();
+        let drawn = ways(&route);
+        // Nothing of another road, a track or a path is drawn on the
+        // road, however wide it is there: along the straight of the
+        // village, where it is z = 0.
+        let stream = rgb(0x5b90b4);
+        for (corners, color) in drawn.faces() {
+            if same(color, stream) {
+                continue;
+            }
+            for corner in corners {
+                if corner.x > -190.0 && corner.x < 140.0 {
+                    let edge = route.half_width_at(at_x(&route, corner.x));
+                    assert!(corner.z.abs() >= edge - 0.05, "{corner} is on the road");
+                }
+            }
+        }
+        // The side street's mouth is the road's asphalt, and its edge is
+        // the road's own: on it, and at its height.
+        let street = route
+            .mouths
+            .iter()
+            .find(|mouth| (mouth.at[0] + 40.0).abs() < 1.0)
+            .unwrap();
+        let edge = route.half_width_at(street.index);
+        let throat = edge + route.shoulder_at(street.index) + 0.6;
+        let mouth: Vec<_> = drawn
+            .faces()
+            .filter(|(corners, color)| {
+                same(*color, rgb(ASPHALT))
+                    && corners
+                        .iter()
+                        .all(|p| (p.x + 40.0).abs() < 12.0 && -p.z < throat + 0.05)
+            })
+            .collect();
+        assert!(mouth.len() >= 4, "{}", mouth.len());
+        let along: Vec<Vec3> = mouth
+            .iter()
+            .flat_map(|(corners, _)| corners.iter().copied())
+            .filter(|p| (p.z + edge).abs() < 1e-3)
+            .collect();
+        assert!(along.len() >= 6);
+        for p in &along {
+            let k = at_x(&route, p.x);
+            assert!((p.y - route.line[k][2] - 0.04).abs() < 1e-3, "{p}");
+        }
+        // And it reaches the street's own band, beyond the pavement.
+        let furthest = mouth
+            .iter()
+            .flat_map(|(corners, _)| corners.iter().map(|p| -p.z))
+            .fold(0.0, f32::max);
+        assert!((furthest - throat).abs() < 0.05, "{furthest}");
+    }
+
+    #[test]
+    fn a_path_stops_at_the_shoulder() {
+        // The village's path comes up from the south and ends on the
+        // street, at x = 60: it is drawn to the outer edge of the
+        // pavement, which goes on across it; the track that crosses the
+        // country road at x = -250 is drawn up to its shoulder on both
+        // sides, and not between.
+        let route = village();
+        let drawn = ways(&route);
+        let closest = |color: u32, x: f32| {
+            drawn
+                .faces()
+                .filter(|(corners, face)| {
+                    same(*face, rgb(color)) && corners.iter().all(|p| (p.x - x).abs() < 3.0)
+                })
+                .flat_map(|(corners, _)| corners.into_iter().map(|p| p.z))
+                .fold((f32::MAX, f32::MAX), |(north, south), z| {
+                    if z < 0.0 {
+                        (north.min(-z), south)
+                    } else {
+                        (north, south.min(z))
+                    }
+                })
+        };
+        let kept = |x: f32| {
+            let k = at_x(&route, x);
+            route.half_width_at(k) + route.shoulder_at(k)
+        };
+        let (north, south) = closest(0xa9946f, 60.0);
+        assert_eq!(north, f32::MAX);
+        assert!((south - kept(60.0)).abs() < 0.05, "{south}");
+        assert!((kept(60.0) - rustine_world::WALLS_M).abs() < 0.02);
+        let bend = route.line[at_x(&route, -250.0)][1];
+        let (north, south) = closest(0xb8a17b, -250.0);
+        assert!((north + bend - kept(-250.0)).abs() < 0.3, "{north}");
+        assert!((south - bend - kept(-250.0)).abs() < 0.3, "{south}");
+    }
+
+    #[test]
+    fn the_south_has_its_own_colours_trees_and_houses() {
+        let mut route = made_up();
+        let green = terrain(&route, true);
+        route.climate = Climate::Mediterranean;
+        // The same ground, in other colours: as many triangles.
+        assert_eq!(
+            terrain(&route, true).triangle_count(),
+            green.triangle_count()
+        );
+        for cover in [Cover::Grass, Cover::Crop, Cover::Meadow, Cover::Garden] {
+            let north = ground_color(cover, 0, 8, 3, 4, Climate::Temperate);
+            let south = ground_color(cover, 0, 8, 3, 4, Climate::Mediterranean);
+            // Drier: more red in it for as much green.
+            assert!(south[0] / south[1] > north[0] / north[1], "{cover:?}");
+        }
+        // Olive trees, pines and bushes are drawn, near the road and far.
+        route.trees = vec![
+            Tree(30.0, 46.0, 4.0, Tree::OLIVE),
+            Tree(40.0, 47.0, 8.0, Tree::PINE),
+            Tree(40.0, 400.0, 4.0, Tree::OLIVE),
+            Tree(50.0, 400.0, 8.0, Tree::PINE),
+        ];
+        let drawn = trees(&route);
+        assert!(
+            drawn.triangle_count() >= 4 * 12,
+            "{}",
+            drawn.triangle_count()
+        );
+        let tallest = drawn.corners().map(|p| p.y).fold(f32::MIN, f32::max);
+        assert!(tallest > route.grid.height(40.0, 47.0) + 7.0);
+        // A lighthouse is a tower, not a pole.
+        route.landmarks = vec![rustine_world::Landmark {
+            kind: "lighthouse".to_string(),
+            x: 20.0,
+            z: 20.0,
+            height: 15.0,
+        }];
+        assert!(landmarks(&route).triangle_count() > 40);
+    }
+
+    #[test]
+    fn a_track_is_narrower_than_a_road_and_has_no_lines() {
+        let mut route = made_up();
+        let paved = road(&route);
+        let widest = |mesh: &FlatMesh| {
+            mesh.corners()
+                .map(|p| (p.z - 40.0).abs())
+                .fold(0.0f32, f32::max)
+        };
+        assert!((widest(&paved) - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 1e-3);
+        // The same road as a path all the way.
+        let narrow = made_up_with(r#""surfaces":[[0,3]],"#);
+        let drawn = road(&narrow);
+        assert!(widest(&drawn) < 1.2, "{}", widest(&drawn));
+        // No lines, no dashes: fewer triangles than the paved road has.
+        assert!(drawn.triangle_count() < paved.triangle_count());
+        // A rider keeps to it: from one edge of the path to the other,
+        // where a road leaves metres.
+        let (low, high) = lines(&narrow, 40.0);
+        assert!(low < ROAD_HALF_WIDTH && high > ROAD_HALF_WIDTH && high - low < 1.0);
+        let (low, high) = lines(&route, 40.0);
+        assert!((low - EDGE_M).abs() < 1e-3 && (high - START_LINE_M).abs() < 1e-3);
+        // Half way, the road turns into a track: grass in its middle.
+        route = made_up_with(r#""surfaces":[[12,2]],"#);
+        let mixed = road(&route);
+        assert!(mixed.triangle_count() > drawn.triangle_count());
+        assert_eq!(route.surface(20.0), Surface::Paved);
+        assert_eq!(route.surface(80.0), Surface::Track);
+    }
+
+    #[test]
+    fn every_part_of_a_route_is_built() {
+        let route = made_up();
+        let ground = terrain(&route, true);
+        // Two triangles a cell.
+        assert_eq!(ground.triangle_count(), 2 * MADE_UP.0 * MADE_UP.1);
+        assert!(road(&route).triangle_count() > 24 * 2 * 3);
+        assert!(ways(&route).triangle_count() > 20);
+        // A house, a church and a barn with a wing, close enough to the
+        // road for their windows.
+        assert!(buildings(&route).triangle_count() > 3 * 14 + 20);
+        assert!(trees(&route).triangle_count() >= 5 * 12);
+        assert!(landmarks(&route).triangle_count() > 100);
+        assert!(clouds(&route).triangle_count() > 500);
+        // Far from any road, the same ground takes fewer triangles.
+        let mut away = route.clone();
+        for point in &mut away.line {
+            point[1] += 5000.0;
+        }
+        assert!(terrain(&away, true).triangle_count() < ground.triangle_count());
+        // Unless rays are traced: they want small triangles everywhere.
+        assert_eq!(
+            terrain(&away, false).triangle_count(),
+            ground.triangle_count()
+        );
+    }
+
+    #[test]
+    fn the_ground_is_drawn_where_its_cover_is() {
+        // In the grass: a pond three cells by two, a wood shaped like an
+        // L, a field of one cell. Each is drawn on the cells the file
+        // gives it, not half a cell away, with its corners cut.
+        let (nx, nz) = MADE_UP;
+        let mut cover = vec![0u8; nx * nz];
+        for (i, j, kind) in [
+            (2, 1, 4),
+            (3, 1, 4),
+            (4, 1, 4),
+            (2, 2, 4),
+            (3, 2, 4),
+            (4, 2, 4),
+            (7, 5, 3),
+            (8, 5, 3),
+            (7, 6, 3),
+            (10, 2, 1),
+        ] {
+            cover[j * nx + i] = kind;
+        }
+        let route = made_up_on("", &cover, &vec![0u8; nx * nz]);
+        let (g, ground) = (&route.grid, terrain(&route, true));
+        let faces: Vec<_> = ground.faces().collect();
+        assert!(faces.len() > 2 * nx * nz, "no corner was cut");
+        for (corners, _) in &faces {
+            for corner in corners {
+                let on = g.height(corner.x, corner.z);
+                assert!(
+                    (corner.y - on).abs() < 2e-3,
+                    "{corner} is not on the ground"
+                );
+            }
+        }
+        // The middle of the pond, the middle of one of its sides, and its
+        // north-west corner, which the grass takes.
+        assert_eq!(g.cover_at(35.0, 20.0), Some(Cover::Water));
+        assert_eq!(g.cover_at(21.0, 20.0), Some(Cover::Water));
+        assert_eq!(g.cover_at(19.0, 20.0), Some(Cover::Grass));
+        assert_eq!(g.cover_at(21.5, 11.5), Some(Cover::Grass));
+        // And everywhere, what is drawn is what is there.
+        let side =
+            |a: Vec3, b: Vec3, x: f32, z: f32| (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x);
+        let holds = |corners: &[Vec3; 3], x: f32, z: f32| {
+            let signs = [0, 1, 2].map(|k| side(corners[k], corners[(k + 1) % 3], x, z));
+            signs.iter().all(|s| *s >= 0.0) || signs.iter().all(|s| *s <= 0.0)
+        };
+        let same = |a: [f32; 4], b: [f32; 4]| (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4);
+        let mut seen = 0;
+        for row in 0..46 {
+            for column in 0..70 {
+                let (x, z) = (0.83 + column as f32 * 1.7, 0.91 + row as f32 * 1.71);
+                let (i, j) = g.shown_at(x, z).unwrap();
+                let (kind, tint, shade) = g.cover(i, j);
+                let want = ground_color(kind, tint, shade, i, j, route.climate);
+                let (_, drawn) = faces
+                    .iter()
+                    .find(|(corners, _)| holds(corners, x, z))
+                    .unwrap_or_else(|| panic!("no ground at {x}, {z}"));
+                assert!(
+                    same(*drawn, want) || same(*drawn, brighten(want, 0.985)),
+                    "at {x}, {z}: {kind:?} is not what is drawn"
+                );
+                seen += usize::from(kind != Cover::Grass);
+            }
+        }
+        assert!(seen > 250, "{seen}");
+    }
+
+    #[test]
+    fn the_far_ground_leaves_no_gap_against_the_near() {
+        // The made-up road on cells of a hundred metres: a country of
+        // 1200 m by 800, hilly, of which only the corner the road is in
+        // is drawn cell by cell. The rest is slabs of four cells by four,
+        // and where a slab lies against cells its side has their nodes:
+        // every side of every triangle is the side of another, but on
+        // the rim of the country.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let hilly = |i: usize, j: usize| ((i * 7 + j * 13) % 5 * 90) as i16;
+        let route = made_up_ground("", &grass, &grass, 100, &hilly);
+        let ground = terrain(&route, true);
+        // Some of it in detail (two triangles a cell), some of it not.
+        assert!(ground.triangle_count() > 2 * 16 && ground.triangle_count() < 2 * nx * nz);
+        let key = |p: Vec3| {
+            (
+                (p.x * 10.0).round() as i64,
+                (p.y * 100.0).round() as i64,
+                (p.z * 10.0).round() as i64,
+            )
+        };
+        let mut sides: HashMap<_, u32> = HashMap::new();
+        for (corners, _) in ground.faces() {
+            for k in 0..3 {
+                let (a, b) = (key(corners[k]), key(corners[(k + 1) % 3]));
+                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        let (east, south) = ((nx * 100 * 10) as i64, (nz * 100 * 10) as i64);
+        for ((a, b), count) in sides {
+            let on_the_rim = (a.0 == b.0 && (a.0 == 0 || a.0 == east))
+                || (a.2 == b.2 && (a.2 == 0 || a.2 == south));
+            assert_eq!(
+                count,
+                if on_the_rim { 1 } else { 2 },
+                "the side from {a:?} to {b:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn chances_are_the_same_every_time_and_spread() {
+        assert_eq!(chance(3, 4), chance(3, 4));
+        let all: Vec<f32> = (0..200).map(|n| chance(n, 1)).collect();
+        assert!(all.iter().all(|c| (0.0..=1.0).contains(c)));
+        let mean = all.iter().sum::<f32>() / all.len() as f32;
+        assert!((0.4..0.6).contains(&mean), "{mean}");
+    }
+}

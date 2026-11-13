@@ -20,8 +20,8 @@ static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
 
 /// The language in use, as its place in `Lang::ALL`. Tests read French:
 /// what they expect is written in it (the game shell's tests too, through
-/// the `french-tests` feature).
-static CURRENT: AtomicU8 = AtomicU8::new(if cfg!(any(test, feature = "french-tests")) {
+/// the `testing` feature).
+static CURRENT: AtomicU8 = AtomicU8::new(if cfg!(any(test, feature = "testing")) {
     0
 } else {
     1

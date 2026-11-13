@@ -9,15 +9,23 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# Tests read French: what they expect is written in it. The game shells'
-# tests turn this on (their dev-dependency on this crate).
-french-tests = []
+# What the game shells' tests need of this crate (their dev-dependency on
+# it turns it on): texts in French, as tests read them, and the routes
+# made for tests (`route::tests`).
+testing = ["dep:base64"]
 
 [dependencies]
+base64 = { workspace = true, optional = true }
+directories.workspace = true
 glam.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
+rustine-world.workspace = true
 sys-locale.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
 
 [lints]
 workspace = true
