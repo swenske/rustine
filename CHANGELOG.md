@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.26.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.25.0...v0.26.0) (2026-11-13)
+
+### Features
+
+* a small plane by day, an airliner with its lights at night ([2820cff](https://gitlab.sw-servers.net/swenske/rustine/commit/2820cffbe8e7990797c76fb029f8aa007db0d659))
+* light at night from street lamps, headlights, windows and the bike ([b4af30e](https://gitlab.sw-servers.net/swenske/rustine/commit/b4af30ed306cd4df507d4c992899d1200a53e1d2))
+
+### Bug Fixes
+
+* clouds are painted where rays are traced, no more olive slabs ([3e906a4](https://gitlab.sw-servers.net/swenske/rustine/commit/3e906a480ad3e426ce3e133dd7612a500e954d10))
+* squirrels stay across the road, fences go up in whole runs ([597837f](https://gitlab.sw-servers.net/swenske/rustine/commit/597837f50ecb317f9bef6727b1decd5ff5f83e04))
+* the end of a road that is not a loop leads back to its start ([abd7c85](https://gitlab.sw-servers.net/swenske/rustine/commit/abd7c8527260b197e75b096c5df0b0d7179808f9))
+* the lens blur keeps the rider sharp ([ef5cc7e](https://gitlab.sw-servers.net/swenske/rustine/commit/ef5cc7ecc730530c73b290fa7cd9e04dac042841))
+
 ## [0.25.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.24.0...v0.25.0) (2026-11-12)
 
 ### Features
