@@ -13,7 +13,8 @@ use rustine_net::routes::SharedRoute;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::i18n::{language, t, tr};
+use crate::i18n::{language, t};
+use crate::tr;
 
 /// Why a call failed, worded for the player.
 #[derive(Debug, Clone, PartialEq, Eq)]

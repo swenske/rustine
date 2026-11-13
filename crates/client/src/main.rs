@@ -5,8 +5,6 @@
 // Bevy systems take many parameters and filtered queries by design.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
-mod api;
-mod clock;
 mod config;
 mod daylight;
 mod devices;
@@ -33,7 +31,7 @@ mod update;
 mod video;
 mod weather;
 
-use rustine_game::{environment, velodrome};
+use rustine_game::{api, clock, environment, velodrome};
 
 use std::path::PathBuf;
 
@@ -197,7 +195,7 @@ fn say_hello() {
 
 fn main() {
     let args = Args::parse();
-    let crashed = logfile::start();
+    let crashed = logfile::LastRunCrashed(logfile::start());
     // The window opens as the settings have it. So does the renderer:
     // rays are traced from the start or not at all, and not in the light
     // mode, which is everything they are not.
