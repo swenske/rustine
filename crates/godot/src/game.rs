@@ -15,8 +15,11 @@ use std::sync::atomic::Ordering;
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
+use godot::classes::base_material_3d::Flags;
+use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, Node3D, Os, RenderingServer, StandardMaterial3D,
+    Camera3D, INode3D, Input as Keyboard, MeshInstance3D, Node3D, Os, RenderingServer,
+    StandardMaterial3D,
 };
 use godot::global::{Error, Key};
 use godot::prelude::*;
@@ -30,7 +33,7 @@ use rustine_game::rider::Colors;
 use rustine_game::route::{self as roads, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::traffic::Rider;
-use rustine_game::weather::{self, Weather};
+use rustine_game::weather::{self, RAIN_BOX, RAIN_FALLS, Weather};
 use rustine_game::window::parse_size;
 use rustine_world::ROAD_HALF_WIDTH;
 use rustine_world::Route;
@@ -39,7 +42,7 @@ use tracing::{debug, info, warn};
 use crate::convert::{quaternion, vector};
 use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
-use crate::mesh::{glow_at, material};
+use crate::mesh::{array_mesh, glow_at, material, painted};
 use crate::night::{NightLights, placed};
 use crate::rider::{Body, Rig};
 use crate::sky::Sky;
@@ -77,6 +80,9 @@ pub struct RustineGame {
     night_lights: Option<NightLights>,
     life: Option<Life>,
     traffic: Option<Traffic>,
+    /// The rain around the camera, and how far it has fallen.
+    rain: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
+    fallen: f32,
     /// What the cars' lamps glow with.
     car_lamps: Option<[(Gd<StandardMaterial3D>, f32); 2]>,
     /// Seconds since the light and the sky were last made the hour's.
@@ -112,6 +118,8 @@ impl INode3D for RustineGame {
             night_lights: None,
             life: None,
             traffic: None,
+            rain: None,
+            fallen: 0.0,
             car_lamps: None,
             since_painted: 0.0,
             devices: Devices::default(),
@@ -162,6 +170,17 @@ impl INode3D for RustineGame {
             self.traffic = Some(traffic);
         }
         self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
+        // The rain: streaks in a box around the camera, two boxes high,
+        // which fall through it; painted, in the haze.
+        let mut streaks = painted();
+        streaks.set_flag(Flags::DISABLE_FOG, false);
+        let mut rain = MeshInstance3D::new_alloc();
+        rain.set_mesh(&array_mesh(&weather::rain()));
+        rain.set_material_override(&streaks);
+        rain.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        rain.set_visible(false);
+        self.base_mut().add_child(&rain);
+        self.rain = Some((rain, streaks));
         let look = self.config.appearance.unwrap_or_default();
         let body = Body::new(&Colors::from(&look), &material);
         self.base_mut().add_child(&body.root);
@@ -370,6 +389,17 @@ impl INode3D for RustineGame {
             _ => wanted,
         };
         self.eye = Some(eye);
+        self.fallen = (self.fallen + dt * RAIN_FALLS) % RAIN_BOX.y;
+        if let Some((rain, streaks)) = &mut self.rain {
+            let shown = conditions.rain > 0.4;
+            if rain.is_visible() != shown {
+                rain.set_visible(shown);
+            }
+            // Two boxes high, the lower one around the camera, falling by
+            // one box and again.
+            rain.set_position(vector(eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.fallen)));
+            streaks.set_albedo(Color::from_rgb(dim, dim, dim));
+        }
         if let Some(life) = &mut self.life {
             let looking = Eye {
                 at: eye,
