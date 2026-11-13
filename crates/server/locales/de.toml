@@ -40,7 +40,7 @@ free_text = "Rustine ist freie Software (GPL-3.0): Der Code ist öffentlich, und
 
 [web.download]
 title = "Herunterladen"
-description = "Rustine für Windows herunterladen."
+description = "Rustine für Windows und Linux herunterladen."
 heading = "Spiel herunterladen"
 button = "Rustine herunterladen"
 button_windows = "Rustine für Windows herunterladen"
@@ -53,6 +53,8 @@ no_account = "Noch kein Konto? Mit „Ohne Konto ausprobieren“ auf dem ersten 
 low = "Auf einem schwächeren Computer setze unter „Video“, unten in den Menüs, das Häkchen bei „Leichter Modus“ oder starte „Rustine (leichter Modus)“ aus dem Startmenü."
 dlss = "Dieses Installationsprogramm enthält NVIDIA DLSS, das keine freie Software ist: Seine zwei Bibliotheken stehen unter der Lizenz von NVIDIA und werden nur benutzt, wenn du DLSS unter „Video“ einschaltest, auf einer NVIDIA-Grafikkarte. NVIDIA und DLSS sind Marken der NVIDIA Corporation."
 linux = "Noch kein Paket: Das Spiel wird nach der README-Datei des Repositorys aus dem Quellcode gebaut."
+linux_needs = "Eine 64-Bit-Linux-Distribution von 2021 oder neuer (glibc 2.34), eine Vulkan-fähige Grafikkarte und BlueZ für Bluetooth."
+linux_run = "Entpacke das Archiv, wo du willst, und starte „rustine“ in dem Ordner, den es enthält. Das Spiel sagt dir, wenn eine neue Version erscheint: Lade sie hier herunter und ersetze den Ordner."
 licence = "Rustine ist freie Software unter der Lizenz GPL-3.0:"
 source = "Quellcode"
 

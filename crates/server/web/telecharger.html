@@ -38,9 +38,19 @@
       </ul>
     </section>
 
-    <section>
+    <section id="linux">
       <h2>Linux</h2>
-      <p>{{download.linux}}</p>
+      <p id="linux-release" hidden>
+        <a class="button" id="archive" href="/download/linux/rustine-linux-x86_64.tar.gz">{{download.button}}</a>
+      </p>
+      <p class="meta" id="linux-details" hidden></p>
+      <p id="linux-none">{{download.linux}}</p>
+      <ul id="linux-notes" hidden>
+        <li>{{download.linux_needs}}</li>
+        <li>{{download.linux_run}}</li>
+        <li>{{download.one_connection}}</li>
+        <li>{{download.no_account}}</li>
+      </ul>
     </section>
 
     <p class="links">

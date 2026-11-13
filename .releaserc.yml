@@ -32,6 +32,7 @@ plugins:
         - CHANGELOG.md
         - Cargo.toml
         - Cargo.lock
+        - godot/export_presets.cfg
         - deploy/server/compose.prod.example.yaml
       # No "[skip ci]": GitLab would skip the tag's pipeline too. The
       # workflow rules of .gitlab-ci.yml leave this commit alone instead.

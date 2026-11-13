@@ -8,13 +8,16 @@
 #      0.16 ask for it: the installer must wait for it, then replace it
 #      and start the game again;
 #   3. a silent update over a "game" that stays open, as games ask for it
-#      now: the installer must not wait, move the game aside, say how far
-#      it is, and start nothing;
+#      now: the installer must not wait, move the game (and the library it
+#      runs) aside, say how far it is, and start nothing;
 #   4. a silent uninstall.
 #
 #   test-with-wine.sh dist/rustine-setup-0.3.0.exe
 #
-# Needs wine (64-bit), xvfb-run and x86_64-w64-mingw32-gcc.
+# The game the update starts again is the real one, drawn by Vulkan's
+# software renderer (lavapipe) through Wine.
+#
+# Needs wine (64-bit), xvfb-run, x86_64-w64-mingw32-gcc and lavapipe.
 set -eu
 # One X display for the whole run: the game an update starts again
 # outlives the installer that started it, and needs its display still.
@@ -24,6 +27,7 @@ fi
 installer=$(realpath "${1:?usage: test-with-wine.sh INSTALLER}")
 WINEPREFIX=$(mktemp -d)
 export WINEPREFIX WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml="
+export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 work=$(mktemp -d)
 trap 'wineserver -k 2>/dev/null || true; rm -rf "$WINEPREFIX" "$work"' EXIT
 
@@ -39,16 +43,10 @@ key='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustine'
 
 step "silent install"
 run wine "$installer" /S || fail "the installer exited with $?"
-# With DLSS=1 the installer is one of a game with NVIDIA DLSS, which
-# comes with NVIDIA's libraries.
-dlss="nvngx_dlss.dll nvngx_dlssd.dll NVIDIA-DLSS-LICENSE.txt NVIDIA-DLSS-NOTICES.txt"
-[ -n "${DLSS:-}" ] || dlss=
-for file in rustine.exe LICENSE.txt THIRD-PARTY-NOTICES.txt uninstall.exe $dlss; do
+for file in rustine.exe rustine_godot.dll LICENSE.txt THIRD-PARTY-NOTICES.txt uninstall.exe; do
     [ -s "$app/$file" ] || fail "$file is missing from $app"
 done
-if [ -z "${DLSS:-}" ]; then
-    [ ! -e "$app/nvngx_dlss.dll" ] || fail "a game without DLSS installed NVIDIA's library"
-fi
+grep -q "Godot Engine" "$app/THIRD-PARTY-NOTICES.txt" || fail "the notices say nothing of Godot"
 [ -f "$menu/Rustine.lnk" ] || fail "no Start menu shortcut"
 # Named in the installer's language, which is Wine's: one of the three.
 light=$(find "$menu" -name 'Rustine (*).lnk' | wc -l)
@@ -57,7 +55,12 @@ light=$(find "$menu" -name 'Rustine (*).lnk' | wc -l)
 run wine reg query "$key" /v DisplayVersion | grep -q '[0-9]\.[0-9]' || fail "no uninstall entry"
 run wine reg query "$key" /v DisplayVersion | tr -d '\r' | grep DisplayVersion
 real_size=$(wc -c < "$app/rustine.exe")
+library_size=$(wc -c < "$app/rustine_godot.dll")
 [ ! -e "$logs/rustine.log" ] || fail "a plain install must not start the game"
+# What a game up to 0.26 built with NVIDIA DLSS left beside itself, for
+# the update to take away.
+nvidia="nvngx_dlss.dll nvngx_dlssd.dll NVIDIA-DLSS-LICENSE.txt NVIDIA-DLSS-NOTICES.txt"
+for file in $nvidia; do echo "NVIDIA's" > "$app/$file"; done
 
 step "update over a running game"
 # A stand-in for the game that keeps its executable open for 12 seconds.
@@ -76,12 +79,15 @@ waited=$(( $(date +%s) - start ))
 [ "$waited" -ge 6 ] || fail "the update did not wait for the running game ($waited s)"
 [ "$(wc -c < "$app/rustine.exe")" -eq "$real_size" ] || fail "the game was not replaced"
 [ ! -e "$profile/Desktop/Rustine.lnk" ] || fail "an update must leave the desktop alone"
+for file in $nvidia; do
+    [ ! -e "$app/$file" ] || fail "$file of a game with DLSS is still there"
+done
 echo "waited $waited s for the game to close"
 # The update starts the game again: it shows by the log it opens.
 tries=0
 until [ -s "$logs/rustine.log" ]; do
     tries=$((tries + 1))
-    [ "$tries" -le 20 ] || fail "the game was not started again after the update"
+    [ "$tries" -le 60 ] || fail "the game was not started again after the update"
     sleep 1
 done
 echo "game started again: $(head -c 120 "$logs/rustine.log" | head -n 1)"
@@ -92,17 +98,22 @@ rm -f "$logs/rustine.log"
 # A stand-in that stays open longer than any update takes, however much
 # the installer has to unpack and however busy the machine: the update is
 # to be done while it still runs. (Time alone says nothing: an installer
-# with NVIDIA's libraries takes longer to unpack than a game takes to
-# close.)
+# that has much to unpack takes longer than a game takes to close.) It
+# holds the game's library, as the game does.
 cat > "$work/stayer.c" <<'C'
 #include <windows.h>
-int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) { Sleep(90000); return 0; }
+int WINAPI WinMain(HINSTANCE a, HINSTANCE b, LPSTR c, int d) {
+    if (!LoadLibraryA("rustine_godot.dll")) return 1;
+    Sleep(90000);
+    return 0;
+}
 C
 x86_64-w64-mingw32-gcc -mwindows -o "$work/stayer.exe" "$work/stayer.c"
 cp "$work/stayer.exe" "$app/rustine.exe"
 run wine "$app/rustine.exe" &
 game=$!
 sleep 3
+kill -0 "$game" 2>/dev/null || fail "the stand-in did not load the game's library"
 marks=$(dirname "$installer")/install.progress
 rm -f "$marks"
 start=$(date +%s)
@@ -111,6 +122,7 @@ waited=$(( $(date +%s) - start ))
 kill -0 "$game" 2>/dev/null || fail "the update waited for the game ($waited s) instead of moving it aside"
 [ "$(wc -c < "$app/rustine.exe")" -eq "$real_size" ] || fail "the game was not replaced"
 [ "$(wc -c < "$app/rustine.old.exe")" -eq "$(wc -c < "$work/stayer.exe")" ] || fail "the running game was not moved aside"
+[ "$(wc -c < "$app/rustine_godot.dll")" -eq "$library_size" ] || fail "the game's library was not put in place"
 [ "$(cat "$marks")" = "100" ] || fail "the installer did not say it was done: $(cat "$marks" 2>/dev/null)"
 [ ! -e "$profile/Desktop/Rustine.lnk" ] || fail "an update must leave the desktop alone"
 sleep 4
@@ -128,6 +140,7 @@ run wine "$app/uninstall.exe" /S || fail "the uninstaller exited with $?"
 sleep 3
 [ ! -e "$app/rustine.exe" ] || fail "rustine.exe is still there"
 [ ! -e "$app/rustine.old.exe" ] || fail "rustine.old.exe is still there"
+[ ! -e "$app/rustine_godot.dll" ] || fail "rustine_godot.dll is still there"
 [ ! -e "$menu/Rustine.lnk" ] || fail "the Start menu shortcut is still there"
 if run wine reg query "$key" >/dev/null 2>&1; then fail "the uninstall entry is still there"; fi
 [ -d "$logs" ] || fail "uninstalling must leave the player's logs"

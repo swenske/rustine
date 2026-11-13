@@ -1,18 +1,18 @@
 # Pipelines (docs/release.md, "From a pipeline")
 # - a branch or a merge request: what every commit must pass (`make check`,
-#   the game with DLSS, the licences), and the installer and the updater
-#   under Wine where they changed
+#   the licences), and the installer and the updater under Wine where they
+#   changed
 # - main: the same; then, by hand, `semantic-release` (the next version: its
 #   tag, the changelog) or a rehearsal of what a tag builds (`game`,
 #   `manifest`, `server-image`), which publishes nothing
-# - tag vX.Y.Z: the release. The game and its installer, the manifest
-#   signed, the server's image; then the server is deployed, the game is
-#   published, and both are asked which version they are.
+# - tag vX.Y.Z: the release. The game (its Windows installer, its Linux
+#   archive), the manifest signed, the server's image; then the server is
+#   deployed, the game is published, and both are asked which version they
+#   are.
 #
 # What it takes that is not in this file (docs/release.md says how):
-# runners tagged `rustine` and, for protected refs only, `rustine-release`,
-# with NVIDIA's DLSS SDK and Vulkan's headers under /opt/dlss; the
-# variables INSTANCE_URL and UPDATE_PUBLIC_KEYS, and, protected,
+# runners tagged `rustine` and, for protected refs only, `rustine-release`;
+# the variables INSTANCE_URL and UPDATE_PUBLIC_KEYS, and, protected,
 # SEMANTIC_RELEASE_TOKEN, UPDATE_SECRET_KEY (file), DEPLOY_HOST,
 # DEPLOY_SSH_KEY (file) and DEPLOY_KNOWN_HOSTS (file). Without them the
 # jobs that need them are left out. None is named as something the game or
@@ -61,9 +61,6 @@ variables:
   BUILDKIT_IMAGE: moby/buildkit:v0.35.0-rootless
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
-  # Where the runners hold what a game with DLSS is built with.
-  DLSS_SDK: /opt/dlss/DLSS
-  VULKAN_SDK: /opt/dlss/vulkan-headers
 
 default:
   image: $CI_REGISTRY_IMAGE/ci:$TOOLS
@@ -87,9 +84,8 @@ default:
 .cargo:
   timeout: 2h
   before_script:
-    - mkdir -p /cache/target/plain /cache/target/dlss
+    - mkdir -p /cache/target/plain
     - ln -sfn /cache/target/plain target
-    - ln -sfn /cache/target/dlss target-dlss
 
 # What a release is made of: by itself on a tag, by hand on main.
 .release:
@@ -138,19 +134,12 @@ check:
   script:
     - make check
 
-check-dlss:
-  extends: .cargo
-  stage: check
-  script:
-    - make check-dlss
-
-# The licences of what the game is built from, with and without DLSS.
+# The licences of what the game is built from.
 notices:
   extends: .cargo
   stage: check
   script:
     - make notices
-    - make notices DLSS=1
 
 scripts:
   stage: check
@@ -178,7 +167,7 @@ commits:
     - npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to HEAD --verbose
 
 # The installer and the game that updates itself, under Wine, where one of
-# them changed: plainly and with DLSS, the published game being the second.
+# them changed.
 .under-wine:
   extends: .cargo
   stage: check
@@ -189,21 +178,16 @@ commits:
     - if: $CI_COMMIT_REF_PROTECTED == "true"
       changes: &installer
         - installer/**/*
-        - crates/client/build.rs
-        - crates/client/src/update.rs
-        - scripts/windows-game.sh
+        - crates/game/src/update.rs
+        - godot/export_presets.cfg
+        - godot/rustine.gdextension
+        - scripts/game.sh
         - scripts/make-manifest.sh
         - scripts/test-self-update.sh
     - if: $CI_COMMIT_REF_PROTECTED != "true"
       changes:
         compare_to: refs/heads/main
         paths: *installer
-  parallel:
-    matrix:
-      - GAME: [plain, dlss]
-  before_script:
-    - !reference [.cargo, before_script]
-    - if [ "$GAME" = dlss ]; then export DLSS=1; fi
 
 installer:
   extends: .under-wine
@@ -224,7 +208,6 @@ self-update:
 semantic-release:
   needs:
     - check
-    - check-dlss
     - notices
   rules:
     - if: $SEMANTIC_RELEASE_TOKEN == null
@@ -235,25 +218,23 @@ semantic-release:
 
 # ---- build
 
-# The Windows game and its installer, built for this instance, with NVIDIA
-# DLSS (RUSTINE_PLAIN=1 on the pipeline: without, nothing of NVIDIA's), and
-# the installer tried under Wine.
+# The game, built for this instance: the Windows installer, tried under
+# Wine, and the Linux archive.
 game:
   extends: [.cargo, .release]
   stage: build
-  variables:
-    DLSS: "1"
   script:
-    - if [ -n "${RUSTINE_PLAIN:-}" ]; then unset DLSS; fi
     - export RUSTINE_DEFAULT_SERVER="${INSTANCE_URL#*://}"
     - export RUSTINE_DIRECTORY_URL="$INSTANCE_URL"
     - export RUSTINE_UPDATE_URL="$INSTANCE_URL/download"
     - export RUSTINE_UPDATE_KEYS="$UPDATE_PUBLIC_KEYS"
     - make test-installer
+    - make linux-archive
   artifacts:
     expire_in: 4 weeks
     paths:
       - dist/rustine-setup-*.exe
+      - dist/rustine-linux-x86_64-*.tar.gz
       - dist/THIRD-PARTY-NOTICES.txt
 
 # The server's image: <version> and latest for a tag, edge for a rehearsal.
@@ -282,12 +263,10 @@ manifest:
   stage: sign
   needs:
     - game
-  variables:
-    DLSS: "1"
   script:
-    - if [ -n "${RUSTINE_PLAIN:-}" ]; then unset DLSS; fi
     - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
     - |
+      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" \
       scripts/make-manifest.sh "$version" "dist/rustine-setup-$version.exe" \
         "$INSTANCE_URL/download/windows" \
         "$(cat release-notes/fr.txt)" "$(cat release-notes/en.txt)" "$(cat release-notes/de.txt)" \
@@ -376,7 +355,8 @@ publish-game:
   script:
     - version=${CI_COMMIT_TAG#v}
     - |
-      tar -C dist -cf - "rustine-setup-$version.exe" THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig |
+      tar -C dist -cf - "rustine-setup-$version.exe" "rustine-linux-x86_64-$version.tar.gz" \
+          THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig |
         ssh -o BatchMode=yes "${DEPLOY_USER:-deploy}@$DEPLOY_HOST" "game $version"
 
 # What players and games now get, asked from outside.
@@ -395,3 +375,4 @@ verify:
       curl -fsS "$INSTANCE_URL/api/v1/server" | grep "\"version\":\"$version\""
       curl -fsS "$INSTANCE_URL/download/latest.json" | grep "\"version\": \"$version\""
       curl -fsSI "$INSTANCE_URL/download/windows/rustine-setup-$version.exe" | head -n 1
+      curl -fsSI "$INSTANCE_URL/download/linux/rustine-linux-x86_64-$version.tar.gz" | head -n 1

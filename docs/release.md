@@ -1,7 +1,8 @@
 # Releasing Rustine
 
-A release is three things: the Windows installer, a manifest that announces
-it together with its signature, and the server. This page is for whoever
+A release is three things: the game (a Windows installer and a Linux
+archive), a manifest that announces it together with its signature, and
+the server. This page is for whoever
 runs an instance and wants the game to install and update itself from it;
 the official instance is released exactly this way.
 
@@ -46,41 +47,36 @@ make check
 RUSTINE_DEFAULT_SERVER=rustine.example.org \
 RUSTINE_UPDATE_URL=https://rustine.example.org/download \
 RUSTINE_UPDATE_KEYS="RWQ… RWT…" \
-    make installer          # dist/rustine-setup-<version>.exe
-make test-installer         # install, update, uninstall under Wine
+    make installer linux-archive  # dist/rustine-setup-<version>.exe and
+                                  # dist/rustine-linux-x86_64-<version>.tar.gz
+make test-installer               # install, update, uninstall under Wine
 ```
 
 A build without `RUSTINE_UPDATE_URL` and `RUSTINE_UPDATE_KEYS` never
 updates itself: that is what development builds and forks are.
 
-### With NVIDIA DLSS
+### What the game is built with
 
-`DLSS=1` on any of these (`make installer DLSS=1`, `make test-installer
-DLSS=1`, `make test-self-update DLSS=1`) makes the Windows game the one
-with NVIDIA DLSS in it, which is what the official instance publishes.
-It is another game to build, under other terms:
+The game is [Godot](https://godotengine.org)'s (`godot/`) around a
+library of Rust (`crates/godot`), and `scripts/game.sh` builds both:
 
-- DLSS is NVIDIA's and not free software. [LICENSE-DLSS.md](../LICENSE-DLSS.md)
-  is the permission that lets such a build be passed on;
-  [ray-tracing.md](ray-tracing.md) says what NVIDIA's licence asks of
-  whoever builds and publishes one. Accepting it is yours to do.
-- NVIDIA's library for Windows is made for Microsoft's toolchain: the
-  game is built for `x86_64-pc-windows-msvc` instead of
-  `x86_64-pc-windows-gnu`, still from Linux, with
+- Godot at the version `godot/project.godot` names (`GODOT`, `godot` by
+  default), with its export templates for Windows and Linux. The
+  executable says the workspace's version, written into
+  `godot/export_presets.cfg`. `godot/GODOT-COPYRIGHT.txt` is Godot's own
+  account of what it is made of, at that version: `make notices` adds it
+  to the licences of the Rust, and the game carries the whole. A newer
+  Godot comes with its own.
+- For Windows, the library is built for Microsoft's toolchain
+  (`x86_64-pc-windows-msvc`), still from Linux, with
   [cargo-xwin](https://github.com/rust-cross/cargo-xwin), `clang-cl` and
   `lld-link`. cargo-xwin fetches Microsoft's C runtime and Windows SDK,
-  under Microsoft's terms, yours to accept too. The game carries its C
+  under Microsoft's terms, yours to accept. The game carries its C
   runtime: nothing to install before it.
-- `scripts/windows-game.sh` does the building and says what it needs
-  (`DLSS_SDK`, `VULKAN_SDK`, `pdftotext`). The installer then also puts
-  NVIDIA's two libraries beside the game, with NVIDIA's licence and
-  notices, and the manifest says that the installer contains them
-  (`make-manifest.sh` under `DLSS=1`), which the download page repeats.
 
-Nothing of NVIDIA's runs in a game whose player did not turn DLSS on, and
-a game without DLSS installed over one that had it takes NVIDIA's files
-away. Both kinds update into each other: it is the same installer logic,
-tried under Wine both ways.
+The installer puts `rustine.exe` and its library, `rustine_godot.dll`, in
+place. Games up to 0.26 were built with Bevy, and some with NVIDIA DLSS:
+the installer takes away what those left beside themselves.
 
 After a change to the updater or to the installer, `make test-self-update`
 plays the whole thing under Wine: an installed game finds the next version,
@@ -88,21 +84,37 @@ refuses it when it is signed with another key, leaves it alone until it is
 asked for, then downloads it, installs it over itself and starts the new
 game. It builds the game twice, so it is slow.
 
+`make test-self-update FROM=v0.26.0 DLSS=1` does the same from the game
+players had before Godot, built from its tag by its own Makefile, as it
+was published (which takes what that version's DLSS build took: NVIDIA's
+SDK, `docs/ray-tracing.md` of that tag): the new game must start in its
+place, find the player's routes and settings, and leave nothing of
+NVIDIA's behind. It is the check of the passage, until the first release
+of the Godot game.
+
 ## Publishing
 
 The server serves its `--download-dir` under `/download/`.
 
 1. Copy the installer to `<download dir>/windows/`, and once more as
    `windows/rustine-setup.exe`: the download page links there when it
-   cannot read the manifest.
+   cannot read the manifest. Copy the Linux archive to
+   `<download dir>/linux/`, and once more as
+   `linux/rustine-linux-x86_64.tar.gz`.
 2. Write the manifest and sign it:
 
    ```sh
+   LINUX_ARCHIVE=dist/rustine-linux-x86_64-0.4.0.tar.gz \
    scripts/make-manifest.sh 0.4.0 dist/rustine-setup-0.4.0.exe \
        https://rustine.example.org/download/windows \
        "Ce qui est nouveau, en une ligne." "What is new, in a line." "Was neu ist, in einer Zeile." > latest.json
    minisign -S -s update.key -m latest.json -t "rustine 0.4.0"
    ```
+
+   The Linux archive is said to be served from beside the installer's
+   directory (`…/download/linux`). Without `LINUX_ARCHIVE` the release
+   has none, and the download page says the game is built from its
+   sources.
 
    The notes are what the game shows when it offers the update: in French first,
    then in English and in German. A game reads its own language, and the
@@ -122,8 +134,8 @@ to the source of the version it offers.
 
 `.gitlab-ci.yml` does all of the above on a GitLab instance, and is how
 the official instance is released. On every branch it runs the checks
-(`make check`, `make check-dlss`, `make notices`), and the two tests under
-Wine where the installer or the updater changed.
+(`make check`, `make notices`), and the two tests under Wine where the
+installer or the updater changed.
 
 **Asking for a release** is starting the job `semantic-release` by hand, on
 `main`, once the checks have passed. [semantic-release](https://semantic-release.gitbook.io/)
@@ -141,9 +153,8 @@ in everyday words (what a player sees or can do, not how), which go into
 the manifest. The job refuses a release whose notes have not
 changed since the one before (`scripts/check-release-notes.sh`).
 
-**The tag's pipeline** builds the game and its installer for the instance
-(with DLSS; `RUSTINE_PLAIN=1` on the pipeline for a game without anything
-of NVIDIA's), tries the installer under Wine, writes and signs the
+**The tag's pipeline** builds the game for the instance (its installer and
+its Linux archive), tries the installer under Wine, writes and signs the
 manifest, builds the server's image and pushes it to the project's
 registry. Then, in this order: the server is started on the new version,
 the installer and the manifest are published (the manifest last), and
@@ -156,10 +167,9 @@ What it takes:
 
 - two runners with the Docker executor, tagged `rustine` and
   `rustine-release`, the second for protected refs only and with caches
-  of its own: nothing a branch builds ends up in a release. Both mount
-  NVIDIA's DLSS SDK and Vulkan's headers, read-only, under `/opt/dlss`
-  (`DLSS/` and `vulkan-headers/`), and keep `/cache/target`,
-  `/usr/local/cargo/registry` and `/root/.cache/cargo-xwin` from one job
+  of its own: nothing a branch builds ends up in a release. Both keep
+  `/cache/target`, `/usr/local/cargo/registry` and
+  `/root/.cache/cargo-xwin` (Microsoft's C runtime and SDK) from one job
   to the next. The image of the tools (`deploy/ci/Dockerfile`) and the
   server's are built without privileges, by BuildKit; on Docker that
   takes `security_opt = ["seccomp:unconfined", "apparmor:unconfined"]`;
@@ -192,7 +202,9 @@ CONF
 machine needs `minisign` and `curl`. The script pulls the image with the
 job's token, which it keeps nowhere, and puts the server back on the
 version before if the new one does not come up. It publishes a game only
-if its manifest is signed by one of `KEYS` and names that very installer:
+if its manifest is signed by one of `KEYS` and names that very installer,
+and that very Linux archive when it names one (a script older than the
+Linux game publishes the installer alone: install the new one before):
 whoever steals the deployment key can publish nothing of their own, and
 whoever steals the signing key still has to get in. To go back to an
 older server: `ssh deploy@host "server 0.3.0"` from a job, or the
@@ -216,12 +228,16 @@ Asked to, it downloads the installer, which must be served from under
 `RUSTINE_UPDATE_URL`, checks its size and SHA-256 against the manifest, and
 runs it with `/S /UPDATE /STAY` while it stays open: the installer moves
 the running game aside (`rustine.old.exe`: Windows lets a running program
-be renamed, not written over), puts the new one in its place, and says how
+be renamed, not written over), and its library if it cannot be written
+over (`rustine_godot.dll.old`), puts the new ones in their place, and says how
 far it is in `install.progress`, next to itself. The game shows two bars,
 the download then the installation, and a "Restart" button when both are
 done: the new game starts, the old one closes, and the new one removes
 what was moved aside. An installer that fails puts the old game back, and
 the player can try again or carry on.
+
+On Linux, the game says that a newer version is out and installs nothing:
+its player downloads it from the website and replaces the folder.
 
 An update can be one the game does not go on without, with no "Later":
 

@@ -13,17 +13,18 @@
 # and kept nowhere; without one, the image has to be public.
 #
 # `game` takes rustine-setup-<version>.exe, THIRD-PARTY-NOTICES.txt,
-# latest.json and latest.json.minisig, and publishes them in the order
+# latest.json and latest.json.minisig, with rustine-linux-x86_64-<version>.tar.gz
+# when the manifest names one, and publishes them in the order
 # docs/release.md gives (the manifest last) - only if the manifest is
 # signed by one of the keys this machine was told, names that version and
-# that very installer. A stolen deployment key publishes nothing of its own.
+# those very files. A stolen deployment key publishes nothing of its own.
 #
 # /etc/rustine-deploy.conf (sh) says where things are:
 #   DIR=/opt/rustine                 compose.yaml, .env and download/
 #   IMAGE=registry.example.org/you/rustine    without a tag
 #   KEYS="RWQ... RWQ..."             minisign public keys of the releases
 #   URL=http://127.0.0.1:7425        where the server answers, from here
-#   KEEP=3                           installers kept
+#   KEEP=3                           installers (and Linux games) kept
 # The compose file runs `rustine-server:${RUSTINE_VERSION}`, as the example
 # does: the pulled image is given that name.
 #
@@ -129,13 +130,22 @@ server)
 game)
     : "${KEYS:?$conf: KEYS is not set}"
     installer=rustine-setup-$version.exe
+    archive=rustine-linux-x86_64-$version.tar.gz
     download=$DIR/download
-    mkdir -p "$download/windows"
+    mkdir -p "$download/windows" "$download/linux"
     # Beside where it goes, so that putting it in place is one rename.
     incoming=$(mktemp -d "$download/.incoming.XXXXXX")
     trap 'rm -rf "$incoming"' EXIT
-    tar -xf - -C "$incoming" "$installer" THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig
-    for file in "$installer" THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig; do
+    # Only the files of a release come out of it, whatever else it holds.
+    cat > "$incoming/release.tar"
+    files="$installer THIRD-PARTY-NOTICES.txt latest.json latest.json.minisig"
+    if tar -tf "$incoming/release.tar" | grep -qx "$archive"; then
+        files="$files $archive"
+    fi
+    # shellcheck disable=SC2086 # names of ours: no space
+    tar -xf "$incoming/release.tar" -C "$incoming" $files
+    rm "$incoming/release.tar"
+    for file in $files; do
         if [ ! -f "$incoming/$file" ] || [ -L "$incoming/$file" ]; then
             echo "$file is not a file of this release" >&2
             exit 1
@@ -156,6 +166,17 @@ game)
         { echo "the manifest is that of another installer" >&2; exit 1; }
     grep -q "/$installer\"" "$incoming/latest.json" ||
         { echo "the manifest does not name $installer" >&2; exit 1; }
+    # The Linux game: published when the manifest names it, and then only
+    # that very one.
+    linux=
+    if grep -q "/linux/$archive\"" "$incoming/latest.json"; then
+        [ -f "$incoming/$archive" ] ||
+            { echo "the manifest names $archive, which is not in the release" >&2; exit 1; }
+        sum=$(sha256sum "$incoming/$archive" | cut -d ' ' -f 1)
+        grep -q "\"sha256\": *\"$sum\"" "$incoming/latest.json" ||
+            { echo "the manifest is that of another Linux game" >&2; exit 1; }
+        linux=yes
+    fi
 
     chmod 644 "$incoming"/*
     # Dated from now, not from when it was built: the installers kept are
@@ -165,12 +186,21 @@ game)
     # The address that never changes: the download page falls back on it.
     cp "$download/windows/$installer" "$incoming/rustine-setup.exe"
     mv "$incoming/rustine-setup.exe" "$download/windows/rustine-setup.exe"
+    if [ -n "$linux" ]; then
+        touch "$incoming/$archive"
+        mv "$incoming/$archive" "$download/linux/$archive"
+        cp "$download/linux/$archive" "$incoming/rustine-linux-x86_64.tar.gz"
+        mv "$incoming/rustine-linux-x86_64.tar.gz" "$download/linux/rustine-linux-x86_64.tar.gz"
+    fi
     mv "$incoming/THIRD-PARTY-NOTICES.txt" "$download/THIRD-PARTY-NOTICES.txt"
     mv "$incoming/latest.json.minisig" "$download/latest.json.minisig"
     # The manifest goes last: it is what announces the release.
     mv "$incoming/latest.json" "$download/latest.json"
     # shellcheck disable=SC2012 # the names are ours: no space, no newline
     ls -t "$download"/windows/rustine-setup-[0-9]*.exe | tail -n +$((KEEP + 1)) |
+        while read -r old; do rm -f "$old"; done
+    # shellcheck disable=SC2012 # the same
+    ls -t "$download"/linux/rustine-linux-x86_64-[0-9]*.tar.gz 2>/dev/null | tail -n +$((KEEP + 1)) |
         while read -r old; do rm -f "$old"; done
     echo "the game $version is published"
     ;;

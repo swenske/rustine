@@ -15,12 +15,19 @@
 #      is started again as a machine nobody sits at (--unattended-update)
 #      and does both by itself.
 #
+# FROM=v0.26.0 (a tag) makes the first game that version, built from its
+# own tree by its own Makefile (with DLSS=1, as it was published): the
+# passage from the Bevy game to the Godot game, which also checks that the
+# new game finds what the old one kept (its routes, its settings) and
+# that nothing of NVIDIA's stays.
+#
 # RUSTINE_TEST_SHOTS=DIR keeps a picture of the screen at each step there
 # (needs xwd and ImageMagick's convert).
 #
-# Slow: two release builds. Cargo.toml is edited for the second build and
-# put back. Needs wine (64-bit), xvfb-run, makensis, minisign, cargo-about
-# and Vulkan's software renderer (lavapipe).
+# Slow: two release builds. Cargo.toml (and the version the Godot export
+# writes) is edited for the second build and put back. Needs wine (64-bit),
+# xvfb-run, makensis, minisign, cargo-about, Vulkan's software renderer
+# (lavapipe), and what scripts/game.sh needs.
 set -eu
 # One X display for the whole run: the game the installer starts again
 # needs it as much as the first one.
@@ -30,22 +37,26 @@ fi
 cd "$(dirname "$0")/.."
 root=$PWD
 port=${RUSTINE_TEST_PORT:-8099}
-# Plainly, or with NVIDIA DLSS (DLSS=1): scripts/windows-game.sh.
-exe=$(scripts/windows-game.sh exe)
-beside=$(scripts/windows-game.sh beside)
+game=$(scripts/game.sh dir windows)
 this=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+from=${FROM:-}
+if [ -n "$from" ]; then
+    this=$(git show "$from:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -n 1)
+fi
 next=$(echo "$this" | awk -F. '{ printf "%d.%d.%d", $1, $2, $3 + 1 }')
 
 work=$(mktemp -d)
 WINEPREFIX=$work/wine
 mkdir -p "$WINEPREFIX" "$work/www/download/windows" "$work/keys"
 export WINEPREFIX WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml="
-cp Cargo.toml Cargo.lock "$work/"
+cp Cargo.toml Cargo.lock godot/export_presets.cfg "$work/"
 server_pid=
 cleanup() {
     cp "$work/Cargo.toml" "$work/Cargo.lock" "$root/"
+    cp "$work/export_presets.cfg" "$root/godot/"
     [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
     wineserver -k 2>/dev/null || true
+    [ -z "$from" ] || git worktree remove --force "$work/from" 2>/dev/null || true
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -66,10 +77,11 @@ fail() {
 }
 # The version an executable says it is, from its resources.
 version_of() { strings -el "$1" | grep -A1 '^ProductVersion$' | tail -n 1; }
-# The game, drawn by Vulkan's software renderer (Wine's Direct3D 12 is not
-# up to it), in a Wine virtual desktop (without one, Wine's display modes
-# trip an assertion of the window library). What the game starts, the
-# installer then the next game, inherits both.
+# The game, drawn by Vulkan's software renderer (WGPU_BACKEND for the Bevy
+# game of FROM: Wine's Direct3D 12 is not up to it), in a Wine virtual
+# desktop (without one, Wine's display modes tripped an assertion of the
+# Bevy game's window library). What the game starts, the installer then
+# the next game, inherits both.
 export WGPU_BACKEND=vulkan VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 play() { # play [ARGUMENTS OF THE GAME]
     wine explorer /desktop=rustine,1280x800 "$app/rustine.exe" --no-bluetooth --low "$@" >/dev/null 2>&1 &
@@ -80,25 +92,42 @@ minisign -G -W -p "$work/keys/other.pub" -s "$work/keys/other.key" >/dev/null
 RUSTINE_UPDATE_URL=http://127.0.0.1:$port/download
 RUSTINE_UPDATE_KEYS=$(tail -n 1 "$work/keys/release.pub")
 export RUSTINE_UPDATE_URL RUSTINE_UPDATE_KEYS
-mkdir -p dist
-cargo about generate --locked --fail ${DLSS:+--features dlss} -o dist/THIRD-PARTY-NOTICES.txt about.hbs
+make notices
 installer() { # installer VERSION OUT
-    makensis -V1 -INPUTCHARSET UTF8 -DVERSION="$1" -DROOT="$root" -DEXE="$root/$exe" \
-        -DNOTICES="$root/dist/THIRD-PARTY-NOTICES.txt" ${beside:+-DBESIDE="$root/$beside"} \
-        -DOUT="$2" installer/windows/rustine.nsi
+    makensis -V1 -INPUTCHARSET UTF8 -DVERSION="$1" -DROOT="$root" -DGAME="$root/$game" \
+        -DNOTICES="$root/dist/THIRD-PARTY-NOTICES.txt" -DOUT="$2" installer/windows/rustine.nsi
 }
 
-step "build $this, then $next"
-scripts/windows-game.sh build
-installer "$this" "$work/rustine-setup-$this.exe"
-sed -i "0,/^version = \"$this\"/s//version = \"$next\"/" Cargo.toml
-scripts/windows-game.sh build
+if [ -n "$from" ]; then
+    step "build $this from $from, as it was published, then $next"
+    git worktree add --detach "$work/from" "$from"
+    # What its builds share with this tree's: only the time it takes.
+    for dir in target target-dlss; do
+        [ ! -d "$dir" ] || ln -s "$root/$dir" "$work/from/$dir"
+    done
+    make -C "$work/from" installer
+    cp "$work/from/dist/rustine-setup-$this.exe" "$work/"
+else
+    step "build $this, then $next"
+    scripts/game.sh windows
+    installer "$this" "$work/rustine-setup-$this.exe"
+fi
+sed -i "0,/^version = \"[^\"]*\"/s//version = \"$next\"/" Cargo.toml
+scripts/game.sh windows
 installer "$next" "$work/www/download/windows/rustine-setup-$next.exe"
 cp "$work/Cargo.toml" "$work/Cargo.lock" "$root/"
+cp "$work/export_presets.cfg" "$root/godot/"
 
 step "install $this"
 wine "$work/rustine-setup-$this.exe" /S
 [ "$(version_of "$app/rustine.exe")" = "$this" ] || fail "installed $(version_of "$app/rustine.exe"), not $this"
+# What the player keeps from a game to the next: a route of theirs, and
+# settings, one of them from a game that would come after.
+config="$profile/AppData/Roaming/Rustine/config"
+mkdir -p "$config/routes"
+cp scripts/tests/village.route.json "$config/routes/"
+printf '{"language":"de","trainer":{"difficulty_pct":70},"from_a_later_game":"kept"}\n' > "$config/config.json"
+cp "$config/config.json" "$work/config.json"
 
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$work/www" >/dev/null 2>&1 &
 server_pid=$!
@@ -181,6 +210,19 @@ while [ -e "$app/rustine.old.exe" ]; do
     sleep 1
 done
 echo "the old game, moved aside for the installation, is gone"
+[ -s "$app/rustine_godot.dll" ] || fail "the game's library is not there"
+for file in nvngx_dlss.dll nvngx_dlssd.dll NVIDIA-DLSS-LICENSE.txt NVIDIA-DLSS-NOTICES.txt; do
+    tries=0
+    while [ -e "$app/$file" ] || [ -e "$app/$file.old" ]; do
+        tries=$((tries + 1))
+        [ "$tries" -le 30 ] || fail "$file of the game with DLSS is still there"
+        sleep 1
+    done
+done
+grep -q "1 route(s) in .*Rustine.config.routes" "$log" || fail "the new game did not find the player's route"
+grep -q '"from_a_later_game": *"kept"' "$config/config.json" || fail "the settings were not kept"
+grep -q '"language": *"de"' "$config/config.json" || fail "the language was not kept"
+echo "the new game found the player's route and settings"
 wine reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rustine' /v DisplayVersion | tr -d '\r' | grep DisplayVersion
 
 echo "OK"

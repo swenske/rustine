@@ -249,32 +249,38 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and is never run into from behind; on a single lane it pulls over
   onto the verge and waits for the rider to go by, and does not overtake
   at all. A change there keeps those true.
-- `scripts/windows-game.sh` builds the Windows game a release is made
-  of, plainly (`x86_64-pc-windows-gnu`, what `make check` keeps building)
-  or, under `DLSS=1`, with NVIDIA DLSS (`x86_64-pc-windows-msvc`, through
-  cargo-xwin); the Makefile, the installer and both Wine tests take
-  `DLSS=1` the same way (`docs/release.md`). A change to the installer
-  or the updater is tried both ways.
+- `scripts/game.sh` builds the game a release is made of: the library of
+  `crates/godot` (for Windows `x86_64-pc-windows-msvc`, through
+  cargo-xwin; `make check` keeps building `x86_64-pc-windows-gnu`), then
+  Godot's export of `godot/` around it (`export_presets.cfg`, which says
+  the version the executable carries). Releases are no longer built with
+  DLSS: what the Bevy game had of it waits for the Bevy game to go.
+  `make linux-archive` makes the Linux game, which the manifest offers
+  too; games on Linux say it is out and do not install it.
+  `godot/GODOT-COPYRIGHT.txt` is Godot's own list of what it is made of
+  and under which licences, for the version the game is exported with:
+  `make notices` adds it to ours.
 - `installer/windows/rustine.nsi`: the Windows installer, per user, without
   administrator rights; `/S /UPDATE /STAY` is what the game runs to update itself
-  while it stays open (the installer moves the running game aside and says
-  how far it is; `/S /UPDATE` alone, which waits for the game to close and
-  starts it again, is what games up to 0.16 run and must keep working)
-  (`crates/client/src/update.rs`: a minisign-signed manifest, a strictly
-  newer version, a download checked against it). A change to either goes
+  while it stays open (the installer moves the running game and its
+  library aside and says how far it is; `/S /UPDATE` alone, which waits
+  for the game to close and starts it again, is what games up to 0.16
+  run and must keep working; it takes away what a game built with DLSS
+  left) (`crates/game/src/update.rs`: a minisign-signed manifest, a
+  strictly newer version, a download checked against it). A change to either goes
   through `make test-self-update` (Wine, two release builds), and
   `docs/release.md` stays true. `crates/client/assets/icon/` holds the logo and what
   `scripts/make-icons.sh` makes of it.
 - `.gitlab-ci.yml`: the pipeline (`docs/release.md`, "From a pipeline").
   The checks below on every branch, and a release from a tag, in an image
   of the tools that it builds itself (`deploy/ci/Dockerfile`: free
-  software only; Microsoft's SDK and NVIDIA's come from the runner, never
-  from an image). The version is nobody's to edit: `semantic-release`
+  software only, Godot and its export templates included; Microsoft's
+  SDK comes from the runner, never from an image). The version is nobody's to edit: `semantic-release`
   (`.releaserc.yml`) works it out from the commits when a release is asked
   for, and `scripts/set-version.sh` writes it everywhere it is.
   `deploy/server/rustine-deploy` is all a pipeline may do on the machine
   of a server: it publishes a game only if its manifest is signed and
-  names that installer. `renovate.json` says what Renovate proposes (no
+  names that installer (and that Linux archive). `renovate.json` says what Renovate proposes (no
   lock file maintenance: `Cargo.lock` holds `prettyplease` back, and
   keeps `bindgen` on `syn` 2, for the bindings DLSS is built with; a new
   dependency can make cargo move `bindgen` to `syn` 3, which
@@ -340,18 +346,19 @@ python3 -m unittest discover -s scripts/tests   # the route importer
 A new dependency also goes through `make notices`, which fails on a licence
 `about.toml` does not accept.
 
-The pipeline runs all of this again on every branch, with `make check-dlss`
-and, where the installer or the updater changed, both tests under Wine in
-both kinds of game: a red pipeline is to be looked at, not waited out.
+The pipeline runs all of this again on every branch and, where the
+installer or the updater changed, both tests under Wine: a red pipeline
+is to be looked at, not waited out.
 
 Some changes take more, because `make check` cannot see what they touch:
 
 - `dlss.rs`, or anything behind `feature = "dlss"`: `make check-dlss`
   (needs NVIDIA's SDK, `docs/ray-tracing.md`).
-- the installer, the updater, `scripts/windows-game.sh`, or what the
-  Windows game is built with: `make test-installer` and
-  `make test-self-update`, plainly and with `DLSS=1` (the published game
-  is the second kind, `docs/release.md`).
+- the installer, the updater, `scripts/game.sh`, or what the game is
+  exported with (`godot/export_presets.cfg`): `make test-installer` and
+  `make test-self-update`. Until the first release of the Godot game,
+  `make test-self-update FROM=v0.26.0 DLSS=1` too: the passage from the
+  Bevy game players have (`docs/release.md`).
 - `deploy/server/rustine-deploy`: `deploy/server/test-deploy.sh`, which
   needs Docker (a registry and a server of its own, thrown away).
 - `crates/server/web/`: a look at the pages in a browser.

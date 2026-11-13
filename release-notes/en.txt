@@ -1,3 +1,3 @@
-Night lights up: street lamps, headlights and windows light what is around them, and your bike has lights (the rear one brighter when you brake).
-A small plane crosses the sky by day, an airliner at night. Your rider stays sharp; only the landscape is slightly blurred.
-At the end of a route that is not a loop, you start again from the beginning. Fixed: flickering squirrels, broken-up fences, green patches above the mountains.
+Rustine has a new game engine: the same world and the same rides, in a lighter download.
+Rustine can now be downloaded for Linux too, from the website's “Download” page.
+Ray tracing and DLSS, which were on trial, are no longer offered in “Video”.

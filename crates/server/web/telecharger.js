@@ -1,4 +1,5 @@
-// Fills the download page from the release manifest, /download/latest.json.
+// Fills the download page from the release manifest, /download/latest.json:
+// the Windows installer, and the Linux game when the release has one.
 // Without it (no release yet, or no JavaScript) the page keeps its default
 // text and link.
 "use strict";
@@ -6,28 +7,34 @@
 const megabytes = (bytes) =>
   t("download.megabytes", { n: (bytes / 1048576).toLocaleString(LOCALE, { maximumFractionDigits: 0 }) });
 
-async function showRelease() {
-  const response = await fetch("/download/latest.json", { cache: "no-cache" });
-  if (!response.ok) return;
-  const release = await response.json();
-  const asset = release.assets && release.assets["windows-x86_64"];
-  if (!asset || typeof release.version !== "string") return;
-
-  // Only a download from this site: never a link the manifest could point
-  // elsewhere.
+// The file of the release for a platform, served by this site: never a
+// link the manifest could point elsewhere.
+function assetOf(release, platform) {
+  const asset = release.assets && release.assets[platform];
+  if (!asset) return null;
   const url = new URL(asset.url, location.href);
-  if (url.origin !== location.origin || !url.pathname.startsWith("/download/")) return;
+  if (url.origin !== location.origin || !url.pathname.startsWith("/download/")) return null;
+  return { path: url.pathname, size: asset.size, sha256: asset.sha256 };
+}
 
-  const link = document.getElementById("installer");
-  link.href = url.pathname;
+// Its button and what it is: the version, the size, the date, the hash.
+function showAsset(release, asset, link, details) {
+  link.href = asset.path;
   link.textContent = t("download.button", { version: release.version, size: megabytes(asset.size) });
-
-  const details = document.getElementById("details");
   const date = new Date(release.published_at);
   const hash = asset.sha256;
   details.textContent = isNaN(date)
     ? t("download.details", { hash })
     : t("download.details_dated", { date: date.toLocaleDateString(LOCALE, { dateStyle: "long" }), hash });
+  link.parentElement.hidden = false;
+  details.hidden = false;
+}
+
+async function showRelease() {
+  const response = await fetch("/download/latest.json", { cache: "no-cache" });
+  if (!response.ok) return;
+  const release = await response.json();
+  if (typeof release.version !== "string") return;
 
   // The source of exactly this version, as the licence asks.
   if (/^\d+\.\d+\.\d+$/.test(release.version)) {
@@ -35,14 +42,22 @@ async function showRelease() {
       `https://gitlab.sw-servers.net/swenske/rustine/-/tree/v${release.version}`;
   }
 
-  // An installer that carries something that is not free software says so.
-  if (Array.isArray(release.contains) && release.contains.includes("nvidia-dlss")) {
-    document.getElementById("dlss").hidden = false;
+  const windows = assetOf(release, "windows-x86_64");
+  if (windows) {
+    showAsset(release, windows, document.getElementById("installer"), document.getElementById("details"));
+    // An installer that carries something that is not free software says so.
+    if (Array.isArray(release.contains) && release.contains.includes("nvidia-dlss")) {
+      document.getElementById("dlss").hidden = false;
+    }
+    document.getElementById("none").hidden = true;
   }
 
-  document.getElementById("none").hidden = true;
-  document.getElementById("release").hidden = false;
-  details.hidden = false;
+  const linux = assetOf(release, "linux-x86_64");
+  if (linux) {
+    showAsset(release, linux, document.getElementById("archive"), document.getElementById("linux-details"));
+    document.getElementById("linux-none").hidden = true;
+    document.getElementById("linux-notes").hidden = false;
+  }
 }
 
 showRelease().catch(() => {});

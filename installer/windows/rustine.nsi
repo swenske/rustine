@@ -2,13 +2,11 @@
 ; Linux or Windows. See the Makefile's "installer" target.
 ;
 ;   makensis -INPUTCHARSET UTF8 -DVERSION=0.3.0 -DROOT=/path/to/repository \
-;            -DEXE=/path/rustine.exe -DOUT=/path/setup.exe \
-;            [-DNOTICES=/path/THIRD-PARTY-NOTICES.txt] \
-;            [-DBESIDE=/path/of/what/goes/beside/the/game] rustine.nsi
+;            -DGAME=/path/of/the/game -DOUT=/path/setup.exe \
+;            [-DNOTICES=/path/THIRD-PARTY-NOTICES.txt] rustine.nsi
 ;
-; BESIDE is for a game built with NVIDIA DLSS (scripts/windows-game.sh):
-; NVIDIA's two libraries, its licence and its notices, installed as they
-; are next to the game.
+; GAME is where the Windows game was exported (scripts/game.sh): its
+; executable, rustine.exe, and the library of its Rust, rustine_godot.dll.
 ;
 ; Nothing here needs administrator rights: the game goes to
 ; %LOCALAPPDATA%\Programs\Rustine and its uninstall entry to the user's own
@@ -18,7 +16,8 @@
 ;
 ; installs silently over a game that stays open: a running executable
 ; cannot be written over, but it can be renamed, so it is moved aside
-; (rustine.old.exe) and the new one put in its place. The installer says
+; (rustine.old.exe) and the new one put in its place; so is the library
+; it runs (rustine_godot.dll.old). The installer says
 ; how far it is in a file next to itself (install.progress, 0 to 100),
 ; leaves the desktop alone and starts nothing: the game shows the progress
 ; and starts the new one when its player says so. The new game removes
@@ -38,8 +37,8 @@ RequestExecutionLevel user
 !ifndef VERSION
   !error "VERSION is not set: makensis -DVERSION=x.y.z ..."
 !endif
-!ifndef EXE
-  !error "EXE is not set: makensis -DEXE=/path/to/rustine.exe ..."
+!ifndef GAME
+  !error "GAME is not set: makensis -DGAME=/path/of/the/game ..."
 !endif
 !ifndef OUT
   !define OUT "rustine-setup-${VERSION}.exe"
@@ -190,30 +189,45 @@ Function WaitForGame
   ${Loop}
 FunctionEnd
 
-; One of the libraries that go beside the game. The game that stays open
-; during an update may be using the one that is there: like the game
-; itself, it is then moved aside, and goes at the next update.
-!macro Beside NAME
+; A library the game runs. The game that stays open during an update is
+; using the one that is there: like the game itself, it is then moved
+; aside, and the new game removes it (or the next update does).
+!macro Library NAME
   Delete "$INSTDIR\${NAME}.old"
   ClearErrors
-  File "/oname=${NAME}" "${BESIDE}/${NAME}"
+  File "/oname=${NAME}" "${GAME}/${NAME}"
   ${If} ${Errors}
     Rename "$INSTDIR\${NAME}" "$INSTDIR\${NAME}.old"
     ClearErrors
-    File "/oname=${NAME}" "${BESIDE}/${NAME}"
+    File "/oname=${NAME}" "${GAME}/${NAME}"
     ${If} ${Errors}
+      ${If} $Stay == "1"
+        ; Back to the game that was there, and to its library.
+        Delete "$INSTDIR\rustine.exe"
+        Rename "$INSTDIR\rustine.old.exe" "$INSTDIR\rustine.exe"
+        Delete "$INSTDIR\${NAME}"
+        Rename "$INSTDIR\${NAME}.old" "$INSTDIR\${NAME}"
+      ${EndIf}
       SetErrorLevel 3
       Abort
     ${EndIf}
   ${EndIf}
 !macroend
 
-; What a game with DLSS left beside itself.
-!macro NoBeside
-  Delete "$INSTDIR\nvngx_dlss.dll"
-  Delete "$INSTDIR\nvngx_dlssd.dll"
-  Delete "$INSTDIR\nvngx_dlss.dll.old"
-  Delete "$INSTDIR\nvngx_dlssd.dll.old"
+; A file of an older game that is not part of this one. One that the game
+; staying open is using is moved aside, as above.
+!macro Gone NAME
+  Delete "$INSTDIR\${NAME}.old"
+  Delete "$INSTDIR\${NAME}"
+  ${If} ${FileExists} "$INSTDIR\${NAME}"
+    Rename "$INSTDIR\${NAME}" "$INSTDIR\${NAME}.old"
+  ${EndIf}
+!macroend
+
+; What the games up to 0.26 built with NVIDIA DLSS left beside themselves.
+!macro NoDlss
+  !insertmacro Gone "nvngx_dlss.dll"
+  !insertmacro Gone "nvngx_dlssd.dll"
   Delete "$INSTDIR\NVIDIA-DLSS-LICENSE.txt"
   Delete "$INSTDIR\NVIDIA-DLSS-NOTICES.txt"
 !macroend
@@ -231,7 +245,7 @@ Section "${APP}"
   ; there to answer during an update.
   SetOverwrite try
   ClearErrors
-  File "/oname=rustine.exe" "${EXE}"
+  File "/oname=rustine.exe" "${GAME}/rustine.exe"
   ${If} ${Errors}
     ${If} $Stay == "1"
       ; Back to the game that was there.
@@ -241,20 +255,12 @@ Section "${APP}"
     SetErrorLevel 3
     Abort
   ${EndIf}
-!ifdef BESIDE
-  !insertmacro Beside "nvngx_dlss.dll"
-  !insertmacro Beside "nvngx_dlssd.dll"
-!else
-  ; A game without DLSS over one that had it: nothing of NVIDIA's stays.
-  !insertmacro NoBeside
-!endif
+  !insertmacro Library "rustine_godot.dll"
+  ; Over a game that had DLSS: nothing of NVIDIA's stays.
+  !insertmacro NoDlss
   SetOverwrite on
   !insertmacro Mark 75
   File "/oname=LICENSE.txt" "${ROOT}/LICENSE"
-!ifdef BESIDE
-  File "/oname=NVIDIA-DLSS-LICENSE.txt" "${BESIDE}/NVIDIA-DLSS-LICENSE.txt"
-  File "/oname=NVIDIA-DLSS-NOTICES.txt" "${BESIDE}/NVIDIA-DLSS-NOTICES.txt"
-!endif
 !ifdef NOTICES
   File "/oname=THIRD-PARTY-NOTICES.txt" "${NOTICES}"
 !endif
@@ -301,9 +307,11 @@ FunctionEnd
 Section "Uninstall"
   Delete "$INSTDIR\rustine.exe"
   Delete "$INSTDIR\rustine.old.exe"
+  Delete "$INSTDIR\rustine_godot.dll"
+  Delete "$INSTDIR\rustine_godot.dll.old"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
-  !insertmacro NoBeside
+  !insertmacro NoDlss
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}\${APP}.lnk"

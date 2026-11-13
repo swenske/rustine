@@ -1,6 +1,7 @@
 #!/bin/sh
 # Writes a version everywhere a release carries it: the workspace's
-# Cargo.toml, its own crates in Cargo.lock, and the image of the example
+# Cargo.toml, its own crates in Cargo.lock, what the Godot game's
+# executable says (godot/export_presets.cfg) and the image of the example
 # deployment. What a release does before it is tagged (.releaserc.yml);
 # by hand, `cargo update --workspace` does the same to Cargo.lock.
 #
@@ -17,6 +18,7 @@ if ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
 fi
 cd "$(dirname "$0")/.."
 compose=deploy/server/compose.prod.example.yaml
+presets=godot/export_presets.cfg
 
 # Each file is rewritten beside itself, then put in place.
 rewrite() {
@@ -36,6 +38,7 @@ rewrite Cargo.lock awk -v v="$version" '
     own && /^version = "/ { print "version = \"" v "\""; own = 0; next }
     { own = /^name = "rustine-/; print }'
 rewrite "$compose" sed -E "s|(image: rustine-server:)[0-9]+\.[0-9]+\.[0-9]+|\1$version|"
+rewrite "$presets" sed -E "s|^(application/(file\|product)_version=)\".*\"\$|\1\"$version\"|"
 
 # Nothing may have been missed: a build with --locked would say so, but late.
 said=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -46,4 +49,6 @@ bumped=$(grep -A1 '^name = "rustine-' Cargo.lock | grep -c "^version = \"$versio
     { echo "Cargo.lock: $bumped of $crates crates at $version" >&2; exit 1; }
 grep -q "image: rustine-server:$version\$" "$compose" ||
     { echo "$compose does not name $version" >&2; exit 1; }
-echo "version $version: Cargo.toml, $crates crates in Cargo.lock, $compose"
+[ "$(grep -c "^application/\(file\|product\)_version=\"$version\"\$" "$presets")" -eq 2 ] ||
+    { echo "$presets does not say $version" >&2; exit 1; }
+echo "version $version: Cargo.toml, $crates crates in Cargo.lock, $presets, $compose"

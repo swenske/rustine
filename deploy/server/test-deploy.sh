@@ -6,9 +6,11 @@
 #
 #   1. a server is started on a version, then on the next;
 #   2. a version that does not come up leaves the one before running;
-#   3. a game is published, the manifest last, and old installers go;
-#   4. a manifest signed with another key, an installer that is not the
-#      manifest's, a command that is not one: nothing changes.
+#   3. a game is published, the manifest last, and old installers go; so
+#      is the Linux game, from the first release that has one;
+#   4. a manifest signed with another key, an installer or a Linux game
+#      that is not the manifest's, a command that is not one: nothing
+#      changes.
 #
 # Needs Docker (with compose), minisign, curl and python3.
 set -eu
@@ -95,7 +97,8 @@ deploy status | grep -q "server 0.0.2" || fail "the server was not put back on 0
 grep -qx "RUSTINE_VERSION=0.0.2" "$work/srv/.env" || fail ".env was not put back"
 
 # A release of the game: an installer, its notices, the manifest and its
-# signature, as the pipeline sends them.
+# signature, as the pipeline sends them, and the Linux game unless
+# LINUX=no.
 release() {
     version=$1
     key=$2
@@ -104,18 +107,25 @@ release() {
     mkdir -p "$dir"
     echo "the installer of $version" > "$dir/rustine-setup-$version.exe"
     echo "notices of $version" > "$dir/THIRD-PARTY-NOTICES.txt"
-    scripts/make-manifest.sh "$version" "$dir/rustine-setup-$version.exe" \
+    linux=
+    if [ "${LINUX:-}" != no ]; then
+        linux=$dir/rustine-linux-x86_64-$version.tar.gz
+        echo "the Linux game $version" > "$linux"
+    fi
+    LINUX_ARCHIVE=$linux scripts/make-manifest.sh "$version" "$dir/rustine-setup-$version.exe" \
         "http://127.0.0.1:$port/download/windows" "Du nouveau." > "$dir/latest.json"
     minisign -S -s "$key" -m "$dir/latest.json" -t "rustine $version" >/dev/null
 }
 send() {
+    linux=rustine-linux-x86_64-$1.tar.gz
+    [ -e "$work/release-$1/$linux" ] || linux=
     tar -C "$work/release-$1" -cf - "rustine-setup-$1.exe" THIRD-PARTY-NOTICES.txt \
-        latest.json latest.json.minisig
+        latest.json latest.json.minisig ${linux:+"$linux"}
 }
 download=$work/srv/download
 
-step "a game is published"
-release 0.0.1 "$work/release.key"
+step "a game is published (a release before the Linux game)"
+LINUX=no release 0.0.1 "$work/release.key"
 send 0.0.1 | deploy "game 0.0.1"
 for file in windows/rustine-setup-0.0.1.exe windows/rustine-setup.exe THIRD-PARTY-NOTICES.txt \
     latest.json latest.json.minisig; do
@@ -133,6 +143,12 @@ release 0.0.2 "$work/release.key"
 echo "something else" > "$work/release-0.0.2/rustine-setup-0.0.2.exe"
 send 0.0.2 | refused "game 0.0.2"
 release 0.0.2 "$work/release.key"
+echo "another Linux game" > "$work/release-0.0.2/rustine-linux-x86_64-0.0.2.tar.gz"
+send 0.0.2 | refused "game 0.0.2"
+release 0.0.2 "$work/release.key"
+rm "$work/release-0.0.2/rustine-linux-x86_64-0.0.2.tar.gz"
+send 0.0.2 | refused "game 0.0.2"
+release 0.0.2 "$work/release.key"
 send 0.0.2 | refused "game 0.0.3"
 refused "game" </dev/null
 refused "game 0.0.2; id" </dev/null
@@ -140,12 +156,16 @@ refused "server ../0.0.2" </dev/null
 refused "sh" </dev/null
 deploy status | grep -q "game 0.0.1" || fail "a refused release changed what is published"
 [ ! -e "$download/windows/rustine-setup-0.0.2.exe" ] || fail "a refused installer was published"
+[ -z "$(ls "$download/linux" 2>/dev/null)" ] || fail "a refused Linux game was published"
 [ -z "$(find "$download" -name '.incoming*')" ] || fail "a refused release was left behind"
 
 step "the next ones, and the old installers go"
 # One after the other, as fast as that goes: the newest are told by when
 # they were published, whenever they were built.
 send 0.0.2 | deploy "game 0.0.2"
+for file in linux/rustine-linux-x86_64-0.0.2.tar.gz linux/rustine-linux-x86_64.tar.gz; do
+    [ -s "$download/$file" ] || fail "$file was not published"
+done
 release 0.0.3 "$work/release.key"
 send 0.0.3 | deploy "game 0.0.3"
 deploy status | grep -q "game 0.0.3" || fail "the manifest does not announce 0.0.3"
@@ -153,5 +173,7 @@ deploy status | grep -q "game 0.0.3" || fail "the manifest does not announce 0.0
 [ -e "$download/windows/rustine-setup-0.0.2.exe" ] || fail "the installer before was not kept"
 cmp -s "$download/windows/rustine-setup.exe" "$download/windows/rustine-setup-0.0.3.exe" ||
     fail "rustine-setup.exe is not the last installer"
+cmp -s "$download/linux/rustine-linux-x86_64.tar.gz" "$download/linux/rustine-linux-x86_64-0.0.3.tar.gz" ||
+    fail "rustine-linux-x86_64.tar.gz is not the last Linux game"
 
 echo "== all good"

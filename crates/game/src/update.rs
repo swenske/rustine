@@ -65,6 +65,14 @@ const MARKS: &str = "install.progress";
 /// The name the installer gives the executable of a game that runs, to
 /// put the new one in its place.
 const MOVED_ASIDE: &str = "rustine.old.exe";
+/// What else the installer may have moved aside because the game that
+/// ran was using it: the library of the game's Rust, NVIDIA's of a game
+/// up to 0.26 built with DLSS.
+const LIBRARIES_ASIDE: [&str; 3] = [
+    "rustine_godot.dll.old",
+    "nvngx_dlss.dll.old",
+    "nvngx_dlssd.dll.old",
+];
 /// An installer that says nothing for this long is given up.
 #[cfg_attr(not(windows), allow(dead_code))]
 const INSTALL_MAX: Duration = Duration::from_secs(180);
@@ -388,16 +396,21 @@ fn usual_place() -> Option<PathBuf> {
     Some(PathBuf::from(local).join("Programs/Rustine/rustine.exe"))
 }
 
-/// Removes the game an update moved aside. It may still be closing: a few
-/// tries, then the next start will do.
+/// Removes the game an update moved aside, and the libraries it ran. It
+/// may still be closing: a few tries, then the next start will do.
 fn remove_moved_aside(own: &Path) {
-    let old = own.with_file_name(MOVED_ASIDE);
-    if !old.exists() {
+    let mut old: Vec<PathBuf> = std::iter::once(MOVED_ASIDE)
+        .chain(LIBRARIES_ASIDE)
+        .map(|name| own.with_file_name(name))
+        .filter(|file| file.exists())
+        .collect();
+    if old.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         for _ in 0..20 {
-            if fs::remove_file(&old).is_ok() || !old.exists() {
+            old.retain(|file| fs::remove_file(file).is_err() && file.exists());
+            if old.is_empty() {
                 return;
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -998,16 +1011,26 @@ mod tests {
         put_back(&own);
         assert_eq!(fs::read(&own).unwrap(), b"old");
         assert!(!dir.join(MOVED_ASIDE).exists());
-        fs::write(dir.join(MOVED_ASIDE), b"old").unwrap();
-        // The next game removes what was moved aside.
+        // The next game removes what was moved aside: the old game and the
+        // libraries it ran.
+        let aside: Vec<PathBuf> = std::iter::once(MOVED_ASIDE)
+            .chain(LIBRARIES_ASIDE)
+            .map(|name| dir.join(name))
+            .collect();
+        for file in &aside {
+            fs::write(file, b"old").unwrap();
+        }
         remove_moved_aside(&own);
         for _ in 0..50 {
-            if !dir.join(MOVED_ASIDE).exists() {
+            if aside.iter().all(|file| !file.exists()) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(!dir.join(MOVED_ASIDE).exists());
+        for file in &aside {
+            assert!(!file.exists(), "{}", file.display());
+        }
+        assert!(own.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 

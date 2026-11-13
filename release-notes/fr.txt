@@ -1,3 +1,3 @@
-La nuit s'éclaire : lampadaires, phares et fenêtres éclairent autour d'eux, et ton vélo a ses feux (l'arrière brille plus fort quand tu freines).
-Un petit avion passe dans le ciel le jour, un avion de ligne la nuit. Ton cycliste reste net, seul le paysage est un peu flou.
-Au bout d'un parcours qui n'est pas une boucle, tu repars du début. Corrigé : écureuils qui clignotaient, clôtures en morceaux, taches vertes au-dessus des montagnes.
+Rustine change de moteur de jeu : le même monde et les mêmes sorties, dans un jeu plus léger à télécharger.
+Rustine se télécharge aussi pour Linux, sur la page « Télécharger » du site.
+Les rayons et DLSS, qui étaient à l'essai, ne sont plus proposés dans « Vidéo ».

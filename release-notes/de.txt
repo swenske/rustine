@@ -1,3 +1,3 @@
-Die Nacht wird hell: Straßenlaternen, Scheinwerfer und Fenster beleuchten ihre Umgebung, und dein Rad hat Lichter (das hintere leuchtet beim Bremsen heller).
-Tagsüber fliegt ein kleines Flugzeug über den Himmel, nachts ein Verkehrsflugzeug. Dein Fahrer bleibt scharf, nur die Landschaft ist leicht unscharf.
-Am Ende einer Strecke, die kein Rundkurs ist, geht es am Anfang weiter. Behoben: flackernde Eichhörnchen, unterbrochene Zäune, grüne Flecken über den Bergen.
+Rustine hat eine neue Spiel-Engine: dieselbe Welt und dieselben Fahrten, in einem kleineren Download.
+Rustine gibt es jetzt auch für Linux, auf der Seite „Herunterladen“ der Website.
+Raytracing und DLSS, die zur Probe da waren, werden unter „Video“ nicht mehr angeboten.

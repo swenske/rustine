@@ -1,23 +1,21 @@
 # Rustine: the checks every commit must pass, and what a release is made of.
 # Needs Rust with the x86_64-pc-windows-gnu target and mingw-w64 (README,
 # "Build"), and Python 3 for the tests of the route importer;
-# `server-image` needs Docker, `installer` NSIS (makensis) and cargo-about,
-# `icons` rsvg-convert and icotool.
-#
-# DLSS=1 makes the Windows game, its installer and their tests the ones
-# with NVIDIA DLSS in them (scripts/windows-game.sh says what that takes,
-# LICENSE-DLSS.md under which terms): `make installer DLSS=1`.
+# `server-image` needs Docker; the games, Godot and what scripts/game.sh
+# says; `installer` NSIS (makensis) and cargo-about; `icons` rsvg-convert
+# and icotool.
 
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 WINDOWS := x86_64-pc-windows-gnu
 DIST := dist
-GAME_EXE := $(shell DLSS=$(DLSS) scripts/windows-game.sh exe)
-# What is installed beside the game: NVIDIA's libraries, with DLSS.
-BESIDE := $(shell DLSS=$(DLSS) scripts/windows-game.sh beside)
+# Where scripts/game.sh exports the games.
+GAME_WINDOWS := $(shell scripts/game.sh dir windows)
+GAME_LINUX := $(shell scripts/game.sh dir linux)
 NOTICES := $(DIST)/THIRD-PARTY-NOTICES.txt
 INSTALLER := $(DIST)/rustine-setup-$(VERSION).exe
+LINUX_ARCHIVE := $(DIST)/rustine-linux-x86_64-$(VERSION).tar.gz
 
-.PHONY: check check-dlss server-image client-windows notices installer manifest icons test-installer test-self-update
+.PHONY: check check-dlss server-image client-windows client-linux notices installer linux-archive manifest icons test-installer test-self-update
 
 # What CLAUDE.md asks of every commit.
 check:
@@ -45,25 +43,44 @@ server-image:
 # RUSTINE_UPDATE_KEYS, where its releases are announced and the keys that
 # sign them. Without the last two a build never updates itself.
 client-windows:
-	DLSS=$(DLSS) scripts/windows-game.sh build --locked
+	scripts/game.sh windows --locked
 
-# The licences of everything the game is built from; the build fails on a
-# licence that about.toml does not accept (see CLAUDE.md, "Licence").
+client-linux:
+	scripts/game.sh linux --locked
+
+# The licences of everything the game is built from, then Godot's; the
+# build fails on a licence that about.toml does not accept (see CLAUDE.md,
+# "Licence").
 notices:
 	mkdir -p $(DIST)
-	cargo about generate --locked --fail $(if $(DLSS),--features dlss) -o $(NOTICES) about.hbs
+	cargo about generate --locked --fail -o $(NOTICES) about.hbs
+	printf '\n%s\n%s\n%s\n\n' "================================================================================" \
+		"Godot Engine, which the game is made with, and what it is made of" \
+		"================================================================================" >> $(NOTICES)
+	cat godot/GODOT-COPYRIGHT.txt >> $(NOTICES)
 
 installer: client-windows notices
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$(VERSION) -DROOT=$(CURDIR) \
-		-DEXE=$(CURDIR)/$(GAME_EXE) -DNOTICES=$(CURDIR)/$(NOTICES) \
-		$(if $(BESIDE),-DBESIDE=$(CURDIR)/$(BESIDE)) \
+		-DGAME=$(CURDIR)/$(GAME_WINDOWS) -DNOTICES=$(CURDIR)/$(NOTICES) \
 		-DOUT=$(CURDIR)/$(INSTALLER) installer/windows/rustine.nsi
 	@ls -l $(INSTALLER)
 
+# The Linux game: a directory, rustine/, to unpack anywhere and run from.
+linux-archive: client-linux notices
+	rm -rf $(DIST)/linux
+	mkdir -p $(DIST)/linux/rustine
+	cp $(GAME_LINUX)/rustine $(GAME_LINUX)/librustine_godot.so $(DIST)/linux/rustine/
+	cp LICENSE $(DIST)/linux/rustine/LICENSE.txt
+	cp $(NOTICES) $(DIST)/linux/rustine/
+	cp godot/icon.png $(DIST)/linux/rustine/rustine.png
+	tar -C $(DIST)/linux --sort=name --owner=0 --group=0 --numeric-owner -czf $(LINUX_ARCHIVE) rustine
+	@ls -l $(LINUX_ARCHIVE)
+
 # The file the download page and the game's updater read. BASE_URL is where
-# the installer will be served from.
-manifest: installer
-	scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
+# the installer will be served from, and the Linux game from beside it
+# (.../download/windows and .../download/linux).
+manifest: installer linux-archive
+	LINUX_ARCHIVE=$(LINUX_ARCHIVE) scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
 	@cat $(DIST)/latest.json
 
 icons:
@@ -72,9 +89,11 @@ icons:
 # The installer's own logic under Wine: install, update over a running
 # game, uninstall.
 test-installer: installer
-	DLSS=$(DLSS) installer/windows/test-with-wine.sh $(INSTALLER)
+	installer/windows/test-with-wine.sh $(INSTALLER)
 
 # The whole self-update under Wine, from an installed game to the next
-# version running. Slow: it builds the game twice.
+# version running. Slow: it builds the game twice. FROM=v0.26.0 installs
+# that version first instead (built from its tag, by its own Makefile):
+# the passage from the Bevy game to the Godot game.
 test-self-update:
-	DLSS=$(DLSS) scripts/test-self-update.sh
+	FROM=$(FROM) scripts/test-self-update.sh

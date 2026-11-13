@@ -19,8 +19,8 @@ use glam::Vec3;
 use godot::classes::base_material_3d::Flags;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, MeshInstance3D, Node3D, Os, RenderingServer,
-    StandardMaterial3D,
+    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventKey, MeshInstance3D, Node3D, Os,
+    RenderingServer, StandardMaterial3D,
 };
 use godot::global::{Error, Key};
 use godot::prelude::*;
@@ -130,6 +130,9 @@ pub struct RustineGame {
     seconds: f32,
     /// Up, Down, + and -, Escape, as they were held at the last frame.
     held: [bool; 5],
+    /// Enter was pressed since the last frame. Told by its event, not by
+    /// how the key is held: a press shorter than a frame counts too.
+    entered: bool,
     /// When the log last said what the devices read.
     readings_at: f32,
     /// The graphics card, as its driver names it.
@@ -177,6 +180,7 @@ impl INode3D for RustineGame {
             shots: None,
             seconds: 0.0,
             held: [false; 5],
+            entered: false,
             readings_at: 0.0,
             gpu: String::new(),
         }
@@ -294,6 +298,16 @@ impl INode3D for RustineGame {
         self.presence.leave();
     }
 
+    fn unhandled_key_input(&mut self, event: Gd<InputEvent>) {
+        if let Ok(key) = event.try_cast::<InputEventKey>()
+            && key.is_pressed()
+            && !key.is_echo()
+            && matches!(key.get_keycode(), Key::ENTER | Key::KP_ENTER)
+        {
+            self.entered = true;
+        }
+    }
+
     fn process(&mut self, delta: f64) {
         let dt = (delta as f32).min(0.1);
         self.seconds += delta as f32;
@@ -363,6 +377,17 @@ impl INode3D for RustineGame {
                 return;
             }
             self.menus.screen = self.menus.ride_from;
+        }
+        // Enter does what the update's screen offers first: install it,
+        // then start the new game.
+        if std::mem::take(&mut self.entered) && !riding {
+            if let Stage::Offered(offer) = &self.updater.stage {
+                let offer = offer.clone();
+                self.updater.install(offer);
+            } else if matches!(self.updater.stage, Stage::Ready(_)) && self.updater.restart() {
+                self.quit();
+                return;
+            }
         }
 
         // Up and Down set the simulated power, ten watts a press. Paddles:

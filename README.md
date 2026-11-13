@@ -70,12 +70,20 @@ cargo build --release --target x86_64-pc-windows-gnu
 The resulting `.exe` only depends on Windows system libraries and has been
 used with the hardware above.
 
-`make check` runs what every commit must pass. `make installer` builds the
-Windows installer into `dist/` (it needs NSIS's `makensis`, and
+`make check` runs what every commit must pass.
+
+The game is moving to [Godot](https://godotengine.org) 4.7: `godot/` is
+the project, `crates/godot` the Rust it loads. `godot --path godot` runs
+it once `cargo build -p rustine-godot` has built that library (and, in a
+fresh checkout, `godot --headless --path godot --import` has made Godot
+aware of it), and
+`scripts/game.sh` exports it for Windows or Linux, which is what a release
+is made of: `make installer` builds the Windows installer into `dist/` (it
+needs Godot with its export templates, cargo-xwin, NSIS's `makensis`, and
 [cargo-about](https://github.com/EmbarkStudios/cargo-about) for the notices
-of third-party licences it ships). [docs/release.md](docs/release.md) tells
-how a release is built, signed and published so that the game updates
-itself from your server.
+of third-party licences it ships), `make linux-archive` the Linux game.
+[docs/release.md](docs/release.md) tells how a release is built, signed
+and published so that the game updates itself from your server.
 
 ## Usage
 
