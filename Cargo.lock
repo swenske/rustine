@@ -4973,12 +4973,16 @@ dependencies = [
 name = "rustine-game"
 version = "0.26.0"
 dependencies = [
+ "anyhow",
  "base64 0.23.1",
+ "clap",
  "directories",
  "glam",
  "rustine-i18n",
  "rustine-net",
  "rustine-world",
+ "serde",
+ "serde_json",
  "sys-locale",
  "tracing",
 ]

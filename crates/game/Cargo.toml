@@ -15,12 +15,16 @@ license.workspace = true
 testing = ["dep:base64"]
 
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
 base64 = { workspace = true, optional = true }
 directories.workspace = true
 glam.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
 rustine-world.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sys-locale.workspace = true
 tracing.workspace = true
 

@@ -4,10 +4,14 @@
 //! here: a game shell (`crates/client` with Bevy, then Godot) turns its
 //! meshes into the engine's and its state into a picture.
 
+pub mod config;
+pub mod daylight;
 pub mod environment;
 pub mod geometry;
 pub mod i18n;
 pub mod life;
 pub mod rider;
 pub mod route;
+pub mod traffic;
 pub mod velodrome;
+pub mod weather;

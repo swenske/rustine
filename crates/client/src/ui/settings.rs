@@ -198,6 +198,8 @@ fn trainer_page(ui: &mut egui::Ui, config: &mut Config, devices: &Devices, demo:
 }
 
 fn video_page(ui: &mut egui::Ui, config: &mut Config, display: &Display, low_forced: bool) {
+    // The settings themselves, whose fields are borrowed one by one.
+    let config = &mut config.0;
     let quiet = |ui: &mut egui::Ui, text: &str| {
         ui.label(RichText::new(text).small().color(MUTED));
     };

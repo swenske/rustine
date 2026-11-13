@@ -1,0 +1,357 @@
+//! What the game remembers between runs: the server and the session.
+//! Stored as JSON in the user's configuration directory
+//! (`%APPDATA%\Rustine\config` on Windows, `~/.config/rustine` on Linux).
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use directories::ProjectDirs;
+use rustine_net::appearance::Appearance;
+use serde::{Deserialize, Serialize};
+
+/// What the routes of a country are sorted by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortBy {
+    #[default]
+    Name,
+    Distance,
+    Climb,
+}
+
+/// The order of the list of routes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteSort {
+    pub by: SortBy,
+    /// From the longest, the steepest or the last name down.
+    #[serde(default)]
+    pub descending: bool,
+}
+
+/// How the edges of what is drawn are smoothed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AntiAliasing {
+    /// On the finished picture (FXAA): cheap, a little blurred.
+    Fxaa,
+    /// Four samples a pixel (MSAA): sharp, and without the corners
+    /// darkened, which it does not go with.
+    Multisample,
+    None,
+    /// Over the frames (TAA): the smoothest, and what the soft shadows
+    /// are made for. Also what a file says that names a way this build
+    /// does not know (which serde wants last).
+    #[default]
+    #[serde(other)]
+    Temporal,
+}
+
+impl AntiAliasing {
+    pub const ALL: [Self; 4] = [Self::Temporal, Self::Fxaa, Self::Multisample, Self::None];
+}
+
+/// NVIDIA DLSS Super Resolution: off, or how much smaller than the
+/// screen the picture is drawn before it is made sharp (`dlss.rs`). In
+/// NVIDIA's own order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DlssMode {
+    /// NVIDIA's choice for the size of the screen.
+    Auto,
+    Quality,
+    Balanced,
+    Performance,
+    UltraPerformance,
+    /// Drawn at the size of the screen: for the edges only.
+    Dlaa,
+    /// Also what a file says that names a mode this build does not know
+    /// (which serde wants last).
+    #[default]
+    #[serde(other)]
+    Off,
+}
+
+impl DlssMode {
+    pub const ALL: [Self; 7] = [
+        Self::Off,
+        Self::Auto,
+        Self::Quality,
+        Self::Balanced,
+        Self::Performance,
+        Self::UltraPerformance,
+        Self::Dlaa,
+    ];
+}
+
+/// How the game is shown: the window, and what the picture is made with.
+/// What a file does not say is as a first start has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Video {
+    /// The whole screen, without a border.
+    pub fullscreen: bool,
+    /// The window's size when it is not the whole screen; none is the
+    /// game's own choice for the screen it is on.
+    pub size: Option<(u32, u32)>,
+    /// Frames wait for the screen: no tearing, and no more frames than
+    /// the screen shows.
+    pub vsync: bool,
+    pub anti_aliasing: AntiAliasing,
+    /// Lamps and bright spots glow.
+    pub bloom: bool,
+    /// The picture sharpened after it is smoothed.
+    pub sharpening: bool,
+    /// What is out of focus blurs as through a lens.
+    pub bokeh: bool,
+    /// Corners and creases are a little darker.
+    pub ambient_occlusion: bool,
+    /// The sun draws shafts through the haze, between the trees. Costly.
+    pub light_shafts: bool,
+    /// Shadows drawn finer.
+    pub fine_shadows: bool,
+    /// Light worked out by tracing rays, on a graphics card that can:
+    /// experimental, and from the next start.
+    pub ray_tracing: bool,
+    /// DLSS Super Resolution, in a build and on a card that have it.
+    pub dlss: DlssMode,
+    /// DLSS Ray Reconstruction, when rays are traced and Super
+    /// Resolution is on.
+    pub dlss_ray_reconstruction: bool,
+}
+
+impl Default for Video {
+    fn default() -> Self {
+        Self {
+            fullscreen: false,
+            size: None,
+            vsync: true,
+            anti_aliasing: AntiAliasing::Temporal,
+            bloom: true,
+            sharpening: false,
+            bokeh: true,
+            ambient_occlusion: true,
+            light_shafts: true,
+            fine_shadows: true,
+            ray_tracing: false,
+            dlss: DlssMode::Off,
+            dlss_ray_reconstruction: true,
+        }
+    }
+}
+
+/// The weather a ride has: changing, or held to one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum WeatherChoice {
+    Fine,
+    Hazy,
+    Overcast,
+    Fog,
+    Rain,
+    /// Drawn at the start of a ride, and changing now and then. Also what
+    /// a file says that names a weather this build does not know (which
+    /// serde wants last).
+    #[default]
+    #[serde(other)]
+    Changing,
+}
+
+impl WeatherChoice {
+    pub const ALL: [Self; 6] = [
+        Self::Changing,
+        Self::Fine,
+        Self::Hazy,
+        Self::Overcast,
+        Self::Fog,
+        Self::Rain,
+    ];
+}
+
+/// The hour and the weather of the world, kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ambiance {
+    /// The hour a ride starts at, 0 to 24: late in the afternoon at
+    /// first, as the game always was.
+    pub start_hour: f32,
+    /// The hour goes by during a ride: a day in two hours.
+    pub time_passes: bool,
+    pub weather: WeatherChoice,
+}
+
+impl Default for Ambiance {
+    fn default() -> Self {
+        Self {
+            start_hour: 17.0,
+            time_passes: true,
+            weather: WeatherChoice::Changing,
+        }
+    }
+}
+
+/// What the game does with the trainer, kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Trainer {
+    /// The trainer's resistance follows the road (and, on a trainer that
+    /// speaks Zwift's protocol, the virtual gear): nothing is written to
+    /// a trainer before the player asks for it here.
+    pub resistance: bool,
+    /// How much of the road's grade the trainer makes felt, percent: as
+    /// in Zwift, half at first.
+    pub difficulty_pct: u8,
+}
+
+impl Default for Trainer {
+    fn default() -> Self {
+        Self {
+            resistance: false,
+            difficulty_pct: 50,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// Session token of the logged-in user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// The server's short name, as in `lea@rustine`, when it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    /// Lighter graphics, for modest computers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub low_graphics: bool,
+    /// The rider's colours: the account's when logged in, kept here so
+    /// that the rider looks the same before the server answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<Appearance>,
+    /// The cyclist's weight, kg: what the physics moves, with the bike.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_kg: Option<f32>,
+    /// The language chosen in the menus (`fr`, `en`, `de`); without one,
+    /// the computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The order the list of routes was left in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routes_sort: Option<RouteSort>,
+    /// The window and the picture.
+    #[serde(default)]
+    pub video: Video,
+    /// The trainer's resistance.
+    #[serde(default)]
+    pub trainer: Trainer,
+    /// The hour and the weather.
+    #[serde(default)]
+    pub ambiance: Ambiance,
+}
+
+fn path() -> Option<PathBuf> {
+    ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("config.json"))
+}
+
+impl Config {
+    pub fn load() -> Self {
+        path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let path = path().context("no configuration directory")?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(self)?)
+            .with_context(|| format!("cannot write {}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_from_before_the_video_settings_gets_a_first_starts() {
+        let config: Config =
+            serde_json::from_str(r#"{"language":"fr","low_graphics":true}"#).unwrap();
+        assert_eq!(config.video, Video::default());
+        assert!(config.low_graphics);
+        // A first start: a window, frames that wait for the screen, and
+        // no experiment.
+        let video = Video::default();
+        assert!(!video.fullscreen && video.size.is_none() && video.vsync);
+        assert!(!video.ray_tracing);
+        assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
+    }
+
+    #[test]
+    fn what_a_file_says_of_the_video_is_kept_and_the_rest_is_a_first_starts() {
+        let config: Config = serde_json::from_str(
+            r#"{"video":{"fullscreen":true,"size":[1920,1080],"anti_aliasing":"multisample","bokeh":false}}"#,
+        )
+        .unwrap();
+        let video = config.video;
+        assert!(video.fullscreen && !video.bokeh && video.ambient_occlusion);
+        assert_eq!(video.size, Some((1920, 1080)));
+        assert_eq!(video.anti_aliasing, AntiAliasing::Multisample);
+        // It comes back as it was written.
+        let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(again.video, video);
+    }
+
+    #[test]
+    fn rides_start_late_in_the_afternoon_and_the_time_passes() {
+        let config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        assert_eq!(config.ambiance, Ambiance::default());
+        assert_eq!(config.ambiance.start_hour, 17.0);
+        assert!(config.ambiance.time_passes);
+        let config: Config =
+            serde_json::from_str(r#"{"ambiance":{"start_hour":7.5,"rain":"often"}}"#).unwrap();
+        assert_eq!(config.ambiance.start_hour, 7.5);
+        assert!(config.ambiance.time_passes);
+        assert_eq!(config.ambiance.weather, WeatherChoice::Changing);
+        // A weather a newer game knows and this one does not: changing.
+        let config: Config =
+            serde_json::from_str(r#"{"token":"t","ambiance":{"weather":"snow"}}"#).unwrap();
+        assert_eq!(config.ambiance.weather, WeatherChoice::Changing);
+        assert_eq!(config.token.as_deref(), Some("t"));
+    }
+
+    #[test]
+    fn the_trainer_is_only_read_until_the_player_says_otherwise() {
+        // A file from before: nothing is written to the trainer.
+        let config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        assert_eq!(config.trainer, Trainer::default());
+        assert!(!config.trainer.resistance);
+        assert_eq!(config.trainer.difficulty_pct, 50);
+        // What a file says is kept, and what it does not say is a first
+        // start's.
+        let config: Config =
+            serde_json::from_str(r#"{"trainer":{"resistance":true,"gears":"zwift"}}"#).unwrap();
+        assert!(config.trainer.resistance);
+        assert_eq!(config.trainer.difficulty_pct, 50);
+        let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(again.trainer, config.trainer);
+    }
+
+    #[test]
+    fn a_setting_from_a_newer_game_does_not_lose_the_file() {
+        // A way of smoothing this build does not know, and a setting it
+        // has never heard of: the session written beside them is kept.
+        let config: Config = serde_json::from_str(
+            r#"{"token":"t","video":{"anti_aliasing":"fsr4","dlss":"turbo","upscaling":"quality","vsync":false}}"#,
+        )
+        .unwrap();
+        assert_eq!(config.token.as_deref(), Some("t"));
+        assert_eq!(config.video.anti_aliasing, AntiAliasing::Temporal);
+        assert_eq!(config.video.dlss, DlssMode::Off);
+        assert!(!config.video.vsync);
+    }
+}
