@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.27.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.26.0...v0.27.0) (2026-11-13)
+
+### Features
+
+* a release is the Godot game, for Windows and Linux ([c8b21d6](https://gitlab.sw-servers.net/swenske/rustine/commit/c8b21d607721dcc5eb4b61e255101b04e1f0da16))
+
 ## [0.26.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.25.0...v0.26.0) (2026-11-13)
 
 ### Features
