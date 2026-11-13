@@ -9,6 +9,7 @@
 
 mod convert;
 mod game;
+mod hud;
 mod life;
 mod light;
 mod log;

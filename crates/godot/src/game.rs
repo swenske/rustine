@@ -27,7 +27,9 @@ use rustine_game::args::Args;
 use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
+use rustine_game::hud::{Hud, Signs};
 use rustine_game::night::Lighting;
+use rustine_game::presence::Presence;
 use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
 use rustine_game::route::{self as roads, ROAD_HAZE_M};
@@ -40,6 +42,7 @@ use rustine_world::Route;
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
+use crate::hud::HudView;
 use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
 use crate::mesh::{array_mesh, glow_at, material, painted};
@@ -79,6 +82,9 @@ pub struct RustineGame {
     sky: Option<Sky>,
     night_lights: Option<NightLights>,
     life: Option<Life>,
+    hud: Option<HudView>,
+    presence: Presence,
+    signs: Signs,
     traffic: Option<Traffic>,
     /// The rain around the camera, and how far it has fallen.
     rain: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
@@ -117,6 +123,9 @@ impl INode3D for RustineGame {
             sky: None,
             night_lights: None,
             life: None,
+            hud: None,
+            presence: Presence::default(),
+            signs: Signs::default(),
             traffic: None,
             rain: None,
             fallen: 0.0,
@@ -141,6 +150,7 @@ impl INode3D for RustineGame {
         );
         self.args = command_line();
         self.config = Config::load();
+        rustine_game::i18n::start(self.config.language.as_deref());
         if let Some((width, height)) = self.args.size.as_deref().and_then(parse_size) {
             let size = Vector2i::new(width as i32, height as i32);
             if let Some(mut window) = self.base().get_window() {
@@ -219,6 +229,9 @@ impl INode3D for RustineGame {
         );
         self.devices
             .start(!self.args.no_bluetooth, self.args.adapter);
+        let hud = HudView::new();
+        self.base_mut().add_child(&hud.layer);
+        self.hud = Some(hud);
     }
 
     /// The game ends: the trainer is handed back and every device let go
@@ -411,6 +424,25 @@ impl INode3D for RustineGame {
         if let Some(camera) = &mut self.camera {
             camera.set_position(vector(eye));
             camera.set_quaternion(quaternion(looking_to(target - eye, Vec3::Y)));
+        }
+
+        self.signs
+            .ride_on(route.as_deref(), self.session.road_m(), dt);
+        let hud = Hud::of(
+            &self.session,
+            &self.devices,
+            &self.presence,
+            route.as_deref(),
+            self.signs.shown(),
+            // A demo has nowhere to go back to.
+            true,
+        );
+        let size = self
+            .base()
+            .get_viewport()
+            .map(|v| v.get_visible_rect().size);
+        if let (Some(view), Some(size)) = (&mut self.hud, size) {
+            view.show(&hud, size);
         }
 
         self.capture();
