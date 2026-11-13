@@ -115,7 +115,6 @@ enum Found {
 
 // File locks are newer than the Rust the workspace names; the game's
 // engine asks for a newer one still (as in `recorder.rs`).
-#[allow(clippy::incompatible_msrv)]
 fn look(mark: &Path) -> Found {
     let Ok(file) = File::options().write(true).open(mark) else {
         return Found::Nothing;
@@ -129,7 +128,6 @@ fn look(mark: &Path) -> Found {
 /// Decides, before the game is built, whether it traces rays and whether
 /// it starts DLSS; turns both settings off after a try that went wrong,
 /// and leaves the mark of this one.
-#[allow(clippy::incompatible_msrv)]
 pub fn decide(config: &mut Config, light_mode: bool) -> Decision {
     let mark = mark();
     let found = mark.as_deref().map_or(Found::Nothing, look);

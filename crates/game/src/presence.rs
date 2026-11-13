@@ -493,22 +493,21 @@ fn converse(
                 }
             }
         }
-        if let Some(state) = latest {
-            if let Ok(json) = serde_json::to_string(&ClientMessage::State(state)) {
-                if socket.send(Message::text(json)).is_err() {
-                    return End::Lost;
-                }
-            }
+        if let Some(state) = latest
+            && let Ok(json) = serde_json::to_string(&ClientMessage::State(state))
+            && socket.send(Message::text(json)).is_err()
+        {
+            return End::Lost;
         }
         match socket.read() {
             Ok(Message::Text(text)) => {
                 heard = Instant::now();
                 // What this build cannot read is skipped: the server may
                 // be newer.
-                if let Ok(message) = serde_json::from_str::<ServerMessage>(text.as_str()) {
-                    if to_game.send(Event::Message(message)).is_err() {
-                        return End::Left;
-                    }
+                if let Ok(message) = serde_json::from_str::<ServerMessage>(text.as_str())
+                    && to_game.send(Event::Message(message)).is_err()
+                {
+                    return End::Left;
                 }
             }
             Ok(Message::Close(_)) => return End::Lost,

@@ -74,26 +74,22 @@ impl FlatMesh {
     /// The middle of each four-sided face and which way it looks, for a
     /// mesh made of them only (as `faces_of` makes one).
     pub fn quad_middles(&self) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
-        self.positions
-            .chunks_exact(6)
-            .zip(self.normals.chunks_exact(6))
-            .map(|(corners, normals)| {
-                let middle = corners.iter().map(|c| Vec3::from_array(*c)).sum::<Vec3>() / 6.0;
-                (middle, Vec3::from_array(normals[0]))
-            })
+        let (quads, _) = self.positions.as_chunks::<6>();
+        let (normals, _) = self.normals.as_chunks::<6>();
+        quads.iter().zip(normals).map(|(corners, normals)| {
+            let middle = corners.iter().map(|c| Vec3::from_array(*c)).sum::<Vec3>() / 6.0;
+            (middle, Vec3::from_array(normals[0]))
+        })
     }
 
     /// Every triangle: its three corners and its colour.
     pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], [f32; 4])> + '_ {
-        self.positions
-            .chunks_exact(3)
-            .zip(self.colors.chunks_exact(3))
-            .map(|(corners, colors)| {
-                (
-                    [0, 1, 2].map(|corner| Vec3::from_array(corners[corner])),
-                    colors[0],
-                )
-            })
+        let (triangles, _) = self.positions.as_chunks::<3>();
+        let (colors, _) = self.colors.as_chunks::<3>();
+        triangles
+            .iter()
+            .zip(colors)
+            .map(|(corners, colors)| (corners.map(Vec3::from_array), colors[0]))
     }
 
     /// Adds a triangle as given: counter-clockwise seen from the front.

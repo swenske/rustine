@@ -574,9 +574,11 @@ impl Route {
         if g.nx == 0 || g.nz == 0 || g.cell <= 0.0 {
             return Err("a route needs a terrain".to_string());
         }
-        let heights: Vec<f32> = bytes("heights", &g.heights)?
-            .chunks_exact(2)
-            .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 10.0)
+        let raw = bytes("heights", &g.heights)?;
+        let (pairs, _) = raw.as_chunks::<2>();
+        let heights: Vec<f32> = pairs
+            .iter()
+            .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 10.0)
             .collect();
         let (cover, detail) = (bytes("cover", &g.cover)?, bytes("detail", &g.detail)?);
         if heights.len() != (g.nx + 1) * (g.nz + 1)

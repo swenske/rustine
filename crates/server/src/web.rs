@@ -59,10 +59,10 @@ pub async fn site(
         site: state.settings().public_url.clone(),
         web_dir: state.settings().web_dir.clone(),
     };
-    if let Some(name) = site_file(path) {
-        if let Some(body) = read(view.web_dir.as_deref(), &name, lang).await {
-            return view.answer(StatusCode::OK, &name, body).await;
-        }
+    if let Some(name) = site_file(path)
+        && let Some(body) = read(view.web_dir.as_deref(), &name, lang).await
+    {
+        return view.answer(StatusCode::OK, &name, body).await;
     }
     let body = read(view.web_dir.as_deref(), NOT_FOUND_PAGE, lang)
         .await

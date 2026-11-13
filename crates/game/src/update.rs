@@ -497,10 +497,10 @@ impl Updater {
 
     /// Brings back an offer that was put off.
     pub fn offer_again(&mut self) {
-        if let Stage::Available(offer) = &self.stage {
-            if self.installs(offer) {
-                self.stage = Stage::Offered(offer.clone());
-            }
+        if let Stage::Available(offer) = &self.stage
+            && self.installs(offer)
+        {
+            self.stage = Stage::Offered(offer.clone());
         }
     }
 

@@ -443,11 +443,11 @@ fn first_screen(
         });
         return;
     }
-    if let Some(server) = &args.server {
-        if config.server.as_deref() != Some(server.as_str()) {
-            config.server = Some(server.clone());
-            config.token = None;
-        }
+    if let Some(server) = &args.server
+        && config.server.as_deref() != Some(server.as_str())
+    {
+        config.server = Some(server.clone());
+        config.token = None;
     }
     ui.server = config
         .server

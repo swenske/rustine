@@ -395,10 +395,10 @@ async fn attach(
                 // Nobody listens on a controller's.
                 let _ = answers_tx.send((n.uuid, n.value.clone()));
             }
-            if let Some(event) = decoder.decode(&n.uuid, &n.value, now_s) {
-                if tx.send(event).is_err() {
-                    return;
-                }
+            if let Some(event) = decoder.decode(&n.uuid, &n.value, now_s)
+                && tx.send(event).is_err()
+            {
+                return;
             }
         }
         // Also tells the driver that the trainer is gone.

@@ -31,7 +31,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 - `crates/i18n`: the languages (French, English, German) and the
   catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`
   forms for a number. No I/O; the game and the server embed their own
-  catalogues (`crates/client/locales/`, `crates/server/locales/`).
+  catalogues (`crates/game/locales/`, `crates/server/locales/`).
 - `crates/world`: routes (a real road, its relief and its landscape): the
   file format and what reads it, no I/O and no engine. Route files are
   made by `scripts/import-route.py` from a GPX track and public data (one
@@ -116,6 +116,19 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   worked by one task; the tests talk to a Strava of their own
   (`api/strava_flows.rs`), which is also how a new call to Strava gets
   tested.
+- `crates/game`: what the game is made of, whatever engine draws it
+  (glam, no engine): the world a route or the track is built into
+  (`geometry::FlatMesh` and the builders), what lives in it and the
+  traffic, the hour and the weather, the ride (`RideSession::step`), the
+  devices, what is asked of the trainer (`trainer::wish`, where the
+  hardware rule below is kept), riding together, the game's services
+  (server, updates, rides kept, shared routes, settings, log), its
+  texts (`locales/`) and its command line. Its threads pass plain data;
+  a game shell calls its steps every frame and draws what they say. The
+  game is moving from Bevy to Godot: `crates/client` is frozen (no
+  release until the Godot game ships) and goes once Godot has caught
+  up. What is said of the client's files below holds where that code
+  now lives, here.
 - `crates/client`: the Bevy game (binary `rustine`), egui menus. Geometry is
   built in code with `geometry::FlatMesh` (one colour per face, one shared
   vertex-coloured material); no art assets yet. A rider (`rider.rs`) has

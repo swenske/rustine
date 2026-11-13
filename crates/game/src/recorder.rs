@@ -157,7 +157,6 @@ enum Journal {
 
 // File locks are newer than the Rust the workspace names; the game's
 // engine asks for a newer one still.
-#[allow(clippy::incompatible_msrv)]
 fn read_journal(path: &Path) -> Journal {
     let Ok(file) = File::open(path) else {
         return Journal::Nothing;
@@ -457,7 +456,6 @@ impl Recorder {
     }
 
     /// Writes the second that has just gone by, if one has.
-    #[allow(clippy::incompatible_msrv)]
     pub fn record(&mut self, session: &RideSession, route: Option<&Route>) {
         let Some(ride) = &mut self.ride else {
             return;

@@ -605,10 +605,11 @@ pub fn settings(
         Asked::Show(page) => {
             state.settings.tab = page;
             // Opened on the other page: the server was not asked yet.
-            if page == Tab::Rides && state.settings.connections.is_none() {
-                if let Some((_, token)) = session {
-                    state.fetch_connections(token);
-                }
+            if page == Tab::Rides
+                && state.settings.connections.is_none()
+                && let Some((_, token)) = session
+            {
+                state.fetch_connections(token);
             }
         }
         Asked::Back => {

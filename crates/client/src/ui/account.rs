@@ -20,20 +20,20 @@ fn email_problem(email: &str) -> Option<&'static str> {
 /// not right: an empty form has nothing to be told.
 fn form_problem(state: &Ui) -> Option<String> {
     let filled = |text: &str| !text.trim().is_empty();
-    if filled(&state.username) {
-        if let Some(problem) = username_problem(state.username.trim()) {
-            return Some(problem.to_string());
-        }
+    if filled(&state.username)
+        && let Some(problem) = username_problem(state.username.trim())
+    {
+        return Some(problem.to_string());
     }
-    if filled(&state.email) {
-        if let Some(problem) = email_problem(state.email.trim()) {
-            return Some(problem.to_string());
-        }
+    if filled(&state.email)
+        && let Some(problem) = email_problem(state.email.trim())
+    {
+        return Some(problem.to_string());
     }
-    if !state.password.is_empty() {
-        if let Some(problem) = password_problem(&state.password) {
-            return Some(problem);
-        }
+    if !state.password.is_empty()
+        && let Some(problem) = password_problem(&state.password)
+    {
+        return Some(problem);
     }
     if !state.password_again.is_empty() && state.password != state.password_again {
         return Some(t("error.passwords_differ").to_string());
