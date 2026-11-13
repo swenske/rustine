@@ -275,8 +275,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `deploy/server/rustine-deploy` is all a pipeline may do on the machine
   of a server: it publishes a game only if its manifest is signed and
   names that installer. `renovate.json` says what Renovate proposes (no
-  lock file maintenance: `Cargo.lock` holds `prettyplease` back, for the
-  bindings DLSS is built with).
+  lock file maintenance: `Cargo.lock` holds `prettyplease` back, and
+  keeps `bindgen` on `syn` 2, for the bindings DLSS is built with; a new
+  dependency can make cargo move `bindgen` to `syn` 3, which
+  `make check-dlss` then refuses).
 - Shared logic goes in engine-independent crates; Bevy only appears in
   `client`.
 - A route is a profile (distance → elevation, grade, coordinates). Video,
