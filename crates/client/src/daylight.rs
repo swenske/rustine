@@ -286,6 +286,52 @@ pub struct Dome {
 #[derive(Component)]
 pub struct MoonDisc;
 
+/// Clouds painted rather than lit, where rays are traced: lit, their
+/// undersides took the green the hills send back to the rays, and showed
+/// as olive slabs over the mountains. Their colours are in their corners,
+/// worked out from the hour as the dome's are: what each corner is, and
+/// which way it faces.
+#[derive(Component)]
+pub struct PaintedClouds {
+    colors: Vec<[f32; 4]>,
+    normals: Vec<Vec3>,
+}
+
+impl PaintedClouds {
+    /// What a painted mesh says of its corners.
+    pub fn of(mesh: &Mesh) -> Self {
+        use bevy::mesh::VertexAttributeValues as Values;
+        let colors = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(Values::Float32x4(colors)) => colors.clone(),
+            _ => Vec::new(),
+        };
+        let normals = match mesh.attribute(Mesh::ATTRIBUTE_NORMAL) {
+            Some(Values::Float32x3(normals)) => {
+                normals.iter().map(|n| Vec3::from_array(*n)).collect()
+            }
+            _ => Vec::new(),
+        };
+        Self { colors, normals }
+    }
+}
+
+/// The colour of a cloud's corner facing `normal` at this hour: lit from
+/// above by the sun or the moon, from all around by the sky, and dim at
+/// night, as the light worked out without rays has it.
+fn cloud_color(base: [f32; 4], normal: Vec3, daylight: &Daylight) -> [f32; 4] {
+    let towards = daylight.light.dot(normal).max(0.0);
+    let day = 1.0 - daylight.night;
+    let around = mix(daylight.horizon, rgb(0xffffff), 0.5);
+    let strength = 0.2 + 0.8 * day;
+    std::array::from_fn(|i| {
+        if i == 3 {
+            return base[3];
+        }
+        let light = daylight.light_color[i] * 0.55 * towards + around[i] * 0.55;
+        base[i] * light * strength
+    })
+}
+
 /// How far the sky is: past everything drawn of a route, inside what the
 /// camera sees.
 pub const SKY_M: f32 = 5200.0;
@@ -546,6 +592,7 @@ fn paint_sky(
     weather: Res<Weather>,
     mut meshes: ResMut<Assets<Mesh>>,
     domes: Query<(&Dome, &Mesh3d)>,
+    clouds: Query<(&PaintedClouds, &Mesh3d)>,
     mut moons: Query<(&mut Transform, &mut Visibility, &Mesh3d), With<MoonDisc>>,
     mut since: Local<f32>,
     mut painted: Local<Option<(f32, Conditions)>>,
@@ -568,6 +615,17 @@ fn paint_sky(
     for (dome, mesh) in &domes {
         if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
             paint(&mut mesh, dome, &daylight);
+        }
+    }
+    for (clouds, mesh) in &clouds {
+        if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+            let colors: Vec<[f32; 4]> = clouds
+                .colors
+                .iter()
+                .zip(&clouds.normals)
+                .map(|(base, normal)| cloud_color(*base, *normal, &daylight))
+                .collect();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
         }
     }
     for (mut transform, mut visibility, mesh) in &mut moons {
@@ -644,6 +702,21 @@ pub fn spawn_sky(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn painted_clouds_are_lit_from_above_and_dim_at_night() {
+        let white = rgb(0xf4f2ee);
+        let noon = Daylight::at(13.0);
+        let (top, under) = (
+            cloud_color(white, Vec3::Y, &noon),
+            cloud_color(white, Vec3::NEG_Y, &noon),
+        );
+        assert!(top[1] > under[1] && under[1] > 0.2, "{top:?} {under:?}");
+        // Grey, not green, underneath.
+        assert!((under[0] - under[1]).abs() < 0.1 && (under[1] - under[2]).abs() < 0.15);
+        let night = cloud_color(white, Vec3::Y, &Daylight::at(1.0));
+        assert!(night[1] < top[1] * 0.5, "{night:?}");
+    }
 
     #[test]
     fn the_sun_rises_in_the_east_and_sets_in_the_west() {

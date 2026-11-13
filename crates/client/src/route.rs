@@ -301,23 +301,55 @@ pub fn enter(
         clock.hour,
         (RouteWorld, Sky),
     );
-    commands.spawn((
+    // Brighter than a palette goes, and no shadow of theirs falls: their
+    // colours are in their corners, never in the palette the world's
+    // faces point at, which a painted mesh has no place in. Lit as the
+    // world is, without rays; where rays are traced, painted from the
+    // hour as the sky is (`daylight::PaintedClouds`), and still fading
+    // into the haze.
+    let rays = ray_tracing.on();
+    let cloud = MeshMaterial3d(materials.add(if rays {
+        StandardMaterial {
+            base_color: Color::WHITE,
+            unlit: true,
+            opaque_render_method: bevy::material::OpaqueRendererMethod::Forward,
+            ..default()
+        }
+    } else {
+        StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.92,
+            reflectance: 0.2,
+            ..default()
+        }
+    }));
+    let painted = |mesh: &Mesh| rays.then(|| crate::daylight::PaintedClouds::of(mesh));
+    let mesh = clouds(&route).build_painted();
+    let paint = painted(&mesh);
+    let mut sky_clouds = commands.spawn((
         RouteWorld,
-        // Brighter than a palette goes, and no shadow of theirs falls.
-        Mesh3d(meshes.add(clouds(&route).build_painted())),
-        mat.clone(),
+        Mesh3d(meshes.add(mesh)),
+        cloud.clone(),
         NotShadowCaster,
     ));
+    if let Some(paint) = paint {
+        sky_clouds.insert(paint);
+    }
     // More of them as the weather turns, and a grey sheet when overcast.
     for (layer, from) in [(Layer::More, 0.3), (Layer::Sheet, 0.7)] {
-        commands.spawn((
+        let mesh = more_clouds(&route, layer).build_painted();
+        let paint = painted(&mesh);
+        let mut more = commands.spawn((
             RouteWorld,
-            Mesh3d(meshes.add(more_clouds(&route, layer).build_painted())),
-            mat.clone(),
+            Mesh3d(meshes.add(mesh)),
+            cloud.clone(),
             NotShadowCaster,
             crate::weather::CloudLayer(from),
             Visibility::Hidden,
         ));
+        if let Some(paint) = paint {
+            more.insert(paint);
+        }
     }
     info!(
         "route {}: {:.1} km, {} triangles ({}) in {} pieces, built in {} ms",

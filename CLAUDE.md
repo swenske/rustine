@@ -159,7 +159,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (sky, clouds) uses `build_painted` and stays out of the rays' world;
   and so does what glows (windows, lamps): the engine shares the rays it
   sends towards lights evenly among them, and the sun is to have them
-  all.
+  all. A painted mesh never takes the world's material (under rays its
+  colour comes from a palette it has no place in), and the clouds are
+  painted from the hour under rays (`daylight::PaintedClouds`): lit by
+  the rays, their undersides took the hills' green and showed as olive
+  slabs over the mountains.
   `dlss.rs` is NVIDIA DLSS, behind the `dlss` feature (see "Licence"):
   without the feature it says "no" and the game is the same as ever; the
   engine's DLSS code only compiles with NVIDIA's SDK present, so
