@@ -36,6 +36,7 @@ use rustine_game::rider::Colors;
 use rustine_game::route::{self as roads, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::traffic::Rider;
+use rustine_game::trainer::{self, road_grade};
 use rustine_game::weather::{self, RAIN_BOX, RAIN_FALLS, Weather};
 use rustine_game::window::parse_size;
 use rustine_world::ROAD_HALF_WIDTH;
@@ -50,6 +51,7 @@ use crate::mesh::{array_mesh, glow_at, material, painted};
 use crate::night::{NightLights, placed};
 use crate::rider::{Body, Rig};
 use crate::sky::Sky;
+use crate::together::Together;
 use crate::traffic::Traffic;
 use crate::world::Drawn;
 
@@ -85,6 +87,7 @@ pub struct RustineGame {
     life: Option<Life>,
     hud: Option<HudView>,
     presence: Presence,
+    together: Option<Together>,
     signs: Signs,
     traffic: Option<Traffic>,
     /// The rain around the camera, and how far it has fallen.
@@ -104,6 +107,8 @@ pub struct RustineGame {
     seconds: f32,
     /// Up and Down, as they were held at the last frame.
     held: (bool, bool),
+    /// + and -, the same.
+    shifting: (bool, bool),
     /// When the log last said what the devices read.
     readings_at: f32,
 }
@@ -126,6 +131,7 @@ impl INode3D for RustineGame {
             life: None,
             hud: None,
             presence: Presence::default(),
+            together: None,
             signs: Signs::default(),
             traffic: None,
             rain: None,
@@ -139,6 +145,7 @@ impl INode3D for RustineGame {
             shots: None,
             seconds: 0.0,
             held: (false, false),
+            shifting: (false, false),
             readings_at: 0.0,
         }
     }
@@ -234,6 +241,17 @@ impl INode3D for RustineGame {
         );
         self.devices
             .start(!self.args.no_bluetooth, self.args.adapter);
+        // Together, on the track, with an account; a demo rides alone.
+        if !self.args.demo
+            && self.route.is_none()
+            && let (Some(server), Some(token)) =
+                (self.config.server.clone(), self.config.token.clone())
+        {
+            self.presence.connect(&server, token);
+            let together = Together::new(&material);
+            self.base_mut().add_child(&together.root);
+            self.together = Some(together);
+        }
         let hud = HudView::new();
         self.base_mut().add_child(&hud.layer);
         self.hud = Some(hud);
@@ -243,6 +261,7 @@ impl INode3D for RustineGame {
     /// now, rather than whenever what is left of the game goes.
     fn exit_tree(&mut self) {
         self.devices.stop();
+        self.presence.leave();
     }
 
     fn process(&mut self, delta: f64) {
@@ -300,6 +319,28 @@ impl INode3D for RustineGame {
             );
         }
         let route = self.route.clone();
+        // The gears: + and -, and the Ride's shifters, on a trainer that
+        // has them.
+        let shifting = (
+            keys.is_key_label_pressed(Key::PLUS) || keys.is_key_pressed(Key::KP_ADD),
+            keys.is_key_label_pressed(Key::MINUS) || keys.is_key_pressed(Key::KP_SUBTRACT),
+        );
+        let by = pressed(shifting.0, self.shifting.0) - pressed(shifting.1, self.shifting.1);
+        self.shifting = shifting;
+        self.devices.shift(by as i32, true);
+        // What is asked of the trainer, every frame: the feed writes only
+        // what changed, and only what the player asked for
+        // (`trainer::wish`: never in a demo nor with simulated power).
+        let grade = route
+            .as_deref()
+            .map_or(0.0, |route| road_grade(route, self.session.road_m()));
+        self.devices.wish(trainer::wish(
+            &self.config,
+            self.args.demo,
+            self.args.simulate_power,
+            grade,
+            self.devices.gear,
+        ));
         self.session.step(&input, route.as_deref(), true, dt);
         let (position, rotation, pose) = self.session.pose(route.as_deref(), true, self.seconds);
         let held = weather::held(self.args.weather, self.config.ambiance.weather);
@@ -420,6 +461,9 @@ impl INode3D for RustineGame {
         }
         if let Some(light) = &mut self.light {
             light.focus(eye.distance(pose.position + Vec3::Y * 0.9));
+        }
+        if let Some(together) = &mut self.together {
+            together.step(&mut self.presence, &mut self.session, now, dt, eye);
         }
         if let Some(life) = &mut self.life {
             let looking = Eye {

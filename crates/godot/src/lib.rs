@@ -17,6 +17,7 @@ mod mesh;
 mod night;
 mod rider;
 mod sky;
+mod together;
 mod traffic;
 mod video;
 mod world;

@@ -93,6 +93,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nothing_is_asked_of_the_trainer_unless_the_player_ticked_it() {
+        let mut config = Config::default();
+        // Off at first: only read.
+        assert!(!config.trainer.resistance);
+        assert!(!wish(&config, false, false, 0.05, Gear::default()).control);
+        // Ticked: asked, but never in a demo nor with simulated power.
+        config.trainer.resistance = true;
+        assert!(wish(&config, false, false, 0.05, Gear::default()).control);
+        assert!(!wish(&config, true, false, 0.05, Gear::default()).control);
+        assert!(!wish(&config, false, true, 0.05, Gear::default()).control);
+        assert!(!wish(&config, true, true, 0.05, Gear::default()).control);
+    }
+
+    #[test]
     fn half_the_road_at_first_and_within_reason() {
         // 6 % at the default difficulty: 3 %.
         assert!((felt_grade_pct(0.06, 50) - 3.0).abs() < 1e-4);
