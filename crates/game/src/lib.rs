@@ -5,6 +5,7 @@
 //! meshes into the engine's and its state into a picture.
 
 pub mod api;
+pub mod args;
 pub mod clock;
 pub mod config;
 pub mod daylight;
@@ -14,14 +15,17 @@ pub mod geometry;
 pub mod i18n;
 pub mod life;
 pub mod logfile;
+pub mod night;
 pub mod presence;
 pub mod recorder;
 pub mod ride;
 pub mod rider;
 pub mod route;
+pub mod screenshot;
 pub mod shared_routes;
 pub mod traffic;
 pub mod trainer;
 pub mod update;
 pub mod velodrome;
 pub mod weather;
+pub mod window;

@@ -129,10 +129,10 @@ pub fn enter(
     ] {
         window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
     }
-    commands.insert_resource(crate::night::Nightscape {
+    commands.insert_resource(crate::night::Nightscape(rustine_game::night::Nightscape {
         lamps: lamp_lights,
         windows: window_lights,
-    });
+    }));
     let parts = [
         // Rays want the whole country in small triangles.
         ("ground", terrain(&route, !ray_tracing.on())),

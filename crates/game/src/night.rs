@@ -1,0 +1,201 @@
+//! What lights the night where the picture is made without rays: which of
+//! a route's street lamps and lit windows, and which cars, have one of
+//! the handful of lights, where each light is, which way it looks and
+//! how strong it is. The game shell makes the lights once and puts them
+//! where [`Lighting::wanted`] says, every frame.
+//!
+//! A route has hundreds of lamps and lit windows: only the nearest have a
+//! light, moved from one to the next as the rider goes (`nearest`).
+
+use glam::{Affine3A, Vec3};
+
+use crate::daylight::{Daylight, EVENING};
+
+/// Where a route's lights are: the heads of its street lamps, and in front
+/// of its lit windows (with the darkness they are lit from,
+/// `daylight::Lamp`). Made with the route's world, gone with it.
+#[derive(Default)]
+pub struct Nightscape {
+    pub lamps: Vec<Vec3>,
+    pub windows: Vec<(Vec3, f32)>,
+}
+
+/// How many of each have a light at once.
+pub const LAMPS: usize = 14;
+pub const WINDOWS: usize = 10;
+pub const CARS: usize = 6;
+
+/// What a light made once is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shines {
+    StreetLamp(usize),
+    Window(usize),
+    Headlights(usize),
+    BikeFront,
+    BikeRear,
+}
+
+/// The `count` of `spots` nearest to `from` and no further than `within`,
+/// nearest first.
+pub fn nearest(
+    spots: impl Iterator<Item = Vec3>,
+    from: Vec3,
+    within: f32,
+    count: usize,
+) -> Vec<Vec3> {
+    let mut near: Vec<(f32, Vec3)> = spots
+        .map(|at| (at.distance_squared(from), at))
+        .filter(|(d, _)| *d <= within * within)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.into_iter().take(count).map(|(_, at)| at).collect()
+}
+
+/// How strong each light is at full night, lumens: under the night's
+/// moon (some 1500 lux, `Daylight::at`) and exposure, a pool of light
+/// under a lamp, on the road in front of a car or a bike, and on the
+/// pavement in front of a window, each brighter than the moonlit ground.
+const STREET_LAMP_LM: f32 = 900_000.0;
+const WINDOW_LM: f32 = 30_000.0;
+const HEADLIGHTS_LM: f32 = 2_000_000.0;
+const BIKE_FRONT_LM: f32 = 600_000.0;
+const BIKE_REAR_LM: f32 = 1_500.0;
+const BRAKING_LM: f32 = 6_000.0;
+
+/// What lights the night this frame.
+pub struct Lighting {
+    /// From 0, by day, to 1, at full night.
+    strength: f32,
+    lamps: Vec<Vec3>,
+    windows: Vec<Vec3>,
+    /// The cars that have a light: where it comes from, and where they
+    /// look.
+    cars: Vec<(Vec3, Vec3)>,
+    bike: Affine3A,
+    braking: bool,
+}
+
+/// Which way an object looks: its -Z.
+fn forward(at: &Affine3A) -> Vec3 {
+    -(at.matrix3 * Vec3::Z).normalize()
+}
+
+impl Lighting {
+    /// At this `hour`, under a sky this `grey` (`weather::Conditions`),
+    /// on a route that has its `nightscape` (none on the track), for a
+    /// bike placed `bike` that brakes or not, among `cars` (where each
+    /// is, and whether it is to be seen).
+    pub fn now(
+        hour: f32,
+        grey: f32,
+        nightscape: Option<&Nightscape>,
+        bike: Affine3A,
+        braking: bool,
+        cars: &[(Affine3A, bool)],
+    ) -> Self {
+        // As the lamps come on (`daylight::light_up`), and growing stronger
+        // as it gets dark.
+        let night = (Daylight::at(hour).night + 0.3 * grey).min(1.0);
+        let strength = ((night - EVENING) / 0.35).clamp(0.0, 1.0);
+        let ahead = bike.transform_point3(Vec3::new(0.0, 0.0, -20.0));
+        let (lamps, windows) = match nightscape {
+            Some(scape) if strength > 0.0 => (
+                nearest(scape.lamps.iter().copied(), ahead, 140.0, LAMPS),
+                nearest(
+                    scape
+                        .windows
+                        .iter()
+                        .filter(|(_, from)| night >= *from)
+                        .map(|(at, _)| *at),
+                    ahead,
+                    90.0,
+                    WINDOWS,
+                ),
+            ),
+            _ => (Vec::new(), Vec::new()),
+        };
+        // Where the cars are, and which way they look.
+        let cars: Vec<(Vec3, Vec3)> = if strength > 0.0 {
+            let near = nearest(
+                cars.iter()
+                    .filter(|(_, seen)| *seen)
+                    .map(|(at, _)| Vec3::from(at.translation)),
+                ahead,
+                160.0,
+                CARS,
+            );
+            cars.iter()
+                .filter(|(at, _)| near.contains(&Vec3::from(at.translation)))
+                .map(|(at, _)| (at.transform_point3(Vec3::new(0.0, 0.66, -2.2)), forward(at)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            strength,
+            lamps,
+            windows,
+            cars,
+            bike,
+            braking,
+        }
+    }
+
+    /// Where the light that `shines` is, which way it looks and how
+    /// strong it is, lumens; none where it is off.
+    pub fn wanted(&self, shines: Shines) -> Option<(Vec3, Vec3, f32)> {
+        if self.strength <= 0.0 {
+            return None;
+        }
+        let down =
+            |look: Vec3, by: f32| (look.normalize_or(Vec3::NEG_Z) - Vec3::Y * by).normalize();
+        let bike = &self.bike;
+        let (at, look, lumens) = match shines {
+            Shines::StreetLamp(n) => self
+                .lamps
+                .get(n)
+                .map(|at| (*at, Vec3::NEG_Y, STREET_LAMP_LM)),
+            Shines::Window(n) => self.windows.get(n).map(|at| (*at, Vec3::NEG_Y, WINDOW_LM)),
+            Shines::Headlights(n) => self
+                .cars
+                .get(n)
+                .map(|(at, look)| (*at, down(*look, 0.1), HEADLIGHTS_LM)),
+            Shines::BikeFront => Some((
+                bike.transform_point3(Vec3::new(0.0, 0.86, -0.56)),
+                down(forward(bike), 0.12),
+                BIKE_FRONT_LM,
+            )),
+            Shines::BikeRear => Some((
+                bike.transform_point3(Vec3::new(0.0, 0.86, 0.32)),
+                -forward(bike),
+                if self.braking {
+                    BRAKING_LM
+                } else {
+                    BIKE_REAR_LM
+                },
+            )),
+        }?;
+        Some((at, look, lumens * self.strength))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_lamps_have_the_lights() {
+        let spots = [
+            Vec3::new(50.0, 0.0, 0.0),
+            Vec3::new(5.0, 0.0, 0.0),
+            Vec3::new(500.0, 0.0, 0.0),
+            Vec3::new(-20.0, 0.0, 0.0),
+        ];
+        assert_eq!(
+            nearest(spots.into_iter(), Vec3::ZERO, 100.0, 2),
+            [Vec3::new(5.0, 0.0, 0.0), Vec3::new(-20.0, 0.0, 0.0)]
+        );
+        // None too far, however few there are.
+        assert_eq!(nearest(spots.into_iter(), Vec3::ZERO, 100.0, 9).len(), 3);
+    }
+}

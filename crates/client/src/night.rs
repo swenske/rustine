@@ -9,11 +9,14 @@
 //! rider goes (`nearest`). None casts a shadow. Rays take no light but the
 //! sun's and what glows (`raytracing.rs`): where they are traced these
 //! lights do nothing, and the lamps glow as they always did.
+//!
+//! Which light goes where is `rustine_game::night`'s; the lights are here.
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use rustine_game::night::{CARS, LAMPS, Lighting, Shines, WINDOWS};
 
-use crate::daylight::{Clock, Daylight, EVENING, Lamp};
+use crate::daylight::{Clock, EVENING, Lamp};
 use crate::geometry::{BevyMesh, FlatMesh, rgb};
 use crate::ride::{LocalRider, RideSession};
 use crate::rider::{RiderRoot, Rig};
@@ -34,29 +37,13 @@ impl Plugin for NightPlugin {
     }
 }
 
-/// Where a route's lights are: the heads of its street lamps, and in front
-/// of its lit windows (with the darkness they are lit from,
-/// `daylight::Lamp`). Made with the route's world, gone with it.
-#[derive(Resource, Default)]
-pub struct Nightscape {
-    pub lamps: Vec<Vec3>,
-    pub windows: Vec<(Vec3, f32)>,
-}
-
-/// How many of each have a light at once.
-const LAMPS: usize = 14;
-const WINDOWS: usize = 10;
-const CARS: usize = 6;
+/// Where a route's lights are (`rustine_game::night::Nightscape`).
+#[derive(Resource, Default, Deref)]
+pub struct Nightscape(pub rustine_game::night::Nightscape);
 
 /// What a light made once is for.
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
-enum Shines {
-    StreetLamp(usize),
-    Window(usize),
-    Headlights(usize),
-    BikeFront,
-    BikeRear,
-}
+#[derive(Component)]
+struct Light(Shines);
 
 /// The lamps of a bike: shown at night (`daylight::Lamp`), the brake lamp
 /// while its rider brakes.
@@ -102,21 +89,21 @@ fn make_lights(mut commands: Commands) {
     let halogen = Color::srgb(1.0, 0.93, 0.8);
     let hidden = (Transform::default(), Visibility::Hidden);
     for n in 0..LAMPS {
-        commands.spawn((Shines::StreetLamp(n), spot(sodium, 1.05), hidden));
+        commands.spawn((Light(Shines::StreetLamp(n)), spot(sodium, 1.05), hidden));
     }
     for n in 0..WINDOWS {
-        commands.spawn((Shines::Window(n), point(indoors, 9.0), hidden));
+        commands.spawn((Light(Shines::Window(n)), point(indoors, 9.0), hidden));
     }
     for n in 0..CARS {
-        commands.spawn((Shines::Headlights(n), spot(halogen, 0.5), hidden));
+        commands.spawn((Light(Shines::Headlights(n)), spot(halogen, 0.5), hidden));
     }
     commands.spawn((
-        Shines::BikeFront,
+        Light(Shines::BikeFront),
         spot(Color::srgb(0.95, 0.97, 1.0), 0.42),
         hidden,
     ));
     commands.spawn((
-        Shines::BikeRear,
+        Light(Shines::BikeRear),
         point(Color::srgb(1.0, 0.05, 0.03), 4.0),
         hidden,
     ));
@@ -205,28 +192,6 @@ fn brake_lamps(rigs: Query<&Rig>, mut lamps: Query<(&ChildOf, &mut Visibility), 
     }
 }
 
-/// The `count` of `spots` nearest to `from` and no further than `within`,
-/// nearest first.
-fn nearest(spots: impl Iterator<Item = Vec3>, from: Vec3, within: f32, count: usize) -> Vec<Vec3> {
-    let mut near: Vec<(f32, Vec3)> = spots
-        .map(|at| (at.distance_squared(from), at))
-        .filter(|(d, _)| *d <= within * within)
-        .collect();
-    near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    near.into_iter().take(count).map(|(_, at)| at).collect()
-}
-
-/// How strong each light is at full night, lumens: under the night's
-/// moon (some 1500 lux, `Daylight::at`) and exposure, a pool of light
-/// under a lamp, on the road in front of a car or a bike, and on the
-/// pavement in front of a window, each brighter than the moonlit ground.
-const STREET_LAMP_LM: f32 = 900_000.0;
-const WINDOW_LM: f32 = 30_000.0;
-const HEADLIGHTS_LM: f32 = 2_000_000.0;
-const BIKE_FRONT_LM: f32 = 600_000.0;
-const BIKE_REAR_LM: f32 = 1_500.0;
-const BRAKING_LM: f32 = 6_000.0;
-
 /// Puts the handful of lights where they are wanted now, as strong as the
 /// darkness asks; hides them all by day.
 #[allow(clippy::too_many_arguments)]
@@ -238,88 +203,35 @@ fn light_the_night(
     rider: Query<(&GlobalTransform, &Rig), With<LocalRider>>,
     cars: Query<(&GlobalTransform, &InheritedVisibility), With<Headlamps>>,
     mut lights: Query<(
-        &Shines,
+        &Light,
         &mut Transform,
         &mut Visibility,
         Option<&mut SpotLight>,
         Option<&mut PointLight>,
     )>,
 ) {
-    // As the lamps come on (`daylight::light_up`), and growing stronger
-    // as it gets dark.
-    let night = (Daylight::at(clock.hour).night + 0.3 * weather.conditions.grey).min(1.0);
-    let strength = ((night - EVENING) / 0.35).clamp(0.0, 1.0);
     let Ok((bike, rig)) = rider.single() else {
         return;
     };
-    let ahead = bike.transform_point(Vec3::new(0.0, 0.0, -20.0));
-    let (lamps, windows) = match &nightscape {
-        Some(scape) if strength > 0.0 => (
-            nearest(scape.lamps.iter().copied(), ahead, 140.0, LAMPS),
-            nearest(
-                scape
-                    .windows
-                    .iter()
-                    .filter(|(_, from)| night >= *from)
-                    .map(|(at, _)| *at),
-                ahead,
-                90.0,
-                WINDOWS,
-            ),
-        ),
-        _ => (Vec::new(), Vec::new()),
-    };
-    // Where the cars are, and which way they look.
-    let cars: Vec<(Vec3, Vec3)> = if strength > 0.0 {
-        let near = nearest(
-            cars.iter()
-                .filter(|(_, seen)| seen.get())
-                .map(|(at, _)| at.translation()),
-            ahead,
-            160.0,
-            CARS,
-        );
-        cars.iter()
-            .filter(|(at, _)| near.contains(&at.translation()))
-            .map(|(at, _)| {
-                (
-                    at.transform_point(Vec3::new(0.0, 0.66, -2.2)),
-                    at.forward().as_vec3(),
-                )
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let down = |look: Vec3, by: f32| (look.normalize_or(Vec3::NEG_Z) - Vec3::Y * by).normalize();
-    let braking = rig.braking || session.brake > 0.05;
-    for (shines, mut transform, mut visibility, spot, point) in &mut lights {
-        // Where, which way, and how strong.
-        let wanted = match *shines {
-            Shines::StreetLamp(n) => lamps.get(n).map(|at| (*at, Vec3::NEG_Y, STREET_LAMP_LM)),
-            Shines::Window(n) => windows.get(n).map(|at| (*at, Vec3::NEG_Y, WINDOW_LM)),
-            Shines::Headlights(n) => cars
-                .get(n)
-                .map(|(at, look)| (*at, down(*look, 0.1), HEADLIGHTS_LM)),
-            Shines::BikeFront => Some((
-                bike.transform_point(Vec3::new(0.0, 0.86, -0.56)),
-                down(bike.forward().as_vec3(), 0.12),
-                BIKE_FRONT_LM,
-            )),
-            Shines::BikeRear => Some((
-                bike.transform_point(Vec3::new(0.0, 0.86, 0.32)),
-                bike.back().as_vec3(),
-                if braking { BRAKING_LM } else { BIKE_REAR_LM },
-            )),
-        }
-        .filter(|_| strength > 0.0);
-        let Some((at, look, lumens)) = wanted else {
+    let cars: Vec<_> = cars
+        .iter()
+        .map(|(at, seen)| (at.affine(), seen.get()))
+        .collect();
+    let lighting = Lighting::now(
+        clock.hour,
+        weather.conditions.grey,
+        nightscape.as_deref().map(|scape| &scape.0),
+        bike.affine(),
+        rig.braking || session.brake > 0.05,
+        &cars,
+    );
+    for (light, mut transform, mut visibility, spot, point) in &mut lights {
+        let Some((at, look, intensity)) = lighting.wanted(light.0) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
         visibility.set_if_neq(Visibility::Visible);
         *transform = Transform::from_translation(at).looking_to(look, Vec3::Y);
-        let intensity = lumens * strength;
         if let Some(mut spot) = spot
             && spot.intensity != intensity
         {
@@ -330,26 +242,5 @@ fn light_the_night(
         {
             point.intensity = intensity;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_nearest_lamps_have_the_lights() {
-        let spots = [
-            Vec3::new(50.0, 0.0, 0.0),
-            Vec3::new(5.0, 0.0, 0.0),
-            Vec3::new(500.0, 0.0, 0.0),
-            Vec3::new(-20.0, 0.0, 0.0),
-        ];
-        assert_eq!(
-            nearest(spots.into_iter(), Vec3::ZERO, 100.0, 2),
-            [Vec3::new(5.0, 0.0, 0.0), Vec3::new(-20.0, 0.0, 0.0)]
-        );
-        // None too far, however few there are.
-        assert_eq!(nearest(spots.into_iter(), Vec3::ZERO, 100.0, 9).len(), 3);
     }
 }
