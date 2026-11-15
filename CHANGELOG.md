@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.28.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.27.0...v0.28.0) (2026-11-15)
+
+### Features
+
+* a loading screen, and the world by the road put right ([15942a8](https://gitlab.sw-servers.net/swenske/rustine/commit/15942a82dc5fd66d426fc5b047416023e07d18e6))
+* a route says where its bridges are ([7057037](https://gitlab.sw-servers.net/swenske/rustine/commit/7057037318af39b68bfbc6346ed239552d146f7a))
+* bridges are drawn ([2c89518](https://gitlab.sw-servers.net/swenske/rustine/commit/2c89518bd42edf053d400c371211a906125156ce))
+* the seasons: leaves, fields, the length of the day, and snow ([ef53b72](https://gitlab.sw-servers.net/swenske/rustine/commit/ef53b726c2912187f66f9aef3d7096a925500062))
+
+### Bug Fixes
+
+* **import:** a height the BD TOPO does not know is unknown, and a tunnel is no bridge ([3e4f0da](https://gitlab.sw-servers.net/swenske/rustine/commit/3e4f0da270b47bcaea6da7ab6f91450e5c0f3903))
+* the first screen lists the directory's servers again ([c090309](https://gitlab.sw-servers.net/swenske/rustine/commit/c0903091eafe3a214e1d0126592aff94b70ed028))
+
 ## [0.27.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.26.0...v0.27.0) (2026-11-13)
 
 ### Features
