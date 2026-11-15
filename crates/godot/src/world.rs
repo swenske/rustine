@@ -6,6 +6,7 @@ use godot::classes::{MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::night::Nightscape;
 use rustine_game::route::World;
+use rustine_game::season::Look;
 use rustine_game::{environment, life, velodrome};
 use rustine_world::Route;
 use std::time::Instant;
@@ -28,14 +29,14 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// The velodrome and the land around it.
-    pub fn velodrome(material: &Gd<StandardMaterial3D>) -> Self {
+    /// The velodrome and the land around it, as the season has it.
+    pub fn velodrome(material: &Gd<StandardMaterial3D>, look: Look) -> Self {
         let mut root = Node3D::new_alloc();
         for mesh in [
             velodrome::track_mesh(&velodrome::Palette::default()),
             velodrome::stand_mesh(),
-            environment::ground_mesh(),
-            environment::trees_mesh(),
+            environment::ground_mesh_in(look),
+            environment::trees_mesh_in(look),
             life::velodrome_still(),
         ] {
             root.add_child(&instance(&mesh, material));

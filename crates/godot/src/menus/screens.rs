@@ -8,7 +8,9 @@ use godot::classes::{
 };
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::api::is_unencrypted;
-use rustine_game::config::{AntiAliasing, Config, DEFAULT_WEIGHT_KG, SortBy, WeatherChoice};
+use rustine_game::config::{
+    AntiAliasing, Config, DEFAULT_WEIGHT_KG, SeasonChoice, SortBy, WeatherChoice,
+};
 use rustine_game::devices::Devices;
 use rustine_game::i18n::{self, Lang, number, t};
 use rustine_game::menus::locker::{Part, WEIGHT_KG};
@@ -17,7 +19,8 @@ use rustine_game::menus::rides::{
 };
 use rustine_game::menus::routes::{HOME, groups};
 use rustine_game::menus::settings::{
-    Change, START_HOURS, Tab, anti_aliasing_name, hour_name, trainer_state, weather_name,
+    Change, START_HOURS, Tab, anti_aliasing_name, hour_name, season_name, trainer_state,
+    weather_name,
 };
 use rustine_game::menus::update::{megabytes, share};
 use rustine_game::menus::{EXAMPLE_SERVER, Menus, Screen};
@@ -1207,6 +1210,20 @@ fn settings(context: &Context, actions: &Actions) -> Card {
                 true,
                 actions,
                 |choice| Action::Change(Change::Weather(choice)),
+            ));
+            b.add_child(&r);
+            let mut r = row();
+            r.add_child(&word(t("video.season"), 18, INK));
+            let seasons: Vec<_> = SeasonChoice::ALL
+                .into_iter()
+                .map(|choice| (choice, season_name(choice).to_string()))
+                .collect();
+            r.add_child(&choice(
+                &seasons,
+                ambiance.season,
+                true,
+                actions,
+                |choice| Action::Change(Change::Season(choice)),
             ));
             b.add_child(&r);
             if !context.gpu.is_empty() {

@@ -198,6 +198,13 @@ weather_hazy = "Voilé"
 weather_overcast = "Couvert"
 weather_fog = "Brouillard"
 weather_rain = "Pluie"
+weather_snow = "Neige (l'hiver)"
+season = "Saison"
+season_today = "Celle du jour"
+season_spring = "Printemps"
+season_summer = "Été"
+season_autumn = "Automne"
+season_winter = "Hiver"
 gpu = "Carte graphique : {gpu}"
 
 [devices]

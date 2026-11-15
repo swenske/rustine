@@ -27,6 +27,7 @@ pub mod ride;
 pub mod rider;
 pub mod route;
 pub mod screenshot;
+pub mod season;
 pub mod shared_routes;
 pub mod traffic;
 pub mod trainer;

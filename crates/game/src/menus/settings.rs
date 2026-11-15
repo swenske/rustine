@@ -17,7 +17,7 @@ use super::{Menus, Reply, Screen};
 use crate::api::Client;
 use rustine_hub::control::Protocol;
 
-use crate::config::{AntiAliasing, Config, WeatherChoice};
+use crate::config::{AntiAliasing, Config, SeasonChoice, WeatherChoice};
 use crate::devices::Devices;
 use crate::i18n::t;
 use crate::tr;
@@ -91,6 +91,18 @@ pub fn weather_name(choice: WeatherChoice) -> &'static str {
         WeatherChoice::Overcast => t("video.weather_overcast"),
         WeatherChoice::Fog => t("video.weather_fog"),
         WeatherChoice::Rain => t("video.weather_rain"),
+        WeatherChoice::Snow => t("video.weather_snow"),
+    }
+}
+
+/// What a season is called.
+pub fn season_name(choice: SeasonChoice) -> &'static str {
+    match choice {
+        SeasonChoice::Today => t("video.season_today"),
+        SeasonChoice::Spring => t("video.season_spring"),
+        SeasonChoice::Summer => t("video.season_summer"),
+        SeasonChoice::Autumn => t("video.season_autumn"),
+        SeasonChoice::Winter => t("video.season_winter"),
     }
 }
 
@@ -158,6 +170,7 @@ pub enum Change {
     StartHour(f32),
     TimePasses(bool),
     Weather(WeatherChoice),
+    Season(SeasonChoice),
     Resistance(bool),
     /// Percent of the road's grade.
     Difficulty(u8),
@@ -181,6 +194,7 @@ impl Change {
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
             Self::Weather(choice) => config.ambiance.weather = choice,
+            Self::Season(choice) => config.ambiance.season = choice,
             Self::Resistance(on) => config.trainer.resistance = on,
             Self::Difficulty(pct) => config.trainer.difficulty_pct = pct.min(100),
         }
@@ -193,6 +207,7 @@ impl Change {
             Self::StartHour(_)
                 | Self::TimePasses(_)
                 | Self::Weather(_)
+                | Self::Season(_)
                 | Self::Resistance(_)
                 | Self::Difficulty(_)
         )
@@ -376,10 +391,13 @@ mod tests {
         Change::Low(true).apply(&mut config);
         Change::Size(Some((1280, 720))).apply(&mut config);
         Change::Weather(WeatherChoice::Rain).apply(&mut config);
+        Change::Season(SeasonChoice::Autumn).apply(&mut config);
         assert!(config.trainer.resistance && config.low_graphics);
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);
+        assert_eq!(config.ambiance.season, SeasonChoice::Autumn);
+        assert!(!Change::Season(SeasonChoice::Winter).video());
         assert!(Change::Bloom(false).video() && !Change::Resistance(true).video());
     }
 
@@ -389,15 +407,11 @@ mod tests {
             assert!(!hour_name(hour).starts_with("video."));
         }
         assert!(hour_name(9.5).contains("9.5"));
-        for choice in [
-            WeatherChoice::Changing,
-            WeatherChoice::Fine,
-            WeatherChoice::Hazy,
-            WeatherChoice::Overcast,
-            WeatherChoice::Fog,
-            WeatherChoice::Rain,
-        ] {
+        for choice in WeatherChoice::ALL {
             assert!(!weather_name(choice).starts_with("video."));
+        }
+        for choice in SeasonChoice::ALL {
+            assert!(!season_name(choice).starts_with("video."));
         }
     }
 }

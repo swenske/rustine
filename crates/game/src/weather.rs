@@ -1,4 +1,4 @@
-//! The weather: fine, hazy, overcast, foggy or rainy.
+//! The weather: fine, hazy, overcast, foggy, rainy, or in winter snowy.
 //!
 //! A ride's weather is drawn when it starts, then changes now and then
 //! (every fifteen to thirty minutes of riding; a shower lasts five to
@@ -24,6 +24,7 @@ use glam::{Vec2, Vec3};
 use crate::config::WeatherChoice;
 use crate::geometry::{FlatMesh, rgb};
 use crate::life::dice;
+use crate::season::Season;
 
 /// The kinds of weather.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,17 +34,28 @@ pub enum Kind {
     Overcast,
     Fog,
     Rain,
+    Snow,
 }
 
 impl Kind {
     #[cfg(test)]
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Fine,
         Self::Hazy,
         Self::Overcast,
         Self::Fog,
         Self::Rain,
+        Self::Snow,
     ];
+
+    /// What falls is snow in winter, and rain the rest of the year.
+    pub fn in_season(self, season: Season) -> Self {
+        match (self, season) {
+            (Self::Rain, Season::Winter) => Self::Snow,
+            (Self::Snow, Season::Spring | Season::Summer | Season::Autumn) => Self::Rain,
+            (kind, _) => kind,
+        }
+    }
 
     /// What it does.
     pub fn conditions(self) -> Conditions {
@@ -53,6 +65,7 @@ impl Kind {
             Self::Overcast => (0.25, 0.75, 1.0, Some(1800.0), 1.35, 0.0),
             Self::Fog => (0.3, 0.8, 0.5, Some(260.0), 1.3, 0.0),
             Self::Rain => (0.18, 0.85, 1.0, Some(900.0), 1.3, 1.0),
+            Self::Snow => (0.3, 0.8, 1.0, Some(600.0), 1.4, 0.0),
         };
         Conditions {
             sun,
@@ -61,6 +74,7 @@ impl Kind {
             seeing_m: seeing_m.unwrap_or(FAR_M),
             around,
             rain,
+            snow: if self == Self::Snow { 1.0 } else { 0.0 },
         }
     }
 
@@ -72,7 +86,7 @@ impl Kind {
             Self::Hazy => &[Self::Fine, Self::Overcast, Self::Fine],
             Self::Overcast => &[Self::Rain, Self::Hazy, Self::Rain],
             Self::Fog => &[Self::Hazy, Self::Overcast, Self::Hazy],
-            Self::Rain => &[Self::Overcast, Self::Overcast, Self::Hazy],
+            Self::Rain | Self::Snow => &[Self::Overcast, Self::Overcast, Self::Hazy],
         };
         choices[((roll * choices.len() as f32) as usize).min(choices.len() - 1)]
     }
@@ -92,7 +106,7 @@ impl Kind {
     /// shower is shorter than the rest.
     pub fn holds(self) -> (f32, f32) {
         match self {
-            Self::Rain => (5.0 * 60.0, 10.0 * 60.0),
+            Self::Rain | Self::Snow => (5.0 * 60.0, 10.0 * 60.0),
             _ => (15.0 * 60.0, 30.0 * 60.0),
         }
     }
@@ -105,6 +119,7 @@ impl Kind {
             WeatherChoice::Overcast => Some(Self::Overcast),
             WeatherChoice::Fog => Some(Self::Fog),
             WeatherChoice::Rain => Some(Self::Rain),
+            WeatherChoice::Snow => Some(Self::Snow),
         }
     }
 }
@@ -127,6 +142,8 @@ pub struct Conditions {
     pub around: f32,
     /// How hard it rains.
     pub rain: f32,
+    /// How hard it snows.
+    pub snow: f32,
 }
 
 impl Conditions {
@@ -160,6 +177,7 @@ impl Conditions {
             seeing_m: mix(self.seeing_m.ln(), to.seeing_m.ln()).exp(),
             around: mix(self.around, to.around),
             rain: mix(self.rain, to.rain),
+            snow: mix(self.snow, to.snow),
         }
     }
 }
@@ -178,6 +196,8 @@ pub struct Weather {
     /// What the dice say next.
     pub roll: u32,
     pub conditions: Conditions,
+    /// What falls is snow in winter.
+    pub season: Season,
 }
 
 impl Default for Weather {
@@ -194,14 +214,18 @@ impl Weather {
             left_s: hold(kind, roll),
             roll,
             conditions: kind.conditions(),
+            season: Season::Summer,
         }
     }
 
     /// A ride's weather as it starts: the one the player holds, else
-    /// drawn by `seed` (the ride's own dice).
-    pub fn starting(held: Option<Kind>, seed: u32) -> Self {
-        let kind = held.unwrap_or_else(|| Kind::first(dice(seed, 90)));
-        Self::of(kind, seed)
+    /// drawn by `seed` (the ride's own dice), as the season has it.
+    pub fn starting(held: Option<Kind>, seed: u32, season: Season) -> Self {
+        let kind = held.unwrap_or_else(|| Kind::first(dice(seed, 90)).in_season(season));
+        Self {
+            season,
+            ..Self::of(kind, seed)
+        }
     }
 
     /// A frame of a ride later, `dt` seconds: the weather the player
@@ -210,7 +234,10 @@ impl Weather {
         match held {
             Some(kind) => {
                 if self.kind != kind || self.turning.is_some() {
-                    *self = Self::of(kind, self.roll);
+                    *self = Self {
+                        season: self.season,
+                        ..Self::of(kind, self.roll)
+                    };
                 }
             }
             None => self.tick(dt),
@@ -235,7 +262,7 @@ impl Weather {
             None => {
                 self.left_s -= dt;
                 if self.left_s <= 0.0 {
-                    let to = self.kind.next(dice(self.roll, 91));
+                    let to = self.kind.next(dice(self.roll, 91)).in_season(self.season);
                     self.turning = Some((to, 0.0));
                 }
             }
@@ -273,6 +300,35 @@ pub const RAIN_BOX: Vec2 = Vec2::new(36.0, 14.0);
 pub const RAIN_STREAKS: u32 = 2600;
 /// How fast it falls, m/s.
 pub const RAIN_FALLS: f32 = 9.0;
+
+/// The snow's flakes, in the rain's box, and how fast they fall, m/s.
+pub const SNOW_FLAKES: u32 = 2200;
+pub const SNOW_FALLS: f32 = 1.1;
+
+/// Flakes of snow: small white squares, every way, in the rain's box.
+pub fn snow() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let color = rgb(0xf4f6f8);
+    for n in 0..SNOW_FLAKES {
+        let at = Vec3::new(
+            (dice(n, 111) - 0.5) * RAIN_BOX.x,
+            dice(n, 112) * RAIN_BOX.y * 2.0,
+            (dice(n, 113) - 0.5) * RAIN_BOX.x,
+        );
+        let w = 0.025 + dice(n, 114) * 0.02;
+        let turn = dice(n, 115) * std::f32::consts::TAU;
+        let (across, up) = (Vec3::new(turn.cos(), 0.0, turn.sin()) * w, Vec3::Y * w);
+        m.quad_both(
+            at - across - up,
+            at + across - up,
+            at + across + up,
+            at - across + up,
+            Vec3::new(-turn.sin(), 0.0, turn.cos()),
+            color,
+        );
+    }
+    m
+}
 
 pub fn rain() -> FlatMesh {
     let mut m = FlatMesh::new();
@@ -355,6 +411,28 @@ mod tests {
             }
         }
         assert!(weather.left_s <= 600.0, "{}", weather.left_s);
+    }
+
+    #[test]
+    fn it_snows_in_winter_and_rains_the_rest_of_the_year() {
+        for seed in 0..400 {
+            let winter = Weather::starting(None, seed, Season::Winter);
+            assert_ne!(winter.kind, Kind::Rain);
+            let summer = Weather::starting(None, seed, Season::Summer);
+            assert_ne!(summer.kind, Kind::Snow);
+        }
+        assert!(
+            (0..400).any(|seed| Weather::starting(None, seed, Season::Winter).kind == Kind::Snow)
+        );
+        // A held snow is snow whatever the season, and a shower of snow is
+        // as short as one of rain.
+        assert_eq!(
+            Weather::starting(Some(Kind::Snow), 3, Season::Summer).kind,
+            Kind::Snow
+        );
+        assert!(Weather::of(Kind::Snow, 5).left_s <= 600.0);
+        assert!(Kind::Snow.conditions().snow > 0.9 && Kind::Snow.conditions().rain == 0.0);
+        assert!(snow().triangle_count() > 1000);
     }
 
     #[test]

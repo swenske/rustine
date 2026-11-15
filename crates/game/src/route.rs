@@ -23,6 +23,7 @@ use tracing::{info, warn};
 use crate::daylight::{EVENING, LATE};
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::night::Nightscape;
+use crate::season::{Look, Season};
 
 /// Where a rider starts across the road, metres from its left edge: at
 /// its right edge, where one stops, as close to it as one may ride.
@@ -297,7 +298,7 @@ pub fn middle_of(outline: &[Vec2]) -> Vec2 {
     }
 }
 
-/// The colour of a cell of ground.
+/// The colour of a cell of ground, in summer.
 pub fn ground_color(
     cover: Cover,
     tint: u8,
@@ -306,7 +307,111 @@ pub fn ground_color(
     j: usize,
     climate: Climate,
 ) -> [f32; 4] {
-    let base = if climate == Climate::Mediterranean {
+    ground_color_in(cover, tint, shade, i, j, climate, Look::default())
+}
+
+/// The colour of a cell of ground, as the season has it: what grows, what
+/// is ploughed, and in winter the snow when it lies.
+pub fn ground_color_in(
+    cover: Cover,
+    tint: u8,
+    shade: u8,
+    i: usize,
+    j: usize,
+    climate: Climate,
+    look: Look,
+) -> [f32; 4] {
+    let summer = summer_ground(cover, tint, climate);
+    let base = if look.snow && !matches!(cover, Cover::Water | Cover::Rock | Cover::Sand) {
+        // Snow, a little grey under the trees.
+        if cover == Cover::Forest {
+            0xdfe3e6
+        } else {
+            0xf0f2f4
+        }
+    } else if climate == Climate::Mediterranean {
+        // Green in the wet months, straw in summer.
+        let green = match look.season {
+            Season::Summer => 0.0,
+            Season::Autumn => 0.35,
+            Season::Winter => 0.6,
+            Season::Spring => 0.75,
+        };
+        let temperate =
+            seasoned_ground(cover, tint, Season::Spring).unwrap_or(temperate_ground(cover, tint));
+        to_hex(mix(rgb(summer), rgb(temperate), green))
+    } else {
+        seasoned_ground(cover, tint, look.season).unwrap_or(summer)
+    };
+    // A parcel has its own shade, and no two cells are quite the same.
+    let parcel = 0.93 + f32::from(shade) / 15.0 * 0.14;
+    let grain = 0.975 + chance(i as u32, j as u32) * 0.05;
+    brighten(rgb(base), parcel * grain)
+}
+
+/// A colour as the hexadecimal it came from: to mix colours of tables.
+fn to_hex(color: [f32; 4]) -> u32 {
+    let channel = |v: f32| -> u32 {
+        let srgb = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (srgb.clamp(0.0, 1.0) * 255.0).round() as u32
+    };
+    (channel(color[0]) << 16) | (channel(color[1]) << 8) | channel(color[2])
+}
+
+/// The ground of a green country out of summer: none where summer's
+/// holds (what does not change with the season).
+fn seasoned_ground(cover: Cover, tint: u8, season: Season) -> Option<u32> {
+    let color = match (season, cover) {
+        (Season::Summer, _) => return None,
+        // Spring: young crops, rapeseed in flower, fresh grass.
+        (Season::Spring, Cover::Crop) => match tint {
+            0 | 1 => 0x8fbf55,
+            2 => 0xf0d53a,
+            3 | 4 => 0x9c7d58,
+            5 => 0xa48a5e,
+            6 => 0x8fbf6a,
+            _ => 0x92bd5a,
+        },
+        (Season::Spring, Cover::Meadow) => 0x86c058,
+        (Season::Spring, Cover::Grass) => 0x92bf55,
+        (Season::Spring, Cover::Orchard) => 0xb9c98e,
+        (Season::Spring, Cover::Forest) => 0x4f7a3a,
+        // Autumn: stubble and ploughed earth, ripe maize, a duller green.
+        (Season::Autumn, Cover::Crop) => match tint {
+            0 | 1 => 0xb8a06a,
+            2 => 0x7f9e4a,
+            3 => 0xc7a75a,
+            4 => 0x6f8f45,
+            5 => 0x7a6b4a,
+            _ => 0x8b6e4e,
+        },
+        (Season::Autumn, Cover::Meadow) => 0x8ba352,
+        (Season::Autumn, Cover::Grass) => 0x8fa452,
+        (Season::Autumn, Cover::Forest) => 0x7a6a3c,
+        (Season::Autumn, Cover::Vineyard) => 0xb39a46,
+        (Season::Autumn, Cover::Orchard) => 0x9a9a52,
+        // Winter: ploughed earth and a thin green, pale grass.
+        (Season::Winter, Cover::Crop) => match tint {
+            0 | 2 => 0x8a9a5e,
+            _ => 0x7d6a52,
+        },
+        (Season::Winter, Cover::Meadow) => 0x8e9a62,
+        (Season::Winter, Cover::Grass) => 0x96a067,
+        (Season::Winter, Cover::Forest) => 0x6a5e46,
+        (Season::Winter, Cover::Vineyard) => 0x8a7a5e,
+        (Season::Winter, Cover::Orchard | Cover::Garden) => 0x8a8f66,
+        _ => return None,
+    };
+    Some(color)
+}
+
+/// The ground in summer, as the game always had it.
+fn summer_ground(cover: Cover, tint: u8, climate: Climate) -> u32 {
+    if climate == Climate::Mediterranean {
         // In summer, when one rides there: what is not watered is straw.
         match cover {
             Cover::Grass if tint == 1 => 0x9a9a5c,
@@ -338,11 +443,7 @@ pub fn ground_color(
         }
     } else {
         temperate_ground(cover, tint)
-    };
-    // A parcel has its own shade, and no two cells are quite the same.
-    let parcel = 0.93 + f32::from(shade) / 15.0 * 0.14;
-    let grain = 0.975 + chance(i as u32, j as u32) * 0.05;
-    brighten(rgb(base), parcel * grain)
+    }
 }
 
 /// The colours of a green country.
@@ -401,6 +502,11 @@ pub fn temperate_ground(cover: Cover, tint: u8) -> u32 {
 /// turn black from one frame to the next, and what cleans the picture
 /// drags them about. The whole country is then drawn cell by cell.
 pub fn terrain(route: &Route, slabs: bool) -> FlatMesh {
+    terrain_in(route, slabs, Look::default())
+}
+
+/// The ground as the season has it (`look`).
+pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
     const BLOCK: usize = 4;
     let g = &route.grid;
     let near = Nearness::of(route);
@@ -436,7 +542,7 @@ pub fn terrain(route: &Route, slabs: bool) -> FlatMesh {
     let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z), p.z);
     let color = |i: usize, j: usize| {
         let (cover, tint, shade) = g.cover(i, j);
-        ground_color(cover, tint, shade, i, j, route.climate)
+        ground_color_in(cover, tint, shade, i, j, route.climate, look)
     };
     let patch = |m: &mut FlatMesh, i0: usize, j0: usize, i1: usize, j1: usize, color: [f32; 4]| {
         let (nw, ne, se, sw) = (node(i0, j0), node(i1, j0), node(i1, j1), node(i0, j1));
@@ -1764,13 +1870,63 @@ pub fn lump(
 }
 
 pub fn trees(route: &Route) -> FlatMesh {
+    trees_in(route, Look::default())
+}
+
+/// What the leaves of the trees are in a season: the broadleaves' and the
+/// orchards' (one of five each), the hedges', and the light on them. In
+/// winter the broadleaves are bare: a crown of grey twigs.
+pub fn leaves_of(season: Season) -> ([u32; 5], u32, u32) {
+    match season {
+        Season::Spring => (
+            [0x7fae4a, 0x8cbf52, 0x6f9e45, 0x9ccc5e, 0x79a84a],
+            0x5f8f42,
+            0xc8e07a,
+        ),
+        Season::Summer => (
+            [0x4f7a3a, 0x5f8f3e, 0x3f6b3a, 0x76a144, 0x658f3c],
+            0x4d7a3c,
+            0xb5d36b,
+        ),
+        Season::Autumn => (
+            [0xc9842c, 0xd9a83a, 0xa8502c, 0xb86b2a, 0x8a8f3a],
+            0x8a7a3a,
+            0xe8c070,
+        ),
+        Season::Winter => (
+            [0x8a7b70, 0x7d6f66, 0x93857a, 0x857565, 0x8c7f74],
+            0x7a6a4f,
+            0xa89a90,
+        ),
+    }
+}
+
+/// A colour under snow.
+fn snowy(color: [f32; 4]) -> [f32; 4] {
+    mix(color, rgb(0xf4f6f8), 0.45)
+}
+
+/// The trees as the season has them: their leaves' colours, the
+/// broadleaves bare and smaller in winter, and snow on them when it lies.
+pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
     let g = &route.grid;
     let near = Nearness::of(route);
     let mut m = FlatMesh::new();
     let trunk = rgb(0x7d5638);
-    let leaves = [0x4f7a3a, 0x5f8f3e, 0x3f6b3a, 0x76a144, 0x658f3c].map(rgb);
-    let (pine, hedge, light) = (rgb(0x2f5d3a), rgb(0x4d7a3c), rgb(0xb5d36b));
-    let (umbrella, olive) = (rgb(0x41693a), rgb(0x86956a));
+    let (leaves, hedge, light) = leaves_of(look.season);
+    let white = |color: [f32; 4]| if look.snow { snowy(color) } else { color };
+    let leaves = leaves.map(|leaf| white(rgb(leaf)));
+    let (hedge, light) = (white(rgb(hedge)), rgb(light));
+    let (pine, umbrella, olive) = (
+        white(rgb(0x2f5d3a)),
+        white(rgb(0x41693a)),
+        white(rgb(0x86956a)),
+    );
+    let bare = if look.season == Season::Winter {
+        0.8
+    } else {
+        1.0
+    };
     for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
         let n = n as u32;
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
@@ -1867,9 +2023,9 @@ pub fn trees(route: &Route) -> FlatMesh {
             _ => {
                 let color = leaves[(chance(n, 5) * leaves.len() as f32) as usize % leaves.len()];
                 let (height, radius) = if kind == Tree::ORCHARD {
-                    (height, 1.7)
+                    (height, 1.7 * bare)
                 } else {
-                    (height, (height * 0.3).clamp(2.0, 6.5))
+                    (height, (height * 0.3).clamp(2.0, 6.5) * bare)
                 };
                 let crown = base + Vec3::Y * (height - radius * 0.85);
                 if close {
@@ -2236,6 +2392,11 @@ impl World {
     /// The world of a route; `slabs`: the ground far from the road in
     /// large slabs (not where rays are traced, `terrain`).
     pub fn build(route: &Route, slabs: bool) -> Self {
+        Self::build_in(route, slabs, Look::default())
+    }
+
+    /// The same, as the season has it (`look`).
+    pub fn build_in(route: &Route, slabs: bool, look: Look) -> Self {
         let houses = buildings(route);
         // Behind a window in five a lamp is lit from the evening, behind
         // one more in three at night: which, by where it is.
@@ -2254,11 +2415,11 @@ impl World {
             window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
         }
         let parts = [
-            ("ground", terrain(route, slabs)),
+            ("ground", terrain_in(route, slabs, look)),
             ("road", road(route)),
             ("ways", ways(route)),
             ("buildings", houses),
-            ("trees", trees(route)),
+            ("trees", trees_in(route, look)),
             ("landmarks", landmarks(route)),
             ("lamps", lamp_posts),
             ("life", crate::life::still(route)),
@@ -2676,6 +2837,67 @@ pub mod tests {
     /// asphalt and two edge lines (two triangles each), and a dash in
     /// the middle of every third.
     const ROAD_AS_BEFORE: usize = 24 * 5 * 2 + 8 * 2;
+
+    #[test]
+    fn the_seasons_colour_the_ground_and_the_trees() {
+        let summer = Look::default();
+        let look = |season| Look {
+            season,
+            snow: false,
+        };
+        for cover in [Cover::Crop, Cover::Meadow, Cover::Forest, Cover::Water] {
+            for climate in [Climate::Temperate, Climate::Mediterranean] {
+                // Summer is the ground as it always was.
+                assert_eq!(
+                    ground_color_in(cover, 0, 8, 3, 4, climate, summer),
+                    ground_color(cover, 0, 8, 3, 4, climate)
+                );
+            }
+        }
+        let at = |cover, climate, look| ground_color_in(cover, 0, 8, 3, 4, climate, look);
+        // Stubble in autumn where wheat stood green.
+        assert_ne!(
+            at(Cover::Crop, Climate::Temperate, look(Season::Autumn)),
+            at(Cover::Crop, Climate::Temperate, summer)
+        );
+        // The south greener in spring than in summer.
+        let green = |c: [f32; 4]| c[1] - (c[0] + c[2]) / 2.0;
+        assert!(
+            green(at(
+                Cover::Meadow,
+                Climate::Mediterranean,
+                look(Season::Spring)
+            )) > green(at(Cover::Meadow, Climate::Mediterranean, summer))
+        );
+        // Snow is white, but not on the water.
+        let snow = Look {
+            season: Season::Winter,
+            snow: true,
+        };
+        assert!(
+            at(Cover::Meadow, Climate::Temperate, snow)
+                .iter()
+                .take(3)
+                .all(|v| *v > 0.75)
+        );
+        assert_eq!(
+            at(Cover::Water, Climate::Temperate, snow),
+            at(Cover::Water, Climate::Temperate, summer)
+        );
+        // The trees: summer's leaves as before, autumn's of their own.
+        let route = village();
+        assert_eq!(
+            trees_in(&route, summer).triangle_count(),
+            trees(&route).triangle_count()
+        );
+        let autumn = trees_in(&route, look(Season::Autumn));
+        let (fallen, _, _) = leaves_of(Season::Autumn);
+        assert!(
+            autumn
+                .faces()
+                .any(|(_, color)| fallen.iter().any(|leaf| same(color, rgb(*leaf))))
+        );
+    }
 
     #[test]
     fn a_power_line_hangs_from_pylons_and_ends_with_the_world() {

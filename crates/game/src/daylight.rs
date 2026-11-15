@@ -21,6 +21,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::geometry::{FlatMesh, mix, rgb};
+use crate::season::Season;
 use crate::weather::Conditions;
 
 /// The exposure a camera starts from (EV100), as Blender's and Bevy's.
@@ -29,25 +30,35 @@ pub const EV100_BLENDER: f32 = 9.7;
 /// Hours of the day that go by in an hour of riding: a day in two.
 pub const SPEED: f32 = 12.0;
 
-/// The hour of the day, 0 to 24.
+/// The hour of the day, 0 to 24, in a season.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Clock {
     pub hour: f32,
+    pub season: Season,
 }
 
 impl Default for Clock {
     fn default() -> Self {
-        Self { hour: 17.0 }
+        Self {
+            hour: 17.0,
+            season: Season::Summer,
+        }
     }
 }
 
 impl Clock {
     /// The hour a ride starts at: the command line's (`--hour`), else the
-    /// settings'.
-    pub fn starting(asked: Option<f32>, settings: f32) -> Self {
+    /// settings'; in `season`.
+    pub fn starting(asked: Option<f32>, settings: f32, season: Season) -> Self {
         Self {
             hour: asked.unwrap_or(settings).rem_euclid(24.0),
+            season,
         }
+    }
+
+    /// The light of this hour, in this season.
+    pub fn daylight(&self) -> Daylight {
+        Daylight::at_in(self.hour, self.season)
     }
 
     /// `dt` seconds of riding later: the hour moves on, `SPEED` times as
@@ -60,11 +71,10 @@ impl Clock {
     }
 }
 
-/// A summer's day in France: how high the pole star is, how far north
-/// the sun is that day, and the hour it is highest (summer time).
+/// A day in France: how high the pole star is. How far north the sun is,
+/// and the hour it is highest, are the season's (`Season::declination`,
+/// `Season::noon`).
 const LATITUDE: f32 = 46.0;
-const DECLINATION: f32 = 18.0;
-const NOON: f32 = 13.0;
 
 /// Where something of `declination` is at `hours` from its highest, as a
 /// unit vector towards it: up is +Y, east +X, south +Z.
@@ -78,14 +88,24 @@ fn towards(hours: f32, declination: f32) -> Vec3 {
     Vec3::new(-west, up, south).normalize()
 }
 
-/// Towards the sun at `hour`.
+/// Towards the sun at `hour`, on a summer's day.
 pub fn sun(hour: f32) -> Vec3 {
-    towards(hour - NOON, DECLINATION)
+    sun_in(hour, Season::Summer)
+}
+
+/// Towards the moon at `hour`, on a summer's night.
+pub fn moon(hour: f32) -> Vec3 {
+    moon_in(hour, Season::Summer)
+}
+
+/// Towards the sun at `hour` in `season`.
+pub fn sun_in(hour: f32, season: Season) -> Vec3 {
+    towards(hour - season.noon(), season.declination())
 }
 
 /// Towards the moon at `hour`: full, so across the sky from the sun.
-pub fn moon(hour: f32) -> Vec3 {
-    towards(hour - NOON - 12.0, -DECLINATION)
+pub fn moon_in(hour: f32, season: Season) -> Vec3 {
+    towards(hour - season.noon() - 12.0, -season.declination())
 }
 
 /// How high above the horizon a direction is, degrees.
@@ -146,8 +166,14 @@ pub struct Daylight {
 }
 
 impl Daylight {
+    /// The light of `hour` on a summer's day.
     pub fn at(hour: f32) -> Self {
-        let (sun, moon) = (sun(hour), moon(hour));
+        Self::at_in(hour, Season::Summer)
+    }
+
+    /// The light of `hour` in `season`.
+    pub fn at_in(hour: f32, season: Season) -> Self {
+        let (sun, moon) = (sun_in(hour, season), moon_in(hour, season));
         let (high, moon_high) = (elevation(sun), elevation(moon));
         // The sun, warm low down; nothing of it once it is well set.
         let sun_color = along(
@@ -425,6 +451,22 @@ mod tests {
         // Rising and setting near six and eight.
         assert!(sun(5.5).y < 0.0 && sun(6.2).y > 0.0);
         assert!(sun(20.0).y > 0.0 && sun(20.6).y < 0.0);
+    }
+
+    #[test]
+    fn winter_days_are_short_and_low() {
+        let (summer, winter) = (Season::Summer, Season::Winter);
+        // Lower at noon, set by half past five, up later in the morning
+        // (on standard time).
+        assert!(sun_in(13.0, winter).y < sun_in(13.0, summer).y - 0.3);
+        assert!(sun_in(17.5, winter).y < 0.0 && sun_in(17.5, summer).y > 0.0);
+        assert!(sun_in(7.5, winter).y < 0.0 && sun_in(7.5, summer).y > 0.0);
+        // Summer is the day as it always was.
+        assert_eq!(
+            Daylight::at(17.0).light,
+            Daylight::at_in(17.0, summer).light
+        );
+        assert!(Clock::starting(None, 17.5, winter).daylight().night > 0.0);
     }
 
     #[test]

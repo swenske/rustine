@@ -12,6 +12,7 @@ use rustine_world::Route;
 use crate::i18n::t;
 use crate::life::{Mover, Roadside, movers};
 use crate::route::{self as roads, World};
+use crate::season::Look;
 use crate::traffic::{Car, Network, cars};
 
 /// How far a route is on its way to the screen.
@@ -73,9 +74,10 @@ pub enum Event {
     Failed(String),
 }
 
-/// Makes the route of `path` ready on a thread of its own; what it says
-/// comes on the channel. Dropping the channel lets it finish for nothing.
-pub fn start(path: PathBuf) -> Receiver<Event> {
+/// Makes the route of `path` ready on a thread of its own, as the season
+/// has it (`look`); what it says comes on the channel. Dropping the
+/// channel lets it finish for nothing.
+pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
     let (tx, rx) = mpsc::channel();
     let work = move || {
         let route = match roads::read(&path) {
@@ -92,7 +94,7 @@ pub fn start(path: PathBuf) -> Receiver<Event> {
             climb_m: route.climb,
         });
         let _ = tx.send(Event::Step(Step::Ground));
-        let world = World::build(&route, true);
+        let world = World::build_in(&route, true, look);
         let _ = tx.send(Event::Step(Step::Life));
         let movers = movers(&route);
         let _ = tx.send(Event::Step(Step::Traffic));
@@ -121,7 +123,7 @@ mod tests {
     fn a_route_is_made_ready_step_by_step() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../scripts/tests/village.route.json");
-        let events: Vec<Event> = start(path).iter().collect();
+        let events: Vec<Event> = start(path, Look::default()).iter().collect();
         let steps: Vec<Step> = events
             .iter()
             .filter_map(|event| match event {
@@ -150,9 +152,10 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_read_says_why() {
-        let events: Vec<Event> = start(PathBuf::from("/nowhere/at/all.route.json"))
-            .iter()
-            .collect();
+        let events: Vec<Event> =
+            start(PathBuf::from("/nowhere/at/all.route.json"), Look::default())
+                .iter()
+                .collect();
         assert!(matches!(events.as_slice(), [Event::Failed(_)]));
     }
 }

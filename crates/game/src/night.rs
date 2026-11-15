@@ -86,7 +86,7 @@ impl Lighting {
     /// bike placed `bike` that brakes or not, among `cars` (where each
     /// is, and whether it is to be seen).
     pub fn now(
-        hour: f32,
+        daylight: &Daylight,
         grey: f32,
         nightscape: Option<&Nightscape>,
         bike: Affine3A,
@@ -95,7 +95,7 @@ impl Lighting {
     ) -> Self {
         // As the lamps come on (`daylight::light_up`), and growing stronger
         // as it gets dark.
-        let night = (Daylight::at(hour).night + 0.3 * grey).min(1.0);
+        let night = (daylight.night + 0.3 * grey).min(1.0);
         let strength = ((night - EVENING) / 0.35).clamp(0.0, 1.0);
         let ahead = bike.transform_point3(Vec3::new(0.0, 0.0, -20.0));
         let (lamps, windows) = match nightscape {

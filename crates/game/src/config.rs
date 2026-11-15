@@ -9,6 +9,8 @@ use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
+use crate::season::Season;
+
 /// The weight assumed until the cyclist gives theirs, kg.
 pub const DEFAULT_WEIGHT_KG: f32 = 75.0;
 
@@ -107,6 +109,7 @@ pub enum WeatherChoice {
     Overcast,
     Fog,
     Rain,
+    Snow,
     /// Drawn at the start of a ride, and changing now and then. Also what
     /// a file says that names a weather this build does not know (which
     /// serde wants last).
@@ -116,14 +119,51 @@ pub enum WeatherChoice {
 }
 
 impl WeatherChoice {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Changing,
         Self::Fine,
         Self::Hazy,
         Self::Overcast,
         Self::Fog,
         Self::Rain,
+        Self::Snow,
     ];
+}
+
+/// The season of the world: the computer's date's, or one held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum SeasonChoice {
+    Spring,
+    Summer,
+    Autumn,
+    Winter,
+    /// The season of the date. Also what a file says that names a season
+    /// this build does not know (which serde wants last).
+    #[default]
+    #[serde(other)]
+    Today,
+}
+
+impl SeasonChoice {
+    pub const ALL: [Self; 5] = [
+        Self::Today,
+        Self::Spring,
+        Self::Summer,
+        Self::Autumn,
+        Self::Winter,
+    ];
+
+    /// The season it means, today.
+    pub fn season(self) -> Season {
+        match self {
+            Self::Spring => Season::Spring,
+            Self::Summer => Season::Summer,
+            Self::Autumn => Season::Autumn,
+            Self::Winter => Season::Winter,
+            Self::Today => Season::today(),
+        }
+    }
 }
 
 /// The hour and the weather of the world, kept on this computer.
@@ -136,6 +176,7 @@ pub struct Ambiance {
     /// The hour goes by during a ride: a day in two hours.
     pub time_passes: bool,
     pub weather: WeatherChoice,
+    pub season: SeasonChoice,
 }
 
 impl Default for Ambiance {
@@ -144,6 +185,7 @@ impl Default for Ambiance {
             start_hour: 17.0,
             time_passes: true,
             weather: WeatherChoice::Changing,
+            season: SeasonChoice::Today,
         }
     }
 }
@@ -276,7 +318,7 @@ mod tests {
         assert_eq!(config.ambiance.weather, WeatherChoice::Changing);
         // A weather a newer game knows and this one does not: changing.
         let config: Config =
-            serde_json::from_str(r#"{"token":"t","ambiance":{"weather":"snow"}}"#).unwrap();
+            serde_json::from_str(r#"{"token":"t","ambiance":{"weather":"hail"}}"#).unwrap();
         assert_eq!(config.ambiance.weather, WeatherChoice::Changing);
         assert_eq!(config.token.as_deref(), Some("t"));
     }
@@ -296,6 +338,22 @@ mod tests {
         assert_eq!(config.trainer.difficulty_pct, 50);
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.trainer, config.trainer);
+    }
+
+    #[test]
+    fn a_file_from_before_the_seasons_has_the_date_s() {
+        let config: Config =
+            serde_json::from_str(r#"{"ambiance":{"start_hour":9.0,"weather":"rain"}}"#).unwrap();
+        assert_eq!(config.ambiance.season, SeasonChoice::Today);
+        assert_eq!(config.ambiance.start_hour, 9.0);
+        assert_eq!(config.ambiance.weather, WeatherChoice::Rain);
+        let held: Config =
+            serde_json::from_str(r#"{"ambiance":{"season":"winter","weather":"snow"}}"#).unwrap();
+        assert_eq!(held.ambiance.season.season(), Season::Winter);
+        assert_eq!(held.ambiance.weather, WeatherChoice::Snow);
+        // One a newer game knows and this one does not: the date's.
+        let newer: Config = serde_json::from_str(r#"{"ambiance":{"season":"monsoon"}}"#).unwrap();
+        assert_eq!(newer.ambiance.season, SeasonChoice::Today);
     }
 
     #[test]

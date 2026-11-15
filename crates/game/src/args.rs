@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use crate::config::WeatherChoice;
+use crate::config::{SeasonChoice, WeatherChoice};
 
 #[derive(Parser, Clone, Debug)]
 #[command(name = "rustine", version, about)]
@@ -73,6 +73,9 @@ pub struct Args {
     /// The weather of this run's rides, the same way.
     #[arg(long, hide = true, value_enum)]
     pub weather: Option<WeatherChoice>,
+    /// The season of this run, the same way.
+    #[arg(long, hide = true, value_enum)]
+    pub season: Option<SeasonChoice>,
     /// Look at the ride from high above: to see the country a route
     /// crosses.
     #[arg(long, hide = true)]

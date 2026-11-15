@@ -32,7 +32,7 @@ use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::menus::routes::sorted_by;
-use rustine_game::menus::settings::Tab;
+use rustine_game::menus::settings::{Change, Tab};
 use rustine_game::menus::{Menus, Screen};
 use rustine_game::night::Lighting;
 use rustine_game::picture::Picture;
@@ -43,11 +43,12 @@ use rustine_game::ride::{Input, RideSession, looking_to};
 use rustine_game::rider::Colors;
 use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
+use rustine_game::season::{Look, Season};
 use rustine_game::shared_routes::Shared;
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
-use rustine_game::weather::{self, RAIN_BOX, RAIN_FALLS, Weather};
+use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::parse_size;
 use rustine_game::{i18n, logfile, tr};
 use rustine_world::ROAD_HALF_WIDTH;
@@ -127,6 +128,13 @@ pub struct RustineGame {
     signs: Signs,
     /// The rain around the camera, and how far it has fallen.
     rain: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
+    /// The snow, the same way.
+    snow: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
+    flaked: f32,
+    /// What the next ride is in: its weather as it starts and how its
+    /// world looks, decided before it loads (snow lies or not).
+    ride_weather: Option<Weather>,
+    ride_look: Look,
     fallen: f32,
     /// What the cars' lamps glow with.
     car_lamps: Option<[(Gd<StandardMaterial3D>, f32); 2]>,
@@ -185,6 +193,10 @@ impl INode3D for RustineGame {
             together: None,
             signs: Signs::default(),
             rain: None,
+            snow: None,
+            flaked: 0.0,
+            ride_weather: None,
+            ride_look: Look::default(),
             fallen: 0.0,
             car_lamps: None,
             since_painted: 0.0,
@@ -215,7 +227,7 @@ impl INode3D for RustineGame {
 
         let material = material();
         let models = Models::new(&material);
-        let drawn = Drawn::velodrome(&material);
+        let drawn = Drawn::velodrome(&material, self.velodrome_look());
         let life = Life::velodrome(&models);
         self.base_mut().add_child(&drawn.root);
         self.base_mut().add_child(&life.root);
@@ -232,12 +244,26 @@ impl INode3D for RustineGame {
         rain.set_visible(false);
         self.base_mut().add_child(&rain);
         self.rain = Some((rain, streaks));
+        // And in winter the snow: flakes, the same way, falling slowly.
+        let mut flakes = painted();
+        flakes.set_flag(Flags::DISABLE_FOG, false);
+        let mut snow = MeshInstance3D::new_alloc();
+        snow.set_mesh(&array_mesh(&weather::snow()));
+        snow.set_material_override(&flakes);
+        snow.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        snow.set_visible(false);
+        self.base_mut().add_child(&snow);
+        self.snow = Some((snow, flakes));
         let look = self.config.appearance.unwrap_or_default();
         let body = Body::new(&Colors::from(&look), &material);
         self.base_mut().add_child(&body.root);
         self.body = Some(body);
 
-        self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
+        self.clock = Clock::starting(
+            self.args.hour,
+            self.config.ambiance.start_hour,
+            self.season(),
+        );
         let mut light = Light::new();
         light.picture(&picture);
         let _ = picture;
@@ -492,7 +518,7 @@ impl INode3D for RustineGame {
         }
         let conditions = self.weather.conditions;
         // Lamps come on earlier under a grey sky.
-        let night = (Daylight::at(self.clock.hour).night + 0.3 * conditions.grey).min(1.0);
+        let night = (self.clock.daylight().night + 0.3 * conditions.grey).min(1.0);
         let dim = painted_dim(&self.daylight());
         if let Some(course) = &mut self.course {
             course.drawn.show(night, conditions.cover, dim);
@@ -543,7 +569,7 @@ impl INode3D for RustineGame {
                 .map(|course| course.traffic.placed())
                 .unwrap_or_default();
             let lighting = Lighting::now(
-                self.clock.hour,
+                &self.clock.daylight(),
                 conditions.grey,
                 self.course
                     .as_ref()
@@ -619,6 +645,20 @@ impl INode3D for RustineGame {
             // one box and again.
             rain.set_position(vector(eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.fallen)));
             streaks.set_albedo(Color::from_rgb(dim, dim, dim));
+        }
+        self.flaked = (self.flaked + dt * SNOW_FALLS) % RAIN_BOX.y;
+        if let Some((snow, flakes)) = &mut self.snow {
+            let shown = conditions.snow > 0.4;
+            if snow.is_visible() != shown {
+                snow.set_visible(shown);
+            }
+            // Drifting a little as it falls.
+            let drift =
+                Vec3::new((self.seconds * 0.4).sin(), 0.0, (self.seconds * 0.3).cos()) * 0.8;
+            snow.set_position(vector(
+                eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.flaked) + drift,
+            ));
+            flakes.set_albedo(Color::from_rgb(dim, dim, dim));
         }
         if let Some(light) = &mut self.light {
             let focus = if riding {
@@ -744,13 +784,63 @@ impl RustineGame {
         }
     }
 
+    /// The season of this run: the command line's (`--season`), else the
+    /// settings', where "today" is the date's.
+    fn season(&self) -> Season {
+        self.args
+            .season
+            .unwrap_or(self.config.ambiance.season)
+            .season()
+    }
+
+    /// How the velodrome looks: the season's, under snow when the
+    /// weather held is snow (and on one start in three in winter).
+    fn velodrome_look(&self) -> Look {
+        let held = weather::held(self.args.weather, self.config.ambiance.weather);
+        Look::of(
+            self.season(),
+            held == Some(Kind::Snow),
+            weather::fresh_seed(),
+        )
+    }
+
+    /// The velodrome made again: another season.
+    fn velodrome_again(&mut self) {
+        let look = self.velodrome_look();
+        let Some(material) = self.material.clone() else {
+            return;
+        };
+        if let Some((drawn, _)) = &mut self.velodrome {
+            let shown = drawn.root.is_visible();
+            let mut again = Drawn::velodrome(&material, look);
+            again.root.set_visible(shown);
+            let old = std::mem::replace(drawn, again);
+            let mut root = old.root;
+            root.queue_free();
+            let new_root = drawn.root.clone();
+            self.base_mut().add_child(&new_root);
+        }
+    }
+
+    /// The weather a ride starts with, and the look of its world, as its
+    /// season has them.
+    fn decide_ride(&mut self) {
+        let season = self.season();
+        let held = weather::held(self.args.weather, self.config.ambiance.weather);
+        let seed = weather::fresh_seed();
+        let weather = Weather::starting(held, seed, season);
+        self.ride_look = Look::of(season, weather.kind == Kind::Snow, seed);
+        self.ride_weather = Some(weather);
+    }
+
     /// The route chosen starts on its way to the screen: made ready on a
     /// thread, while the loading screen says how far it is.
     fn start_loading(&mut self) {
         self.stop_loading();
         if let Some(path) = self.chosen.take() {
             self.menus.loading = Default::default();
-            self.preparing = Some(prepare::start(path));
+            self.decide_ride();
+            self.preparing = Some(prepare::start(path, self.ride_look));
         }
     }
 
@@ -841,9 +931,15 @@ impl RustineGame {
             route.as_deref(),
             self.args.at,
         );
-        let held = weather::held(self.args.weather, self.config.ambiance.weather);
-        self.weather = Weather::starting(held, weather::fresh_seed());
-        self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
+        if self.ride_weather.is_none() {
+            self.decide_ride();
+        }
+        self.weather = self.ride_weather.take().unwrap_or_default();
+        self.clock = Clock::starting(
+            self.args.hour,
+            self.config.ambiance.start_hour,
+            self.season(),
+        );
         self.since_painted = PAINT_EVERY_S;
         self.signs.forget();
         self.eye = None;
@@ -887,7 +983,11 @@ impl RustineGame {
             life.root.set_visible(true);
         }
         self.weather = Weather::default();
-        self.clock = Clock::starting(self.args.hour, self.config.ambiance.start_hour);
+        self.clock = Clock::starting(
+            self.args.hour,
+            self.config.ambiance.start_hour,
+            self.season(),
+        );
         self.since_painted = PAINT_EVERY_S;
         self.eye = None;
     }
@@ -1008,6 +1108,10 @@ impl RustineGame {
             Action::Change(change) => {
                 change.apply(&mut self.config);
                 let _ = self.config.save();
+                // Another season: the velodrome has it at once.
+                if matches!(change, Change::Season(_)) {
+                    self.velodrome_again();
+                }
                 // Followed at once.
                 if change.video() {
                     let picture = self.make_picture();
@@ -1085,7 +1189,7 @@ impl RustineGame {
 
     /// The light of this hour, under this weather.
     fn daylight(&self) -> Daylight {
-        Daylight::at(self.clock.hour).weathered(&self.weather.conditions)
+        self.clock.daylight().weathered(&self.weather.conditions)
     }
 
     /// As far as the haze of the place lets one see, or the weather.

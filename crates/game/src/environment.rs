@@ -5,6 +5,7 @@
 use glam::{Vec2, Vec3};
 
 use crate::geometry::{FlatMesh, mix, rgb};
+use crate::season::{Look, Season};
 use crate::velodrome;
 
 /// Deterministic hash of two integers and a seed into [0, 1).
@@ -71,11 +72,23 @@ pub fn height(x: f32, z: f32) -> f32 {
 }
 
 pub fn ground_mesh() -> FlatMesh {
+    ground_mesh_in(Look::default())
+}
+
+/// The land around the velodrome, as the season has it.
+pub fn ground_mesh_in(look: Look) -> FlatMesh {
     let mut m = FlatMesh::new();
-    let grass = rgb(0x8cbf5d);
-    let grass_dark = rgb(0x6f9d48);
-    let hill = rgb(0xa8c66c);
-    let dry = rgb(0xc9b77a);
+    let (grass, grass_dark, hill, dry) = if look.snow {
+        (0xeef0f2, 0xdfe3e6, 0xf2f3f5, 0xe8eaec)
+    } else {
+        match look.season {
+            Season::Spring => (0x92c860, 0x76a84c, 0xaccf70, 0xc4bc7c),
+            Season::Summer => (0x8cbf5d, 0x6f9d48, 0xa8c66c, 0xc9b77a),
+            Season::Autumn => (0x9aaa5a, 0x7f8f46, 0xb0b066, 0xc4a870),
+            Season::Winter => (0x98a06a, 0x858c5e, 0xa6aa78, 0xb4a888),
+        }
+    };
+    let (grass, grass_dark, hill, dry) = (rgb(grass), rgb(grass_dark), rgb(hill), rgb(dry));
     let step = 2.0 * EXTENT / CELLS as f32;
     let point = |i: i32, j: i32| {
         let x = -EXTENT + i as f32 * step;
@@ -105,11 +118,24 @@ pub fn ground_mesh() -> FlatMesh {
 
 /// Trees in a wide ring around the velodrome, clear of the stand.
 pub fn trees_mesh() -> FlatMesh {
+    trees_mesh_in(Look::default())
+}
+
+/// The same, as the season has them.
+pub fn trees_mesh_in(look: Look) -> FlatMesh {
     let mut m = FlatMesh::new();
     let trunk = rgb(0x8a5a3b);
-    let leaves = [rgb(0x4f7a3a), rgb(0x5f8f3e), rgb(0x3f6b3a), rgb(0x76a144)];
-    let pine = rgb(0x2f5d3a);
-    let light = rgb(0xb5d36b);
+    let (palette, _, light) = crate::route::leaves_of(look.season);
+    let white = |color: [f32; 4]| {
+        if look.snow {
+            mix(color, rgb(0xf4f6f8), 0.45)
+        } else {
+            color
+        }
+    };
+    let leaves = [palette[0], palette[1], palette[2], palette[3]].map(|leaf| white(rgb(leaf)));
+    let pine = white(rgb(0x2f5d3a));
+    let light = rgb(light);
     let mut placed: Vec<Vec2> = Vec::new();
     let mut n = 0;
     let mut tries = 0;

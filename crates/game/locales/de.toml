@@ -197,6 +197,13 @@ weather_hazy = "Diesig"
 weather_overcast = "Bedeckt"
 weather_fog = "Nebel"
 weather_rain = "Regen"
+weather_snow = "Schnee (im Winter)"
+season = "Jahreszeit"
+season_today = "Die heutige"
+season_spring = "Frühling"
+season_summer = "Sommer"
+season_autumn = "Herbst"
+season_winter = "Winter"
 gpu = "Grafikkarte: {gpu}"
 
 [devices]

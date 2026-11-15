@@ -197,6 +197,13 @@ weather_hazy = "Hazy"
 weather_overcast = "Overcast"
 weather_fog = "Fog"
 weather_rain = "Rain"
+weather_snow = "Snow (in winter)"
+season = "Season"
+season_today = "Today's"
+season_spring = "Spring"
+season_summer = "Summer"
+season_autumn = "Autumn"
+season_winter = "Winter"
 gpu = "Graphics card: {gpu}"
 
 [devices]

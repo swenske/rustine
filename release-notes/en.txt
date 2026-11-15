@@ -1,3 +1,3 @@
-A screen shows how far the route is from ready before the start.
+The seasons are here (by the date, or chosen in “Video”): leaves and fields change, winter days are short and it sometimes snows; a screen shows how far the route is from ready.
 Truer around the road: parked cars follow the slope, rear lights show, squirrels dash up the trees, tracks without steps, power lines on their pylons, shorter showers.
 Fixed: the first screen lists the servers to choose from again.

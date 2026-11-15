@@ -168,14 +168,20 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   trainer has them (Zwift's protocol). The game's speed comes from the
   power as ever, never from the trainer's.
   `daylight.rs` is the hour: twelve times as fast as a ride (a day in
-  two hours), from a start the settings choose; one light that is the
-  sun by day and the moon by night; the sky's dome repainted twice a
-  second in its corners, never a new material.
+  two hours), from a start the settings choose, in a season (`season.rs`:
+  the date's, unless the settings or `--season` hold one; winter on
+  standard time); one light that is the sun by day and the moon by
+  night; the sky's dome repainted twice a second in its corners, never a
+  new material. A ride's `Look` (its season, and in winter whether snow
+  lies) is decided before its world is built: the leaves, the fields and
+  the snow are colours of the world's meshes. Summer without snow is the
+  world as it always was (tested).
   `weather.rs` is the weather: drawn at a ride's start, turning now and
   then over a minute (a shower lasts five to ten minutes, the rest a
   quarter to half an hour), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
-  shows the rain around the camera, all blended, through `daylight.rs`.
+  shows the rain around the camera (in winter, snow), all blended,
+  through `daylight.rs`.
   `life.rs` puts life around the road and the track (people, some
   running, dogs, cows, sheep, horses, roe deer, cars, tractors, birds and
   birds of prey, squirrels, rabbits, other cyclists on the tracks, an
