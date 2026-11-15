@@ -374,3 +374,12 @@ demo = "{name}: Demo, die Leistung wird simuliert und der Rollentrainer nur gele
 taking = "{name}: Steuerung wird übernommen…"
 read = "{name}: wird nur gelesen."
 gears_hint = "Zum Schalten: die Schalttasten der Zwift Ride, links leichter, rechts schwerer; oder + und − auf der Tastatur."
+
+[loading]
+title = "Strecke wird vorbereitet"
+reading = "Strecke wird gelesen…"
+ground = "Gelände, Straße und was sie säumt…"
+life = "Was entlang der Straße lebt…"
+traffic = "Die Autos…"
+placing = "Alles wird aufgestellt…"
+failed = "Diese Strecke kann nicht gefahren werden: {why}"

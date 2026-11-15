@@ -128,7 +128,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   server), the game's services (server, updates, rides kept, shared
   routes, settings, log), its texts (`locales/`) and its command line.
   Its threads pass plain data; the game shell (`crates/godot`) calls its
-  steps every frame and draws what they say.
+  steps every frame and draws what they say. `prepare.rs` makes a route
+  ready for a ride on a thread of its own (read, world, life, traffic),
+  saying how far it is.
   `presence.rs` is riding together: a thread holds the connection during
   a ride, and each rider is carried from its last word to now. Looking at
   it takes two games logged in as two riders: debug builds go straight
@@ -170,7 +172,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   sun by day and the moon by night; the sky's dome repainted twice a
   second in its corners, never a new material.
   `weather.rs` is the weather: drawn at a ride's start, turning now and
-  then over a minute, held by the settings or `--weather`; it dims the
+  then over a minute (a shower lasts five to ten minutes, the rest a
+  quarter to half an hour), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
   shows the rain around the camera, all blended, through `daylight.rs`.
   `life.rs` puts life around the road and the track (people, some
@@ -185,7 +188,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   width of the road): what is parked or walks keeps to the verge, and out
   of the walls. It takes its place there from `Route::beside` and from
   nowhere else, so that people and parked cars are never on each other's
-  ground, and keeps out of the mouths of the side roads.
+  ground, and keeps out of the mouths of the side roads. A squirrel is
+  only where the woods are (or along their edge): it runs to a tree that
+  stands near the road, climbs it and is lost in its leaves. A car parked
+  on a slope leans as the road and the verge do.
+  The other roads, tracks and paths (`route::ways`) are drawn as roads
+  are made, on a profile of their own (`way_line`: level across, the
+  ground's height smoothed along, never under the ground), with a bank
+  where they stand above it; cars and riders on them follow the same
+  profile. Power lines are cut where they leave the world, hang from
+  pylons whose arms are across the line, sag between them and keep clear
+  of the ground; a pylon the data leaves out is never set on a road.
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
   windows and cars as the rider goes, and the bike's own lamps (the rear
@@ -212,7 +225,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `FlatMesh` becomes Godot's mesh with each triangle's corners turned the
   other way (Godot's front faces) and its colours linear (`mesh.rs`):
   one material for what is lit, others for what is painted (the sky)
-  and what glows. Nothing of Godot leaves the main thread. A key a test
+  and what glows. Nothing of Godot leaves the main thread. A route loads
+  behind a loading screen (`Screen::Loading`): `rustine_game::prepare`
+  makes it ready on its thread, then `course::Placing` puts it into Godot
+  a little every frame (more where frames are slow), and the clock of
+  `--screenshot` stands still meanwhile. A key a test
   presses is read from its event, not from how the key is held: under
   software rendering a press can be shorter than a frame. The crate
   denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which

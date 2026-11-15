@@ -16,7 +16,7 @@ use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
     Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
-    ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface, Tree, Way,
+    ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface, Tree, Way, Ways,
 };
 use tracing::{info, warn};
 
@@ -811,6 +811,79 @@ pub fn heading(route: &Route, k: usize) -> Vec2 {
     Vec2::new(b[0] - a[0], b[1] - a[1]).normalize_or(Vec2::X)
 }
 
+/// A way every few metres (two for a stream, five for the rest), at the
+/// height its band is drawn and driven: a bridge at its own heights, a
+/// stream on the ground, and the rest as a road is made: level across,
+/// its profile the ground's smoothed over some fifteen metres each way,
+/// and never under the ground anywhere across its width. It goes over a
+/// dip rather than into it, and up a rise.
+pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
+    let g = &route.grid;
+    let stream = way.kind == Way::STREAM;
+    let piece = if stream { 2.0 } else { 5.0 };
+    let mut flat: Vec<Vec2> = Vec::new();
+    let mut own: Vec<Option<f32>> = Vec::new();
+    for (k, pair) in way.points.windows(2).enumerate() {
+        let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+        let pieces = (a.distance(b) / piece).ceil().max(1.0) as usize;
+        for piece in 0..pieces + usize::from(k + 2 == way.points.len()) {
+            let t = piece as f32 / pieces as f32;
+            flat.push(a.lerp(b, t));
+            own.push(match &way.heights {
+                Some(heights) if heights.len() == way.points.len() => {
+                    Some(heights[k] + (heights[k + 1] - heights[k]) * t)
+                }
+                _ => None,
+            });
+        }
+    }
+    let n = flat.len();
+    if stream || own.iter().any(Option::is_some) || n < 2 {
+        return flat
+            .iter()
+            .zip(&own)
+            .map(|(p, y)| Vec3::new(p.x, y.unwrap_or_else(|| g.height(p.x, p.y)), p.y))
+            .collect();
+    }
+    // The highest ground under the band around each point: across all its
+    // width, and halfway to the next points.
+    let half = way.width / 2.0;
+    let high: Vec<f32> = (0..n)
+        .map(|k| {
+            let before = (flat[k] - flat[k.saturating_sub(1)]).normalize_or_zero();
+            let after = (flat[(k + 1).min(n - 1)] - flat[k]).normalize_or_zero();
+            let along = (before + after).normalize_or(Vec2::X);
+            let across = along.perp() * half;
+            let mut high = f32::MIN;
+            for ahead in [-piece / 2.0, 0.0, piece / 2.0] {
+                for side in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    let p = flat[k] + along * ahead + across * side;
+                    high = high.max(g.height(p.x, p.y));
+                }
+            }
+            high
+        })
+        .collect();
+    let smooth = |heights: &[f32]| -> Vec<f32> {
+        (0..n)
+            .map(|k| {
+                let (from, to) = (k.saturating_sub(3), (k + 3).min(n - 1));
+                let even = heights[from..=to].iter().sum::<f32>() / (to - from + 1) as f32;
+                even.max(high[k])
+            })
+            .collect()
+    };
+    let heights = smooth(&smooth(&high));
+    flat.iter()
+        .zip(heights)
+        .map(|(p, y)| Vec3::new(p.x, y, p.y))
+        .collect()
+}
+
+/// What the side of a way that stands above the ground is: a bank of
+/// earth and grass down to it.
+const BANK: u32 = 0x7d8150;
+
 /// The other roads, the tracks, the paths and the streams, laid on the
 /// ground.
 ///
@@ -842,6 +915,8 @@ pub fn ways(route: &Route) -> FlatMesh {
         route.half_width_at(k) + route.shoulder_at(k) + more - d
     };
     let on_ground = |p: Vec2, lift: f32| Vec3::new(p.x, g.height(p.x, p.y) + lift, p.y);
+    // How high each way's ends are drawn, for the patches where they meet.
+    let mut ends: HashMap<(usize, bool), f32> = HashMap::new();
     for (n, way) in route.ways.iter().enumerate() {
         let stream = way.kind == Way::STREAM;
         let lift = lift_of(way.kind);
@@ -853,24 +928,11 @@ pub fn ways(route: &Route) -> FlatMesh {
             Way::PATH => rgb(0xa9946f),
             _ => rgb(0x5b90b4),
         };
-        // Every few metres, so that the band follows the ground.
-        let mut points: Vec<Vec3> = Vec::new();
-        for (k, pair) in way.points.windows(2).enumerate() {
-            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
-            // A stream in shorter pieces: it stops at the road's edge.
-            let piece = if stream { 2.0 } else { 5.0 };
-            let pieces = (a.distance(b) / piece).ceil().max(1.0) as usize;
-            for piece in 0..pieces + usize::from(k + 2 == way.points.len()) {
-                let t = piece as f32 / pieces as f32;
-                let at = a.lerp(b, t);
-                let y = match &way.heights {
-                    Some(heights) if heights.len() == way.points.len() => {
-                        heights[k] + (heights[k + 1] - heights[k]) * t
-                    }
-                    _ => g.height(at.x, at.y),
-                };
-                points.push(Vec3::new(at.x, y, at.y));
-            }
+        // Every few metres, at the height it is made at.
+        let points = way_line(route, way);
+        if let (Some(first), Some(last)) = (points.first(), points.last()) {
+            ends.insert((n, false), first.y);
+            ends.insert((n, true), last.y);
         }
         let half = way.width / 2.0;
         if way.heights.is_some() {
@@ -895,9 +957,9 @@ pub fn ways(route: &Route) -> FlatMesh {
         // What of it is to be drawn, stretch by stretch, and whether each
         // end of a stretch is one the road cut.
         let flat: Vec<Vec2> = points.iter().map(|p| Vec2::new(p.x, p.z)).collect();
-        let mut stretches: Vec<(Vec<Vec2>, [bool; 2])> = Vec::new();
+        let mut stretches: Vec<(Vec<Vec3>, [bool; 2])> = Vec::new();
         if stream {
-            stretches.push((flat, [false; 2]));
+            stretches.push((points.clone(), [false; 2]));
         } else {
             // Another road keeps a step further back: its mouth starts
             // there.
@@ -905,23 +967,23 @@ pub fn ways(route: &Route) -> FlatMesh {
             let inside: Vec<f32> = flat.iter().map(|p| kept(*p, more)).collect();
             // The point between two of the way where the road's own
             // ground begins.
-            let cut = |on: Vec2, off: Vec2| {
-                let (mut a, mut b) = (on, off);
+            let cut = |on: usize, off: usize| {
+                let (mut a, mut b) = (0.0, 1.0);
                 for _ in 0..12 {
                     let middle = (a + b) / 2.0;
-                    if kept(middle, more) > 0.0 {
+                    if kept(flat[on].lerp(flat[off], middle), more) > 0.0 {
                         a = middle;
                     } else {
                         b = middle;
                     }
                 }
-                b
+                points[on].lerp(points[off], b)
             };
-            let mut current: Option<(Vec<Vec2>, [bool; 2])> = None;
+            let mut current: Option<(Vec<Vec3>, [bool; 2])> = None;
             for k in 0..flat.len() {
                 if inside[k] > 0.0 {
                     if let Some((mut stretch, mut ends)) = current.take() {
-                        stretch.push(cut(flat[k], flat[k - 1]));
+                        stretch.push(cut(k, k - 1));
                         ends[1] = true;
                         stretches.push((stretch, ends));
                     }
@@ -929,45 +991,77 @@ pub fn ways(route: &Route) -> FlatMesh {
                 }
                 let (stretch, _) = current.get_or_insert_with(|| {
                     if k > 0 {
-                        (vec![cut(flat[k - 1], flat[k])], [true, false])
+                        (vec![cut(k - 1, k)], [true, false])
                     } else {
                         (Vec::new(), [false; 2])
                     }
                 });
-                stretch.push(flat[k]);
+                stretch.push(points[k]);
             }
             stretches.extend(current);
         }
+        let ground_of = |p: Vec3| Vec2::new(p.x, p.z);
         for (stretch, cuts) in &stretches {
             let count = stretch.len();
             if count < 2 {
                 continue;
             }
-            // Each edge on its own ground: the band leans with the slope.
-            // Round a bend it is as wide as on the straight.
+            // Level across, at the height of its profile; a stream on the
+            // ground at each of its banks. Round a bend it is as wide as
+            // on the straight, within reason.
             let mut edges = Vec::with_capacity(count);
+            let mut outward = Vec::with_capacity(count);
             for k in 0..count {
-                let before = (stretch[k] - stretch[k.saturating_sub(1)]).normalize_or_zero();
-                let after = (stretch[(k + 1).min(count - 1)] - stretch[k]).normalize_or_zero();
+                let here = ground_of(stretch[k]);
+                let before = (here - ground_of(stretch[k.saturating_sub(1)])).normalize_or_zero();
+                let after = (ground_of(stretch[(k + 1).min(count - 1)]) - here).normalize_or_zero();
                 let along = (before + after).normalize_or(Vec2::X);
                 let wider = if before == Vec2::ZERO || after == Vec2::ZERO {
                     1.0
                 } else {
-                    (1.0 / ((1.0 + before.dot(after)) / 2.0).max(1e-3).sqrt()).min(1.5)
+                    (1.0 / ((1.0 + before.dot(after)) / 2.0).max(1e-3).sqrt()).min(1.3)
                 };
                 let right = Vec2::new(-along.y, along.x) * half * wider;
-                edges.push((
-                    on_ground(stretch[k] - right, lift),
-                    on_ground(stretch[k] + right, lift),
-                ));
+                outward.push(right.normalize_or_zero());
+                edges.push(if stream {
+                    (on_ground(here - right, lift), on_ground(here + right, lift))
+                } else {
+                    let y = stretch[k].y + lift;
+                    let (l, r) = (here - right, here + right);
+                    (Vec3::new(l.x, y, l.y), Vec3::new(r.x, y, r.y))
+                });
             }
             for (k, pair) in edges.windows(2).enumerate() {
                 // A stream goes under the road, never over it.
-                let middle = (stretch[k] + stretch[k + 1]) / 2.0;
+                let middle = (ground_of(stretch[k]) + ground_of(stretch[k + 1])) / 2.0;
                 if stream && road.covers(middle, half) {
                     continue;
                 }
                 m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
+                if stream {
+                    continue;
+                }
+                // Where it stands well above the ground, a bank down to it:
+                // a gap of a hand's breadth does not show.
+                let shows = if way.kind == Way::PATH { 0.25 } else { 0.15 };
+                for (side, a, b) in [(-1.0, pair[0].0, pair[1].0), (1.0, pair[0].1, pair[1].1)] {
+                    let above = |p: Vec3| p.y - lift - g.height(p.x, p.z);
+                    if above(a) < shows && above(b) < shows {
+                        continue;
+                    }
+                    let foot = |p: Vec3, out: Vec2| {
+                        let at = Vec2::new(p.x, p.z) + out * side * 1.2;
+                        on_ground(at, -0.02)
+                    };
+                    m.quad_facing(
+                        a,
+                        b,
+                        foot(b, outward[k + 1]),
+                        foot(a, outward[k]),
+                        Vec3::Y,
+                        rgb(BANK),
+                    );
+                }
             }
             if way.kind != Way::ROAD {
                 continue;
@@ -976,9 +1070,13 @@ pub fn ways(route: &Route) -> FlatMesh {
             // width for them.
             if way.lanes.is_some_and(|lanes| lanes >= 2) && way.width >= 5.0 {
                 for k in (0..count - 1).step_by(3) {
-                    let (a, b) = (stretch[k], stretch[k + 1]);
+                    let (a, b) = (ground_of(stretch[k]), ground_of(stretch[k + 1]));
+                    let (ya, yb) = (stretch[k].y, stretch[k + 1].y);
                     let across = (b - a).perp().normalize_or_zero() * 0.06;
-                    let corner = |p: Vec2| on_ground(p, lift + 0.015);
+                    let corner = |p: Vec2| {
+                        let t = (p - a).dot(b - a) / (b - a).length_squared().max(1e-6);
+                        Vec3::new(p.x, ya + (yb - ya) * t + lift + 0.015, p.y)
+                    };
                     m.quad_facing(
                         corner(a - across),
                         corner(a + across),
@@ -991,7 +1089,8 @@ pub fn ways(route: &Route) -> FlatMesh {
             }
             // Where the road cut another road, its mouth.
             for (end, cut) in [(0, cuts[0]), (count - 1, cuts[1])] {
-                let throat = |mouth: &&Mouth| Vec2::from(mouth.throat).distance(stretch[end]);
+                let throat =
+                    |mouth: &&Mouth| Vec2::from(mouth.throat).distance(ground_of(stretch[end]));
                 let nearest = route
                     .mouths
                     .iter()
@@ -1003,7 +1102,7 @@ pub fn ways(route: &Route) -> FlatMesh {
             }
         }
     }
-    patches(&mut m, route);
+    patches(&mut m, route, &ends);
     m
 }
 
@@ -1063,8 +1162,10 @@ pub fn open_mouth(
 }
 
 /// Where ways end together, a patch of ground fills the corner their
-/// square ends leave open: as wide as the widest of them, and made of it.
-pub fn patches(m: &mut FlatMesh, route: &Route) {
+/// square ends leave open: as wide as the widest of them, and made of it,
+/// level at the height the widest ends at (`ends`: each way's first and
+/// last point, `true` for the last).
+pub fn patches(m: &mut FlatMesh, route: &Route, ends_at: &HashMap<(usize, bool), f32>) {
     let g = &route.grid;
     let joins = |way: &Way| way.kind != Way::STREAM && way.heights.is_none();
     let mut ends: Near<(usize, [f32; 2])> = Near::new();
@@ -1077,10 +1178,10 @@ pub fn patches(m: &mut FlatMesh, route: &Route) {
         }
     }
     for (n, way) in route.ways.iter().enumerate().filter(|(_, way)| joins(way)) {
-        for end in [way.points.first(), way.points.last()]
-            .into_iter()
-            .flatten()
-        {
+        for (last, end) in [(false, way.points.first()), (true, way.points.last())] {
+            let Some(end) = end else {
+                continue;
+            };
             let here = Vec2::from(*end);
             // The others that end here; the widest of all makes the patch,
             // and the first of them draws it.
@@ -1103,14 +1204,19 @@ pub fn patches(m: &mut FlatMesh, route: &Route) {
                 Way::TRACK => rgb(0xb8a17b),
                 _ => rgb(0xa9946f),
             };
+            let y = ends_at
+                .get(&(n, last))
+                .copied()
+                .unwrap_or_else(|| g.height(here.x, here.y))
+                + lift;
             let around: Vec<Vec3> = (0..8)
                 .map(|k| {
                     let turn = k as f32 / 8.0 * std::f32::consts::TAU;
                     let at = here + Vec2::new(turn.cos(), turn.sin()) * radius;
-                    Vec3::new(at.x, g.height(at.x, at.y) + lift, at.y)
+                    Vec3::new(at.x, y, at.y)
                 })
                 .collect();
-            let centre = Vec3::new(here.x, g.height(here.x, here.y) + lift, here.y);
+            let centre = Vec3::new(here.x, y, here.y);
             for k in 0..8 {
                 m.tri_facing(centre, around[k], around[(k + 1) % 8], Vec3::Y, color);
             }
@@ -1835,38 +1941,146 @@ pub fn column(
 
 /// What stands out above the fields: pylons and their lines, water
 /// towers, steeples, crosses.
+/// The arms of a power line's pylon, as high up it (shares of its
+/// height) and as long on each side, metres.
+const ARMS: [(f32, f32); 3] = [(0.72, 5.0), (0.86, 7.0), (1.0, 5.0)];
+/// A pylon the data leaves out where a line turns, metres.
+const PYLON_M: f32 = 27.0;
+/// The least a wire hangs above the ground, metres.
+const WIRE_CLEARS_M: f32 = 8.0;
+
+/// A pylon: four legs leaning in, and its arms across the line it carries
+/// (`across`, level).
+fn pylon(m: &mut FlatMesh, foot: Vec3, h: f32, across: Vec3, steel: [f32; 4]) {
+    let along = Vec3::new(across.z, 0.0, -across.x);
+    let top = foot + Vec3::Y * h;
+    for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        m.beam(
+            foot + (across * dx + along * dz) * 3.2,
+            top + (across * dx + along * dz) * 0.5,
+            0.35,
+            steel,
+        );
+    }
+    for (level, arm) in ARMS {
+        let at = top.with_y(foot.y + h * level);
+        m.beam(at - across * arm, at + across * arm, 0.3, steel);
+    }
+}
+
+/// Where a pylon's wires hang from: the end of each arm, a little under it.
+fn arm_ends(foot: Vec3, h: f32, across: Vec3) -> [Vec3; 6] {
+    let mut ends = [Vec3::ZERO; 6];
+    for (k, (level, arm)) in ARMS.into_iter().enumerate() {
+        let at = foot + Vec3::Y * (h * level - 0.6);
+        ends[2 * k] = at - across * arm;
+        ends[2 * k + 1] = at + across * arm;
+    }
+    ends
+}
+
+/// A pylon of a power line.
+#[derive(Debug, Clone, Copy)]
+struct Tower {
+    foot: Vec3,
+    height: f32,
+    /// The way its arms point: across the line, level.
+    across: Vec3,
+    /// The landmark it is, when the data has it.
+    mark: Option<usize>,
+}
+
+/// The power lines of a route, pylon by pylon: each line cut where it
+/// leaves the world (lines run on for kilometres beyond it), each of its
+/// points a pylon (the data's, or one of `PYLON_M` where it has none). A
+/// pylon the data has not is never set on a road, a track or a path, nor
+/// by the rider's road: the line goes on over that point.
+fn power_lines(route: &Route, on_ground: &dyn Fn(f32, f32) -> Vec3) -> Vec<Vec<Tower>> {
+    let g = &route.grid;
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let room = |at: Vec2| {
+        let off_the_road = line
+            .off(at.x, at.y)
+            .is_none_or(|(d, k, _)| d > route.half_width_at(k) + route.shoulder_at(k) + 5.0);
+        let on_a_way = ways.within(at.x, at.y, |way| {
+            (way.kind != Way::STREAM).then_some(way.width / 2.0 + 4.0)
+        });
+        off_the_road && !on_a_way
+    };
+    let pylons: Vec<(usize, Vec3, f32)> = route
+        .landmarks
+        .iter()
+        .enumerate()
+        .filter(|(_, mark)| mark.kind == "pylon")
+        .map(|(n, mark)| (n, on_ground(mark.x, mark.z), mark.height.max(2.0)))
+        .collect();
+    let mut lines = Vec::new();
+    for line in &route.wires {
+        let mut stretches: Vec<Vec<Vec2>> = vec![Vec::new()];
+        for p in line {
+            if g.cell_at(p[0], p[1]).is_some() {
+                stretches.last_mut().unwrap().push(Vec2::from(*p));
+            } else if !stretches.last().unwrap().is_empty() {
+                stretches.push(Vec::new());
+            }
+        }
+        for stretch in stretches.into_iter().filter(|stretch| stretch.len() >= 2) {
+            let n = stretch.len();
+            let towers = (0..n)
+                .filter_map(|k| {
+                    let (a, b) = (stretch[k.saturating_sub(1)], stretch[(k + 1).min(n - 1)]);
+                    let along = (b - a).normalize_or(Vec2::X);
+                    let across = Vec3::new(-along.y, 0.0, along.x);
+                    let at = stretch[k];
+                    let near = pylons
+                        .iter()
+                        .filter(|(_, foot, _)| Vec2::new(foot.x, foot.z).distance(at) < 30.0)
+                        .min_by(|p, q| {
+                            let d = |foot: &Vec3| Vec2::new(foot.x, foot.z).distance(at);
+                            d(&p.1).total_cmp(&d(&q.1))
+                        });
+                    match near {
+                        Some(&(mark, foot, height)) => Some(Tower {
+                            foot,
+                            height,
+                            across,
+                            mark: Some(mark),
+                        }),
+                        None => room(at).then(|| Tower {
+                            foot: on_ground(at.x, at.y),
+                            height: PYLON_M,
+                            across,
+                            mark: None,
+                        }),
+                    }
+                })
+                .collect();
+            lines.push(towers);
+        }
+    }
+    lines
+}
+
 pub fn landmarks(route: &Route) -> FlatMesh {
     let g = &route.grid;
     let mut m = FlatMesh::new();
     let on_ground = |x: f32, z: f32| Vec3::new(x, g.height(x, z) - 0.2, z);
     let (steel, concrete, stone, slate) =
         (rgb(0x8d949b), rgb(0xd3ccbf), rgb(0xdccfb0), rgb(0x5f6672));
-    let mut pylons: Vec<(Vec3, f32)> = Vec::new();
-    for mark in &route.landmarks {
+    let lines = power_lines(route, &on_ground);
+    // Which way the arms of the data's pylons point: across their line.
+    let across_of: HashMap<usize, Vec3> = lines
+        .iter()
+        .flatten()
+        .filter_map(|tower| tower.mark.map(|mark| (mark, tower.across)))
+        .collect();
+    for (n, mark) in route.landmarks.iter().enumerate() {
         let foot = on_ground(mark.x, mark.z);
         let h = mark.height.max(2.0);
         match mark.kind.as_str() {
             "pylon" => {
-                // Four legs leaning in, and three arms.
-                let top = foot + Vec3::Y * h;
-                for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-                    m.beam(
-                        foot + Vec3::new(dx * 3.2, 0.0, dz * 3.2),
-                        top + Vec3::new(dx * 0.5, 0.0, dz * 0.5),
-                        0.35,
-                        steel,
-                    );
-                }
-                for level in [0.72, 0.86, 1.0] {
-                    let arm = if level == 0.86 { 7.0 } else { 5.0 };
-                    m.beam(
-                        top.with_y(foot.y + h * level) - Vec3::X * arm,
-                        top.with_y(foot.y + h * level) + Vec3::X * arm,
-                        0.3,
-                        steel,
-                    );
-                }
-                pylons.push((foot, h));
+                let across = across_of.get(&n).copied().unwrap_or(Vec3::X);
+                pylon(&mut m, foot, h, across, steel);
             }
             "water_tower" => {
                 column(&mut m, foot, [3.0, 2.6], h * 0.68, 8, concrete);
@@ -1953,39 +2167,47 @@ pub fn landmarks(route: &Route) -> FlatMesh {
             }
         }
     }
-    // The lines, from pylon to pylon: three wires at the height of the arms.
+    // The lines: the pylons the data leaves out, then from pylon to pylon
+    // a wire from the end of each arm to the same on the next, hanging.
     let wire = rgb(0x4a4d52);
-    for line in &route.wires {
-        let hung: Vec<Vec3> = line
-            .iter()
-            .map(|p| {
-                let foot = on_ground(p[0], p[1]);
-                let height = pylons
-                    .iter()
-                    .min_by(|a, b| {
-                        a.0.distance_squared(foot)
-                            .total_cmp(&b.0.distance_squared(foot))
-                    })
-                    .filter(|(at, _)| at.distance(foot) < 30.0)
-                    .map_or(24.0, |(_, h)| h * 0.86);
-                foot + Vec3::Y * height
-            })
-            .collect();
-        for pair in hung.windows(2) {
-            let along = (pair[1] - pair[0]).with_y(0.0).normalize_or(Vec3::X);
-            let across = Vec3::new(-along.z, 0.0, along.x);
-            for offset in [-6.5, 0.0, 6.5] {
-                let lift = if offset == 0.0 { 3.5 } else { 0.0 };
-                m.beam(
-                    pair[0] + across * offset + Vec3::Y * lift,
-                    pair[1] + across * offset + Vec3::Y * lift,
-                    0.12,
-                    wire,
-                );
+    for towers in &lines {
+        for tower in towers.iter().filter(|tower| tower.mark.is_none()) {
+            pylon(&mut m, tower.foot, tower.height, tower.across, steel);
+        }
+        for pair in towers.windows(2) {
+            let ends = |t: &Tower| arm_ends(t.foot, t.height, t.across);
+            let (a, b) = (ends(&pair[0]), ends(&pair[1]));
+            for (from, to) in a.into_iter().zip(b) {
+                for piece in hanging(from, to, &|x, z| g.height(x, z)).windows(2) {
+                    m.beam(piece[0], piece[1], 0.12, wire);
+                }
             }
         }
     }
     m
+}
+
+/// A wire from `from` to `to`, in pieces: it sags as a wire does (a
+/// thirtieth of its span in the middle), less where that would bring it
+/// nearer the ground than `WIRE_CLEARS_M`.
+fn hanging(from: Vec3, to: Vec3, ground: &dyn Fn(f32, f32) -> f32) -> Vec<Vec3> {
+    const PIECES: usize = 10;
+    let span = from.with_y(0.0).distance(to.with_y(0.0));
+    let at = |t: f32| from.lerp(to, t);
+    // The most it may sag, from what clearance each piece has.
+    let mut sag = span / 30.0;
+    for k in 1..PIECES {
+        let t = k as f32 / PIECES as f32;
+        let p = at(t);
+        let room = p.y - ground(p.x, p.z) - WIRE_CLEARS_M;
+        sag = sag.min((room / (4.0 * t * (1.0 - t))).max(0.0));
+    }
+    (0..=PIECES)
+        .map(|k| {
+            let t = k as f32 / PIECES as f32;
+            at(t) - Vec3::Y * 4.0 * sag * t * (1.0 - t)
+        })
+        .collect()
 }
 
 /// What a route's world is made of, ready for a game shell to draw.
@@ -2454,6 +2676,110 @@ pub mod tests {
     /// asphalt and two edge lines (two triangles each), and a dash in
     /// the middle of every third.
     const ROAD_AS_BEFORE: usize = 24 * 5 * 2 + 8 * 2;
+
+    #[test]
+    fn a_power_line_hangs_from_pylons_and_ends_with_the_world() {
+        let mut route = made_up();
+        // The data's pylon at one end, none at the other, and the line on
+        // for kilometres beyond the world.
+        route.wires = vec![vec![
+            [100.0, 60.0],
+            [20.0, 55.0],
+            [-500.0, 900.0],
+            [-900.0, 1500.0],
+        ]];
+        // A point of the line on the rider's road: no pylon there.
+        let mut over = route.clone();
+        over.wires = vec![vec![[100.0, 60.0], [60.0, 41.0], [20.0, 55.0]]];
+        let towers = &power_lines(&over, &|x, z| Vec3::new(x, over.grid.height(x, z), z))[0];
+        assert_eq!(towers.len(), 2, "no pylon on the road");
+        let lines = power_lines(&route, &|x, z| Vec3::new(x, route.grid.height(x, z), z));
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].len(), 2, "cut where it leaves the world");
+        assert!(lines[0][0].mark.is_some() && lines[0][1].mark.is_none());
+        // The arms are across the line: square to it.
+        let along = Vec3::new(-80.0, 0.0, -5.0).normalize();
+        for tower in &lines[0] {
+            assert!(tower.across.dot(along).abs() < 1e-3);
+        }
+        let drawn = landmarks(&route);
+        let wire = rgb(0x4a4d52);
+        let mut wires = 0;
+        for (corners, color) in drawn.faces() {
+            if !same(color, wire) {
+                continue;
+            }
+            wires += 1;
+            for c in corners {
+                assert!(
+                    (-10.0..130.0).contains(&c.x) && (-10.0..90.0).contains(&c.z),
+                    "{c}"
+                );
+            }
+        }
+        assert!(wires > 0);
+        // A wire sags, and keeps clear of the ground.
+        let (from, to) = (Vec3::new(0.0, 20.0, 0.0), Vec3::new(300.0, 20.0, 0.0));
+        let hung = hanging(from, to, &|_, _| 0.0);
+        let low = hung.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        assert!((WIRE_CLEARS_M - 1e-3..15.0).contains(&low), "{low}");
+        let hilly = hanging(from, to, &|_, _| 11.0);
+        assert!(hilly.iter().all(|p| p.y >= 11.0 + WIRE_CLEARS_M - 1e-3));
+    }
+
+    #[test]
+    fn a_side_road_is_level_across_even_along_and_never_under_the_ground() {
+        // Bumpy ground: up to a metre and a half from one node of ten
+        // metres to the next.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let bumpy = |i: usize, j: usize| ((i * 7 + j * 3) % 5 * 4) as i16;
+        let route = made_up_ground("", &grass, &grass, 10, &bumpy);
+        let track = route
+            .ways
+            .iter()
+            .find(|way| way.kind == Way::TRACK)
+            .unwrap();
+        let line = way_line(&route, track);
+        assert!(line.len() > 20);
+        let half = track.width / 2.0;
+        for pair in line.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let along = Vec2::new(b.x - a.x, b.z - a.z);
+            // No step from one point to the next: a track, not stairs.
+            assert!((b.y - a.y).abs() / along.length() < 0.25, "{a} to {b}");
+            // Nowhere across it, nor halfway, is the ground above it.
+            let across = along.perp().normalize() * half;
+            for t in [0.0, 0.5] {
+                let middle = Vec2::new(a.x, a.z).lerp(Vec2::new(b.x, b.z), t);
+                let y = a.y + (b.y - a.y) * t;
+                for side in [-1.0, 0.0, 1.0] {
+                    let p = middle + across * side;
+                    assert!(
+                        route.grid.height(p.x, p.y) <= y + 1e-3,
+                        "under ground at {p}"
+                    );
+                }
+            }
+        }
+        // The band is drawn level across, at those heights, with banks
+        // where it stands above the ground.
+        let drawn = ways(&route);
+        let track_color = rgb(0xb8a17b);
+        let mut level = 0;
+        for (corners, color) in drawn.faces() {
+            if same(color, track_color) {
+                level += 1;
+                assert!(
+                    corners
+                        .iter()
+                        .all(|c| route.grid.height(c.x, c.z) <= c.y + 1e-3)
+                );
+            }
+        }
+        assert!(level > 0);
+        assert!(drawn.faces().any(|(_, color)| same(color, rgb(BANK))));
+    }
 
     #[test]
     fn a_side_road_meets_the_asphalt_at_its_height() {

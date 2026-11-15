@@ -59,6 +59,8 @@ pub enum Action {
     Sort(SortBy),
     /// Back from the choice of a road.
     BackFromRoutes,
+    /// Not waiting for the route that loads.
+    StopLoading,
     OpenRoutesFolder,
     Quit,
     LogOut,

@@ -100,11 +100,24 @@ impl Pen<'_> {
 }
 
 pub fn pen(m: &mut FlatMesh, at: Vec3, turn: f32) -> Pen<'_> {
-    Pen {
-        m,
-        at,
-        turn: Quat::from_rotation_y(turn),
-    }
+    turned(m, at, Quat::from_rotation_y(turn))
+}
+
+/// A pen that draws turned every way: for what leans as the ground does.
+pub fn turned(m: &mut FlatMesh, at: Vec3, turn: Quat) -> Pen<'_> {
+    Pen { m, at, turn }
+}
+
+/// How something set on sloping ground sits: facing along `ahead`, its
+/// nose up by `rise` (metres a metre) and its right side up by `lean`.
+/// The model's frame is the usual one: forward -Z, up +Y, right +X.
+pub fn sitting(ahead: Vec2, rise: f32, lean: f32) -> Quat {
+    let forward = Vec3::new(ahead.x, rise, ahead.y).normalize();
+    let side = right_of(ahead);
+    let right = Vec3::new(side.x, lean, side.y).normalize();
+    let up = right.cross(forward).normalize();
+    let right = forward.cross(up).normalize();
+    Quat::from_mat3(&glam::Mat3::from_cols(right, up, -forward))
 }
 
 /// How high a walker's hips are: where the legs swing from.
@@ -326,8 +339,13 @@ pub fn bale(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
 /// A car: its paint, and whether its lamps are painted on (a car that is
 /// parked) or left to lights that shine (one that drives).
 pub fn car(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32, lamps: bool) {
+    car_turned(m, at, Quat::from_rotation_y(turn), k, lamps);
+}
+
+/// The same, turned every way: a car parked on a slope.
+pub fn car_turned(m: &mut FlatMesh, at: Vec3, turn: Quat, k: u32, lamps: bool) {
     let paint = pick(&PAINT, k, 8);
-    let mut p = pen(m, at, turn);
+    let mut p = turned(m, at, turn);
     p.block(
         Vec3::new(0.0, 0.56, 0.0),
         Vec3::new(0.86, 0.27, 2.05),
@@ -357,14 +375,13 @@ pub fn car(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32, lamps: bool) {
                 Vec3::new(0.17, 0.08, 0.02),
                 rgb(0xf6efd2),
             );
-            p.block(
-                Vec3::new(x, 0.66, 2.06),
-                Vec3::new(0.17, 0.07, 0.02),
-                rgb(0xa3262a),
-            );
+            p.block(Vec3::new(x, 0.66, 2.06), REAR_LAMP_HALF, rgb(0xc4232b));
         }
     }
 }
+
+/// Half the size of a rear lamp: big enough to be seen from behind.
+const REAR_LAMP_HALF: Vec3 = Vec3::new(0.2, 0.08, 0.02);
 
 /// The lamps of a car that drives, front and rear: each in a mesh of its
 /// own, for a material that shines.
@@ -385,11 +402,7 @@ pub fn rear_lamps() -> FlatMesh {
     let mut m = FlatMesh::new();
     let mut p = pen(&mut m, Vec3::ZERO, 0.0);
     for x in [-0.6, 0.6] {
-        p.block(
-            Vec3::new(x, 0.66, 2.07),
-            Vec3::new(0.17, 0.07, 0.02),
-            [1.0; 4],
-        );
+        p.block(Vec3::new(x, 0.66, 2.07), REAR_LAMP_HALF, [1.0; 4]);
     }
     m
 }
@@ -836,7 +849,10 @@ impl Path {
     }
 }
 
-/// A squirrel that waits by the road and crosses it when somebody comes.
+/// A rabbit or a squirrel that waits by the road and crosses it when
+/// somebody comes. A rabbit stays across, and crosses back for the next
+/// rider; a squirrel runs to the foot of a tree, climbs it and is lost in
+/// its leaves.
 pub struct Dasher {
     pub from: Vec3,
     pub to: Vec3,
@@ -844,7 +860,16 @@ pub struct Dasher {
     pub run: Option<f32>,
     /// Across, it stays there until the rider who sent it has gone.
     pub resting: bool,
+    /// How high up the tree at `to` its leaves begin, for a squirrel.
+    pub tree: Option<f32>,
+    /// How far up the tree it is.
+    pub up: f32,
+    /// In the leaves: seen no more.
+    pub gone: bool,
 }
+
+/// How fast a squirrel goes up a trunk, metres a second.
+const CLIMBS_MPS: f32 = 1.8;
 
 impl Dasher {
     pub fn new(from: Vec3, to: Vec3) -> Self {
@@ -853,12 +878,36 @@ impl Dasher {
             to,
             run: None,
             resting: false,
+            tree: None,
+            up: 0.0,
+            gone: false,
         }
     }
 
+    /// One that runs to the foot of a tree at `to`, whose leaves begin
+    /// `leaves` metres up.
+    pub fn to_tree(from: Vec3, to: Vec3, leaves: f32) -> Self {
+        Self {
+            tree: Some(leaves),
+            ..Self::new(from, to)
+        }
+    }
+
+    /// Going up its tree.
+    pub fn climbing(&self) -> bool {
+        self.run == Some(1.0) && self.tree.is_some() && !self.gone
+    }
+
     /// Goes on for `dt` seconds with the rider at `rider`: where it is, and
-    /// whether it has just come across.
+    /// whether it has just come across (to its tree, for a squirrel).
     pub fn step(&mut self, rider: Vec3, dt: f32) -> (Vec3, bool) {
+        if let (Some(leaves), Some(1.0)) = (self.tree, self.run) {
+            if !self.gone {
+                self.up = (self.up + CLIMBS_MPS * dt).min(leaves);
+                self.gone = self.up >= leaves;
+            }
+            return (self.to + Vec3::Y * self.up, false);
+        }
         let away = rider.distance(self.from);
         let Some(run) = self.run else {
             if self.resting {
@@ -876,6 +925,11 @@ impl Dasher {
         if run < 1.0 {
             self.run = Some(run);
             return (at, false);
+        }
+        if self.tree.is_some() {
+            // At the foot of its tree: up it goes.
+            self.run = Some(1.0);
+            return (self.to, true);
         }
         // It waits on the other side for the next one, not for this rider.
         (self.from, self.to) = (self.to, self.from);
@@ -1050,6 +1104,17 @@ pub fn heading_at(route: &Route, k: usize) -> Vec2 {
 }
 
 /// To the right of a heading, on the ground.
+/// How steep the road is at one of its points, metres a metre along it.
+pub fn grade_at(route: &Route, k: usize) -> f32 {
+    let last = route.line.len() - 1;
+    let (a, b) = (
+        route.line[k.saturating_sub(1)],
+        route.line[(k + 1).min(last)],
+    );
+    let run = Vec2::new(b[0] - a[0], b[1] - a[1]).length();
+    if run < 1e-3 { 0.0 } else { (b[2] - a[2]) / run }
+}
+
 pub fn right_of(heading: Vec2) -> Vec2 {
     Vec2::new(-heading.y, heading.x)
 }
@@ -1158,7 +1223,7 @@ pub fn still(route: &Route) -> FlatMesh {
         parked += 1;
         first_parked.get_or_insert(km(parked_car.k));
         let at = Vec3::new(parked_car.at.x, parked_car.y, parked_car.at.y);
-        car(&mut m, at, facing(parked_car.nose), parked_car.seed, true);
+        car_turned(&mut m, at, parked_car.turn, parked_car.seed, true);
     }
     info!(
         "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
@@ -1388,6 +1453,8 @@ pub struct Parked {
     y: f32,
     /// The way it points.
     nose: Vec2,
+    /// How it sits: turned to its nose, leaning as the ground does.
+    turn: Quat,
     seed: u32,
     /// The point of the road it is parked at.
     k: usize,
@@ -1452,12 +1519,20 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
         } else {
             -heading
         };
-        // Level with the road, on the ground or just over a ditch.
-        let y = route.grid.height(at.x, at.y).max(route.line[k][2] - 0.25);
+        // Level with the road, on the ground or just over a ditch; up the
+        // road's slope as the road is, and leaning as the verge does
+        // across (a little at most: wheels on a kerb, not in a ditch).
+        let ground = |p: Vec2| route.grid.height(p.x, p.y).max(route.line[k][2] - 0.25);
+        let y = ground(at);
+        let rise = grade_at(route, k) * nose.dot(heading);
+        let across = right_of(nose) * CAR_HALF_M.x;
+        let lean =
+            ((ground(at + across) - ground(at - across)) / (2.0 * CAR_HALF_M.x)).clamp(-0.08, 0.08);
         let car = Parked {
             at,
             y,
             nose,
+            turn: sitting(nose, rise.clamp(-0.3, 0.3), lean),
             seed,
             k,
         };
@@ -1538,23 +1613,14 @@ pub fn strolls(
 }
 
 /// The walk a path or a track offers: the longest stretch of it that
-/// `clear` allows, every few metres of it on the ground. A path that
-/// crosses a road is two walks, and nobody is led across.
+/// `clear` allows, every few metres of it on the path as it is drawn. A
+/// path that crosses a road is two walks, and nobody is led across.
 pub fn ramble(route: &Route, way: &Way, clear: &dyn Fn(Vec2) -> bool) -> Option<Path> {
-    let mut dense: Vec<Vec2> = Vec::new();
-    for pair in way.points.windows(2) {
-        let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
-        let pieces = (a.distance(b) / 4.0).ceil().max(1.0) as usize;
-        dense.extend((0..pieces).map(|piece| a.lerp(b, piece as f32 / pieces as f32)));
-    }
-    dense.extend(way.points.last().map(|last| Vec2::from(*last)));
-    let longest = dense
-        .split(|p| !clear(*p))
+    let line = crate::route::way_line(route, way);
+    let longest = line
+        .split(|p| !clear(Vec2::new(p.x, p.z)))
         .max_by_key(|stretch| stretch.len())?;
-    let points = longest
-        .iter()
-        .map(|p| on_ground(route, *p) + Vec3::Y * 0.07)
-        .collect();
+    let points = longest.iter().map(|p| *p + Vec3::Y * 0.07).collect();
     Path::new(points).filter(|path| path.length() > 60.0)
 }
 
@@ -1657,10 +1723,7 @@ pub fn rider_colors(k: u32) -> crate::rider::Colors {
 #[derive(Debug, Clone)]
 pub enum Mover {
     /// Someone out for a walk, up and down a path, from a number of theirs.
-    Walker {
-        seed: u32,
-        path: Path,
-    },
+    Walker { seed: u32, path: Path },
     /// A cyclist on a track: how far along it starts, metres, and how fast
     /// it rides, m/s, negative the other way.
     Cyclist {
@@ -1684,22 +1747,32 @@ pub enum Mover {
         seed: u32,
     },
     /// A bird of prey, turning slowly high over the fields.
-    Raptor {
-        centre: Vec3,
-        seed: u32,
-    },
+    Raptor { centre: Vec3, seed: u32 },
     /// A rabbit in the open, or a squirrel in the woods, waiting at `from`
     /// to cross the road to `to` ([`Dasher`]), facing it (radians).
-    Rabbit {
-        from: Vec3,
-        to: Vec3,
-        facing: f32,
-    },
+    Rabbit { from: Vec3, to: Vec3, facing: f32 },
+    /// A squirrel by the woods, which runs across to the foot of the tree
+    /// at `to` and climbs it, up to where its leaves begin (`leaves`
+    /// metres up).
     Squirrel {
         from: Vec3,
         to: Vec3,
         facing: f32,
+        leaves: f32,
     },
+}
+
+/// How high up a tree its leaves begin, give or take: as `route::trees`
+/// draws it. What climbs it is lost there.
+fn leaves_from(&Tree(_, _, height, kind): &Tree) -> f32 {
+    let from = match kind {
+        Tree::CONIFER => 0.3 * height,
+        Tree::PINE => 0.7 * height,
+        Tree::OLIVE => 0.45 * height,
+        Tree::ORCHARD => height - 2.2,
+        _ => height - 1.3 * (height * 0.3).clamp(2.0, 6.5),
+    };
+    from.max(1.5)
 }
 
 /// Everything that moves around a route, in the order it is brought in.
@@ -1739,6 +1812,16 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         out.push(Mover::Walker { seed, path });
         walkers += 1;
         first_stroll.get_or_insert(km(k));
+    }
+
+    // The trees a squirrel may climb: not a hedge.
+    let mut climbable: Near<(Vec2, f32)> = Near::new();
+    for tree in route.trees.iter().filter(|tree| tree.3 != Tree::HEDGE) {
+        climbable.add(
+            tree.0,
+            tree.1,
+            (Vec2::new(tree.0, tree.1), leaves_from(tree)),
+        );
     }
 
     let every = (40.0 / step).ceil() as usize;
@@ -1824,21 +1907,38 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             rabbits += 1;
         }
 
-        // A squirrel where the road goes through the woods: it waits on
-        // one side, and will cross.
+        // A squirrel where the road goes through the woods or along their
+        // edge: it waits on one side, and will cross to a tree that stands
+        // a few metres from the other, to climb it.
         let reach = route.half_width_at(k) + 2.5;
-        let (from, to) = (here + out_ * reach, here - out_ * reach);
-        let wooded = cover_at(route, from + out_ * 4.0) == Some(Cover::Forest)
-            && cover_at(route, to - out_ * 4.0) == Some(Cover::Forest);
-        if squirrels < 24 && wooded && dice(seed, 89) < 0.35 {
-            let y = route.line[k][2] + 0.03;
-            out.push(Mover::Squirrel {
-                from: Vec3::new(from.x, y, from.y),
-                to: Vec3::new(to.x, y, to.y),
-                facing: facing(-out_),
-            });
-            squirrels += 1;
-            first_squirrel.get_or_insert(km(k));
+        let from = here + out_ * reach;
+        let tree = (squirrels < 24 && dice(seed, 89) < 0.35)
+            .then(|| {
+                climbable
+                    .around(here.x, here.y)
+                    .filter(|(at, _)| {
+                        let off = *at - here;
+                        let across = -off.dot(out_);
+                        (reach + 0.8..reach + 9.0).contains(&across) && off.dot(heading).abs() < 5.0
+                    })
+                    .min_by(|a, b| a.0.distance(here).total_cmp(&b.0.distance(here)))
+            })
+            .flatten();
+        if let Some((trunk, leaves)) = tree {
+            let wooded = |p: Vec2| cover_at(route, p) == Some(Cover::Forest);
+            if wooded(trunk) || wooded(from + out_ * 4.0) {
+                // At the foot of the trunk, on the side it comes from.
+                let foot = trunk - (trunk - from).normalize_or(-out_) * 0.35;
+                let y = route.line[k][2] + 0.03;
+                out.push(Mover::Squirrel {
+                    from: Vec3::new(from.x, y, from.y),
+                    to: Vec3::new(foot.x, route.grid.height(foot.x, foot.y) + 0.03, foot.y),
+                    facing: facing(foot - from),
+                    leaves,
+                });
+                squirrels += 1;
+                first_squirrel.get_or_insert(km(k));
+            }
         }
     }
     info!(
@@ -1939,14 +2039,65 @@ mod tests {
     }
 
     #[test]
-    fn a_squirrel_crosses_once_and_stays_across() {
+    fn a_squirrel_runs_to_its_tree_climbs_it_and_is_gone() {
+        let (near, foot) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 9.0));
+        let mut squirrel = Dasher::to_tree(near, foot, 4.0);
+        let rider = Vec3::new(20.0, 0.0, 0.0);
+        let mut seen = Vec::new();
+        for _ in 0..300 {
+            seen.push(squirrel.step(rider, 1.0 / 30.0).0);
+            if squirrel.gone {
+                break;
+            }
+        }
+        assert!(squirrel.gone, "it got to the leaves");
+        let at_foot = seen.iter().position(|at| *at == foot).unwrap();
+        assert!(at_foot > 10, "it ran across");
+        // Then straight up the trunk, to where the leaves begin.
+        for pair in seen[at_foot..].windows(2) {
+            assert!(pair[1].y >= pair[0].y && pair[1].x == foot.x && pair[1].z == foot.z);
+        }
+        assert_eq!(seen.last().map(|at| at.y), Some(4.0));
+        // And it does not come down for the next rider.
+        for _ in 0..100 {
+            assert!(squirrel.step(Vec3::new(20.0, 0.0, 9.0), 0.1).0.y == 4.0);
+        }
+    }
+
+    #[test]
+    fn squirrels_are_by_the_woods_and_each_has_its_tree() {
+        let route = village();
+        let trunks: Vec<Vec2> = route
+            .trees
+            .iter()
+            .filter(|tree| tree.3 != Tree::HEDGE)
+            .map(|tree| Vec2::new(tree.0, tree.1))
+            .collect();
+        for mover in movers(&route) {
+            if let Mover::Squirrel { to, leaves, .. } = mover {
+                let foot = Vec2::new(to.x, to.z);
+                let trunk = trunks
+                    .iter()
+                    .min_by(|a, b| a.distance(foot).total_cmp(&b.distance(foot)))
+                    .unwrap();
+                assert!(
+                    trunk.distance(foot) < 0.4,
+                    "a squirrel at {foot} has no tree"
+                );
+                assert!(leaves >= 1.5);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rabbit_crosses_once_and_stays_across() {
         let (near, far) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 9.0));
-        let mut squirrel = Dasher::new(near, far);
+        let mut rabbit = Dasher::new(near, far);
         // A rider who stops 20 m away, by the side it waits on.
         let rider = Vec3::new(20.0, 0.0, 0.0);
         let mut seen = Vec::new();
         for _ in 0..200 {
-            seen.push(squirrel.step(rider, 1.0 / 30.0).0);
+            seen.push(rabbit.step(rider, 1.0 / 30.0).0);
         }
         let landed = seen.iter().position(|at| *at == far).unwrap();
         assert!(landed > 10, "it ran across");
@@ -1955,9 +2106,9 @@ mod tests {
             "and stayed there"
         );
         // Once the rider has gone, the next one sends it back.
-        squirrel.step(Vec3::new(0.0, 0.0, 80.0), 0.1);
+        rabbit.step(Vec3::new(0.0, 0.0, 80.0), 0.1);
         let back = (0..200)
-            .map(|_| squirrel.step(Vec3::new(20.0, 0.0, 9.0), 1.0 / 30.0).0)
+            .map(|_| rabbit.step(Vec3::new(20.0, 0.0, 9.0), 1.0 / 30.0).0)
             .last();
         assert_eq!(back, Some(near));
     }
@@ -2015,6 +2166,45 @@ mod tests {
     }
 
     use crate::route::tests::village;
+
+    #[test]
+    fn what_sits_on_a_slope_leans_with_it() {
+        for ahead in [Vec2::X, Vec2::new(0.6, -0.8), -Vec2::Y] {
+            let turn = sitting(ahead, 0.1, 0.05);
+            let forward = turn * Vec3::NEG_Z;
+            let flat = Vec2::new(forward.x, forward.z);
+            assert!(flat.normalize().dot(ahead) > 0.999, "{forward}");
+            assert!((forward.y / flat.length() - 0.1).abs() < 1e-4, "{forward}");
+            // The right side up, and up still up.
+            let right = turn * Vec3::X;
+            assert!(right.y > 0.04 && Vec2::new(right.x, right.z).dot(right_of(ahead)) > 0.99);
+            assert!((turn * Vec3::Y).y > 0.99);
+            // On the flat, as a turn about the vertical does.
+            let level = sitting(ahead, 0.0, 0.0);
+            let yaw = Quat::from_rotation_y(facing(ahead));
+            for v in [Vec3::X, Vec3::Y, Vec3::Z] {
+                assert!((level * v).distance(yaw * v) < 1e-4, "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_parked_car_is_as_steep_as_the_road() {
+        let route = village();
+        let (roadside, built) = (Roadside::of(&route), Built::of(&route));
+        let cars = parked_cars(&route, &roadside, &built);
+        assert!(!cars.is_empty());
+        for car in &cars {
+            let forward = car.turn * Vec3::NEG_Z;
+            let along = Vec2::new(forward.x, forward.z);
+            let rise = grade_at(&route, car.k) * car.nose.dot(heading_at(&route, car.k));
+            assert!(
+                (forward.y / along.length() - rise.clamp(-0.3, 0.3)).abs() < 1e-3,
+                "a car at km {} on a {rise} slope points {forward}",
+                car.k
+            );
+        }
+    }
 
     #[test]
     fn walkers_and_parked_cars_never_share_ground() {

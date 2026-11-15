@@ -2,15 +2,11 @@
 //! other roads, and on the rider's by its rules (`manners`). Each is
 //! drawn from the shared meshes (`life::Models`), its lamps on.
 
-use std::sync::Arc;
-
 use glam::{Affine3A, Quat, Vec3};
 use godot::classes::Node3D;
 use godot::obj::{Gd, NewAlloc};
-use rustine_game::life::Roadside;
 use rustine_game::ride::looking_to;
-use rustine_game::traffic::{Car, Network, Rider, cars};
-use rustine_world::Route;
+use rustine_game::traffic::{Car, Network, Rider};
 
 use crate::convert::{quaternion, vector};
 use crate::life::{Models, part};
@@ -23,11 +19,10 @@ pub struct Traffic {
 }
 
 impl Traffic {
-    pub fn of(route: Arc<Route>, models: &Models) -> Self {
-        let roadside = Roadside::of(&route);
-        let network = Network::of(route, &roadside);
+    /// The cars of a route, set out on its roads (`network`).
+    pub fn of(network: Network, cars: Vec<Car>, models: &Models) -> Self {
         let mut root = Node3D::new_alloc();
-        let cars = cars(&network)
+        let cars = cars
             .into_iter()
             .map(|car| {
                 let mut node = Node3D::new_alloc();

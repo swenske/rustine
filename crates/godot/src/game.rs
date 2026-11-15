@@ -13,6 +13,8 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
@@ -34,6 +36,7 @@ use rustine_game::menus::settings::Tab;
 use rustine_game::menus::{Menus, Screen};
 use rustine_game::night::Lighting;
 use rustine_game::picture::Picture;
+use rustine_game::prepare::{self, Event, Step};
 use rustine_game::presence::Presence;
 use rustine_game::recorder::Recorder;
 use rustine_game::ride::{Input, RideSession, looking_to};
@@ -46,12 +49,12 @@ use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
 use rustine_game::weather::{self, RAIN_BOX, RAIN_FALLS, Weather};
 use rustine_game::window::parse_size;
-use rustine_game::{i18n, logfile};
+use rustine_game::{i18n, logfile, tr};
 use rustine_world::ROAD_HALF_WIDTH;
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
-use crate::course::{self, Course};
+use crate::course::{Course, Placing};
 use crate::hud::HudView;
 use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
@@ -74,6 +77,9 @@ const HAZE_M: (f32, f32) = (140.0, 900.0);
 const FOV_DEG: f32 = 45.0;
 /// How often the light and the sky are made the hour's, seconds.
 const PAINT_EVERY_S: f32 = 0.5;
+/// How long a frame gives at least to putting a route into Godot: the
+/// loading screen goes on.
+const LOADING_FRAME: Duration = Duration::from_millis(12);
 /// How often the log says what the devices read, seconds.
 const READINGS_EVERY_S: f32 = 10.0;
 
@@ -91,6 +97,12 @@ pub struct RustineGame {
     fetching: Option<(usize, usize)>,
     /// The route chosen to ride next: none is the velodrome.
     chosen: Option<PathBuf>,
+    /// The route being made ready, on its thread.
+    preparing: Option<Receiver<Event>>,
+    /// And then put into Godot, a piece at a time.
+    placing: Option<Placing>,
+    /// Seconds spent loading routes: they do not count for `--screenshot`.
+    loading_s: f32,
     recorder: Recorder,
     updater: Updater,
     /// The previous run ended in a panic.
@@ -152,6 +164,9 @@ impl INode3D for RustineGame {
             shared: Shared::default(),
             fetching: None,
             chosen: None,
+            preparing: None,
+            placing: None,
+            loading_s: 0.0,
             recorder: Recorder::default(),
             updater: Updater::new(),
             crashed: false,
@@ -275,7 +290,11 @@ impl INode3D for RustineGame {
             } else {
                 // Nowhere to go back to: Escape quits.
                 self.menus.ride_from = Screen::Ride;
-                self.menus.screen = Screen::Ride;
+                self.menus.screen = if self.chosen.is_some() {
+                    Screen::Loading
+                } else {
+                    Screen::Ride
+                };
             }
         } else if !self.preview() {
             let server = self.args.server.clone();
@@ -291,6 +310,7 @@ impl INode3D for RustineGame {
     /// now, rather than whenever what is left of the game goes; the ride
     /// on its way is kept.
     fn exit_tree(&mut self) {
+        self.stop_loading();
         if self.course.is_some() || self.menus.screen == Screen::Ride {
             self.leave_ride();
         }
@@ -348,6 +368,12 @@ impl INode3D for RustineGame {
             self.screen_before = Some(screen);
         }
         let riding = screen == Screen::Ride;
+        if screen == Screen::Loading {
+            if self.preparing.is_some() || self.placing.is_some() {
+                self.loading_s += delta as f32;
+            }
+            self.load_on(delta as f32);
+        }
         match screen {
             // The instances to choose from, asked once.
             Screen::Connect => self.menus.ask_directory(),
@@ -371,6 +397,10 @@ impl INode3D for RustineGame {
         let before = self.held;
         self.held = held;
         let pressed = |k: usize| f32::from(u8::from(held[k] && !before[k]));
+        if screen == Screen::Loading && pressed(4) > 0.0 {
+            self.give_up_loading();
+            return;
+        }
         if riding && pressed(4) > 0.0 {
             // Back to where the ride was started from; a demo that went
             // straight to the ride has nowhere to go back to.
@@ -500,10 +530,11 @@ impl INode3D for RustineGame {
                 dt,
             );
         }
-        if let Some(lamps) = &mut self.car_lamps {
-            for (material, strongest) in lamps {
-                glow_at(material, *strongest, dim);
-            }
+        if let Some([(head, head_strongest), (rear, rear_strongest)]) = &mut self.car_lamps {
+            glow_at(head, *head_strongest, dim);
+            // The rear lamps glow softly by day, their red seen in the
+            // sun, and fully at night.
+            glow_at(rear, *rear_strongest, dim * (0.3 + 0.7 * night));
         }
         if let Some(lights) = &mut self.night_lights {
             let cars = self
@@ -683,6 +714,12 @@ impl RustineGame {
             self.enter_ride();
             return;
         }
+        if screen == Screen::Loading {
+            self.start_loading();
+            return;
+        }
+        // Gone from the loading screen: what was on its way is not.
+        self.stop_loading();
         if was_riding {
             self.leave_ride();
         }
@@ -707,16 +744,92 @@ impl RustineGame {
         }
     }
 
-    /// A ride starts: on the route chosen, or the velodrome.
-    fn enter_ride(&mut self) {
-        let route = self.chosen.take().and_then(|path| course::open(&path));
-        if let (Some(route), Some(material), Some(models)) =
-            (route.clone(), &self.material, &self.models)
-        {
-            let course = Course::new(route, material, models);
-            self.base_mut().add_child(&course.root);
-            self.course = Some(course);
+    /// The route chosen starts on its way to the screen: made ready on a
+    /// thread, while the loading screen says how far it is.
+    fn start_loading(&mut self) {
+        self.stop_loading();
+        if let Some(path) = self.chosen.take() {
+            self.menus.loading = Default::default();
+            self.preparing = Some(prepare::start(path));
         }
+    }
+
+    /// Whatever was on its way to the screen goes.
+    fn stop_loading(&mut self) {
+        self.preparing = None;
+        if let Some(placing) = self.placing.take() {
+            placing.free();
+        }
+    }
+
+    /// The player does not wait: back to where the ride was asked, or out
+    /// of a demo that went straight to it.
+    fn give_up_loading(&mut self) {
+        if self.menus.ride_from == Screen::Ride {
+            self.quit();
+        } else {
+            self.menus.screen = self.menus.ride_from;
+        }
+    }
+
+    /// A frame of loading: what the thread said, then as much of the route
+    /// into Godot as a frame allows; the ride once all of it is in.
+    fn load_on(&mut self, delta: f32) {
+        // Most of a frame, as long as the last ones were: where frames
+        // are slow (a weak card, or software), each does more.
+        let budget = Duration::from_secs_f32((delta * 0.75).clamp(0.0, 0.25)).max(LOADING_FRAME);
+        let until = Instant::now() + budget;
+        let said: Vec<Event> = self
+            .preparing
+            .as_ref()
+            .map(|events| events.try_iter().collect())
+            .unwrap_or_default();
+        for event in said {
+            match event {
+                Event::Read {
+                    name,
+                    length_m,
+                    climb_m,
+                } => self.menus.loading.route = Some((name, length_m, climb_m)),
+                Event::Step(step) => {
+                    self.menus.loading.step = Some(step);
+                    self.menus.loading.share = step.from();
+                }
+                Event::Ready(ready) => {
+                    self.preparing = None;
+                    self.placing = Some(Placing::new(*ready));
+                    self.menus.loading.step = Some(Step::Placing);
+                }
+                Event::Failed(why) => {
+                    self.preparing = None;
+                    self.menus.error = Some(tr!("loading.failed", why = why));
+                    self.give_up_loading();
+                    return;
+                }
+            }
+        }
+        let (Some(placing), Some(material)) = (&mut self.placing, &self.material) else {
+            return;
+        };
+        if !placing.step(material, until) {
+            self.menus.loading.share =
+                Step::Placing.from() + (1.0 - Step::Placing.from()) * placing.share();
+            return;
+        }
+        let (Some(placing), Some(material), Some(models)) =
+            (self.placing.take(), &self.material, &self.models)
+        else {
+            return;
+        };
+        let course = placing.finish(material, models);
+        self.base_mut().add_child(&course.root);
+        self.course = Some(course);
+        self.menus.screen = Screen::Ride;
+    }
+
+    /// A ride starts: on the route that loaded, or the velodrome.
+    fn enter_ride(&mut self) {
+        let route = self.course.as_ref().map(|course| course.route.clone());
         if let Some((drawn, life)) = &mut self.velodrome {
             let shown = route.is_none();
             drawn.root.set_visible(shown);
@@ -833,10 +946,12 @@ impl RustineGame {
             Action::Forgot => open_page(&m.page("/reset")),
             Action::Administration => open_page(&m.page("/admin")),
             Action::Ride(path) => {
+                let route = path.is_some();
                 self.chosen = path;
                 let page = self.menus.routes_page(self.args.demo);
-                self.menus.ride(&page);
+                self.menus.ride(&page, route);
             }
+            Action::StopLoading => self.give_up_loading(),
             Action::Sort(by) => {
                 let sort = self.config.routes_sort.unwrap_or_default();
                 self.config.routes_sort = Some(sorted_by(sort, by));
@@ -986,7 +1101,8 @@ impl RustineGame {
     /// Saves the frames `--screenshot` asks for, and closes the game once
     /// they are on the disk.
     fn capture(&mut self) {
-        let now = self.seconds;
+        // Loading a route is not what a capture waits for.
+        let now = self.seconds - self.loading_s;
         let due = self.shots.as_mut().and_then(|shots| shots.due(now));
         if let Some(path) = due {
             let image = self

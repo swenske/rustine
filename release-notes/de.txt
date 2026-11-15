@@ -1,1 +1,3 @@
+Ein Bildschirm zeigt vor dem Start, wie weit die Strecke vorbereitet ist.
+Stimmiger an der Straße: geparkte Autos folgen dem Hang, Rücklichter sind zu sehen, Eichhörnchen flitzen auf die Bäume, Wege ohne Stufen, Stromleitungen an ihren Masten, kürzere Schauer.
 Behoben: Der erste Bildschirm zeigt wieder die Liste der Server.

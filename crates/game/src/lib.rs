@@ -20,6 +20,7 @@ pub mod menus;
 pub mod motion;
 pub mod night;
 pub mod picture;
+pub mod prepare;
 pub mod presence;
 pub mod recorder;
 pub mod ride;

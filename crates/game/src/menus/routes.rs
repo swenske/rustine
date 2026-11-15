@@ -133,14 +133,14 @@ impl Menus {
 
     /// A ride is chosen: it comes back, with an account, to the menu (riding
     /// together and what is kept of a ride go by that), else to the choice
-    /// of a road.
-    pub fn ride(&mut self, page: &RoutesPage) {
+    /// of a road. A route first loads; the velodrome is there already.
+    pub fn ride(&mut self, page: &RoutesPage, route: bool) {
         self.ride_from = if page.with_account {
             Screen::Menu
         } else {
             Screen::Routes
         };
-        self.screen = Screen::Ride;
+        self.screen = if route { Screen::Loading } else { Screen::Ride };
     }
 }
 

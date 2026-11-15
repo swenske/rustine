@@ -16,13 +16,12 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
     Craft, DOG_AHEAD, Dasher, Mover, PAINT, Pen, TRACTORS, WALKER_HALF_M, airliner, bird_body, car,
-    dog_body, dog_legs, headlamps, leg, light_aircraft, movers, pen, rabbit, rear_lamps,
-    rider_colors, squirrel, strobe, torso, tractor, trail, wing,
+    dog_body, dog_legs, headlamps, leg, light_aircraft, pen, rabbit, rear_lamps, rider_colors,
+    squirrel, strobe, torso, tractor, trail, wing,
 };
 use rustine_game::motion::{
     self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
 };
-use rustine_world::Route;
 
 use crate::convert::{quaternion, vector};
 use crate::mesh::{array_mesh, glowing, painted};
@@ -136,7 +135,8 @@ impl Models {
             trail: trail_material,
             // Bright enough to glow in the haze of the evening.
             lamp: glowing([1.0, 1.0, 1.0, 1.0], [60.0, 52.0, 34.0]),
-            rear_lamp: glowing([1.0, 1.0, 1.0, 1.0], [22.0, 1.2, 0.8]),
+            // Red in the sun too: a white lamp lit by day showed white.
+            rear_lamp: glowing([0.78, 0.06, 0.07, 1.0], [22.0, 1.2, 0.8]),
         }
     }
 }
@@ -209,13 +209,14 @@ pub struct Eye {
 }
 
 impl Life {
-    /// What lives along a route.
-    pub fn route(route: &Route, models: &Models) -> Self {
+    /// What lives along a route (`movers` placed it), and what crosses
+    /// its sky (`seed`: the route's own).
+    pub fn of(movers: Vec<Mover>, seed: u32, models: &Models) -> Self {
         let mut life = Self::empty(models);
-        for mover in movers(route) {
+        for mover in movers {
             life.add(mover, models);
         }
-        life.aloft(models, route.line.len() as u32);
+        life.aloft(models, seed);
         life
     }
 
@@ -322,8 +323,18 @@ impl Life {
             Mover::Rabbit { from, to, facing } => {
                 self.dasher(&models.rabbit, material, from, to, facing)
             }
-            Mover::Squirrel { from, to, facing } => {
-                self.dasher(&models.squirrel, material, from, to, facing)
+            Mover::Squirrel {
+                from,
+                to,
+                facing,
+                leaves,
+            } => {
+                let mut root = self.node(&models.squirrel, material, from, facing);
+                root.set_name("squirrel");
+                self.living.push(Living::Dasher {
+                    root,
+                    dasher: Dasher::to_tree(from, to, leaves),
+                });
             }
         }
     }
@@ -351,15 +362,27 @@ impl Life {
         to: Vec3,
         facing: f32,
     ) {
-        let mut root = Node3D::new_alloc();
-        part(&mut root, mesh, material, true);
-        root.set_position(vector(from));
-        root.set_quaternion(quaternion(Quat::from_rotation_y(facing)));
-        self.root.add_child(&root);
+        let root = self.node(mesh, material, from, facing);
         self.living.push(Living::Dasher {
             root,
             dasher: Dasher::new(from, to),
         });
+    }
+
+    /// A node that draws `mesh` at `at`, turned to `facing`.
+    fn node(
+        &mut self,
+        mesh: &Gd<ArrayMesh>,
+        material: &Gd<StandardMaterial3D>,
+        at: Vec3,
+        facing: f32,
+    ) -> Gd<Node3D> {
+        let mut root = Node3D::new_alloc();
+        part(&mut root, mesh, material, true);
+        root.set_position(vector(at));
+        root.set_quaternion(quaternion(Quat::from_rotation_y(facing)));
+        self.root.add_child(&root);
+        root
     }
 
     /// What crosses the sky the camera looks at, again and again.
@@ -438,6 +461,9 @@ impl Life {
                     }
                 }
                 Living::Dasher { root, dasher } => {
+                    if dasher.gone {
+                        continue;
+                    }
                     if dasher.run.is_none() && !dasher.resting {
                         // Waiting: nothing moves until somebody comes.
                         let away = rider.distance(dasher.from);
@@ -447,7 +473,17 @@ impl Life {
                     }
                     let (at, across) = dasher.step(rider, dt);
                     root.set_position(vector(at));
-                    if across {
+                    if dasher.gone {
+                        // In the leaves.
+                        root.set_visible(false);
+                    } else if across && dasher.climbing() {
+                        // Up the trunk, its back to the road.
+                        let away = (dasher.from - dasher.to) * Vec3::new(1.0, 0.0, 1.0);
+                        root.set_quaternion(quaternion(rustine_game::ride::looking_to(
+                            Vec3::Y,
+                            away.normalize_or(Vec3::X),
+                        )));
+                    } else if across {
                         // Facing the road it came over.
                         let back = (dasher.to - dasher.from).normalize_or(Vec3::X);
                         root.set_quaternion(quaternion(rustine_game::ride::looking_to(

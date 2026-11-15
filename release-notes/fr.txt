@@ -1,1 +1,3 @@
+Un écran montre où en est la préparation du parcours avant le départ.
+Plus juste autour de la route : voitures garées dans la pente, feux arrière visibles, écureuils qui filent grimper aux arbres, chemins sans marches, lignes électriques sur leurs pylônes, averses plus courtes.
 Corrigé : le premier écran propose de nouveau la liste des serveurs.

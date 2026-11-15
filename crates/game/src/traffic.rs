@@ -185,26 +185,14 @@ fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
         let level = way.heights.is_none();
         let mut stretch: Vec<Vec3> = Vec::new();
         let mut stretches = Vec::new();
-        for (k, pair) in way.points.windows(2).enumerate() {
-            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
-            let pieces = (a.distance(b) / 6.0).ceil().max(1.0) as usize;
-            // The last point of a piece is the first of the next.
-            let last = usize::from(k + 2 == way.points.len());
-            for piece in 0..pieces + last {
-                let t = piece as f32 / pieces as f32;
-                let at = a.lerp(b, t);
-                if level && roadside.within(at, KEEP_OFF_M) {
-                    stretches.push(std::mem::take(&mut stretch));
-                    continue;
-                }
-                let y = match &way.heights {
-                    Some(heights) if heights.len() == way.points.len() => {
-                        heights[k] + (heights[k + 1] - heights[k]) * t
-                    }
-                    _ => route.grid.height(at.x, at.y),
-                };
-                stretch.push(Vec3::new(at.x, y + 0.1, at.y));
+        // On the road as it is drawn: its own profile, every few metres.
+        for point in crate::route::way_line(route, way) {
+            let at = Vec2::new(point.x, point.z);
+            if level && roadside.within(at, KEEP_OFF_M) {
+                stretches.push(std::mem::take(&mut stretch));
+                continue;
             }
+            stretch.push(point + Vec3::Y * 0.1);
         }
         stretches.push(stretch);
         for stretch in stretches {

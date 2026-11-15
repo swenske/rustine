@@ -374,3 +374,12 @@ demo = "{name}: demo, the power is simulated and the trainer only read."
 taking = "{name}: taking control…"
 read = "{name}: only read."
 gears_hint = "To change gear: the Zwift Ride's shifters, left for easier, right for harder; or + and − on the keyboard."
+
+[loading]
+title = "Getting the route ready"
+reading = "Reading the route…"
+ground = "The land, the road and what lines it…"
+life = "What lives along the road…"
+traffic = "The cars…"
+placing = "Setting it all out…"
+failed = "This route cannot be ridden: {why}"

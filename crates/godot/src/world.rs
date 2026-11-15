@@ -8,6 +8,7 @@ use rustine_game::night::Nightscape;
 use rustine_game::route::World;
 use rustine_game::{environment, life, velodrome};
 use rustine_world::Route;
+use std::time::Instant;
 use tracing::info;
 
 use crate::mesh::{glow_at, glowing, instance};
@@ -47,18 +48,63 @@ impl Drawn {
             nightscape: None,
         }
     }
+}
 
-    /// A route's world: a mesh for each square of ground (Godot leaves
-    /// out those the camera does not see), what glows at night, and the
-    /// clouds.
-    pub fn route(route: &Route, material: &Gd<StandardMaterial3D>) -> Self {
-        let started = std::time::Instant::now();
-        let world = World::build(route, true);
-        let mut root = Node3D::new_alloc();
-        let pieces = world.tiles.len();
-        for tile in &world.tiles {
-            root.add_child(&instance(tile, material));
+/// A route's world on its way to the screen, a square of ground at a
+/// time: Godot takes a while over each mesh, and the loading screen goes
+/// on meanwhile. Once all are in, [`Building::finish`] adds what glows at
+/// night and the clouds.
+pub struct Building {
+    world: World,
+    root: Gd<Node3D>,
+    next: usize,
+    started: Instant,
+}
+
+impl Building {
+    pub fn new(world: World) -> Self {
+        Self {
+            world,
+            root: Node3D::new_alloc(),
+            next: 0,
+            started: Instant::now(),
         }
+    }
+
+    /// Puts more squares in, until `until`; true once all of them are.
+    pub fn step(&mut self, material: &Gd<StandardMaterial3D>, until: Instant) -> bool {
+        while let Some(tile) = self.world.tiles.get(self.next) {
+            if Instant::now() >= until {
+                return false;
+            }
+            self.root.add_child(&instance(tile, material));
+            self.next += 1;
+        }
+        true
+    }
+
+    /// How many of the squares are in, 0 to 1.
+    pub fn share(&self) -> f32 {
+        self.next as f32 / self.world.tiles.len().max(1) as f32
+    }
+
+    /// Lets it go, unfinished.
+    pub fn free(self) {
+        let mut root = self.root;
+        root.queue_free();
+    }
+
+    /// The world done: a mesh for each square of ground (Godot leaves out
+    /// those the camera does not see), what glows at night, and the
+    /// clouds.
+    pub fn finish(self, route: &Route, material: &Gd<StandardMaterial3D>) -> Drawn {
+        let Self {
+            world,
+            mut root,
+            started,
+            ..
+        } = self;
+        let pieces = world.tiles.len();
         // The lit windows and the street lamps' heads: warm, glowing by
         // themselves.
         let (lamp, strongest) = glowing([1.0, 0.78, 0.45, 1.0], [1.7, 1.0, 0.38]);
@@ -88,7 +134,7 @@ impl Drawn {
             .map(|(name, count)| format!("{name} {count}"))
             .collect();
         info!(
-            "route {}: {:.1} km, {} triangles ({}) in {} pieces, built in {} ms",
+            "route {}: {:.1} km, {} triangles ({}) in {} pieces, put on the screen in {} ms",
             route.name,
             route.length / 1000.0,
             world.triangles,
@@ -96,7 +142,7 @@ impl Drawn {
             pieces,
             started.elapsed().as_millis()
         );
-        Self {
+        Drawn {
             root,
             lamps,
             cloud_layers,
@@ -104,7 +150,9 @@ impl Drawn {
             nightscape: Some(world.nightscape),
         }
     }
+}
 
+impl Drawn {
     /// Lights what glows from this darkness (0 by day, 1 at night), as
     /// strong as the Bevy game's `by` the painted colours' dimming, and
     /// shows the clouds this cover of the sky has.

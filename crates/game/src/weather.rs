@@ -1,8 +1,9 @@
 //! The weather: fine, hazy, overcast, foggy or rainy.
 //!
 //! A ride's weather is drawn when it starts, then changes now and then
-//! (every fifteen to thirty minutes of riding), going from one to the next
-//! over a minute; the settings can hold it to one. Elsewhere (the menus)
+//! (every fifteen to thirty minutes of riding; a shower lasts five to
+//! ten), going from one to the next over a minute; the settings can hold
+//! it to one. Elsewhere (the menus)
 //! it is fine.
 //!
 //! What it changes, blended: how much of the sun gets through, how grey
@@ -87,6 +88,15 @@ impl Kind {
         }
     }
 
+    /// How long it holds, seconds of riding, at least and at most: a
+    /// shower is shorter than the rest.
+    pub fn holds(self) -> (f32, f32) {
+        match self {
+            Self::Rain => (5.0 * 60.0, 10.0 * 60.0),
+            _ => (15.0 * 60.0, 30.0 * 60.0),
+        }
+    }
+
     pub fn from_choice(choice: WeatherChoice) -> Option<Self> {
         match choice {
             WeatherChoice::Changing => None,
@@ -154,9 +164,7 @@ impl Conditions {
     }
 }
 
-/// How long the weather holds, seconds of riding, at least and at most;
-/// and how long it takes to turn.
-const HOLDS_S: (f32, f32) = (15.0 * 60.0, 30.0 * 60.0);
+/// How long the weather takes to turn, seconds.
 const TURNS_S: f32 = 60.0;
 
 /// The weather now.
@@ -183,7 +191,7 @@ impl Weather {
         Self {
             kind,
             turning: None,
-            left_s: hold(roll),
+            left_s: hold(kind, roll),
             roll,
             conditions: kind.conditions(),
         }
@@ -219,7 +227,7 @@ impl Weather {
                     self.kind = to;
                     self.turning = None;
                     self.roll = self.roll.wrapping_add(1);
-                    self.left_s = hold(self.roll);
+                    self.left_s = hold(to, self.roll);
                 } else {
                     self.turning = Some((to, t));
                 }
@@ -254,8 +262,10 @@ pub fn fresh_seed() -> u32 {
         .map_or(7, |d| d.subsec_nanos() ^ d.as_secs() as u32)
 }
 
-pub fn hold(roll: u32) -> f32 {
-    HOLDS_S.0 + dice(roll, 92) * (HOLDS_S.1 - HOLDS_S.0)
+/// How long this weather holds, seconds of riding.
+pub fn hold(kind: Kind, roll: u32) -> f32 {
+    let (least, most) = kind.holds();
+    least + dice(roll, 92) * (most - least)
 }
 
 /// The rain's box, metres: across, and high.
@@ -315,7 +325,7 @@ mod tests {
     fn the_weather_holds_then_turns_over_a_minute() {
         let mut weather = Weather::of(Kind::Fine, 3);
         let holds = weather.left_s;
-        assert!((HOLDS_S.0..=HOLDS_S.1).contains(&holds));
+        assert!((15.0 * 60.0..=30.0 * 60.0).contains(&holds));
         weather.tick(holds - 1.0);
         assert!(weather.turning.is_none());
         weather.tick(2.0);
@@ -328,6 +338,23 @@ mod tests {
         weather.tick(TURNS_S);
         assert_eq!(weather.kind, to);
         assert!(weather.turning.is_none());
+    }
+
+    #[test]
+    fn a_shower_lasts_five_to_ten_minutes() {
+        for roll in 0..200 {
+            let shower = Weather::of(Kind::Rain, roll).left_s;
+            assert!((300.0..=600.0).contains(&shower), "{shower}");
+        }
+        // And when the weather turns to rain, it is as short.
+        let mut weather = Weather::of(Kind::Overcast, 1);
+        while weather.kind != Kind::Rain {
+            weather.tick(30.0);
+            if weather.turning.is_some_and(|(to, _)| to != Kind::Rain) {
+                weather = Weather::of(Kind::Overcast, weather.roll.wrapping_add(7));
+            }
+        }
+        assert!(weather.left_s <= 600.0, "{}", weather.left_s);
     }
 
     #[test]

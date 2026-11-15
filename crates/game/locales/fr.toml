@@ -375,3 +375,12 @@ demo = "{name} : démo, la puissance est simulée et le home-trainer seulement l
 taking = "{name} : prise en main…"
 read = "{name} : seulement lu."
 gears_hint = "Pour changer de vitesse : les boutons de vitesse des Zwift Ride, à gauche plus facile, à droite plus dur ; ou + et − au clavier."
+
+[loading]
+title = "Préparation du parcours"
+reading = "Lecture du parcours…"
+ground = "Le relief, la route et ce qui la borde…"
+life = "Ce qui vit le long de la route…"
+traffic = "Les voitures…"
+placing = "Mise en place…"
+failed = "Ce parcours ne peut pas être roulé : {why}"

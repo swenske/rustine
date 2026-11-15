@@ -1,1 +1,3 @@
+A screen shows how far the route is from ready before the start.
+Truer around the road: parked cars follow the slope, rear lights show, squirrels dash up the trees, tracks without steps, power lines on their pylons, shorter showers.
 Fixed: the first screen lists the servers to choose from again.

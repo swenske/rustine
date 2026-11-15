@@ -69,7 +69,19 @@ pub enum Screen {
     Activity,
     /// Where rides go on to: Strava, and what they say.
     Settings,
+    /// A route on its way to the screen.
+    Loading,
     Ride,
+}
+
+/// What the loading screen shows of a route on its way.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Loading {
+    /// Its name, length (m) and climb (m), once it is read.
+    pub route: Option<(String, f32, f32)>,
+    pub step: Option<crate::prepare::Step>,
+    /// How far, 0 to 1.
+    pub share: f32,
 }
 
 /// Answers from background calls.
@@ -144,6 +156,8 @@ pub struct Menus {
     pub tried_from: Option<Screen>,
     /// Where the ride being ridden was started from.
     pub ride_from: Screen,
+    /// The route on its way to the screen, while it loads.
+    pub loading: Loading,
     /// What was ridden, as far as the server said.
     pub rides: rides::Rides,
     /// Where rides go on to, as far as the server said.
@@ -660,6 +674,15 @@ impl Menus {
     pub fn preview(&mut self, screen: &str, found: &mut Vec<Found>) -> bool {
         match screen {
             "locker" => self.screen = Screen::Locker,
+            "loading" => {
+                self.loading = Loading {
+                    route: Some(("La corniche".to_string(), 43_800.0, 513.0)),
+                    step: Some(crate::prepare::Step::Ground),
+                    share: 0.3,
+                };
+                self.ride_from = Screen::Routes;
+                self.screen = Screen::Loading;
+            }
             "routes" => {
                 // A few routes that are nobody's, in countries enough to
                 // show the list.

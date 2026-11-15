@@ -90,6 +90,11 @@ impl Context<'_> {
             self.config.routes_sort,
             i18n::language().code(),
         );
+        if m.screen == Screen::Loading {
+            let l = &m.loading;
+            // Every two hundredths: no more cards than the bar shows.
+            s += &format!("|{:?}|{:?}|{}", l.route, l.step, (l.share * 50.0).round());
+        }
         if m.screen == Screen::Settings {
             let s2 = &m.settings;
             s += &format!(
@@ -572,6 +577,7 @@ pub fn card(context: &Context, actions: &Actions, fields: &mut Vec<(Field, Gd<Li
         Screen::Activity => activity(context, actions),
         Screen::Menu => menu(context, actions),
         Screen::Routes => routes(context, actions),
+        Screen::Loading => loading(context, actions),
         // The other screens come with the next pieces of the menus.
         Screen::Ride => {
             let mut card = Card::new(t("menu.ride"), "");
@@ -1679,4 +1685,35 @@ fn update(context: &Context, actions: &Actions) -> Option<Card> {
         Stage::Idle | Stage::Available(_) => return None,
     };
     Some(card)
+}
+
+/// A route on its way to the screen: its name, how long and how hilly, and
+/// how far it is; the way back, for who does not wait.
+fn loading(context: &Context, actions: &Actions) -> Card {
+    let l = &context.menus.loading;
+    let mut card = match &l.route {
+        Some((name, length_m, climb_m)) => Card::new(
+            name,
+            &tr!(
+                "routes.detail",
+                km = number(f64::from(*length_m) / 1000.0, 1),
+                climb = format!("{climb_m:.0}")
+            ),
+        ),
+        None => Card::new(t("loading.title"), ""),
+    };
+    let words = l
+        .step
+        .unwrap_or(rustine_game::prepare::Step::Reading)
+        .words();
+    bar(&mut card.body, words, l.share, "");
+    let mut r = row();
+    r.add_child(&button(
+        t("common.back"),
+        true,
+        actions,
+        Action::StopLoading,
+    ));
+    card.body.add_child(&r);
+    card
 }

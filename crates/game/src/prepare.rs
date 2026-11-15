@@ -1,0 +1,158 @@
+//! A route made ready for a ride, on a thread of its own: read, its world
+//! built, what lives along it placed and its cars set out. The game shell
+//! shows how far it is ([`Step`]) and, once it is [`Ready`], puts it on
+//! the screen: only that last part touches the engine.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+
+use rustine_world::Route;
+
+use crate::i18n::t;
+use crate::life::{Mover, Roadside, movers};
+use crate::route::{self as roads, World};
+use crate::traffic::{Car, Network, cars};
+
+/// How far a route is on its way to the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Step {
+    Reading,
+    Ground,
+    Life,
+    Traffic,
+    /// Into the engine, a piece at a time: the shell's part.
+    Placing,
+}
+
+impl Step {
+    /// What the loading screen says of it.
+    pub fn words(self) -> &'static str {
+        t(match self {
+            Self::Reading => "loading.reading",
+            Self::Ground => "loading.ground",
+            Self::Life => "loading.life",
+            Self::Traffic => "loading.traffic",
+            Self::Placing => "loading.placing",
+        })
+    }
+
+    /// Where it starts, as a share of the whole wait: the world takes
+    /// most of it, then putting it on the screen.
+    pub fn from(self) -> f32 {
+        match self {
+            Self::Reading => 0.0,
+            Self::Ground => 0.05,
+            Self::Life => 0.55,
+            Self::Traffic => 0.6,
+            Self::Placing => 0.65,
+        }
+    }
+}
+
+/// A route ready to be put on the screen.
+pub struct Ready {
+    pub route: Arc<Route>,
+    pub world: World,
+    pub movers: Vec<Mover>,
+    pub network: Network,
+    pub cars: Vec<Car>,
+}
+
+/// What the thread says as it goes.
+pub enum Event {
+    /// The file is read: its name, length (m) and climb (m).
+    Read {
+        name: String,
+        length_m: f32,
+        climb_m: f32,
+    },
+    Step(Step),
+    Ready(Box<Ready>),
+    /// It cannot be ridden: why, in the reader's words.
+    Failed(String),
+}
+
+/// Makes the route of `path` ready on a thread of its own; what it says
+/// comes on the channel. Dropping the channel lets it finish for nothing.
+pub fn start(path: PathBuf) -> Receiver<Event> {
+    let (tx, rx) = mpsc::channel();
+    let work = move || {
+        let route = match roads::read(&path) {
+            Ok(route) => Arc::new(route),
+            Err(why) => {
+                tracing::warn!("route {}: {why}", path.display());
+                let _ = tx.send(Event::Failed(why));
+                return;
+            }
+        };
+        let _ = tx.send(Event::Read {
+            name: route.name.clone(),
+            length_m: route.length,
+            climb_m: route.climb,
+        });
+        let _ = tx.send(Event::Step(Step::Ground));
+        let world = World::build(&route, true);
+        let _ = tx.send(Event::Step(Step::Life));
+        let movers = movers(&route);
+        let _ = tx.send(Event::Step(Step::Traffic));
+        let roadside = Roadside::of(&route);
+        let network = Network::of(route.clone(), &roadside);
+        let cars = cars(&network);
+        let _ = tx.send(Event::Ready(Box::new(Ready {
+            route,
+            world,
+            movers,
+            network,
+            cars,
+        })));
+    };
+    if let Err(e) = std::thread::Builder::new().name("route".into()).spawn(work) {
+        tracing::warn!("no thread to make a route ready: {e}");
+    }
+    rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_route_is_made_ready_step_by_step() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts/tests/village.route.json");
+        let events: Vec<Event> = start(path).iter().collect();
+        let steps: Vec<Step> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Step(step) => Some(*step),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(steps, [Step::Ground, Step::Life, Step::Traffic]);
+        assert!(matches!(events.first(), Some(Event::Read { .. })));
+        let Some(Event::Ready(ready)) = events.last() else {
+            panic!("not ready");
+        };
+        assert!(!ready.world.tiles.is_empty() && !ready.movers.is_empty());
+        // The steps go forward.
+        let shares: Vec<f32> = [
+            Step::Reading,
+            Step::Ground,
+            Step::Life,
+            Step::Traffic,
+            Step::Placing,
+        ]
+        .map(Step::from)
+        .to_vec();
+        assert!(shares.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_says_why() {
+        let events: Vec<Event> = start(PathBuf::from("/nowhere/at/all.route.json"))
+            .iter()
+            .collect();
+        assert!(matches!(events.as_slice(), [Event::Failed(_)]));
+    }
+}
