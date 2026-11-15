@@ -1,3 +1,1 @@
-The seasons are here (by the date, or chosen in “Video”): leaves and fields change, winter days are short and it sometimes snows; a screen shows how far the route is from ready.
-A truer world by the road: real bridges, cars parked on slopes, rear lights you can see, squirrels that dash up trees, paths without steps, power lines on their pylons, shorter showers.
-Fixed: the first screen lists the servers to choose from again.
+Fixed: on routes, the water of rivers, lakes and the sea lies flat, right up to the bank.

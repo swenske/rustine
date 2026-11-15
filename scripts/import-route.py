@@ -1163,6 +1163,40 @@ for j, i in close_to_the_route(ROAD_HALF + SHOULDER + CELL, NX, NZ):
     elif d >= (ROAD_HALF + 6.5 if surface[k] == PAVED else HALF[surface[k]] + 1.5): continue      # a track has no lawn beside it
     cover[j * NX + i] = GRASS; detail[j * NX + i] = 8 << 4
 
+# ---------------------------------------------------------------- water lies level
+# A river, a lake or the sea is flat. A cell of water takes the corners of the terrain it lies on, and at its edge
+# some of them are on the bank, a few metres higher (and near a road, its bench may have raised them): each cell of
+# water comes down to the level of the water there, the lowest corner the terrain model gives the cells of water
+# around it (two cells each way, through water), and the bank slopes down to it.
+water_at = {k: None for k in range(NX * NZ) if cover[k] == WATER}
+if water_at:
+    measured = {}
+    def measured_at(i, j):
+        if (i, j) not in measured:
+            measured[(i, j)] = BASE + round((sample(MNT, X0 + i * CELL, Z0 + j * CELL) - BASE) * 10) / 10
+        return measured[(i, j)]
+    for k in water_at:
+        i, j = k % NX, k // NX
+        water_at[k] = min(measured_at(i + a, j + b) for a in (0, 1) for b in (0, 1))
+    for _ in range(2):
+        lower = {}
+        for k, level in water_at.items():
+            i, j = k % NX, k // NX
+            for b in (-1, 0, 1):
+                for a in (-1, 0, 1):
+                    if 0 <= i + a < NX and 0 <= j + b < NZ:
+                        theirs = water_at.get((j + b) * NX + i + a)
+                        if theirs is not None and theirs < level: level = theirs
+            lower[k] = level
+        water_at = lower
+    brought = 0
+    for k, level in water_at.items():
+        i, j = k % NX, k // NX
+        for n in (j * (NX + 1) + i, j * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i, (j + 1) * (NX + 1) + i + 1):
+            if heights[n] > level + 1e-6:
+                heights[n] = level; brought += 1
+    print(f"water: {len(water_at)} cells, {brought} corners brought down to its level")
+
 # ---------------------------------------------------------------- buildings; the ground around them is garden
 buildings, pushed, removed = [], 0, 0
 CLEAR = ROAD_HALF + SHOULDER + 0.35                  # from the road's middle to the nearest wall

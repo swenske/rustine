@@ -225,6 +225,25 @@ class TheImporter(unittest.TestCase):
         for x, z, height, kind in route["trees"]:
             self.assertGreater(off(deck, x, z), ROAD_HALF + 1.4 + 1.5, f"a tree at {x}, {z} stands on the bridge")
 
+    def test_water_lies_level(self):
+        # The river lies at the bottom of the ravine, whose sides go up some three metres from its banks within a
+        # cell of the terrain, and the pond in a gentle hollow: every cell of water is flat but for what the river
+        # falls from one to the next (two in a hundred, as the village's land goes there), and the bank comes
+        # down to it.
+        grid = self.route["grid"]
+        nx, nz = grid["nx"], grid["nz"]
+        cover = base64.b64decode(grid["cover"])
+        heights = struct.unpack(f"<{(nx + 1) * (nz + 1)}h", base64.b64decode(grid["heights"]))
+        cells = 0
+        for j in range(nz):
+            for i in range(nx):
+                if cover[j * nx + i] != WATER: continue
+                corners = [heights[(j + b) * (nx + 1) + i + a] / 10 for a in (0, 1) for b in (0, 1)]
+                self.assertLess(max(corners) - min(corners), 0.45, f"the water of cell {i}, {j} is not level: {corners}")
+                cells += 1
+        self.assertGreater(cells, 50)
+        self.assertRegex(self.log, r"water: \d+ cells, [1-9]\d* corners brought down to its level")
+
     def test_a_side_bridge_has_its_deck(self):
         # The footbridge over the ravine is two pieces of the data, which meet over the river, and the surface
         # model does not see it: one deck from bank to bank, clear of the river, down to the ground at its ends.
