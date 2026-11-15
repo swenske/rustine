@@ -4,7 +4,8 @@
     route-diff.py OLD.route.json NEW.route.json
 
 For whoever changes import-route.py and imports a route again: a change that was not meant to touch the trees
-must leave `trees` alone. Lists are compared entry by entry; for the terrain, cell by cell.
+must leave `trees` alone. Lists are compared entry by entry; for the terrain, cell by cell; the road's line
+point by point, saying where along it (in km) it moved. Then the bridges of both, and the other roads by kind.
 """
 import base64, json, struct, sys
 
@@ -32,6 +33,20 @@ for key in sorted(set(old) | set(new)):
                 say(f"grid.{inner}: {moved} of {len(x)} differ" + ("" if len(x) == len(y) else f" (and {len(x)} became {len(y)})"))
             else:
                 say(f"grid.{inner}: {x!r} -> {y!r}")
+    elif key == "line" and isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        # Where along the road it moved, and how much: in heights, stretch by stretch.
+        step = (old.get("length") or 0) / max(len(a) - (0 if old.get("closed") else 1), 1)
+        moved = [k for k, (p, q) in enumerate(zip(a, b)) if abs(p[2] - q[2]) > 0.05 or p[:2] != q[:2]]
+        say(f"line: {len(moved)} of {len(a)} points moved, by {max((abs(a[k][2] - b[k][2]) for k in moved), default=0):.2f} m at most")
+        stretches, start = [], None
+        for k, n in zip(moved, moved[1:] + [None]):
+            start = k if start is None else start
+            if n is None or n > k + 1:
+                stretches.append((start, k)); start = None
+        for first, last in stretches[:20]:
+            most = max((b[k][2] - a[k][2] for k in range(first, last + 1)), key=abs)
+            print(f"    km {first * step / 1000:.2f}..{last * step / 1000:.2f}: {most:+.2f} m at most")
+        if len(stretches) > 20: print(f"    and {len(stretches) - 20} stretches more")
     elif isinstance(a, list) and isinstance(b, list):
         before = {}
         for entry in a:
@@ -52,4 +67,17 @@ for key in sorted(set(old) | set(new)):
         say(f"{key}: gone")
     else:
         say(f"{key}: {a!r} -> {b!r}")
+# What a reader wants to see at once: the bridges, and the other roads by what they are.
+step = (new.get("length") or 0) / max(len(new.get("line", [])) - (0 if new.get("closed") else 1), 1)
+for name, route in (("old", old), ("new", new)):
+    bridges = route.get("bridges") or []
+    if bridges:
+        print(f"{name} bridges: " + ", ".join(f"km {b['from'] * step / 1000:.2f}..{b['to'] * step / 1000:.2f}" for b in bridges))
+    ways = route.get("roads") or []
+    kinds = {}
+    for way in ways:
+        what = (way.get("kind"), "heights" if way.get("heights") else "", "bridge" if way.get("bridge") else "")
+        kinds[what] = kinds.get(what, 0) + 1
+    if old.get("roads") != new.get("roads"):
+        print(f"{name} roads by kind: " + ", ".join(f"{k[0]}{'+' + k[1] if k[1] else ''}{'+' + k[2] if k[2] else ''}: {n}" for k, n in sorted(kinds.items(), key=str)))
 if not changed: print("the same route")
