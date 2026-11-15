@@ -115,6 +115,10 @@ pub(crate) fn tidy(route: &mut Route) {
             let Some((d, k, away)) = off(end) else {
                 continue;
             };
+            // A way that ends under a bridge does not climb onto it.
+            if route.on_bridge(k) {
+                continue;
+            }
             let edge = route.half_width_at(k);
             let Some(ahead) = unit([end[0] - before[0], end[1] - before[1]]) else {
                 continue;
@@ -297,7 +301,7 @@ fn mouth(
     let away = unit([off[0] - on[0], off[1] - on[1]])?;
     // A road on a bridge or in a cutting meets nothing there.
     let road = route.line[index];
-    if (road[2] - route.grid.height(at[0], at[1])).abs() > 1.5 {
+    if route.on_bridge(index) || (road[2] - route.grid.height(at[0], at[1])).abs() > 1.5 {
         return None;
     }
     let along = heading(index);

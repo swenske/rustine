@@ -36,6 +36,14 @@ pub const KERB_M: f32 = 0.15;
 pub const PAVEMENT_UP_M: f32 = 0.16;
 pub const WALLS_M: f32 = 4.0;
 
+/// A bridge's deck goes this far beyond the edge of the road on it: a
+/// kerb and a footway (as high as a pavement), then a parapet this thick.
+/// Nothing stands or grows any nearer to its road than the parapet's
+/// outer face and `CLEAR_M` beyond it (the importer sees to it).
+pub const FOOTWAY_M: f32 = 1.1;
+pub const PARAPET_M: f32 = 0.3;
+pub const CLEAR_M: f32 = 1.45;
+
 /// The code of the country the velodrome is in: Listenbourg, which is on
 /// no map. Routes carry the code of theirs (`FR`, `ES`, `ES-CT`…).
 pub const LISTENBOURG: &str = "XL";
@@ -394,6 +402,28 @@ impl Way {
     pub const STREAM: u8 = 4;
 }
 
+/// A stretch of the route's road on a bridge, from a point of its line to
+/// another, both on the deck: round the start of a loop when `to` comes
+/// before `from`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Bridge {
+    pub from: usize,
+    pub to: usize,
+}
+
+impl Bridge {
+    /// The points of a line of `count` that are on it, in order.
+    pub fn points(&self, count: usize) -> impl Iterator<Item = usize> {
+        let (from, to) = (self.from, self.to);
+        let length = if to >= from {
+            to - from
+        } else {
+            to + count - from
+        };
+        (0..=length).map(move |k| (from + k) % count)
+    }
+}
+
 /// Something that stands out: `pylon`, `water_tower`, `steeple`, `cross`,
 /// `chimney`, `antenna`, `lighthouse`.
 #[derive(Debug, Clone, Deserialize)]
@@ -454,6 +484,9 @@ struct File {
     /// where nobody measured it.
     #[serde(default)]
     widths: Vec<(usize, f32)>,
+    /// Where the road is on a bridge.
+    #[serde(default)]
+    bridges: Vec<Bridge>,
     grid: GridFile,
     #[serde(default)]
     buildings: Vec<Building>,
@@ -527,6 +560,10 @@ pub struct Route {
     /// Half the width of the road at each point: the surface's, eased
     /// from one surface to the next.
     widths: Vec<f32>,
+    /// Where the road is on a bridge: the stretches the file says that
+    /// fit the line, and each point of the line, whether it is on one.
+    pub bridges: Vec<Bridge>,
+    decks: Vec<bool>,
     pub grid: Grid,
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
@@ -641,6 +678,19 @@ impl Route {
                 around.sum::<f32>() / 7.0
             })
             .collect();
+        // A stretch on a bridge that does not fit the line is no stretch.
+        let count = file.line.len();
+        let bridges: Vec<Bridge> = file
+            .bridges
+            .into_iter()
+            .filter(|b| b.from < count && b.to < count && (file.closed || b.from <= b.to))
+            .collect();
+        let mut decks = vec![false; count];
+        for bridge in &bridges {
+            for k in bridge.points(count) {
+                decks[k] = true;
+            }
+        }
         let mut route = Self {
             name: file.name,
             sources: file.sources,
@@ -656,6 +706,8 @@ impl Route {
             profiles,
             carriageways,
             widths,
+            bridges,
+            decks,
             grid: Grid {
                 x0: g.x0,
                 z0: g.z0,
@@ -788,12 +840,30 @@ impl Route {
         self.profiles[index] == Profile::Street && self.surfaces[index] == Surface::Paved
     }
 
+    /// Whether a point of the line is on a bridge.
+    pub fn on_bridge(&self, index: usize) -> bool {
+        self.decks[if self.closed {
+            index % self.decks.len()
+        } else {
+            index.min(self.decks.len() - 1)
+        }]
+    }
+
+    /// Half the width of a bridge's deck at a point of the line, up to the
+    /// inner face of its parapet: the road, its kerb and its footway.
+    pub fn deck_half_width_at(&self, index: usize) -> f32 {
+        self.half_width_at(index) + FOOTWAY_M
+    }
+
     /// How wide what lies between the road's edge and the country is at a
     /// point of the line. A shoulder: a third of half the road, no more
-    /// than an asphalt road's. In a street, the kerb and the pavement.
+    /// than an asphalt road's. In a street, the kerb and the pavement; on
+    /// a bridge, the kerb and the footway.
     pub fn shoulder_at(&self, index: usize) -> f32 {
         let half = self.half_width_at(index);
-        if self.street_at(index) {
+        if self.on_bridge(index) {
+            FOOTWAY_M
+        } else if self.street_at(index) {
             KERB_M + (WALLS_M - KERB_M - half).min(1.5)
         } else {
             (half * 0.33).clamp(0.3, SHOULDER_M)
@@ -827,8 +897,19 @@ impl Route {
     }
 
     /// What lies beside the road at a point of the line, on either side.
+    /// On a bridge, its footway, and nowhere to park nor to pull over.
     pub fn beside(&self, index: usize) -> Beside {
         let edge = self.half_width_at(index);
+        if self.on_bridge(index) {
+            let walk = edge + KERB_M + 0.15;
+            return Beside {
+                edge,
+                pass: edge,
+                walk: (walk, walk + Beside::WALK_M),
+                raised: PAVEMENT_UP_M,
+                park: None,
+            };
+        }
         let at = index.min(self.surfaces.len() - 1);
         let paved = self.surfaces[at] == Surface::Paved;
         let street = self.street_at(index);
@@ -1190,6 +1271,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_route_says_where_its_bridges_are() {
+        // The square's loop is on a bridge from its 10th point to its 20th
+        // and round its start, from the 95th to the 3rd; what the file says
+        // more of a bridge is let be, and a bridge past the end of the line
+        // is none.
+        let route = square_with(
+            r#""bridges":[{"from":10,"to":20,"kind":"stone"},{"from":95,"to":3},{"from":99,"to":120}],"#,
+            "[]",
+        );
+        assert_eq!(
+            route.bridges,
+            [Bridge { from: 10, to: 20 }, Bridge { from: 95, to: 3 }]
+        );
+        let on: Vec<usize> = (0..100).filter(|&k| route.on_bridge(k)).collect();
+        let said: Vec<usize> = (0..=3).chain(10..=20).chain(95..100).collect();
+        assert_eq!(on, said);
+        assert!(route.on_bridge(100), "round the loop again");
+        assert_eq!(
+            route.bridges[1].points(100).collect::<Vec<_>>(),
+            [95, 96, 97, 98, 99, 0, 1, 2, 3]
+        );
+        // A file that says nothing of bridges has none.
+        let plain = square();
+        assert!(plain.bridges.is_empty());
+        assert!((0..100).all(|k| !plain.on_bridge(k)));
+    }
+
+    #[test]
+    fn a_bridge_has_a_footway_and_nowhere_to_park() {
+        let route = square_with(r#""bridges":[{"from":10,"to":20}],"#, "[]");
+        let plain = square();
+        for k in 0..100 {
+            let (beside, deck) = (route.beside(k), route.deck_half_width_at(k));
+            if !route.on_bridge(k) {
+                assert_eq!(beside, plain.beside(k));
+                continue;
+            }
+            assert_eq!(beside.edge, route.half_width_at(k));
+            assert_eq!(beside.pass, beside.edge);
+            assert!(beside.edge + KERB_M < beside.walk.0 && beside.walk.1 < deck);
+            assert_eq!(beside.raised, PAVEMENT_UP_M);
+            assert_eq!(beside.park, None);
+            assert_eq!(route.shoulder_at(k), FOOTWAY_M);
+            assert_eq!(deck, beside.edge + FOOTWAY_M);
+        }
+    }
+
+    #[test]
+    fn nothing_grows_by_a_bridge_nor_opens_onto_it() {
+        // A trunk 4.2 m from the middle of the road stands by it on the
+        // ground, not by its bridge; one 7 m away stands by both.
+        let trees = "[[60,4.2,12,0],[60,7,12,0]]";
+        assert_eq!(square_with("", trees).trees.len(), 2);
+        let bridged = square_with(r#""bridges":[{"from":10,"to":20}],"#, trees);
+        assert_eq!((bridged.trees.len(), bridged.trees[0].1), (1, 7.0));
+        // A track that stops short of the road, heading for it, is carried
+        // on to it and opens onto it; under a bridge, it stops where it does.
+        let ways = r#"{"kind":2,"width":3,"points":[[60,-30],[60,-6]]}"#;
+        let ground = square_of("", "[]", ways, 10.0);
+        assert_eq!(ground.mouths.len(), 1);
+        assert!(ground.ways[0].points.len() > 2);
+        let bridge = square_of(r#""bridges":[{"from":10,"to":20}],"#, "[]", ways, 10.0);
+        assert!(bridge.mouths.is_empty());
+        assert_eq!(bridge.ways[0].points, [[60.0, -30.0], [60.0, -6.0]]);
     }
 
     #[test]

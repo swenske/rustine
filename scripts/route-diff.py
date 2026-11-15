@@ -5,9 +5,10 @@
 
 For whoever changes import-route.py and imports a route again: a change that was not meant to touch the trees
 must leave `trees` alone. Lists are compared entry by entry; for the terrain, cell by cell; the road's line
-point by point, saying where along it (in km) it moved. Then the bridges of both, and the other roads by kind.
+point by point, saying where along it (in km) it moved. Then the bridges of both, and the other roads by kind
+(on a bridge: with heights of their own).
 """
-import base64, json, struct, sys
+import base64, json, math, struct, sys
 
 if len(sys.argv) != 3: sys.exit(__doc__)
 old, new = (json.load(open(path, encoding="utf-8")) for path in sys.argv[1:])
@@ -36,7 +37,8 @@ for key in sorted(set(old) | set(new)):
     elif key == "line" and isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
         # Where along the road it moved, and how much: in heights, stretch by stretch.
         step = (old.get("length") or 0) / max(len(a) - (0 if old.get("closed") else 1), 1)
-        moved = [k for k, (p, q) in enumerate(zip(a, b)) if abs(p[2] - q[2]) > 0.05 or p[:2] != q[:2]]
+        # A route whose length changed by a few centimetres has every point a little further along: that is no move.
+        moved = [k for k, (p, q) in enumerate(zip(a, b)) if abs(p[2] - q[2]) > 0.05 or math.dist(p[:2], q[:2]) > 0.05]
         say(f"line: {len(moved)} of {len(a)} points moved, by {max((abs(a[k][2] - b[k][2]) for k in moved), default=0):.2f} m at most")
         stretches, start = [], None
         for k, n in zip(moved, moved[1:] + [None]):
@@ -76,8 +78,8 @@ for name, route in (("old", old), ("new", new)):
     ways = route.get("roads") or []
     kinds = {}
     for way in ways:
-        what = (way.get("kind"), "heights" if way.get("heights") else "", "bridge" if way.get("bridge") else "")
+        what = (way.get("kind"), "on a bridge" if way.get("heights") else "")
         kinds[what] = kinds.get(what, 0) + 1
     if old.get("roads") != new.get("roads"):
-        print(f"{name} roads by kind: " + ", ".join(f"{k[0]}{'+' + k[1] if k[1] else ''}{'+' + k[2] if k[2] else ''}: {n}" for k, n in sorted(kinds.items(), key=str)))
+        print(f"{name} roads by kind: " + ", ".join(f"{k[0]}{' ' + k[1] if k[1] else ''}: {n}" for k, n in sorted(kinds.items(), key=str)))
 if not changed: print("the same route")

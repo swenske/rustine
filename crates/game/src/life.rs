@@ -2318,8 +2318,17 @@ mod tests {
         let (line, ways) = (Line::of(&route), Ways::of(&route));
         let clear = off_the_roads(&route, &line, &ways);
         let mut walks = 0;
+        // (The paths to and over the footbridge are too short for a walk.)
+        let long = |way: &Way| {
+            let length: f32 = way
+                .points
+                .windows(2)
+                .map(|pair| Vec2::from(pair[0]).distance(Vec2::from(pair[1])))
+                .sum();
+            length > 100.0
+        };
         for way in &route.ways {
-            if !matches!(way.kind, Way::PATH | Way::TRACK) {
+            if !matches!(way.kind, Way::PATH | Way::TRACK) || !long(way) {
                 continue;
             }
             let walk = ramble(&route, way, &clear).expect("a walk on each");
@@ -2329,7 +2338,8 @@ mod tests {
                 let p = walk.sample(s).0;
                 let (d, k, away) = line.off(p.x, p.z).unwrap_or((f32::MAX, 0, [0.0; 2]));
                 let beside = route.beside(k);
-                assert!(d > beside.park.unwrap().1, "{d} from the road at {p}");
+                let taken = beside.park.map_or(beside.walk.1, |park| park.1);
+                assert!(d > taken, "{d} from the road at {p}");
                 if d < 60.0 {
                     let heading = heading_at(&route, k);
                     sides.push(right_of(heading).dot(Vec2::from(away)) > 0.0);

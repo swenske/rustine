@@ -2758,9 +2758,11 @@ pub mod tests {
     #[test]
     fn a_single_lane_has_no_lines_and_a_street_has_kerbs() {
         // The village's road, from west to east: two lanes six metres
-        // wide in the country, the street, then a single lane of 3.5 m.
+        // wide in the country (before the ravine), the street, then a
+        // single lane of 3.5 m.
         let route = village();
         let drawn = road(&route);
+        let line = Line::of(&route);
         // What is drawn in a colour between two places along the road:
         // how many faces, and how far from the road's middle at most.
         let between = |color: u32, from: f32, to: f32| {
@@ -2772,14 +2774,18 @@ pub mod tests {
                 .collect();
             let widest = faces
                 .iter()
-                .flat_map(|(corners, _)| corners.iter().map(|p| p.z.abs()))
+                .flat_map(|(corners, _)| {
+                    corners
+                        .iter()
+                        .map(|p| line.off(p.x, p.z).map_or(f32::MAX, |(d, ..)| d))
+                })
                 .fold(0.0f32, f32::max);
             (faces.len(), widest)
         };
         let paint = 0xe8e2d2;
         // Two lanes: edge lines and dashes in the middle, shoulders, no
         // kerb. No wider than the country was cleared for.
-        let country = (-190.0, -150.0);
+        let country = (-300.0, -260.0);
         assert!(between(paint, country.0, country.1).0 >= 2 * 2 * 9 + 2 * 3);
         assert!(
             (between(VERGE, country.0, country.1).1 - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 0.02

@@ -9,10 +9,14 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
 
 - the road that is ridden, west to east, straight through the village (z = 0) and bending at both ends. Four
   stretches of it, as the BD TOPO cuts a road: two lanes and 6 m in the country, a piece of 15 m, the village's
-  street (`urbain`, 5 m), then a single lane of 3.5 m;
+  street (`urbain`, 5 m), then a single lane of 3.5 m. In the country it crosses a ravine with a river on a
+  bridge of 52 m whose heights the data do not know (-1000), which the surface model sees, but for a lamp post
+  on it and a gap through which it sees a barge on the river; on the single lane, a bridge over the stream
+  that lies on the ground (the stream goes through a pipe);
 - a side street that ends on the road, a lane with one direction that ends on that street, a road that shares
   forty metres with the ridden one and leaves it at a shallow angle, a track that crosses, a path that ends at
-  the road, a road that goes under it in a tunnel (whose heights the data do not know: -1000);
+  the road, a road that goes under it in a tunnel (whose heights the data do not know: -1000), a path that
+  crosses the ravine on a footbridge in two pieces, which the surface model does not see;
 - a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it, a hedge
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
@@ -58,8 +62,23 @@ def road_z(x):
     return 0.0
 
 
+RAVINE_X, RAVINE_HALF, RAVINE_DEEP = -200.0, 26.0, 9.0       # a ravine from north to south, and its river
+
+
 def ground(x, z):
-    return 42.0 + 0.012 * x - 0.008 * z + 2.5 * math.sin(x / 170) * math.cos(z / 130)
+    sunk = RAVINE_DEEP * math.cos(math.pi / 2 * (x - RAVINE_X) / RAVINE_HALF) ** 2 if abs(x - RAVINE_X) < RAVINE_HALF else 0.0
+    return 42.0 + 0.012 * x - 0.008 * z + 2.5 * math.sin(x / 170) * math.cos(z / 130) - sunk
+
+
+BRIDGE = (RAVINE_X - RAVINE_HALF, RAVINE_X + RAVINE_HALF)      # where the road's bridge starts and ends, x
+HUMP = 0.5
+
+
+def deck(x):
+    """The top of the road's bridge: from the ground at one bank to the ground at the other, and a hump."""
+    t = (x - BRIDGE[0]) / (BRIDGE[1] - BRIDGE[0])
+    a, b = ground(BRIDGE[0], road_z(BRIDGE[0])), ground(BRIDGE[1], road_z(BRIDGE[1]))
+    return a + (b - a) * t + HUMP * 4 * t * (1 - t)
 
 
 def box(x0, z0, x1, z1):
@@ -80,20 +99,30 @@ def along_the_road(x0, x1, step=10):
 
 # name: nature, points, properties
 ROADS = [
-    ("country", "Route à 1 chaussée", along_the_road(-400, -150), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
+    ("country", "Route à 1 chaussée", along_the_road(-400, -226), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
+    ("bridge", "Route à 1 chaussée", along_the_road(-226, -174), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1"}),
+    ("country beyond", "Route à 1 chaussée", along_the_road(-174, -150), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
     ("piece", "Route à 1 chaussée", along_the_road(-150, -135, 5), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
     ("village", "Route à 1 chaussée", along_the_road(-135, 100), {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": True, "importance": "3", "sens_de_circulation": "Double sens"}),
-    ("single", "Route à 1 chaussée", along_the_road(100, 400), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("single", "Route à 1 chaussée", along_the_road(100, 266), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("culvert", "Route à 1 chaussée", along_the_road(266, 294), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1"}),
+    ("single beyond", "Route à 1 chaussée", along_the_road(294, 400), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
     ("side street", "Route à 1 chaussée", [(-40, -120), (-40, -80), (-40, -40), (-40, 0)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens"}),
     ("one way", "Route à 1 chaussée", [(-100, -110), (-70, -110), (-40, -110)], {"nombre_de_voies": 1, "largeur_de_chaussee": 3.0, "urbain": True, "importance": "5", "sens_de_circulation": "Sens direct"}),
     ("shallow", "Route à 1 chaussée", [(150, 0), (170, 0), (190, 0), (230, -8), (270, -22), (330, -60), (380, -120)], {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"}),
     ("track", "Chemin", [(-250, -150), (-250, -60), (-250, 0), (-250, 60), (-250, 150)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
     ("path", "Sentier", [(60, 140), (60, 80), (60, 30), (60, 1)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
     ("tunnel", "Route à 1 chaussée", [(-360, -150), (-360, -60), (-360, 40)], {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "-1"}),
+    ("path to the footbridge", "Sentier", [(-270, 60), (-226, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
+    ("footbridge", "Sentier", [(-226, 60), (-213, 60), (-200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet", "position_par_rapport_au_sol": "1"}),
+    ("footbridge beyond", "Sentier", [(-174, 60), (-187, 60), (-200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet", "position_par_rapport_au_sol": "1"}),
+    ("path from the footbridge", "Sentier", [(-174, 60), (-140, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
 ]
 # The heights the data give a road's points: the ground's, but where they are said here (-1000: not known).
-HEIGHTS = {"tunnel": -1000.0}
+HEIGHTS = {"tunnel": -1000.0, "bridge": -1000.0, "culvert": -1000.0, "footbridge": -1000.0, "footbridge beyond": -1000.0}
 STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)]
+RIVER = [(RAVINE_X, -300), (RAVINE_X, -100), (RAVINE_X, 0), (RAVINE_X, 100), (RAVINE_X, 300)]
+LAMP, BARGE = (-207.5, 2.5), -192.5          # a pixel of the surface model on the deck, and a column of them
 WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
 ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
 HEDGES = [[(-380, 85), (-300, 85)],          # into the pond
@@ -125,7 +154,11 @@ WIRE = [(-450, 180), (350, 150), (480, 140)]
 
 
 def canopy(x, z):
-    """What stands on the ground at a point, metres: woods, roofs, the two lone trees."""
+    """What stands on the ground at a point, metres: woods, roofs, the two lone trees; the road's bridge, a lamp
+    post on it, and a barge on the river seen beside it."""
+    if BRIDGE[0] < x < BRIDGE[1] and abs(z - road_z(x)) < 3.5:
+        if abs(x - BARGE) < 1: return 3.0
+        return deck(x) - ground(x, z) + (6.0 if abs(x - LAMP[0]) < 1 and abs(z - LAMP[1]) < 1 else 0.0)
     for ring in (WOOD, CONIFERS):
         if within(ring, x, z): return 12.0 + 3.0 * math.sin(x / 7) * math.cos(z / 9)
     for ring, _, _, height in BUILDINGS:
@@ -158,8 +191,9 @@ def layers():
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
                        polygon({"nature": "Verger"}, ORCHARD)],
         "haie": [line({}, points) for points in HEDGES],
-        "eau": [polygon({"nature": "Plan d'eau"}, POND)],
-        "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM)],
+        "eau": [polygon({"nature": "Plan d'eau"}, POND), polygon({"nature": "Cours d'eau"}, box(RAVINE_X - 6, -300, RAVINE_X + 6, 300))],
+        "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM),
+                  line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, RIVER)],
         "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS)],
         "pylone": [point({"hauteur": 30.0}, PYLON)],
         "ligne": [line({}, WIRE)],

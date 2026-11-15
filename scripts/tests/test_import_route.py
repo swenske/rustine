@@ -11,7 +11,7 @@ file moved; scripts/route-diff.py says more), then:
 
 The village is a route like any other: `rustine --demo --route scripts/tests/village.route.json` rides it.
 """
-import base64, json, math, os, subprocess, sys, tempfile, unittest
+import base64, json, math, os, struct, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import village
@@ -178,6 +178,77 @@ class TheImporter(unittest.TestCase):
             self.assertFalse(all(abs(x + 360) < 1 for x, _ in way["points"]), "the road in the tunnel is drawn")
             self.assertTrue(all(h > -5 for h in way.get("heights", [])), f"a way goes down to {min(way.get('heights', [0]))}")
         self.assertTrue(all(p[2] > -5 for p in self.route["line"]))
+
+    def bridge(self):
+        """The points of the line on the road's bridge, and the step between two points."""
+        (bridge,) = self.route["bridges"]
+        return range(bridge["from"], bridge["to"] + 1), self.route["length"] / (len(self.route["line"]) - 1)
+
+    def test_a_bridge_is_whole_and_above_the_water(self):
+        # The road crosses the ravine on a bridge the data place from one bank to the other, and whose heights they
+        # do not know: the surface model says how high its deck is, though it sees a lamp post on it and, through a
+        # gap, a barge on the river. It is a bridge from bank to bank, at the deck's height, well above the river.
+        line, base = self.route["line"], self.route["base"]
+        on, _ = self.bridge()
+        self.assertAlmostEqual(line[on[0]][0], village.BRIDGE[0], delta=4.5)
+        self.assertAlmostEqual(line[on[-1]][0], village.BRIDGE[1], delta=4.5)
+        for x, z, y in line:
+            if village.BRIDGE[0] + 4.5 < x < village.BRIDGE[1] - 4.5:
+                self.assertIn(line.index([x, z, y]), on)
+        for k in on:
+            x, z, y = line[k]
+            self.assertAlmostEqual(y + base, village.deck(x), delta=0.35, msg=f"the deck at x = {x}")
+        river = min(on, key=lambda k: abs(line[k][0] - village.RAVINE_X))
+        self.assertGreater(line[river][2] + base - village.ground(village.RAVINE_X, 0.0), village.RAVINE_DEEP - 1.5)
+        self.assertRegex(self.log, r"bridge at km 0\.\d\d, 5\d m: [\d.]+ m above what it crosses, heights from the surface")
+
+    def test_the_road_comes_to_its_bridge_gently(self):
+        line = self.route["line"]
+        on, step = self.bridge()
+        for k in range(max(on[0] - 30, 1), min(on[-1] + 30, len(line) - 1)):
+            grade = (line[k + 1][2] - line[k - 1][2]) / (2 * step)
+            self.assertLess(abs(grade), 0.06, f"{grade * 100:.1f} % at x = {line[k][0]}")
+
+    def test_water_stays_under_a_bridge(self):
+        # Neither levelled for the road nor turned to grass beside it, and no tree stands on the deck.
+        route, grid, base = self.route, self.route["grid"], self.route["base"]
+        cover = base64.b64decode(grid["cover"])
+        heights = [h / 10 for h in struct.unpack(f"<{(grid['nx'] + 1) * (grid['nz'] + 1)}h", base64.b64decode(grid["heights"]))]
+        i, j = int((village.RAVINE_X - grid["x0"]) / grid["cell"]), int((0.0 - grid["z0"]) / grid["cell"])
+        # (The terrain model's pixels are five metres apart: at the bottom of the ravine, it says a little more.)
+        self.assertAlmostEqual(heights[j * (grid["nx"] + 1) + i] + base, village.ground(village.RAVINE_X, 0.0), delta=0.3)
+        for dj in (-1, 0):
+            for di in (-1, 0):
+                self.assertEqual(cover[(j + dj) * grid["nx"] + i + di], WATER)
+        on, _ = self.bridge()
+        deck = [route["line"][k][:2] for k in on]
+        for x, z, height, kind in route["trees"]:
+            self.assertGreater(off(deck, x, z), ROAD_HALF + 1.4 + 1.5, f"a tree at {x}, {z} stands on the bridge")
+
+    def test_a_side_bridge_has_its_deck(self):
+        # The footbridge over the ravine is two pieces of the data, which meet over the river, and the surface
+        # model does not see it: one deck from bank to bank, clear of the river, down to the ground at its ends.
+        base = self.route["base"]
+        decks = [way for way in self.route["roads"] if "heights" in way]
+        self.assertEqual(len(decks), 2)
+        points = [(p[0], p[1], h + base) for way in decks for p, h in zip(way["points"], way["heights"])]
+        self.assertEqual({round(z) for _, z, _ in points}, {60})
+        self.assertEqual((min(x for x, _, _ in points), max(x for x, _, _ in points)), village.BRIDGE)
+        for x, z, y in points:
+            if x in village.BRIDGE: self.assertAlmostEqual(y, village.ground(x, z), delta=0.3)
+        middle = min(points, key=lambda p: abs(p[0] - village.RAVINE_X))
+        self.assertGreater(middle[2] - village.ground(village.RAVINE_X, 60.0), 3.0)
+        self.assertIn("2 on a bridge", self.log)
+
+    def test_a_bridge_on_the_ground_is_a_road(self):
+        # Over the stream in its pipe, the data's bridge lies on the ground: a road like the rest.
+        line, base = self.route["line"], self.route["base"]
+        on, _ = self.bridge()
+        culvert = [k for k, p in enumerate(line) if 266 <= p[0] <= 294]
+        self.assertTrue(culvert and not set(culvert) & set(on))
+        for k in culvert:
+            self.assertAlmostEqual(line[k][2] + base, village.ground(line[k][0], line[k][1]), delta=0.6)
+        self.assertRegex(self.log, r"bridge at km 0\.\d\d, 3\d m: on the ground, a road")
 
     def test_the_road_is_not_drawn_twice(self):
         # The stretches of the ridden road are roads of the data too, the shortest ones included: none is

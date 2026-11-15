@@ -8,7 +8,7 @@
 //! centimetres stricter: nothing is taken from a file it made.
 
 use crate::near::{Line, Ways};
-use crate::{Cover, Route, Tree, Way};
+use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, Route, Tree, Way};
 
 /// How far around its middle a tree stands at the height of a rider: a
 /// trunk, or a bush down to the ground.
@@ -33,7 +33,8 @@ fn reach(way: &Way) -> f32 {
 }
 
 /// Takes out of a route the trees that stand on a way, in a stream or in
-/// the water, and moves back the bushes that hang over its road.
+/// the water, or by its road on a bridge, and moves back the bushes that
+/// hang over its road.
 pub(crate) fn trees(route: &mut Route) {
     let mut kept = Vec::with_capacity(route.trees.len());
     {
@@ -44,6 +45,11 @@ pub(crate) fn trees(route: &mut Route) {
         for tree in &route.trees {
             let mut tree = *tree;
             if let Some((d, k, away)) = line.off(tree.0, tree.1) {
+                // Where the road is on a bridge: its deck, and room beyond.
+                let deck = route.surfaces[k].half_width() + FOOTWAY_M + PARAPET_M + CLEAR_M;
+                if route.on_bridge(k) && d < deck {
+                    continue;
+                }
                 let need = route.surfaces[k].half_width() + (0.3 + foot(&tree)).max(1.2);
                 if d < need {
                     // A bush that would hang over the road: further back,

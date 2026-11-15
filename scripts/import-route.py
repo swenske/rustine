@@ -723,15 +723,163 @@ name = name_given or (re.findall(r"<trk>.*?<name>([^<]*)</name>", text, re.S) or
 track = [local(e, n) for e, n in track_projected]
 closed = math.dist(track[0], track[-1]) < 30
 
+# ---------------------------------------------------------------- bridges: their decks
+def thick(span): return min(max(0.8 + span / 150.0, 0.8), 2.2)          # how thick a deck is, by its span (crates/game)
+DECK_BEYOND = 1.4             # how far a deck goes beyond the edge of the road on it: a footway, a parapet (crates/world)
+
+def quadratic(us, values):
+    """The a + b u + c u² nearest to the values, by least squares."""
+    m = [[0.0] * 4 for _ in range(3)]
+    for u, v in zip(us, values):
+        row = (1.0, u, u * u)
+        for i in range(3):
+            for j in range(3): m[i][j] += row[i] * row[j]
+            m[i][3] += row[i] * v
+    for i in range(3):
+        pivot = max(range(i, 3), key=lambda r: abs(m[r][i]))
+        m[i], m[pivot] = m[pivot], m[i]
+        if abs(m[i][i]) < 1e-9: return None
+        for r in range(3):
+            if r != i:
+                f = m[r][i] / m[i][i]
+                m[r] = [a - f * b for a, b in zip(m[r], m[i])]
+    return [m[i][3] / m[i][i] for i in range(3)]
+
+def deck_of(points, ends, meet=False, own_ends=None):
+    """The deck of a bridge along `points` (its middle, every few metres, from one bank to the other) whose ends
+    stand on ground this high: its height at each point, whether it is a bridge at all (with something under it
+    to pass over), how far its underside is above what it crosses there, and what said how high it is.
+
+    Where the surface model sees it, a gentle curve through what it sees along its middle: the highest of three
+    points across (a footbridge is narrower than a pixel is wide), and of those what lies near the curve (not the
+    water or a barge seen beside a narrow deck, nor a lamp post, a car or an arch on it). Otherwise (in Spain,
+    or where it sees nothing), from the ground at one end to the ground at the other and as much of a hump as
+    clears what it crosses: 2 m and the deck's thickness, 5 m over a span of more than 60 m; a hump never
+    makes it steeper than 6 % at its ends, and what clearing takes beyond that raises the whole deck, which the
+    road then climbs to. With `meet`, its ends come down to the ground they stand on (another road's bridge,
+    which the next piece of that road goes on from). It is a bridge when the ground under it goes well below
+    the line between the ground at its own two ends (`own_ends`, the banks' by default)."""
+    n = len(points)
+    cum = [0.0]
+    for a, b in zip(points, points[1:]): cum.append(cum[-1] + math.dist(a, b))
+    span = cum[-1] or 1.0
+    t = [c / span for c in cum]
+    par = [4 * u * (1 - u) for u in t]
+    lin = [ends[0] + (ends[1] - ends[0]) * u for u in t]
+    under = [sample(MNT, x, z) for x, z in points]
+    inside = [i for i, u in enumerate(t) if 0.05 < u < 0.95] or list(range(n))
+    middle = [i for i, u in enumerate(t) if 0.2 <= u <= 0.8] or inside
+    own = own_ends or ends
+    dip = max(own[0] + (own[1] - own[0]) * t[i] - under[i] for i in inside)
+    heights, source, real = None, "clearance", dip > 2.0
+    if SURFACE and n >= 4:
+        seen = []
+        for i in range(n):
+            a, b = points[max(i - 1, 0)], points[min(i + 1, n - 1)]
+            l = math.dist(a, b) or 1.0
+            ax, az = -(b[1] - a[1]) / l, (b[0] - a[0]) / l
+            seen.append(max(sample(MNS, points[i][0] + ax * o, points[i][1] + az * o) for o in (-1.5, 0.0, 1.5)))
+        # A first curve through the median of every five (a lamp post or a car is gone), then again and again
+        # through what lies close to the last one, more strictly below it than above: what is seen through a gap
+        # in a deck is the water or a barge, and what is seen of a deck narrower than a pixel is lower than it.
+        smoothed = [sorted(seen[max(i - 2, 0):i + 3])[len(seen[max(i - 2, 0):i + 3]) // 2] for i in range(n)]
+        kept = [i for i in inside if seen[i] - under[i] >= 1.5]
+        enough = lambda kept: len(kept) >= max(4, 0.3 * len(inside)) and min(t[i] for i in kept) <= 0.3 and max(t[i] for i in kept) >= 0.7
+        fit, values = None, smoothed
+        for round_ in range(6):
+            if not enough(kept): break
+            tried = quadratic([t[i] for i in kept], [values[i] for i in kept])
+            if tried is None: break
+            fit, values = tried, seen
+            curve = [fit[0] + fit[1] * u + fit[2] * u * u for u in t]
+            again = [i for i in inside if seen[i] - under[i] >= 1.5 and -0.3 <= seen[i] - curve[i] <= 0.8]
+            if again == kept: break
+            kept = again
+        if fit is not None:
+            ends_grade = max(abs(fit[1]), abs(fit[1] + 2 * fit[2])) / span
+            above = sorted(curve[i] - under[i] for i in inside)
+            if ends_grade < 0.08:
+                heights, source, real = curve, "surface", real or above[len(above) // 2] > 3.0
+    if heights is None:
+        level = min(under[i] for i in inside) + (5.0 if span > 60 else 2.0) + thick(span)
+        cap = 0.015 * span
+        hump = min(max([0.0] + [(level - lin[i]) / par[i] for i in middle if par[i] > 0.3]), cap)
+        lift = max([0.0] + [level - lin[i] - hump * par[i] for i in middle])
+        heights = [l + lift + hump * p for l, p in zip(lin, par)]
+    if meet:
+        # Down to the ground at each end, over as much of it as keeps that under 8 %, a third of it at most.
+        for end, ground in ((0, ends[0]), (n - 1, ends[1])):
+            gap = ground - heights[end]
+            reach = min(max(abs(gap) * 1.5 / 0.08, 8.0), span / 3)
+            for i in range(n):
+                d = cum[i] if end == 0 else span - cum[i]
+                if d < reach:
+                    w = 1 - d / reach
+                    heights[i] += gap * w * w * (3 - 2 * w)
+    low = min(inside, key=lambda i: under[i])
+    return heights, real, heights[low] - thick(span) - under[low], source
+
+def bridge_chains():
+    """The bridges of the data, whole: their pieces (a bank to the middle of the river, the middle to the other
+    bank) joined end to end. Lists of (road, reversed); a piece that meets more than one other at an end goes
+    alone."""
+    pieces = [n for n, road in enumerate(roads_known) if road["above"] > 0 and road["kind"] is not None and len(road["points"]) > 1]
+    key = lambda p: (round(p[0] * 2), round(p[1] * 2))
+    at = {}
+    for n in pieces:
+        for end in (roads_known[n]["points"][0], roads_known[n]["points"][-1]): at.setdefault(key(end), []).append(n)
+    done, chains = set(), []
+    for n in pieces:
+        if n in done: continue
+        # Back to one end of the chain, then forward to the other.
+        chain, reverse = [(n, False)], set([n])
+        for forward in (True, False):
+            m, flip = n, not forward
+            while True:
+                points = roads_known[m]["points"]
+                end = key(points[0] if flip else points[-1])
+                others = [o for o in at.get(end, ()) if o != m]
+                if len(others) != 1 or len(at[end]) != 2 or others[0] in reverse: break
+                o = others[0]
+                o_flip = key(roads_known[o]["points"][-1]) == end
+                reverse.add(o)
+                if forward: chain.append((o, o_flip))
+                else: chain.insert(0, (o, not o_flip))
+                m, flip = o, o_flip                  # the end of it that is not the joint: its first point when reversed going on
+        done |= reverse
+        chains.append(chain)
+    return chains
+
 roads_known = list(SRC.roads())
-for road in roads_known:
-    # A bridge whose heights are not known: from the ground at one end to the ground at the other.
-    if road["above"] > 0 and any(p[2] is None for p in road["points"]):
-        points = road["points"]
-        cum = [0.0]
-        for a, b in zip(points, points[1:]): cum.append(cum[-1] + math.dist(a[:2], b[:2]))
-        first, last = sample(MNT, *points[0][:2]), sample(MNT, *points[-1][:2])
-        road["points"] = [(p[0], p[1], first + (last - first) * (at / (cum[-1] or 1.0))) for p, at in zip(points, cum)]
+side_decks = 0
+for chain in bridge_chains():
+    # The whole of it, every four metres, and where each piece of it starts along it.
+    line, starts = [], []
+    for n, flip in chain:
+        points = [p[:2] for p in roads_known[n]["points"]]
+        if flip: points.reverse()
+        starts.append(len(line) and sum(math.dist(a, b) for a, b in zip(line, line[1:])))
+        line += points if not line else points[1:]
+    dense = densify(line, 4.0)
+    cum = [0.0]
+    for a, b in zip(dense, dense[1:]): cum.append(cum[-1] + math.dist(a, b))
+    heights, real, _, _ = deck_of(dense, (sample(MNT, *dense[0]), sample(MNT, *dense[-1])), meet=True)
+    def height_at(s):
+        k = min(max(next((i for i, c in enumerate(cum) if c >= s), len(cum) - 1), 1), len(cum) - 1)
+        u = (s - cum[k - 1]) / max(cum[k] - cum[k - 1], 1e-9)
+        return heights[k - 1] + (heights[k] - heights[k - 1]) * min(max(u, 0.0), 1.0)
+    for (n, flip), start in zip(chain, starts):
+        road = roads_known[n]
+        points = [p[:2] for p in road["points"]]
+        if flip: points.reverse()
+        # Every eight metres, so that the deck keeps its hump; on the ground (no heights) when it is no bridge.
+        points = densify(points, 8.0)
+        at = [start]
+        for a, b in zip(points, points[1:]): at.append(at[-1] + math.dist(a, b))
+        placed = [(x, z, height_at(s) if real else None) for (x, z), s in zip(points, at)]
+        if flip: placed.reverse()
+        road["points"] = placed
+        side_decks += real
 road_pts = Hash(25.0)
 for n, road in enumerate(roads_known):
     if not road["snap"]: continue
@@ -742,31 +890,30 @@ for n, road in enumerate(roads_known):
         ux, uz = (b[0] - a[0]) / d, (b[1] - a[1]) / d
         for i in range(k + 1):
             t = i / k
-            y = None if a[2] is None or b[2] is None else a[2] + (b[2] - a[2]) * t
             # A route on a road in a tunnel is taken at the ground's height (a road that dips under a crossing
             # while its side lanes stay up is the usual case): only a bridge has heights of its own.
-            road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, max(road["above"], 0), n))
+            road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ux, uz, max(road["above"], 0), n))
 
 dense = densify(track, 5.0)
-snapped, on_bridge, bridge_y, on_way, on_road = [], [], [], [], []
+snapped, on_bridge, on_way, on_road = [], [], [], []
 for i, (x, z) in enumerate(dense):
     j0, j1 = max(i - 1, 0), min(i + 1, len(dense) - 1)
     dx, dz = dense[j1][0] - dense[j0][0], dense[j1][1] - dense[j0][1]
     dl = math.hypot(dx, dz) or 1.0
     dx, dz = dx / dl, dz / dl
     best = None
-    for (rx, rz, ry, ux, uz, above, n) in road_pts.near(x, z):
+    for (rx, rz, ux, uz, above, n) in road_pts.near(x, z):
         d = math.hypot(rx - x, rz - z)
         if d < 22.0 and abs(ux * dx + uz * dz) > 0.6 and (best is None or d < best[0]):
-            best = (d, rx, rz, ry, above, n)
+            best = (d, rx, rz, above, n)
     if best:
-        snapped.append((best[1], best[2])); on_bridge.append(best[4]); bridge_y.append(best[3]); on_way.append(roads_known[best[5]]["surface"]); on_road.append(best[5])
+        snapped.append((best[1], best[2])); on_bridge.append(best[3]); on_way.append(roads_known[best[4]]["surface"]); on_road.append(best[4])
     else:
-        snapped.append((x, z)); on_bridge.append(0); bridge_y.append(None); on_way.append(None); on_road.append(None)
+        snapped.append((x, z)); on_bridge.append(0); on_way.append(None); on_road.append(None)
 moved = sorted(math.dist(a, b) for a, b in zip(dense, snapped))
 print(f"track: {len(track)} points, {'closed' if closed else 'open'}; snapped {sum(1 for d in moved if d > 0)} of {len(dense)} samples to the roads, median move {moved[len(moved)//2]:.1f} m, largest {moved[-1]:.1f} m")
 
-if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; bridge_y = bridge_y[:-1]; on_way = on_way[:-1]; on_road = on_road[:-1]
+if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; on_way = on_way[:-1]; on_road = on_road[:-1]
 line = smooth(snapped, 3, closed)
 # Resample along the smoothed line, every STEP metres.
 ring = line + [line[0]] if closed else line
@@ -775,7 +922,7 @@ for a, b in zip(ring, ring[1:]): cum.append(cum[-1] + math.dist(a, b))
 LENGTH = cum[-1]
 count = int(round(LENGTH / STEP))
 step = LENGTH / count
-pts, bridge_at, surface, along_road, seg = [], [], [], [], 0
+pts, decked, surface, along_road, seg = [], [], [], [], 0
 for i in range(count if closed else count + 1):
     s = i * step
     while seg < len(cum) - 2 and cum[seg + 1] < s: seg += 1
@@ -783,7 +930,7 @@ for i in range(count if closed else count + 1):
     a, b = ring[seg], ring[seg + 1]
     pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
     k = min(seg, len(on_bridge) - 1)
-    bridge_at.append((bridge_y[k] if on_bridge[k] else None, on_bridge[k]))
+    decked.append(on_bridge[k] > 0)
     surface.append(on_way[k]); along_road.append(on_road[k])
 # What the road is made of, point by point: off any known way, what it was before; and a stretch shorter than
 # some thirty metres (a road crossed, a few metres along a path beside the track) is not a change of surface.
@@ -796,18 +943,6 @@ while i < len(surface):
     if j - i < 8 and i > 0: surface[i:j] = [surface[i - 1]] * (j - i)
     i = j
 off_asphalt = sum(1 for s in surface if s != PAVED)
-# A bridge is one when its deck is well above the ground: over a stream in a pipe, the road is on the ground.
-bridge_at = [by if by is not None and (by - sample(MNT, x, z)) * side > 1.0 else None for (x, z), (by, side) in zip(pts, bridge_at)]
-# Heights: the terrain's, the road's own on a bridge; then smoothed, as a road is.
-raw_y = [by if by is not None else sample(MNT, x, z) for (x, z), by in zip(pts, bridge_at)]
-# Twice over some forty metres each way: a road has no kinks.
-ys = [v[0] for v in smooth(smooth([(y,) for y in raw_y], 9, closed), 9, closed)]
-climb = sum(max(0.0, ys[(i + 1) % len(ys)] - ys[i]) for i in range(len(ys) - (0 if closed else 1)))
-grades = [(ys[(i + 1) % len(ys)] - ys[i - 1]) / (2 * step) for i in range(len(ys))]
-print(f"route: {LENGTH/1000:.2f} km, {len(pts)} points, {min(ys):.0f}..{max(ys):.0f} m, climb {climb:.0f} m, steepest {max(grades)*100:.1f} % up / {min(grades)*100:.1f} % down, {sum(1 for b in bridge_at if b is not None)} points on bridges")
-if off_asphalt:
-    print("surface:", ", ".join(f"{name} {100 * sum(1 for s in surface if s == code) / len(surface):.0f} %" for code, name in ((PAVED, "paved"), (GRAVEL, "gravel"), (TRACK, "track"), (PATH, "path"))))
-
 route_hash = Hash(25.0)
 for i, (x, z) in enumerate(pts): route_hash.add(x, z, i)
 def to_segment(x, z, a, b):
@@ -839,6 +974,104 @@ def off_the_line(x, z, reach=1):
 
 def route_distance(x, z, reach=1):
     return off_the_line(x, z, reach)[:2]
+
+# The route's bridges: where it was snapped onto one of the data's, whole. A few points off it (the track
+# wandering onto the bridge beside it) do not cut it in two, and it reaches the ends of the data's bridge,
+# which the track may have come onto late. Over a stream in a pipe, at the ground's height, it is a road.
+count_pts = len(pts)
+def wrap(i): return i % count_pts if closed else min(max(i, 0), count_pts - 1)
+def stretches(flags):
+    """Where flags are true: (first, number of points); around the start of a loop, first + number goes past
+    its end."""
+    if all(flags): return [(0, len(flags))]
+    start = next(i for i in range(len(flags)) if not flags[i]) if closed else 0
+    out, i = [], 0
+    while i < len(flags):
+        if not flags[(start + i) % len(flags)]: i += 1; continue
+        j = i
+        while j + 1 < len(flags) and flags[(start + j + 1) % len(flags)]: j += 1
+        out.append(((start + i) % len(flags), j - i + 1))
+        i = j + 1
+    return out
+for first, number in stretches([not d for d in decked]):
+    ends_open = not closed and (first == 0 or first + number == count_pts)
+    if number <= 6 and not ends_open and len(stretches(decked)) > 1:
+        for j in range(number): decked[(first + j) % count_pts] = True
+chains_of = {}
+for chain in bridge_chains():
+    for n, _ in chain: chains_of[n] = chain
+bridges, bridge_at, spans_said = [], [None] * count_pts, []
+for first, number in (stretches(decked) if any(decked) else []):
+    # As far as the data's bridge goes along the route.
+    lo, hi = 0, number - 1
+    for n in {along_road[(first + j) % count_pts] for j in range(number)} - {None}:
+        for piece, _ in chains_of.get(n, [(n, False)]):
+            if roads_known[piece]["above"] <= 0: continue
+            for x, z in densify([p[:2] for p in roads_known[piece]["points"]], 4.0):
+                d, k = route_distance(x, z)
+                if k < 0 or d > 8.0: continue
+                off = (k - first) % count_pts if closed else k - first
+                if closed and off > count_pts / 2: off -= count_pts
+                if -15 <= off <= number + 15: lo, hi = min(lo, off), max(hi, off)
+    if not closed: lo, hi = max(lo, -first), min(hi, count_pts - 1 - first)
+    at = [wrap(first + j) for j in range(lo, hi + 1)]
+    if len(at) < 2: continue
+    # It stands on the banks: the highest ground at each end and up to twelve metres beyond (the data's bridge
+    # may stop on the slope of a gully that its deck crosses at the top of).
+    ends = (max(sample(MNT, *pts[wrap(first + lo - j)]) for j in range(4)),
+            max(sample(MNT, *pts[wrap(first + hi + j)]) for j in range(4)))
+    heights, real, clears, source = deck_of([pts[i] for i in at], ends, own_ends=(sample(MNT, *pts[at[0]]), sample(MNT, *pts[at[-1]])))
+    span = (len(at) - 1) * step
+    if not real:
+        print(f"bridge at km {at[0] * step / 1000:.2f}, {span:.0f} m: on the ground, a road")
+        continue
+    bridges.append((at[0], at[-1]))
+    for i, h in zip(at, heights): bridge_at[i] = h
+    spans_said.append((at, span, clears, source, ends))
+# Heights: the terrain's, smoothed, as a road is, twice over some forty metres each way: a road has no kinks. Over
+# a bridge, from the bank at one end to the bank at the other, as if the road went on along the banks.
+raw_y = [sample(MNT, x, z) for x, z in pts]
+for at, _, _, _, ends in spans_said:
+    for j, i in enumerate(at): raw_y[i] = ends[0] + (ends[1] - ends[0]) * j / (len(at) - 1)
+ys = [v[0] for v in smooth(smooth([(y,) for y in raw_y], 9, closed), 9, closed)]
+# A deck is as it was worked out, and the road as it was smoothed is moved up or down near each of its ends to
+# meet it: by all the difference at the end, by less and less further away, straight but for its first and last
+# fifths, which ease in and out; over the fewest metres (36 to 204) that keep it under 6 %, or the gentlest.
+EASE = 0.2
+def ramp(x):
+    c = 1 / (1 - EASE)
+    if x < EASE: return c * x * x / (2 * EASE)
+    if x > 1 - EASE: return 1 - c * (1 - x) ** 2 / (2 * EASE)
+    return c * (x - EASE / 2)
+for at, _, _, _, _ in spans_said:
+    for end, outward in ((at[0], -1), (at[-1], 1)):
+        gap = bridge_at[end] - ys[end]
+        def moved(reach):
+            """The road beyond this end, moved over `reach` metres; and how steep it is at most there."""
+            out = []
+            for i in range(1, math.ceil(reach / step) + 2):
+                q = end + outward * i
+                if not closed and not 0 <= q < count_pts: break
+                if bridge_at[q % count_pts] is not None: break
+                y = ys[q % count_pts] + (gap * (1 - ramp(i * step / reach)) if i * step < reach else 0.0)
+                out.append((q % count_pts, y))
+            grades = [abs(b - a) / step for a, b in zip([bridge_at[end]] + [y for _, y in out], [y for _, y in out])]
+            return out, max(grades, default=0.0)
+        tries = [moved(float(reach)) for reach in range(36, 205, 12)]
+        best = next((t for t in tries if t[1] <= 0.06), min(tries, key=lambda t: t[1]))
+        for q, y in best[0]: ys[q] = y
+for at, _, _, _, _ in spans_said:
+    for i in at: ys[i] = bridge_at[i]
+for at, span, clears, source, _ in spans_said:
+    near = [wrap(at[0] + j) for j in range(-30, len(at) + 30)]
+    steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
+    print(f"bridge at km {at[0] * step / 1000:.2f}, {span:.0f} m: {clears:.1f} m above what it crosses, heights from the {source}; "
+          f"{steepest * 100:.1f} % at most within 120 m")
+climb = sum(max(0.0, ys[(i + 1) % len(ys)] - ys[i]) for i in range(len(ys) - (0 if closed else 1)))
+grades = [(ys[(i + 1) % len(ys)] - ys[i - 1]) / (2 * step) for i in (range(len(ys)) if closed else range(1, len(ys) - 1))]
+print(f"route: {LENGTH/1000:.2f} km, {len(pts)} points, {min(ys):.0f}..{max(ys):.0f} m, climb {climb:.0f} m, steepest {max(grades)*100:.1f} % up / {min(grades)*100:.1f} % down, {sum(1 for b in bridge_at if b is not None)} points on bridges")
+if off_asphalt:
+    print("surface:", ", ".join(f"{name} {100 * sum(1 for s in surface if s == code) / len(surface):.0f} %" for code, name in ((PAVED, "paved"), (GRAVEL, "gravel"), (TRACK, "track"), (PATH, "path"))))
 
 def close_to_the_route(metres, across, down):
     """The squares of a grid of CELL metres (`across` by `down` of them, counted from the north-west corner) that
@@ -959,7 +1192,20 @@ def off_the_road(ring):
         if moved > 9.0: return None, moved
         ring = [(x + ux * step_back, z + uz * step_back) for x, z in ring]
     return None, moved
-roof_mask = bytearray(W * H)                         # at the rasters' own 5 m: where a roof is, a tree is not
+roof_mask = bytearray(W * H)                         # at the rasters' own 5 m: where a roof or a deck is, a tree is not
+def mask_deck(points, reach):
+    for x, z in densify(points, 2.0):
+        for dc in range(-int(reach / RES) - 1, int(reach / RES) + 2):
+            for dr in range(-int(reach / RES) - 1, int(reach / RES) + 2):
+                c, r = int((x - X0) / RES) + dc, int((z - Z0) / RES) + dr
+                cx, cz = X0 + (c + 0.5) * RES, Z0 + (r + 0.5) * RES
+                if 0 <= c < W and 0 <= r < H and math.hypot(cx - x, cz - z) < reach + RES * 0.71: roof_mask[r * W + c] = 1
+for first, last in bridges:
+    at = [wrap(first + j) for j in range((last - first) % count_pts + 1)]
+    mask_deck([pts[i] for i in at], HALF[surface[first]] + DECK_BEYOND + 1.5)
+for road in roads_known:
+    if road["above"] > 0 and road["kind"] is not None and all(p[2] is not None for p in road["points"]):
+        mask_deck([p[:2] for p in road["points"]], float(road["width"] or 5.0) / 2 + 1.5)
 for ring, kind, height in SRC.buildings():
     area = area_of(ring)
     if area < 14: continue
@@ -1058,6 +1304,7 @@ for r in range(2, H - 2, 2) if SURFACE else ():
 # None on the road itself; they stand closer to a path than to a road.
 def clear_of_trees(x, z):
     d, k = route_distance(x, z)
+    if k >= 0 and bridge_at[k] is not None: return d > HALF[surface[k]] + DECK_BEYOND + 1.5      # the deck, and its parapet
     return k < 0 or d > HALF[surface[k]] + 1.2
 trees = [t for t in trees if clear_of_trees(t[0], t[1])]
 if len(trees) > TREES:
@@ -1072,7 +1319,8 @@ print(f"trees: {len(trees)} ({forest_trees} in woods and scrub, {hedge_trees} in
 
 # ---------------------------------------------------------------- the other roads, the streams, what stands out
 roads, dropped = [], 0
-for road in roads_known:
+ridden = set(along_road)
+for n, road in enumerate(roads_known):
     kind = road["kind"]
     if kind is None or road["above"] < 0: continue                      # what goes through a tunnel is not seen
     width = float(road["width"] or {0: 5.0, 1: 8.0, 2: 3.0, 3: 1.2}[kind])
@@ -1084,8 +1332,8 @@ for road in roads_known:
         dense += [tuple(None if a[c] is None or b[c] is None else a[c] + (b[c] - a[c]) * q / k for c in range(3)) for q in range(1, k + 1)]
     off = [route_distance(p[0], p[1])[0] for p in dense]
     under = [d < 6.5 for d in off]
-    # A piece of the route's own road, however short: it is drawn already.
-    if all(under) and not own:
+    # A piece of the route's own road, however short: it is drawn already; its bridge too.
+    if (all(under) and not own) or (own and n in ridden and sum(under) * 2 >= len(under)):
         dropped += 1; continue
     # Where it runs along the route for more than a crossing takes, it is the route: only the rest is drawn.
     pieces, i = [], 0
@@ -1160,7 +1408,7 @@ for points, width in SRC.streams():
     streams_moved += 1 if moved else 0
     if len(points) > 1:
         roads.append({"kind": 4, "width": width, "points": [[round(x, 1), round(z, 1)] for x, z in points]})
-print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn, {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
+print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn ({sum(1 for r in roads if 'heights' in r)} on a bridge, from {side_decks} pieces with a deck), {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
 # ---------------------------------------------------------------- trees keep off the ways, the streams and the water
 # Decided on what the file says (positions to the decimetre, the ways as they are written), so that the game,
@@ -1326,5 +1574,7 @@ if off_asphalt:
 # two lanes all along, nor of one nobody measured.
 if any(profile): route["profiles"] = [[i, k] for i, k in enumerate(profile) if i == 0 or k != profile[i - 1]]
 if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway) if i == 0 or w != carriageway[i - 1]]
+# Where the road is on a bridge: from a point of the line to another (to one before it, round the start of a loop).
+if bridges: route["bridges"] = [{"from": first, "to": last} for first, last in bridges]
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")
