@@ -269,6 +269,41 @@ class TheImporter(unittest.TestCase):
             self.assertAlmostEqual(line[k][2] + base, village.ground(line[k][0], line[k][1]), delta=0.6)
         self.assertRegex(self.log, r"bridge at km 0\.\d\d, 3\d m: on the ground, a road")
 
+    def test_railways_are_drawn(self):
+        # The main line, two electrified tracks, in pieces as the data have it, over the ravine on a bridge clear
+        # of the river; the single track that crosses the road on the level, whole; nothing of the disused line.
+        railways, base = self.route["railways"], self.route["base"]
+        main = [rail for rail in railways if rail.get("tracks") == 2]
+        self.assertEqual(len(main), 3)
+        self.assertTrue(all(rail.get("electric") for rail in main))
+        (bridge,) = [rail for rail in railways if "heights" in rail]
+        self.assertEqual(bridge["points"][0], [village.BRIDGE[0], -200.0])
+        middle = min(zip(bridge["points"], bridge["heights"]), key=lambda pair: abs(pair[0][0] - village.RAVINE_X))
+        self.assertGreater(middle[1] + base - village.ground(village.RAVINE_X, -200.0), 3.0)
+        (branch,) = [rail for rail in railways if "tracks" not in rail]
+        self.assertNotIn("electric", branch)
+        line = [p[:2] for p in self.route["line"]]
+        self.assertLess(min(off(line, *p) for p in branch["points"][2:4]), 30.0)
+        self.assertLess(min(off(branch["points"], *p) for p in line), 1.0, "the branch does not cross the road")
+        self.assertFalse(any(p[0] < -290 and p[1] > 200 for rail in railways for p in rail["points"]), "the disused line is drawn")
+        self.assertRegex(self.log, r"railways: 4 pieces, [\d.]+ km \(1 on a bridge, from 1 with a deck\)")
+        # No tree on them: the main line goes through the wood.
+        for x, z, height, kind in self.route["trees"]:
+            for rail in railways:
+                if "heights" in rail: continue
+                reach = 1.7 + (rail.get("tracks", 1) - 1) * 2.0 + 1.5
+                self.assertGreaterEqual(off(rail["points"], x, z), reach, f"a tree at {x}, {z} stands on the railway")
+        wood = [tree for tree in self.route["trees"] if 220 < tree[0] < 420 and -230 < tree[1] < -170]
+        self.assertGreater(len(wood), 20)
+
+    def test_a_cemetery_has_its_outline_and_cypresses(self):
+        (outline,) = self.route["cemeteries"]
+        self.assertEqual(sorted(map(tuple, outline)), sorted(village.CEMETERY[:-1]))
+        ring = village.CEMETERY
+        cypresses = [tree for tree in self.route["trees"] if tree[3] == CONIFER and village.within(ring, tree[0], tree[1])]
+        self.assertGreaterEqual(len(cypresses), 6)
+        self.assertRegex(self.log, r"cemeteries: [1-9]\d* cypresses along their walls")
+
     def test_the_road_is_not_drawn_twice(self):
         # The stretches of the ridden road are roads of the data too, the shortest ones included: none is
         # written as another road. What goes on beyond the two ends of the ride is.

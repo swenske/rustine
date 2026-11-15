@@ -45,7 +45,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   over something well below its ends (over a stream in a pipe it is a
   road); its deck is the surface model's where that sees it, else as high
   as clears what it crosses (`deck_of`), and the road is moved near its
-  ends to meet it gently; a tunnel is never taken for a bridge;
+  ends to meet it gently; a tunnel is never taken for a bridge. Every
+  cell of water lies level, the bank sloping down to it. Railways in
+  service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
+  what a cache made before a source knew of something lacks is fetched
+  apart (`fetch_more`);
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.
@@ -59,7 +63,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   which share no ground). On a bridge (`Route::bridges`, `on_bridge`) the
   road has a kerb and a footway up to a parapet (`deck_half_width_at`),
   nowhere to park nor to pull over, no tree near it, and nothing opens
-  onto it. A new thing a file may say is optional, and a
+  onto it. A route may say where its railways run (`Railway`: tracks,
+  electrified, heights on a bridge; `Rails` keeps trees, fields and
+  animals off them, `Route::by_a_railway`) and its cemeteries' outlines.
+  A new thing a file may say is optional, and a
   file that does not say it is read, drawn and ridden exactly as before.
 - `crates/net`: API types and the rules both sides enforce (user names,
   passwords, versions). No I/O. The server answers in English with an
@@ -217,7 +224,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   parapets, piers never on a way nor in the middle of a stream, and an
   abutment at each end; nothing is placed by the road there, and what
   passes under (a stream, a towpath) is drawn under it. Another road's
-  bridge (a way with heights) gets a lighter one.
+  bridge (a way with heights) gets a lighter one. `railway.rs` lays a
+  railway on a profile of its own (gentler than a road's): ballast,
+  sleepers near the route, rails, the masts and wires of an electrified
+  line (never on a road or a way), its bridges; where it crosses the
+  route's road on the level, at the road's height, with the crossing's
+  boards and a St Andrew's cross on each side. `cemetery.rs` walls a
+  cemetery, opens its gate towards the nearest road, puts a cross in its
+  middle and graves in rows in those near the route.
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
   windows and cars as the rider goes, and the bike's own lamps (the rear

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::{Route, Way};
+use crate::{Railway, Route, Way};
 
 /// What is near a point: things filed by the square of ground they are on.
 pub struct Near<T> {
@@ -149,6 +149,35 @@ impl<'a> Ways<'a> {
             let way = &self.route.ways[n];
             reach(way)
                 .is_some_and(|reach| to_segment(x, z, way.points[k], way.points[k + 1]).0 < reach)
+        })
+    }
+}
+
+/// The railways of a route, to keep off: what stands or grows stays
+/// clear of their ballast.
+pub struct Rails<'a> {
+    route: &'a Route,
+    parts: Near<(usize, usize)>,
+}
+
+impl<'a> Rails<'a> {
+    pub fn of(route: &'a Route) -> Self {
+        let mut parts = Near::new();
+        for (n, rail) in route.railways.iter().enumerate() {
+            for (k, pair) in rail.points.windows(2).enumerate() {
+                parts.add_along(pair[0], pair[1], (n, k));
+            }
+        }
+        Self { route, parts }
+    }
+
+    /// Whether a point is within `more` metres of the ballast of a railway
+    /// on the ground (a bridge's: what stands under it stays).
+    pub fn near(&self, x: f32, z: f32, more: f32) -> bool {
+        self.parts.around(x, z).any(|(n, k)| {
+            let rail: &Railway = &self.route.railways[n];
+            rail.heights.is_none()
+                && to_segment(x, z, rail.points[k], rail.points[k + 1]).0 < rail.half_width() + more
         })
     }
 }

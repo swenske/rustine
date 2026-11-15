@@ -1119,7 +1119,12 @@ pub fn right_of(heading: Vec2) -> Vec2 {
     Vec2::new(-heading.y, heading.x)
 }
 
+/// What covers the ground at a point, for what lives there: nothing by a
+/// railway, where no field nor animal is.
 pub fn cover_at(route: &Route, p: Vec2) -> Option<Cover> {
+    if route.by_a_railway(p.x, p.y) {
+        return None;
+    }
     route.grid.cover_at(p.x, p.y)
 }
 

@@ -7,6 +7,7 @@
 pub mod api;
 pub mod args;
 pub mod bridge;
+pub mod cemetery;
 pub mod clock;
 pub mod config;
 pub mod daylight;
@@ -23,6 +24,7 @@ pub mod night;
 pub mod picture;
 pub mod prepare;
 pub mod presence;
+pub mod railway;
 pub mod recorder;
 pub mod ride;
 pub mod rider;

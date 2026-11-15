@@ -16,7 +16,7 @@ use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
     Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
-    ROAD_HALF_WIDTH, Route, SHOULDER_M, Surface, Tree, Way, Ways,
+    ROAD_HALF_WIDTH, Rails, Route, SHOULDER_M, Surface, Tree, Way, Ways,
 };
 use tracing::{info, warn};
 
@@ -992,7 +992,7 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
 
 /// What the side of a way that stands above the ground is: a bank of
 /// earth and grass down to it.
-const BANK: u32 = 0x7d8150;
+pub(crate) const BANK: u32 = 0x7d8150;
 
 /// The other roads, the tracks, the paths and the streams, laid on the
 /// ground.
@@ -2158,7 +2158,7 @@ struct Tower {
 /// by the rider's road: the line goes on over that point.
 fn power_lines(route: &Route, on_ground: &dyn Fn(f32, f32) -> Vec3) -> Vec<Vec<Tower>> {
     let g = &route.grid;
-    let (line, ways) = (Line::of(route), Ways::of(route));
+    let (line, ways, rails) = (Line::of(route), Ways::of(route), Rails::of(route));
     let room = |at: Vec2| {
         let off_the_road = line
             .off(at.x, at.y)
@@ -2166,7 +2166,7 @@ fn power_lines(route: &Route, on_ground: &dyn Fn(f32, f32) -> Vec3) -> Vec<Vec<T
         let on_a_way = ways.within(at.x, at.y, |way| {
             (way.kind != Way::STREAM).then_some(way.width / 2.0 + 4.0)
         });
-        off_the_road && !on_a_way
+        off_the_road && !on_a_way && !rails.near(at.x, at.y, 4.0)
     };
     let pylons: Vec<(usize, Vec3, f32)> = route
         .landmarks
@@ -2424,6 +2424,8 @@ impl World {
             ("road", road(route)),
             ("ways", ways(route)),
             ("bridges", crate::bridge::bridges(route)),
+            ("railways", crate::railway::railways(route)),
+            ("cemeteries", crate::cemetery::cemeteries(route)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),
             ("landmarks", landmarks(route)),

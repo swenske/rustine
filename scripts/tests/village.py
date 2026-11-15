@@ -20,8 +20,11 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
 - a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it, a hedge
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
-  them three metres from its middle), a barn and a church; a cross, a pylon and its line; two fields; the
-  village's name.
+  them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
+  line; two fields; the village's name;
+- a main railway of two electrified tracks from west to east, through the wood, over the ravine on a bridge
+  the data give no heights to; a single track that crosses it, the road that is ridden and the road that leaves
+  at a shallow angle, on the level; a line that is no longer used.
 """
 import array, ast, json, math, os
 
@@ -149,6 +152,18 @@ BUILDINGS = [
     (box(-5, -45, 15, -25), "Eglise", "Religieux", 14.0),
 ]
 CROWNS = [(190, 60), (-180, -40)]            # two trees that stand alone
+CEMETERY = box(20, -80, 70, -50)
+MAIN_LINE = {"nature": "Voie ferrée principale", "etat_de_l_objet": "En service", "nombre_de_voies": 2, "electrifie": True, "largeur": "Normale"}
+# name, points, properties, the heights the data give (None: the ground's)
+RAILWAYS = [
+    ("main line west", [(-500, -200), (-400, -200), (-300, -200), (-226, -200)], {**MAIN_LINE, "position_par_rapport_au_sol": "0"}, None),
+    ("main line bridge", [(-226, -200), (-200, -200), (-174, -200)], {**MAIN_LINE, "position_par_rapport_au_sol": "1"}, -1000.0),
+    ("main line east", [(-174, -200), (0, -200), (200, -200), (400, -200), (500, -200)], {**MAIN_LINE, "position_par_rapport_au_sol": "0"}, None),
+    ("branch", [(310, -300), (314, -200), (318, -60), (322, 0), (326, 150), (330, 300)],
+     {"nature": "Voie ferrée principale", "etat_de_l_objet": "En service", "nombre_de_voies": 1, "electrifie": False, "largeur": "Normale", "position_par_rapport_au_sol": "0"}, None),
+    ("disused", [(-480, 250), (-300, 280)],
+     {"nature": "Sans objet", "etat_de_l_objet": "Non exploité", "nombre_de_voies": 1, "electrifie": False, "largeur": "Normale", "position_par_rapport_au_sol": "0"}, None),
+]
 CROSS, PYLON = (-160, -6), (350, 150)
 WIRE = [(-450, 180), (350, 150), (480, 140)]
 
@@ -199,7 +214,9 @@ def layers():
         "ligne": [line({}, WIRE)],
         "reservoir": [],
         "habitation": [polygon({"nature": "Lieu-dit habité", "toponyme": NAME, "importance": "5"}, VILLAGE)],
-        "cimetiere": [],
+        "cimetiere": [polygon({"nature": "Civil", "toponyme": None}, CEMETERY)],
+        "voie_ferree": [feature(properties, "LineString", [lambert(x, z) + [round(ground(x, z), 2) if fixed is None else fixed] for x, z in points])
+                        for _, points, properties, fixed in RAILWAYS],
         "sport": [],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW)],
     }

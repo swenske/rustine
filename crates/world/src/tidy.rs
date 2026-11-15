@@ -2,12 +2,13 @@
 //!
 //! A wood knows nothing of the path that goes through it, nor a hedge of
 //! the pond it runs into: files made before the importer knew better hold
-//! trees on paths, in streams and in the water. They are taken out when a
+//! trees on paths, in streams and in the water (and on railways: a file
+//! that says where they are is one the importer kept them off already). They are taken out when a
 //! route is read, by the rule the importer now applies itself
 //! (`scripts/import-route.py`, "trees keep off the ways"), which is a few
 //! centimetres stricter: nothing is taken from a file it made.
 
-use crate::near::{Line, Ways};
+use crate::near::{Line, Rails, Ways};
 use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, Route, Tree, Way};
 
 /// How far around its middle a tree stands at the height of a rider: a
@@ -38,10 +39,11 @@ fn reach(way: &Way) -> f32 {
 pub(crate) fn trees(route: &mut Route) {
     let mut kept = Vec::with_capacity(route.trees.len());
     {
-        let (line, ways) = (Line::of(route), Ways::of(route));
+        let (line, ways, rails) = (Line::of(route), Ways::of(route), Rails::of(route));
         // A bridge: what stands under it stays.
         let on_a_way =
             |x: f32, z: f32| ways.within(x, z, |way| way.heights.is_none().then(|| reach(way)));
+        let on_a_railway = |x: f32, z: f32| rails.near(x, z, 1.45);
         for tree in &route.trees {
             let mut tree = *tree;
             if let Some((d, k, away)) = line.off(tree.0, tree.1) {
@@ -63,7 +65,9 @@ pub(crate) fn trees(route: &mut Route) {
                     }
                 }
             }
-            if on_a_way(tree.0, tree.1) || route.grid.cover_at(tree.0, tree.1) == Some(Cover::Water)
+            if on_a_way(tree.0, tree.1)
+                || on_a_railway(tree.0, tree.1)
+                || route.grid.cover_at(tree.0, tree.1) == Some(Cover::Water)
             {
                 continue;
             }

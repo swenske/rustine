@@ -17,7 +17,7 @@ mod near;
 mod tidy;
 
 pub use junction::Mouth;
-pub use near::{Line, Near, Ways, to_segment};
+pub use near::{Line, Near, Rails, Ways, to_segment};
 
 /// The version of the file this crate reads.
 pub const FORMAT: u32 = 1;
@@ -394,6 +394,42 @@ pub struct Way {
     pub foot: bool,
 }
 
+/// A railway: its line, how many tracks it has, whether it is
+/// electrified and whether its gauge is narrow; its own heights on a
+/// bridge.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Railway {
+    pub points: Vec<[f32; 2]>,
+    #[serde(default = "one")]
+    pub tracks: u8,
+    #[serde(default)]
+    pub electric: bool,
+    #[serde(default)]
+    pub narrow: bool,
+    #[serde(default)]
+    pub heights: Option<Vec<f32>>,
+}
+
+fn one() -> u8 {
+    1
+}
+
+impl Railway {
+    /// How far apart the middles of two tracks are, metres.
+    pub const TRACKS_APART_M: f32 = 4.0;
+
+    /// Half the width of its ballast, where its sleepers lie: as the
+    /// importer has it, which keeps trees this far and 1.5 m more away.
+    pub fn half_width(&self) -> f32 {
+        1.7 + f32::from(self.tracks.clamp(1, 4) - 1) * Self::TRACKS_APART_M / 2.0
+    }
+
+    /// How far apart the rails of a track are, metres.
+    pub fn gauge(&self) -> f32 {
+        if self.narrow { 1.0 } else { 1.435 }
+    }
+}
+
 impl Way {
     pub const ROAD: u8 = 0;
     pub const MOTORWAY: u8 = 1;
@@ -500,6 +536,11 @@ struct File {
     wires: Vec<Vec<[f32; 2]>>,
     #[serde(default)]
     signs: Vec<Sign>,
+    #[serde(default)]
+    railways: Vec<Railway>,
+    /// The outlines of the cemeteries.
+    #[serde(default)]
+    cemeteries: Vec<Vec<[f32; 2]>>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -573,12 +614,50 @@ pub struct Route {
     pub landmarks: Vec<Landmark>,
     pub wires: Vec<Vec<[f32; 2]>>,
     pub signs: Vec<Sign>,
+    pub railways: Vec<Railway>,
+    /// The outlines of the cemeteries.
+    pub cemeteries: Vec<Vec<[f32; 2]>>,
+    /// Each cell of the terrain, whether a railway on the ground runs
+    /// through it or close by: no field, no animal there.
+    railed: Vec<bool>,
 }
 
 fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD
         .decode(text)
         .map_err(|e| format!("{name}: {e}"))
+}
+
+/// The cells of a route's terrain a railway on the ground runs through,
+/// or within a couple of metres of.
+fn railed(route: &Route) -> Vec<bool> {
+    let g = &route.grid;
+    let mut railed = vec![false; g.nx * g.nz];
+    for rail in route.railways.iter().filter(|rail| rail.heights.is_none()) {
+        let reach = rail.half_width() + 2.0;
+        for pair in rail.points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            if length < 1e-3 {
+                continue;
+            }
+            let (ux, uz) = ((b[0] - a[0]) / length, (b[1] - a[1]) / length);
+            let steps = (length / 2.0).ceil() as usize;
+            for s in 0..=steps {
+                let t = length * s as f32 / steps as f32;
+                for across in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+                    let (x, z) = (
+                        a[0] + ux * t - uz * across * reach,
+                        a[1] + uz * t + ux * across * reach,
+                    );
+                    if let Some((i, j)) = g.cell_at(x, z) {
+                        railed[j * g.nx + i] = true;
+                    }
+                }
+            }
+        }
+    }
+    railed
 }
 
 impl Route {
@@ -725,7 +804,25 @@ impl Route {
             landmarks: file.landmarks,
             wires: file.wires,
             signs: file.signs,
+            railways: file
+                .railways
+                .into_iter()
+                .filter(|rail| {
+                    rail.points.len() >= 2
+                        && rail
+                            .heights
+                            .as_ref()
+                            .is_none_or(|h| h.len() == rail.points.len())
+                })
+                .collect(),
+            cemeteries: file
+                .cemeteries
+                .into_iter()
+                .filter(|ring| ring.len() >= 3)
+                .collect(),
+            railed: Vec::new(),
         };
+        route.railed = railed(&route);
         junction::tidy(&mut route);
         tidy::trees(&mut route);
         route.mouths = junction::mouths(&route);
@@ -838,6 +935,14 @@ impl Route {
     pub fn street_at(&self, index: usize) -> bool {
         let index = index.min(self.profiles.len() - 1);
         self.profiles[index] == Profile::Street && self.surfaces[index] == Surface::Paved
+    }
+
+    /// Whether a railway on the ground runs through the cell of the
+    /// terrain a point is in, or within a couple of metres of it.
+    pub fn by_a_railway(&self, x: f32, z: f32) -> bool {
+        self.grid
+            .cell_at(x, z)
+            .is_some_and(|(i, j)| self.railed.get(j * self.grid.nx + i) == Some(&true))
     }
 
     /// Whether a point of the line is on a bridge.
@@ -1338,6 +1443,32 @@ mod tests {
         let bridge = square_of(r#""bridges":[{"from":10,"to":20}],"#, "[]", ways, 10.0);
         assert!(bridge.mouths.is_empty());
         assert_eq!(bridge.ways[0].points, [[60.0, -30.0], [60.0, -6.0]]);
+    }
+
+    #[test]
+    fn railways_and_cemeteries_are_read() {
+        // Two railways, one of two electrified tracks and a bridge, and a
+        // cemetery; a railway of one point is none, nor a bridge whose
+        // heights do not fit it. A tree on the ballast goes; one beside it,
+        // or under the bridge, stays.
+        let route = square_with(
+            r#""railways":[{"points":[[0,50],[100,50]],"tracks":2,"electric":true},
+                           {"points":[[150,0],[150,100]],"heights":[3,4]},
+                           {"points":[[0,0]]},{"points":[[0,0],[5,5]],"heights":[1]}],
+               "cemeteries":[[[20,20],[40,20],[40,40],[20,40]],[[0,0],[1,1]]],"#,
+            "[[50,52,9,0],[50,58,9,0],[150,50,9,0]]",
+        );
+        assert_eq!(route.railways.len(), 2);
+        let (main, other) = (&route.railways[0], &route.railways[1]);
+        assert_eq!((main.tracks, main.electric, main.narrow), (2, true, false));
+        assert_eq!((other.tracks, other.electric), (1, false));
+        assert_eq!(main.half_width(), 1.7 + 2.0);
+        assert_eq!(route.cemeteries.len(), 1);
+        let stand: Vec<[f32; 2]> = route.trees.iter().map(|tree| [tree.0, tree.1]).collect();
+        assert_eq!(stand, [[50.0, 58.0], [150.0, 50.0]]);
+        // A file that says nothing of them has none.
+        let plain = square();
+        assert!(plain.railways.is_empty() && plain.cemeteries.is_empty());
     }
 
     #[test]

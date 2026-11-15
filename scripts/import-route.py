@@ -12,15 +12,16 @@ track's surroundings: a rectangle around the track, 800 m wider and rounded to 1
 
 In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
-- BD TOPO: buildings and their heights, woods, hedges, roads, streams and ponds, pylons and power lines,
-  water towers, steeples and crosses, the names of the places;
+- BD TOPO: buildings and their heights, woods, hedges, roads, railways, streams and ponds, pylons and power
+  lines, water towers, steeples and crosses, cemeteries, the names of the places;
 - the Registre parcellaire graphique: every field, with what grows in it.
 
 In Spain (the peninsula and the Balearic Islands):
 - the relief: the MDT05 of the Instituto Geográfico Nacional (CC BY 4.0 scne.es), 5 m; the sea is where it is 0;
 - SIGPAC (FEGA): every parcel of land and what it is used for;
 - the Catastro: buildings and their floors (not in the Basque Country nor in Navarre, which keep their own);
-- OpenStreetMap (ODbL): roads, tracks and paths, streams, beaches, power lines, the names of the places.
+- OpenStreetMap (ODbL): roads, tracks and paths, railways, streams, beaches, power lines, cemeteries, the names of
+  the places.
 A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
@@ -163,7 +164,10 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # carriageway, when somebody measured it: `width` is never None, and is a guess without it), `oneway` (1 the way
 # its points go, -1 against them, 0 both ways), `street` (in a built-up place), `marked` (False: no line on
 # it), `foot` (no cars), and `usual`, what a road of its class is when nothing else is said. `above` is 1 for a
-# bridge, -1 for a tunnel, 0 on the ground; a height of a point is None when it is not known.
+# bridge, -1 for a tunnel, 0 on the ground; a height of a point is None when it is not known. Of a railway in
+# service: its points, how many tracks it has, whether it is electrified, whether its gauge is narrow, `above`.
+# A cemetery is its outline. What a cache made before a source knew of something lacks is fetched
+# (`fetch_more`).
 
 class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
@@ -174,7 +178,7 @@ class France:
               "route": "BDTOPO_V3:troncon_de_route", "eau": "BDTOPO_V3:surface_hydrographique", "cours": "BDTOPO_V3:troncon_hydrographique",
               "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
               "reservoir": "BDTOPO_V3:reservoir", "habitation": "BDTOPO_V3:zone_d_habitation", "cimetiere": "BDTOPO_V3:cimetiere",
-              "sport": "BDTOPO_V3:terrain_de_sport",
+              "sport": "BDTOPO_V3:terrain_de_sport", "voie_ferree": "BDTOPO_V3:troncon_de_voie_ferree",
               "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
@@ -208,6 +212,13 @@ class France:
             if len(data) != w * h * 4: sys.exit(f"{layer}: not the raster asked for: {data[:200]!r}")
             open(f"{cache}/{name}.bil", "wb").write(data)
             print(f"fetched {name}: {w} x {h} heights")
+        self.fetch_layers(box)
+        json.dump({"bbox": bbox, "w": w, "h": h, "res": RES}, open(f"{cache}/dem.json", "w"))
+
+    def fetch_more(self, bbox, around):
+        self.fetch_layers(",".join(str(v) for v in bbox))
+
+    def fetch_layers(self, box):
         for name, layer in self.LAYERS.items():
             if os.path.exists(f"{cache}/{name}.json"): continue
             features, start = [], 0
@@ -220,7 +231,6 @@ class France:
                 start += 1000
             json.dump(features, open(f"{cache}/{name}.json", "w"))
             print(f"fetched {name}: {len(features)}")
-        json.dump({"bbox": bbox, "w": w, "h": h, "res": RES}, open(f"{cache}/dem.json", "w"))
 
     def load(self, name): return json.load(open(f"{cache}/{name}.json"))
 
@@ -313,6 +323,20 @@ class France:
 
     def wires(self):
         return [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("ligne")]
+
+    def railways(self):
+        for f in self.load("voie_ferree"):
+            p = f["properties"]
+            if p.get("etat_de_l_objet") not in (None, "En service") or p.get("nature") in ("Tramway", "Métro", "Transport urbain"): continue
+            try: level = int(p.get("position_par_rapport_au_sol") or 0)
+            except ValueError: level = 0
+            yield {"points": [(*self.local(c[0], c[1]), None) for c in f["geometry"]["coordinates"]],
+                   "tracks": max(1, min(int(p.get("nombre_de_voies") or 1), 4)), "electric": bool(p.get("electrifie")),
+                   "narrow": p.get("largeur") == "Etroite", "above": (level > 0) - (level < 0)}
+
+    def cemeteries(self):
+        for f in self.load("cimetiere"):
+            for poly in self.rings_of(f): yield poly[0]
 
     def place_at(self, x, z):
         """The name of the place a point is in, if it is in one."""
@@ -493,27 +517,41 @@ class Spain:
             if not data: print(f"no buildings from the Catastro for municipality {province:02d}{town:03d}")
             open(path, "wb").write(data or b"")
         if not os.path.exists(f"{cache}/osm.json"):
-            box = f"({around[1]:.5f},{around[0]:.5f},{around[3]:.5f},{around[2]:.5f})"
-            query = ("[out:json][timeout:240];(" + "".join(f"{what}{box};" for what in (
-                'way["highway"]', 'way["waterway"]', 'way["natural"~"^(water|beach|sand|bare_rock|scree)$"]', 'way["power"="line"]',
-                'node["power"="tower"]', 'node["place"~"^(city|town|village|hamlet)$"]',
-                'node["man_made"~"^(lighthouse|water_tower|mast|tower|chimney|cross)$"]', 'node["historic"="wayside_cross"]',
-                'nwr["amenity"="place_of_worship"]')) + ");out tags geom;")
-            for attempt, server in enumerate(self.OVERPASS * 2):
-                try:
-                    data = get(server, data=urllib.parse.urlencode({"data": query}).encode(), timeout=300)
-                    json.loads(data)["elements"]
-                    break
-                except Exception as e:
-                    if attempt == 2 * len(self.OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
-                    time.sleep(10)
+            whats = ('way["highway"]', 'way["waterway"]', 'way["natural"~"^(water|beach|sand|bare_rock|scree)$"]', 'way["power"="line"]',
+                     'node["power"="tower"]', 'node["place"~"^(city|town|village|hamlet)$"]',
+                     'node["man_made"~"^(lighthouse|water_tower|mast|tower|chimney|cross)$"]', 'node["historic"="wayside_cross"]',
+                     'nwr["amenity"="place_of_worship"]')
+            data = self.overpass(whats, around)
             open(f"{cache}/osm.json", "wb").write(data)
             print(f"fetched OpenStreetMap: {len(json.loads(data)['elements'])} elements")
         json.dump({"bbox": bbox, "w": w, "h": h, "res": RES, "country": "es", "around": around}, open(f"{cache}/dem.json", "w"))
+        self.fetch_more(bbox, around)
 
-    def osm(self, kind):
-        if not hasattr(self, "elements"): self.elements = json.load(open(f"{cache}/osm.json"))["elements"]
-        return [e for e in self.elements if e["type"] == kind and "tags" in e]
+    def overpass(self, whats, around):
+        box = f"({around[1]:.5f},{around[0]:.5f},{around[3]:.5f},{around[2]:.5f})"
+        query = "[out:json][timeout:240];(" + "".join(f"{what}{box};" for what in whats) + ");out tags geom;"
+        for attempt, server in enumerate(self.OVERPASS * 2):
+            try:
+                data = get(server, data=urllib.parse.urlencode({"data": query}).encode(), timeout=300)
+                json.loads(data)["elements"]
+                return data
+            except Exception as e:
+                if attempt == 2 * len(self.OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
+                time.sleep(10)
+
+    def fetch_more(self, bbox, around):
+        """What caches made before railways and cemeteries were read lack: they are asked for apart."""
+        if not os.path.exists(f"{cache}/osm-more.json"):
+            data = self.overpass(('way["railway"~"^(rail|narrow_gauge|light_rail|preserved)$"]', 'way["landuse"="cemetery"]',
+                                  'way["amenity"="grave_yard"]'), around)
+            open(f"{cache}/osm-more.json", "wb").write(data)
+            print(f"fetched OpenStreetMap's railways and cemeteries: {len(json.loads(data)['elements'])} elements")
+
+    def osm(self, kind, more=False):
+        name = "more_elements" if more else "elements"
+        if not hasattr(self, name):
+            setattr(self, name, json.load(open(f"{cache}/{'osm-more' if more else 'osm'}.json"))["elements"])
+        return [e for e in getattr(self, name) if e["type"] == kind and "tags" in e]
 
     def line(self, way): return [self.local(*self.project(p["lat"], p["lon"])) for p in way.get("geometry", ())]
 
@@ -632,6 +670,25 @@ class Spain:
     def wires(self):
         return [line for line in (self.line(way) for way in self.osm("way") if way["tags"].get("power") == "line") if len(line) > 1]
 
+    def railways(self):
+        for way in self.osm("way", more=True):
+            tags = way["tags"]
+            if "railway" not in tags: continue
+            points = self.line(way)
+            if len(points) < 2: continue
+            try: tracks = max(1, min(int(tags.get("tracks", "1")), 4))
+            except ValueError: tracks = 1
+            above = 1 if tags.get("bridge", "no") != "no" else -1 if tags.get("tunnel", "no") != "no" else 0
+            yield {"points": [(x, z, None) for x, z in points], "tracks": tracks,
+                   "electric": tags.get("electrified", "no") not in ("no", ""), "narrow": tags.get("railway") == "narrow_gauge"
+                   or tags.get("gauge", "1435") not in ("1435", "1668", "1435;1668", "1668;1435"), "above": above}
+
+    def cemeteries(self):
+        for way in self.osm("way", more=True):
+            if way["tags"].get("landuse") == "cemetery" or way["tags"].get("amenity") == "grave_yard":
+                ring = self.line(way)
+                if len(ring) > 3 and ring[0] == ring[-1]: yield ring
+
     def named(self):
         if not hasattr(self, "villages"):
             self.villages = [(self.spot(n), n["tags"]["name"], {"city": 1, "town": 2, "village": 4, "hamlet": 6}[n["tags"]["place"]])
@@ -691,6 +748,7 @@ if known is None:
 
 # ---------------------------------------------------------------- the area and its relief
 dem = json.load(open(f"{cache}/dem.json"))
+if known is not None: SRC.fetch_more(dem["bbox"], dem.get("around"))
 XMIN, YMIN, XMAX, YMAX = dem["bbox"]; W, H = dem["w"], dem["h"]
 E0, N0 = (XMIN + XMAX) / 2, (YMIN + YMAX) / 2
 X0, Z0 = XMIN - E0, N0 - YMAX            # the north-west corner, in local metres (x east, z south)
@@ -819,11 +877,12 @@ def deck_of(points, ends, meet=False, own_ends=None):
     low = min(inside, key=lambda i: under[i])
     return heights, real, heights[low] - thick(span) - under[low], source
 
-def bridge_chains():
-    """The bridges of the data, whole: their pieces (a bank to the middle of the river, the middle to the other
-    bank) joined end to end. Lists of (road, reversed); a piece that meets more than one other at an end goes
-    alone."""
-    pieces = [n for n, road in enumerate(roads_known) if road["above"] > 0 and road["kind"] is not None and len(road["points"]) > 1]
+def bridge_chains(known=None):
+    """The bridges of the data (roads, or railways), whole: their pieces (a bank to the middle of the river, the
+    middle to the other bank) joined end to end. Lists of (piece, reversed); a piece that meets more than one
+    other at an end goes alone."""
+    roads_known = known if known is not None else globals()["roads_known"]
+    pieces = [n for n, road in enumerate(roads_known) if road["above"] > 0 and road.get("kind", 0) is not None and len(road["points"]) > 1]
     key = lambda p: (round(p[0] * 2), round(p[1] * 2))
     at = {}
     for n in pieces:
@@ -850,11 +909,17 @@ def bridge_chains():
         chains.append(chain)
     return chains
 
-roads_known = list(SRC.roads())
-side_decks = 0
-for chain in bridge_chains():
+def give_decks(known):
+    """Gives the pieces of the data's bridges their decks, whole bridge by whole bridge: every eight metres, at the
+    deck's height; on the ground (no heights) where it is no bridge. How many pieces have one."""
+    decks = 0
+    for chain in bridge_chains(known):
+        decks += give_deck(known, chain)
+    return decks
+
+def give_deck(roads_known, chain):
     # The whole of it, every four metres, and where each piece of it starts along it.
-    line, starts = [], []
+    line, starts, decks = [], [], 0
     for n, flip in chain:
         points = [p[:2] for p in roads_known[n]["points"]]
         if flip: points.reverse()
@@ -879,7 +944,14 @@ for chain in bridge_chains():
         placed = [(x, z, height_at(s) if real else None) for (x, z), s in zip(points, at)]
         if flip: placed.reverse()
         road["points"] = placed
-        side_decks += real
+        decks += real
+    return decks
+
+roads_known = list(SRC.roads())
+side_decks = give_decks(roads_known)
+# The railways: what goes through a tunnel is not seen; their bridges get decks as the roads' do.
+railways_known = [rail for rail in SRC.railways() if rail["above"] >= 0 and len(rail["points"]) > 1]
+rail_decks = give_decks(railways_known)
 road_pts = Hash(25.0)
 for n, road in enumerate(roads_known):
     if not road["snap"]: continue
@@ -1264,7 +1336,16 @@ for ring, kind, height in SRC.buildings():
 print(f"buildings: {pushed} moved back from the road, {removed} left out (the road goes through them)")
 print(f"buildings: {len(buildings)} kept; kinds {sorted((k, sum(1 for b in buildings if b[0] == k)) for k in set(b[0] for b in buildings))}")
 
-# ---------------------------------------------------------------- trees: forests, hedges, orchards, and what stands alone
+# ---------------------------------------------------------------- cemeteries
+# Their outlines: the game puts up their walls and their graves. Along the inside of the wall of those near the
+# road, cypresses, drawn from a die of their own (the other trees are drawn as they always were).
+cemeteries = []
+for ring in SRC.cemeteries():
+    if ring[0] != ring[-1]: ring = ring + [ring[0]]
+    if area_of(ring) < 100 or not SRC.on_the_grid(*middle_of(ring)): continue
+    cemeteries.append(ring)
+print(f"cemeteries: {len(cemeteries)}")
+
 def canopy(x, z): return sample(MNS, x, z) - sample(MNT, x, z)
 trees = []                                            # x, z, height, kind
 for j in range(NZ):
@@ -1350,6 +1431,23 @@ if len(trees) > TREES:
     trees = [t for t, near in zip(trees, first) if near or random.random() < share]
     print(f"trees: {planted} is too many, {len(trees)} kept")
 print(f"trees: {len(trees)} ({forest_trees} in woods and scrub, {hedge_trees} in hedges, {lone} standing alone)")
+cypresses = 0
+for ring in cemeteries:
+    cx, cz = middle_of(ring)
+    if distance_class(cx, cz) > 900: continue
+    die = random.Random(int(cx * 10) * 7919 + int(cz * 10))
+    clockwise = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:])) < 0
+    for a, b in zip(ring, ring[1:]):
+        d = math.dist(a, b)
+        if d < 6: continue
+        ux, uz = (b[0] - a[0]) / d, (b[1] - a[1]) / d
+        nx_, nz_ = (-uz, ux) if not clockwise else (uz, -ux)               # into the cemetery
+        for k in range(int(d // 14)):
+            t = (k + 0.5) * d / int(d // 14)
+            x, z = a[0] + ux * t + nx_ * 1.8, a[1] + uz * t + nz_ * 1.8
+            if inside([ring], x, z):
+                trees.append((x, z, 7.0 + 4.0 * die.random(), CONIFER)); cypresses += 1
+print(f"cemeteries: {cypresses} cypresses along their walls")
 
 # ---------------------------------------------------------------- the other roads, the streams, what stands out
 roads, dropped = [], 0
@@ -1442,6 +1540,19 @@ for points, width in SRC.streams():
     streams_moved += 1 if moved else 0
     if len(points) > 1:
         roads.append({"kind": 4, "width": width, "points": [[round(x, 1), round(z, 1)] for x, z in points]})
+# ---------------------------------------------------------------- the railways
+def bed_half(tracks): return 1.7 + (tracks - 1) * 2.0          # half the width of a railway's ballast (crates/world)
+railways = []
+for rail in railways_known:
+    if not any(SRC.on_the_grid(p[0], p[1]) for p in rail["points"]): continue
+    piece = {"points": [[round(p[0], 1), round(p[1], 1)] for p in rail["points"]]}
+    if rail["tracks"] > 1: piece["tracks"] = rail["tracks"]
+    if rail["electric"]: piece["electric"] = True
+    if rail["narrow"]: piece["narrow"] = True
+    if rail["above"] > 0 and all(p[2] is not None for p in rail["points"]): piece["heights"] = [round(p[2] - BASE, 2) for p in rail["points"]]
+    railways.append(piece)
+print(f"railways: {len(railways)} pieces, {sum(math.dist(a, b) for r in railways for a, b in zip(r['points'], r['points'][1:])) / 1000:.1f} km "
+      f"({sum(1 for r in railways if 'heights' in r)} on a bridge, from {rail_decks} with a deck)")
 print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn ({sum(1 for r in roads if 'heights' in r)} on a bridge, from {side_decks} pieces with a deck), {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
 # ---------------------------------------------------------------- trees keep off the ways, the streams and the water
@@ -1455,6 +1566,10 @@ def foot(height, kind):
     if kind == OLIVE_TREE: return min(0.5 * height, 2.0)
     return 0.6
 way_parts = Hash(25.0)
+for rail in railways:
+    if "heights" in rail: continue
+    for a, b in zip(rail["points"], rail["points"][1:]):
+        for x, z in densify([a, b], 12.0): way_parts.add(x, z, (a, b, bed_half(rail.get("tracks", 1)) + 1.5))
 for way in roads:
     if "heights" in way: continue                    # a bridge: what stands under it stays
     reach = way["width"] / 2 + (1.0 if way["kind"] in (0, 1) else 0.6)
@@ -1610,5 +1725,7 @@ if any(profile): route["profiles"] = [[i, k] for i, k in enumerate(profile) if i
 if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway) if i == 0 or w != carriageway[i - 1]]
 # Where the road is on a bridge: from a point of the line to another (to one before it, round the start of a loop).
 if bridges: route["bridges"] = [{"from": first, "to": last} for first, last in bridges]
+if railways: route["railways"] = railways
+if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")
