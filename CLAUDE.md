@@ -41,7 +41,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `scripts/tests/` holds that: the importer is run on a village that does
   not exist, built as France's data would describe it, and has to write
   the route kept there again; `scripts/route-diff.py` says what a change
-  moved in a real route);
+  moved in a real route). A bridge is decided whole, from bank to bank,
+  over something well below its ends (over a stream in a pipe it is a
+  road); its deck is the surface model's where that sees it, else as high
+  as clears what it crosses (`deck_of`), and the road is moved near its
+  ends to meet it gently; a tunnel is never taken for a bridge;
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.
@@ -52,7 +56,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`Profile`, said by the file or two lanes), where another way opens
   onto it (`Mouth`), and the strips beside it (`Route::beside`: one for a
   car to pull over on a single lane, one for people, one for parked cars,
-  which share no ground). A new thing a file may say is optional, and a
+  which share no ground). On a bridge (`Route::bridges`, `on_bridge`) the
+  road has a kerb and a footway up to a parapet (`deck_half_width_at`),
+  nowhere to park nor to pull over, no tree near it, and nothing opens
+  onto it. A new thing a file may say is optional, and a
   file that does not say it is read, drawn and ridden exactly as before.
 - `crates/net`: API types and the rules both sides enforce (user names,
   passwords, versions). No I/O. The server answers in English with an
@@ -205,6 +212,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   profile. Power lines are cut where they leave the world, hang from
   pylons whose arms are across the line, sag between them and keep clear
   of the ground; a pylon the data leaves out is never set on a road.
+  `bridge.rs` holds up the road where the route says it is on a bridge:
+  the deck's sides and underside (as thick as the importer reckoned),
+  parapets, piers never on a way nor in the middle of a stream, and an
+  abutment at each end; nothing is placed by the road there, and what
+  passes under (a stream, a towpath) is drawn under it. Another road's
+  bridge (a way with heights) gets a lighter one.
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
   windows and cars as the rider goes, and the bike's own lamps (the rear

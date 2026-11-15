@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod args;
+pub mod bridge;
 pub mod clock;
 pub mod config;
 pub mod daylight;

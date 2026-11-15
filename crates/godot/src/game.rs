@@ -601,6 +601,13 @@ impl INode3D for RustineGame {
                 Vec3::new(0.0, 2.0, 0.0),
                 Vec3::new(a.cos() * 95.0, 42.0, a.sin() * 70.0),
             )
+        } else if let Some(route) = route.as_ref().filter(|_| on_road && self.args.aside) {
+            // From beside the road, a little behind, at a walker's height
+            // on the ground: a bridge, as seen from the bank.
+            let target = pose.position + pose.forward * 10.0;
+            let at = pose.position - pose.forward * 30.0 + pose.outward * 45.0;
+            let wanted = at.with_y(route.grid.height(at.x, at.z) + 1.7);
+            (target, wanted)
         } else if on_road && self.args.high {
             // From high above and behind: the country the road crosses.
             let target = pose.position + pose.forward * 260.0;
@@ -625,7 +632,7 @@ impl INode3D for RustineGame {
         };
         // Gliding there; but a jump is a cut, not a flight through the
         // houses.
-        let cut = if on_road && !self.args.high {
+        let cut = if on_road && !self.args.high && !self.args.aside {
             ROAD_CUT
         } else {
             CUT

@@ -80,6 +80,10 @@ pub struct Args {
     /// crosses.
     #[arg(long, hide = true)]
     pub high: bool,
+    /// Look at the ride from beside the road, low on the ground: to see a
+    /// bridge from the bank.
+    #[arg(long, hide = true)]
+    pub aside: bool,
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,

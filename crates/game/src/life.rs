@@ -1044,7 +1044,7 @@ pub struct Built<'a> {
 }
 
 impl<'a> Built<'a> {
-    fn of(route: &'a Route) -> Self {
+    pub(crate) fn of(route: &'a Route) -> Self {
         let mut squares: HashMap<(i32, i32), Vec<&Building>> = HashMap::new();
         for building in &route.buildings {
             if let Some(first) = building.2.first() {
@@ -1237,8 +1237,8 @@ pub fn still(route: &Route) -> FlatMesh {
 /// Whether something may stand at `p`, `out` metres from the middle of
 /// the road at its point `k`, on the `side` it is on: beyond where people
 /// walk however the road goes from there and wherever it comes back,
-/// away from houses, not at the mouth of a side road, on no other way and
-/// not in water.
+/// away from houses, not at the mouth of a side road, on no other way, not
+/// in water, and not on a bridge.
 pub fn by_the_road(
     route: &Route,
     line: &Line,
@@ -1249,8 +1249,10 @@ pub fn by_the_road(
     p: Vec2,
 ) -> bool {
     let beside = route.beside(k);
-    line.off(p.x, p.y)
-        .is_none_or(|(d, ..)| d >= beside.walk.1 + 0.2)
+    !route.on_bridge(k)
+        && line
+            .off(p.x, p.y)
+            .is_none_or(|(d, ..)| d >= beside.walk.1 + 0.2)
         && !(k.saturating_sub(3)..=k + 3).any(|at| route.in_mouth(at, side))
         && !built.within(p, 12.0)
         && !ways.within(p.x, p.y, |way| Some(way.width / 2.0 + 0.6))

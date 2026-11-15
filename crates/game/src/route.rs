@@ -731,6 +731,9 @@ pub fn road(route: &Route) -> FlatMesh {
     let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
     let kind = |k: usize| route.profiles[k.min(route.profiles.len() - 1)];
     let street = |k: usize| route.street_at(k);
+    // A street has a kerb and a pavement, and a bridge a kerb and a footway
+    // up to its parapet (`bridge::deck`).
+    let walkway = |k: usize| street(k) || route.on_bridge(k);
     // Where another road opens onto this one, from a point of the line
     // to the next: its mouth takes the place of what lies beside the
     // road and of the edge line (`ways` draws it).
@@ -770,11 +773,12 @@ pub fn road(route: &Route) -> FlatMesh {
             route.closed,
             |k| beyond(k, 0.0, shoulder(k)),
             lifts(0.03, -0.1),
-            |k| (!street(k) && !open(k, side)).then(|| beside(k)),
+            |k| (!walkway(k) && !open(k, side)).then(|| beside(k)),
         );
         // A street: its kerb, its pavement up to where the houses may
-        // stand, and the side of it, down to the ground.
-        let here = |k: usize| street(k) && !open(k, side);
+        // stand, and the side of it, down to the ground. A bridge: its kerb
+        // and its footway.
+        let here = |k: usize| walkway(k) && !open(k, side);
         band_by(
             &mut m,
             &points,
@@ -797,7 +801,7 @@ pub fn road(route: &Route) -> FlatMesh {
             route.closed,
             |k| beyond(k, shoulder(k), shoulder(k) + 0.1),
             lifts(PAVEMENT_UP_M, -0.1),
-            |k| here(k).then_some(brighten(pavement, 0.9)),
+            |k| (here(k) && !route.on_bridge(k)).then_some(brighten(pavement, 0.9)),
         );
     }
     band_by(
@@ -1008,10 +1012,14 @@ pub fn ways(route: &Route) -> FlatMesh {
     // asphalt and its shoulder, and `more` beyond them. Negative outside.
     // Beyond the two ends of a road that has ends, nothing is the road's:
     // what goes on from there is drawn up to it.
-    let kept = |p: Vec2, more: f32| {
+    // Nor is anything well under its bridge: a way goes on under it.
+    let kept = |p: Vec2, y: f32, more: f32| {
         let Some((d, k, _)) = line.off(p.x, p.y) else {
             return -1e3;
         };
+        if route.on_bridge(k) && y < route.line[k][2] - 2.0 {
+            return -1e3;
+        }
         if !route.closed && (k == 0 || k == last) {
             let ahead = (p - Vec2::new(route.line[k][0], route.line[k][1])).dot(heading(route, k));
             if (k == 0 && ahead < 0.0) || (k == last && ahead > 0.0) {
@@ -1045,19 +1053,7 @@ pub fn ways(route: &Route) -> FlatMesh {
             band(&mut m, &points, false, -half, half, [lift, lift], |_| {
                 Some(color)
             });
-            // A bridge has sides.
-            let rail = rgb(0xc9c2b2);
-            for edge in [-half - 0.25, half] {
-                band(
-                    &mut m,
-                    &points,
-                    false,
-                    edge,
-                    edge + 0.25,
-                    [lift + 0.9, lift + 0.9],
-                    |_| Some(rail),
-                );
-            }
+            crate::bridge::side_deck(&mut m, route, &points, half, lift);
             continue;
         }
         // What of it is to be drawn, stretch by stretch, and whether each
@@ -1070,14 +1066,19 @@ pub fn ways(route: &Route) -> FlatMesh {
             // Another road keeps a step further back: its mouth starts
             // there.
             let more = if way.kind == Way::ROAD { 0.6 } else { 0.0 };
-            let inside: Vec<f32> = flat.iter().map(|p| kept(*p, more)).collect();
+            let inside: Vec<f32> = flat
+                .iter()
+                .zip(&points)
+                .map(|(p, at)| kept(*p, at.y, more))
+                .collect();
             // The point between two of the way where the road's own
             // ground begins.
             let cut = |on: usize, off: usize| {
                 let (mut a, mut b) = (0.0, 1.0);
                 for _ in 0..12 {
                     let middle = (a + b) / 2.0;
-                    if kept(flat[on].lerp(flat[off], middle), more) > 0.0 {
+                    let y = points[on].y + (points[off].y - points[on].y) * middle;
+                    if kept(flat[on].lerp(flat[off], middle), y, more) > 0.0 {
                         a = middle;
                     } else {
                         b = middle;
@@ -1138,9 +1139,13 @@ pub fn ways(route: &Route) -> FlatMesh {
                 });
             }
             for (k, pair) in edges.windows(2).enumerate() {
-                // A stream goes under the road, never over it.
+                // A stream goes under the road, never over it; under a
+                // bridge, it is seen.
                 let middle = (ground_of(stretch[k]) + ground_of(stretch[k + 1])) / 2.0;
-                if stream && road.covers(middle, half) {
+                let bridged = line
+                    .off(middle.x, middle.y)
+                    .is_some_and(|(_, k, _)| route.on_bridge(k));
+                if stream && !bridged && road.covers(middle, half) {
                     continue;
                 }
                 m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
@@ -2418,6 +2423,7 @@ impl World {
             ("ground", terrain_in(route, slabs, look)),
             ("road", road(route)),
             ("ways", ways(route)),
+            ("bridges", crate::bridge::bridges(route)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),
             ("landmarks", landmarks(route)),
