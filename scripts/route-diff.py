@@ -5,7 +5,7 @@
 
 For whoever changes import-route.py and imports a route again: a change that was not meant to touch the trees
 must leave `trees` alone. Lists are compared entry by entry; for the terrain, cell by cell; the road's line
-point by point, saying where along it (in km) it moved. Then the bridges of both, and the other roads by kind
+point by point against the old line, saying where along it (in km) it moved. Then the bridges of both, and the other roads by kind
 (on a bridge: with heights of their own).
 """
 import base64, json, math, struct, sys
@@ -34,20 +34,37 @@ for key in sorted(set(old) | set(new)):
                 say(f"grid.{inner}: {moved} of {len(x)} differ" + ("" if len(x) == len(y) else f" (and {len(x)} became {len(y)})"))
             else:
                 say(f"grid.{inner}: {x!r} -> {y!r}")
-    elif key == "line" and isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
-        # Where along the road it moved, and how much: in heights, stretch by stretch.
-        step = (old.get("length") or 0) / max(len(a) - (0 if old.get("closed") else 1), 1)
-        # A route whose length changed by a few centimetres has every point a little further along: that is no move.
-        moved = [k for k, (p, q) in enumerate(zip(a, b)) if abs(p[2] - q[2]) > 0.05 or math.dist(p[:2], q[:2]) > 0.05]
-        say(f"line: {len(moved)} of {len(a)} points moved, by {max((abs(a[k][2] - b[k][2]) for k in moved), default=0):.2f} m at most")
+    elif key == "line" and isinstance(a, list) and isinstance(b, list) and a and b:
+        # Where along the road it moved, and how much: each new point against the old line where it is nearest (a
+        # loop that starts a little further along has every point a little further along, which is no move), in
+        # plan and in height, stretch by stretch.
+        step = (new.get("length") or 0) / max(len(b) - (0 if new.get("closed") else 1), 1)
+        ratio = (len(a) - 1) / max(len(b) - 1, 1)
+        def against_old(i, p):
+            best = None
+            around = int(i * ratio)
+            for k in range(around - 8, around + 8):
+                if not (0 <= k < len(a) - 1) and not old.get("closed"): continue
+                u, v = a[k % len(a)], a[(k + 1) % len(a)]
+                dx, dz = v[0] - u[0], v[1] - u[1]
+                t = max(0.0, min(1.0, ((p[0] - u[0]) * dx + (p[1] - u[1]) * dz) / (dx * dx + dz * dz or 1e-9)))
+                d = math.hypot(p[0] - u[0] - dx * t, p[1] - u[1] - dz * t)
+                if best is None or d < best[0]: best = (d, p[2] - (u[2] + (v[2] - u[2]) * t))
+            return best or (0.0, 0.0)
+        moves = [against_old(i, p) for i, p in enumerate(b)]
+        # (In plan, a point slid along a bend is a few centimetres off the old line's chords.)
+        moved = [i for i, (d, dy) in enumerate(moves) if d > 0.2 or abs(dy) > 0.05]
+        say(f"line: {len(moved)} of {len(b)} points moved, by {max((abs(moves[i][1]) for i in moved), default=0):.2f} m at most in height"
+            f" and {max((moves[i][0] for i in moved), default=0):.2f} m in plan")
         stretches, start = [], None
         for k, n in zip(moved, moved[1:] + [None]):
             start = k if start is None else start
             if n is None or n > k + 1:
                 stretches.append((start, k)); start = None
         for first, last in stretches[:20]:
-            most = max((b[k][2] - a[k][2] for k in range(first, last + 1)), key=abs)
-            print(f"    km {first * step / 1000:.2f}..{last * step / 1000:.2f}: {most:+.2f} m at most")
+            most = max((moves[k][1] for k in range(first, last + 1)), key=abs)
+            aside = max(moves[k][0] for k in range(first, last + 1))
+            print(f"    km {first * step / 1000:.2f}..{last * step / 1000:.2f}: {most:+.2f} m at most, {aside:.2f} m aside")
         if len(stretches) > 20: print(f"    and {len(stretches) - 20} stretches more")
     elif isinstance(a, list) and isinstance(b, list):
         before = {}
