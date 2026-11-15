@@ -162,7 +162,8 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # Of a road it says what its data know, and None for what they do not: `lanes`, `measured` (the width of its
 # carriageway, when somebody measured it: `width` is never None, and is a guess without it), `oneway` (1 the way
 # its points go, -1 against them, 0 both ways), `street` (in a built-up place), `marked` (False: no line on
-# it), `foot` (no cars), and `usual`, what a road of its class is when nothing else is said.
+# it), `foot` (no cars), and `usual`, what a road of its class is when nothing else is said. `above` is 1 for a
+# bridge, -1 for a tunnel, 0 on the ground; a height of a point is None when it is not known.
 
 class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
@@ -234,10 +235,13 @@ class France:
     def roads(self):
         for f in self.load("route"):
             p = f["properties"]
-            yield {"points": [(*self.local(c[0], c[1]), c[2] if len(c) > 2 else None) for c in f["geometry"]["coordinates"]],
+            # The BD TOPO says -1000 for a height it does not know; its position is a number of levels, in text.
+            try: level = int(p.get("position_par_rapport_au_sol") or 0)
+            except ValueError: level = 0
+            yield {"points": [(*self.local(c[0], c[1]), c[2] if len(c) > 2 and c[2] > -999 else None) for c in f["geometry"]["coordinates"]],
                    "kind": self.ROADS.get(p.get("nature")),
                    "snap": p.get("nature") not in ("Type autoroutier", "Bretelle") and p.get("etat_de_l_objet") in (None, "En service"),
-                   "above": {None: 0, "0": 0}.get(p.get("position_par_rapport_au_sol"), -1 if str(p.get("position_par_rapport_au_sol")).startswith("-") else 1),
+                   "above": (level > 0) - (level < 0),
                    "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED),
                    "lanes": p.get("nombre_de_voies"), "measured": p.get("largeur_de_chaussee"),
                    "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
@@ -722,7 +726,7 @@ closed = math.dist(track[0], track[-1]) < 30
 roads_known = list(SRC.roads())
 for road in roads_known:
     # A bridge whose heights are not known: from the ground at one end to the ground at the other.
-    if road["above"] and any(p[2] is None for p in road["points"]):
+    if road["above"] > 0 and any(p[2] is None for p in road["points"]):
         points = road["points"]
         cum = [0.0]
         for a, b in zip(points, points[1:]): cum.append(cum[-1] + math.dist(a[:2], b[:2]))
@@ -739,7 +743,9 @@ for n, road in enumerate(roads_known):
         for i in range(k + 1):
             t = i / k
             y = None if a[2] is None or b[2] is None else a[2] + (b[2] - a[2]) * t
-            road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, road["above"], n))
+            # A route on a road in a tunnel is taken at the ground's height (a road that dips under a crossing
+            # while its side lanes stay up is the usual case): only a bridge has heights of its own.
+            road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y, ux, uz, max(road["above"], 0), n))
 
 dense = densify(track, 5.0)
 snapped, on_bridge, bridge_y, on_way, on_road = [], [], [], [], []
@@ -790,8 +796,7 @@ while i < len(surface):
     if j - i < 8 and i > 0: surface[i:j] = [surface[i - 1]] * (j - i)
     i = j
 off_asphalt = sum(1 for s in surface if s != PAVED)
-# A bridge is one when its deck is well above the ground, a tunnel when it is well under: over a stream in a
-# pipe, the road is on the ground.
+# A bridge is one when its deck is well above the ground: over a stream in a pipe, the road is on the ground.
 bridge_at = [by if by is not None and (by - sample(MNT, x, z)) * side > 1.0 else None for (x, z), (by, side) in zip(pts, bridge_at)]
 # Heights: the terrain's, the road's own on a bridge; then smoothed, as a road is.
 raw_y = [by if by is not None else sample(MNT, x, z) for (x, z), by in zip(pts, bridge_at)]
@@ -1069,9 +1074,9 @@ print(f"trees: {len(trees)} ({forest_trees} in woods and scrub, {hedge_trees} in
 roads, dropped = [], 0
 for road in roads_known:
     kind = road["kind"]
-    if kind is None: continue
+    if kind is None or road["above"] < 0: continue                      # what goes through a tunnel is not seen
     width = float(road["width"] or {0: 5.0, 1: 8.0, 2: 3.0, 3: 1.2}[kind])
-    own = road["above"] and all(p[2] is not None for p in road["points"])     # a bridge: its own heights, not the ground's
+    own = road["above"] > 0 and all(p[2] is not None for p in road["points"])     # a bridge: its own heights, not the ground's
     # Every four metres, with its height: is the road under the route there?
     dense = [road["points"][0]]
     for a, b in zip(road["points"], road["points"][1:]):

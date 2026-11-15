@@ -12,7 +12,7 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   street (`urbain`, 5 m), then a single lane of 3.5 m;
 - a side street that ends on the road, a lane with one direction that ends on that street, a road that shares
   forty metres with the ridden one and leaves it at a shallow angle, a track that crosses, a path that ends at
-  the road;
+  the road, a road that goes under it in a tunnel (whose heights the data do not know: -1000);
 - a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it, a hedge
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
@@ -89,7 +89,10 @@ ROADS = [
     ("shallow", "Route à 1 chaussée", [(150, 0), (170, 0), (190, 0), (230, -8), (270, -22), (330, -60), (380, -120)], {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"}),
     ("track", "Chemin", [(-250, -150), (-250, -60), (-250, 0), (-250, 60), (-250, 150)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
     ("path", "Sentier", [(60, 140), (60, 80), (60, 30), (60, 1)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
+    ("tunnel", "Route à 1 chaussée", [(-360, -150), (-360, -60), (-360, 40)], {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "-1"}),
 ]
+# The heights the data give a road's points: the ground's, but where they are said here (-1000: not known).
+HEIGHTS = {"tunnel": -1000.0}
 STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)]
 WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
 ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
@@ -148,8 +151,8 @@ def point(properties, at): return feature(properties, "Point", lambert(*at))
 def layers():
     return {
         "route": [feature({"nature": nature, "etat_de_l_objet": "En service", "position_par_rapport_au_sol": "0", **properties},
-                          "LineString", [lambert(x, z) + [round(ground(x, z), 2)] for x, z in points])
-                  for _, nature, points, properties in ROADS],
+                          "LineString", [lambert(x, z) + [HEIGHTS.get(name, round(ground(x, z), 2))] for x, z in points])
+                  for name, nature, points, properties in ROADS],
         "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height}, ring)
                      for ring, nature, usage, height in BUILDINGS],
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),

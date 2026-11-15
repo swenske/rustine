@@ -171,6 +171,14 @@ class TheImporter(unittest.TestCase):
         shallow = next(way for way in self.route["roads"] if way["points"][-1] == [380.0, -120.0])
         self.assertLess(off(line, *shallow["points"][0]), 1.0)
 
+    def test_a_tunnel_is_never_a_bridge(self):
+        # The road that goes under the village's road in a tunnel, at heights the data do not know (-1000): it
+        # is not drawn, and nothing of it pulls anything down.
+        for way in self.route["roads"]:
+            self.assertFalse(all(abs(x + 360) < 1 for x, _ in way["points"]), "the road in the tunnel is drawn")
+            self.assertTrue(all(h > -5 for h in way.get("heights", [])), f"a way goes down to {min(way.get('heights', [0]))}")
+        self.assertTrue(all(p[2] > -5 for p in self.route["line"]))
+
     def test_the_road_is_not_drawn_twice(self):
         # The stretches of the ridden road are roads of the data too, the shortest ones included: none is
         # written as another road. What goes on beyond the two ends of the ride is.
