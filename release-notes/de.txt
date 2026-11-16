@@ -1,1 +1,2 @@
+Das Spiel startet im Vollbild (F11 für ein Fenster), und seine Menüs wachsen mit dem Bildschirm.
 Behoben: das Profil einer zweiten Strecke, ohne das Spiel neu zu starten gefahren.

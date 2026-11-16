@@ -15,6 +15,20 @@ const SIZES: [(u32, u32); 7] = [
     (3840, 2160),
 ];
 
+/// The height the menus and the HUD are drawn for: on a taller window
+/// they are drawn larger, as much larger as it is (never smaller).
+pub const UI_HEIGHT: f32 = 1080.0;
+
+/// How much larger the menus and the HUD are drawn on a window `height`
+/// pixels high: in full screen on a large screen they would otherwise
+/// shrink to nothing.
+pub fn ui_scale(height: u32) -> f32 {
+    let k = (height as f32 / UI_HEIGHT).clamp(1.0, 3.0);
+    // In twentieths: a few pixels more or less are not worth drawing
+    // everything again.
+    (k * 20.0).floor() / 20.0
+}
+
 pub fn sizes_for(screen: Option<(u32, u32)>) -> Vec<(u32, u32)> {
     SIZES
         .into_iter()
@@ -54,6 +68,16 @@ pub fn window_size(chosen: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> (f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menus_grow_with_the_screen() {
+        assert_eq!(ui_scale(900), 1.0);
+        assert_eq!(ui_scale(1080), 1.0);
+        assert_eq!(ui_scale(1440), 1.3);
+        assert_eq!(ui_scale(1600), 1.45);
+        assert_eq!(ui_scale(2160), 2.0);
+        assert_eq!(ui_scale(0), 1.0);
+    }
 
     #[test]
     fn window_sizes() {

@@ -49,7 +49,7 @@ use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
-use rustine_game::window::parse_size;
+use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{i18n, logfile, tr};
 use rustine_world::ROAD_HALF_WIDTH;
 use tracing::{debug, info, warn};
@@ -342,6 +342,25 @@ impl INode3D for RustineGame {
         }
         self.devices.stop();
         self.presence.leave();
+    }
+
+    /// F11, or Alt and Enter: the whole screen or a window, before the
+    /// menus see the key (Enter would press what has the focus).
+    fn input(&mut self, event: Gd<InputEvent>) {
+        let Ok(key) = event.try_cast::<InputEventKey>() else {
+            return;
+        };
+        let enter = matches!(key.get_keycode(), Key::ENTER | Key::KP_ENTER);
+        if key.is_pressed()
+            && !key.is_echo()
+            && (key.get_keycode() == Key::F11 || (enter && key.is_alt_pressed()))
+        {
+            let whole = !self.config.video.fullscreen;
+            self.apply(Action::Change(Change::Fullscreen(whole)));
+            if let Some(mut viewport) = self.base().get_viewport() {
+                viewport.set_input_as_handled();
+            }
+        }
     }
 
     fn unhandled_key_input(&mut self, event: Gd<InputEvent>) {
@@ -697,6 +716,13 @@ impl INode3D for RustineGame {
 
         self.signs
             .ride_on(route.as_deref(), self.session.road_m(), dt);
+        // The menus and the HUD as large as the window is high.
+        if let Some(mut window) = self.base().get_window() {
+            let scale = ui_scale(window.get_size().y.max(0) as u32);
+            if window.get_content_scale_factor() != scale {
+                window.set_content_scale_factor(scale);
+            }
+        }
         let size = self
             .base()
             .get_viewport()
@@ -1183,7 +1209,13 @@ impl RustineGame {
     /// the light's, for it to take.
     fn make_picture(&mut self) -> Picture {
         let video = self.config.video;
-        let asked = self.args.size.as_deref().and_then(parse_size);
+        // A capture is made in a window of its own size, whatever the
+        // settings say, for its pictures to be alike.
+        let asked = self.args.size.as_deref().and_then(parse_size).or(self
+            .args
+            .screenshot
+            .is_some()
+            .then_some(DEFAULT_SIZE));
         if let Some(mut window) = self.base().get_window() {
             crate::video::window(&mut window, &video, asked);
         }

@@ -1,1 +1,2 @@
+The game opens in full screen (F11 for a window), and its menus grow with the screen.
 Fixed: the profile of a second route ridden without restarting the game.

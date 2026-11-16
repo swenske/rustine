@@ -60,8 +60,15 @@ impl AntiAliasing {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
-    /// The whole screen, without a border.
+    /// The whole screen, without a border: what a first start has.
     pub fullscreen: bool,
+    /// The whole screen was given once to this file's player, whatever
+    /// the file said before (games up to 0.31 opened a window). Unlike
+    /// the other settings, a file that does not say it is not a first
+    /// start's: it is a file of before, whose player is given the whole
+    /// screen once ([`Config::read`]); their choice holds afterwards.
+    #[serde(default)]
+    pub whole_screen_given: bool,
     /// The window's size when it is not the whole screen; none is the
     /// game's own choice for the screen it is on.
     pub size: Option<(u32, u32)>,
@@ -86,7 +93,8 @@ pub struct Video {
 impl Default for Video {
     fn default() -> Self {
         Self {
-            fullscreen: false,
+            fullscreen: true,
+            whole_screen_given: true,
             size: None,
             vsync: true,
             anti_aliasing: AntiAliasing::Temporal,
@@ -257,11 +265,33 @@ fn path() -> Option<PathBuf> {
 }
 
 impl Config {
+    /// What this computer remembers; saved again when reading it changed
+    /// something ([`Config::read`]).
     pub fn load() -> Self {
-        path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let Some(text) = path().and_then(|p| std::fs::read_to_string(p).ok()) else {
+            return Self::default();
+        };
+        let (config, changed) = Self::read(&text);
+        if changed {
+            let _ = config.save();
+        }
+        config
+    }
+
+    /// Reads a file, and says whether what it holds now differs from what
+    /// it said: a file of before the whole screen was the game's (games
+    /// up to 0.31) is given it, once. A file that cannot be read is a
+    /// first start's.
+    pub fn read(text: &str) -> (Self, bool) {
+        let Ok(mut config) = serde_json::from_str::<Self>(text) else {
+            return (Self::default(), false);
+        };
+        let given = !config.video.whole_screen_given;
+        if given {
+            config.video.fullscreen = true;
+            config.video.whole_screen_given = true;
+        }
+        (config, given)
     }
 
     pub fn save(&self) -> Result<()> {
@@ -284,9 +314,9 @@ mod tests {
             serde_json::from_str(r#"{"language":"fr","low_graphics":true}"#).unwrap();
         assert_eq!(config.video, Video::default());
         assert!(config.low_graphics);
-        // A first start: a window, frames that wait for the screen.
+        // A first start: the whole screen, frames that wait for it.
         let video = Video::default();
-        assert!(!video.fullscreen && video.size.is_none() && video.vsync);
+        assert!(video.fullscreen && video.size.is_none() && video.vsync);
         assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
     }
 
@@ -303,6 +333,33 @@ mod tests {
         // It comes back as it was written.
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.video, video);
+    }
+
+    #[test]
+    fn the_whole_screen_is_given_once_to_who_had_a_window() {
+        // A file of 0.31, whose player kept the window of a first start
+        // then: the whole screen, once, and the file is to be saved.
+        let old = r#"{"token":"t","video":{"fullscreen":false,"size":[1920,1080],"bokeh":false}}"#;
+        let (config, changed) = Config::read(old);
+        assert!(changed);
+        assert!(config.video.fullscreen && config.video.whole_screen_given);
+        assert_eq!(config.video.size, Some((1920, 1080)));
+        assert!(!config.video.bokeh);
+        assert_eq!(config.token.as_deref(), Some("t"));
+        // The player goes back to a window: that holds.
+        let mut windowed = config.clone();
+        windowed.video.fullscreen = false;
+        let saved = serde_json::to_string(&windowed).unwrap();
+        let (again, changed) = Config::read(&saved);
+        assert!(!changed);
+        assert!(!again.video.fullscreen);
+        assert_eq!(again, windowed);
+        // A file without video settings: a first start's, the whole
+        // screen, nothing to save for it.
+        let (bare, changed) = Config::read(r#"{"language":"fr"}"#);
+        assert!(!changed && bare.video.fullscreen);
+        // A file that cannot be read: a first start.
+        assert_eq!(Config::read("{"), (Config::default(), false));
     }
 
     #[test]
@@ -373,10 +430,9 @@ mod tests {
     fn the_settings_of_a_game_that_traced_rays_are_read() {
         // What 0.26 kept of rays and DLSS, which this game has not: the
         // rest of the video settings, and of the file, holds.
-        let config: Config = serde_json::from_str(
+        let (config, _) = Config::read(
             r#"{"token":"t","video":{"bokeh":false,"ray_tracing":true,"dlss":"quality","dlss_ray_reconstruction":true}}"#,
-        )
-        .unwrap();
+        );
         assert_eq!(config.token.as_deref(), Some("t"));
         assert!(!config.video.bokeh);
         assert_eq!(
