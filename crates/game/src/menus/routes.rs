@@ -111,7 +111,7 @@ pub struct RoutesPage {
 
 impl Menus {
     pub fn routes_page(&self, demo: bool) -> RoutesPage {
-        let with_account = !demo && self.user.is_some() && self.tried_from.is_none();
+        let with_account = self.with_account(demo);
         let back = if with_account {
             Some(Screen::Menu)
         } else {

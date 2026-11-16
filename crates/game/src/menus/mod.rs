@@ -11,6 +11,7 @@ pub mod locker;
 pub mod rides;
 pub mod routes;
 pub mod settings;
+pub mod tabs;
 pub mod update;
 
 use std::sync::Mutex;
@@ -59,10 +60,13 @@ pub enum Screen {
     Register,
     /// Where an account that cannot log in yet stands.
     Account,
+    /// The home page of an account.
     Menu,
     /// Where to ride: the velodrome, or one of this computer's routes,
     /// country by country.
     Routes,
+    /// The rider's rides, the latest first.
+    Rides,
     /// The Vestiaire: the rider's colours and the cyclist's weight.
     Locker,
     /// One of the rider's rides, looked at closely.
@@ -345,7 +349,7 @@ impl Menus {
     pub fn fetch_rides(&mut self, token: String) {
         let server = self.server.clone();
         self.run_quietly(move || {
-            Reply::Rides(Client::new(&server).activities(&token, rides::LATEST))
+            Reply::Rides(Client::new(&server).activities(&token, rides::LISTED))
         });
     }
 
@@ -353,6 +357,9 @@ impl Menus {
     pub fn open_ride(&mut self, ride: ActivitySummary, token: Option<String>) {
         let (server, id) = (self.server.clone(), ride.id);
         self.rides.shown = Some(rides::Shown::new(ride));
+        if matches!(self.screen, Screen::Menu | Screen::Rides) {
+            self.rides.back = Some(self.screen);
+        }
         self.error = None;
         self.screen = Screen::Activity;
         if let Some(token) = token {
@@ -609,7 +616,7 @@ impl Menus {
                     latest.retain(|ride| ride.id != id);
                 }
                 self.rides.shown = None;
-                self.screen = Screen::Menu;
+                self.screen = self.rides.back.take().unwrap_or(Screen::Menu);
                 // The list has room for an older one.
                 if let Some(token) = config.token.clone() {
                     self.fetch_rides(token);
@@ -666,14 +673,22 @@ impl Menus {
 
 /// Screens that otherwise take a server and an account in the right
 /// state to reach, to look at them (`--preview`, development builds):
-/// `locker`, `routes`, `video`, `trainer`, `rides`, `activity`,
-/// `settings`, `settings-new`, `settings-video`, `directory`,
-/// `register`, `unverified`, `pending`. Says whether it was one.
+/// `locker`, `routes`, `video`, `trainer`, `home` (or `rides`),
+/// `rides-list`, `activity`, `settings`, `settings-new`,
+/// `settings-video`, `directory`, `register`, `unverified`, `pending`.
+/// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
     pub fn preview(&mut self, screen: &str, found: &mut Vec<Found>) -> bool {
         match screen {
-            "locker" => self.screen = Screen::Locker,
+            "locker" => {
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.screen = Screen::Locker;
+            }
             "loading" => {
                 self.loading = Loading {
                     route: Some(("La corniche".to_string(), 43_800.0, 513.0)),
@@ -713,7 +728,8 @@ impl Menus {
                 self.settings.back = Some(Screen::Connect);
                 self.screen = Screen::Settings;
             }
-            "rides" | "activity" | "settings" | "settings-new" | "settings-video" => {
+            "home" | "rides" | "rides-list" | "activity" | "settings" | "settings-new"
+            | "settings-video" => {
                 // Somebody who rode, on a server that kept it and has an
                 // application at Strava.
                 self.rides = rides::preview();
@@ -731,7 +747,8 @@ impl Menus {
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = match screen {
-                    "rides" => Screen::Menu,
+                    "home" | "rides" => Screen::Menu,
+                    "rides-list" => Screen::Rides,
                     "activity" => Screen::Activity,
                     _ => Screen::Settings,
                 };

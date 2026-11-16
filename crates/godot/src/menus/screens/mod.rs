@@ -1,0 +1,486 @@
+//! Each screen's page: an account's in the frame of the bar
+//! ([`ui::Shell`], `bar.rs`), the rest in a panel in the middle
+//! ([`ui::Panel`]). This module chooses the frame and holds what the pages
+//! share.
+
+mod account;
+mod bar;
+mod home;
+mod locker;
+mod rides;
+mod routes;
+mod settings;
+mod update;
+
+use godot::builtin::Vector2;
+use godot::classes::control::{MouseFilter, SizeFlags};
+use godot::classes::{Button, ColorRect, HBoxContainer, ProgressBar, VBoxContainer};
+use godot::obj::{Gd, NewAlloc};
+use rustine_game::api::is_unencrypted;
+use rustine_game::config::Config;
+use rustine_game::devices::Devices;
+use rustine_game::i18n::{self, Lang, t};
+use rustine_game::menus::settings::Tab;
+use rustine_game::menus::{Menus, Screen};
+use rustine_game::route::Found;
+use rustine_game::tr;
+use rustine_game::update::{Stage, Updater};
+
+use super::ui::{
+    Actions, ERROR, Frame, LINE, Panel, SOFT, TEXT, button, link, rgb, row, strong, style, text,
+    word,
+};
+use super::{Action, Field};
+
+/// What a screen is drawn from.
+pub struct Context<'a> {
+    pub menus: &'a Menus,
+    pub config: &'a Config,
+    pub devices: &'a Devices,
+    pub found: &'a [Found],
+    /// The server's routes being fetched: how many are done, of how many.
+    pub fetching: Option<(usize, usize)>,
+    pub demo: bool,
+    /// The previous run ended in a panic.
+    pub crashed: bool,
+    /// Rides this computer still holds for the server.
+    pub waiting: usize,
+    /// The screen's size, for the window sizes it has room for.
+    pub screen: Option<(u32, u32)>,
+    /// The graphics card, as its driver names it.
+    pub gpu: String,
+    /// `--low`: the light mode, whatever the settings say.
+    pub low_forced: bool,
+    pub updater: &'a Updater,
+    /// Seconds since 1970, for the rides of the week.
+    pub now: i64,
+}
+
+impl Context<'_> {
+    /// What the page shows, in a word: the page is built again when it
+    /// changes. What is typed is not in it: the fields show it already;
+    /// nor the devices, which show in a corner of their own.
+    pub fn signature(&self) -> String {
+        let m = self.menus;
+        let u = self.updater;
+        let stage = match &u.stage {
+            Stage::Idle => "idle".to_string(),
+            Stage::Available(offer) => format!("available {}", offer.version),
+            Stage::Offered(offer) => format!("offered {}", offer.version),
+            Stage::Downloading { received, .. } => format!("downloading {}", received / 524_288),
+            Stage::Installing { percent, .. } => format!("installing {percent}"),
+            Stage::Ready(_) => "ready".to_string(),
+            Stage::Failed { reason, .. } => format!("failed {reason}"),
+        };
+        let mut s = stage + "|";
+        s += &format!(
+            "{:?}|{}|{:?}|{:?}|{:?}|{}|{:?}|{}|{}|{:?}|{}|{}|{:?}|{}|{}",
+            m.screen,
+            m.busy(),
+            m.error,
+            m.notice,
+            m.user
+                .as_ref()
+                .map(|u| (&u.username, &u.display_name, u.is_admin)),
+            m.server_info.as_ref().map_or("", |i| i.name.as_str()),
+            m.account_state,
+            m.directory.len(),
+            m.other_server,
+            self.fetching,
+            self.found.len(),
+            self.waiting,
+            self.config.routes_sort,
+            i18n::language().code(),
+            m.requests,
+        );
+        if m.screen == Screen::Loading {
+            let l = &m.loading;
+            // Every two hundredths: no more pages than the bar shows.
+            s += &format!("|{:?}|{:?}|{}", l.route, l.step, (l.share * 50.0).round());
+        }
+        if m.screen == Screen::Settings {
+            let s2 = &m.settings;
+            s += &format!(
+                "|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{:?}|{:?}",
+                s2.tab,
+                s2.connections,
+                s2.failed,
+                s2.linking,
+                self.config.video,
+                self.config.low_graphics,
+                self.config.trainer.resistance,
+                self.config.ambiance,
+                self.devices.trainer,
+                self.devices.control,
+            );
+        }
+        if m.screen == Screen::Activity
+            && let Some(shown) = &m.rides.shown
+        {
+            s += &format!(
+                "|{}|{}|{:?}|{}|{:?}|{:?}",
+                shown.summary.id,
+                shown.detail.is_some(),
+                shown.failed,
+                shown.confirm,
+                shown.notice,
+                shown.summary.strava,
+            );
+        }
+        if m.screen == Screen::Locker {
+            s += &format!("|{:?}|{:?}", self.config.appearance, self.config.weight_kg);
+        }
+        if matches!(m.screen, Screen::Menu | Screen::Rides) {
+            match &m.rides.latest {
+                Some(list) => {
+                    for ride in list {
+                        s += &format!("|{}:{}", ride.id, ride.title);
+                    }
+                }
+                None => s += &format!("|{}", m.rides.failed),
+            }
+        }
+        s
+    }
+
+    /// Whether the page is an account's, in the frame of the bar: the
+    /// routes are in it without an account too, with a bar of their own.
+    fn in_shell(&self) -> bool {
+        let m = self.menus;
+        match m.screen {
+            Screen::Routes => true,
+            Screen::Menu | Screen::Rides | Screen::Locker | Screen::Activity | Screen::Settings => {
+                m.with_account(self.demo)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A field to type in, which takes the focus back when the page is built
+/// again.
+#[allow(clippy::too_many_arguments)]
+fn input(
+    body: &mut Gd<VBoxContainer>,
+    actions: &Actions,
+    field: Field,
+    label: &str,
+    value: &str,
+    secret: bool,
+    hint: &str,
+    submit: Option<Action>,
+) {
+    super::ui::field(
+        body,
+        label,
+        value,
+        secret,
+        hint,
+        &format!("{field:?}"),
+        actions,
+        move |text| Action::Typed(field, text),
+        submit,
+    );
+}
+
+/// A button on two lines: a name, and under it, smaller, what there is to
+/// know about it.
+fn line(name: &str, detail: &str, actions: &Actions, action: Action) -> Gd<Button> {
+    let mut b = button("", true, actions, action);
+    let mut column = VBoxContainer::new_alloc();
+    column.add_theme_constant_override("separation", 2);
+    column.set_mouse_filter(MouseFilter::IGNORE);
+    let mut first = strong(name, 18, TEXT);
+    first.set_clip_text(true);
+    let mut second = word(detail, 14, SOFT);
+    second.set_clip_text(true);
+    column.add_child(&first);
+    column.add_child(&second);
+    let wanted = column.get_combined_minimum_size();
+    b.add_child(&column);
+    // The whole button, but for its margins.
+    column.set_anchors_preset(godot::classes::control::LayoutPreset::FULL_RECT);
+    column.set_offset(godot::builtin::Side::LEFT, 16.0);
+    column.set_offset(godot::builtin::Side::TOP, 10.0);
+    column.set_offset(godot::builtin::Side::RIGHT, -16.0);
+    column.set_offset(godot::builtin::Side::BOTTOM, -10.0);
+    b.set_custom_minimum_size(Vector2::new(0.0, wanted.y + 20.0));
+    b.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    b
+}
+
+/// A cell of a table: its words, and its width (none: what is left).
+pub struct Cell {
+    pub words: String,
+    pub width: Option<f32>,
+    pub strong: bool,
+}
+
+pub fn cell(words: impl Into<String>, width: Option<f32>) -> Cell {
+    Cell {
+        words: words.into(),
+        width,
+        strong: false,
+    }
+}
+
+/// The first cell of a row, in bold.
+pub fn name_cell(words: impl Into<String>) -> Cell {
+    Cell {
+        words: words.into(),
+        width: None,
+        strong: true,
+    }
+}
+
+/// The head of a table's columns.
+fn table_head(cells: &[Cell]) -> Gd<HBoxContainer> {
+    let mut head = row();
+    head.add_theme_constant_override("separation", 12);
+    let mut pad = godot::classes::Control::new_alloc();
+    pad.set_custom_minimum_size(Vector2::new(4.0, 0.0));
+    head.add_child(&pad);
+    for c in cells {
+        let mut label = strong(&c.words, 13, SOFT);
+        match c.width {
+            Some(width) => label.set_custom_minimum_size(Vector2::new(width, 0.0)),
+            None => label.set_h_size_flags(SizeFlags::EXPAND_FILL),
+        }
+        head.add_child(&label);
+    }
+    // As far from the right as a row's cells are.
+    let mut pad = godot::classes::Control::new_alloc();
+    pad.set_custom_minimum_size(Vector2::new(4.0, 0.0));
+    head.add_child(&pad);
+    head
+}
+
+/// A row of a table: a button as wide as the table, its cells in it; the
+/// one `chosen` on paper.
+fn table_row(cells: &[Cell], chosen: bool, actions: &Actions, action: Action) -> Gd<Button> {
+    let mut b = button("", true, actions, action);
+    let words = if chosen {
+        super::ui::paint(&mut b, super::ui::PAPER, 0xefe6d6, rgb(super::ui::INK));
+        super::ui::INK
+    } else {
+        for name in ["normal", "disabled"] {
+            b.add_theme_stylebox_override(
+                name,
+                &style(
+                    godot::builtin::Color::from_rgba(0.0, 0.0, 0.0, 0.0),
+                    10,
+                    9.0,
+                ),
+            );
+        }
+        TEXT
+    };
+    let mut cells_row = HBoxContainer::new_alloc();
+    cells_row.add_theme_constant_override("separation", 12);
+    cells_row.set_mouse_filter(MouseFilter::IGNORE);
+    for c in cells {
+        let mut label = if c.strong {
+            strong(&c.words, 18, words)
+        } else {
+            word(&c.words, 17, words)
+        };
+        label.set_clip_text(true);
+        label
+            .set_text_overrun_behavior(godot::classes::text_server::OverrunBehavior::TRIM_ELLIPSIS);
+        match c.width {
+            Some(width) => label.set_custom_minimum_size(Vector2::new(width, 0.0)),
+            None => label.set_h_size_flags(SizeFlags::EXPAND_FILL),
+        }
+        cells_row.add_child(&label);
+    }
+    let wanted = cells_row.get_combined_minimum_size();
+    b.add_child(&cells_row);
+    cells_row.set_anchors_preset(godot::classes::control::LayoutPreset::FULL_RECT);
+    cells_row.set_offset(godot::builtin::Side::LEFT, 16.0);
+    cells_row.set_offset(godot::builtin::Side::RIGHT, -16.0);
+    b.set_custom_minimum_size(Vector2::new(wanted.x + 32.0, 50.0));
+    b.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    b
+}
+
+/// A thin line between two rows.
+fn rule() -> Gd<ColorRect> {
+    let mut rule = ColorRect::new_alloc();
+    rule.set_color(rgb(LINE));
+    rule.set_custom_minimum_size(Vector2::new(0.0, 1.0));
+    rule.set_mouse_filter(MouseFilter::IGNORE);
+    rule
+}
+
+fn error(body: &mut Gd<VBoxContainer>, error: &Option<String>) {
+    if let Some(e) = error {
+        body.add_child(&text(e, 18, ERROR));
+    }
+}
+
+fn muted(body: &mut Gd<VBoxContainer>, words: &str) {
+    body.add_child(&text(words, 14, SOFT));
+}
+
+/// The server is waited for.
+fn spinner(body: &mut Gd<VBoxContainer>, words: &str) {
+    body.add_child(&text(&format!("…  {words}"), 16, SOFT));
+}
+
+/// What heads a part of a page.
+fn heading(body: &mut Gd<VBoxContainer>, words: &str) {
+    body.add_child(&strong(&words.to_uppercase(), 15, SOFT));
+}
+
+/// Says so when the password is about to travel in clear.
+fn unencrypted(body: &mut Gd<VBoxContainer>, server: &str) {
+    if is_unencrypted(server) {
+        muted(body, t("connect.unencrypted"));
+    }
+}
+
+/// What the menus say of a newer version that is not on the screen: put
+/// off (with the way to it), or to be fetched from the website by a build
+/// that cannot install it.
+fn notice(body: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let Stage::Available(offer) = &context.updater.stage else {
+        return;
+    };
+    if !context.updater.installs(offer) {
+        body.add_child(&text(
+            &tr!("update.available", version = offer.version),
+            18,
+            SOFT,
+        ));
+        return;
+    }
+    let mut r = row();
+    r.add_child(&word(
+        &tr!("update.offered", version = offer.version),
+        18,
+        SOFT,
+    ));
+    r.add_child(&link(t("update.install"), 18, actions, Action::UpdateAgain));
+    body.add_child(&r);
+}
+
+/// A bar of how far something is.
+fn bar(body: &mut Gd<VBoxContainer>, name: &str, done: f32, detail: &str) {
+    muted(body, name);
+    let mut progress = ProgressBar::new_alloc();
+    progress.set_min(0.0);
+    progress.set_max(1.0);
+    progress.set_value(f64::from(done));
+    progress.set_show_percentage(false);
+    progress.set_custom_minimum_size(Vector2::new(0.0, 18.0));
+    progress.add_theme_stylebox_override("background", &style(rgb(super::ui::DEEP), 9, 0.0));
+    progress.add_theme_stylebox_override("fill", &style(rgb(super::ui::ACCENT), 9, 0.0));
+    body.add_child(&progress);
+    if !detail.is_empty() {
+        muted(body, detail);
+    }
+}
+
+/// The last line of every page: the version, the logs, the video and
+/// trainer settings where the bar does not lead to them (and not where one
+/// already is), and the languages.
+fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_bar: bool) {
+    let small = 13;
+    let f = frame.footer();
+    f.add_child(&word(
+        &tr!("footer.version", version = env!("CARGO_PKG_VERSION")),
+        small,
+        SOFT,
+    ));
+    f.add_child(&link(t("footer.logs"), small, actions, Action::Logs));
+    let on = |tab| context.menus.screen == Screen::Settings && context.menus.settings_tab() == tab;
+    if !settings_in_bar && !on(Tab::Video) {
+        let mut l = link(
+            t("footer.video"),
+            small,
+            actions,
+            Action::Settings(Tab::Video),
+        );
+        l.set_tooltip_text(t("footer.video_hint"));
+        f.add_child(&l);
+    }
+    if !settings_in_bar && !on(Tab::Trainer) {
+        let mut l = link(
+            t("footer.trainer"),
+            small,
+            actions,
+            Action::Settings(Tab::Trainer),
+        );
+        l.set_tooltip_text(t("footer.trainer_hint"));
+        f.add_child(&l);
+    }
+    // The languages, each under its own name.
+    for lang in Lang::ALL {
+        let code = lang.code().to_uppercase();
+        if lang == i18n::language() {
+            f.add_child(&word(&code, small, TEXT));
+        } else {
+            let mut l = link(&code, small, actions, Action::Language(lang));
+            l.set_tooltip_text(lang.name());
+            f.add_child(&l);
+        }
+    }
+}
+
+/// The page of the screen that is up.
+pub fn page(context: &Context, actions: &Actions) -> Frame {
+    // An update has the screen until it is done or declined, but never
+    // during a ride.
+    if let Some(panel) = update::update(context, actions) {
+        let mut frame = Frame::Panel(panel);
+        footer(&mut frame, context, actions, false);
+        return frame;
+    }
+    let m = context.menus;
+    if context.in_shell() {
+        let account = m.with_account(context.demo);
+        let mut shell = match m.screen {
+            Screen::Menu => home::home(context, actions),
+            Screen::Routes => routes::routes(context, actions),
+            Screen::Rides => rides::list(context, actions),
+            Screen::Activity => rides::activity(context, actions),
+            Screen::Locker => locker::locker(context, actions),
+            _ => settings::settings_shell(context, actions),
+        };
+        bar::fill(&mut shell, context, actions);
+        let mut frame = Frame::Shell(shell);
+        footer(&mut frame, context, actions, account);
+        return frame;
+    }
+    let panel = match m.screen {
+        Screen::Connect => account::connect(context, actions),
+        Screen::Setup => account::setup(context, actions),
+        Screen::Login => account::login(context, actions),
+        Screen::Register => account::register(context, actions),
+        Screen::Account => account::account(context, actions),
+        Screen::Settings => settings::settings_panel(context, actions),
+        Screen::Loading => update::loading(context, actions),
+        // The pages of an account, without one: back to where one starts.
+        _ => {
+            let mut panel = Panel::new(t("menu.ride"), "");
+            panel.body.add_child(&button(
+                t("common.back"),
+                true,
+                actions,
+                Action::Show(Screen::Connect),
+            ));
+            panel
+        }
+    };
+    let mut frame = Frame::Panel(panel);
+    footer(&mut frame, context, actions, false);
+    frame
+}
+
+/// A box of a page: ink, a little see-through, around a column.
+fn card(separation: i32) -> (Gd<godot::classes::PanelContainer>, Gd<VBoxContainer>) {
+    let mut inside = super::ui::column(separation);
+    inside.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let panel = super::ui::boxed(&inside, 215, 20.0);
+    (panel, inside)
+}

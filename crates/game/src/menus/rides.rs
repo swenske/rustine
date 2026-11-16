@@ -1,5 +1,6 @@
-//! What was ridden: the latest rides on the menu, and one of them looked
-//! at closely, with its file to take elsewhere and its way to Strava.
+//! What was ridden: the latest rides on the home page and the list of
+//! them, and one of them looked at closely, with its file to take
+//! elsewhere and its way to Strava.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,8 +17,12 @@ use crate::config::Config;
 use crate::i18n::{number, t};
 use crate::{tr, trn};
 
-/// As many rides as the menu shows.
-pub const LATEST: usize = 5;
+/// As many rides as the home page shows.
+pub const LATEST: usize = 4;
+/// As many rides as the list of rides holds: those asked of the server.
+pub const LISTED: usize = 30;
+/// What the home page adds up: the rides of the last seven days.
+const WEEK_S: i64 = 7 * 86_400;
 
 /// The texts that name the months, January first.
 const MONTHS: [&str; 12] = [
@@ -52,6 +57,9 @@ pub struct Rides {
     pub failed: bool,
     /// The one being looked at.
     pub shown: Option<Shown>,
+    /// The screen it was opened from, to go back to: the home page (none)
+    /// or the list.
+    pub back: Option<Screen>,
     /// How many rides this game had sent when the list was last asked for.
     pub sent_seen: usize,
 }
@@ -109,14 +117,53 @@ pub enum Latest<'a> {
 }
 
 impl Rides {
+    /// The few the home page shows.
     pub fn latest(&self) -> Latest<'_> {
+        self.first(LATEST)
+    }
+
+    /// All of those the server gave, for the list.
+    pub fn listed(&self) -> Latest<'_> {
+        self.first(LISTED)
+    }
+
+    fn first(&self, count: usize) -> Latest<'_> {
         match &self.latest {
             Some(list) if list.is_empty() => Latest::None,
-            Some(list) => Latest::Rides(&list[..list.len().min(LATEST)]),
+            Some(list) => Latest::Rides(&list[..list.len().min(count)]),
             None if self.failed => Latest::Failed,
             None => Latest::Waiting,
         }
     }
+}
+
+/// What the rides of the last seven days add up to.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Week {
+    pub rides: usize,
+    pub distance_m: f32,
+    pub moving_s: u32,
+    pub climb_m: f32,
+}
+
+/// The rides started in the seven days before `now` (seconds since
+/// 1970), as far as the list goes.
+pub fn week(rides: &[ActivitySummary], now: i64) -> Week {
+    rides
+        .iter()
+        .filter(|ride| (0..WEEK_S).contains(&(now - ride.started_at)))
+        .fold(Week::default(), |week, ride| Week {
+            rides: week.rides + 1,
+            distance_m: week.distance_m + ride.distance_m,
+            moving_s: week.moving_s + ride.moving_s,
+            climb_m: week.climb_m + ride.climb_m,
+        })
+}
+
+/// A ride's day, as a line of the list says it.
+pub fn day(ride: &ActivitySummary) -> String {
+    let at = started(ride);
+    tr!("activity.day", day = at.day, month = month(&at))
 }
 
 /// How many rides this computer still holds for the server, in words.
@@ -408,11 +455,11 @@ impl Menus {
         }
     }
 
-    /// Back to the menu from a ride.
+    /// Back from a ride to where it was opened.
     pub fn close_ride(&mut self) {
         self.rides.shown = None;
         self.error = None;
-        self.screen = Screen::Menu;
+        self.screen = self.rides.back.take().unwrap_or(Screen::Menu);
     }
 
     /// Asks for a yes before deleting (`true`), or takes it back.
@@ -589,6 +636,7 @@ pub fn preview() -> Rides {
     Rides {
         latest: Some(latest),
         failed: false,
+        back: None,
         shown: Some(Shown {
             detail: Some(ActivityDetail {
                 summary: hills.clone(),
@@ -627,6 +675,61 @@ mod tests {
             has_position: true,
             strava: None,
         }
+    }
+
+    #[test]
+    fn the_week_adds_up_the_last_seven_days() {
+        let at = |started_at: i64, distance_m: f32| ActivitySummary {
+            started_at,
+            distance_m,
+            ..ride()
+        };
+        let now = 1_794_384_300 + 3600;
+        let day = 86_400;
+        let rides = [
+            at(now - 3600, 24_640.0),
+            at(now - 6 * day, 10_000.0),
+            // Eight days ago, and one said to be to come: not this week.
+            at(now - 8 * day, 50_000.0),
+            at(now + 60, 5_000.0),
+        ];
+        let w = week(&rides, now);
+        assert_eq!(w.rides, 2);
+        assert_eq!(w.distance_m, 34_640.0);
+        assert_eq!(w.moving_s, 2 * 3723);
+        assert_eq!(week(&[], now), Week::default());
+    }
+
+    #[test]
+    fn the_home_page_shows_a_few_and_the_list_all() {
+        let mut rides = Rides::default();
+        assert!(matches!(rides.latest(), Latest::Waiting));
+        rides.latest = Some((0..12).map(|id| ActivitySummary { id, ..ride() }).collect());
+        let Latest::Rides(few) = rides.latest() else {
+            panic!("rides")
+        };
+        assert_eq!(few.len(), LATEST);
+        let Latest::Rides(all) = rides.listed() else {
+            panic!("rides")
+        };
+        assert_eq!(all.len(), 12);
+    }
+
+    #[test]
+    fn a_ride_goes_back_where_it_was_opened() {
+        let mut m = Menus {
+            screen: Screen::Rides,
+            ..Menus::default()
+        };
+        m.open_ride(ride(), None);
+        assert_eq!(m.screen, Screen::Activity);
+        m.close_ride();
+        assert_eq!(m.screen, Screen::Rides);
+        m.screen = Screen::Menu;
+        m.open_ride(ride(), None);
+        m.close_ride();
+        assert_eq!(m.screen, Screen::Menu);
+        assert_eq!(day(&ride()), "11 novembre");
     }
 
     #[test]

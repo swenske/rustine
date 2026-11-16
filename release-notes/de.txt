@@ -1,2 +1,3 @@
+Neue Menüs: eine Leiste mit Reitern (Start, Strecken, Fahrten, Umkleide) über dem unscharfen Velodrom, die Liste deiner Fahrten und deine Woche auf einen Blick.
 Das Spiel startet im Vollbild (F11 für ein Fenster), und seine Menüs wachsen mit dem Bildschirm.
 Behoben: das Profil einer zweiten Strecke, ohne das Spiel neu zu starten gefahren.

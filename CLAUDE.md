@@ -176,7 +176,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `menus/settings.rs` is where a player links Strava: the game opens the
   address the server gives only when it is Strava's own, and never sees
   a token. Its other pages are the video settings (`config::Video`, kept
-  on the computer, reached from the foot of every menu), which the
+  on the computer, reached from the bar of an account's pages and the
+  foot of the other screens), which the
   window and the picture follow at once (`picture::Picture` says what of
   them holds, the light mode first), and the trainer's. A new setting is
   a field whose default is what a first start has; a file written by an
@@ -270,7 +271,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `sky.rs`), the night's lights (`night.rs`), life and traffic, the
   riders (`rider.rs`, and `together.rs` for the others, their names
   above them), the HUD, and the menus (`menus/`, built in code from
-  `rustine_game::menus`, again whenever what they show changes). A
+  `rustine_game::menus`, again whenever what they show changes, the
+  focus coming back to the control of the same key, `ui::FOCUS`): an
+  account's pages under a bar of tabs (home, routes, rides, locker:
+  `menus/tabs.rs` in `crates/game`, `screens/bar.rs`), what comes before
+  an account or stops it all in a panel in the middle, over the world
+  blurred (`ui::backdrop`; not in the locker, where the rider turns),
+  the devices in a corner changed in place (`menus/devices.rs`). A
   `FlatMesh` becomes Godot's mesh with each triangle's corners turned the
   other way (Godot's front faces) and its colours linear (`mesh.rs`):
   one material for what is lit, others for what is painted (the sky)

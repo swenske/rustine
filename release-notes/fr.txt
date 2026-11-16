@@ -1,2 +1,3 @@
+Nouveaux menus : une barre d'onglets (accueil, parcours, sorties, vestiaire) sur le vélodrome flouté, la liste de tes sorties et le bilan de ta semaine.
 Le jeu s'ouvre en plein écran (F11 pour une fenêtre), et ses menus grandissent avec l'écran.
 Corrigé : le profil d'un deuxième parcours roulé sans relancer le jeu.

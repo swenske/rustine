@@ -58,7 +58,6 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} m climbed"
 settings = "Settings"
 
 [routes]
-title = "Routes"
 subtitle = "Choose where to ride."
 subtitle_try = "Without an account: with the trainer if there is one, else with the keyboard."
 subtitle_demo = "Demo: power is simulated when there is no trainer."
@@ -207,6 +206,7 @@ season_winter = "Winter"
 gpu = "Graphics card: {gpu}"
 
 [devices]
+title = "Equipment"
 not_found = "○ not found"
 trainer = "Trainer"
 controllers = "Controllers"
@@ -248,7 +248,6 @@ disabled_title = "Account disabled"
 disabled_text = "This account was disabled by an administrator of the server."
 
 [locker]
-title = "Locker room"
 subtitle = "Your rider's colours, as the others will see them."
 jersey = "Jersey"
 sleeves = "Sleeves"
@@ -322,6 +321,25 @@ download_failed = "The download did not go through."
 install_failed = "The installation did not go through."
 restart_failed = "The game could not restart by itself: close it and start it again."
 preview_notes = "What is new in the version shows here."
+
+[bar]
+home = "HOME"
+routes = "ROUTES"
+rides = "RIDES"
+locker = "LOCKER"
+requests = { one = "{n} waiting", other = "{n} waiting" }
+
+[home]
+ride_hint = "A route from this computer or from the server, or a few laps of the velodrome."
+week = "The last seven days"
+week_rides = { one = "ride", other = "rides" }
+week_none = "No ride in the last seven days yet."
+all_rides = "All your rides"
+no_rides = "{name} does not keep rides: they are recorded nowhere."
+
+[rides]
+column_date = "DATE"
+column_ride = "RIDE"
 
 [footer]
 version = "Version {version}"

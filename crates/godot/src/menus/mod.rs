@@ -1,8 +1,10 @@
 //! The menus, drawn: `rustine_game::menus::Menus` says which screen is up
-//! and what it holds; here its card is built, again whenever what it
-//! shows changes, and what the player does with it is queued as
-//! [`Action`]s for the game to take in.
+//! and what it holds; here its page is built, again whenever what it
+//! shows changes (the focus staying where it was), over the world
+//! blurred, with the devices in a corner; what the player does with it is
+//! queued as [`Action`]s for the game to take in.
 
+pub mod devices;
 pub mod screens;
 pub mod ui;
 
@@ -11,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
 use godot::builtin::Vector2;
-use godot::classes::{CanvasLayer, Control};
+use godot::classes::{CanvasLayer, ColorRect, Control, LineEdit, Node};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::SortBy;
 use rustine_game::i18n::Lang;
@@ -19,8 +21,9 @@ use rustine_game::menus::Screen;
 use rustine_game::menus::locker::Part;
 use rustine_game::menus::settings::{Change, Tab};
 
+use self::devices::DevicesView;
 use self::screens::Context;
-use self::ui::{Actions, Card, full};
+use self::ui::{Actions, FOCUS, Frame, backdrop, full};
 
 /// A field the player types in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,7 +42,8 @@ pub enum Field {
 #[derive(Debug, Clone)]
 pub enum Action {
     Typed(Field, String),
-    Focused(Field),
+    /// A tab of the bar.
+    Go(Screen),
     /// Asks the server typed who it is.
     CheckServer,
     /// Picks the instance of the directory at this place.
@@ -106,10 +110,7 @@ impl Action {
     fn changes_the_card(&self) -> bool {
         !matches!(
             self,
-            Action::Typed(..)
-                | Action::Focused(_)
-                | Action::Weight(_)
-                | Action::Change(Change::Difficulty(_))
+            Action::Typed(..) | Action::Weight(_) | Action::Change(Change::Difficulty(_))
         )
     }
 }
@@ -117,13 +118,13 @@ impl Action {
 pub struct MenusView {
     pub layer: Gd<CanvasLayer>,
     root: Gd<Control>,
-    card: Option<Card>,
+    /// The world behind the pages, blurred.
+    backdrop: Gd<ColorRect>,
+    page: Option<Frame>,
+    devices: DevicesView,
     pub actions: Actions,
-    /// What the card was built from: built again when it changes.
+    /// What the page was built from: built again when it changes.
     built: Option<u64>,
-    /// The field the player was typing in, to give it back its focus.
-    focused: Option<Field>,
-    fields: Vec<(Field, Gd<godot::classes::LineEdit>)>,
 }
 
 impl MenusView {
@@ -131,67 +132,98 @@ impl MenusView {
         let mut layer = CanvasLayer::new_alloc();
         let mut root = full();
         root.set_theme(&ui::theme());
+        let backdrop = backdrop();
+        root.add_child(&backdrop);
+        let devices = DevicesView::new();
+        root.add_child(&devices.root);
         layer.add_child(&root);
         Self {
             layer,
             root,
-            card: None,
+            backdrop,
+            page: None,
+            devices,
             actions: Actions::default(),
             built: None,
-            focused: None,
-            fields: Vec::new(),
         }
     }
 
     /// What the player did since the last frame.
     pub fn take(&mut self) -> Vec<Action> {
         let taken: Vec<Action> = std::mem::take(&mut *self.actions.borrow_mut());
-        for action in &taken {
-            if action.changes_the_card() {
-                self.built = None;
-            }
-            if let Action::Focused(field) = action {
-                self.focused = Some(*field);
-            }
+        if taken.iter().any(Action::changes_the_card) {
+            self.built = None;
         }
         taken
     }
 
-    /// Shows the card of the screen up, in a picture `size` big; nothing
+    /// Shows the page of the screen up, in a picture `size` big; nothing
     /// during a ride.
     pub fn show(&mut self, context: &Context, size: Vector2) {
-        let riding = context.menus.screen == Screen::Ride;
+        let screen = context.menus.screen;
+        let riding = screen == Screen::Ride;
         self.layer.set_visible(!riding);
         if riding {
             return;
         }
+        // The rider turns in the locker, sharp.
+        self.backdrop.set_visible(screen != Screen::Locker);
+        let updating = context.updater.busy();
+        self.devices.show(
+            context.devices,
+            size,
+            !updating && !matches!(screen, Screen::Locker | Screen::Loading),
+        );
         let mut hasher = DefaultHasher::new();
         context.signature().hash(&mut hasher);
         (size.x as i32, size.y as i32).hash(&mut hasher);
         let signature = hasher.finish();
-        if self.built != Some(signature) {
-            if let Some(card) = self.card.take() {
-                let mut old = card.root;
-                old.queue_free();
+        if self.built == Some(signature) {
+            if let Some(page) = &mut self.page {
+                page.place(size);
             }
-            self.fields.clear();
-            let mut card = screens::card(context, &self.actions, &mut self.fields);
-            self.root.add_child(&card.root);
-            card.place(size);
-            self.card = Some(card);
-            self.built = Some(signature);
-            // Back where the player was typing.
-            if let Some((_, edit)) = self
-                .fields
-                .iter_mut()
-                .find(|(field, _)| Some(*field) == self.focused)
-            {
-                edit.grab_focus();
+            return;
+        }
+        // Where the focus was, to give it back on the page built again.
+        let focused = self
+            .root
+            .get_viewport()
+            .and_then(|viewport| viewport.gui_get_focus_owner())
+            .filter(|control| control.has_meta(FOCUS))
+            .map(|control| control.get_meta(FOCUS).to_string());
+        if let Some(page) = self.page.take() {
+            let mut old = page.root();
+            old.queue_free();
+        }
+        let mut page = screens::page(context, &self.actions);
+        let root = page.root();
+        self.root.add_child(&root);
+        // Under the devices' corner.
+        self.root.move_child(&root, 1);
+        page.place(size);
+        self.page = Some(page);
+        self.built = Some(signature);
+        if let Some(key) = focused
+            && let Some(mut control) = find(root.upcast(), &key)
+        {
+            control.grab_focus();
+            if let Ok(mut edit) = control.try_cast::<LineEdit>() {
                 let end = edit.get_text().len() as i32;
                 edit.set_caret_column(end);
             }
-        } else if let Some(card) = &mut self.card {
-            card.place(size);
         }
     }
+}
+
+/// The control under `node` that carries the focus key `key`.
+fn find(node: Gd<Node>, key: &str) -> Option<Gd<Control>> {
+    if let Ok(control) = node.clone().try_cast::<Control>()
+        && control.has_meta(FOCUS)
+        && control.get_meta(FOCUS).to_string() == key
+    {
+        return Some(control);
+    }
+    node.get_children()
+        .iter_shared()
+        .find_map(|child| find(child, key))
 }

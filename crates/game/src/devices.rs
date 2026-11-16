@@ -68,6 +68,14 @@ impl Devices {
         Self::fresh(self.heart_rate, now)
     }
 
+    /// How many of the three kinds of device found on a bike are found:
+    /// the trainer, the controllers, the heart strap.
+    pub fn found(&self) -> usize {
+        usize::from(self.trainer.is_some())
+            + usize::from(!self.controllers.is_empty())
+            + usize::from(self.heart_strap.is_some())
+    }
+
     /// Whether the game looks for devices at all.
     pub fn bluetooth_on(&self) -> bool {
         self.feed.is_some()
@@ -213,5 +221,22 @@ impl Devices {
         if by != 0 && riding && self.gears() {
             self.gear = self.gear.shifted(by);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn three_kinds_of_device_are_counted() {
+        let mut devices = Devices::default();
+        assert_eq!(devices.found(), 0);
+        devices.trainer = Some("KICKR CORE".to_string());
+        // Both controllers of a Ride are one kind.
+        devices.controllers = vec!["Ride (gauche)".to_string(), "Ride (droite)".to_string()];
+        assert_eq!(devices.found(), 2);
+        devices.heart_strap = Some("HRM".to_string());
+        assert_eq!(devices.found(), 3);
     }
 }

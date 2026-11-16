@@ -756,6 +756,7 @@ impl INode3D for RustineGame {
                 gpu: self.gpu.clone(),
                 low_forced: self.args.low,
                 updater: &self.updater,
+                now: rustine_game::clock::now(),
             };
             view.show(&context, size);
         }
@@ -1042,7 +1043,7 @@ impl RustineGame {
                 };
                 *slot = text;
             }
-            Action::Focused(_) => {}
+            Action::Go(screen) => m.switch_tab(screen),
             Action::CheckServer => {
                 if !m.busy() && !m.server.trim().is_empty() {
                     m.picked = None;

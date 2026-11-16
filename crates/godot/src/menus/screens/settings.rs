@@ -1,0 +1,408 @@
+//! The settings: where rides go on to, the video, the trainer; in the
+//! frame of the bar with an account, in a panel without.
+
+use godot::builtin::Vector2;
+use godot::classes::control::SizeFlags;
+use godot::classes::{CheckBox, HSlider, OptionButton, VBoxContainer};
+use godot::obj::{Gd, NewAlloc, NewGd};
+use rustine_game::config::{AntiAliasing, SeasonChoice, WeatherChoice};
+use rustine_game::i18n::t;
+use rustine_game::menus::settings::{
+    Change, START_HOURS, Tab, anti_aliasing_name, hour_name, season_name, trainer_state,
+    weather_name,
+};
+use rustine_game::tr;
+
+use super::super::Action;
+use super::super::ui::{
+    Actions, INK, PAPER, Panel, SOFT, Shell, TEXT, button, check, keyed, link, paint, primary, rgb,
+    row, strong, text, word,
+};
+use super::{Context, card, error, heading, muted, spinner};
+
+/// A choice among a few, queuing the action of the one picked.
+fn choice<T: Copy + PartialEq + 'static>(
+    options: &[(T, String)],
+    current: T,
+    enabled: bool,
+    actions: &Actions,
+    action: impl Fn(T) -> Action + 'static,
+) -> Gd<OptionButton> {
+    let mut picker = OptionButton::new_alloc();
+    for (k, (value, name)) in options.iter().enumerate() {
+        picker.add_item(name);
+        if *value == current {
+            picker.select(k as i32);
+        }
+    }
+    picker.set_disabled(!enabled);
+    let key = format!(
+        "choice {}",
+        options.first().map_or("", |(_, name)| name.as_str())
+    );
+    let values: Vec<T> = options.iter().map(|(value, _)| *value).collect();
+    let actions = actions.clone();
+    picker.signals().item_selected().connect(move |k: i64| {
+        if let Some(value) = values.get(k as usize) {
+            actions.borrow_mut().push(action(*value));
+        }
+    });
+    keyed(picker, &key)
+}
+
+/// A box to tick for a setting.
+fn tick(
+    caption: &str,
+    on: bool,
+    enabled: bool,
+    actions: &Actions,
+    change: fn(bool) -> Change,
+) -> Gd<CheckBox> {
+    let mut box_ = check(caption, on, actions, move |on| Action::Change(change(on)));
+    box_.set_disabled(!enabled);
+    box_
+}
+
+/// What the settings say of the page up.
+fn subtitle(context: &Context) -> &'static str {
+    match context.menus.settings_tab() {
+        Tab::Rides => t("settings.subtitle"),
+        Tab::Video => t("video.subtitle"),
+        Tab::Trainer => t("trainer.subtitle"),
+    }
+}
+
+/// The settings of an account, in the frame of the bar.
+pub fn settings_shell(context: &Context, actions: &Actions) -> Shell {
+    let mut shell = Shell::new(true, false);
+    let (mut panel, mut inside) = card(8);
+    panel.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
+    panel.set_custom_minimum_size(Vector2::new(720.0, 0.0));
+    inside.add_child(&strong(t("settings.title"), 30, TEXT));
+    inside.add_child(&text(subtitle(context), 17, SOFT));
+    fill(&mut inside, context, actions);
+    shell.body.add_child(&panel);
+    shell
+}
+
+/// The settings without an account, in a panel.
+pub fn settings_panel(context: &Context, actions: &Actions) -> Panel {
+    let mut panel = Panel::new(t("settings.title"), subtitle(context));
+    fill(&mut panel.body, context, actions);
+    panel
+}
+
+/// The settings, in three pages: where rides go on to (with an account
+/// on a server that keeps them), the video, the trainer.
+fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let m = context.menus;
+    let config = context.config;
+    let tab = m.settings_tab();
+    let rides = m.user.is_some() && m.keeps_rides();
+    let mut tabs = row();
+    for (page, name) in [
+        (Tab::Rides, t("settings.tab_rides")),
+        (Tab::Video, t("settings.tab_video")),
+        (Tab::Trainer, t("settings.tab_trainer")),
+    ] {
+        if page == Tab::Rides && !rides {
+            continue;
+        }
+        let mut b = button(name, true, actions, Action::Tab(page));
+        if page == tab {
+            paint(&mut b, PAPER, PAPER, rgb(INK));
+        }
+        tabs.add_child(&b);
+    }
+    b.add_child(&tabs);
+    let title = |b: &mut Gd<VBoxContainer>, words: &str| heading(b, words);
+    match tab {
+        Tab::Video => {
+            b.add_theme_constant_override("separation", 5);
+            let video = &config.video;
+            title(b, t("video.display"));
+            b.add_child(&tick(
+                t("video.fullscreen"),
+                video.fullscreen,
+                true,
+                actions,
+                Change::Fullscreen,
+            ));
+            let mut r = row();
+            r.add_child(&word(t("video.size"), 18, TEXT));
+            let name = |size: Option<(u32, u32)>| match size {
+                Some((width, height)) => tr!("video.size_value", width = width, height = height),
+                None => t("video.size_auto").to_string(),
+            };
+            let mut sizes = vec![(None, name(None))];
+            sizes.extend(
+                rustine_game::window::sizes_for(context.screen)
+                    .into_iter()
+                    .map(|size| (Some(size), name(Some(size)))),
+            );
+            r.add_child(&choice(
+                &sizes,
+                video.size,
+                !video.fullscreen,
+                actions,
+                |size| Action::Change(Change::Size(size)),
+            ));
+            b.add_child(&r);
+            let mut vsync = tick(t("video.vsync"), video.vsync, true, actions, Change::Vsync);
+            vsync.set_tooltip_text(t("video.vsync_hint"));
+            b.add_child(&vsync);
+            title(b, t("video.picture"));
+            let low = config.low_graphics || context.low_forced;
+            b.add_child(&tick(
+                t("video.low"),
+                low,
+                !context.low_forced,
+                actions,
+                Change::Low,
+            ));
+            muted(b, t("video.low_hint"));
+            let mut r = row();
+            r.add_child(&word(t("video.anti_aliasing"), 18, TEXT));
+            let ways: Vec<_> = AntiAliasing::ALL
+                .into_iter()
+                .map(|way| (way, anti_aliasing_name(way).to_string()))
+                .collect();
+            r.add_child(&choice(&ways, video.anti_aliasing, !low, actions, |way| {
+                Action::Change(Change::AntiAliasing(way))
+            }));
+            b.add_child(&r);
+            b.add_child(&tick(
+                t("video.bokeh"),
+                video.bokeh,
+                !low,
+                actions,
+                Change::Bokeh,
+            ));
+            let multisample = video.anti_aliasing == AntiAliasing::Multisample;
+            let mut occlusion = tick(
+                t("video.ambient_occlusion"),
+                video.ambient_occlusion,
+                !low && !multisample,
+                actions,
+                Change::Occlusion,
+            );
+            if multisample {
+                occlusion.set_tooltip_text(t("video.ambient_occlusion_not"));
+            }
+            b.add_child(&occlusion);
+            b.add_child(&tick(
+                t("video.light_shafts"),
+                video.light_shafts,
+                !low,
+                actions,
+                Change::Shafts,
+            ));
+            b.add_child(&tick(
+                t("video.fine_shadows"),
+                video.fine_shadows,
+                !low,
+                actions,
+                Change::FineShadows,
+            ));
+            b.add_child(&tick(
+                t("video.sharpening"),
+                video.sharpening,
+                !low,
+                actions,
+                Change::Sharpening,
+            ));
+            b.add_child(&tick(
+                t("video.bloom"),
+                video.bloom,
+                true,
+                actions,
+                Change::Bloom,
+            ));
+            // The hour of the world, and whether it goes by.
+            title(b, t("video.ambiance"));
+            let ambiance = &config.ambiance;
+            let mut r = row();
+            r.add_child(&word(t("video.start_hour"), 18, TEXT));
+            let mut hours: Vec<_> = START_HOURS.iter().map(|h| (*h, hour_name(*h))).collect();
+            if !START_HOURS
+                .iter()
+                .any(|h| (h - ambiance.start_hour).abs() < 0.01)
+            {
+                hours.push((ambiance.start_hour, hour_name(ambiance.start_hour)));
+            }
+            r.add_child(&choice(
+                &hours,
+                ambiance.start_hour,
+                true,
+                actions,
+                |hour| Action::Change(Change::StartHour(hour)),
+            ));
+            b.add_child(&r);
+            b.add_child(&tick(
+                t("video.time_passes"),
+                ambiance.time_passes,
+                true,
+                actions,
+                Change::TimePasses,
+            ));
+            muted(b, t("video.time_passes_hint"));
+            let mut r = row();
+            r.add_child(&word(t("video.weather"), 18, TEXT));
+            let weathers: Vec<_> = WeatherChoice::ALL
+                .into_iter()
+                .map(|choice| (choice, weather_name(choice).to_string()))
+                .collect();
+            r.add_child(&choice(
+                &weathers,
+                ambiance.weather,
+                true,
+                actions,
+                |choice| Action::Change(Change::Weather(choice)),
+            ));
+            b.add_child(&r);
+            let mut r = row();
+            r.add_child(&word(t("video.season"), 18, TEXT));
+            let seasons: Vec<_> = SeasonChoice::ALL
+                .into_iter()
+                .map(|choice| (choice, season_name(choice).to_string()))
+                .collect();
+            r.add_child(&choice(
+                &seasons,
+                ambiance.season,
+                true,
+                actions,
+                |choice| Action::Change(Change::Season(choice)),
+            ));
+            b.add_child(&r);
+            if !context.gpu.is_empty() {
+                muted(b, &tr!("video.gpu", gpu = context.gpu));
+            }
+        }
+        Tab::Trainer => {
+            let trainer = &config.trainer;
+            title(b, t("trainer.resistance_title"));
+            b.add_child(&tick(
+                t("trainer.resistance"),
+                trainer.resistance,
+                true,
+                actions,
+                Change::Resistance,
+            ));
+            muted(b, t("trainer.resistance_hint"));
+            let mut r = row();
+            r.add_child(&word(t("trainer.difficulty"), 18, TEXT));
+            let mut slider = HSlider::new_alloc();
+            slider.set_min(0.0);
+            slider.set_max(100.0);
+            slider.set_step(1.0);
+            slider.set_value_no_signal(f64::from(trainer.difficulty_pct));
+            slider.set_editable(trainer.resistance);
+            slider.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            let moved = actions.clone();
+            slider.signals().value_changed().connect(move |value: f64| {
+                moved
+                    .borrow_mut()
+                    .push(Action::Change(Change::Difficulty(value.round() as u8)));
+            });
+            r.add_child(&keyed(slider, "difficulty"));
+            r.add_child(&word(&format!("{} %", trainer.difficulty_pct), 18, TEXT));
+            b.add_child(&r);
+            muted(b, t("trainer.difficulty_hint"));
+            title(b, t("trainer.state"));
+            b.add_child(&text(
+                &trainer_state(context.devices, trainer.resistance, context.demo),
+                18,
+                TEXT,
+            ));
+            if context.devices.gears() {
+                muted(b, t("trainer.gears_hint"));
+            }
+        }
+        Tab::Rides => {
+            let offered = m.server_info.as_ref().is_some_and(|info| info.strava);
+            let known = m.settings.connections.as_ref();
+            title(b, "Strava");
+            match known {
+                _ if !offered => muted(b, t("settings.strava_none")),
+                None if m.settings.failed => muted(b, t("settings.failed")),
+                None => spinner(b, ""),
+                Some(connections) => {
+                    let link_ = connections.strava.as_ref();
+                    match link_ {
+                        Some(link_) if !link_.broken => {
+                            b.add_child(&text(
+                                &tr!("settings.strava_linked", athlete = link_.athlete),
+                                18,
+                                TEXT,
+                            ));
+                            b.add_child(&check(
+                                t("settings.strava_auto"),
+                                link_.auto,
+                                actions,
+                                Action::StravaAuto,
+                            ));
+                        }
+                        _ if m.settings.linking => {
+                            spinner(b, t("settings.strava_waiting"));
+                            b.add_child(&link(
+                                t("common.cancel"),
+                                18,
+                                actions,
+                                Action::StopWaiting,
+                            ));
+                        }
+                        _ => {
+                            if link_.is_some() {
+                                b.add_child(&text(t("settings.strava_broken"), 18, TEXT));
+                            }
+                            let mut connect = primary(
+                                t("settings.strava_connect"),
+                                !m.busy(),
+                                actions,
+                                Action::LinkStrava,
+                            );
+                            let mut orange = godot::classes::StyleBoxFlat::new_gd();
+                            orange.set_bg_color(rgb(0xfc5200));
+                            orange.set_corner_radius_all(10);
+                            orange.set_content_margin_all(11.0);
+                            connect.add_theme_stylebox_override("normal", &orange);
+                            b.add_child(&connect);
+                            muted(b, t("settings.strava_how"));
+                        }
+                    }
+                    if link_.is_some() {
+                        b.add_child(&button(
+                            t("settings.strava_unlink"),
+                            !m.busy(),
+                            actions,
+                            Action::Unlink,
+                        ));
+                    }
+                }
+            }
+            title(b, t("settings.position"));
+            match known {
+                Some(connections) => {
+                    b.add_child(&check(
+                        t("settings.position_on"),
+                        connections.export_position,
+                        actions,
+                        Action::Position,
+                    ));
+                    muted(b, t("settings.position_hint"));
+                }
+                None if m.settings.failed => muted(b, t("settings.failed")),
+                None => spinner(b, ""),
+            }
+            error(b, &m.error);
+        }
+    }
+    let mut r = row();
+    r.add_child(&button(
+        t("common.back"),
+        true,
+        actions,
+        Action::LeaveSettings,
+    ));
+    b.add_child(&r);
+}

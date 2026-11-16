@@ -1,33 +1,64 @@
-//! The look of the menus, the Bevy game's: warm paper, dark ink, a coral
-//! accent, egui's fonts; the card every screen is drawn in, and what it is
-//! made of. What the player does with it goes into a queue of
-//! [`Action`]s, taken in every frame.
+//! The look of the menus: ink panels over the world, warm white words, a
+//! coral accent, paper for what is chosen; Ubuntu (egui's, as the Bevy
+//! game had it), bolder for what heads a page. The frames a screen is
+//! drawn in: the bar of an account's pages ([`Shell`]) or a panel in the
+//! middle ([`Panel`]). What the player does goes into a queue of
+//! [`Action`]s, taken in every frame; what can have the focus carries a
+//! key ([`FOCUS`]) for it to be given back when a page is built again.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use godot::builtin::{Color, GString, PackedByteArray, Vector2};
-use godot::classes::control::{LayoutPreset, SizeFlags};
+use godot::builtin::{Color, GString, PackedByteArray, Side, Vector2};
+use godot::classes::control::{FocusMode, LayoutPreset, MouseFilter, SizeFlags};
 use godot::classes::text_server::AutowrapMode;
 use godot::classes::{
-    Button, CheckBox, Control, FontFile, HBoxContainer, Label, LineEdit, LinkButton,
-    PanelContainer, ScrollContainer, StyleBoxFlat, Theme, VBoxContainer,
+    Button, CenterContainer, CheckBox, ColorRect, Control, Font, FontFile, FontVariation,
+    HBoxContainer, Label, LineEdit, LinkButton, MarginContainer, Node, PanelContainer,
+    ScrollContainer, Shader, ShaderMaterial, StyleBoxEmpty, StyleBoxFlat, Theme, VBoxContainer,
 };
-use godot::obj::{Gd, NewAlloc, NewGd};
+use godot::meta::ToGodot;
+use godot::obj::{Gd, Inherits, NewAlloc, NewGd};
 
 use super::Action;
 
-pub const PAPER: u32 = 0xfbf5ea;
+/// The panels: ink.
 pub const INK: u32 = 0x2b2d42;
+/// Darker, under a field or a chart.
+pub const DEEP: u32 = 0x1d1f30;
+/// Words, on ink.
+pub const TEXT: u32 = 0xf4efe6;
+/// What is said in passing.
+pub const SOFT: u32 = 0xb8b2a6;
+/// Lines between rows, and the rim of a field.
+pub const LINE: u32 = 0x4a4d66;
 pub const ACCENT: u32 = 0xe76f51;
-pub const MUTED: u32 = 0x8d867a;
-pub const ERROR: u32 = 0xc0392b;
+/// What is chosen: paper, with ink words.
+pub const PAPER: u32 = 0xfbf5ea;
+pub const ERROR: u32 = 0xff8f7a;
 /// Where what is found on the bike shows.
-pub const FOUND: u32 = 0x2a9d8f;
+pub const FOUND: u32 = 0x6cc5b0;
+/// A button that is not the page's main one.
+pub const QUIET: u32 = 0x3d405a;
+pub const QUIET_HOVER: u32 = 0x4a4d6a;
+
+/// The meta a control that can have the focus carries: its key, the same
+/// when the page is built again.
+pub const FOCUS: &str = "rustine_focus";
+
+/// The width a page's content keeps to on a wide screen.
+const PAGE_WIDTH: f32 = 1480.0;
+/// The panel in the middle.
+const PANEL_WIDTH: f32 = 500.0;
 
 pub fn rgb(hex: u32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
     Color::from_rgba8(r, g, b, 255)
+}
+
+pub fn rgba(hex: u32, alpha: u8) -> Color {
+    let [_, r, g, b] = hex.to_be_bytes();
+    Color::from_rgba8(r, g, b, alpha)
 }
 
 /// What the player did, waiting to be taken in.
@@ -39,33 +70,68 @@ fn font(bytes: &[u8]) -> Gd<FontFile> {
     font
 }
 
-fn panel_style(fill: u32, radius: i32, margin: f32) -> Gd<StyleBoxFlat> {
+/// The symbols and the emoji, after Ubuntu.
+fn fallbacks() -> godot::builtin::Array<Gd<Font>> {
+    let mut fallbacks = godot::builtin::Array::new();
+    fallbacks.push(&font(epaint_default_fonts::NOTO_EMOJI_REGULAR).upcast::<Font>());
+    fallbacks.push(&font(epaint_default_fonts::EMOJI_ICON).upcast::<Font>());
+    fallbacks
+}
+
+/// Ubuntu Light made heavier: `strength` 0 is the light one, 1 bold.
+fn weighted(strength: f32) -> Gd<FontVariation> {
+    let mut base = font(epaint_default_fonts::UBUNTU_LIGHT);
+    base.set_fallbacks(&fallbacks());
+    let mut variation = FontVariation::new_gd();
+    variation.set_base_font(&base);
+    variation.set_variation_embolden(strength);
+    variation.set_fallbacks(&fallbacks());
+    variation
+}
+
+/// The theme's heavy labels and buttons ([`theme`]): titles, tabs,
+/// figures, the main buttons.
+pub const STRONG: &str = "Strong";
+pub const STRONG_BUTTON: &str = "StrongButton";
+
+pub fn style(fill: Color, radius: i32, margin: f32) -> Gd<StyleBoxFlat> {
     let mut style = StyleBoxFlat::new_gd();
-    style.set_bg_color(rgb(fill));
+    style.set_bg_color(fill);
     style.set_corner_radius_all(radius);
     style.set_content_margin_all(margin);
     style
 }
 
-fn button_style(fill: u32) -> Gd<StyleBoxFlat> {
-    let mut style = panel_style(fill, 10, 9.0);
-    style.set_content_margin(godot::builtin::Side::LEFT, 16.0);
-    style.set_content_margin(godot::builtin::Side::RIGHT, 16.0);
+fn button_style(fill: Color) -> Gd<StyleBoxFlat> {
+    let mut style = style(fill, 10, 9.0);
+    style.set_content_margin(Side::LEFT, 16.0);
+    style.set_content_margin(Side::RIGHT, 16.0);
     style
 }
 
-/// The menus' theme: egui's Ubuntu Light (and its symbols), ink on
-/// paper, rounded widgets.
+/// Where the focus is: a coral ring around it.
+pub fn focus_ring(radius: i32) -> Gd<StyleBoxFlat> {
+    let mut ring = StyleBoxFlat::new_gd();
+    ring.set_draw_center(false);
+    ring.set_border_width_all(3);
+    ring.set_border_color(rgb(ACCENT));
+    ring.set_corner_radius_all(radius);
+    ring.set_expand_margin_all(3.0);
+    ring
+}
+
+/// The menus' theme: Ubuntu a little heavier than light (light words on
+/// ink want it), warm white on ink, rounded widgets, a ring where the
+/// focus is.
 pub fn theme() -> Gd<Theme> {
-    let mut light = font(epaint_default_fonts::UBUNTU_LIGHT);
-    let mut fallbacks = godot::builtin::Array::new();
-    fallbacks
-        .push(&font(epaint_default_fonts::NOTO_EMOJI_REGULAR).upcast::<godot::classes::Font>());
-    fallbacks.push(&font(epaint_default_fonts::EMOJI_ICON).upcast::<godot::classes::Font>());
-    light.set_fallbacks(&fallbacks);
     let mut theme = Theme::new_gd();
-    theme.set_default_font(&light);
+    theme.set_default_font(&weighted(0.35));
     theme.set_default_font_size(18);
+    let bold = weighted(0.9);
+    theme.set_type_variation(STRONG, "Label");
+    theme.set_font("font", STRONG, &bold);
+    theme.set_type_variation(STRONG_BUTTON, "Button");
+    theme.set_font("font", STRONG_BUTTON, &bold);
     for class in [
         "Label",
         "Button",
@@ -73,44 +139,68 @@ pub fn theme() -> Gd<Theme> {
         "CheckBox",
         "LineEdit",
         "OptionButton",
+        "PopupMenu",
     ] {
-        theme.set_color("font_color", class, rgb(INK));
+        theme.set_color("font_color", class, rgb(TEXT));
     }
-    theme.set_color("font_hover_color", "Button", rgb(INK));
-    theme.set_color("font_pressed_color", "Button", rgb(INK));
-    theme.set_color("font_disabled_color", "Button", rgb(MUTED));
+    for name in ["font_hover_color", "font_pressed_color", "font_focus_color"] {
+        theme.set_color(name, "Button", rgb(TEXT));
+        theme.set_color(name, "CheckBox", rgb(TEXT));
+        theme.set_color(name, "OptionButton", rgb(TEXT));
+    }
+    theme.set_color("font_disabled_color", "Button", rgb(0x8a8798));
+    theme.set_color("font_disabled_color", "CheckBox", rgb(0x8a8798));
     theme.set_color("font_color", "LinkButton", rgb(ACCENT));
-    theme.set_color("font_hover_color", "LinkButton", rgb(ACCENT));
-    theme.set_stylebox("normal", "Button", &button_style(0xf0e6d4));
-    theme.set_stylebox("hover", "Button", &button_style(0xe8dcc6));
-    theme.set_stylebox("pressed", "Button", &button_style(0xdfd0b6));
-    theme.set_stylebox("disabled", "Button", &button_style(0xf3ede2));
-    theme.set_stylebox("focus", "Button", &godot::classes::StyleBoxEmpty::new_gd());
-    // Boxes to tick are drawn bare, as egui draws them.
-    for name in [
-        "normal",
-        "hover",
-        "pressed",
-        "disabled",
-        "focus",
-        "hover_pressed",
-    ] {
-        theme.set_stylebox(name, "CheckBox", &godot::classes::StyleBoxEmpty::new_gd());
+    theme.set_color("font_hover_color", "LinkButton", rgb(0xf2937b));
+    theme.set_color("font_focus_color", "LinkButton", rgb(0xf2937b));
+    for class in ["Button", "OptionButton"] {
+        theme.set_stylebox("normal", class, &button_style(rgb(QUIET)));
+        theme.set_stylebox("hover", class, &button_style(rgb(QUIET_HOVER)));
+        theme.set_stylebox("pressed", class, &button_style(rgb(0x55587a)));
+        theme.set_stylebox("disabled", class, &button_style(rgba(QUIET, 120)));
+        theme.set_stylebox("focus", class, &focus_ring(10));
     }
+    theme.set_stylebox("focus", "LinkButton", &focus_ring(4));
+    // Boxes to tick are drawn bare, with the ring around them when they
+    // have the focus.
+    for name in ["normal", "hover", "pressed", "disabled", "hover_pressed"] {
+        theme.set_stylebox(name, "CheckBox", &StyleBoxEmpty::new_gd());
+    }
+    theme.set_stylebox("focus", "CheckBox", &focus_ring(6));
     // Each a style of its own: a `Gd` shares the one it was cloned from.
     let field = |border: u32| {
-        let mut style = panel_style(0xfffdf8, 10, 8.0);
-        style.set_content_margin(godot::builtin::Side::LEFT, 10.0);
+        let mut style = style(rgb(DEEP), 10, 8.0);
+        style.set_content_margin(Side::LEFT, 10.0);
         style.set_border_width_all(1);
         style.set_border_color(rgb(border));
         style
     };
-    theme.set_stylebox("normal", "LineEdit", &field(0xd9cfbf));
+    theme.set_stylebox("normal", "LineEdit", &field(LINE));
     theme.set_stylebox("focus", "LineEdit", &field(ACCENT));
-    theme.set_color("caret_color", "LineEdit", rgb(INK));
-    theme.set_color("font_placeholder_color", "LineEdit", rgb(0xb9b1a2));
-    theme.set_color("selection_color", "LineEdit", rgb(ACCENT));
+    theme.set_color("caret_color", "LineEdit", rgb(TEXT));
+    theme.set_color("font_placeholder_color", "LineEdit", rgb(0x7d7a8c));
+    theme.set_color("selection_color", "LineEdit", rgba(ACCENT, 140));
+    theme.set_stylebox("panel", "PopupMenu", &style(rgb(DEEP), 8, 6.0));
+    theme.set_color("font_hover_color", "PopupMenu", rgb(PAPER));
+    theme.set_stylebox("hover", "PopupMenu", &style(rgb(QUIET), 6, 4.0));
+    // Thin bars, of the colour of the lines.
+    for class in ["VScrollBar", "HScrollBar"] {
+        theme.set_stylebox("scroll", class, &style(rgba(DEEP, 120), 4, 2.0));
+        theme.set_stylebox("grabber", class, &style(rgb(LINE), 4, 3.0));
+        theme.set_stylebox("grabber_highlight", class, &style(rgb(SOFT), 4, 3.0));
+        theme.set_stylebox("grabber_pressed", class, &style(rgb(SOFT), 4, 3.0));
+    }
+    theme.set_color("font_color", "TooltipLabel", rgb(TEXT));
+    theme.set_stylebox("panel", "TooltipPanel", &style(rgb(DEEP), 6, 8.0));
     theme
+}
+
+/// Gives a control its key, for the focus to come back to it.
+pub fn keyed<T: Inherits<Control>>(mut control: Gd<T>, key: &str) -> Gd<T> {
+    control
+        .upcast_mut::<Control>()
+        .set_meta(FOCUS, &key.to_variant());
+    control
 }
 
 /// A label in a size and a colour, wrapping within its width.
@@ -120,6 +210,7 @@ pub fn text(content: &str, size: i32, color: u32) -> Gd<Label> {
     label.add_theme_font_size_override("font_size", size);
     label.add_theme_color_override("font_color", rgb(color));
     label.set_autowrap_mode(AutowrapMode::WORD_SMART);
+    label.set_mouse_filter(MouseFilter::IGNORE);
     label
 }
 
@@ -130,45 +221,61 @@ pub fn word(content: &str, size: i32, color: u32) -> Gd<Label> {
     label
 }
 
+/// A heavy label: a title, a figure, the head of a column.
+pub fn strong(content: &str, size: i32, color: u32) -> Gd<Label> {
+    let mut label = word(content, size, color);
+    label.set_theme_type_variation(STRONG);
+    label
+}
+
 /// A button that queues `action` when clicked.
 pub fn button(caption: &str, enabled: bool, actions: &Actions, action: Action) -> Gd<Button> {
     let mut button = Button::new_alloc();
     button.set_text(caption);
     button.set_disabled(!enabled);
+    button.set_focus_mode(FocusMode::ALL);
+    let key = format!("{action:?}");
     let actions = actions.clone();
     button
         .signals()
         .pressed()
         .connect(move || actions.borrow_mut().push(action.clone()));
-    button
+    keyed(button, &key)
 }
 
-/// The screen's main button: coral, full width.
-pub fn primary(caption: &str, enabled: bool, actions: &Actions, action: Action) -> Gd<Button> {
-    let mut b = button(caption, enabled, actions, action);
-    // Each a style of its own: a `Gd` shares the one it was cloned from.
-    let style = |fill: u32| {
+/// Colours a button: its fill in each state, its words in all.
+pub fn paint(button: &mut Gd<Button>, fill: u32, hover: u32, words: Color) {
+    let style = |fill: Color| {
         let mut style = button_style(fill);
-        style.set_content_margin(godot::builtin::Side::TOP, 11.0);
-        style.set_content_margin(godot::builtin::Side::BOTTOM, 11.0);
+        style.set_content_margin(Side::TOP, 11.0);
+        style.set_content_margin(Side::BOTTOM, 11.0);
         style
     };
-    for (name, fill) in [
-        ("normal", ACCENT),
-        ("hover", 0xd9604a),
-        ("pressed", 0xd9604a),
-        ("disabled", 0xeab3a6),
+    for (name, colour) in [
+        ("normal", rgb(fill)),
+        ("hover", rgb(hover)),
+        ("pressed", rgb(hover)),
+        ("disabled", rgba(fill, 110)),
     ] {
-        b.add_theme_stylebox_override(name, &style(fill));
+        button.add_theme_stylebox_override(name, &style(colour));
     }
     for name in [
         "font_color",
         "font_hover_color",
         "font_pressed_color",
+        "font_focus_color",
         "font_disabled_color",
     ] {
-        b.add_theme_color_override(name, Color::WHITE);
+        button.add_theme_color_override(name, words);
     }
+}
+
+/// The page's main button: coral, bold, full width.
+pub fn primary(caption: &str, enabled: bool, actions: &Actions, action: Action) -> Gd<Button> {
+    let mut b = button(caption, enabled, actions, action);
+    paint(&mut b, ACCENT, 0xd9604a, Color::WHITE);
+    b.set_theme_type_variation(STRONG_BUTTON);
+    b.add_theme_font_size_override("font_size", 19);
     b.set_h_size_flags(SizeFlags::EXPAND_FILL);
     b
 }
@@ -178,11 +285,13 @@ pub fn link(caption: &str, size: i32, actions: &Actions, action: Action) -> Gd<L
     let mut link = LinkButton::new_alloc();
     link.set_text(caption);
     link.add_theme_font_size_override("font_size", size);
+    link.set_focus_mode(FocusMode::ALL);
+    let key = format!("{action:?}");
     let actions = actions.clone();
     link.signals()
         .pressed()
         .connect(move || actions.borrow_mut().push(action.clone()));
-    link
+    keyed(link, &key)
 }
 
 /// A box to tick, queuing `action(ticked)`.
@@ -195,12 +304,13 @@ pub fn check(
     let mut check = CheckBox::new_alloc();
     check.set_text(caption);
     check.set_pressed_no_signal(ticked);
+    check.set_focus_mode(FocusMode::ALL);
     let actions = actions.clone();
     check
         .signals()
         .toggled()
         .connect(move |on: bool| actions.borrow_mut().push(action(on)));
-    check
+    keyed(check, &format!("check {caption}"))
 }
 
 /// A field to type in, with its label above: each change queues
@@ -212,11 +322,12 @@ pub fn field(
     value: &str,
     secret: bool,
     hint: &str,
+    key: &str,
     actions: &Actions,
     typed: impl Fn(String) -> Action + 'static,
     submit: Option<Action>,
 ) -> Gd<LineEdit> {
-    parent.add_child(&text(label, 14, MUTED));
+    parent.add_child(&text(label, 14, SOFT));
     let mut edit = LineEdit::new_alloc();
     edit.set_text(value);
     edit.set_secret(secret);
@@ -232,6 +343,7 @@ pub fn field(
             .text_submitted()
             .connect(move |_: GString| enters.borrow_mut().push(submit.clone()));
     }
+    let edit = keyed(edit, key);
     parent.add_child(&edit);
     edit
 }
@@ -243,66 +355,249 @@ pub fn row() -> Gd<HBoxContainer> {
     row
 }
 
-/// The card a screen is drawn in, on the left of the picture: the name
-/// of the game, a title, a subtitle, what the screen holds (scrolling on
-/// a small screen), and a last line (the footer's).
-pub struct Card {
-    pub root: Gd<PanelContainer>,
+/// A column of things.
+pub fn column(separation: i32) -> Gd<VBoxContainer> {
+    let mut column = VBoxContainer::new_alloc();
+    column.add_theme_constant_override("separation", separation);
+    column
+}
+
+/// What pushes the rest of a row to its end.
+pub fn spring() -> Gd<Control> {
+    let mut spring = Control::new_alloc();
+    spring.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    spring.set_mouse_filter(MouseFilter::IGNORE);
+    spring
+}
+
+/// An ink panel, `alpha` see-through, around `inside`.
+pub fn boxed(inside: &Gd<impl Inherits<Node>>, alpha: u8, margin: f32) -> Gd<PanelContainer> {
+    let mut panel = PanelContainer::new_alloc();
+    let mut look = style(rgba(INK, alpha), 16, margin);
+    look.set_content_margin(Side::LEFT, margin + 6.0);
+    look.set_content_margin(Side::RIGHT, margin + 6.0);
+    panel.add_theme_stylebox_override("panel", &look);
+    panel.add_child(inside);
+    panel
+}
+
+/// A column that scrolls when it is longer than its room, and follows the
+/// focus.
+pub fn scrolled(inside: &Gd<impl Inherits<Node>>) -> Gd<ScrollContainer> {
+    let mut scroll = ScrollContainer::new_alloc();
+    scroll.set_horizontal_scroll_mode(godot::classes::scroll_container::ScrollMode::DISABLED);
+    scroll.set_follow_focus(true);
+    scroll.set_v_size_flags(SizeFlags::EXPAND_FILL);
+    scroll.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    scroll.add_child(inside);
+    scroll
+}
+
+/// The world behind the menus, blurred and dimmed with ink: the pages
+/// read on it as on frosted glass.
+pub fn backdrop() -> Gd<ColorRect> {
+    let mut shader = Shader::new_gd();
+    shader.set_code(
+        "shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
+uniform vec4 tint : source_color;
+void fragment() {
+    vec2 px = SCREEN_PIXEL_SIZE * 6.0;
+    vec3 sum = vec3(0.0);
+    for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+            sum += textureLod(screen, SCREEN_UV + vec2(float(x), float(y)) * px, 3.0).rgb;
+        }
+    }
+    COLOR = vec4(mix(sum / 9.0, tint.rgb, tint.a), 1.0);
+}",
+    );
+    let mut material = ShaderMaterial::new_gd();
+    material.set_shader(&shader);
+    material.set_shader_parameter("tint", &rgba(INK, 115).to_variant());
+    let mut rect = ColorRect::new_alloc();
+    rect.set_anchors_preset(LayoutPreset::FULL_RECT);
+    rect.set_mouse_filter(MouseFilter::IGNORE);
+    rect.set_material(&material);
+    rect
+}
+
+/// The frame of an account's pages: the bar at the top (filled by the
+/// page's builder), the page under it, a thin line at the foot.
+pub struct Shell {
+    pub root: Gd<Control>,
+    pub bar: Gd<HBoxContainer>,
+    /// What the page holds: scrolling, unless the page scrolls what it
+    /// wants itself.
+    pub body: Gd<VBoxContainer>,
+    pub footer: Gd<HBoxContainer>,
+    margins: Gd<MarginContainer>,
+    /// The page keeps to the left of the screen (the locker: the rider
+    /// stands on the right).
+    left: bool,
+}
+
+impl Shell {
+    pub fn new(scrolls: bool, left: bool) -> Self {
+        let mut root = Control::new_alloc();
+        root.set_anchors_preset(LayoutPreset::FULL_RECT);
+        root.set_mouse_filter(MouseFilter::IGNORE);
+        let mut whole = column(0);
+        whole.set_anchors_preset(LayoutPreset::FULL_RECT);
+        whole.set_mouse_filter(MouseFilter::IGNORE);
+        // The bar, across the screen.
+        let mut bar_panel = PanelContainer::new_alloc();
+        let mut look = style(rgba(INK, 235), 0, 10.0);
+        look.set_content_margin(Side::LEFT, 28.0);
+        look.set_content_margin(Side::RIGHT, 28.0);
+        bar_panel.add_theme_stylebox_override("panel", &look);
+        let mut bar = row();
+        bar.add_theme_constant_override("separation", 8);
+        bar.set_custom_minimum_size(Vector2::new(0.0, 48.0));
+        bar_panel.add_child(&bar);
+        whole.add_child(&bar_panel);
+        // The page.
+        let mut margins = MarginContainer::new_alloc();
+        margins.set_v_size_flags(SizeFlags::EXPAND_FILL);
+        margins.set_mouse_filter(MouseFilter::IGNORE);
+        let mut body = column(18);
+        body.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        body.set_v_size_flags(SizeFlags::EXPAND_FILL);
+        if scrolls {
+            margins.add_child(&scrolled(&body));
+        } else {
+            margins.add_child(&body);
+        }
+        whole.add_child(&margins);
+        // The foot: on a strip of ink where the world is not blurred
+        // behind it, for its words to be read on the boards.
+        let mut foot = PanelContainer::new_alloc();
+        let mut look = style(rgba(INK, if left { 200 } else { 0 }), 0, 6.0);
+        look.set_content_margin(Side::LEFT, 28.0);
+        look.set_content_margin(Side::RIGHT, 28.0);
+        foot.add_theme_stylebox_override("panel", &look);
+        let mut footer = row();
+        footer.add_theme_constant_override("separation", 14);
+        foot.add_child(&footer);
+        whole.add_child(&foot);
+        root.add_child(&whole);
+        Self {
+            root,
+            bar,
+            body,
+            footer,
+            margins,
+            left,
+        }
+    }
+
+    /// Lays the page out in a picture `size` big: as wide as the screen,
+    /// up to a width it keeps to on a wide one.
+    pub fn place(&mut self, size: Vector2) {
+        let (left, right) = if self.left {
+            (40.0, (size.x - 40.0 - 560.0).max(40.0))
+        } else {
+            let side = ((size.x - PAGE_WIDTH) / 2.0).max(40.0);
+            (side, side)
+        };
+        for (side, margin) in [
+            ("left", left),
+            ("right", right),
+            ("top", 26.0),
+            ("bottom", 8.0),
+        ] {
+            self.margins
+                .add_theme_constant_override(&format!("margin_{side}"), margin as i32);
+        }
+    }
+}
+
+/// A panel in the middle of the screen, for what comes before an account
+/// (the server, logging in, asking for one) and for what stops it all (an
+/// update, a route loading): the name of the game, a title, a subtitle,
+/// what the screen holds (scrolling on a small screen), and a last line.
+pub struct Panel {
+    pub root: Gd<Control>,
     pub body: Gd<VBoxContainer>,
     pub footer: Gd<HBoxContainer>,
     scroll: Gd<ScrollContainer>,
 }
 
-impl Card {
+impl Panel {
     pub fn new(title: &str, subtitle: &str) -> Self {
-        let mut style = panel_style(PAPER, 18, 32.0);
-        style.set_shadow_color(Color::from_rgba8(0, 0, 0, 60));
-        style.set_shadow_size(28);
-        style.set_shadow_offset(Vector2::new(0.0, 8.0));
-        let mut root = PanelContainer::new_alloc();
-        root.add_theme_stylebox_override("panel", &style);
-        let mut column = VBoxContainer::new_alloc();
-        column.add_theme_constant_override("separation", 6);
-        column.set_custom_minimum_size(Vector2::new(440.0, 0.0));
-        let mut name = text("Rustine", 16, ACCENT);
+        let mut root = CenterContainer::new_alloc();
+        root.set_anchors_preset(LayoutPreset::FULL_RECT);
+        root.set_mouse_filter(MouseFilter::IGNORE);
+        let mut inside = column(6);
+        inside.set_custom_minimum_size(Vector2::new(PANEL_WIDTH, 0.0));
+        let mut name = strong("Rustine", 16, ACCENT);
         name.add_theme_constant_override("outline_size", 0);
-        column.add_child(&name);
-        column.add_child(&text(title, 30, INK));
+        inside.add_child(&name);
+        let mut title = text(title, 30, TEXT);
+        title.set_theme_type_variation(STRONG);
+        inside.add_child(&title);
         if !subtitle.is_empty() {
-            column.add_child(&text(subtitle, 18, MUTED));
+            inside.add_child(&text(subtitle, 18, SOFT));
         }
-        let mut scroll = ScrollContainer::new_alloc();
-        scroll.set_horizontal_scroll_mode(godot::classes::scroll_container::ScrollMode::DISABLED);
-        scroll.set_custom_minimum_size(Vector2::new(440.0, 0.0));
-        let mut body = VBoxContainer::new_alloc();
-        body.add_theme_constant_override("separation", 10);
+        let mut body = column(10);
         body.set_h_size_flags(SizeFlags::EXPAND_FILL);
-        scroll.add_child(&body);
-        column.add_child(&scroll);
-        let mut footer = HBoxContainer::new_alloc();
+        let mut scroll = scrolled(&body);
+        scroll.set_custom_minimum_size(Vector2::new(PANEL_WIDTH, 0.0));
+        inside.add_child(&scroll);
+        let mut footer = row();
         footer.add_theme_constant_override("separation", 14);
-        column.add_child(&footer);
-        root.add_child(&column);
+        inside.add_child(&footer);
+        let mut panel = boxed(&inside, 232, 30.0);
+        let mut look = style(rgba(INK, 232), 18, 30.0);
+        look.set_shadow_color(Color::from_rgba8(0, 0, 0, 70));
+        look.set_shadow_size(28);
+        look.set_shadow_offset(Vector2::new(0.0, 8.0));
+        panel.add_theme_stylebox_override("panel", &look);
+        root.add_child(&panel);
         Self {
-            root,
+            root: root.upcast(),
             body,
             footer,
             scroll,
         }
     }
 
-    /// Lays the card out in a picture `size` big, left of the middle, once
-    /// filled: a long form on a small screen scrolls rather than leaving
-    /// it.
+    /// Fits the panel in a picture `size` big, once filled: a long form on
+    /// a small screen scrolls rather than leaving it.
     pub fn place(&mut self, size: Vector2) {
-        let room = (size.y - 240.0).max(160.0);
+        let room = (size.y - 260.0).max(160.0);
         let wanted = self.body.get_combined_minimum_size().y;
         self.scroll
-            .set_custom_minimum_size(Vector2::new(440.0, wanted.min(room)));
-        let wanted = self.root.get_combined_minimum_size();
-        self.root.set_size(wanted);
-        self.root
-            .set_position(Vector2::new(72.0, ((size.y - wanted.y) / 2.0).max(8.0)));
+            .set_custom_minimum_size(Vector2::new(PANEL_WIDTH, wanted.min(room)));
+    }
+}
+
+/// The frame a screen is drawn in.
+pub enum Frame {
+    Shell(Shell),
+    Panel(Panel),
+}
+
+impl Frame {
+    pub fn root(&self) -> Gd<Control> {
+        match self {
+            Frame::Shell(shell) => shell.root.clone(),
+            Frame::Panel(panel) => panel.root.clone(),
+        }
+    }
+
+    pub fn footer(&mut self) -> &mut Gd<HBoxContainer> {
+        match self {
+            Frame::Shell(shell) => &mut shell.footer,
+            Frame::Panel(panel) => &mut panel.footer,
+        }
+    }
+
+    pub fn place(&mut self, size: Vector2) {
+        match self {
+            Frame::Shell(shell) => shell.place(size),
+            Frame::Panel(panel) => panel.place(size),
+        }
     }
 }
 
@@ -310,6 +605,6 @@ impl Card {
 pub fn full() -> Gd<Control> {
     let mut root = Control::new_alloc();
     root.set_anchors_preset(LayoutPreset::FULL_RECT);
-    root.set_mouse_filter(godot::classes::control::MouseFilter::IGNORE);
+    root.set_mouse_filter(MouseFilter::IGNORE);
     root
 }

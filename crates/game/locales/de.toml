@@ -58,7 +58,6 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} Hm"
 settings = "Einstellungen"
 
 [routes]
-title = "Strecken"
 subtitle = "Wähle, wo du fahren willst."
 subtitle_try = "Ohne Konto: mit dem Rollentrainer, falls einer da ist, sonst mit der Tastatur."
 subtitle_demo = "Demo: Die Leistung wird simuliert, wenn kein Rollentrainer da ist."
@@ -207,6 +206,7 @@ season_winter = "Winter"
 gpu = "Grafikkarte: {gpu}"
 
 [devices]
+title = "Ausrüstung"
 not_found = "○ nicht gefunden"
 trainer = "Rollentrainer"
 controllers = "Controller"
@@ -248,7 +248,6 @@ disabled_title = "Konto deaktiviert"
 disabled_text = "Dieses Konto wurde von einem Administrator des Servers deaktiviert."
 
 [locker]
-title = "Umkleide"
 subtitle = "Die Farben deines Fahrers, so wie die anderen sie sehen."
 jersey = "Trikot"
 sleeves = "Ärmel"
@@ -322,6 +321,25 @@ download_failed = "Der Download ist nicht durchgegangen."
 install_failed = "Die Installation ist nicht durchgegangen."
 restart_failed = "Das Spiel konnte nicht von selbst neu starten: Schließe es und starte es erneut."
 preview_notes = "Hier steht, was in der Version neu ist."
+
+[bar]
+home = "START"
+routes = "STRECKEN"
+rides = "FAHRTEN"
+locker = "UMKLEIDE"
+requests = { one = "{n} wartet", other = "{n} warten" }
+
+[home]
+ride_hint = "Eine Strecke von diesem Computer oder vom Server, oder ein paar Runden im Velodrom."
+week = "Die letzten sieben Tage"
+week_rides = { one = "Fahrt", other = "Fahrten" }
+week_none = "In den letzten sieben Tagen noch nicht gefahren."
+all_rides = "Alle deine Fahrten"
+no_rides = "{name} speichert keine Fahrten: Sie werden nirgends aufgezeichnet."
+
+[rides]
+column_date = "DATUM"
+column_ride = "FAHRT"
 
 [footer]
 version = "Version {version}"

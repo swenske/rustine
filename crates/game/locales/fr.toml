@@ -59,7 +59,6 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} m D+"
 settings = "Paramètres"
 
 [routes]
-title = "Parcours"
 subtitle = "Choisis où rouler."
 subtitle_try = "Sans compte : avec le home-trainer s'il y en a un, sinon au clavier."
 subtitle_demo = "Démo : la puissance est simulée s'il n'y a pas de home-trainer."
@@ -208,6 +207,7 @@ season_winter = "Hiver"
 gpu = "Carte graphique : {gpu}"
 
 [devices]
+title = "Équipement"
 not_found = "○ pas trouvé"
 trainer = "Home-trainer"
 controllers = "Manettes"
@@ -249,7 +249,6 @@ disabled_title = "Compte désactivé"
 disabled_text = "Ce compte a été désactivé par un administrateur du serveur."
 
 [locker]
-title = "Vestiaire"
 subtitle = "Les couleurs de ton coureur, telles que les autres les verront."
 jersey = "Maillot"
 sleeves = "Manches"
@@ -323,6 +322,25 @@ download_failed = "Le téléchargement n'a pas abouti."
 install_failed = "L'installation n'a pas abouti."
 restart_failed = "Le jeu n'a pas pu redémarrer tout seul : ferme-le et relance-le."
 preview_notes = "Les nouveautés de la version s'affichent ici."
+
+[bar]
+home = "ACCUEIL"
+routes = "PARCOURS"
+rides = "SORTIES"
+locker = "VESTIAIRE"
+requests = { one = "{n} en attente", other = "{n} en attente" }
+
+[home]
+ride_hint = "Un parcours de cet ordinateur ou du serveur, ou quelques tours de vélodrome."
+week = "Ces sept derniers jours"
+week_rides = { one = "sortie", other = "sorties" }
+week_none = "Pas encore roulé ces sept derniers jours."
+all_rides = "Toutes tes sorties"
+no_rides = "{name} ne garde pas les sorties : elles ne sont enregistrées nulle part."
+
+[rides]
+column_date = "DATE"
+column_ride = "SORTIE"
 
 [footer]
 version = "Version {version}"

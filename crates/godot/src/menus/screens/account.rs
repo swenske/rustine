@@ -1,0 +1,432 @@
+//! What comes before an account's pages, in a panel in the middle: the
+//! server, the first account of a new one, logging in, asking for an
+//! account, and where an account that cannot log in yet stands.
+
+use godot::builtin::Vector2;
+use godot::classes::VBoxContainer;
+use godot::classes::control::SizeFlags;
+use godot::obj::Gd;
+use rustine_game::i18n::t;
+use rustine_game::menus::{EXAMPLE_SERVER, Screen};
+use rustine_game::tr;
+use rustine_net::api::AccountState;
+
+use super::super::ui::{Actions, Panel, SOFT, TEXT, button, link, primary, row, text};
+use super::super::{Action, Field};
+use super::{Context, error, input, muted, notice, spinner, unencrypted};
+
+pub fn connect(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let listed = !m.directory.is_empty() && !m.other_server;
+    let subtitle = if listed {
+        t("connect.subtitle_listed")
+    } else {
+        t("connect.subtitle_address")
+    };
+    let mut panel = Panel::new(t("connect.title"), subtitle);
+    let b = &mut panel.body;
+    notice(b, context, actions);
+    if context.crashed {
+        b.add_child(&text(t("connect.crashed"), 18, SOFT));
+    }
+    if listed {
+        for (k, instance) in m.directory.iter().enumerate() {
+            let mut choice = button(
+                &format!("@{}  ·  {}", instance.handle, instance.name),
+                !busy,
+                actions,
+                Action::Pick(k),
+            );
+            choice.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            choice.set_custom_minimum_size(Vector2::new(0.0, 40.0));
+            b.add_child(&choice);
+            if !instance.description.is_empty() {
+                muted(b, &instance.description);
+            }
+        }
+        error(b, &m.error);
+    } else {
+        input(
+            b,
+            actions,
+            Field::Server,
+            t("connect.server"),
+            &m.server,
+            false,
+            EXAMPLE_SERVER,
+            Some(Action::CheckServer),
+        );
+        error(b, &m.error);
+        b.add_child(&primary(
+            t("common.log_in"),
+            !busy && !m.server.trim().is_empty(),
+            actions,
+            Action::CheckServer,
+        ));
+    }
+    if busy {
+        spinner(b, t("connect.connecting"));
+    }
+    let mut r = row();
+    r.add_child(&button(
+        t("connect.try_without_account"),
+        true,
+        actions,
+        Action::TryWithoutAccount,
+    ));
+    if listed {
+        r.add_child(&link(
+            t("connect.other_server"),
+            18,
+            actions,
+            Action::OtherServer(true),
+        ));
+    } else if !m.directory.is_empty() {
+        r.add_child(&link(
+            t("connect.back_to_list"),
+            18,
+            actions,
+            Action::OtherServer(false),
+        ));
+    }
+    b.add_child(&r);
+    panel
+}
+
+pub fn setup(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(
+        t("setup.title"),
+        &tr!("setup.subtitle", name = m.server_name()),
+    );
+    let b = &mut panel.body;
+    input(
+        b,
+        actions,
+        Field::Code,
+        t("setup.code"),
+        &m.code,
+        false,
+        "XXXX-XXXX-XXXX",
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Username,
+        t("common.username"),
+        &m.username,
+        false,
+        t("setup.username_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::DisplayName,
+        t("common.display_name_optional"),
+        &m.display_name,
+        false,
+        t("setup.display_name_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Email,
+        t("setup.email_optional"),
+        &m.email,
+        false,
+        t("setup.email_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Password,
+        t("common.password"),
+        &m.password,
+        true,
+        t("common.password_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::PasswordAgain,
+        t("common.password_confirm"),
+        &m.password_again,
+        true,
+        "",
+        None,
+    );
+    let (ready, problem) = m.setup_form();
+    if let Some(p) = &problem {
+        muted(b, p);
+    }
+    unencrypted(b, &m.server);
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("setup.title"),
+        ready && !busy,
+        actions,
+        Action::Setup,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    b.add_child(&link(
+        t("common.change_server"),
+        18,
+        actions,
+        Action::Show(Screen::Connect),
+    ));
+    panel
+}
+
+pub fn login(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(
+        t("login.title"),
+        &tr!("login.subtitle", name = m.server_name()),
+    );
+    let b = &mut panel.body;
+    notice(b, context, actions);
+    input(
+        b,
+        actions,
+        Field::Username,
+        t("common.username"),
+        &m.username,
+        false,
+        "",
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Password,
+        t("common.password"),
+        &m.password,
+        true,
+        "",
+        Some(Action::Login),
+    );
+    unencrypted(b, &m.server);
+    error(b, &m.error);
+    let ready = !m.username.trim().is_empty() && !m.password.is_empty();
+    b.add_child(&primary(
+        t("common.log_in"),
+        ready && !busy,
+        actions,
+        Action::Login,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    let mut r = row();
+    if m.takes_accounts() {
+        r.add_child(&link(
+            t("login.create_account"),
+            18,
+            actions,
+            Action::Show(Screen::Register),
+        ));
+    }
+    r.add_child(&link(t("login.forgot"), 18, actions, Action::Forgot));
+    b.add_child(&r);
+    let mut r = row();
+    r.add_child(&button(
+        t("connect.try_without_account"),
+        true,
+        actions,
+        Action::TryWithoutAccount,
+    ));
+    r.add_child(&link(
+        t("common.change_server"),
+        18,
+        actions,
+        Action::Show(Screen::Connect),
+    ));
+    b.add_child(&r);
+    panel
+}
+
+pub fn register(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(
+        t("register.title"),
+        &tr!("register.subtitle", name = m.server_name()),
+    );
+    let b = &mut panel.body;
+    input(
+        b,
+        actions,
+        Field::Username,
+        t("common.username"),
+        &m.username,
+        false,
+        t("register.username_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::DisplayName,
+        t("common.display_name_optional"),
+        &m.display_name,
+        false,
+        t("register.display_name_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Email,
+        t("register.email"),
+        &m.email,
+        false,
+        t("register.email_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Password,
+        t("common.password"),
+        &m.password,
+        true,
+        t("common.password_hint"),
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::PasswordAgain,
+        t("common.password_confirm"),
+        &m.password_again,
+        true,
+        "",
+        None,
+    );
+    input(
+        b,
+        actions,
+        Field::Message,
+        t("register.message"),
+        &m.message,
+        false,
+        t("register.message_hint"),
+        None,
+    );
+    if let Some(problem) = m.register_problem() {
+        muted(b, &problem);
+    }
+    unencrypted(b, &m.server);
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("register.ask"),
+        m.register_ready() && !busy,
+        actions,
+        Action::Register,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    b.add_child(&link(
+        t("register.have_account"),
+        18,
+        actions,
+        Action::Show(Screen::Login),
+    ));
+    panel
+}
+
+pub fn account(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let back = |b: &mut Gd<VBoxContainer>| {
+        b.add_child(&link(
+            t("register.back_to_login"),
+            18,
+            actions,
+            Action::Show(Screen::Login),
+        ));
+    };
+    match m.account_state {
+        Some(AccountState::Unverified) => {
+            let mut panel = Panel::new(
+                t("account.unverified_title"),
+                t("account.unverified_subtitle"),
+            );
+            let b = &mut panel.body;
+            b.add_child(&text(t("account.unverified_text"), 18, TEXT));
+            if let Some(notice) = &m.notice {
+                b.add_child(&text(notice, 18, TEXT));
+            }
+            error(b, &m.error);
+            b.add_child(&primary(
+                t("account.done_log_in"),
+                !busy,
+                actions,
+                Action::Login,
+            ));
+            input(
+                b,
+                actions,
+                Field::Email,
+                t("account.nothing_received"),
+                &m.email,
+                false,
+                t("account.address_hint"),
+                None,
+            );
+            let mut r = row();
+            r.add_child(&button(
+                t("account.send_again"),
+                m.resendable() && !busy,
+                actions,
+                Action::Resend,
+            ));
+            b.add_child(&r);
+            if busy {
+                spinner(b, "");
+            }
+            back(b);
+            panel
+        }
+        Some(AccountState::Pending) => {
+            let mut panel = Panel::new(t("account.pending_title"), t("account.pending_subtitle"));
+            let b = &mut panel.body;
+            b.add_child(&text(t("account.pending_text"), 18, TEXT));
+            error(b, &m.error);
+            b.add_child(&primary(
+                t("account.try_again"),
+                !busy,
+                actions,
+                Action::Login,
+            ));
+            if busy {
+                spinner(b, "");
+            }
+            back(b);
+            panel
+        }
+        Some(AccountState::Rejected) => {
+            let mut panel = Panel::new(t("account.rejected_title"), "");
+            muted(&mut panel.body, t("account.rejected_text"));
+            back(&mut panel.body);
+            panel
+        }
+        _ => {
+            let mut panel = Panel::new(t("account.disabled_title"), "");
+            muted(&mut panel.body, t("account.disabled_text"));
+            back(&mut panel.body);
+            panel
+        }
+    }
+}
