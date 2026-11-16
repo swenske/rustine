@@ -1,3 +1,3 @@
 Neue Menüs über dem unscharfen Velodrom: eine Leiste mit Reitern, deine Fahrten und deine Woche, Strecken nach Ländern mit Profil und geschätzter Zeit; alles lässt sich mit den Controllern bedienen.
-Beim Fahren ein Band oben (die Leistung groß, mit W/kg) und das Profil über die ganze Breite; Vollbild (F11 für ein Fenster); eine Fahrt fragt, bevor sie endet.
+Vor einer Strecke ein paar Runden im Velodrom zum Aufwärmen, während sie vorbereitet wird; beim Fahren die Leistung groß (W/kg) und das Profil über die ganze Breite; Vollbild (F11 für ein Fenster).
 Behoben: das Profil einer zweiten Strecke, ohne das Spiel neu zu starten gefahren.

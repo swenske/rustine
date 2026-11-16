@@ -51,6 +51,7 @@ use rustine_game::shared_routes::Shared;
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
+use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{i18n, logfile, tr};
@@ -84,6 +85,8 @@ const PAINT_EVERY_S: f32 = 0.5;
 /// How long a frame gives at least to putting a route into Godot: the
 /// loading screen goes on.
 const LOADING_FRAME: Duration = Duration::from_millis(12);
+/// What a frame of a warm-up spares at least for the route behind.
+const WARM_UP_FRAME: Duration = Duration::from_millis(4);
 /// How often the log says what the devices read, seconds.
 const READINGS_EVERY_S: f32 = 10.0;
 
@@ -101,6 +104,11 @@ pub struct RustineGame {
     fetching: Option<(usize, usize)>,
     /// What is read of the routes found: their profiles.
     overviews: Overviews,
+    /// A warm-up on the velodrome before the route chosen, while it gets
+    /// ready: its laps, and where the route stands.
+    warm_up: Option<WarmUp>,
+    route_ready: bool,
+    route_failed: bool,
     /// The route chosen to ride next: none is the velodrome.
     chosen: Option<PathBuf>,
     /// The route being made ready, on its thread.
@@ -179,6 +187,9 @@ impl INode3D for RustineGame {
             shared: Shared::default(),
             fetching: None,
             overviews: Overviews::default(),
+            warm_up: None,
+            route_ready: false,
+            route_failed: false,
             chosen: None,
             preparing: None,
             placing: None,
@@ -335,7 +346,13 @@ impl INode3D for RustineGame {
             } else {
                 // Nowhere to go back to: Escape quits.
                 self.menus.ride_from = Screen::Ride;
-                self.menus.screen = if self.chosen.is_some() {
+                // `--warm-up N`: laps of the track while the route loads.
+                self.warm_up = self
+                    .args
+                    .warm_up
+                    .filter(|_| self.chosen.is_some())
+                    .map(WarmUp::new);
+                self.menus.screen = if self.chosen.is_some() && self.warm_up.is_none() {
                     Screen::Loading
                 } else {
                     Screen::Ride
@@ -467,6 +484,26 @@ impl INode3D for RustineGame {
                 self.loading_s += delta as f32;
             }
             self.load_on(delta as f32);
+        }
+        // A warm-up: the route gets ready behind, and the ride goes onto
+        // it once the laps are done.
+        if riding && self.warm_up.is_some() {
+            if !self.route_ready && !self.route_failed {
+                self.load_on(delta as f32);
+            }
+            let route = if self.route_failed {
+                warming::Route::Failed
+            } else if self.route_ready {
+                warming::Route::Ready
+            } else {
+                warming::Route::Coming(self.menus.loading.share)
+            };
+            let distance = self.session.motion.distance_m;
+            match self.warm_up.as_mut().map(|w| w.step(distance, route, dt)) {
+                Some(warming::Step::Switch) => self.onto_route(),
+                Some(warming::Step::Done) => self.warm_up = None,
+                _ => {}
+            }
         }
         match screen {
             // The instances to choose from, asked once.
@@ -778,7 +815,7 @@ impl INode3D for RustineGame {
             .get_viewport()
             .map(|v| v.get_visible_rect().size)
             .unwrap_or(Vector2::new(1600.0, 900.0));
-        let hud = Hud::of(
+        let mut hud = Hud::of(
             &self.session,
             &self.devices,
             &self.presence,
@@ -787,6 +824,10 @@ impl INode3D for RustineGame {
             self.menus.ride_from == Screen::Ride,
             self.config.weight_kg,
         );
+        if let Some(warm_up) = &self.warm_up {
+            hud.dark = hud.dark.max(warm_up.dark());
+            hud.warm_up = warm_up.words(self.session.motion.distance_m);
+        }
         if let Some(view) = &mut self.hud {
             view.layer.set_visible(riding);
             if riding {
@@ -892,6 +933,11 @@ impl RustineGame {
     fn arrive(&mut self, screen: Screen) {
         let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
         if screen == Screen::Ride {
+            // A warm-up first: the route starts on its way, under the
+            // weather and in the look it will have.
+            if self.warm_up.is_some() && self.course.is_none() {
+                self.start_loading();
+            }
             self.enter_ride();
             return;
         }
@@ -1009,7 +1055,12 @@ impl RustineGame {
     fn load_on(&mut self, delta: f32) {
         // Most of a frame, as long as the last ones were: where frames
         // are slow (a weak card, or software), each does more.
-        let budget = Duration::from_secs_f32((delta * 0.75).clamp(0.0, 0.25)).max(LOADING_FRAME);
+        let budget = if self.warm_up.is_some() {
+            // A quarter of a frame: the ride goes on meanwhile.
+            Duration::from_secs_f32((delta * 0.25).clamp(0.0, 0.04)).max(WARM_UP_FRAME)
+        } else {
+            Duration::from_secs_f32((delta * 0.75).clamp(0.0, 0.25)).max(LOADING_FRAME)
+        };
         let until = Instant::now() + budget;
         let said: Vec<Event> = self
             .preparing
@@ -1034,6 +1085,12 @@ impl RustineGame {
                 }
                 Event::Failed(why) => {
                     self.preparing = None;
+                    // In a warm-up the track stays the rider's.
+                    if self.warm_up.is_some() {
+                        warn!("the route of the warm-up: {why}");
+                        self.route_failed = true;
+                        return;
+                    }
                     self.menus.error = Some(tr!("loading.failed", why = why));
                     self.give_up_loading();
                     return;
@@ -1046,6 +1103,12 @@ impl RustineGame {
         if !placing.step(material, until) {
             self.menus.loading.share =
                 Step::Placing.from() + (1.0 - Step::Placing.from()) * placing.share();
+            return;
+        }
+        // In a warm-up the route waits, out of the scene, for the laps.
+        if self.warm_up.is_some() {
+            self.menus.loading.share = 1.0;
+            self.route_ready = true;
             return;
         }
         let (Some(placing), Some(material), Some(models)) =
@@ -1085,11 +1148,9 @@ impl RustineGame {
         self.since_painted = PAINT_EVERY_S;
         self.signs.forget();
         self.eye = None;
-        // A ride with an account on a server that keeps rides is kept; a
-        // demo, or a try without an account, is not.
-        let from_menu = self.menus.ride_from == Screen::Menu;
-        let keep =
-            !self.args.demo && from_menu && self.config.token.is_some() && self.menus.keeps_rides();
+        // A warm-up is not kept, and ridden alone: its route is.
+        let warming = self.warm_up.is_some() && route.is_none();
+        let keep = self.keeps_this_ride() && !warming;
         self.recorder.start(
             keep,
             self.config.server.as_deref(),
@@ -1098,9 +1159,11 @@ impl RustineGame {
         );
         // Together only from the menu of a logged-in player, and on the
         // track: a route is ridden alone for now.
+        let from_menu = self.menus.ride_from == Screen::Menu;
         if !self.args.demo
             && from_menu
             && route.is_none()
+            && !warming
             && let (Some(server), Some(token)) =
                 (self.config.server.clone(), self.config.token.clone())
         {
@@ -1108,9 +1171,52 @@ impl RustineGame {
         }
     }
 
+    /// Whether the ride is kept: one with an account on a server that
+    /// keeps rides; a demo, or a try without an account, is not.
+    fn keeps_this_ride(&self) -> bool {
+        !self.args.demo
+            && self.menus.ride_from == Screen::Menu
+            && self.config.token.is_some()
+            && self.menus.keeps_rides()
+    }
+
+    /// The end of a warm-up, in the dark: the route into the scene, the
+    /// velodrome hidden, the rider onto the road as they were riding, and
+    /// the ride kept from there.
+    fn onto_route(&mut self) {
+        let (Some(placing), Some(material), Some(models)) =
+            (self.placing.take(), &self.material, &self.models)
+        else {
+            return;
+        };
+        let course = placing.finish(material, models);
+        self.base_mut().add_child(&course.root);
+        let route = course.route.clone();
+        self.course = Some(course);
+        self.route_ready = false;
+        if let Some((drawn, life)) = &mut self.velodrome {
+            drawn.root.set_visible(false);
+            life.root.set_visible(false);
+        }
+        self.session =
+            RideSession::onto(&self.session, self.config.weight_kg, &route, self.args.at);
+        self.signs.forget();
+        self.eye = None;
+        let keep = self.keeps_this_ride();
+        self.recorder.start(
+            keep,
+            self.config.server.as_deref(),
+            self.config.username.as_deref(),
+            Some(&route),
+        );
+    }
+
     /// The ride is over: its journal closed and sent, the others left,
     /// the route's world gone, the velodrome back.
     fn leave_ride(&mut self) {
+        self.warm_up = None;
+        self.route_ready = false;
+        self.route_failed = false;
         self.recorder.finish(
             self.config.server.as_deref(),
             self.config.token.as_deref(),
@@ -1194,13 +1300,26 @@ impl RustineGame {
                 m.pick_road(pick, &self.found);
                 self.chosen = path;
                 let page = self.menus.routes_page(self.args.demo);
-                self.menus.ride(&page, route);
+                // A route after a warm-up: straight to the track, the
+                // route on its way meanwhile.
+                let warm = route && self.config.warm_up.on;
+                self.warm_up = warm.then(|| WarmUp::new(self.config.warm_up.laps()));
+                self.menus.ride(&page, route && !warm);
             }
             Action::Select(pick) => {
                 m.pick_road(pick, &self.found);
                 m.switch_tab(Screen::Routes);
             }
             Action::Country(country) => m.look_at(country),
+            Action::WarmUp(on) => {
+                self.config.warm_up.on = on;
+                let _ = self.config.save();
+            }
+            Action::WarmUpLaps(by) => {
+                let laps = self.config.warm_up.laps() as i32 + by;
+                self.config.warm_up.laps = laps.clamp(1, 20) as u32;
+                let _ = self.config.save();
+            }
             Action::EndRide => {
                 if m.end_ride().is_none() {
                     self.quit();

@@ -220,6 +220,32 @@ impl Default for Trainer {
     }
 }
 
+/// A warm-up on the velodrome before a route, kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WarmUp {
+    /// A route is ridden after a few laps of the track: off at first.
+    pub on: bool,
+    /// How many.
+    pub laps: u32,
+}
+
+impl WarmUp {
+    /// The laps one may ask for.
+    pub const LAPS: (u32, u32) = (1, 20);
+
+    /// The laps asked for, within those one may ask for.
+    pub fn laps(self) -> u32 {
+        self.laps.clamp(Self::LAPS.0, Self::LAPS.1)
+    }
+}
+
+impl Default for WarmUp {
+    fn default() -> Self {
+        Self { on: false, laps: 4 }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -258,6 +284,9 @@ pub struct Config {
     /// The hour and the weather.
     #[serde(default)]
     pub ambiance: Ambiance,
+    /// The warm-up before a route.
+    #[serde(default)]
+    pub warm_up: WarmUp,
 }
 
 fn path() -> Option<PathBuf> {
@@ -360,6 +389,19 @@ mod tests {
         assert!(!changed && bare.video.fullscreen);
         // A file that cannot be read: a first start.
         assert_eq!(Config::read("{"), (Config::default(), false));
+    }
+
+    #[test]
+    fn the_warm_up_is_four_laps_and_asked_for() {
+        let (config, _) = Config::read(r#"{"language":"fr"}"#);
+        assert_eq!(config.warm_up, WarmUp::default());
+        assert!(!config.warm_up.on);
+        assert_eq!(config.warm_up.laps(), 4);
+        let (config, _) = Config::read(r#"{"warm_up":{"on":true,"laps":99,"pace":"easy"}}"#);
+        assert!(config.warm_up.on);
+        assert_eq!(config.warm_up.laps(), 20);
+        let again = Config::read(&serde_json::to_string(&config).unwrap()).0;
+        assert_eq!(again.warm_up, config.warm_up);
     }
 
     #[test]

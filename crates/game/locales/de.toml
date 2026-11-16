@@ -58,6 +58,8 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} Hm"
 settings = "Einstellungen"
 
 [routes]
+warm_up = "Aufwärmen im Velodrom"
+warm_up_laps = { one = "{n} Runde", other = "{n} Runden" }
 column_name = "NAME"
 column_time = "ZEIT BEI {wkg} W/KG"
 estimate = "ZEIT BEI {wkg} W/KG"
@@ -268,6 +270,9 @@ saved = "Gespeichert."
 saved_here = "Auf diesem Computer gespeichert."
 
 [hud]
+warm_up_lap = "Aufwärmen: Runde {lap} von {of}"
+warm_up_waiting = "Aufwärmen vorbei: die Strecke wird vorbereitet ({share} %)"
+warm_up_failed = "Die Strecke konnte nicht vorbereitet werden: die Bahn gehört dir."
 per_kg = "{wkg} W/kg"
 grade = "STEIGUNG"
 altitude = "HÖHE"

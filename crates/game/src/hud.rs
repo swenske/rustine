@@ -89,6 +89,8 @@ pub struct Hud {
     pub band: Band,
     /// The brakes are on.
     pub brake: Option<String>,
+    /// Where a warm-up stands (the game's to say).
+    pub warm_up: Option<String>,
     pub others: Others,
     /// The Ride's controllers are asleep: what to do.
     pub controllers_asleep: Option<String>,
@@ -206,6 +208,7 @@ impl Hud {
                 line,
             },
             brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
+            warm_up: None,
             others: others(session, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
                 .then(|| t("hud.controllers_asleep").to_string()),

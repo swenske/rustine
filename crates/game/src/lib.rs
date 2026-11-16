@@ -38,5 +38,6 @@ pub mod traffic;
 pub mod trainer;
 pub mod update;
 pub mod velodrome;
+pub mod warm_up;
 pub mod weather;
 pub mod window;

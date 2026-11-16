@@ -68,6 +68,9 @@ pub enum Action {
     Hover(Pick),
     /// The roads of another country.
     Country(&'static str),
+    /// The warm-up before a route: wanted or not, a lap more or fewer.
+    WarmUp(bool),
+    WarmUpLaps(i32),
     /// The ride ends (asked), or goes on.
     EndRide,
     Resume,

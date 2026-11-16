@@ -8,19 +8,20 @@ use godot::classes::{Button, GridContainer, VBoxContainer};
 use godot::global::HorizontalAlignment;
 use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc};
+use rustine_game::config::WarmUp;
 use rustine_game::config::{RouteSort, SortBy};
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::routes::{HOME, Pick, duration, groups};
 use rustine_game::overview::{ESTIMATE_W_PER_KG, Known, estimate_s};
 use rustine_game::route::Found;
-use rustine_game::tr;
 use rustine_game::velodrome::LAP_M;
+use rustine_game::{tr, trn};
 
 use super::super::Action;
 use super::super::ui::{
     ACCENT, Actions, DEVICES_SLOT, FIRST, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell,
-    TEXT, button, column, end_stops, link, primary, rgb, row, scrolled, spring, strong, style,
-    text, word,
+    TEXT, button, check, column, end_stops, link, primary, rgb, row, scrolled, spring, strong,
+    style, text, word,
 };
 use super::profile::profile;
 use super::{Cell, Context, card, cell, figure, muted, name_cell, rule, spinner, table_row};
@@ -365,6 +366,33 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                     Known::Failed => muted(d, t("routes.unreadable")),
                 }
                 d.add_child(&grid);
+                // A few laps of the track first, while it gets ready.
+                let warm_up = context.config.warm_up;
+                let laps = warm_up.laps();
+                let mut warm = row();
+                warm.add_child(&check(
+                    t("routes.warm_up"),
+                    warm_up.on,
+                    actions,
+                    Action::WarmUp,
+                ));
+                warm.add_child(&spring());
+                if warm_up.on {
+                    warm.add_child(&button(
+                        "−",
+                        laps > WarmUp::LAPS.0,
+                        actions,
+                        Action::WarmUpLaps(-1),
+                    ));
+                    warm.add_child(&word(&trn!("routes.warm_up_laps", laps), 16, TEXT));
+                    warm.add_child(&button(
+                        "+",
+                        laps < WarmUp::LAPS.1,
+                        actions,
+                        Action::WarmUpLaps(1),
+                    ));
+                }
+                d.add_child(&warm);
             }
             Action::Ride(route.map(|r| r.path.clone()))
         }

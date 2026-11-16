@@ -142,6 +142,8 @@ pub struct HudView {
     per_kg: Gd<Label>,
     brake: Gd<PanelContainer>,
     brake_text: Gd<Label>,
+    warm_up: Gd<PanelContainer>,
+    warm_up_text: Gd<Label>,
     others: Gd<PanelContainer>,
     others_text: Gd<Label>,
     asleep: Gd<PanelContainer>,
@@ -231,6 +233,12 @@ impl HudView {
         brake.set_visible(false);
         root.add_child(&brake);
 
+        let mut warm_up = panel(215);
+        let warm_up_text = label(18, rgb(TEXT), true);
+        warm_up.add_child(&warm_up_text);
+        warm_up.set_visible(false);
+        root.add_child(&warm_up);
+
         let mut others = panel(200);
         let others_text = label(16, rgb(TEXT), false);
         others.add_child(&others_text);
@@ -311,6 +319,8 @@ impl HudView {
             per_kg,
             brake,
             brake_text,
+            warm_up,
+            warm_up_text,
             others,
             others_text,
             asleep,
@@ -353,8 +363,13 @@ impl HudView {
         let band_size = centred(&mut self.band, 18.0);
         let under_band = 18.0 + band_size.y + 12.0;
 
-        self.brake.set_visible(hud.brake.is_some());
         let mut under = under_band;
+        self.warm_up.set_visible(hud.warm_up.is_some());
+        if let Some(text) = &hud.warm_up {
+            self.warm_up_text.set_text(text);
+            under += centred(&mut self.warm_up, under).y + 10.0;
+        }
+        self.brake.set_visible(hud.brake.is_some());
         if let Some(text) = &hud.brake {
             self.brake_text.set_text(text);
             under += centred(&mut self.brake, under).y + 10.0;

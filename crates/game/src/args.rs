@@ -73,6 +73,10 @@ pub struct Args {
     /// The weather of this run's rides, the same way.
     #[arg(long, hide = true, value_enum)]
     pub weather: Option<WeatherChoice>,
+    /// With --demo and --route: this many laps of the velodrome first,
+    /// while the route gets ready.
+    #[arg(long, hide = true)]
+    pub warm_up: Option<u32>,
     /// Moves made as if with the Ride's buttons, one every 0.8 s from the
     /// fifth second on (`up`, `down`, `left`, `right`, `a`, `b`, `prev`,
     /// `next`): the menus driven from the bike, without one.

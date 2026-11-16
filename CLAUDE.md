@@ -159,6 +159,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   steps every frame and draws what they say. `prepare.rs` makes a route
   ready for a ride on a thread of its own (read, world, life, traffic),
   saying how far it is.
+  `warm_up.rs` is a few laps of the velodrome before a route
+  (`config::WarmUp`, off at first, four laps): the route gets ready
+  behind (out of the scene, a quarter of each frame), then the ride goes
+  onto it in the dark as it was ridden (`RideSession::onto`), from the
+  finish line once the laps are done; a route that will not come leaves
+  the track to the rider. Nothing of the laps is kept nor ridden with
+  others: the ride recorded is the route's. `--demo --route F --warm-up
+  N` shows it.
   `presence.rs` is riding together: a thread holds the connection during
   a ride, and each rider is carried from its last word to now. Looking at
   it takes two games logged in as two riders: debug builds go straight

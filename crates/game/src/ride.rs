@@ -216,6 +216,25 @@ impl RideSession {
         }
     }
 
+    /// The same rider, from the track onto a road `at_km` along it (the
+    /// end of a warm-up): what the legs, the keys and the bike were doing
+    /// goes on, the distance and the time start again.
+    pub fn onto(previous: &RideSession, weight_kg: Option<f32>, route: &Route, at_km: f64) -> Self {
+        let mut session = Self::start(previous.rider, weight_kg, Some(route), at_km);
+        session.motion.speed_mps = previous.motion.speed_mps;
+        session.power_w = previous.power_w;
+        session.cadence_rpm = previous.cadence_rpm;
+        session.heart_rate = previous.heart_rate;
+        session.source = previous.source;
+        session.keyboard_power_w = previous.keyboard_power_w;
+        session.demo_shift_w = previous.demo_shift_w;
+        session.stand = previous.stand;
+        session.leg_cadence_rpm = previous.leg_cadence_rpm;
+        session.crank_angle = previous.crank_angle;
+        session.wheel_angle = previous.wheel_angle;
+        session
+    }
+
     /// One frame of `dt` seconds: of a ride, or (not `riding`) of the
     /// menus' backdrop, an easy spin round the track.
     pub fn step(&mut self, input: &Input, route: Option<&Route>, riding: bool, dt: f32) {
@@ -506,6 +525,30 @@ mod tests {
         }
         assert!(darks.windows(2).all(|w| w[1] <= w[0]), "{darks:?}");
         assert_eq!((darks[19], since), (0.0, None));
+    }
+
+    #[test]
+    fn from_the_track_onto_the_road_the_legs_go_on() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let mut track = RideSession::start(Rider::default(), Some(70.0), None, 0.0);
+        track.motion.speed_mps = 9.0;
+        track.motion.distance_m = 1020.0;
+        track.motion.elapsed_s = 140.0;
+        track.keyboard_power_w = 180.0;
+        track.cadence_rpm = 88.0;
+        track.stand = 0.0;
+        let road = RideSession::onto(&track, Some(70.0), &route, 0.0);
+        assert_eq!(road.motion.speed_mps, 9.0);
+        assert_eq!(road.keyboard_power_w, 180.0);
+        assert_eq!(road.cadence_rpm, 88.0);
+        assert_eq!(road.stand, 0.0);
+        // The ride on the road starts there: its distance, its time, the
+        // road's rolling.
+        assert_eq!(road.motion.distance_m, 0.0);
+        assert_eq!(road.motion.elapsed_s, 0.0);
+        assert_eq!(road.rider.crr, Rider::default().crr);
+        assert_eq!(road.rider.mass_kg, 70.0 + BIKE_KG);
     }
 
     fn hold(steer: f32, speed: f32, seconds: f32, from: (f32, f32)) -> (f32, f32) {

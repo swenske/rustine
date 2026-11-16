@@ -137,10 +137,11 @@ impl Context<'_> {
         }
         if matches!(m.screen, Screen::Menu | Screen::Routes) {
             s += &format!(
-                "|{:?}|{}|{:?}",
+                "|{:?}|{}|{:?}|{:?}",
                 m.choice,
                 self.overviews.read(),
-                self.config.weight_kg
+                self.config.weight_kg,
+                self.config.warm_up
             );
         }
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
