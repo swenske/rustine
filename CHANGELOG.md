@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.29.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.28.0...v0.29.0) (2026-11-16)
+
+### Features
+
+* railways and cemeteries ([ad14c94](https://gitlab.sw-servers.net/swenske/rustine/commit/ad14c94a01fb745f2aa8b4298a96e496fe501b46))
+
+### Bug Fixes
+
+* **import:** water lies level ([22d51b2](https://gitlab.sw-servers.net/swenske/rustine/commit/22d51b236056dd07cd7fac99c59869f2effdde57))
+
 ## [0.28.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.27.0...v0.28.0) (2026-11-15)
 
 ### Features
