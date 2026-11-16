@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.31.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.30.0...v0.31.0) (2026-11-16)
+
+### Features
+
+* roofs the colour the orthophotos show ([fca348a](https://gitlab.sw-servers.net/swenske/rustine/commit/fca348adb225211d8813e1a735a24a958a66c1a8))
+
 ## [0.30.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.29.0...v0.30.0) (2026-11-16)
 
 ### Features
