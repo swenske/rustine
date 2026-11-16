@@ -1,9 +1,13 @@
 //! Where to ride: the routes of this computer, country by country, and
-//! the velodrome in its own.
+//! the velodrome in its own; the country looked at and the road picked,
+//! whose details show beside the list.
+
+use std::path::PathBuf;
 
 use crate::config::{RouteSort, SortBy};
 use crate::i18n::t;
 use crate::route::Found;
+use crate::tr;
 
 use super::{Menus, Screen};
 
@@ -87,6 +91,125 @@ pub fn groups<'a>(
         });
     }
     groups
+}
+
+/// A road of the list: the velodrome, or a route's file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Pick {
+    Velodrome,
+    Route(PathBuf),
+}
+
+/// Where the choice of a road stands: the country looked at and the road
+/// picked, as the player left them (none: the defaults).
+#[derive(Debug, Clone, Default)]
+pub struct Choice {
+    pub country: Option<&'static str>,
+    pub picked: Option<Pick>,
+}
+
+/// The country a road is filed under.
+fn country_of(pick: &Pick, found: &[Found]) -> Option<&'static str> {
+    match pick {
+        Pick::Velodrome => Some(HOME),
+        Pick::Route(path) => found
+            .iter()
+            .find(|f| &f.path == path)
+            .map(|f| country_key(f.country.as_deref())),
+    }
+}
+
+impl Menus {
+    /// The country whose roads are listed: the one looked at, else the
+    /// picked road's, else the first with routes (by its name, as
+    /// `name_of` words it), else the velodrome's.
+    pub fn country(
+        &self,
+        found: &[Found],
+        name_of: impl Fn(&'static str) -> String,
+    ) -> &'static str {
+        let filed = |key: &'static str| {
+            key == HOME
+                || found
+                    .iter()
+                    .any(|f| country_key(f.country.as_deref()) == key)
+        };
+        if let Some(key) = self.choice.country.filter(|key| filed(key)) {
+            return key;
+        }
+        if let Some(key) = self
+            .choice
+            .picked
+            .as_ref()
+            .and_then(|p| country_of(p, found))
+        {
+            return key;
+        }
+        groups(found, RouteSort::default(), name_of)
+            .into_iter()
+            .find(|group| !group.routes.is_empty())
+            .map_or(HOME, |group| group.key)
+    }
+
+    /// The road whose details show: the one picked while it is listed in
+    /// the country looked at, else the first of that country (the
+    /// velodrome in its own).
+    pub fn picked(
+        &self,
+        found: &[Found],
+        sort: RouteSort,
+        name_of: impl Fn(&'static str) -> String + Copy,
+    ) -> Pick {
+        let country = self.country(found, name_of);
+        if let Some(pick) = &self.choice.picked
+            && country_of(pick, found) == Some(country)
+        {
+            return pick.clone();
+        }
+        if country == HOME {
+            return Pick::Velodrome;
+        }
+        groups(found, sort, name_of)
+            .into_iter()
+            .find(|group| group.key == country)
+            .and_then(|group| group.routes.first().map(|f| Pick::Route(f.path.clone())))
+            .unwrap_or(Pick::Velodrome)
+    }
+
+    /// A road is picked, in its country.
+    pub fn pick_road(&mut self, pick: Pick, found: &[Found]) {
+        self.choice.country = country_of(&pick, found);
+        self.choice.picked = Some(pick);
+    }
+
+    /// Another country is looked at: its first road shows.
+    pub fn look_at(&mut self, country: &'static str) {
+        self.choice.country = Some(country);
+    }
+
+    /// The route last ridden, as far as this computer has it: the one
+    /// picked this session, else the latest ride's.
+    pub fn last_route<'a>(&self, found: &'a [Found]) -> Option<&'a Found> {
+        if let Some(Pick::Route(path)) = &self.choice.picked {
+            return found.iter().find(|f| &f.path == path);
+        }
+        let name = self.rides.latest.as_ref()?.first()?.route.as_ref()?;
+        found.iter().find(|f| &f.name == name)
+    }
+}
+
+/// How long a ride takes, in words: minutes, or hours and minutes.
+pub fn duration(seconds: f32) -> String {
+    let minutes = (seconds / 60.0).round().max(1.0) as u32;
+    if minutes < 60 {
+        tr!("routes.minutes", min = minutes)
+    } else {
+        tr!(
+            "routes.hours",
+            h = minutes / 60,
+            min = format!("{:02}", minutes % 60)
+        )
+    }
 }
 
 /// A click on a way of sorting: the order in use turns round, another
@@ -205,6 +328,86 @@ mod tests {
         let alone = groups(&[], RouteSort::default(), |key| key.to_string());
         assert_eq!(alone.len(), 1);
         assert_eq!(alone[0].key, HOME);
+    }
+
+    #[test]
+    fn the_country_looked_at_is_the_first_with_routes_or_the_picked_road_s() {
+        let found = found();
+        let name = |key: &'static str| t(key).to_string();
+        let mut m = Menus::default();
+        // Catalonia comes first by its name.
+        assert_eq!(m.country(&found, name), "country.catalonia");
+        assert_eq!(
+            m.picked(&found, RouteSort::default(), name),
+            Pick::Route(PathBuf::from("la Corniche.json"))
+        );
+        // A road picked: its country, and it.
+        let col = Pick::Route(PathBuf::from("Col.json"));
+        m.pick_road(col.clone(), &found);
+        assert_eq!(m.country(&found, name), "country.france");
+        assert_eq!(m.picked(&found, RouteSort::default(), name), col);
+        // Another country looked at: its first road.
+        m.look_at("country.spain");
+        assert_eq!(
+            m.picked(&found, RouteSort::default(), name),
+            Pick::Route(PathBuf::from("Meseta.json"))
+        );
+        // The velodrome's own.
+        m.look_at(HOME);
+        assert_eq!(
+            m.picked(&found, RouteSort::default(), name),
+            Pick::Velodrome
+        );
+        // Nothing on the computer: the velodrome.
+        let alone = Menus::default();
+        assert_eq!(alone.country(&[], name), HOME);
+        assert_eq!(
+            alone.picked(&[], RouteSort::default(), name),
+            Pick::Velodrome
+        );
+    }
+
+    #[test]
+    fn a_road_that_went_is_no_longer_picked() {
+        let found = found();
+        let name = |key: &'static str| t(key).to_string();
+        let mut m = Menus::default();
+        m.pick_road(Pick::Route(PathBuf::from("Gone.json")), &found);
+        assert_eq!(m.country(&found, name), "country.catalonia");
+        assert_eq!(
+            m.picked(&found, RouteSort::default(), name),
+            Pick::Route(PathBuf::from("la Corniche.json"))
+        );
+        // A country of which nothing is left: the first with routes.
+        m.look_at("country.norway");
+        assert_eq!(m.country(&found, name), "country.catalonia");
+    }
+
+    #[test]
+    fn the_last_route_is_the_one_picked_else_the_latest_ride_s() {
+        let found = found();
+        let mut m = Menus::default();
+        assert!(m.last_route(&found).is_none());
+        let mut ride: rustine_net::activity::ActivitySummary = serde_json::from_str(
+            r#"{"id":1,"started_at":0,"title":"x","elapsed_s":1,"moving_s":1,"distance_m":1,"climb_m":0}"#,
+        )
+        .unwrap();
+        ride.route = Some("Meseta".to_string());
+        m.rides.latest = Some(vec![ride]);
+        assert_eq!(
+            m.last_route(&found).map(|f| f.name.as_str()),
+            Some("Meseta")
+        );
+        m.pick_road(Pick::Route(PathBuf::from("Col.json")), &found);
+        assert_eq!(m.last_route(&found).map(|f| f.name.as_str()), Some("Col"));
+    }
+
+    #[test]
+    fn a_ride_s_time_is_said_in_minutes_or_hours() {
+        assert_eq!(duration(3125.0), "52 min");
+        assert_eq!(duration(4500.0), "1 h 15");
+        assert_eq!(duration(7230.0), "2 h 01");
+        assert_eq!(duration(5.0), "1 min");
     }
 
     #[test]

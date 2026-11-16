@@ -7,6 +7,7 @@ mod account;
 mod bar;
 mod home;
 mod locker;
+mod profile;
 mod rides;
 mod routes;
 mod settings;
@@ -22,6 +23,7 @@ use rustine_game::devices::Devices;
 use rustine_game::i18n::{self, Lang, t};
 use rustine_game::menus::settings::Tab;
 use rustine_game::menus::{Menus, Screen};
+use rustine_game::overview::Overviews;
 use rustine_game::route::Found;
 use rustine_game::tr;
 use rustine_game::update::{Stage, Updater};
@@ -54,6 +56,8 @@ pub struct Context<'a> {
     pub updater: &'a Updater,
     /// Seconds since 1970, for the rides of the week.
     pub now: i64,
+    /// What is read of the routes: their profiles.
+    pub overviews: &'a Overviews,
 }
 
 impl Context<'_> {
@@ -129,6 +133,14 @@ impl Context<'_> {
         }
         if m.screen == Screen::Locker {
             s += &format!("|{:?}|{:?}", self.config.appearance, self.config.weight_kg);
+        }
+        if matches!(m.screen, Screen::Menu | Screen::Routes) {
+            s += &format!(
+                "|{:?}|{}|{:?}",
+                m.choice,
+                self.overviews.read(),
+                self.config.weight_kg
+            );
         }
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {
@@ -475,6 +487,22 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
     let mut frame = Frame::Panel(panel);
     footer(&mut frame, context, actions, false);
     frame
+}
+
+/// A figure: its value large, its unit beside it, its name under it.
+fn figure(grid: &mut Gd<godot::classes::GridContainer>, value: &str, unit: &str, name: &str) {
+    let mut cell = VBoxContainer::new_alloc();
+    cell.add_theme_constant_override("separation", 0);
+    let mut r = HBoxContainer::new_alloc();
+    r.add_theme_constant_override("separation", 6);
+    r.add_child(&strong(value, 28, TEXT));
+    if !unit.is_empty() {
+        r.add_child(&word(unit, 16, SOFT));
+    }
+    cell.add_child(&r);
+    cell.add_child(&word(name, 13, SOFT));
+    cell.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    grid.add_child(&cell);
 }
 
 /// A box of a page: ink, a little see-through, around a column.

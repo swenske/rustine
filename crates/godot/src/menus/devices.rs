@@ -2,7 +2,7 @@
 //! three kinds are found, and which. Changed in place every frame, never
 //! a reason to build a page again.
 
-use godot::builtin::{Side, Vector2};
+use godot::builtin::{Rect2, Side, Vector2};
 use godot::classes::control::MouseFilter;
 use godot::classes::{Label, PanelContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
@@ -58,9 +58,9 @@ impl DevicesView {
         }
     }
 
-    /// Shows what the devices are, in the bottom right corner of a picture
-    /// `size` big.
-    pub fn show(&mut self, devices: &Devices, size: Vector2, visible: bool) {
+    /// Shows what the devices are, in the place a page keeps for them
+    /// (`slot`), else in the bottom right corner of a picture `size` big.
+    pub fn show(&mut self, devices: &Devices, size: Vector2, slot: Option<Rect2>, visible: bool) {
         self.root.set_visible(visible);
         if !visible {
             return;
@@ -99,10 +99,19 @@ impl DevicesView {
             self.shown = Some(now);
         }
         let wanted = self.root.get_combined_minimum_size();
-        self.root.set_size(wanted);
-        self.root.set_position(Vector2::new(
-            size.x - wanted.x - 24.0,
-            size.y - wanted.y - 40.0,
-        ));
+        match slot {
+            Some(slot) => {
+                self.root
+                    .set_size(Vector2::new(slot.size.x.max(wanted.x), wanted.y));
+                self.root.set_position(slot.position);
+            }
+            None => {
+                self.root.set_size(wanted);
+                self.root.set_position(Vector2::new(
+                    size.x - wanted.x - 24.0,
+                    size.y - wanted.y - 40.0,
+                ));
+            }
+        }
     }
 }

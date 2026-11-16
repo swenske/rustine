@@ -58,13 +58,18 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} Hm"
 settings = "Einstellungen"
 
 [routes]
+column_name = "NAME"
+column_time = "ZEIT BEI {wkg} W/KG"
+estimate = "ZEIT BEI {wkg} W/KG"
+max_grade = "MAX. STEIGUNG"
+unpaved = "OHNE ASPHALT"
+reading = "Profil wird gelesen…"
+unreadable = "Diese Datei lässt sich nicht lesen: Ihr Profil kann nicht gezeigt werden."
+minutes = "{min} Min."
+hours = "{h} Std. {min}"
 subtitle = "Wähle, wo du fahren willst."
 subtitle_try = "Ohne Konto: mit dem Rollentrainer, falls einer da ist, sonst mit der Tastatur."
 subtitle_demo = "Demo: Die Leistung wird simuliert, wenn kein Rollentrainer da ist."
-sort = "Sortieren nach"
-sort_name = "Name"
-sort_distance = "Distanz"
-sort_climb = "Höhenmeter"
 detail = "{km} km · {climb} Höhenmeter"
 velodrome = "Velodrom von Lurenberg"
 velodrome_detail = "{lap}-m-Bahn"
@@ -330,6 +335,9 @@ locker = "UMKLEIDE"
 requests = { one = "{n} wartet", other = "{n} warten" }
 
 [home]
+last_route = "Deine letzte Strecke: {name}."
+routes = "Deine Strecken"
+all_routes = "Alle Strecken"
 ride_hint = "Eine Strecke von diesem Computer oder vom Server, oder ein paar Runden im Velodrom."
 week = "Die letzten sieben Tage"
 week_rides = { one = "Fahrt", other = "Fahrten" }

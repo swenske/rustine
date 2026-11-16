@@ -31,10 +31,11 @@ use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
-use rustine_game::menus::routes::sorted_by;
+use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
 use rustine_game::menus::{Menus, Screen};
 use rustine_game::night::Lighting;
+use rustine_game::overview::Overviews;
 use rustine_game::picture::Picture;
 use rustine_game::prepare::{self, Event, Step};
 use rustine_game::presence::Presence;
@@ -96,6 +97,8 @@ pub struct RustineGame {
     found: Vec<Found>,
     shared: Shared,
     fetching: Option<(usize, usize)>,
+    /// What is read of the routes found: their profiles.
+    overviews: Overviews,
     /// The route chosen to ride next: none is the velodrome.
     chosen: Option<PathBuf>,
     /// The route being made ready, on its thread.
@@ -171,6 +174,7 @@ impl INode3D for RustineGame {
             found: Vec::new(),
             shared: Shared::default(),
             fetching: None,
+            overviews: Overviews::default(),
             chosen: None,
             preparing: None,
             placing: None,
@@ -398,6 +402,11 @@ impl INode3D for RustineGame {
             &mut self.found,
         );
         self.shared.follow(&mut self.found, &mut self.fetching);
+        // The routes' profiles, where the menus show them.
+        if matches!(self.menus.screen, Screen::Menu | Screen::Routes) {
+            self.overviews.want(&self.found);
+        }
+        self.overviews.receive();
 
         // `--preview ride`: from the menu straight to the track.
         #[cfg(debug_assertions)]
@@ -749,6 +758,7 @@ impl INode3D for RustineGame {
                 devices: &self.devices,
                 found: &self.found,
                 fetching: self.fetching,
+                overviews: &self.overviews,
                 demo: self.args.demo,
                 crashed: self.crashed,
                 waiting: self.recorder.waiting.load(Ordering::SeqCst),
@@ -776,7 +786,13 @@ impl RustineGame {
                 self.updater.stage = stage;
                 return true;
             }
-            return self.menus.preview(&screen, &mut self.found);
+            let shown = self.menus.preview(&screen, &mut self.found);
+            // Routes that are nobody's have profiles that are nobody's.
+            for found in &self.found {
+                self.overviews
+                    .put(found, rustine_game::overview::preview(found));
+            }
+            return shown;
         }
         false
     }
@@ -1081,10 +1097,18 @@ impl RustineGame {
             Action::Administration => open_page(&m.page("/admin")),
             Action::Ride(path) => {
                 let route = path.is_some();
+                // What is ridden stays picked, for the next ride.
+                let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);
+                m.pick_road(pick, &self.found);
                 self.chosen = path;
                 let page = self.menus.routes_page(self.args.demo);
                 self.menus.ride(&page, route);
             }
+            Action::Select(pick) => {
+                m.pick_road(pick, &self.found);
+                m.switch_tab(Screen::Routes);
+            }
+            Action::Country(country) => m.look_at(country),
             Action::StopLoading => self.give_up_loading(),
             Action::Sort(by) => {
                 let sort = self.config.routes_sort.unwrap_or_default();

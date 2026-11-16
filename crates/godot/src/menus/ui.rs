@@ -45,6 +45,9 @@ pub const QUIET_HOVER: u32 = 0x4a4d6a;
 /// The meta a control that can have the focus carries: its key, the same
 /// when the page is built again.
 pub const FOCUS: &str = "rustine_focus";
+/// The meta of the place a page keeps for the devices: they show there
+/// rather than in the corner.
+pub const DEVICES_SLOT: &str = "rustine_devices";
 
 /// The width a page's content keeps to on a wide screen.
 const PAGE_WIDTH: f32 = 1480.0;

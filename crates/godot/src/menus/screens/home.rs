@@ -1,36 +1,69 @@
 //! The home page of an account: a word of welcome and the way to a ride,
 //! what the last seven days add up to, and the latest rides.
 
-use godot::builtin::Vector2;
-use godot::classes::control::SizeFlags;
-use godot::classes::{GridContainer, HBoxContainer, VBoxContainer};
+use godot::builtin::{Side, Vector2};
+use godot::classes::control::{LayoutPreset, MouseFilter, SizeFlags};
+use godot::classes::{Button, GridContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::clock;
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::Screen;
 use rustine_game::menus::rides::{Latest, brief, waiting, week};
+use rustine_game::menus::routes::Pick;
+use rustine_game::overview::Known;
+use rustine_game::route::Found;
 use rustine_game::{tr, trn};
 
 use super::super::Action;
 use super::super::ui::{
-    Actions, SOFT, Shell, TEXT, link, primary, row, spring, strong, text, word,
+    Actions, SOFT, Shell, TEXT, button, link, primary, row, spring, strong, text, word,
 };
-use super::{Context, card, heading, line, muted, notice, spinner};
+use super::profile::profile;
+use super::{Context, card, figure, heading, line, muted, notice, spinner};
 
-/// A figure of the week: its value large, its name under it.
-fn figure(grid: &mut Gd<GridContainer>, value: &str, unit: &str, name: &str) {
-    let mut cell = VBoxContainer::new_alloc();
-    cell.add_theme_constant_override("separation", 0);
-    let mut r = HBoxContainer::new_alloc();
-    r.add_theme_constant_override("separation", 6);
-    r.add_child(&strong(value, 30, TEXT));
-    if !unit.is_empty() {
-        r.add_child(&word(unit, 16, SOFT));
+/// The routes the home page shows, as cards: the last ridden first.
+const ROUTES_SHOWN: usize = 4;
+
+/// A route as a card: its name, its figures, its profile; a click picks
+/// it on the choice of a road.
+fn route_card(context: &Context, route: &Found, actions: &Actions) -> Gd<Button> {
+    let mut b = button(
+        "",
+        true,
+        actions,
+        Action::Select(Pick::Route(route.path.clone())),
+    );
+    let mut inside = VBoxContainer::new_alloc();
+    inside.add_theme_constant_override("separation", 4);
+    inside.set_mouse_filter(MouseFilter::IGNORE);
+    let mut name = strong(&route.name, 18, TEXT);
+    name.set_clip_text(true);
+    inside.add_child(&name);
+    inside.add_child(&word(
+        &tr!(
+            "routes.detail",
+            km = number(f64::from(route.length_m) / 1000.0, 1),
+            climb = format!("{:.0}", route.climb_m)
+        ),
+        14,
+        SOFT,
+    ));
+    if let Known::Read(overview) = context.overviews.of(route) {
+        inside.add_child(&profile(overview, Vector2::new(300.0, 54.0), 40.0));
     }
-    cell.add_child(&r);
-    cell.add_child(&word(name, 13, SOFT));
-    cell.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    grid.add_child(&cell);
+    b.add_child(&inside);
+    inside.set_anchors_preset(LayoutPreset::FULL_RECT);
+    for (side, offset) in [
+        (Side::LEFT, 16.0),
+        (Side::TOP, 12.0),
+        (Side::RIGHT, -16.0),
+        (Side::BOTTOM, -10.0),
+    ] {
+        inside.set_offset(side, offset);
+    }
+    b.set_custom_minimum_size(Vector2::new(0.0, 128.0));
+    b.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    b
 }
 
 pub fn home(context: &Context, actions: &Actions) -> Shell {
@@ -47,13 +80,22 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
     hero.set_stretch_ratio(1.6);
     let (title, _) = m.greeting(context.config);
     inside.add_child(&strong(&title, 34, TEXT));
-    inside.add_child(&text(t("home.ride_hint"), 18, SOFT));
+    // Back to the last route, or to the choice of one.
+    let last = m.last_route(context.found);
+    let (hint, go) = match last {
+        Some(route) => (
+            tr!("home.last_route", name = route.name),
+            Action::Select(Pick::Route(route.path.clone())),
+        ),
+        None => (t("home.ride_hint").to_string(), Action::Go(Screen::Routes)),
+    };
+    inside.add_child(&text(&hint, 18, SOFT));
     notice(&mut inside, context, actions);
     if let Some(words) = waiting(context.waiting) {
         muted(&mut inside, &words);
     }
     let mut r = row();
-    let mut ride = primary(t("menu.ride"), true, actions, Action::Go(Screen::Routes));
+    let mut ride = primary(t("menu.ride"), true, actions, go);
     ride.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
     ride.set_custom_minimum_size(Vector2::new(260.0, 0.0));
     r.add_child(&ride);
@@ -104,6 +146,34 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
         top.add_child(&panel);
     }
     b.add_child(&top);
+
+    // A few routes, the last ridden first.
+    if !context.found.is_empty() {
+        let mut head = row();
+        head.add_child(&strong(&t("home.routes").to_uppercase(), 15, SOFT));
+        head.add_child(&spring());
+        head.add_child(&link(
+            t("home.all_routes"),
+            15,
+            actions,
+            Action::Go(Screen::Routes),
+        ));
+        b.add_child(&head);
+        let mut routes: Vec<&Found> = last.into_iter().collect();
+        let mut others: Vec<&Found> = context
+            .found
+            .iter()
+            .filter(|f| last.is_none_or(|l| l.path != f.path))
+            .collect();
+        others.sort_by_key(|f| f.name.to_lowercase());
+        routes.extend(others);
+        let mut cards = row();
+        cards.add_theme_constant_override("separation", 14);
+        for route in routes.into_iter().take(ROUTES_SHOWN) {
+            cards.add_child(&route_card(context, route, actions));
+        }
+        b.add_child(&cards);
+    }
 
     // The latest rides, side by side.
     if m.keeps_rides() {

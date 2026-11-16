@@ -53,6 +53,26 @@ impl Rider {
     pub fn power_for_speed_w(&self, speed_mps: f32, grade: f32) -> f32 {
         self.resistance_n(speed_mps, grade) * speed_mps / self.drivetrain_efficiency
     }
+
+    /// The speed `power_w` holds on `grade` once the bike has settled, m/s,
+    /// up to `max_mps` (a descent is not ridden flat out). Below the speed
+    /// sought the power needed is less than the power given, above it more:
+    /// it is found by halving.
+    pub fn steady_speed_mps(&self, power_w: f32, grade: f32, max_mps: f32) -> f32 {
+        let (mut low, mut high) = (0.0_f32, max_mps);
+        if self.power_for_speed_w(high, grade) <= power_w {
+            return high;
+        }
+        for _ in 0..40 {
+            let mid = 0.5 * (low + high);
+            if self.power_for_speed_w(mid, grade) < power_w {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        0.5 * (low + high)
+    }
 }
 
 /// Below this speed the pedalling force is computed as if the rider
@@ -127,6 +147,21 @@ mod tests {
             m.step(rider, power, grade, 1.0 / 60.0);
         }
         m
+    }
+
+    #[test]
+    fn the_steady_speed_is_where_the_simulation_settles() {
+        let rider = Rider::default();
+        for (power, grade) in [(200.0, 0.0), (250.0, 0.06), (150.0, -0.03), (80.0, 0.1)] {
+            let settled = settle(&rider, power, grade).speed_mps;
+            let found = rider.steady_speed_mps(power, grade, 30.0);
+            assert!(
+                (settled - found).abs() < 0.05,
+                "{power} W on {grade}: {settled} settled, {found} found"
+            );
+        }
+        // Down a steep hill, no faster than asked.
+        assert_eq!(rider.steady_speed_mps(200.0, -0.12, 16.0), 16.0);
     }
 
     #[test]

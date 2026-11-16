@@ -1,3 +1,3 @@
-New menus: a bar of tabs (home, routes, rides, locker) over the blurred velodrome, the list of your rides and your week at a glance.
+New menus over the blurred velodrome: a bar of tabs, your rides and your week, routes by country with their profile, steepest climb and an estimated time.
 The game opens in full screen (F11 for a window), and its menus grow with the screen.
 Fixed: the profile of a second route ridden without restarting the game.

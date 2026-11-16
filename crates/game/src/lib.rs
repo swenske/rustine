@@ -21,6 +21,7 @@ pub mod logfile;
 pub mod menus;
 pub mod motion;
 pub mod night;
+pub mod overview;
 pub mod picture;
 pub mod prepare;
 pub mod presence;

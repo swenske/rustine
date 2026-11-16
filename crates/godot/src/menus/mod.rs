@@ -19,11 +19,12 @@ use rustine_game::config::SortBy;
 use rustine_game::i18n::Lang;
 use rustine_game::menus::Screen;
 use rustine_game::menus::locker::Part;
+use rustine_game::menus::routes::Pick;
 use rustine_game::menus::settings::{Change, Tab};
 
 use self::devices::DevicesView;
 use self::screens::Context;
-use self::ui::{Actions, FOCUS, Frame, backdrop, full};
+use self::ui::{Actions, DEVICES_SLOT, FOCUS, Frame, backdrop, full};
 
 /// A field the player types in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,6 +61,11 @@ pub enum Action {
     Forgot,
     /// The rides to ride: the velodrome (none), or a route's file.
     Ride(Option<PathBuf>),
+    /// A road of the list is picked: its details show (and the list,
+    /// from the home page).
+    Select(Pick),
+    /// The roads of another country.
+    Country(&'static str),
     Sort(SortBy),
     /// Back from the choice of a road.
     BackFromRoutes,
@@ -122,6 +128,8 @@ pub struct MenusView {
     backdrop: Gd<ColorRect>,
     page: Option<Frame>,
     devices: DevicesView,
+    /// The place the page keeps for the devices, if it keeps one.
+    slot: Option<Gd<Control>>,
     pub actions: Actions,
     /// What the page was built from: built again when it changes.
     built: Option<u64>,
@@ -143,6 +151,7 @@ impl MenusView {
             backdrop,
             page: None,
             devices,
+            slot: None,
             actions: Actions::default(),
             built: None,
         }
@@ -168,12 +177,6 @@ impl MenusView {
         }
         // The rider turns in the locker, sharp.
         self.backdrop.set_visible(screen != Screen::Locker);
-        let updating = context.updater.busy();
-        self.devices.show(
-            context.devices,
-            size,
-            !updating && !matches!(screen, Screen::Locker | Screen::Loading),
-        );
         let mut hasher = DefaultHasher::new();
         context.signature().hash(&mut hasher);
         (size.x as i32, size.y as i32).hash(&mut hasher);
@@ -182,6 +185,7 @@ impl MenusView {
             if let Some(page) = &mut self.page {
                 page.place(size);
             }
+            self.show_devices(context, size);
             return;
         }
         // Where the focus was, to give it back on the page built again.
@@ -203,6 +207,8 @@ impl MenusView {
         page.place(size);
         self.page = Some(page);
         self.built = Some(signature);
+        self.slot = find_meta(root.clone().upcast(), DEVICES_SLOT);
+        self.show_devices(context, size);
         if let Some(key) = focused
             && let Some(mut control) = find(root.upcast(), &key)
         {
@@ -213,6 +219,33 @@ impl MenusView {
             }
         }
     }
+}
+
+impl MenusView {
+    /// The devices: where the page keeps a place for them, else in the
+    /// corner; not over the locker's rider, an update or a loading.
+    fn show_devices(&mut self, context: &Context, size: Vector2) {
+        let screen = context.menus.screen;
+        let shown = !context.updater.busy() && !matches!(screen, Screen::Locker | Screen::Loading);
+        let slot = self
+            .slot
+            .as_ref()
+            .filter(|slot| slot.is_instance_valid())
+            .map(|slot| slot.get_global_rect());
+        self.devices.show(context.devices, size, slot, shown);
+    }
+}
+
+/// The first control under `node` that carries the meta `name`.
+fn find_meta(node: Gd<Node>, name: &str) -> Option<Gd<Control>> {
+    if let Ok(control) = node.clone().try_cast::<Control>()
+        && control.has_meta(name)
+    {
+        return Some(control);
+    }
+    node.get_children()
+        .iter_shared()
+        .find_map(|child| find_meta(child, name))
 }
 
 /// The control under `node` that carries the focus key `key`.

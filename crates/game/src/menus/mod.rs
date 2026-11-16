@@ -162,6 +162,8 @@ pub struct Menus {
     pub ride_from: Screen,
     /// The route on its way to the screen, while it loads.
     pub loading: Loading,
+    /// The country looked at on the choice of a road, and the road picked.
+    pub choice: routes::Choice,
     /// What was ridden, as far as the server said.
     pub rides: rides::Rides,
     /// Where rides go on to, as far as the server said.
@@ -699,22 +701,7 @@ impl Menus {
                 self.screen = Screen::Loading;
             }
             "routes" => {
-                // A few routes that are nobody's, in countries enough to
-                // show the list.
-                let route = |name: &str, country: Option<&str>, km: f32, climb: f32| Found {
-                    path: std::path::PathBuf::from(format!("{name}.route.json")),
-                    name: name.to_string(),
-                    length_m: km * 1000.0,
-                    climb_m: climb,
-                    country: country.map(str::to_string),
-                };
-                *found = vec![
-                    route("Tour du lac", Some("FR"), 24.6, 180.0),
-                    route("Les trois clochers", Some("FR"), 11.3, 98.0),
-                    route("La corniche", Some("ES-CT"), 43.8, 513.0),
-                    route("Meseta", Some("ES"), 61.2, 240.0),
-                    route("Vieux fichier", None, 8.0, 35.0),
-                ];
+                *found = preview_routes();
                 self.tried_from = Some(Screen::Connect);
                 self.screen = Screen::Routes;
             }
@@ -730,6 +717,9 @@ impl Menus {
             }
             "home" | "rides" | "rides-list" | "activity" | "settings" | "settings-new"
             | "settings-video" => {
+                if screen == "home" {
+                    *found = preview_routes();
+                }
                 // Somebody who rode, on a server that kept it and has an
                 // application at Strava.
                 self.rides = rides::preview();
@@ -784,6 +774,26 @@ impl Menus {
         }
         true
     }
+}
+
+/// A few routes that are nobody's, in countries enough to show the list
+/// (`--preview`).
+#[cfg(debug_assertions)]
+fn preview_routes() -> Vec<Found> {
+    let route = |name: &str, country: Option<&str>, km: f32, climb: f32| Found {
+        path: std::path::PathBuf::from(format!("{name}.route.json")),
+        name: name.to_string(),
+        length_m: km * 1000.0,
+        climb_m: climb,
+        country: country.map(str::to_string),
+    };
+    vec![
+        route("Tour du lac", Some("FR"), 24.6, 180.0),
+        route("Les trois clochers", Some("FR"), 11.3, 98.0),
+        route("La corniche", Some("ES-CT"), 43.8, 513.0),
+        route("Meseta", Some("ES"), 61.2, 240.0),
+        route("Vieux fichier", None, 8.0, 35.0),
+    ]
 }
 
 /// Dresses the rider as the account says, when it says: the server's

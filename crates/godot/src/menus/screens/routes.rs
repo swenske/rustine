@@ -1,86 +1,362 @@
-//! Where to ride: the velodrome, and this computer's routes, country by
-//! country.
+//! Where to ride: a tab for each country (the velodrome's first), its
+//! roads in a table, and on the right the details of the road picked,
+//! with the way to ride it.
 
-use rustine_game::config::SortBy;
+use godot::builtin::{Color, Side, Vector2};
+use godot::classes::control::SizeFlags;
+use godot::classes::{Button, GridContainer, VBoxContainer};
+use godot::global::HorizontalAlignment;
+use godot::meta::ToGodot;
+use godot::obj::{Gd, NewAlloc};
+use rustine_game::config::{RouteSort, SortBy};
 use rustine_game::i18n::{number, t};
-use rustine_game::menus::routes::{HOME, groups};
+use rustine_game::menus::routes::{HOME, Pick, duration, groups};
+use rustine_game::overview::{ESTIMATE_W_PER_KG, Known, estimate_s};
+use rustine_game::route::Found;
 use rustine_game::tr;
 use rustine_game::velodrome::LAP_M;
 
 use super::super::Action;
-use super::super::ui::{ACCENT, Actions, SOFT, Shell, button, link, rgb, row, word};
-use super::{Context, card, heading, line, muted};
+use super::super::ui::{
+    ACCENT, Actions, DEVICES_SLOT, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell, TEXT,
+    button, column, link, primary, rgb, row, scrolled, spring, strong, style, text, word,
+};
+use super::profile::profile;
+use super::{Cell, Context, card, cell, figure, muted, name_cell, rule, spinner, table_row};
+
+/// The widths of the table's columns, but the name's.
+const DISTANCE: f32 = 120.0;
+const CLIMB: f32 = 120.0;
+const TIME: f32 = 130.0;
+/// The panel of the road picked.
+const DETAILS: f32 = 450.0;
+/// The room the devices take in it.
+const DEVICES_HEIGHT: f32 = 128.0;
+
+/// A country's tab: its name, and how many roads it has.
+fn country_tab(
+    caption: &str,
+    count: usize,
+    lit: bool,
+    actions: &Actions,
+    action: Action,
+) -> Gd<Button> {
+    let mut b = button(
+        &format!("{}   {count}", caption.to_uppercase()),
+        true,
+        actions,
+        action,
+    );
+    b.set_theme_type_variation(STRONG_BUTTON);
+    b.add_theme_font_size_override("font_size", 15);
+    let look = |fill: Color| {
+        let mut look = style(fill, 10, 9.0);
+        look.set_content_margin(Side::LEFT, 18.0);
+        look.set_content_margin(Side::RIGHT, 18.0);
+        look
+    };
+    let (normal, hover) = if lit {
+        (rgb(PAPER), rgb(PAPER))
+    } else {
+        (Color::from_rgba8(0x2b, 0x2d, 0x42, 215), rgb(QUIET_HOVER))
+    };
+    b.add_theme_stylebox_override("normal", &look(normal));
+    b.add_theme_stylebox_override("hover", &look(hover));
+    b.add_theme_stylebox_override("pressed", &look(hover));
+    let words = if lit { rgb(INK) } else { rgb(TEXT) };
+    for name in [
+        "font_color",
+        "font_hover_color",
+        "font_pressed_color",
+        "font_focus_color",
+    ] {
+        b.add_theme_color_override(name, words);
+    }
+    b
+}
+
+/// The head of a column the roads can be sorted by: the order in use
+/// says which way it goes, and a click on it turns it round.
+fn sort_head(
+    caption: &str,
+    width: Option<f32>,
+    by: SortBy,
+    sort: RouteSort,
+    actions: &Actions,
+) -> Gd<Button> {
+    let active = sort.by == by;
+    let caption = match (active, sort.descending) {
+        (false, _) => caption.to_string(),
+        (true, false) => format!("{caption}  ⬆"),
+        (true, true) => format!("{caption}  ⬇"),
+    };
+    let mut b = button(&caption, true, actions, Action::Sort(by));
+    b.set_theme_type_variation(STRONG_BUTTON);
+    b.add_theme_font_size_override("font_size", 13);
+    b.set_text_alignment(HorizontalAlignment::LEFT);
+    let mut flat = style(Color::from_rgba(0.0, 0.0, 0.0, 0.0), 6, 2.0);
+    flat.set_content_margin(Side::LEFT, 0.0);
+    for name in ["normal", "hover", "pressed"] {
+        b.add_theme_stylebox_override(name, &flat);
+    }
+    let words = rgb(if active { ACCENT } else { SOFT });
+    for name in [
+        "font_color",
+        "font_hover_color",
+        "font_pressed_color",
+        "font_focus_color",
+    ] {
+        b.add_theme_color_override(name, words);
+    }
+    match width {
+        Some(width) => b.set_custom_minimum_size(Vector2::new(width, 0.0)),
+        None => b.set_h_size_flags(SizeFlags::EXPAND_FILL),
+    }
+    b
+}
+
+/// A road's row: its name, distance, climb and time.
+fn cells(name: &str, km: String, climb: String, time: String) -> Vec<Cell> {
+    vec![
+        name_cell(name),
+        cell(km, Some(DISTANCE)),
+        cell(climb, Some(CLIMB)),
+        cell(time, Some(TIME)),
+    ]
+}
+
+fn km(metres: f32) -> String {
+    format!("{} km", number(f64::from(metres) / 1000.0, 1))
+}
+
+/// What the table says of a route's time, as far as its overview is read.
+fn time_of(context: &Context, found: &Found) -> String {
+    match context.overviews.of(found) {
+        Known::Read(overview) => duration(estimate_s(overview, context.config.weight_kg)),
+        Known::Reading => "…".to_string(),
+        Known::Failed => "–".to_string(),
+    }
+}
 
 pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let m = context.menus;
+    let found = context.found;
     let page = m.routes_page(context.demo);
-    let mut shell = Shell::new(true, false);
-    let (mut panel, mut b) = card(10);
-    panel.set_h_size_flags(godot::classes::control::SizeFlags::SHRINK_BEGIN);
-    panel.set_custom_minimum_size(godot::builtin::Vector2::new(720.0, 0.0));
-    muted(&mut b, page.subtitle);
     let sort = context.config.routes_sort.unwrap_or_default();
-    let mut r = row();
-    r.add_child(&word(t("routes.sort"), 14, SOFT));
-    for (by, label) in [
-        (SortBy::Name, t("routes.sort_name")),
-        (SortBy::Distance, t("routes.sort_distance")),
-        (SortBy::Climb, t("routes.sort_climb")),
-    ] {
-        // The order in use says which way it goes; a click on it turns
-        // it round.
-        let active = sort.by == by;
-        let caption = match (active, sort.descending) {
-            (false, _) => label.to_string(),
-            (true, false) => format!("{label} ⬆"),
-            (true, true) => format!("{label} ⬇"),
-        };
-        let mut choice = button(&caption, true, actions, Action::Sort(by));
-        if active {
-            choice.add_theme_color_override("font_color", rgb(ACCENT));
+    let name_of = |key: &'static str| t(key).to_string();
+    let country = m.country(found, name_of);
+    let picked = m.picked(found, sort, name_of);
+    let groups = groups(found, sort, name_of);
+    let mut shell = Shell::new(false, false);
+    let b = &mut shell.body;
+
+    // A tab for each country with roads.
+    let mut tabs = row();
+    tabs.add_theme_constant_override("separation", 8);
+    for group in &groups {
+        let count = group.routes.len() + usize::from(group.key == HOME);
+        if count > 0 {
+            tabs.add_child(&country_tab(
+                t(group.key),
+                count,
+                group.key == country,
+                actions,
+                Action::Country(group.key),
+            ));
         }
-        r.add_child(&choice);
     }
-    b.add_child(&r);
+    tabs.add_child(&spring());
     if let Some((done, total)) = context.fetching {
-        muted(&mut b, &tr!("routes.fetching", done = done, total = total));
+        tabs.add_child(&word(
+            &tr!("routes.fetching", done = done, total = total),
+            14,
+            SOFT,
+        ));
     }
-    for group in groups(context.found, sort, |key| t(key).to_string()) {
-        heading(&mut b, t(group.key));
-        if group.key == HOME {
-            let detail = tr!("routes.velodrome_detail", lap = format!("{LAP_M:.0}"));
-            b.add_child(&line(
-                t("routes.velodrome"),
-                &detail,
+    b.add_child(&tabs);
+
+    let mut split = row();
+    split.add_theme_constant_override("separation", 18);
+    split.set_v_size_flags(SizeFlags::EXPAND_FILL);
+
+    // The country's roads.
+    let (mut table, mut inside) = card(0);
+    table.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let mut head = row();
+    head.add_theme_constant_override("separation", 12);
+    let mut pad = godot::classes::Control::new_alloc();
+    pad.set_custom_minimum_size(Vector2::new(4.0, 0.0));
+    head.add_child(&pad);
+    head.add_child(&sort_head(
+        t("routes.column_name"),
+        None,
+        SortBy::Name,
+        sort,
+        actions,
+    ));
+    head.add_child(&sort_head(
+        t("activity.distance"),
+        Some(DISTANCE),
+        SortBy::Distance,
+        sort,
+        actions,
+    ));
+    head.add_child(&sort_head(
+        t("activity.climb"),
+        Some(CLIMB),
+        SortBy::Climb,
+        sort,
+        actions,
+    ));
+    let mut time_head = strong(
+        &tr!(
+            "routes.column_time",
+            wkg = number(f64::from(ESTIMATE_W_PER_KG), 1)
+        ),
+        13,
+        SOFT,
+    );
+    time_head.set_custom_minimum_size(Vector2::new(TIME, 0.0));
+    head.add_child(&time_head);
+    let mut pad = godot::classes::Control::new_alloc();
+    pad.set_custom_minimum_size(Vector2::new(4.0, 0.0));
+    head.add_child(&pad);
+    inside.add_child(&head);
+    inside.add_child(&rule());
+    let mut rows: Gd<VBoxContainer> = column(0);
+    rows.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    if country == HOME {
+        let lap = format!("{LAP_M:.0} m");
+        rows.add_child(&table_row(
+            &cells(t("routes.velodrome"), lap, "–".to_string(), "–".to_string()),
+            picked == Pick::Velodrome,
+            actions,
+            Action::Select(Pick::Velodrome),
+        ));
+        rows.add_child(&rule());
+    }
+    if let Some(group) = groups.iter().find(|group| group.key == country) {
+        for route in &group.routes {
+            let pick = Pick::Route(route.path.clone());
+            rows.add_child(&table_row(
+                &cells(
+                    &route.name,
+                    km(route.length_m),
+                    format!("{:.0} m", route.climb_m),
+                    time_of(context, route),
+                ),
+                picked == pick,
                 actions,
-                Action::Ride(None),
+                Action::Select(pick),
             ));
-        }
-        for found in group.routes {
-            let detail = tr!(
-                "routes.detail",
-                km = number(f64::from(found.length_m) / 1000.0, 1),
-                climb = format!("{:.0}", found.climb_m)
-            );
-            b.add_child(&line(
-                &found.name,
-                &detail,
-                actions,
-                Action::Ride(Some(found.path.clone())),
-            ));
+            rows.add_child(&rule());
         }
     }
-    if context.found.is_empty() {
-        muted(&mut b, t("routes.none"));
-    }
-    let mut r = row();
-    r.add_child(&link(
+    inside.add_child(&scrolled(&rows));
+    let mut foot = row();
+    let mut subtitle = text(page.subtitle, 14, SOFT);
+    subtitle.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    foot.add_child(&subtitle);
+    foot.add_child(&link(
         t("routes.open_folder"),
         14,
         actions,
         Action::OpenRoutesFolder,
     ));
-    b.add_child(&r);
-    shell.body.add_child(&panel);
+    inside.add_child(&foot);
+    if found.is_empty() {
+        muted(&mut inside, t("routes.none"));
+    }
+    split.add_child(&table);
+
+    // The road picked.
+    let (mut details, mut inside) = card(12);
+    details.set_custom_minimum_size(Vector2::new(DETAILS, 0.0));
+    let d = &mut inside;
+    let ride = match &picked {
+        Pick::Velodrome => {
+            d.add_child(&strong(t("routes.velodrome"), 26, TEXT));
+            d.add_child(&word(t(HOME), 16, SOFT));
+            d.add_child(&text(
+                &tr!("routes.velodrome_detail", lap = format!("{LAP_M:.0}")),
+                17,
+                TEXT,
+            ));
+            Action::Ride(None)
+        }
+        Pick::Route(path) => {
+            let route = found.iter().find(|f| &f.path == path);
+            if let Some(route) = route {
+                let mut name = text(&route.name, 26, TEXT);
+                name.set_theme_type_variation(super::super::ui::STRONG);
+                d.add_child(&name);
+                d.add_child(&word(t(country), 16, SOFT));
+                let mut grid = GridContainer::new_alloc();
+                grid.set_columns(2);
+                grid.add_theme_constant_override("h_separation", 24);
+                grid.add_theme_constant_override("v_separation", 10);
+                figure(
+                    &mut grid,
+                    &number(f64::from(route.length_m) / 1000.0, 1),
+                    "km",
+                    t("activity.distance"),
+                );
+                figure(
+                    &mut grid,
+                    &format!("{:.0}", route.climb_m),
+                    "m",
+                    t("activity.climb"),
+                );
+                match context.overviews.of(route) {
+                    Known::Read(overview) => {
+                        d.add_child(&profile(
+                            overview,
+                            Vector2::new(DETAILS - 52.0, 120.0),
+                            40.0,
+                        ));
+                        figure(
+                            &mut grid,
+                            &number(f64::from(overview.max_grade) * 100.0, 1),
+                            "%",
+                            t("routes.max_grade"),
+                        );
+                        figure(
+                            &mut grid,
+                            &duration(estimate_s(overview, context.config.weight_kg)),
+                            "",
+                            &tr!(
+                                "routes.estimate",
+                                wkg = number(f64::from(ESTIMATE_W_PER_KG), 1)
+                            ),
+                        );
+                        if overview.unpaved_m >= 50.0 {
+                            figure(
+                                &mut grid,
+                                &number(f64::from(overview.unpaved_m) / 1000.0, 1),
+                                "km",
+                                t("routes.unpaved"),
+                            );
+                        }
+                    }
+                    Known::Reading => spinner(d, t("routes.reading")),
+                    Known::Failed => muted(d, t("routes.unreadable")),
+                }
+                d.add_child(&grid);
+            }
+            Action::Ride(route.map(|r| r.path.clone()))
+        }
+    };
+    let mut gap = spring();
+    gap.set_v_size_flags(SizeFlags::EXPAND_FILL);
+    d.add_child(&gap);
+    // What is found on the bike, before riding: the devices show here.
+    let mut slot = godot::classes::Control::new_alloc();
+    slot.set_custom_minimum_size(Vector2::new(0.0, DEVICES_HEIGHT));
+    slot.set_mouse_filter(godot::classes::control::MouseFilter::IGNORE);
+    slot.set_meta(DEVICES_SLOT, &true.to_variant());
+    d.add_child(&slot);
+    d.add_child(&primary(t("menu.ride"), true, actions, ride));
+    split.add_child(&details);
+    b.add_child(&split);
     shell
 }

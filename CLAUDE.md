@@ -61,7 +61,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   has floors, windows of its era, and a chimney if it is old. A building
   nothing is known of is drawn as it always was.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
-  (the slope goes to the physics). A route made from someone's track is
+  (the slope goes to the physics). What the menus show of a route is its
+  `Overview` (`Route::overview` reads the road and passes the rest over:
+  its profile, its steepest climb, what is off the asphalt), read on a
+  thread by `crates/game`'s `overview.rs`, which also tells how long it
+  takes at 2.5 W/kg (`rustine_sim::Rider::steady_speed_mps`). A route made from someone's track is
   personal data: never in the repository, nor in a test.
   Reading a route also puts right what a file says that is not to be
   drawn as said (trees on a way or in water, `tidy.rs`; side roads that

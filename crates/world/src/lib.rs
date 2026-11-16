@@ -633,6 +633,110 @@ pub struct Summary {
     pub climb: f32,
 }
 
+/// What a route's file says of its road, and no more: read for a
+/// route's overview, without its terrain, its trees or its houses.
+#[derive(Deserialize)]
+struct RoadFile {
+    format: u32,
+    closed: bool,
+    length: f32,
+    #[serde(default)]
+    climb: f32,
+    base: f32,
+    line: Vec<[f32; 3]>,
+    #[serde(default)]
+    surfaces: Vec<(usize, u8)>,
+}
+
+/// The road's surface at each point of its line, from what a file says.
+fn surfaces_along(points: usize, said: &[(usize, u8)]) -> Vec<Surface> {
+    let mut surfaces = vec![Surface::Paved; points];
+    for (k, (from, code)) in said.iter().enumerate() {
+        let to = said.get(k + 1).map_or(points, |next| next.0);
+        for surface in surfaces.iter_mut().take(to).skip(*from) {
+            *surface = Surface::from_code(*code);
+        }
+    }
+    surfaces
+}
+
+/// How far the steepest climb is measured over, metres: the grade a rider
+/// feels, not that of a few metres.
+const STEEPEST_OVER_M: f32 = 100.0;
+
+/// What a list of routes shows of one besides its name: its profile and
+/// what it asks of the legs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overview {
+    /// Metres.
+    pub length: f32,
+    /// Metres climbed over the whole route.
+    pub climb: f32,
+    pub closed: bool,
+    /// Points evenly along the road: metres from the start, altitude
+    /// (metres above sea level), and the surface from there to the next.
+    pub points: Vec<(f32, f32, Surface)>,
+    /// The steepest climb over [`STEEPEST_OVER_M`] or so, rise over run.
+    pub max_grade: f32,
+    /// Metres off the asphalt.
+    pub unpaved_m: f32,
+}
+
+impl Overview {
+    /// From a road's line (`x`, `z`, `y`, at an even spacing), with
+    /// about `points` points.
+    fn of_line(
+        length: f32,
+        climb: f32,
+        closed: bool,
+        base: f32,
+        line: &[[f32; 3]],
+        surfaces: &[Surface],
+        points: usize,
+    ) -> Self {
+        let segments = if closed { line.len() } else { line.len() - 1 }.max(1);
+        let step = length / segments as f32;
+        let height = |k: usize| line[k.min(line.len() - 1)][2];
+        let window = ((STEEPEST_OVER_M / step).round() as usize).clamp(1, line.len() - 1);
+        let max_grade = (0..line.len().saturating_sub(window))
+            .map(|k| (height(k + window) - height(k)) / (window as f32 * step))
+            .fold(0.0, f32::max);
+        let surface = |k: usize| surfaces.get(k).copied().unwrap_or_default();
+        let unpaved_m = (0..segments)
+            .filter(|k| surface(*k) != Surface::Paved)
+            .count() as f32
+            * step;
+        let count = points.clamp(2, line.len());
+        let points = (0..count)
+            .map(|i| {
+                let k = i * (line.len() - 1) / (count - 1);
+                (k as f32 * step, base + height(k), surface(k))
+            })
+            .collect();
+        Self {
+            length,
+            climb,
+            closed,
+            points,
+            max_grade,
+            unpaved_m,
+        }
+    }
+
+    /// A route's, with about `points` points.
+    pub fn of(route: &Route, points: usize) -> Self {
+        Self::of_line(
+            route.length,
+            route.climb,
+            route.closed,
+            route.base,
+            &route.line,
+            &route.surfaces,
+            points,
+        )
+    }
+}
+
 /// Where a rider is on a route.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Along {
@@ -749,6 +853,31 @@ impl Route {
         Ok(summary)
     }
 
+    /// Reads what a route file says of its road, for an overview of
+    /// about `points` points: megabytes of terrain are passed over.
+    pub fn overview(json: &str, points: usize) -> Result<Overview, String> {
+        let file: RoadFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if file.format != FORMAT {
+            return Err(format!(
+                "route format {}, this build reads {FORMAT}",
+                file.format
+            ));
+        }
+        if file.line.len() < 2 || file.length <= 0.0 {
+            return Err("a route needs a line".to_string());
+        }
+        let surfaces = surfaces_along(file.line.len(), &file.surfaces);
+        Ok(Overview::of_line(
+            file.length,
+            file.climb,
+            file.closed,
+            file.base,
+            &file.line,
+            &surfaces,
+            points,
+        ))
+    }
+
     /// Reads a route file.
     pub fn parse(json: &str) -> Result<Self, String> {
         let file: File = serde_json::from_str(json).map_err(|e| e.to_string())?;
@@ -778,16 +907,7 @@ impl Route {
         {
             return Err("the terrain does not have the size it says".to_string());
         }
-        let mut surfaces = vec![Surface::Paved; file.line.len()];
-        for (k, (from, code)) in file.surfaces.iter().enumerate() {
-            let to = file
-                .surfaces
-                .get(k + 1)
-                .map_or(surfaces.len(), |next| next.0);
-            for surface in surfaces.iter_mut().take(to).skip(*from) {
-                *surface = Surface::from_code(*code);
-            }
-        }
+        let surfaces = surfaces_along(file.line.len(), &file.surfaces);
         // The same way for what kind of road it is, and how wide.
         let runs = |runs: &[(usize, f32)]| {
             let mut all = vec![0.0f32; file.line.len()];
@@ -1167,6 +1287,32 @@ impl Route {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_overview_says_the_profile_the_steepest_climb_and_the_stones() {
+        // 400 m, a point every 4 m: flat for 200 m, then up 20 m over
+        // 200 m (10 %), stones over the last 100 m.
+        let line: Vec<String> = (0..=100)
+            .map(|k| {
+                let d = k as f32 * 4.0;
+                format!("[{d},0,{}]", ((d - 200.0) / 10.0).max(0.0))
+            })
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Côte","closed":false,"length":400,"climb":20,"base":100,
+               "line":[{}],"surfaces":[[75,1]],"grid":{{}},"trees":[[1,2,3,4]]}}"#,
+            line.join(",")
+        );
+        let o = Route::overview(&json, 11).unwrap();
+        assert_eq!(o.points.len(), 11);
+        assert_eq!(o.points[0], (0.0, 100.0, Surface::Paved));
+        assert_eq!(o.points[10], (400.0, 120.0, Surface::Gravel));
+        assert!((o.max_grade - 0.1).abs() < 1e-4, "{}", o.max_grade);
+        assert_eq!(o.unpaved_m, 100.0);
+        assert_eq!((o.length, o.climb, o.closed), (400.0, 20.0, false));
+        // A file of another format is not one this build reads.
+        assert!(Route::overview(&json.replace("\"format\":1", "\"format\":2"), 11).is_err());
+    }
 
     /// A square loop of 400 m on a 100 m grid that climbs towards the
     /// east: 10 m every 100 m.
