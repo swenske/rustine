@@ -16,6 +16,9 @@ use rustine_game::hud::{Figure, Hud, Others, Profile};
 const MARGIN: f32 = 24.0;
 const PROFILE: Vector2 = Vector2::new(430.0, 54.0);
 
+/// A profile's line, as [`Profile::pieces`] gives it.
+type Pieces = Vec<(Vec<(f32, f32)>, bool)>;
+
 fn rgb(hex: u32) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
     Color::from_rgba8(r, g, b, 255)
@@ -156,8 +159,11 @@ pub struct HudView {
     profile_dot: Gd<Line2D>,
     profile_caption: Gd<Label>,
     profile_source: Gd<Label>,
-    /// The profile's line, drawn once for the route.
-    profile_drawn: bool,
+    /// The profile's lines, drawn once for a route: what they were drawn
+    /// from, and the lines themselves (the HUD outlives a ride, and the
+    /// next route has a profile of its own).
+    profile_drawn: Option<Pieces>,
+    profile_lines: Vec<Gd<Line2D>>,
     bottom: Gd<PanelContainer>,
     bottom_text: Gd<Label>,
 }
@@ -246,7 +252,8 @@ impl HudView {
             profile_dot,
             profile_caption,
             profile_source,
-            profile_drawn: false,
+            profile_drawn: None,
+            profile_lines: Vec::new(),
             bottom,
             bottom_text,
         }
@@ -315,7 +322,11 @@ impl HudView {
     fn draw_profile(&mut self, profile: &Profile) {
         let at =
             |(x, y): (f32, f32)| Vector2::new(PROFILE.x * x, PROFILE.y - y * (PROFILE.y - 6.0));
-        if !self.profile_drawn {
+        if self.profile_drawn.as_ref() != Some(&profile.pieces) {
+            // Another route: its own line, not the last one's.
+            for mut line in self.profile_lines.drain(..) {
+                line.queue_free();
+            }
             // Pale where the road is paved, the colour of sand where it
             // is not.
             for (points, paved) in &profile.pieces {
@@ -328,12 +339,13 @@ impl HudView {
                 }
                 line.set_points(&drawn);
                 self.profile_area.add_child(&line);
+                self.profile_lines.push(line);
             }
             // The rider's mark on top.
             let last = self.profile_area.get_child_count() - 1;
             self.profile_area.move_child(&self.profile_mark, last);
             self.profile_area.move_child(&self.profile_dot, last);
-            self.profile_drawn = true;
+            self.profile_drawn = Some(profile.pieces.clone());
         }
         let mark = at(profile.here);
         let mut points = PackedVector2Array::new();

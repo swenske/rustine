@@ -1,1 +1,1 @@
-Dächer haben die Farbe der echten, aus der Luft gesehen: verwitterte Ziegel, Schiefer, Dachterrassen.
+Behoben: das Profil einer zweiten Strecke, ohne das Spiel neu zu starten gefahren.
