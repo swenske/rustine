@@ -1735,7 +1735,12 @@ pub fn building(
     let (walls, roof) = if styled {
         (
             material_of(style.walls[0], 31, n).unwrap_or(walls),
-            roof_of(style.roof, n).unwrap_or(roof),
+            // The colour the orthophotos show, else its material's.
+            style
+                .roof_color
+                .map(rgb)
+                .or_else(|| roof_of(style.roof, n))
+                .unwrap_or(roof),
         )
     } else {
         (walls, roof)
@@ -2971,14 +2976,21 @@ pub mod tests {
         // (`scripts/tests/village.py`, LOOKS): each is drawn as it says.
         let route = village();
         let road = Corridor::of(&route);
+        // Their roofs as their material has them; the colour the
+        // orthophotos show is looked at last.
+        let unseen = |n: usize| {
+            let mut b = route.buildings[n].clone();
+            b.3.roof_color = None;
+            b
+        };
         let draw = |n: usize| {
             let mut m = FlatMesh::new();
-            let b = &route.buildings[n];
+            let b = unseen(n);
             building(
                 &mut m,
                 &route.grid,
                 &road,
-                b,
+                &b,
                 n as u32 * 7,
                 true,
                 route.climate,
@@ -3016,11 +3028,29 @@ pub mod tests {
         assert!(any_of(&recent, &[0xe9e6df]) && !any_of(&recent, &shutters));
         // A house the registry says nothing of is as it always was: its
         // style unknown, it is drawn the same with a style of nothing.
-        let mut plain = route.buildings[1].clone();
+        let mut plain = unseen(1);
         plain.3 = Style::default();
         let mut m = FlatMesh::new();
         building(&mut m, &route.grid, &road, &plain, 7, true, route.climate);
         assert_eq!(m.positions(), draw(1).positions());
+        // A roof the orthophotos show is their colour, whatever it is made
+        // of; walls and windows are as the registry says all the same.
+        for n in [0, 2, 6] {
+            let seen = route.buildings[n].3.roof_color.expect("a roof seen");
+            let mut m = FlatMesh::new();
+            let b = &route.buildings[n];
+            building(
+                &mut m,
+                &route.grid,
+                &road,
+                b,
+                n as u32 * 7,
+                true,
+                route.climate,
+            );
+            assert!(colors(&m).contains(&rgb(seen)), "house {n}");
+            assert!(!any_of(&m, &tiles) && !any_of(&m, &slate), "house {n}");
+        }
     }
 
     #[test]

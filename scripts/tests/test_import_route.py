@@ -308,10 +308,25 @@ class TheImporter(unittest.TestCase):
         # What the land registry says of five of the village's houses, building by building; nothing of the rest.
         styles, buildings = self.route["styles"], self.route["buildings"]
         self.assertEqual(len(styles), len(buildings))
+        self.assertTrue(all(len(style) == 5 for style in styles), "games 0.30 read five numbers a style")
         said = {0: [10, 10, 2, 1850, 35], 2: [24, 20, 2, 1910, 30], 4: [30, 40, 3, 1972, 2], 6: [50, 10, 1, 1995, 25],
                 10: [40, 10, 2, 1930, 32]}
         for n, style in enumerate(styles):
             self.assertEqual(style, said.get(n, [0, 0, 0, 0, -1]), f"building {n}")
+
+    def test_roofs_are_the_colour_the_orthophotos_show(self):
+        # Every roof is coloured from the orthophotos, put right (photos are duller than roofs): house 2's slate
+        # greyish blue, house 4's terrace grey, the tiles of the others reddish, and more so than seen.
+        roofs = self.route["roofs"]
+        self.assertEqual(len(roofs), len(self.route["buildings"]))
+        colours = [((roof >> 16) & 255, (roof >> 8) & 255, roof & 255) for roof in roofs]
+        self.assertTrue(all(roof >= 0 for roof in roofs))
+        slate, terrace, tiles = colours[2], colours[4], colours[0]
+        self.assertGreater(slate[2], slate[0] + 10)
+        self.assertLess(abs(terrace[0] - terrace[2]), 15)
+        self.assertGreater(tiles[0], tiles[2] + 20)
+        self.assertGreater(tiles[0] - tiles[2], village.TILES_SEEN[0] - village.TILES_SEEN[2])
+        self.assertRegex(self.log, r"roofs: 16 of 16 coloured from the orthophotos \(4 square km\)")
 
     def test_the_road_is_not_drawn_twice(self):
         # The stretches of the ridden road are roads of the data too, the shortest ones included: none is

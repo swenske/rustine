@@ -12,6 +12,7 @@ track's surroundings: a rectangle around the track, 800 m wider and rounded to 1
 
 In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
+- the orthophotos (BD ORTHO), 1 m, where there are buildings: the colour of their roofs;
 - BD TOPO: buildings, their heights and what the land registry says of them (walls, roof, floors, year), woods,
   hedges, roads, railways, streams and ponds, pylons and power
   lines, water towers, steeples and crosses, cemeteries, the names of the places;
@@ -27,7 +28,7 @@ A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
 """
-import array, base64, gzip, io, json, math, os, random, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+import array, base64, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 args, name_given, country, region_given = sys.argv[1:], None, None, None
 for option in ("--name", "--country", "--region"):
@@ -170,12 +171,33 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # A cemetery is its outline. What a cache made before a source knew of something lacks is fetched
 # (`fetch_more`).
 
+def tiff_rgb(data):
+    """An uncompressed RGB TIFF, as the Géoplateforme serves it: (width, height, pixels from the north-west corner,
+    three bytes each). Its strips are put together; anything else is refused."""
+    order = "<" if data[:2] == b"II" else ">"
+    at = struct.unpack(order + "I", data[4:8])[0]
+    tags = {}
+    for i in range(struct.unpack(order + "H", data[at:at + 2])[0]):
+        tag, kind, count, value = struct.unpack(order + "HHII", data[at + 2 + 12 * i:at + 14 + 12 * i])
+        if kind == 3 and count == 1: value = value & 0xFFFF if order == "<" else value >> 16
+        tags[tag] = (kind, count, value)
+    def values(tag):
+        kind, count, value = tags[tag]
+        size = {3: 2, 4: 4}[kind]
+        if count * size <= 4: return [value] if count == 1 else list(struct.unpack(order + ("H" if size == 2 else "I") * count, struct.pack(order + "I", value)[:count * size]))
+        return list(struct.unpack(order + ("H" if size == 2 else "I") * count, data[value:value + count * size]))
+    width, height = values(256)[0], values(257)[0]
+    if values(259)[0] != 1 or values(277)[0] != 3: sys.exit("the orthophoto: not an uncompressed RGB image")
+    pixels = b"".join(data[o:o + c] for o, c in zip(values(273), values(279)))
+    return width, height, pixels
+
 def style_of(p):
     """What the BD TOPO knows of a building's looks (from the land registry's files, for about half of them):
     [walls, roof, floors, year, rise]. Walls and roof are the registry's two digits, a material each (0 unknown;
     walls: 1 stone, 2 millstone, 3 concrete, 4 brick, 5 blocks, 6 wood, 9 other; roof: 1 tiles, 2 slate,
     3 zinc or aluminium, 4 concrete, 9 other); floors as the registry counts them (0 unknown); the year it
-    stood by (0 unknown); and how high its roof rises above its gutter, decimetres (-1 unknown)."""
+    stood by (0 unknown); and how high its roof rises above its gutter, decimetres (-1 unknown). Five numbers, and
+    no more: games 0.30 read exactly five (the colour of the roof is `roofs`, a list of its own)."""
     def number(value):
         try: return int(value)
         except (TypeError, ValueError): return 0
@@ -234,6 +256,22 @@ class France:
 
     def fetch_more(self, bbox, around):
         self.fetch_layers(",".join(str(v) for v in bbox))
+
+    ORTHO_M = 1000                                       # an orthophoto tile is a square kilometre, at a metre a pixel
+
+    def orthophoto(self, e, n):
+        """The orthophoto of the square kilometre whose south-west corner is (e, n), Lambert-93: (width, height,
+        RGB bytes from the north-west corner), fetched once into the cache."""
+        os.makedirs(f"{cache}/ortho", exist_ok=True)
+        path = f"{cache}/ortho/{e}_{n}.tif"
+        if not os.path.exists(path):
+            side = self.ORTHO_M
+            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": "ORTHOIMAGERY.ORTHOPHOTOS", "STYLES": "",
+                 "CRS": "EPSG:2154", "BBOX": f"{e},{n},{e + side},{n + side}", "WIDTH": str(side), "HEIGHT": str(side), "FORMAT": "image/tiff"}
+            data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
+            if data[:4] not in (b"II*\x00", b"MM\x00*"): sys.exit(f"the orthophoto: not the image asked for: {data[:200]!r}")
+            open(path, "wb").write(data)
+        return tiff_rgb(open(path, "rb").read())
 
     def fetch_layers(self, box):
         for name, layer in self.LAYERS.items():
@@ -556,6 +594,8 @@ class Spain:
             except Exception as e:
                 if attempt == 2 * len(self.OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
                 time.sleep(10)
+
+    def orthophoto(self, e, n): return None              # the PNOA's, some day
 
     def fetch_more(self, bbox, around):
         """What caches made before railways and cemeteries were read lack: they are asked for apart."""
@@ -1331,9 +1371,32 @@ for road in roads_known:
     if road["above"] > 0 and road["kind"] is not None and all(p[2] is not None for p in road["points"]):
         mask_deck([p[:2] for p in road["points"]], float(road["width"] or 5.0) / 2 + 1.5)
 styles = []
+# The orthophotos of the square kilometres buildings stand in, and what each roof looks like in them: the middle
+# of the colours seen inside its outline, half a metre from its edges (a gutter, a shadow, a garden).
+seen_roofs, ortho_tiles = [], {}
+def roof_seen(ring):
+    xs, zs = [x for x, _ in ring], [z for _, z in ring]
+    samples = []
+    for i in range(int((max(xs) - min(xs)) / 1.0) + 1):
+        for j in range(int((max(zs) - min(zs)) / 1.0) + 1):
+            x, z = min(xs) + 0.5 + i, min(zs) + 0.5 + j
+            if not inside([ring], x, z) or min(to_segment(x, z, a, b)[0] for a, b in zip(ring, ring[1:])) < 0.5: continue
+            e, n = x + E0, N0 - z
+            square = (int(e // SRC_ORTHO) * SRC_ORTHO, int(n // SRC_ORTHO) * SRC_ORTHO)
+            if square not in ortho_tiles:
+                ortho_tiles[square] = SRC.orthophoto(*square)
+            tile = ortho_tiles[square]
+            if tile is None: return None
+            w, h, pixels = tile
+            c, r = int((e - square[0]) * w / SRC_ORTHO), int((square[1] + SRC_ORTHO - n) * h / SRC_ORTHO)
+            if 0 <= c < w and 0 <= r < h: samples.append(pixels[(r * w + c) * 3:(r * w + c) * 3 + 3])
+    if len(samples) < 4: return None
+    return tuple(sorted(sample[k] for sample in samples)[len(samples) // 2] for k in range(3))
+SRC_ORTHO = getattr(SRC, "ORTHO_M", 1000)
 for ring, kind, height, style in SRC.buildings():
     area = area_of(ring)
     if area < 14: continue
+    seen = roof_seen(ring) if hasattr(SRC, "ORTHO_M") else None
     def mark(k): roof_mask[k] = 1
     fill([[(x, z) for x, z in ring]], RES, X0, Z0, W, H, mark)
     for x, z in ring:                            # and the pixels its corners touch
@@ -1346,6 +1409,7 @@ for ring, kind, height, style in SRC.buildings():
     height = height or (3.0 if kind == 6 else 6.0)
     buildings.append([kind, round(max(2.2, min(height, 30.0)), 1), [[round(x, 1), round(z, 1)] for x, z in ring[:-1]]])
     styles.append(style or [0, 0, 0, 0, -1])
+    seen_roofs.append(seen)
     cx, cz = middle_of(ring)
     reach = 1 + int(math.sqrt(area) / CELL / 2)
     ci, cj = int((cx - X0) / CELL), int((cz - Z0) / CELL)
@@ -1354,6 +1418,40 @@ for ring, kind, height, style in SRC.buildings():
             if 0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] in (GRASS, MEADOW, FALLOW):
                 cover[j * NX + i] = GARDEN; detail[j * NX + i] = random.randrange(16) << 4
 print(f"buildings: {pushed} moved back from the road, {removed} left out (the road goes through them)")
+# The orthophotos are duller than a roof looks (haze, a low contrast) and differ from one flight to the next:
+# what is seen is stretched from the darkest roofs to the brightest (a few in a hundred left out at each end), the
+# three channels alike so that no colour is cast, and given back some of the colour the haze took (`put_right`). A
+# roof that looks green is under a tree, and keeps its material's colour.
+seen_all = [seen for seen in seen_roofs if seen is not None]
+if len(seen_all) >= 20:
+    light = sorted(sum(c) / 3 for c in seen_all)
+    dark, bright = light[len(light) * 3 // 100], light[len(light) * 97 // 100]
+    how = f"stretched by {len(seen_all)} roofs"
+else:
+    dark, bright, how = 40.0, 200.0, "as most photos need"
+def put_right(seen):
+    r, g, b = (min(max((seen[k] - dark) / max(bright - dark, 1.0), 0.0), 1.0) * 0.72 + 0.12 for k in range(3))
+    if g > r * 1.06 and g > b * 1.06: return None                          # leaves over it
+    hue, saturation, value = colorsys.rgb_to_hsv(r, g, b)
+    if r > g * 1.05 and r > b:
+        # A red roof is tiles, and tiles are terracotta to brown, never pink nor salmon (the photos lean to
+        # magenta in the shade and the haze, and wash out what is light): orange-red at most, as vivid as tiles
+        # are, never pale.
+        hue = min(max(hue, 16 / 360), 28 / 360)
+        saturation, value = min(max(saturation * 1.3, 0.52), 0.7), min(value, 0.66)
+    else:
+        # Anything else (slate, metal, a terrace, render): the colour the haze took, given back, and no purple.
+        if r > g and b > g: hue = (230 if b > r else 10) / 360
+        # A light roof leaning to red is a pale grey, not a pink: a little of its colour, no more.
+        warm = hue < 40 / 360 or hue > 330 / 360
+        saturation, value = min(saturation * 1.4, 0.12 if warm else 0.3), min(value, 0.76)
+    return [round(min(max(v * 255, 20), 235)) for v in colorsys.hsv_to_rgb(hue, saturation, value)]
+roofs = []
+for seen in seen_roofs:
+    rgb = put_right(seen) if seen is not None else None
+    roofs.append(-1 if rgb is None else (rgb[0] << 16) | (rgb[1] << 8) | rgb[2])
+coloured = sum(1 for roof in roofs if roof >= 0)
+print(f"roofs: {coloured} of {len(styles)} coloured from the orthophotos ({len(ortho_tiles)} square km), put right {how}")
 print(f"buildings: {len(buildings)} kept; kinds {sorted((k, sum(1 for b in buildings if b[0] == k)) for k in set(b[0] for b in buildings))}")
 
 # ---------------------------------------------------------------- cemeteries
@@ -1748,6 +1846,8 @@ if bridges: route["bridges"] = [{"from": first, "to": last} for first, last in b
 if railways: route["railways"] = railways
 # What is known of each building's looks, building by building (crates/world, Style); nothing when nothing is.
 if any(style != [0, 0, 0, 0, -1] for style in styles): route["styles"] = styles
+# The colour of each building's roof as the orthophotos show it, put right: 0xRRGGBB, -1 unknown.
+if any(roof >= 0 for roof in roofs): route["roofs"] = roofs
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

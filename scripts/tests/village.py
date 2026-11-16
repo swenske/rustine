@@ -21,12 +21,13 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
-  line; two fields; the village's name;
+  line; two fields; the village's name; the orthophotos of the square kilometres its houses stand in, the
+  roofs dull as photos have them (a slate roof greyish blue, the roof terrace grey, the rest tiles);
 - a main railway of two electrified tracks from west to east, through the wood, over the ravine on a bridge
   the data give no heights to; a single track that crosses it, the road that is ridden and the road that leaves
   at a shallow angle, on the level; a line that is no longer used.
 """
-import array, ast, json, math, os
+import array, ast, json, math, os, struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMPORTER = os.path.join(HERE, "..", "import-route.py")
@@ -160,6 +161,9 @@ LOOKS = {
     6: ("50", "10", 1, "1995-01-01Z", 2.5),          # blocks under tiles
     10: ("40", "10", 2, "1930-01-01Z", 3.2),         # brick under tiles
 }
+# The colours the orthophotos show the roofs in: tiles but for the slate of house 2 and the terrace of house 4.
+ROOFS = {2: (70, 76, 94), 4: (142, 140, 136)}
+TILES_SEEN, FIELDS_SEEN = (112, 80, 70), (104, 118, 78)
 CROWNS = [(190, 60), (-180, -40)]            # two trees that stand alone
 CEMETERY = box(20, -80, 70, -50)
 MAIN_LINE = {"nature": "Voie ferrée principale", "etat_de_l_objet": "En service", "nombre_de_voies": 2, "electrifie": True, "largeur": "Normale"}
@@ -253,6 +257,30 @@ def track():
     return points
 
 
+def orthophoto_squares():
+    """The square kilometres (south-west corners, Lambert-93) the village's houses stand in."""
+    return sorted({(int((E0 + x) // 1000) * 1000, int((N0 - z) // 1000) * 1000) for ring, *_ in BUILDINGS for x, z in ring})
+
+
+def orthophoto(e, n):
+    """The orthophoto of a square kilometre as the Géoplateforme serves it: an uncompressed RGB TIFF, a metre a
+    pixel, from the north-west corner; the fields, and the roofs."""
+    side = 1000
+    pixels = bytearray(bytes(FIELDS_SEEN) * side * side)
+    for k, (ring, *_) in enumerate(BUILDINGS):
+        colour = bytes(ROOFS.get(k, TILES_SEEN))
+        xs, zs = [x for x, _ in ring], [z for _, z in ring]
+        for c in range(int(E0 + min(xs) - e) - 1, int(E0 + max(xs) - e) + 2):
+            for r in range(int(n + side - (N0 - min(zs))) - 1, int(n + side - (N0 - max(zs))) + 2):
+                if 0 <= c < side and 0 <= r < side and within(ring, e + c + 0.5 - E0, N0 - (n + side - r - 0.5)):
+                    pixels[(r * side + c) * 3:(r * side + c) * 3 + 3] = colour
+    tags = [(256, 4, side), (257, 4, side), (258, 3, 8), (259, 3, 1), (262, 3, 2), (273, 4, 0), (277, 3, 3), (278, 4, side), (279, 4, len(pixels))]
+    start = 8 + 2 + 12 * len(tags) + 4
+    head = b"II*\x00" + struct.pack("<I", 8) + struct.pack("<H", len(tags))
+    head += b"".join(struct.pack("<HHII", tag, kind, 1, start if tag == 273 else value) for tag, kind, value in tags)
+    return head + struct.pack("<I", 0) + bytes(pixels)
+
+
 def build(directory):
     """Writes the track and the cache into `directory`; returns (gpx, cache)."""
     cache = os.path.join(directory, "cache")
@@ -270,6 +298,9 @@ def build(directory):
     write("mnt.bil", mnt.tobytes(), "wb")
     write("mns.bil", mns.tobytes(), "wb")
     for name, features in layers().items(): write(f"{name}.json", json.dumps(features))
+    os.makedirs(os.path.join(cache, "ortho"), exist_ok=True)
+    for e, n in orthophoto_squares():
+        with open(os.path.join(cache, "ortho", f"{e}_{n}.tif"), "wb") as out: out.write(orthophoto(e, n))
     l93 = projection()
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:

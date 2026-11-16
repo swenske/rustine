@@ -52,8 +52,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   apart (`fetch_more`);
   In France a building's style comes with it (`styles`, a list beside
   `buildings`: walls and roof materials, floors, year, how high its
-  roof rises; `Style` in `crates/world`); the game colours its walls and
-  roof by what they are made of, gives it its real roof (flat, two
+  roof rises: five numbers, which games 0.30 read and no more; and in
+  `roofs`, a list of its own, the colour of its roof as the IGN's
+  orthophotos show it, put right; `Style` in `crates/world`); the game colours
+  its walls by what they are made of and its roof as it was seen (else
+  by its material), gives it its real roof (flat, two
   slopes, or hipped on a recent house), as many rows of windows as it
   has floors, windows of its era, and a chimney if it is old. A building
   nothing is known of is drawn as it always was.

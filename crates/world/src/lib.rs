@@ -362,6 +362,9 @@ pub struct Style {
     pub year: u16,
     /// How high its roof rises above its gutter, metres.
     pub rise: Option<f32>,
+    /// The colour of its roof as the orthophotos show it, put right:
+    /// 0xRRGGBB.
+    pub roof_color: Option<u32>,
 }
 
 impl Style {
@@ -380,8 +383,10 @@ impl Style {
     /// A style as the file writes it: [walls, roof, floors, year, rise],
     /// walls and roof the registry's two digits (a material each: "10" is
     /// stone alone, "14" stone and brick), rise in decimetres (-1: not
-    /// known).
-    fn of(said: [i32; 5]) -> Self {
+    /// known). Five numbers: games 0.30 read no more nor less, so what is
+    /// known of a building later goes in a list of its own (`roofs`).
+    fn of(said: &[i32]) -> Self {
+        let at = |k: usize, unknown: i32| said.get(k).copied().unwrap_or(unknown);
         let digits = |code: i32| {
             let (a, b) = ((code / 10).clamp(0, 9) as u8, (code % 10).clamp(0, 9) as u8);
             if a == 0 {
@@ -393,11 +398,12 @@ impl Style {
             }
         };
         Self {
-            walls: digits(said[0]),
-            roof: digits(said[1])[0],
-            floors: said[2].clamp(0, 30) as u8,
-            year: said[3].clamp(0, 2100) as u16,
-            rise: (said[4] >= 0).then(|| said[4] as f32 / 10.0),
+            walls: digits(at(0, 0)),
+            roof: digits(at(1, 0))[0],
+            floors: at(2, 0).clamp(0, 30) as u8,
+            year: at(3, 0).clamp(0, 2100) as u16,
+            rise: (at(4, -1) >= 0).then(|| at(4, -1) as f32 / 10.0),
+            roof_color: None,
         }
     }
 
@@ -605,7 +611,11 @@ struct File {
     cemeteries: Vec<Vec<[f32; 2]>>,
     /// What is known of each building's looks, building by building.
     #[serde(default)]
-    styles: Vec<[i32; 5]>,
+    styles: Vec<Vec<i32>>,
+    /// The colour of each building's roof as the orthophotos show it,
+    /// 0xRRGGBB (-1: not seen), building by building.
+    #[serde(default)]
+    roofs: Vec<i32>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -838,7 +848,12 @@ impl Route {
         let mut buildings = file.buildings;
         if file.styles.len() == buildings.len() {
             for (building, said) in buildings.iter_mut().zip(&file.styles) {
-                building.3 = Style::of(*said);
+                building.3 = Style::of(said);
+            }
+        }
+        if file.roofs.len() == buildings.len() {
+            for (building, roof) in buildings.iter_mut().zip(&file.roofs) {
+                building.3.roof_color = (0..=0xff_ffff).contains(roof).then_some(*roof as u32);
             }
         }
         let mut route = Self {
@@ -1530,9 +1545,17 @@ mod tests {
         );
         assert_eq!(style.rise, Some(3.0));
         assert!(style.known());
-        assert_eq!(Style::of([1, 1, 0, 0, -1]).walls, [Style::STONE, 0]);
-        assert_eq!(Style::of([10, 10, 0, 0, -1]).roof, Style::TILES);
-        assert_eq!(Style::of([0, 0, 0, 0, -1]), Style::default());
+        assert_eq!(Style::of(&[1, 1, 0, 0, -1]).walls, [Style::STONE, 0]);
+        assert_eq!(Style::of(&[10, 10, 0, 0, -1]).roof, Style::TILES);
+        assert_eq!(Style::of(&[0, 0, 0, 0, -1]), Style::default());
+        assert_eq!(Style::of(&[10]).walls, [Style::STONE, 0]);
+        // The colour of its roof, from a list of its own: a roof seen is
+        // known even where the registry says nothing.
+        let seen = square_with(r#""roofs":[9067076],"#, "[]");
+        assert_eq!(seen.buildings[0].3.roof_color, Some(0x8a5a44));
+        assert!(seen.buildings[0].3.known());
+        let unseen = square_with(r#""roofs":[-1],"#, "[]");
+        assert!(!unseen.buildings[0].3.known());
         let wrong = square_with(r#""styles":[[14,20,2,1850,30],[10,10,1,1900,20]],"#, "[]");
         assert!(!wrong.buildings[0].3.known());
         assert!(!square().buildings[0].3.known());
