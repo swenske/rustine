@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.30.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.29.0...v0.30.0) (2026-11-16)
+
+### Features
+
+* houses look as the land registry says ([8cf2112](https://gitlab.sw-servers.net/swenske/rustine/commit/8cf21122c0105a8c2129e2e690a550211e92bd32))
+
 ## [0.29.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.28.0...v0.29.0) (2026-11-16)
 
 ### Features
