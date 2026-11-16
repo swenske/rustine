@@ -785,6 +785,7 @@ impl INode3D for RustineGame {
             route.as_deref(),
             self.signs.shown(),
             self.menus.ride_from == Screen::Ride,
+            self.config.weight_kg,
         );
         if let Some(view) = &mut self.hud {
             view.layer.set_visible(riding);

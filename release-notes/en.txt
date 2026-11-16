@@ -1,3 +1,3 @@
 New menus over the blurred velodrome: a bar of tabs, your rides and your week, routes by country with their profile and an estimated time; all of it works with the controllers.
-The game opens in full screen (F11 for a window), its menus grow with the screen, and a ride asks before it ends.
+While riding, a band at the top (the power large, with W/kg) and the profile across the screen; full screen (F11 for a window); a ride asks before it ends.
 Fixed: the profile of a second route ridden without restarting the game.

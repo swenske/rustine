@@ -269,6 +269,7 @@ saved = "Enregistré."
 saved_here = "Enregistré sur cet ordinateur."
 
 [hud]
+per_kg = "{wkg} W/kg"
 grade = "PENTE"
 altitude = "ALTITUDE"
 of_route = "{done} / {total} km · {climb} m de dénivelé"

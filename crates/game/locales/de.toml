@@ -268,6 +268,7 @@ saved = "Gespeichert."
 saved_here = "Auf diesem Computer gespeichert."
 
 [hud]
+per_kg = "{wkg} W/kg"
 grade = "STEIGUNG"
 altitude = "HÖHE"
 of_route = "{done} / {total} km · {climb} Höhenmeter"

@@ -280,7 +280,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `course.rs`), the light of the hour and the weather (`light.rs`,
   `sky.rs`), the night's lights (`night.rs`), life and traffic, the
   riders (`rider.rs`, and `together.rs` for the others, their names
-  above them), the HUD, and the menus (`menus/`, built in code from
+  above them), the HUD (`hud.rs`: a band at the top, the power large and
+  what it is a kilo of the locker's weight between the legs and the
+  speed, the route's profile across the bottom), and the menus (`menus/`, built in code from
   `rustine_game::menus`, again whenever what they show changes, the
   focus coming back to the control of the same key, `ui::FOCUS`): an
   account's pages under a bar of tabs (home, routes, rides, locker:

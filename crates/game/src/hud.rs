@@ -1,11 +1,13 @@
-//! What the rider sees while riding, in words and figures: power,
-//! cadence, speed, the virtual gear, the heart, laps or the road's slope
-//! and height, distance and time, who else is on the track, the place
-//! just entered, the route's profile, and what the keys do. A game shell
-//! lays it out ([`Hud::of`] every frame).
+//! What the rider sees while riding, in words and figures: a band of the
+//! power (and what it is a kilo) between the legs and the heart on one
+//! side, the speed and the road's slope (or the laps) on the other, with
+//! distance, time, height and the virtual gear under it; who else is on
+//! the track, the place just entered, the route's profile, and what the
+//! keys do. A game shell lays it out ([`Hud::of`] every frame).
 
 use rustine_world::{Route, Surface};
 
+use crate::config::DEFAULT_WEIGHT_KG;
 use crate::devices::Devices;
 use crate::i18n::{number, t};
 use crate::presence::{Link, Presence};
@@ -64,17 +66,29 @@ pub struct Profile {
     pub source: Option<String>,
 }
 
+/// The band at the top of the picture: the power in the middle, large,
+/// and what goes with it on either side and under it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Band {
+    /// The power, and what it is a kilo.
+    pub power: Figure,
+    pub per_kg: String,
+    /// Left of the power: the legs and the heart.
+    pub west: Vec<Figure>,
+    /// Right of it: the speed, and the road's slope or the laps.
+    pub east: Vec<Figure>,
+    /// Under it, smaller: distance, time, altitude, the gear.
+    pub line: Vec<Figure>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hud {
     /// How dark the picture is on the way from the end of a road back to
     /// its start (the figures stay).
     pub dark: f32,
-    /// Power, cadence, speed; the gear, the heart.
-    pub left: Vec<Figure>,
+    pub band: Band,
     /// The brakes are on.
     pub brake: Option<String>,
-    /// Laps, or the road's slope and height; distance and time.
-    pub right: Vec<Figure>,
     pub others: Others,
     /// The Ride's controllers are asleep: what to do.
     pub controllers_asleep: Option<String>,
@@ -98,7 +112,8 @@ pub fn gap_text(gap_m: f32) -> String {
 
 impl Hud {
     /// What to show now. `place`: the place just entered ([`Signs`]);
-    /// `quits`: Escape leaves the game rather than the ride.
+    /// `quits`: Escape leaves the game rather than the ride; `weight_kg`:
+    /// the cyclist's, for the watts a kilo (none: the weight assumed).
     pub fn of(
         session: &RideSession,
         devices: &Devices,
@@ -106,61 +121,67 @@ impl Hud {
         route: Option<&Route>,
         place: Option<&str>,
         quits: bool,
+        weight_kg: Option<f32>,
     ) -> Self {
-        let mut left = vec![
-            figure(t("hud.power"), format!("{:.0}", session.power_w), "W"),
+        let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG).max(1.0);
+        let power = figure(t("hud.power"), format!("{:.0}", session.power_w), "W");
+        let per_kg = tr!(
+            "hud.per_kg",
+            wkg = number(f64::from(session.power_w / weight), 1)
+        );
+        let mut west = vec![figure(
+            t("hud.cadence"),
+            format!("{:.0}", session.cadence_rpm),
+            t("hud.cadence_unit"),
+        )];
+        if let Some(hr) = session.heart_rate {
+            west.push(figure(t("hud.heart"), hr.to_string(), "bpm"));
+        }
+        let mut east = vec![figure(
+            t("hud.speed"),
+            number(f64::from(session.motion.speed_kmh()), 1),
+            "km/h",
+        )];
+        east.push(match route {
+            Some(_) => figure(
+                t("hud.grade"),
+                number(f64::from(session.grade) * 100.0, 1),
+                "%",
+            ),
+            None => figure(t("hud.laps"), session.laps().to_string(), ""),
+        });
+        let elapsed = session.motion.elapsed_s as u64;
+        let mut line = vec![
             figure(
-                t("hud.cadence"),
-                format!("{:.0}", session.cadence_rpm),
-                t("hud.cadence_unit"),
+                t("hud.distance"),
+                number(session.motion.distance_m / 1000.0, 2),
+                "km",
             ),
             figure(
-                t("hud.speed"),
-                number(f64::from(session.motion.speed_kmh()), 1),
-                "km/h",
+                t("hud.time"),
+                format!(
+                    "{}:{:02}:{:02}",
+                    elapsed / 3600,
+                    elapsed / 60 % 60,
+                    elapsed % 60
+                ),
+                "",
             ),
         ];
+        if let Some(route) = route {
+            line.push(figure(
+                t("hud.altitude"),
+                format!("{:.0}", route.altitude(session.road_m())),
+                "m",
+            ));
+        }
         if devices.gears() {
-            left.push(figure(
+            line.push(figure(
                 t("hud.gear"),
                 devices.gear.0.to_string(),
                 &format!("/ {}", Gear::COUNT),
             ));
         }
-        if let Some(hr) = session.heart_rate {
-            left.push(figure(t("hud.heart"), hr.to_string(), "bpm"));
-        }
-        let elapsed = session.motion.elapsed_s as u64;
-        let mut right = match route {
-            Some(route) => vec![
-                figure(
-                    t("hud.grade"),
-                    number(f64::from(session.grade) * 100.0, 1),
-                    "%",
-                ),
-                figure(
-                    t("hud.altitude"),
-                    format!("{:.0}", route.altitude(session.road_m())),
-                    "m",
-                ),
-            ],
-            None => vec![figure(t("hud.laps"), session.laps().to_string(), "")],
-        };
-        right.push(figure(
-            t("hud.distance"),
-            number(session.motion.distance_m / 1000.0, 2),
-            "km",
-        ));
-        right.push(figure(
-            t("hud.time"),
-            format!(
-                "{}:{:02}:{:02}",
-                elapsed / 3600,
-                elapsed / 60 % 60,
-                elapsed % 60
-            ),
-            "",
-        ));
         let source = match session.source {
             PowerSource::Trainer => tr!(
                 "hud.source_trainer",
@@ -177,9 +198,14 @@ impl Hud {
         };
         Self {
             dark: session.dark.clamp(0.0, 1.0),
-            left,
+            band: Band {
+                power,
+                per_kg,
+                west,
+                east,
+                line,
+            },
             brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
-            right,
             others: others(session, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
                 .then(|| t("hud.controllers_asleep").to_string()),
@@ -323,5 +349,66 @@ impl Signs {
     /// A new ride: no place entered yet.
     pub fn forget(&mut self) {
         self.entered = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(figures: &[Figure]) -> Vec<&str> {
+        figures.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_band_says_the_power_and_what_it_is_a_kilo() {
+        let session = RideSession {
+            power_w: 245.0,
+            cadence_rpm: 92.0,
+            ..RideSession::default()
+        };
+        let devices = Devices::default();
+        let hud = Hud::of(
+            &session,
+            &devices,
+            &Presence::default(),
+            None,
+            None,
+            false,
+            Some(70.0),
+        );
+        assert_eq!(hud.band.power.value, "245");
+        assert_eq!(hud.band.per_kg, "3,5 W/kg");
+        // The weight assumed without one.
+        let assumed = Hud::of(
+            &session,
+            &devices,
+            &Presence::default(),
+            None,
+            None,
+            false,
+            None,
+        );
+        assert_eq!(assumed.band.per_kg, "3,3 W/kg");
+        // On the track: the laps, no altitude, no gear without a trainer
+        // that has them, no heart without a strap.
+        assert_eq!(names(&hud.band.west), ["CADENCE"]);
+        assert_eq!(names(&hud.band.east), ["VITESSE", "TOURS"]);
+        assert_eq!(names(&hud.band.line), ["DISTANCE", "TEMPS"]);
+        assert!(hud.profile.is_none());
+        let strapped = RideSession {
+            heart_rate: Some(142),
+            ..session
+        };
+        let hud = Hud::of(
+            &strapped,
+            &devices,
+            &Presence::default(),
+            None,
+            None,
+            false,
+            None,
+        );
+        assert_eq!(names(&hud.band.west), ["CADENCE", "CARDIO"]);
     }
 }
