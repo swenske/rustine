@@ -304,6 +304,15 @@ class TheImporter(unittest.TestCase):
         self.assertGreaterEqual(len(cypresses), 6)
         self.assertRegex(self.log, r"cemeteries: [1-9]\d* cypresses along their walls")
 
+    def test_buildings_say_what_they_are_made_of(self):
+        # What the land registry says of five of the village's houses, building by building; nothing of the rest.
+        styles, buildings = self.route["styles"], self.route["buildings"]
+        self.assertEqual(len(styles), len(buildings))
+        said = {0: [10, 10, 2, 1850, 35], 2: [24, 20, 2, 1910, 30], 4: [30, 40, 3, 1972, 2], 6: [50, 10, 1, 1995, 25],
+                10: [40, 10, 2, 1930, 32]}
+        for n, style in enumerate(styles):
+            self.assertEqual(style, said.get(n, [0, 0, 0, 0, -1]), f"building {n}")
+
     def test_the_road_is_not_drawn_twice(self):
         # The stretches of the ridden road are roads of the data too, the shortest ones included: none is
         # written as another road. What goes on beyond the two ends of the ride is.

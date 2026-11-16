@@ -12,7 +12,8 @@ track's surroundings: a rectangle around the track, 800 m wider and rounded to 1
 
 In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
-- BD TOPO: buildings and their heights, woods, hedges, roads, railways, streams and ponds, pylons and power
+- BD TOPO: buildings, their heights and what the land registry says of them (walls, roof, floors, year), woods,
+  hedges, roads, railways, streams and ponds, pylons and power
   lines, water towers, steeples and crosses, cemeteries, the names of the places;
 - the Registre parcellaire graphique: every field, with what grows in it.
 
@@ -169,6 +170,22 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # A cemetery is its outline. What a cache made before a source knew of something lacks is fetched
 # (`fetch_more`).
 
+def style_of(p):
+    """What the BD TOPO knows of a building's looks (from the land registry's files, for about half of them):
+    [walls, roof, floors, year, rise]. Walls and roof are the registry's two digits, a material each (0 unknown;
+    walls: 1 stone, 2 millstone, 3 concrete, 4 brick, 5 blocks, 6 wood, 9 other; roof: 1 tiles, 2 slate,
+    3 zinc or aluminium, 4 concrete, 9 other); floors as the registry counts them (0 unknown); the year it
+    stood by (0 unknown); and how high its roof rises above its gutter, decimetres (-1 unknown)."""
+    def number(value):
+        try: return int(value)
+        except (TypeError, ValueError): return 0
+    try: year = int(str(p.get("date_d_apparition") or "")[:4])
+    except ValueError: year = 0
+    try: rise = min(max(round((float(p["altitude_maximale_toit"]) - float(p["altitude_minimale_toit"])) * 10), 0), 250)
+    except (KeyError, TypeError, ValueError): rise = -1
+    return [number(p.get("materiaux_des_murs")) % 100, number(p.get("materiaux_de_la_toiture")) % 100,
+            min(number(p.get("nombre_d_etages")), 30), year if 1000 <= year <= 2100 else 0, rise]
+
 class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
     code, climate, sea = "fr", "temperate", False
@@ -289,14 +306,15 @@ class France:
         return lines
 
     def buildings(self):
-        """Outlines, what each building is, and its height when it is known."""
+        """Outlines, what each building is, its height (to the gutter) when it is known, and what is known of
+        its looks: `style_of`."""
         for f in self.load("batiment"):
             p = f["properties"]
             if p.get("nature") in self.KINDS: kind = self.KINDS[p["nature"]]
             elif p.get("usage_1") in ("Agricole", "Industriel") or (p.get("nature") or "").startswith("Industriel"): kind = 1
             elif p.get("construction_legere") or p.get("usage_1") == "Annexe": kind = 6
             else: kind = 0
-            for poly in self.rings_of(f): yield poly[0], kind, p.get("hauteur")
+            for poly in self.rings_of(f): yield poly[0], kind, p.get("hauteur"), style_of(p)
 
     def streams(self):
         for f in self.load("cours"):
@@ -640,7 +658,7 @@ class Spain:
                         cx, cz = middle_of(outline)
                         if not self.on_the_grid(cx, cz): continue
                         if any(inside([outline], x, z) for x, z in worship): kind = 2
-                        self.built.append((outline, kind, height))
+                        self.built.append((outline, kind, height, None))
         return self.built
 
     def streams(self):
@@ -699,7 +717,7 @@ class Spain:
         """A place is entered where houses stand close together; its name is the nearest village's."""
         if not hasattr(self, "houses"):
             self.houses = Hash(60.0)
-            for outline, _, _ in self.buildings(): self.houses.add(*middle_of(outline), 1)
+            for outline, *_ in self.buildings(): self.houses.add(*middle_of(outline), 1)
         if sum(1 for _ in self.houses.near(x, z)) < 8: return None
         best = None
         for (px, pz), name, importance in self.named():
@@ -1312,7 +1330,8 @@ for first, last in bridges:
 for road in roads_known:
     if road["above"] > 0 and road["kind"] is not None and all(p[2] is not None for p in road["points"]):
         mask_deck([p[:2] for p in road["points"]], float(road["width"] or 5.0) / 2 + 1.5)
-for ring, kind, height in SRC.buildings():
+styles = []
+for ring, kind, height, style in SRC.buildings():
     area = area_of(ring)
     if area < 14: continue
     def mark(k): roof_mask[k] = 1
@@ -1326,6 +1345,7 @@ for ring, kind, height in SRC.buildings():
     if moved: pushed += 1
     height = height or (3.0 if kind == 6 else 6.0)
     buildings.append([kind, round(max(2.2, min(height, 30.0)), 1), [[round(x, 1), round(z, 1)] for x, z in ring[:-1]]])
+    styles.append(style or [0, 0, 0, 0, -1])
     cx, cz = middle_of(ring)
     reach = 1 + int(math.sqrt(area) / CELL / 2)
     ci, cj = int((cx - X0) / CELL), int((cz - Z0) / CELL)
@@ -1726,6 +1746,8 @@ if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway
 # Where the road is on a bridge: from a point of the line to another (to one before it, round the start of a loop).
 if bridges: route["bridges"] = [{"from": first, "to": last} for first, last in bridges]
 if railways: route["railways"] = railways
+# What is known of each building's looks, building by building (crates/world, Style); nothing when nothing is.
+if any(style != [0, 0, 0, 0, -1] for style in styles): route["styles"] = styles
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

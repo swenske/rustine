@@ -50,6 +50,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
+  In France a building's style comes with it (`styles`, a list beside
+  `buildings`: walls and roof materials, floors, year, how high its
+  roof rises; `Style` in `crates/world`); the game colours its walls and
+  roof by what they are made of, gives it its real roof (flat, two
+  slopes, or hipped on a recent house), as many rows of windows as it
+  has floors, windows of its era, and a chimney if it is old. A building
+  nothing is known of is drawn as it always was.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). A route made from someone's track is
   personal data: never in the repository, nor in a test.

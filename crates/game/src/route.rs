@@ -16,7 +16,7 @@ use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
     Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
-    ROAD_HALF_WIDTH, Rails, Route, SHOULDER_M, Surface, Tree, Way, Ways,
+    ROAD_HALF_WIDTH, Rails, Route, SHOULDER_M, Style, Surface, Tree, Way, Ways,
 };
 use tracing::{info, warn};
 
@@ -1506,6 +1506,21 @@ pub const GLASS: u32 = 0x3f4c5a;
 /// The windows, shutters and door of a wall from `from` to `to` (at the
 /// foot of the wall), `tall` high, seen from the side `out` points to.
 pub fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, kind: u8, n: u32) {
+    openings_in(m, from, to, tall, out, kind, n, &Facade::UNKNOWN);
+}
+
+/// The same, as a house's `Facade` has them.
+#[allow(clippy::too_many_arguments)]
+pub fn openings_in(
+    m: &mut FlatMesh,
+    from: Vec3,
+    to: Vec3,
+    tall: f32,
+    out: Vec3,
+    kind: u8,
+    n: u32,
+    facade: &Facade,
+) {
     let length = from.distance(to);
     let along = (to - from) / length.max(1e-3);
     let (glass, door) = (rgb(GLASS), rgb(0x6b4a34));
@@ -1521,10 +1536,29 @@ pub fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, ki
     let (spacing, width, height, storey) = if church {
         (5.0, 0.9, (tall * 0.5).min(4.5), tall)
     } else {
-        (3.3, 1.0, 1.25, 2.8)
+        match facade.era {
+            Era::Old => (3.0, 0.85, 1.4, 2.8),
+            Era::Recent => (3.6, 1.25, 1.2, 2.7),
+            _ => (3.3, 1.0, 1.25, 2.8),
+        }
     };
     let columns = (length / spacing).floor() as u32;
-    let storeys = ((tall - 0.6) / storey).floor().clamp(1.0, 4.0) as u32;
+    let mut storeys = ((tall - 0.6) / storey).floor().clamp(1.0, 4.0) as u32;
+    let mut storey = storey;
+    // As many rows as the house has floors, if they fit.
+    if let Some(floors) = facade.floors.filter(|_| !church) {
+        let fit = ((tall - 0.4) / 2.3).floor().max(1.0) as u32;
+        storeys = floors.clamp(1, fit).min(8);
+        storey = ((tall - 0.4) / storeys as f32).clamp(2.3, 3.4);
+    }
+    // Shutters on an old house, and on one nothing is known of; on half of
+    // those of the middle years; on a recent one, the box of a roller
+    // shutter above each window.
+    let (side_shutters, roller) = match facade.era {
+        Era::Old | Era::Unknown => (true, false),
+        Era::Middle => (chance(n, 14) < 0.6, false),
+        Era::Recent => (false, true),
+    };
     if columns == 0 || tall < 2.4 {
         return;
     }
@@ -1547,8 +1581,20 @@ pub fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, ki
                 pane(m, centre, 0.4, 1.0, 2.1, door);
                 continue;
             }
+            if let Some(frame) = facade.dressing.filter(|_| !church) {
+                let a = from
+                    + along * (centre - width / 2.0 - 0.15)
+                    + Vec3::Y * (foot - 0.15)
+                    + out * 0.03;
+                let b = a + along * (width + 0.3);
+                let up = Vec3::Y * (height + 0.3);
+                m.quad_facing(a, b, b + up, a + up, out, frame);
+            }
             pane(m, centre, foot, width, height, glass);
-            if !church {
+            if roller && !church {
+                pane(m, centre, foot + height, width + 0.1, 0.22, rgb(0xe9e6df));
+            }
+            if !church && side_shutters {
                 for side in [-1.0, 1.0] {
                     pane(
                         m,
@@ -1680,6 +1726,28 @@ pub fn building(
             0.75,
         ),
     };
+    // What the land registry says of a house, a barn or a shed: what its
+    // walls and its roof are made of, how high its roof rises. A building
+    // it says nothing of is drawn as it always was.
+    let style = b.3;
+    let styled =
+        style.known() && matches!(b.0, Building::HOUSE | Building::BARN | Building::SHED) && !south;
+    let (walls, roof) = if styled {
+        (
+            material_of(style.walls[0], 31, n).unwrap_or(walls),
+            roof_of(style.roof, n).unwrap_or(roof),
+        )
+    } else {
+        (walls, roof)
+    };
+    let dressing = styled
+        .then(|| match style.walls {
+            [_, second] if second != 0 => material_of(second, 33, n),
+            // Millstone has brick round its windows.
+            [Style::MILLSTONE, _] => material_of(Style::BRICK, 33, n),
+            _ => None,
+        })
+        .flatten();
     // A church's height is its steeple's, which stands on its own.
     let tall = if matches!(b.0, Building::CHURCH | Building::CHAPEL) {
         b.1.min(10.5)
@@ -1707,11 +1775,21 @@ pub fn building(
         centre + along * ha + side * hs,
         centre - along * ha + side * hs,
     ];
-    let rise = if b.0 == Building::HOUSE {
-        (hs * pitch).min(4.2)
-    } else {
-        hs * pitch
+    let rise = match style.rise {
+        // As high as it is, within reason; a roof that rises less than
+        // half a metre is flat, and a roof terrace is.
+        Some(rise) if styled => {
+            if rise < 0.5 || style.roof == Style::TERRACE {
+                0.0
+            } else {
+                rise.clamp(0.8, (hs * 1.8).max(1.0))
+            }
+        }
+        _ if styled && style.roof == Style::TERRACE => 0.0,
+        _ if b.0 == Building::HOUSE => (hs * pitch).min(4.2),
+        _ => hs * pitch,
     };
+    let facade = Facade::of(style, styled, dressing);
     // A box under two slopes stands for a house whose outline is one, or
     // nearly, as long as the box keeps off the road. Any other house has
     // its walls where they really are.
@@ -1743,7 +1821,7 @@ pub fn building(
                 wall,
             );
             if windows {
-                openings(
+                openings_in(
                     m,
                     flat(a, ground),
                     flat(c, ground),
@@ -1751,6 +1829,7 @@ pub fn building(
                     out,
                     b.0,
                     n + k as u32,
+                    &facade,
                 );
             }
         }
@@ -1809,12 +1888,35 @@ pub fn building(
             let out = ((low[k] + low[l]) / 2.0 - inside)
                 .with_y(0.0)
                 .normalize_or(Vec3::X);
-            openings(m, low[k], low[l], tall, out, b.0, n + k as u32);
+            openings_in(m, low[k], low[l], tall, out, b.0, n + k as u32, &facade);
         }
     }
+    if styled && rise == 0.0 {
+        // A flat roof, a little below the top of its walls' parapet.
+        for k in 0..4 {
+            let l = (k + 1) % 4;
+            let up = Vec3::Y * 0.35;
+            face(
+                m,
+                high[k],
+                high[l],
+                high[l] + up,
+                high[k] + up,
+                inside,
+                walls,
+            );
+        }
+        let lid: Vec<Vec3> = high.iter().map(|p| *p + Vec3::Y * 0.15).collect();
+        m.quad_facing(lid[0], lid[1], lid[2], lid[3], Vec3::Y, roof);
+        return;
+    }
+    // A hipped roof on many a house built since the fifties: its ridge
+    // stops short of the ends, which slope too.
+    let hipped = styled && b.0 == Building::HOUSE && style.year >= 1950 && chance(n, 21) < 0.5;
+    let reach = if hipped { (ha - hs).max(0.0) } else { ha };
     let ridge = [
-        flat(centre - along * ha, eaves + rise),
-        flat(centre + along * ha, eaves + rise),
+        flat(centre - along * reach, eaves + rise),
+        flat(centre + along * reach, eaves + rise),
     ];
     face(m, high[0], high[1], ridge[1], ridge[0], inside, roof);
     face(
@@ -1826,8 +1928,105 @@ pub fn building(
         inside,
         brighten(roof, 0.9),
     );
-    m.tri_outward(high[0], high[3], ridge[0], inside, walls);
-    m.tri_outward(high[1], high[2], ridge[1], inside, walls);
+    if hipped {
+        m.tri_outward(high[0], high[3], ridge[0], inside, brighten(roof, 0.95));
+        m.tri_outward(high[1], high[2], ridge[1], inside, brighten(roof, 0.95));
+    } else {
+        m.tri_outward(high[0], high[3], ridge[0], inside, walls);
+        m.tri_outward(high[1], high[2], ridge[1], inside, walls);
+    }
+    // A chimney on an older house near the road.
+    if windows && styled && b.0 == Building::HOUSE && style.year > 0 && style.year < 1975 {
+        let at = centre + along * reach * (chance(n, 22) - 0.5) * 1.2;
+        let stack = material_of(Style::BRICK, 34, n).unwrap_or(walls);
+        m.cuboid(
+            flat(at, eaves + rise + 0.25),
+            Vec3::new(0.3, 0.75, 0.35),
+            Quat::from_rotation_y((-along.y).atan2(along.x)),
+            stack,
+        );
+    }
+}
+
+/// The colour of a wall of this material (`Style`), one of a few, picked
+/// by the house; None for a material nothing is known of.
+fn material_of(material: u8, salt: u32, n: u32) -> Option<[f32; 4]> {
+    let colors: &[u32] = match material {
+        // The pale limestone of the Vexin and the Paris basin.
+        Style::STONE => &[0xd8ccb0, 0xd0c3a5, 0xcfc6b2, 0xe0d4b8],
+        // Millstone: rough, ochre to rust.
+        Style::MILLSTONE => &[0xb88d5e, 0xa97f55, 0xc29a6a, 0xae8a62],
+        Style::CONCRETE => &[0xe4e1da, 0xd9d6cf, 0xcfcac0, 0xe8e2d4],
+        Style::BRICK => &[0xa6563c, 0x9a4e37, 0xb0623f, 0x8f4a35],
+        // Blocks are rendered: the colours of render.
+        Style::BLOCKS => &[0xeadfc6, 0xf1e9da, 0xe3d3b5, 0xeee4cf, 0xe0cfb0],
+        Style::WOOD => &[0x8a6a4a, 0x7a5c40, 0xa0826a],
+        _ => return None,
+    };
+    Some(rgb(colors[(chance(n, salt) * colors.len() as f32)
+        as usize
+        % colors.len()]))
+}
+
+/// The colour of a roof of this material (`Style`); None for one nothing
+/// is known of.
+fn roof_of(material: u8, n: u32) -> Option<[f32; 4]> {
+    let colors: &[u32] = match material {
+        Style::TILES => &[0xa95e41, 0x9b5239, 0x8b5a45, 0xb0694a, 0x93573f],
+        Style::SLATE => &[0x4f5663, 0x555c69, 0x48505c],
+        Style::METAL => &[0x8d9398, 0x9aa0a4, 0x80878c],
+        Style::TERRACE => &[0x9a968f, 0x8f8b85],
+        _ => return None,
+    };
+    Some(rgb(
+        colors[(chance(n, 32) * colors.len() as f32) as usize % colors.len()]
+    ))
+}
+
+/// What a house's windows look like, from what is known of it: as many
+/// rows as it has floors, small with shutters on an old house, wide with
+/// a roller shutter's box on a recent one, framed in another material
+/// where its walls have one. Nothing known: as they always were.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Facade {
+    pub floors: Option<u32>,
+    pub era: Era,
+    pub dressing: Option<[f32; 4]>,
+}
+
+/// When a house was built, as its windows tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Era {
+    Unknown,
+    /// Before the First World War.
+    Old,
+    /// Up to the seventies.
+    Middle,
+    Recent,
+}
+
+impl Facade {
+    pub const UNKNOWN: Facade = Facade {
+        floors: None,
+        era: Era::Unknown,
+        dressing: None,
+    };
+
+    fn of(style: Style, styled: bool, dressing: Option<[f32; 4]>) -> Self {
+        if !styled {
+            return Self::UNKNOWN;
+        }
+        Self {
+            floors: (style.floors > 0).then_some(u32::from(style.floors)),
+            era: match style.year {
+                0 => Era::Unknown,
+                1..1915 => Era::Old,
+                1915..1975 => Era::Middle,
+                _ => Era::Recent,
+            },
+            dressing,
+        }
+    }
 }
 
 pub fn buildings(route: &Route) -> FlatMesh {
@@ -2625,11 +2824,13 @@ pub mod tests {
                 Building::HOUSE,
                 6.0,
                 vec![[30.0, 44.2], [40.0, 44.2], [62.0, 60.0], [52.0, 60.0]],
+                Style::default(),
             ),
             Building(
                 Building::HOUSE,
                 6.0,
                 vec![[70.0, 43.9], [76.0, 43.9], [76.8, 56.0], [70.8, 56.0]],
+                Style::default(),
             ),
         ];
         let houses = buildings(&route);
@@ -2649,6 +2850,7 @@ pub mod tests {
             Building::BARN,
             5.0,
             vec![[40.0, 60.0], [52.0, 60.0], [52.0, 68.0], [40.0, 68.0]],
+            Style::default(),
         )];
         route.line.iter_mut().for_each(|p| p[1] -= 400.0);
         assert_eq!(buildings(&route).triangle_count(), 4 * 2 + 2 * 2 + 2);
@@ -2761,6 +2963,64 @@ pub mod tests {
         assert_eq!(within(VERGE, true) + within(VERGE, false), 0);
         assert!(within(0xe8e2d2, true) >= 4);
         assert_eq!(within(0xe8e2d2, false), 0);
+    }
+
+    #[test]
+    fn a_house_looks_as_the_registry_says() {
+        // Five of the village's houses are known to the land registry
+        // (`scripts/tests/village.py`, LOOKS): each is drawn as it says.
+        let route = village();
+        let road = Corridor::of(&route);
+        let draw = |n: usize| {
+            let mut m = FlatMesh::new();
+            let b = &route.buildings[n];
+            building(
+                &mut m,
+                &route.grid,
+                &road,
+                b,
+                n as u32 * 7,
+                true,
+                route.climate,
+            );
+            m
+        };
+        let colors = |m: &FlatMesh| -> Vec<[f32; 4]> { m.faces().map(|(_, c)| c).collect() };
+        let any_of = |m: &FlatMesh, palette: &[u32]| {
+            colors(m)
+                .iter()
+                .any(|c| palette.iter().any(|p| *c == rgb(*p)))
+        };
+        let stone = [0xd8ccb0, 0xd0c3a5, 0xcfc6b2, 0xe0d4b8];
+        let tiles = [0xa95e41, 0x9b5239, 0x8b5a45, 0xb0694a, 0x93573f];
+        let slate = [0x4f5663, 0x555c69, 0x48505c];
+        let brick = [0xa6563c, 0x9a4e37, 0xb0623f, 0x8f4a35];
+        let shutters = [0x7f97aa, 0x6b8c6d, 0x8c4d3c, 0xd9d2c0, 0x5d7186];
+        // Stone under tiles, from 1850: shutters, and a chimney of brick.
+        let old = draw(0);
+        assert!(any_of(&old, &stone) && any_of(&old, &tiles) && any_of(&old, &shutters));
+        assert!(any_of(&old, &brick), "no chimney");
+        // Millstone and brick under slate: its windows framed in brick.
+        let millstone = draw(2);
+        assert!(any_of(&millstone, &slate) && any_of(&millstone, &brick));
+        // Concrete under a roof terrace: nothing rises above its parapet.
+        let (b, ground) = (&route.buildings[4], |p: &[f32; 2]| {
+            route.grid.height(p[0], p[1])
+        });
+        let low = b.2.iter().map(ground).fold(f32::MAX, f32::min);
+        let top = draw(4).corners().map(|p| p.y).fold(f32::MIN, f32::max);
+        assert!(top <= low + b.1 + 0.36, "{top} above {low} + {}", b.1);
+        // Blocks under tiles, from 1995: a roller shutter's box over each
+        // window, no shutters.
+        let recent = draw(6);
+        assert!(any_of(&recent, &[0xe9e6df]) && !any_of(&recent, &shutters));
+        // A house the registry says nothing of is as it always was: its
+        // style unknown, it is drawn the same with a style of nothing.
+        let mut plain = route.buildings[1].clone();
+        plain.3 = Style::default();
+        let mut m = FlatMesh::new();
+        building(&mut m, &route.grid, &road, &plain, 7, true, route.climate);
+        assert_eq!(m.positions(), draw(1).positions());
     }
 
     #[test]

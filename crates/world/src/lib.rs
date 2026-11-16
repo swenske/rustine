@@ -341,9 +341,71 @@ impl Beside {
     }
 }
 
-/// A building: what it is, how high its walls are, and its outline.
+/// A building: what it is, how high its walls are (to the gutter), its
+/// outline, and what is known of its looks (the file's `styles`).
 #[derive(Debug, Clone, Deserialize)]
-pub struct Building(pub u8, pub f32, pub Vec<[f32; 2]>);
+pub struct Building(pub u8, pub f32, pub Vec<[f32; 2]>, #[serde(skip)] pub Style);
+
+/// What is known of a building's looks: in France, what the land
+/// registry's files say, for about half the buildings. Nothing known is
+/// `Style::default()`, and such a building is drawn as it always was.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Style {
+    /// What its walls are made of: the main material, and another one
+    /// (its quoins, the surrounds of its windows) or 0.
+    pub walls: [u8; 2],
+    /// What its roof is made of, 0 unknown.
+    pub roof: u8,
+    /// How many floors the registry counts, 0 unknown.
+    pub floors: u8,
+    /// The year it stood by, 0 unknown.
+    pub year: u16,
+    /// How high its roof rises above its gutter, metres.
+    pub rise: Option<f32>,
+}
+
+impl Style {
+    pub const STONE: u8 = 1;
+    pub const MILLSTONE: u8 = 2;
+    pub const CONCRETE: u8 = 3;
+    pub const BRICK: u8 = 4;
+    pub const BLOCKS: u8 = 5;
+    pub const WOOD: u8 = 6;
+    pub const TILES: u8 = 1;
+    pub const SLATE: u8 = 2;
+    pub const METAL: u8 = 3;
+    /// A roof terrace, flat.
+    pub const TERRACE: u8 = 4;
+
+    /// A style as the file writes it: [walls, roof, floors, year, rise],
+    /// walls and roof the registry's two digits (a material each: "10" is
+    /// stone alone, "14" stone and brick), rise in decimetres (-1: not
+    /// known).
+    fn of(said: [i32; 5]) -> Self {
+        let digits = |code: i32| {
+            let (a, b) = ((code / 10).clamp(0, 9) as u8, (code % 10).clamp(0, 9) as u8);
+            if a == 0 {
+                [b, 0]
+            } else if b == a {
+                [a, 0]
+            } else {
+                [a, b]
+            }
+        };
+        Self {
+            walls: digits(said[0]),
+            roof: digits(said[1])[0],
+            floors: said[2].clamp(0, 30) as u8,
+            year: said[3].clamp(0, 2100) as u16,
+            rise: (said[4] >= 0).then(|| said[4] as f32 / 10.0),
+        }
+    }
+
+    /// Whether anything is known of it.
+    pub fn known(&self) -> bool {
+        *self != Self::default()
+    }
+}
 
 impl Building {
     pub const HOUSE: u8 = 0;
@@ -541,6 +603,9 @@ struct File {
     /// The outlines of the cemeteries.
     #[serde(default)]
     cemeteries: Vec<Vec<[f32; 2]>>,
+    /// What is known of each building's looks, building by building.
+    #[serde(default)]
+    styles: Vec<[i32; 5]>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -770,6 +835,12 @@ impl Route {
                 decks[k] = true;
             }
         }
+        let mut buildings = file.buildings;
+        if file.styles.len() == buildings.len() {
+            for (building, said) in buildings.iter_mut().zip(&file.styles) {
+                building.3 = Style::of(*said);
+            }
+        }
         let mut route = Self {
             name: file.name,
             sources: file.sources,
@@ -797,7 +868,7 @@ impl Route {
                 cover,
                 detail,
             },
-            buildings: file.buildings,
+            buildings,
             trees: file.trees,
             ways: file.roads,
             mouths: Vec::new(),
@@ -1443,6 +1514,28 @@ mod tests {
         let bridge = square_of(r#""bridges":[{"from":10,"to":20}],"#, "[]", ways, 10.0);
         assert!(bridge.mouths.is_empty());
         assert_eq!(bridge.ways[0].points, [[60.0, -30.0], [60.0, -6.0]]);
+    }
+
+    #[test]
+    fn buildings_say_what_they_are_made_of() {
+        // The square's church, of stone and brick under slate, two floors,
+        // from 1850, its roof three metres high; a file whose styles do not
+        // fit its buildings says nothing; one without says nothing either.
+        let route = square_with(r#""styles":[[14,20,2,1850,30]],"#, "[]");
+        let style = route.buildings[0].3;
+        assert_eq!(style.walls, [Style::STONE, Style::BRICK]);
+        assert_eq!(
+            (style.roof, style.floors, style.year),
+            (Style::SLATE, 2, 1850)
+        );
+        assert_eq!(style.rise, Some(3.0));
+        assert!(style.known());
+        assert_eq!(Style::of([1, 1, 0, 0, -1]).walls, [Style::STONE, 0]);
+        assert_eq!(Style::of([10, 10, 0, 0, -1]).roof, Style::TILES);
+        assert_eq!(Style::of([0, 0, 0, 0, -1]), Style::default());
+        let wrong = square_with(r#""styles":[[14,20,2,1850,30],[10,10,1,1900,20]],"#, "[]");
+        assert!(!wrong.buildings[0].3.known());
+        assert!(!square().buildings[0].3.known());
     }
 
     #[test]

@@ -151,6 +151,15 @@ BUILDINGS = [
     (box(150, 60, 170, 75), "Indifférenciée", "Agricole", 7.0),
     (box(-5, -45, 15, -25), "Eglise", "Religieux", 14.0),
 ]
+# What the land registry's files say of five of the houses (by their place in BUILDINGS): walls, roof, floors, the
+# year they stood by, and how high the roof rises above the gutter.
+LOOKS = {
+    0: ("10", "10", 2, "1850-01-01Z", 3.5),          # stone under tiles
+    2: ("24", "20", 2, "1910-01-01Z", 3.0),          # millstone and brick under slate
+    4: ("30", "40", 3, "1972-01-01Z", 0.2),          # concrete, a flat roof
+    6: ("50", "10", 1, "1995-01-01Z", 2.5),          # blocks under tiles
+    10: ("40", "10", 2, "1930-01-01Z", 3.2),         # brick under tiles
+}
 CROWNS = [(190, 60), (-180, -40)]            # two trees that stand alone
 CEMETERY = box(20, -80, 70, -50)
 MAIN_LINE = {"nature": "Voie ferrée principale", "etat_de_l_objet": "En service", "nombre_de_voies": 2, "electrifie": True, "largeur": "Normale"}
@@ -196,13 +205,26 @@ def line(properties, points): return feature(properties, "LineString", [lambert(
 def point(properties, at): return feature(properties, "Point", lambert(*at))
 
 
+def looks(n):
+    """The BD TOPO's attributes of a building's looks, as it gives them: the walls' and the roof's materials, the
+    floors, the year, the altitudes of the roof (its lowest at the gutter)."""
+    if n not in LOOKS:
+        return {"materiaux_des_murs": None, "materiaux_de_la_toiture": None, "nombre_d_etages": None, "date_d_apparition": None,
+                "altitude_minimale_toit": None, "altitude_maximale_toit": None}
+    walls, roof, floors, year, rise = LOOKS[n]
+    ring, _, _, height = BUILDINGS[n]
+    gutter = round(min(ground(x, z) for x, z in ring) + height, 1)
+    return {"materiaux_des_murs": walls, "materiaux_de_la_toiture": roof, "nombre_d_etages": floors, "date_d_apparition": year,
+            "altitude_minimale_toit": gutter, "altitude_maximale_toit": round(gutter + rise, 1)}
+
+
 def layers():
     return {
         "route": [feature({"nature": nature, "etat_de_l_objet": "En service", "position_par_rapport_au_sol": "0", **properties},
                           "LineString", [lambert(x, z) + [HEIGHTS.get(name, round(ground(x, z), 2))] for x, z in points])
                   for name, nature, points, properties in ROADS],
-        "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height}, ring)
-                     for ring, nature, usage, height in BUILDINGS],
+        "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height, **looks(n)}, ring)
+                     for n, (ring, nature, usage, height) in enumerate(BUILDINGS)],
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
                        polygon({"nature": "Verger"}, ORCHARD)],
         "haie": [line({}, points) for points in HEDGES],
