@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.32.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.31.0...v0.32.0) (2026-11-16)
+
+### Features
+
+* a warm-up on the velodrome before a route ([b8984f9](https://gitlab.sw-servers.net/swenske/rustine/commit/b8984f9d156352705e6027e50a916a1f5df7b68e))
+* menus under a bar of tabs, over the blurred velodrome ([fa59b53](https://gitlab.sw-servers.net/swenske/rustine/commit/fa59b53e253815d78bb0e14913a74fbf1ce60d14))
+* routes by country in a table, the one picked beside it ([eef52db](https://gitlab.sw-servers.net/swenske/rustine/commit/eef52dbf1cf779ef91a477c3f5e28dc9868c3afc))
+* the game opens in full screen ([82ecf26](https://gitlab.sw-servers.net/swenske/rustine/commit/82ecf26b695f196603bdafe5e56ddfe8146efb8c))
+* the HUD as a band, the power in its middle ([b3c7a50](https://gitlab.sw-servers.net/swenske/rustine/commit/b3c7a50f39fcca084b44514601eb775b2c6c771e))
+* the menus from the bike, and a question before a ride ends ([9fa3a74](https://gitlab.sw-servers.net/swenske/rustine/commit/9fa3a74e48ba79bb30f79a86c6d6e71dc01e1421))
+
+### Bug Fixes
+
+* a second route shows its own profile ([f802dda](https://gitlab.sw-servers.net/swenske/rustine/commit/f802dda87a18cbaa71f2a3fe0eb970d7a79e2395))
+
 ## [0.31.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.30.0...v0.31.0) (2026-11-16)
 
 ### Features

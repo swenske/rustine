@@ -1708,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-game"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1736,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-godot"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "clap",
  "epaint_default_fonts",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "rustine-hub"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "anyhow",
  "btleplug",
@@ -1765,14 +1765,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-i18n"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "toml",
 ]
 
 [[package]]
 name = "rustine-net"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "rustine-proto",
  "serde",
@@ -1781,14 +1781,14 @@ dependencies = [
 
 [[package]]
 name = "rustine-proto"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "rustine-server"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1820,11 +1820,11 @@ dependencies = [
 
 [[package]]
 name = "rustine-sim"
-version = "0.31.0"
+version = "0.32.0"
 
 [[package]]
 name = "rustine-world"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "base64 0.23.1",
  "serde",
