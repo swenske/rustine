@@ -1,3 +1,3 @@
-Neue Menüs über dem unscharfen Velodrom: eine Leiste mit Reitern, deine Fahrten und deine Woche, Strecken nach Ländern mit Profil, steilster Stelle und geschätzter Zeit.
-Das Spiel startet im Vollbild (F11 für ein Fenster), und seine Menüs wachsen mit dem Bildschirm.
+Neue Menüs über dem unscharfen Velodrom: eine Leiste mit Reitern, deine Fahrten und deine Woche, Strecken nach Ländern mit Profil und geschätzter Zeit; alles lässt sich mit den Controllern bedienen.
+Das Spiel startet im Vollbild (F11 für ein Fenster), seine Menüs wachsen mit dem Bildschirm, und eine Fahrt fragt, bevor sie endet.
 Behoben: das Profil einer zweiten Strecke, ohne das Spiel neu zu starten gefahren.

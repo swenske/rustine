@@ -298,10 +298,10 @@ controllers_asleep = "Controllers not connected: press a button on each of them 
 source_trainer = "Trainer: {name}"
 source_simulated = "Demo: simulated power, Up / Down keys to change it"
 source_keyboard = "No trainer: Up / Down keys set the power"
-hint_quit = "Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   Esc: quit"
-hint_menu = "Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   Esc: menu"
-hint_quit_gears = "Shifters (or + / −): change gear   ·   Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   Esc: quit"
-hint_menu_gears = "Shifters (or + / −): change gear   ·   Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   Esc: menu"
+hint_quit = "Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   B (or Esc): quit"
+hint_menu = "Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   B (or Esc): end the ride"
+hint_quit_gears = "Shifters (or + / −): change gear   ·   Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   B (or Esc): quit"
+hint_menu_gears = "Shifters (or + / −): change gear   ·   Pull the paddles (or Left / Right): change line   ·   Push (or Space): brake   ·   B (or Esc): end the ride"
 gear = "GEAR"
 
 [update]
@@ -349,7 +349,15 @@ no_rides = "{name} does not keep rides: they are recorded nowhere."
 column_date = "DATE"
 column_ride = "RIDE"
 
+[ride]
+end_title = "End the ride?"
+end_hint = "It goes on meanwhile."
+end = "End the ride"
+quit = "Quit the game"
+resume = "Keep riding"
+
 [footer]
+controllers = "Controllers: the pad to choose, A to take, B to go back, the shifters to change tabs"
 version = "Version {version}"
 logs = "Logs"
 video = "Video"

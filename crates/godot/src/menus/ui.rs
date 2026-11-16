@@ -45,6 +45,10 @@ pub const QUIET_HOVER: u32 = 0x4a4d6a;
 /// The meta a control that can have the focus carries: its key, the same
 /// when the page is built again.
 pub const FOCUS: &str = "rustine_focus";
+/// The meta of what a page gives the focus to first: the road picked,
+/// else its main button ([`PRIMARY`]).
+pub const FIRST: &str = "rustine_first";
+pub const PRIMARY: &str = "rustine_primary";
 /// The meta of the place a page keeps for the devices: they show there
 /// rather than in the corner.
 pub const DEVICES_SLOT: &str = "rustine_devices";
@@ -280,6 +284,7 @@ pub fn primary(caption: &str, enabled: bool, actions: &Actions, action: Action) 
     b.set_theme_type_variation(STRONG_BUTTON);
     b.add_theme_font_size_override("font_size", 19);
     b.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    b.set_meta(PRIMARY, &true.to_variant());
     b
 }
 
@@ -349,6 +354,24 @@ pub fn field(
     let edit = keyed(edit, key);
     parent.add_child(&edit);
     edit
+}
+
+/// Left and Right stay in a row of tabs: its ends lead nowhere (Godot
+/// would find something further, out of the row).
+pub fn end_stops(row: &Gd<HBoxContainer>) {
+    let focusable: Vec<Gd<Control>> = row
+        .get_children()
+        .iter_shared()
+        .filter_map(|child| child.try_cast::<Control>().ok())
+        .filter(|control| control.get_focus_mode() == FocusMode::ALL)
+        .collect();
+    let here = godot::builtin::NodePath::from(".");
+    if let Some(mut first) = focusable.first().cloned() {
+        first.set_focus_neighbor(Side::LEFT, &here);
+    }
+    if let Some(mut last) = focusable.last().cloned() {
+        last.set_focus_neighbor(Side::RIGHT, &here);
+    }
 }
 
 /// A row of things side by side.

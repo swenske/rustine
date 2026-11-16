@@ -97,6 +97,7 @@ impl Context<'_> {
             i18n::language().code(),
             m.requests,
         );
+        s += &format!("|{}|{}", m.ending, self.devices.controllers.is_empty());
         if m.screen == Screen::Loading {
             let l = &m.loading;
             // Every two hundredths: no more pages than the bar shows.
@@ -439,6 +440,19 @@ fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_b
     }
 }
 
+/// What the Ride's buttons do in the menus, where its controllers are
+/// found.
+fn controller_hints(frame: &mut Frame, context: &Context) {
+    if context.devices.controllers.is_empty() {
+        return;
+    }
+    let f = frame.footer();
+    let mut gap = super::ui::spring();
+    gap.set_mouse_filter(MouseFilter::IGNORE);
+    f.add_child(&gap);
+    f.add_child(&word(t("footer.controllers"), 13, SOFT));
+}
+
 /// The page of the screen that is up.
 pub fn page(context: &Context, actions: &Actions) -> Frame {
     // An update has the screen until it is done or declined, but never
@@ -462,6 +476,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         bar::fill(&mut shell, context, actions);
         let mut frame = Frame::Shell(shell);
         footer(&mut frame, context, actions, account);
+        controller_hints(&mut frame, context);
         return frame;
     }
     let panel = match m.screen {
@@ -472,6 +487,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         Screen::Account => account::account(context, actions),
         Screen::Settings => settings::settings_panel(context, actions),
         Screen::Loading => update::loading(context, actions),
+        Screen::Ride => update::ending(context, actions),
         // The pages of an account, without one: back to where one starts.
         _ => {
             let mut panel = Panel::new(t("menu.ride"), "");
@@ -485,7 +501,11 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         }
     };
     let mut frame = Frame::Panel(panel);
-    footer(&mut frame, context, actions, false);
+    // The question in a ride is only that.
+    if m.screen != Screen::Ride {
+        footer(&mut frame, context, actions, false);
+        controller_hints(&mut frame, context);
+    }
     frame
 }
 

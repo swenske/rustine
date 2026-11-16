@@ -24,7 +24,7 @@ use rustine_game::menus::settings::{Change, Tab};
 
 use self::devices::DevicesView;
 use self::screens::Context;
-use self::ui::{Actions, DEVICES_SLOT, FOCUS, Frame, backdrop, full};
+use self::ui::{Actions, DEVICES_SLOT, FIRST, FOCUS, Frame, PRIMARY, backdrop, full};
 
 /// A field the player types in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,8 +64,13 @@ pub enum Action {
     /// A road of the list is picked: its details show (and the list,
     /// from the home page).
     Select(Pick),
+    /// A road of the list has the focus: its details show.
+    Hover(Pick),
     /// The roads of another country.
     Country(&'static str),
+    /// The ride ends (asked), or goes on.
+    EndRide,
+    Resume,
     Sort(SortBy),
     /// Back from the choice of a road.
     BackFromRoutes,
@@ -130,6 +135,10 @@ pub struct MenusView {
     devices: DevicesView,
     /// The place the page keeps for the devices, if it keeps one.
     slot: Option<Gd<Control>>,
+    /// The focus goes to the page's main button when it is built again.
+    to_primary: bool,
+    /// What had the focus at the last frame.
+    focus_seen: Option<String>,
     pub actions: Actions,
     /// What the page was built from: built again when it changes.
     built: Option<u64>,
@@ -152,6 +161,8 @@ impl MenusView {
             page: None,
             devices,
             slot: None,
+            to_primary: false,
+            focus_seen: None,
             actions: Actions::default(),
             built: None,
         }
@@ -163,17 +174,68 @@ impl MenusView {
         if taken.iter().any(Action::changes_the_card) {
             self.built = None;
         }
+        // A road taken from the list: on to the way to ride it.
+        if taken
+            .iter()
+            .any(|action| matches!(action, Action::Select(_)))
+        {
+            self.to_primary = true;
+        }
         taken
+    }
+
+    /// Gives the focus to the page's first choice when nothing has it;
+    /// says whether it did.
+    pub fn focus_first(&mut self) -> bool {
+        let owner = self
+            .root
+            .get_viewport()
+            .and_then(|viewport| viewport.gui_get_focus_owner());
+        if owner.is_some() {
+            return false;
+        }
+        let Some(page) = &self.page else {
+            return false;
+        };
+        let root: Gd<Node> = page.root().upcast();
+        let first = find_meta(root.clone(), FIRST)
+            .or_else(|| find_meta(root.clone(), PRIMARY))
+            .or_else(|| find_focusable(root));
+        match first {
+            Some(mut control) => {
+                control.grab_focus();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Shows the page of the screen up, in a picture `size` big; nothing
     /// during a ride.
     pub fn show(&mut self, context: &Context, size: Vector2) {
         let screen = context.menus.screen;
-        let riding = screen == Screen::Ride;
+        // In a ride, only the question whether it is to end.
+        let riding = screen == Screen::Ride && !context.menus.ending;
         self.layer.set_visible(!riding);
         if riding {
+            self.built = None;
             return;
+        }
+        // Where the focus goes, for who looks into the log.
+        let owner = self
+            .root
+            .get_viewport()
+            .and_then(|viewport| viewport.gui_get_focus_owner())
+            .map(|control| {
+                if control.has_meta(FOCUS) {
+                    control.get_meta(FOCUS).to_string()
+                } else {
+                    control.get_class().to_string()
+                }
+            });
+        if owner != self.focus_seen {
+            tracing::debug!("focus: {owner:?}");
+            self.focus_seen = owner;
         }
         // The rider turns in the locker, sharp.
         self.backdrop.set_visible(screen != Screen::Locker);
@@ -209,7 +271,13 @@ impl MenusView {
         self.built = Some(signature);
         self.slot = find_meta(root.clone().upcast(), DEVICES_SLOT);
         self.show_devices(context, size);
-        if let Some(key) = focused
+        let to_primary = std::mem::take(&mut self.to_primary);
+        let primary = find_meta(root.clone().upcast(), PRIMARY).filter(|_| to_primary);
+        if focused.is_some()
+            && let Some(mut primary) = primary
+        {
+            primary.grab_focus();
+        } else if let Some(key) = focused
             && let Some(mut control) = find(root.upcast(), &key)
         {
             control.grab_focus();
@@ -226,13 +294,18 @@ impl MenusView {
     /// corner; not over the locker's rider, an update or a loading.
     fn show_devices(&mut self, context: &Context, size: Vector2) {
         let screen = context.menus.screen;
-        let shown = !context.updater.busy() && !matches!(screen, Screen::Locker | Screen::Loading);
+        let shown = !context.updater.busy()
+            && !matches!(screen, Screen::Locker | Screen::Loading | Screen::Ride);
         let slot = self
             .slot
             .as_ref()
             .filter(|slot| slot.is_instance_valid())
             .map(|slot| slot.get_global_rect());
-        self.devices.show(context.devices, size, slot, shown);
+        // A page built in this frame is laid out at its end: its place for
+        // the devices has no size yet, and they wait for it.
+        let waiting = slot.is_some_and(|slot| slot.size.y <= 0.0);
+        self.devices
+            .show(context.devices, size, slot, shown && !waiting);
     }
 }
 
@@ -246,6 +319,17 @@ fn find_meta(node: Gd<Node>, name: &str) -> Option<Gd<Control>> {
     node.get_children()
         .iter_shared()
         .find_map(|child| find_meta(child, name))
+}
+
+/// The first control under `node` that can have the focus.
+fn find_focusable(node: Gd<Node>) -> Option<Gd<Control>> {
+    if let Ok(control) = node.clone().try_cast::<Control>()
+        && control.get_focus_mode() == godot::classes::control::FocusMode::ALL
+        && control.is_visible_in_tree()
+    {
+        return Some(control);
+    }
+    node.get_children().iter_shared().find_map(find_focusable)
 }
 
 /// The control under `node` that carries the focus key `key`.

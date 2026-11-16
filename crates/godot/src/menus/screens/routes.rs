@@ -18,8 +18,9 @@ use rustine_game::velodrome::LAP_M;
 
 use super::super::Action;
 use super::super::ui::{
-    ACCENT, Actions, DEVICES_SLOT, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell, TEXT,
-    button, column, link, primary, rgb, row, scrolled, spring, strong, style, text, word,
+    ACCENT, Actions, DEVICES_SLOT, FIRST, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell,
+    TEXT, button, column, end_stops, link, primary, rgb, row, scrolled, spring, strong, style,
+    text, word,
 };
 use super::profile::profile;
 use super::{Cell, Context, card, cell, figure, muted, name_cell, rule, spinner, table_row};
@@ -91,6 +92,8 @@ fn sort_head(
         (true, true) => format!("{caption}  ⬇"),
     };
     let mut b = button(&caption, true, actions, Action::Sort(by));
+    // Sorting is the mouse's: the pad goes from the rows to the tabs.
+    b.set_focus_mode(godot::classes::control::FocusMode::CLICK);
     b.set_theme_type_variation(STRONG_BUTTON);
     b.add_theme_font_size_override("font_size", 13);
     b.set_text_alignment(HorizontalAlignment::LEFT);
@@ -138,6 +141,25 @@ fn time_of(context: &Context, found: &Found) -> String {
     }
 }
 
+/// A road's row: picked, the first to have the focus; with the focus,
+/// its details show; pressed, on to the way to ride it.
+fn road_row(cells: &[Cell], picked: &Pick, pick: Pick, actions: &Actions) -> Gd<Button> {
+    let mut b = table_row(
+        cells,
+        *picked == pick,
+        actions,
+        Action::Select(pick.clone()),
+    );
+    if *picked == pick {
+        b.set_meta(FIRST, &true.to_variant());
+    }
+    let hovered = actions.clone();
+    b.signals()
+        .focus_entered()
+        .connect(move || hovered.borrow_mut().push(Action::Hover(pick.clone())));
+    b
+}
+
 pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let m = context.menus;
     let found = context.found;
@@ -165,6 +187,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
             ));
         }
     }
+    end_stops(&tabs);
     tabs.add_child(&spring());
     if let Some((done, total)) = context.fetching {
         tabs.add_child(&word(
@@ -227,27 +250,27 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     rows.set_h_size_flags(SizeFlags::EXPAND_FILL);
     if country == HOME {
         let lap = format!("{LAP_M:.0} m");
-        rows.add_child(&table_row(
+        rows.add_child(&road_row(
             &cells(t("routes.velodrome"), lap, "–".to_string(), "–".to_string()),
-            picked == Pick::Velodrome,
+            &picked,
+            Pick::Velodrome,
             actions,
-            Action::Select(Pick::Velodrome),
         ));
         rows.add_child(&rule());
     }
     if let Some(group) = groups.iter().find(|group| group.key == country) {
         for route in &group.routes {
             let pick = Pick::Route(route.path.clone());
-            rows.add_child(&table_row(
+            rows.add_child(&road_row(
                 &cells(
                     &route.name,
                     km(route.length_m),
                     format!("{:.0} m", route.climb_m),
                     time_of(context, route),
                 ),
-                picked == pick,
+                &picked,
+                pick,
                 actions,
-                Action::Select(pick),
             ));
             rows.add_child(&rule());
         }

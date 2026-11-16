@@ -21,8 +21,8 @@ use glam::Vec3;
 use godot::classes::base_material_3d::Flags;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventKey, MeshInstance3D, Node3D, Os,
-    RenderingServer, StandardMaterial3D,
+    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey, InputMap,
+    MeshInstance3D, Node3D, Os, RenderingServer, StandardMaterial3D,
 };
 use godot::global::{Error, Key};
 use godot::prelude::*;
@@ -33,7 +33,9 @@ use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
+use rustine_game::menus::tabs::Back;
 use rustine_game::menus::{Menus, Screen};
+use rustine_game::nav::Move;
 use rustine_game::night::Lighting;
 use rustine_game::overview::Overviews;
 use rustine_game::picture::Picture;
@@ -151,8 +153,10 @@ pub struct RustineGame {
     shots: Option<Shots>,
     /// Seconds since the game started.
     seconds: f32,
-    /// Up, Down, + and -, Escape, as they were held at the last frame.
-    held: [bool; 5],
+    /// Up, Down, + and -, as they were held at the last frame.
+    held: [bool; 4],
+    /// The moves of `--moves` made so far.
+    moved: u32,
     /// Enter was pressed since the last frame. Told by its event, not by
     /// how the key is held: a press shorter than a frame counts too.
     entered: bool,
@@ -210,7 +214,8 @@ impl INode3D for RustineGame {
             eye: None,
             shots: None,
             seconds: 0.0,
-            held: [false; 5],
+            held: [false; 4],
+            moved: 0,
             entered: false,
             readings_at: 0.0,
             gpu: String::new(),
@@ -224,6 +229,16 @@ impl INode3D for RustineGame {
             .to_string();
         info!("graphics: {}", self.gpu);
         self.args = command_line();
+        // Space is the brake: braking never presses what has the focus
+        // (the end of a ride, when it is asked).
+        let mut map = InputMap::singleton();
+        for event in map.action_get_events("ui_accept").iter_shared() {
+            if let Ok(key) = event.clone().try_cast::<InputEventKey>()
+                && key.get_keycode() == Key::SPACE
+            {
+                map.action_erase_event("ui_accept", &event);
+            }
+        }
         self.config = Config::load();
         i18n::start(self.config.language.as_deref());
         let picture = self.make_picture();
@@ -349,8 +364,23 @@ impl INode3D for RustineGame {
     }
 
     /// F11, or Alt and Enter: the whole screen or a window, before the
-    /// menus see the key (Enter would press what has the focus).
+    /// menus see the key (Enter would press what has the focus). An arrow
+    /// on a page where nothing has the focus gives it to the page's first
+    /// choice, rather than moving it.
     fn input(&mut self, event: Gd<InputEvent>) {
+        let arrow = ["ui_up", "ui_down", "ui_left", "ui_right"]
+            .iter()
+            .any(|action| event.is_action_pressed_ex(*action).allow_echo(true).done());
+        if arrow
+            && let Some(view) = &mut self.view
+            && view.layer.is_visible()
+            && view.focus_first()
+        {
+            if let Some(mut viewport) = self.base().get_viewport() {
+                viewport.set_input_as_handled();
+            }
+            return;
+        }
         let Ok(key) = event.try_cast::<InputEventKey>() else {
             return;
         };
@@ -361,6 +391,16 @@ impl INode3D for RustineGame {
         {
             let whole = !self.config.video.fullscreen;
             self.apply(Action::Change(Change::Fullscreen(whole)));
+            if let Some(mut viewport) = self.base().get_viewport() {
+                viewport.set_input_as_handled();
+            }
+        }
+    }
+
+    /// Escape, or the Ride's B: back.
+    fn unhandled_input(&mut self, event: Gd<InputEvent>) {
+        if event.is_action_pressed("ui_cancel") && !event.is_echo() {
+            self.go_back();
             if let Some(mut viewport) = self.base().get_viewport() {
                 viewport.set_input_as_handled();
             }
@@ -446,23 +486,21 @@ impl INode3D for RustineGame {
             keys.is_key_pressed(Key::DOWN),
             keys.is_key_label_pressed(Key::PLUS) || keys.is_key_pressed(Key::KP_ADD),
             keys.is_key_label_pressed(Key::MINUS) || keys.is_key_pressed(Key::KP_SUBTRACT),
-            keys.is_key_pressed(Key::ESCAPE),
         ];
         let before = self.held;
         self.held = held;
         let pressed = |k: usize| f32::from(u8::from(held[k] && !before[k]));
-        if screen == Screen::Loading && pressed(4) > 0.0 {
-            self.give_up_loading();
-            return;
+        // The Ride's buttons through the menus, and B in a ride.
+        let in_menus = !riding || self.menus.ending;
+        let mut steps = self.devices.moves(now, in_menus);
+        // `--moves`: as if from the bike, one every 0.8 s from the fifth
+        // second on.
+        if !self.args.moves.is_empty() && self.seconds >= 5.0 + 0.8 * self.moved as f32 {
+            steps.push(self.args.moves.remove(0));
+            self.moved += 1;
         }
-        if riding && pressed(4) > 0.0 {
-            // Back to where the ride was started from; a demo that went
-            // straight to the ride has nowhere to go back to.
-            if self.menus.ride_from == Screen::Ride {
-                self.quit();
-                return;
-            }
-            self.menus.screen = self.menus.ride_from;
+        for step in steps {
+            self.step(step, riding);
         }
         // Enter does what the update's screen offers first: install it,
         // then start the new game.
@@ -470,7 +508,10 @@ impl INode3D for RustineGame {
             if let Stage::Offered(offer) = &self.updater.stage {
                 let offer = offer.clone();
                 self.updater.install(offer);
-            } else if matches!(self.updater.stage, Stage::Ready(_)) && self.updater.restart() {
+            } else if matches!(self.updater.stage, Stage::Ready(_)) && {
+                info!("the new game is asked for, by Enter");
+                self.updater.restart()
+            } {
                 self.quit();
                 return;
             }
@@ -797,6 +838,55 @@ impl RustineGame {
         false
     }
 
+    /// A move made with the Ride's buttons: through the page as the keys
+    /// would (Godot's own actions), from tab to tab, and back. In a ride,
+    /// only B, which asks whether it is to end.
+    fn step(&mut self, step: Move, riding: bool) {
+        let asking = riding && self.menus.ending;
+        if riding && !asking {
+            if step == Move::Back {
+                self.go_back();
+            }
+            return;
+        }
+        let action = match step {
+            Move::PrevTab | Move::NextTab => {
+                if !riding {
+                    let by = if step == Move::NextTab { 1 } else { -1 };
+                    self.menus.next_tab(by, self.args.demo);
+                }
+                return;
+            }
+            Move::Back => "ui_cancel",
+            Move::Accept => "ui_accept",
+            Move::Up => "ui_up",
+            Move::Down => "ui_down",
+            Move::Left => "ui_left",
+            Move::Right => "ui_right",
+        };
+        // The first move on a page gives the focus to its first choice.
+        if step != Move::Back
+            && let Some(view) = &mut self.view
+            && view.focus_first()
+        {
+            return;
+        }
+        let mut input = Keyboard::singleton();
+        for pressed in [true, false] {
+            let mut event = InputEventAction::new_gd();
+            event.set_action(action);
+            event.set_pressed(pressed);
+            input.parse_input_event(&event);
+        }
+    }
+
+    /// Back from the screen up (Escape, B).
+    fn go_back(&mut self) {
+        if self.menus.back(self.args.demo) == Back::GiveUp {
+            self.give_up_loading();
+        }
+    }
+
     /// What arriving on a screen does.
     fn arrive(&mut self, screen: Screen) {
         let was_riding = self.course.is_some() || self.screen_before == Some(Screen::Ride);
@@ -808,6 +898,7 @@ impl RustineGame {
             self.start_loading();
             return;
         }
+        self.menus.ending = false;
         // Gone from the loading screen: what was on its way is not.
         self.stop_loading();
         if was_riding {
@@ -1109,6 +1200,13 @@ impl RustineGame {
                 m.switch_tab(Screen::Routes);
             }
             Action::Country(country) => m.look_at(country),
+            Action::EndRide => {
+                if m.end_ride().is_none() {
+                    self.quit();
+                }
+            }
+            Action::Resume => m.ending = false,
+            Action::Hover(pick) => m.pick_road(pick, &self.found),
             Action::StopLoading => self.give_up_loading(),
             Action::Sort(by) => {
                 let sort = self.config.routes_sort.unwrap_or_default();
@@ -1211,6 +1309,7 @@ impl RustineGame {
             Action::Later => self.updater.later(),
             Action::UpdateAgain => self.updater.offer_again(),
             Action::Restart => {
+                info!("the new game is asked for, by its button");
                 // The new game starts; this one has done its time.
                 if self.updater.restart() {
                     self.quit();

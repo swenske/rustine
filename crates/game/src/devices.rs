@@ -16,6 +16,7 @@ use rustine_proto::zwift::{AnalogInput, RideState, Shifter};
 use tracing::info;
 
 use crate::i18n::t;
+use crate::nav::{Buttons, Move};
 use crate::tr;
 use crate::trainer::Gear;
 
@@ -49,6 +50,8 @@ pub struct Devices {
     shifter: Shifter,
     /// Gears asked for with the shifters since the ride last looked.
     shifts: i32,
+    /// The buttons, as moves through the menus.
+    buttons: Buttons,
 }
 
 impl Devices {
@@ -90,6 +93,12 @@ impl Devices {
     /// -1 a gear easier, +1 harder.
     pub fn take_shifts(&mut self) -> i32 {
         std::mem::take(&mut self.shifts)
+    }
+
+    /// The moves made with the Ride's buttons since the last call, at
+    /// `now` (the game's clock, seconds); the shifters' only `in_menus`.
+    pub fn moves(&mut self, now: f64, in_menus: bool) -> Vec<Move> {
+        self.buttons.take(now, in_menus)
     }
 
     /// What the game wants of the trainer from now on.
@@ -186,6 +195,9 @@ impl Devices {
                             let label = t.label();
                             self.controllers.retain(|c| c != label);
                             self.ride.remove(&device.address.to_string());
+                            // What it held is let go.
+                            let held = self.ride.values().fold(0, |all, s| all | s.pressed);
+                            self.buttons.feed(held, now);
                         }
                         DeviceKind::HeartRate => self.heart_strap = None,
                     }
@@ -206,6 +218,7 @@ impl Devices {
                     let held = self.ride.values().fold(0, |all, s| all | s.pressed);
                     let shift = self.shifter.shift(held);
                     self.shifts += shift;
+                    self.buttons.feed(held, now);
                 }
                 Event::Control { protocol, .. } => self.control = protocol,
                 Event::Raw { .. } => {}

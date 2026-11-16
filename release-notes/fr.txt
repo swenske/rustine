@@ -1,3 +1,3 @@
-Nouveaux menus sur le vélodrome flouté : une barre d'onglets, tes sorties et ta semaine, les parcours par pays avec leur profil, leur pente maximale et un temps estimé.
-Le jeu s'ouvre en plein écran (F11 pour une fenêtre), et ses menus grandissent avec l'écran.
+Nouveaux menus sur le vélodrome flouté : une barre d'onglets, tes sorties et ta semaine, les parcours par pays avec leur profil et un temps estimé ; tout se pilote avec les manettes.
+Le jeu s'ouvre en plein écran (F11 pour une fenêtre), ses menus grandissent avec l'écran, et une sortie demande avant de se terminer.
 Corrigé : le profil d'un deuxième parcours roulé sans relancer le jeu.

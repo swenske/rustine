@@ -299,10 +299,10 @@ controllers_asleep = "Manettes non connectées : appuie sur un bouton de chaque 
 source_trainer = "Home-trainer : {name}"
 source_simulated = "Démo : puissance simulée, touches haut / bas pour la changer"
 source_keyboard = "Pas de home-trainer : touches haut / bas pour la puissance"
-hint_quit = "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : quitter"
-hint_menu = "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : menu"
-hint_quit_gears = "Boutons de vitesse (ou + / −) : changer de braquet   ·   Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : quitter"
-hint_menu_gears = "Boutons de vitesse (ou + / −) : changer de braquet   ·   Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   Échap : menu"
+hint_quit = "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   B (ou Échap) : quitter"
+hint_menu = "Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   B (ou Échap) : terminer la sortie"
+hint_quit_gears = "Boutons de vitesse (ou + / −) : changer de braquet   ·   Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   B (ou Échap) : quitter"
+hint_menu_gears = "Boutons de vitesse (ou + / −) : changer de braquet   ·   Tirer les palettes (ou gauche / droite) : changer de ligne   ·   Pousser (ou Espace) : freiner   ·   B (ou Échap) : terminer la sortie"
 gear = "BRAQUET"
 
 [update]
@@ -350,7 +350,15 @@ no_rides = "{name} ne garde pas les sorties : elles ne sont enregistrées nulle 
 column_date = "DATE"
 column_ride = "SORTIE"
 
+[ride]
+end_title = "Terminer la sortie ?"
+end_hint = "Elle continue en attendant."
+end = "Terminer la sortie"
+quit = "Quitter le jeu"
+resume = "Continuer à rouler"
+
 [footer]
+controllers = "Manettes : croix pour choisir, A pour valider, B pour revenir, vitesses pour changer d'onglet"
 version = "Version {version}"
 logs = "Journaux"
 video = "Vidéo"

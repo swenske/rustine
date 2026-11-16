@@ -1,9 +1,23 @@
 //! The bar at the top of the menus of an account: its tabs (home, the
 //! routes, the rides, the locker), the one that is lit, and the way from
 //! one to the next. Without an account (a demo, a try) the bar only has
-//! the routes.
+//! the routes. And where going back leads, from every screen (Escape, or
+//! the Ride's B), a ride asking first whether it is to end.
 
 use super::{Menus, Screen};
+
+/// What going back asks of the game, once the menus have done their part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Back {
+    /// Done, or nowhere to go back to.
+    Done,
+    /// The route that loads is not waited for.
+    GiveUp,
+    /// The ride asks whether it is to end: the question is up.
+    Asked,
+    /// The question is gone: the ride goes on.
+    Resumed,
+}
 
 impl Menus {
     /// Whether the menus are an account's: logged in, and not trying the
@@ -67,6 +81,56 @@ impl Menus {
         if Some(to) != at || self.screen != tabs[to] {
             self.switch_tab(tabs[to]);
         }
+    }
+}
+
+impl Menus {
+    /// Goes back from the screen up: to the page it came from, the home
+    /// page from a tab, the server's choice from the login.
+    pub fn back(&mut self, demo: bool) -> Back {
+        match self.screen {
+            Screen::Ride => {
+                self.ending = !self.ending;
+                return if self.ending {
+                    Back::Asked
+                } else {
+                    Back::Resumed
+                };
+            }
+            Screen::Loading => return Back::GiveUp,
+            Screen::Activity => match &self.rides.shown {
+                Some(shown) if shown.confirm => self.confirm_delete(false),
+                _ => self.close_ride(),
+            },
+            Screen::Settings => self.leave_settings(),
+            Screen::Locker | Screen::Rides => self.switch_tab(Screen::Menu),
+            Screen::Routes if self.with_account(demo) => self.switch_tab(Screen::Menu),
+            Screen::Routes => {
+                if let Some(back) = self.routes_page(demo).back {
+                    self.screen = back;
+                }
+            }
+            Screen::Register | Screen::Account => {
+                self.error = None;
+                self.screen = Screen::Login;
+            }
+            Screen::Login | Screen::Setup => {
+                self.error = None;
+                self.screen = Screen::Connect;
+            }
+            Screen::Connect | Screen::Menu => {}
+        }
+        Back::Done
+    }
+
+    /// The ride is to end: where it goes back to, none when there is
+    /// nowhere (a demo that went straight to it, which quits).
+    pub fn end_ride(&mut self) -> Option<Screen> {
+        self.ending = false;
+        (self.ride_from != Screen::Ride).then(|| {
+            self.screen = self.ride_from;
+            self.ride_from
+        })
     }
 }
 
@@ -152,6 +216,77 @@ mod tests {
         m.next_tab(1, false);
         assert_eq!(m.screen, Screen::Routes);
         assert!(!m.settings.linking);
+    }
+
+    #[test]
+    fn back_goes_where_it_came_from() {
+        let mut m = menus(false, true);
+        for screen in [Screen::Routes, Screen::Rides, Screen::Locker] {
+            m.screen = screen;
+            assert_eq!(m.back(false), Back::Done);
+            assert_eq!(m.screen, Screen::Menu, "from {screen:?}");
+        }
+        // The home page has nowhere to go back to.
+        assert_eq!(m.back(false), Back::Done);
+        assert_eq!(m.screen, Screen::Menu);
+        // The settings, to where they were opened.
+        m.screen = Screen::Rides;
+        m.open_settings(super::super::settings::Tab::Video, None);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Rides);
+        // A ride looked at: its question first, then where it came from.
+        m.screen = Screen::Rides;
+        m.open_ride(
+            serde_json::from_str(
+                r#"{"id":1,"started_at":0,"title":"x","elapsed_s":1,"moving_s":1,"distance_m":1,"climb_m":0}"#,
+            )
+            .unwrap(),
+            None,
+        );
+        m.confirm_delete(true);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Activity);
+        assert!(!m.rides.shown.as_ref().unwrap().confirm);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Rides);
+        // Before an account: the login, then the server.
+        let mut m = Menus {
+            screen: Screen::Register,
+            ..Menus::default()
+        };
+        m.back(false);
+        assert_eq!(m.screen, Screen::Login);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Connect);
+        // Trying without an account: back where it was asked.
+        m.screen = Screen::Routes;
+        m.tried_from = Some(Screen::Login);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Login);
+        // Loading: the shell gives up.
+        m.screen = Screen::Loading;
+        assert_eq!(m.back(false), Back::GiveUp);
+    }
+
+    #[test]
+    fn a_ride_asks_before_it_ends() {
+        let mut m = menus(false, true);
+        m.ride_from = Screen::Menu;
+        m.screen = Screen::Ride;
+        assert_eq!(m.back(false), Back::Asked);
+        assert!(m.ending);
+        // Back again: it goes on.
+        assert_eq!(m.back(false), Back::Resumed);
+        assert!(!m.ending);
+        m.back(false);
+        assert_eq!(m.end_ride(), Some(Screen::Menu));
+        assert_eq!(m.screen, Screen::Menu);
+        assert!(!m.ending);
+        // A demo that went straight to the ride has nowhere to go: it
+        // quits.
+        m.screen = Screen::Ride;
+        m.ride_from = Screen::Ride;
+        assert_eq!(m.end_ride(), None);
     }
 
     #[test]

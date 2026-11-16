@@ -20,6 +20,7 @@ pub mod life;
 pub mod logfile;
 pub mod menus;
 pub mod motion;
+pub mod nav;
 pub mod night;
 pub mod overview;
 pub mod picture;

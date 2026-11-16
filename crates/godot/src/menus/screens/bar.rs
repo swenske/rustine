@@ -13,8 +13,8 @@ use rustine_game::trn;
 
 use super::super::Action;
 use super::super::ui::{
-    ACCENT, Actions, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell, TEXT, button, rgb,
-    spring, strong, style, word,
+    ACCENT, Actions, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell, TEXT, button, end_stops,
+    rgb, spring, strong, style, word,
 };
 use super::Context;
 
@@ -93,6 +93,7 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
             Some(_) => bar.add_child(&flat(t("common.back"), actions, Action::BackFromRoutes)),
             None => bar.add_child(&flat(t("menu.quit"), actions, Action::Quit)),
         }
+        end_stops(bar);
         return;
     }
     let is_admin = m.user.as_ref().is_some_and(|u| u.is_admin);
@@ -127,6 +128,7 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
     }
     bar.add_child(&flat(t("menu.log_out"), actions, Action::LogOut));
     bar.add_child(&flat(t("menu.quit"), actions, Action::Quit));
+    end_stops(bar);
 }
 
 /// The settings' button: a tab of its own, lit when they are up.

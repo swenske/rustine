@@ -298,10 +298,10 @@ controllers_asleep = "Controller nicht verbunden: Drücke an jedem eine Taste, u
 source_trainer = "Rollentrainer: {name}"
 source_simulated = "Demo: simulierte Leistung, Tasten hoch / runter zum Ändern"
 source_keyboard = "Kein Rollentrainer: Pfeiltasten hoch / runter für die Leistung"
-hint_quit = "Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   Esc: beenden"
-hint_menu = "Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   Esc: Menü"
-hint_quit_gears = "Schalttasten (oder + / −): Gang wechseln   ·   Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   Esc: beenden"
-hint_menu_gears = "Schalttasten (oder + / −): Gang wechseln   ·   Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   Esc: Menü"
+hint_quit = "Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): beenden"
+hint_menu = "Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): Fahrt beenden"
+hint_quit_gears = "Schalttasten (oder + / −): Gang wechseln   ·   Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): beenden"
+hint_menu_gears = "Schalttasten (oder + / −): Gang wechseln   ·   Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): Fahrt beenden"
 gear = "GANG"
 
 [update]
@@ -349,7 +349,15 @@ no_rides = "{name} speichert keine Fahrten: Sie werden nirgends aufgezeichnet."
 column_date = "DATUM"
 column_ride = "FAHRT"
 
+[ride]
+end_title = "Fahrt beenden?"
+end_hint = "Sie geht inzwischen weiter."
+end = "Fahrt beenden"
+quit = "Spiel beenden"
+resume = "Weiterfahren"
+
 [footer]
+controllers = "Controller: Steuerkreuz zum Wählen, A zum Bestätigen, B zurück, Schalthebel für die Reiter"
 version = "Version {version}"
 logs = "Protokolle"
 video = "Video"

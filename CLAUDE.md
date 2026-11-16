@@ -177,6 +177,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   The menus make two kinds of calls (`menus/mod.rs`): the one a screen
   waits for (`Menus::run`, one at a time, with a spinner) and those
   nothing waits for (`Menus::run_quietly`), which go with the session.
+  The menus go from the bike too: `nav.rs` makes the Ride's buttons
+  moves (the left pad moves, A takes, B goes back, the shifters change
+  tabs in the menus only), a press taken from every state the
+  controllers send, as the shifters' are; where back goes from each
+  screen is the model's (`Menus::back`), and in a ride it asks first
+  whether the ride is to end (Escape the same).
   `menus/settings.rs` is where a player links Strava: the game opens the
   address the server gives only when it is Strava's own, and never sees
   a token. Its other pages are the video settings (`config::Video`, kept
@@ -291,7 +297,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a little every frame (more where frames are slow), and the clock of
   `--screenshot` stands still meanwhile. A key a test
   presses is read from its event, not from how the key is held: under
-  software rendering a press can be shorter than a frame. The crate
+  software rendering a press can be shorter than a frame. The keys and
+  the Ride's moves go through Godot's own actions (`ui_up`, `ui_accept`,
+  `ui_cancel`…, which a move is fed as): the first move on a page gives
+  the focus to its first choice (`ui::FIRST`, else `ui::PRIMARY`), and
+  Space is taken out of `ui_accept` (it is the brake); the hidden
+  `--moves down,a,…` plays moves as if from a Ride. The crate
   denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
   says the library is an extension, may use it. `godot/` is the Godot
   project in text files (`project.godot`, scenes, `export_presets.cfg`,

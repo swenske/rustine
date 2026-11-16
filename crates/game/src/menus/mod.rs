@@ -164,6 +164,8 @@ pub struct Menus {
     pub loading: Loading,
     /// The country looked at on the choice of a road, and the road picked.
     pub choice: routes::Choice,
+    /// The ride asks whether it is to end.
+    pub ending: bool,
     /// What was ridden, as far as the server said.
     pub rides: rides::Rides,
     /// Where rides go on to, as far as the server said.
@@ -675,7 +677,7 @@ impl Menus {
 
 /// Screens that otherwise take a server and an account in the right
 /// state to reach, to look at them (`--preview`, development builds):
-/// `locker`, `routes`, `video`, `trainer`, `home` (or `rides`),
+/// `locker`, `routes`, `video`, `trainer`, `home` (or `rides`), `ride-end`,
 /// `rides-list`, `activity`, `settings`, `settings-new`,
 /// `settings-video`, `directory`, `register`, `unverified`, `pending`.
 /// Says whether it was one.
@@ -683,6 +685,12 @@ impl Menus {
 impl Menus {
     pub fn preview(&mut self, screen: &str, found: &mut Vec<Found>) -> bool {
         match screen {
+            "ride-end" => {
+                // A demo's ride, asked whether it is to end.
+                self.ride_from = Screen::Ride;
+                self.screen = Screen::Ride;
+                self.ending = true;
+            }
             "locker" => {
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,

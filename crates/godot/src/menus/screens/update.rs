@@ -155,3 +155,17 @@ pub fn loading(context: &Context, actions: &Actions) -> Panel {
     panel.body.add_child(&r);
     panel
 }
+
+/// In a ride: is it to end? The ride goes on behind the question.
+pub fn ending(context: &Context, actions: &Actions) -> Panel {
+    let quits = context.menus.ride_from == Screen::Ride;
+    let mut panel = Panel::new(t("ride.end_title"), t("ride.end_hint"));
+    let end = if quits { t("ride.quit") } else { t("ride.end") };
+    panel
+        .body
+        .add_child(&primary(end, true, actions, Action::EndRide));
+    panel
+        .body
+        .add_child(&button(t("ride.resume"), true, actions, Action::Resume));
+    panel
+}
