@@ -28,6 +28,7 @@ pub mod nav;
 pub mod night;
 pub mod overview;
 pub mod picture;
+pub mod poi;
 pub mod prepare;
 pub mod presence;
 pub mod railway;

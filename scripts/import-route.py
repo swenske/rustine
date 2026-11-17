@@ -24,6 +24,9 @@ In Spain (the peninsula and the Balearic Islands):
 - the Catastro: buildings and their floors (not in the Basque Country nor in Navarre, which keep their own);
 - OpenStreetMap (ODbL): roads, tracks and paths, railways, streams, beaches, power lines, cemeteries, the names of
   the places.
+
+In both, from OpenStreetMap (ODbL): the points of interest by the road (benches, picnic tables, drinking water,
+cafés, restaurants, bars, bakeries and shops, with their names), which no mapping agency publishes one by one.
 A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
@@ -171,6 +174,22 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # What covers the ground comes with a tint within its class: water that flows (a river, a canal) has the tint 1, a
 # lake, a pond or the sea 0. A cemetery is its outline. What a cache made before a source knew of something lacks is fetched
 # (`fetch_more`).
+
+OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+
+def overpass(whats, around, out="tags geom"):
+    """What OpenStreetMap has of these selections within `around` (west, south, east, north, in degrees): the
+    answer of one of its Overpass servers, as it comes."""
+    box = f"({around[1]:.5f},{around[0]:.5f},{around[3]:.5f},{around[2]:.5f})"
+    query = "[out:json][timeout:240];(" + "".join(f"{what}{box};" for what in whats) + f");out {out};"
+    for attempt, server in enumerate(OVERPASS * 2):
+        try:
+            data = get(server, data=urllib.parse.urlencode({"data": query}).encode(), timeout=300)
+            json.loads(data)["elements"]
+            return data
+        except Exception as e:
+            if attempt == 2 * len(OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
+            time.sleep(10)
 
 def tiff_rgb(data):
     """An uncompressed RGB TIFF, as the Géoplateforme serves it: (width, height, pixels from the north-west corner,
@@ -528,7 +547,6 @@ class Spain:
                 "gravel": GRAVEL, "fine_gravel": GRAVEL, "compacted": GRAVEL, "pebblestone": GRAVEL,
                 "unpaved": TRACK, "dirt": TRACK, "earth": TRACK, "ground": TRACK, "grass": TRACK, "sand": TRACK, "mud": TRACK}
     NATURAL = {"water": (WATER, 0), "beach": (SAND, 0), "sand": (SAND, 0), "bare_rock": (ROCK, 0), "scree": (ROCK, 0), "cliff": (ROCK, 0)}
-    OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
 
     def __init__(self, lon): self.zone = int((lon + 180) // 6) + 1
 
@@ -602,17 +620,7 @@ class Spain:
         json.dump({"bbox": bbox, "w": w, "h": h, "res": RES, "country": "es", "around": around}, open(f"{cache}/dem.json", "w"))
         self.fetch_more(bbox, around)
 
-    def overpass(self, whats, around):
-        box = f"({around[1]:.5f},{around[0]:.5f},{around[3]:.5f},{around[2]:.5f})"
-        query = "[out:json][timeout:240];(" + "".join(f"{what}{box};" for what in whats) + ");out tags geom;"
-        for attempt, server in enumerate(self.OVERPASS * 2):
-            try:
-                data = get(server, data=urllib.parse.urlencode({"data": query}).encode(), timeout=300)
-                json.loads(data)["elements"]
-                return data
-            except Exception as e:
-                if attempt == 2 * len(self.OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
-                time.sleep(10)
+    def overpass(self, whats, around): return overpass(whats, around)
 
     def orthophoto(self, e, n): return None              # the PNOA's, some day
 
@@ -1965,13 +1973,55 @@ assert off < 0.001, f"the road is {off} m from where its coordinates say"
 region = region_given or SRC.region()
 print(f"filed under {region}; the road lies between {min(g[0] for g in geo):.2f} and {max(g[0] for g in geo):.2f} north")
 
+# ---------------------------------------------------------------- points of interest
+# From OpenStreetMap, in both countries (the BD TOPO knows places as zones, not a bench nor a café): benches,
+# picnic tables and drinking water by the road and the paths near it; cafés, restaurants, bars, bakeries and shops
+# on the route's streets, with their names. Fetched once into the cache, for the track's surroundings.
+POI_NEAR = {"bench": 120, "picnic": 120, "water": 120, "cafe": 70, "restaurant": 70, "bar": 70, "bakery": 70, "shop": 70}
+def poi_kind(tags):
+    amenity, shop = tags.get("amenity"), tags.get("shop")
+    if amenity == "bench": return "bench"
+    if tags.get("leisure") == "picnic_table" or tags.get("tourism") == "picnic_site": return "picnic"
+    if amenity in ("drinking_water", "fountain"): return "water"
+    if amenity in ("cafe", "ice_cream"): return "cafe"
+    if amenity in ("restaurant", "fast_food"): return "restaurant"
+    if amenity in ("bar", "pub", "biergarten"): return "bar"
+    if shop in ("bakery", "pastry"): return "bakery"
+    if shop and shop not in ("vacant", "no"): return "shop"
+    return None
+pois_path = f"{cache}/osm-pois.json"
+if not os.path.exists(pois_path):
+    lat_pad = 400 / 111_000
+    lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+    area = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+    data = overpass(('node["amenity"~"^(bench|drinking_water|fountain|cafe|ice_cream|restaurant|fast_food|bar|pub|biergarten)$"]',
+                     'node["leisure"="picnic_table"]', 'nwr["tourism"="picnic_site"]', 'nwr["shop"]',
+                     'way["amenity"~"^(cafe|ice_cream|restaurant|fast_food|bar|pub|biergarten)$"]'), area, out="center tags")
+    open(pois_path, "wb").write(data)
+    print(f"fetched OpenStreetMap's points of interest: {len(json.loads(data)['elements'])} elements")
+pois = []
+for element in json.load(open(pois_path))["elements"]:
+    tags = element.get("tags", {})
+    kind = poi_kind(tags)
+    spot = (element["lat"], element["lon"]) if "lat" in element else (element["center"]["lat"], element["center"]["lon"]) if "center" in element else None
+    if kind is None or spot is None: continue
+    x, z = local(*SRC.project(*spot))
+    if not SRC.on_the_grid(x, z) or route_distance(x, z, 5)[0] > POI_NEAR[kind]: continue
+    poi = {"kind": kind, "x": round(x, 1), "z": round(z, 1)}
+    called = " ".join((tags.get("name") or "").split())
+    if called and kind not in ("bench", "picnic", "water"): poi["name"] = called[:40]
+    pois.append(poi)
+pois.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
+print(f"points of interest: {len(pois)} by the road, {sorted((k, sum(1 for p in pois if p['kind'] == k)) for k in set(p['kind'] for p in pois))}")
+sources = SRC.sources if not pois or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
+
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()
 route = {
     "format": 1,
     "name": name,
     "country": region,
-    "sources": SRC.sources,
+    "sources": sources,
     "closed": closed,
     "length": round(LENGTH, 1),
     "climb": round(climb, 1),
@@ -2005,5 +2055,7 @@ if any(style != [0, 0, 0, 0, -1] for style in styles): route["styles"] = styles
 # The colour of each building's roof as the orthophotos show it, put right: 0xRRGGBB, -1 unknown.
 if any(roof >= 0 for roof in roofs): route["roofs"] = roofs
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
+# Points of interest (crates/world, Poi): a kind, where, and the name of a café, a restaurant, a bar or a shop.
+if pois: route["pois"] = pois
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

@@ -367,7 +367,9 @@ fn profile(route: &Route, session: &RideSession) -> Profile {
         pieces,
         here: at(here.min(count - 1)),
         caption,
-        source: route.sources.first().cloned(),
+        // All of them: whose data a route is made of is said while it is
+        // ridden (OpenStreetMap's licence asks it as well).
+        source: (!route.sources.is_empty()).then(|| route.sources.join(" · ")),
     }
 }
 
@@ -487,6 +489,16 @@ mod tests {
             ("433", "m")
         );
         assert_eq!(hud.inspect.as_deref(), Some("Inspection · ⏸ 433 m"));
+        // Whose data the route is made of: all of them.
+        let source = hud
+            .profile
+            .as_ref()
+            .and_then(|p| p.source.as_deref())
+            .unwrap();
+        assert!(
+            source.starts_with("IGN") && source.ends_with("© OpenStreetMap (ODbL)"),
+            "{source}"
+        );
         assert!(hud.bottom.contains("Espace"));
     }
 

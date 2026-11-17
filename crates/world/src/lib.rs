@@ -538,6 +538,52 @@ pub struct Landmark {
     pub height: f32,
 }
 
+/// What a point of interest by the road is (OpenStreetMap's): what a
+/// newer file says that this build does not know is `Other`, and drawn as
+/// nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PoiKind {
+    Bench,
+    /// A picnic table.
+    Picnic,
+    /// Drinking water: a fountain.
+    Water,
+    Cafe,
+    Restaurant,
+    Bar,
+    Bakery,
+    Shop,
+    #[serde(other)]
+    Other,
+}
+
+/// A point of interest by the road: what it is, where, and the name of a
+/// café, a restaurant, a bar or a shop.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Poi {
+    pub kind: PoiKind,
+    pub x: f32,
+    pub z: f32,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+impl Poi {
+    /// Whether it is somewhere people sit and eat or drink: a terrace.
+    pub fn serves(&self) -> bool {
+        matches!(
+            self.kind,
+            PoiKind::Cafe | PoiKind::Restaurant | PoiKind::Bar
+        )
+    }
+
+    /// Whether it is in a building, behind a shop front.
+    pub fn indoors(&self) -> bool {
+        self.serves() || matches!(self.kind, PoiKind::Bakery | PoiKind::Shop)
+    }
+}
+
 /// A place the route enters: its name, and where along the route.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Sign {
@@ -616,6 +662,9 @@ struct File {
     /// 0xRRGGBB (-1: not seen), building by building.
     #[serde(default)]
     roofs: Vec<i32>,
+    /// The points of interest by the road.
+    #[serde(default)]
+    pois: Vec<Poi>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -840,6 +889,8 @@ pub struct Route {
     pub railways: Vec<Railway>,
     /// The outlines of the cemeteries.
     pub cemeteries: Vec<Vec<[f32; 2]>>,
+    /// The points of interest by the road (those this build knows).
+    pub pois: Vec<Poi>,
     /// Each cell of the terrain, whether a railway on the ground runs
     /// through it or close by: no field, no animal there.
     railed: Vec<bool>,
@@ -1069,6 +1120,11 @@ impl Route {
                 .cemeteries
                 .into_iter()
                 .filter(|ring| ring.len() >= 3)
+                .collect(),
+            pois: file
+                .pois
+                .into_iter()
+                .filter(|poi| poi.kind != PoiKind::Other)
                 .collect(),
             railed: Vec::new(),
         };
@@ -1799,6 +1855,24 @@ mod tests {
         // A file that says nothing of them has none.
         let plain = square();
         assert!(plain.railways.is_empty() && plain.cemeteries.is_empty());
+    }
+
+    #[test]
+    fn points_of_interest_are_read_and_a_kind_unknown_is_let_go() {
+        let route = square_with(
+            r#""pois":[{"kind":"cafe","x":10,"z":20,"name":"Le Commerce"},
+                       {"kind":"bench","x":30,"z":40},
+                       {"kind":"carousel","x":50,"z":50}],"#,
+            "[]",
+        );
+        assert_eq!(route.pois.len(), 2);
+        assert_eq!(route.pois[0].name.as_deref(), Some("Le Commerce"));
+        assert!(route.pois[0].serves() && route.pois[0].indoors());
+        assert_eq!(
+            (route.pois[1].kind, route.pois[1].name.as_ref()),
+            (PoiKind::Bench, None)
+        );
+        assert!(square().pois.is_empty());
     }
 
     #[test]

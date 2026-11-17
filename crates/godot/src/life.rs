@@ -11,7 +11,8 @@ use glam::{Quat, Vec3};
 use godot::builtin::Color;
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
-use godot::classes::{ArrayMesh, MeshInstance3D, Node3D, StandardMaterial3D};
+use godot::classes::label_3d::DrawFlags;
+use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
@@ -22,6 +23,7 @@ use rustine_game::life::{
 use rustine_game::motion::{
     self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
 };
+use rustine_game::poi::Lettering;
 
 use crate::convert::{quaternion, vector};
 use crate::mesh::{array_mesh, glowing, painted};
@@ -176,6 +178,24 @@ pub fn part(
     node
 }
 
+/// A name on a board over a shop front, written on it: lit as the
+/// world is, seen up to some way off.
+fn written(lettering: &Lettering) -> Gd<Label3D> {
+    const FONT_PX: i32 = 64;
+    let mut label = Label3D::new_alloc();
+    label.set_text(&lettering.text);
+    label.set_font_size(FONT_PX);
+    // A capital is some seven tenths of the font's size.
+    label.set_pixel_size(lettering.letter_m / (FONT_PX as f32 * 0.72));
+    label.set_modulate(Color::from_rgb(0.95, 0.93, 0.88));
+    label.set_draw_flag(DrawFlags::DOUBLE_SIDED, false);
+    label.set_draw_flag(DrawFlags::SHADED, true);
+    label.set_visibility_range_end(120.0);
+    label.set_position(vector(lettering.at));
+    label.set_rotation(godot::builtin::Vector3::new(0.0, lettering.turn, 0.0));
+    label
+}
+
 /// Something alive, and what moves of it.
 enum Living {
     Walker {
@@ -208,6 +228,11 @@ enum Living {
     },
     /// On and by the water.
     Lake(crate::lake::Living),
+    /// What is out by day in fair weather: a terrace's people.
+    ByDay {
+        node: Gd<MeshInstance3D>,
+        shown: bool,
+    },
     Aloft {
         root: Gd<Node3D>,
         crossing: Crossing,
@@ -280,6 +305,14 @@ impl Life {
             Mover::Lake(lake) => {
                 let living = crate::lake::Living::new(lake, &models.lake, material, &mut self.root);
                 self.living.push(Living::Lake(living));
+            }
+            Mover::Lettering(lettering) => {
+                self.root.add_child(&written(&lettering));
+            }
+            Mover::Terrace(people) => {
+                let node = crate::mesh::instance(&people.0, material);
+                self.root.add_child(&node);
+                self.living.push(Living::ByDay { node, shown: true });
             }
             Mover::Walker { seed, path } => {
                 let walker = Walker::new(seed, Arc::new(path));
@@ -487,6 +520,13 @@ impl Life {
         for living in &mut self.living {
             match living {
                 Living::Lake(lake) => lake.step(t, dt, night, rain),
+                Living::ByDay { node, shown } => {
+                    let now = night < 0.7 && rain < 0.15;
+                    if now != *shown {
+                        *shown = now;
+                        node.set_visible(now);
+                    }
+                }
                 Living::Walker {
                     root,
                     traveller,

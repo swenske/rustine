@@ -58,7 +58,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (a river, a canal) has the tint 1, a lake, a pond or the sea 0. A
   bathing place (the BD TOPO's `Baignade surveillée`, often a square of
   a few metres around a point: then what lies within 22 m of it) is a
-  beach where it is not water; in Spain OpenStreetMap's beaches. Railways in
+  beach where it is not water; in Spain OpenStreetMap's beaches. The
+  points of interest by the road come from OpenStreetMap in both
+  countries (`pois`: benches, picnic tables, drinking water within 120 m,
+  cafés, restaurants, bars, bakeries and shops within 70 m, with their
+  names; `rustine_world::Poi`, a kind a game does not know is let go),
+  and a route that has some credits it in its `sources`. Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
@@ -327,6 +332,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden
   (`Lake::shown`).
+  `poi.rs` draws the points of interest: benches, picnic tables and
+  fountains where they stand (off the road, the ways, the houses and the
+  water, facing the road when it is near); a café, a restaurant, a bar,
+  a bakery or a shop on the route's street has its front on the wall of
+  its house that faces the road (an awning over the pavement, never over
+  the road; its name on a board, `Lettering`, written by the game
+  shell), and one that serves a terrace where the pavement leaves room
+  beyond the strips beside the road (its people by day in fair weather,
+  but in winter).
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
   windows, a fire on a beach and cars as the rider goes, and the bike's

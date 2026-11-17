@@ -1,3 +1,1 @@
-By the lakes, anglers, rowing boats, pedalos, swans and ducks, and in summer a lively beach by day and a campfire at night; trees without their leaves in autumn and winter, dead leaves on the paths, rabbits that dash into their burrows, eyes that shine at night in the woods.
-An inspection mode to go along a route at your own pace, forward, back or with a click on its profile, without recording anything; on loops and at the velodrome, a board counts the laps.
-Fixed: truer crossroads (no pavement across a street, no path on the road), an interchange and its roundabouts, a pylon on a path, progress bars that flickered, and trees in houses.
+Benches, picnic tables and fountains by the roads and paths, and in the streets you ride through, the cafés, restaurants and shops with their names over their fronts, their awnings and, where the pavement allows, their busy terraces.

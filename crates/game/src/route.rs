@@ -2917,6 +2917,7 @@ impl World {
             ("landmarks", landmarks(route)),
             ("lamps", lamp_posts),
             ("life", crate::life::still(route)),
+            ("points of interest", crate::poi::place(route).still),
         ];
         let (mut whole, mut shares) = (FlatMesh::new(), Vec::new());
         for (name, part) in parts {

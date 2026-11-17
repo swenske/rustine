@@ -251,7 +251,11 @@ route:
   their floors (Catastro; not in the Basque Country nor in Navarre), and
   OpenStreetMap for roads, streams and names (ODbL: a route made with it is
   under the ODbL too when it is passed on). The country is drawn as it is
-  in summer: straw-coloured grass, scrub, olive groves, white houses.
+  in summer: straw-coloured grass, scrub, olive groves, white houses;
+- in both, OpenStreetMap for the points of interest by the road (benches,
+  picnic tables, fountains, cafés, restaurants, bars and shops, with their
+  names), which no mapping agency publishes one by one: a route that has
+  some is under the ODbL too, and says so.
 
 Whose data a route is made of is written in it, and shown while it is
 ridden. The road of a route is wider than many a village

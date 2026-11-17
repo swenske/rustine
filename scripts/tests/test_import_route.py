@@ -241,6 +241,18 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(at(-288, 85), WATER)
         self.assertNotEqual(at(-240, 85), SAND)
 
+    def test_points_of_interest_by_the_road_with_their_names(self):
+        pois = self.route["pois"]
+        self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "cafe", "picnic", "restaurant", "shop", "water"])
+        # The bench out in the fields is too far to be seen; a post box is nothing to draw.
+        self.assertEqual(sum(1 for poi in pois if poi["kind"] == "bench"), 1)
+        names = {poi["kind"]: poi.get("name") for poi in pois}
+        self.assertEqual(names["cafe"], "Café de la Place")
+        self.assertEqual(names["bakery"], "Boulangerie Martin")
+        self.assertIsNone(names["shop"])
+        self.assertIsNone(names["bench"])
+        self.assertTrue(any("OpenStreetMap" in source for source in self.route["sources"]))
+
     def test_water_stays_under_a_bridge(self):
         # Neither levelled for the road nor turned to grass beside it, and no tree stands on the deck.
         route, grid, base = self.route, self.route["grid"], self.route["base"]

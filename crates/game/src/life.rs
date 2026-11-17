@@ -32,7 +32,8 @@ use rustine_world::{Beside, Building, Climate, Cover, Line, Near, Route, Tree, W
 use tracing::{debug, info};
 
 use crate::geometry::{FlatMesh, mix, rgb};
-use crate::lake::{self, Lake};
+use crate::lake::{self, Lake, Still};
+use crate::poi::{self, Lettering};
 use crate::season::Season;
 use crate::velodrome;
 
@@ -1866,6 +1867,10 @@ pub enum Mover {
     },
     /// Life on and by the water (`lake.rs`).
     Lake(Lake),
+    /// A name on a board over a shop front (`poi.rs`).
+    Lettering(Lettering),
+    /// The people at a terrace's tables, by day in fair weather.
+    Terrace(Still),
 }
 
 impl Mover {
@@ -1874,6 +1879,7 @@ impl Mover {
     pub fn in_season(&self, season: Season) -> bool {
         match self {
             Self::Lake(lake) => lake.in_season(season),
+            Self::Terrace(_) => season != Season::Winter,
             _ => true,
         }
     }
@@ -2193,6 +2199,19 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         }
     }
     out.extend(lakes.into_iter().map(Mover::Lake));
+    // The points of interest: the names over the shop fronts, and the
+    // people on the terraces.
+    let placed = poi::place(route);
+    info!(
+        "points of interest on {}: {} standing, {} shop fronts ({} names), {} terraces with people",
+        route.name,
+        placed.counts[0],
+        placed.counts[1],
+        placed.letterings.len(),
+        placed.counts[2]
+    );
+    out.extend(placed.letterings.into_iter().map(Mover::Lettering));
+    out.extend(placed.terraces.into_iter().map(Mover::Terrace));
     info!(
         "life on {}: {afloat} afloat, {anglers} anglers and {beaches} beaches by the water",
         route.name

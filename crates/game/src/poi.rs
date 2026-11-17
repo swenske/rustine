@@ -1,0 +1,476 @@
+//! The points of interest by the road (OpenStreetMap's, `rustine_world::Poi`):
+//! benches, picnic tables and fountains where they stand, off the road,
+//! the ways, the houses and the water; a café, a restaurant, a bar, a
+//! bakery or a shop on the route's street has its front: an awning, its
+//! name on a board above it (written by the game shell, [`Lettering`]),
+//! and for those that serve, a terrace where the pavement leaves room
+//! (tables, chairs, parasols, and people at the tables by day in fair
+//! weather, but in winter).
+//!
+//! Placed the same at every ride, with numbers drawn from positions
+//! ([`dice`]).
+
+use std::f32::consts::PI;
+
+use glam::{Quat, Vec2, Vec3};
+use rustine_world::{Cover, Houses, Line, Poi, PoiKind, Route, Way, Ways};
+
+use crate::geometry::{FlatMesh, rgb};
+use crate::lake::Still;
+use crate::life::{cover_at, dice, facing, pen, person, pick};
+
+/// Up to how far from the road's middle a shop front is looked for, and
+/// how far from a point of interest its house may be, metres.
+const FRONT_M: f32 = 45.0;
+const HOUSE_M: f32 = 12.0;
+/// How high an awning meets the wall, and how far out it reaches.
+const AWNING_HIGH_M: f32 = 3.0;
+const AWNING_OUT_M: f32 = 1.1;
+/// Where the board with the name is, its middle, metres up the wall.
+const BOARD_AT_M: f32 = 3.45;
+/// How wide a letter of a name is, for each metre it is high.
+const LETTER_WIDE: f32 = 0.7;
+
+/// A name on a board over a shop front, for the game shell to write: its
+/// middle, the way it looks (the angle a text facing +z is turned by),
+/// how high a letter is, metres, and the text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lettering {
+    pub at: Vec3,
+    pub turn: f32,
+    pub letter_m: f32,
+    pub text: String,
+}
+
+/// What the points of interest of a route come to.
+#[derive(Default)]
+pub struct Placed {
+    /// What stands and does not move: benches, tables, fountains, awnings,
+    /// boards, the terraces' furniture.
+    pub still: FlatMesh,
+    pub letterings: Vec<Lettering>,
+    /// The people at each terrace's tables.
+    pub terraces: Vec<Still>,
+    pub counts: [usize; 3],
+}
+
+/// A shop front: where its wall is (from, to), the way out of the house,
+/// and the point of the road's line in front of it.
+struct Front {
+    a: Vec2,
+    b: Vec2,
+    out: Vec2,
+    k: usize,
+    /// How far its middle is from the road's middle.
+    d: f32,
+}
+
+fn inside(ring: &[[f32; 2]], p: Vec2) -> bool {
+    let mut hit = false;
+    for k in 0..ring.len() {
+        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+        if (a[1] <= p.y) != (b[1] <= p.y)
+            && p.x < a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            hit = !hit;
+        }
+    }
+    hit
+}
+
+fn to_edge(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
+}
+
+/// The front of the house a point of interest is in (or next to) that
+/// faces the route's road, near enough to be seen from it.
+fn front_of(route: &Route, line: &Line, p: Vec2) -> Option<Front> {
+    let house = route
+        .buildings
+        .iter()
+        .filter(|b| b.2.len() >= 3)
+        .map(|b| {
+            let ring = &b.2;
+            let off = if inside(ring, p) {
+                0.0
+            } else {
+                (0..ring.len())
+                    .map(|k| {
+                        to_edge(
+                            p,
+                            Vec2::from(ring[k]),
+                            Vec2::from(ring[(k + 1) % ring.len()]),
+                        )
+                    })
+                    .fold(f32::MAX, f32::min)
+            };
+            (off, ring)
+        })
+        .filter(|(off, _)| *off <= HOUSE_M)
+        .min_by(|x, y| x.0.total_cmp(&y.0))?
+        .1;
+    let mut best: Option<Front> = None;
+    for k in 0..house.len() {
+        let (a, b) = (
+            Vec2::from(house[k]),
+            Vec2::from(house[(k + 1) % house.len()]),
+        );
+        if a.distance(b) < 2.5 {
+            continue;
+        }
+        let mid = (a + b) / 2.0;
+        let mut out = (b - a).perp().normalize_or(Vec2::X);
+        if inside(house, mid + out * 0.3) {
+            out = -out;
+        }
+        let Some((d, at, away)) = line.off(mid.x, mid.y) else {
+            continue;
+        };
+        if d > FRONT_M || out.dot(-Vec2::from(away)) < 0.6 {
+            continue;
+        }
+        if best.as_ref().is_none_or(|front| d < front.d) {
+            best = Some(Front {
+                a,
+                b,
+                out,
+                k: at,
+                d,
+            });
+        }
+    }
+    best
+}
+
+const AWNINGS: [u32; 6] = [0xb23a3a, 0x2f6b4f, 0x24406e, 0x7a2e3b, 0xc98a2e, 0x3f4a59];
+const BOARDS: [u32; 4] = [0x22303f, 0x3a2a22, 0x1f3b2d, 0x4a1f28];
+const CHAIRS: [u32; 4] = [0x3b3f45, 0x8a5a34, 0xd8d5cf, 0x2f6b4f];
+const CANVAS: [u32; 4] = [0xf2efe6, 0xb23a3a, 0x2f6b4f, 0xe9c46a];
+
+/// A shop front: its awning, the board with its name, and its terrace.
+fn shop_front(route: &Route, poi: &Poi, front: &Front, placed: &mut Placed) {
+    let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
+    let along = (front.b - front.a).normalize_or(Vec2::X);
+    let length = front.a.distance(front.b);
+    let wide = (length - 0.6).min(4.0);
+    // Its middle: in front of the point, kept on the wall.
+    let t = (Vec2::new(poi.x, poi.z) - front.a)
+        .dot(along)
+        .clamp(wide / 2.0 + 0.3, length - wide / 2.0 - 0.3);
+    let foot = front.a + along * t;
+    let ground = route.grid.height(foot.x, foot.y);
+    let at = |s: f32, out: f32, up: f32| {
+        let p = foot + along * s + front.out * out;
+        Vec3::new(p.x, ground + up, p.y)
+    };
+    let m = &mut placed.still;
+    // The awning, in stripes, and its fringe: over the pavement, never
+    // over the road.
+    let (color, white) = (pick(&AWNINGS, k, 1), rgb(0xf2efe6));
+    let reach = (front.d - route.half_width_at(front.k) - 0.4).min(AWNING_OUT_M);
+    let stripes = if reach < 0.5 {
+        0
+    } else {
+        (wide / 0.4).round().max(2.0) as usize
+    };
+    let out3 = Vec3::new(front.out.x, 0.6, front.out.y);
+    for n in 0..stripes {
+        let (s0, s1) = (
+            -wide / 2.0 + wide * n as f32 / stripes as f32,
+            -wide / 2.0 + wide * (n + 1) as f32 / stripes as f32,
+        );
+        let paint = if n % 2 == 0 { color } else { white };
+        m.quad_both(
+            at(s0, 0.02, AWNING_HIGH_M),
+            at(s1, 0.02, AWNING_HIGH_M),
+            at(s1, reach, AWNING_HIGH_M - 0.45),
+            at(s0, reach, AWNING_HIGH_M - 0.45),
+            out3,
+            paint,
+        );
+        m.quad_both(
+            at(s0, reach, AWNING_HIGH_M - 0.45),
+            at(s1, reach, AWNING_HIGH_M - 0.45),
+            at(s1, reach, AWNING_HIGH_M - 0.68),
+            at(s0, reach, AWNING_HIGH_M - 0.68),
+            Vec3::new(front.out.x, 0.0, front.out.y),
+            paint,
+        );
+    }
+    // The name, on a board over the awning.
+    if let Some(text) = poi.name.as_deref().filter(|text| !text.is_empty()) {
+        let chars = text.chars().count() as f32;
+        let letter_m = (0.32f32)
+            .min((wide - 0.3) / (chars * LETTER_WIDE))
+            .max(0.12);
+        let board = (chars * letter_m * LETTER_WIDE + 0.4).clamp(1.0, wide);
+        let turn = facing(-front.out);
+        m.cuboid(
+            at(0.0, 0.04, BOARD_AT_M),
+            Vec3::new(board / 2.0, 0.27, 0.03),
+            Quat::from_rotation_y(turn),
+            pick(&BOARDS, k, 2),
+        );
+        placed.letterings.push(Lettering {
+            at: at(0.0, 0.085, BOARD_AT_M),
+            turn,
+            letter_m,
+            text: text.to_string(),
+        });
+    }
+    if !poi.serves() {
+        return;
+    }
+    // A terrace, where the pavement leaves room between its strips and the
+    // wall: tables along the wall, two chairs at each, a parasol over them
+    // where there is room.
+    let beside = route.beside(front.k);
+    let taken = [
+        beside.edge + route.shoulder_at(front.k),
+        beside.walk.1,
+        beside.park.map_or(0.0, |park| park.1),
+    ]
+    .into_iter()
+    .fold(0.0, f32::max);
+    let room = front.d - taken - 0.3;
+    if room < 0.9 {
+        return;
+    }
+    let out = (0.45 + room.min(2.4) / 2.0).min(room - 0.4).max(0.45);
+    let tables = ((wide / 1.9).floor() as usize).clamp(1, 4);
+    let mut people = FlatMesh::new();
+    let turn = facing(along);
+    for n in 0..tables {
+        let s = (n as f32 + 0.5 - tables as f32 / 2.0) * 1.9;
+        let table = at(s, out, 0.0);
+        let mut p = pen(m, table, turn);
+        p.block(
+            Vec3::new(0.0, 0.72, 0.0),
+            Vec3::new(0.3, 0.02, 0.3),
+            rgb(0xd8d5cf),
+        );
+        p.block(
+            Vec3::new(0.0, 0.36, 0.0),
+            Vec3::new(0.025, 0.36, 0.025),
+            rgb(0x3b3f45),
+        );
+        let chair = pick(&CHAIRS, k, 3);
+        for side in [-1.0f32, 1.0] {
+            // Along the wall, either side of the table, facing it.
+            let mut c = pen(m, table, turn + if side > 0.0 { PI } else { 0.0 });
+            c.block(
+                Vec3::new(0.0, 0.44, 0.55),
+                Vec3::new(0.2, 0.025, 0.2),
+                chair,
+            );
+            c.block(Vec3::new(0.0, 0.66, 0.74), Vec3::new(0.2, 0.2, 0.02), chair);
+            for (x, z) in [(-0.17, 0.37), (0.17, 0.37), (-0.17, 0.73), (0.17, 0.73)] {
+                c.block(Vec3::new(x, 0.22, z), Vec3::new(0.018, 0.22, 0.018), chair);
+            }
+            let seat = table
+                + Quat::from_rotation_y(turn + if side > 0.0 { PI } else { 0.0 })
+                    * Vec3::new(0.0, 0.08, 0.5);
+            if dice(k ^ n as u32, 4 + side.max(0.0) as u32) < 0.55 {
+                person(
+                    &mut people,
+                    seat,
+                    turn + if side > 0.0 { PI } else { 0.0 },
+                    k ^ (n as u32) << 3 ^ side.max(0.0) as u32,
+                    true,
+                );
+            }
+        }
+        if room >= 1.8 && poi.kind != PoiKind::Bar || dice(k ^ n as u32, 6) < 0.3 && room >= 1.8 {
+            m.beam(table, table + Vec3::Y * 2.2, 0.04, rgb(0xd8d5cf));
+            m.cone(
+                table + Vec3::Y * 1.95,
+                0.95,
+                0.35,
+                8,
+                0.2,
+                pick(&CANVAS, k ^ n as u32, 7),
+            );
+        }
+    }
+    if people.triangle_count() > 0 {
+        placed.terraces.push(Still(people));
+    }
+}
+
+/// A bench: its seat and back, on a frame.
+fn bench(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let wood = pick(&[0x8a5a34, 0x6e4a2e, 0x2f6b4f], k, 11);
+    let frame = rgb(0x3b3f45);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.45, 0.0), Vec3::new(0.85, 0.03, 0.2), wood);
+    p.tilted(
+        Vec3::new(0.0, 0.72, 0.22),
+        Vec3::new(0.85, 0.16, 0.025),
+        Quat::from_rotation_x(-0.2),
+        wood,
+    );
+    for x in [-0.7, 0.7] {
+        p.block(Vec3::new(x, 0.22, 0.0), Vec3::new(0.03, 0.22, 0.18), frame);
+    }
+}
+
+/// A picnic table and its two benches, all of a piece.
+fn picnic_table(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let wood = pick(&[0x9a6b3f, 0x7d5636], k, 12);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.74, 0.0), Vec3::new(0.95, 0.03, 0.38), wood);
+    for z in [-0.68, 0.68] {
+        p.block(Vec3::new(0.0, 0.44, z), Vec3::new(0.95, 0.025, 0.14), wood);
+    }
+    for x in [-0.75, 0.75] {
+        p.tilted(
+            Vec3::new(x, 0.37, 0.0),
+            Vec3::new(0.04, 0.04, 0.8),
+            Quat::IDENTITY,
+            wood,
+        );
+        for side in [-1.0, 1.0] {
+            p.tilted(
+                Vec3::new(x, 0.37, 0.28 * side),
+                Vec3::new(0.035, 0.42, 0.035),
+                Quat::from_rotation_x(0.55 * side),
+                wood,
+            );
+        }
+    }
+}
+
+/// A drinking fountain: a stone pillar with its tap and basin.
+fn fountain(m: &mut FlatMesh, at: Vec3, turn: f32) {
+    let stone = rgb(0x9a958c);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.18, 0.5, 0.18), stone);
+    p.block(
+        Vec3::new(0.0, 0.25, -0.3),
+        Vec3::new(0.25, 0.08, 0.16),
+        stone,
+    );
+    p.block(
+        Vec3::new(0.0, 0.85, -0.22),
+        Vec3::new(0.03, 0.03, 0.06),
+        rgb(0x8a7a52),
+    );
+}
+
+/// Where the points of interest of a route go, and what they look like.
+pub fn place(route: &Route) -> Placed {
+    let mut placed = Placed::default();
+    if route.pois.is_empty() {
+        return placed;
+    }
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let houses = Houses::of(&route.buildings);
+    let clear = |p: Vec2| {
+        let off_road = line.off(p.x, p.y).is_none_or(|(d, k, _)| {
+            let beside = route.beside(k);
+            let taken = [
+                beside.edge + route.shoulder_at(k),
+                beside.walk.1,
+                beside.park.map_or(0.0, |park| park.1),
+            ]
+            .into_iter()
+            .fold(0.0, f32::max);
+            d > taken + 0.8
+        });
+        off_road
+            && !ways.within(p.x, p.y, |way| {
+                (way.kind != Way::STREAM).then_some(way.width / 2.0 + 0.7)
+            })
+            && !houses.within(p.x, p.y, 0.8)
+            && cover_at(route, p) != Some(Cover::Water)
+    };
+    for poi in &route.pois {
+        let p = Vec2::new(poi.x, poi.z);
+        let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
+        if poi.indoors() {
+            if let Some(front) = front_of(route, &line, p) {
+                shop_front(route, poi, &front, &mut placed);
+                placed.counts[1] += 1;
+            }
+            continue;
+        }
+        // Where it stands, a step aside if the data put it on a way.
+        let Some(spot) = std::iter::once(p)
+            .chain((1..=3).flat_map(|r| {
+                (0..8).map(move |n| {
+                    let a = n as f32 / 8.0 * std::f32::consts::TAU;
+                    p + Vec2::new(a.cos(), a.sin()) * r as f32
+                })
+            }))
+            .find(|q| clear(*q))
+        else {
+            continue;
+        };
+        // Facing the road when it is near; else as the dice say.
+        let turn = match line.off(spot.x, spot.y) {
+            Some((d, _, away)) if d < 40.0 => facing(-Vec2::from(away)),
+            _ => dice(k, 13) * 2.0 * PI,
+        };
+        let at = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
+        match poi.kind {
+            PoiKind::Bench => bench(&mut placed.still, at, turn, k),
+            PoiKind::Picnic => picnic_table(&mut placed.still, at, turn + PI / 2.0, k),
+            PoiKind::Water => fountain(&mut placed.still, at, turn),
+            _ => continue,
+        }
+        placed.counts[0] += 1;
+    }
+    placed.counts[2] = placed.terraces.len();
+    placed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn village() -> Route {
+        Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap()
+    }
+
+    #[test]
+    fn the_village_has_its_bench_its_shop_fronts_and_their_names() {
+        let route = village();
+        let placed = place(&route);
+        // The bench, the picnic table and the fountain.
+        assert_eq!(placed.counts[0], 3);
+        // The café, the bakery, the hairdresser and the restaurant face
+        // the street.
+        assert_eq!(placed.counts[1], 4);
+        let mut names: Vec<&str> = placed.letterings.iter().map(|l| l.text.as_str()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["Auberge du Pont", "Boulangerie Martin", "Café de la Place"]
+        );
+        // A board faces the street: its text is turned towards the road.
+        let line = Line::of(&route);
+        for lettering in &placed.letterings {
+            let (d, _, away) = line.off(lettering.at.x, lettering.at.z).unwrap();
+            let looks = Quat::from_rotation_y(lettering.turn) * Vec3::Z;
+            assert!(
+                Vec2::new(looks.x, looks.z).dot(-Vec2::from(away)) > 0.6,
+                "{lettering:?}"
+            );
+            assert!(d < FRONT_M);
+        }
+    }
+
+    #[test]
+    fn nothing_stands_on_the_road() {
+        let route = village();
+        let placed = place(&route);
+        let line = Line::of(&route);
+        for corner in placed.still.corners() {
+            if let Some((d, k, _)) = line.off(corner.x, corner.z) {
+                assert!(d > route.half_width_at(k), "{corner} on the road");
+            }
+        }
+    }
+}

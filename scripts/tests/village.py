@@ -24,6 +24,8 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
   line; two fields; the village's name; the orthophotos of the square kilometres its houses stand in, the
   roofs dull as photos have them (a slate roof greyish blue, the roof terrace grey, the rest tiles);
+- OpenStreetMap's points of interest: a café, a bakery, a hairdresser and a restaurant in houses on the street, a
+  bench by the road, a picnic table in the meadow, drinking water by the church, a bench too far away, a post box;
 - a main railway of two electrified tracks from west to east, through the wood, over the ravine on a bridge
   the data give no heights to; a single track that crosses it, the road that is ridden and the road that leaves
   at a shallow angle, on the level; a line that is no longer used.
@@ -168,6 +170,18 @@ BUILDINGS = [
     (box(85, 6, 94, 14), "Indifférenciée", "Résidentiel", 5.5),
     (box(150, 60, 170, 75), "Indifférenciée", "Agricole", 7.0),
     (box(-5, -45, 15, -25), "Eglise", "Religieux", 14.0),
+]
+# OpenStreetMap's points of interest: what (node or way), where, its tags. The last bench is too far from the road.
+POIS = [
+    ("node", (-15.0, 9.0), {"amenity": "cafe", "name": "Café de la Place"}),
+    ("node", (15.0, -10.0), {"shop": "bakery", "name": "Boulangerie  Martin"}),
+    ("node", (75.0, -8.0), {"shop": "hairdresser"}),
+    ("way", (45.0, 7.0), {"amenity": "restaurant", "name": "Auberge du Pont", "building": "yes"}),
+    ("node", (120.0, 7.0), {"amenity": "bench"}),
+    ("node", (-160.0, 40.0), {"leisure": "picnic_table"}),
+    ("node", (5.0, -20.0), {"amenity": "drinking_water"}),
+    ("node", (0.0, 250.0), {"amenity": "bench"}),
+    ("node", (30.0, -30.0), {"amenity": "post_box"}),
 ]
 # What the land registry's files say of five of the houses (by their place in BUILDINGS): walls, roof, floors, the
 # year they stood by, and how high the roof rises above the gutter.
@@ -322,6 +336,13 @@ def build(directory, motorway=False):
     for e, n in orthophoto_squares():
         with open(os.path.join(cache, "ortho", f"{e}_{n}.tif"), "wb") as out: out.write(orthophoto(e, n))
     l93 = projection()
+    # OpenStreetMap's points of interest, as Overpass answers (`out center tags`): nodes, and a way by its centre.
+    elements = []
+    for n, (kind, at, tags) in enumerate(POIS):
+        lat, lon = unproject(l93, *lambert(*at))
+        where = {"lat": round(lat, 7), "lon": round(lon, 7)}
+        elements.append({"type": kind, "id": n + 1, **(where if kind == "node" else {"center": where}), "tags": tags})
+    write("osm-pois.json", json.dumps({"elements": elements}))
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')
