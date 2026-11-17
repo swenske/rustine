@@ -8,7 +8,7 @@
 //! stream, and at each end an abutment down to the bank.
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{PARAPET_M, PAVEMENT_UP_M, Route, Way, Ways};
+use rustine_world::{Line, PARAPET_M, PAVEMENT_UP_M, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::route::heading;
@@ -232,8 +232,16 @@ fn piers(
 /// Another road's bridge: its parapets on each side of its band (`half`
 /// its width, drawn `lift` above `points`), and where it stands well above
 /// the ground, its sides, its underside and its piers, lighter than the
-/// route's own.
-pub fn side_deck(m: &mut FlatMesh, route: &Route, points: &[Vec3], half: f32, lift: f32) {
+/// route's own; never a pier on the route's road (a motorway's deck over
+/// the cutting the route goes through under it).
+pub fn side_deck(
+    m: &mut FlatMesh,
+    route: &Route,
+    line: &Line,
+    points: &[Vec3],
+    half: f32,
+    lift: f32,
+) {
     let n = points.len();
     if n < 2 {
         return;
@@ -283,6 +291,14 @@ pub fn side_deck(m: &mut FlatMesh, route: &Route, points: &[Vec3], half: f32, li
                 let c = raised[j];
                 let ground = route.grid.height(c.x, c.z);
                 if c.y - 0.6 - ground < 2.0 {
+                    continue;
+                }
+                let on_the_road = line.off(c.x, c.z).is_some_and(|(d, k, _)| {
+                    d < route.half_width_at(k) + route.shoulder_at(k) + half * 0.6 + 1.0
+                });
+                if on_the_road {
+                    // The next point may stand clear of it.
+                    s = 25.0;
                     continue;
                 }
                 let along = Vec2::new(across[j].z, -across[j].x);
@@ -393,6 +409,33 @@ mod tests {
                     .any(|p| (p.x - end[0]).abs() < 0.5 && p.y < route.grid.height(p.x, p.z))
             });
             assert!(reaches, "no abutment at x = {}", end[0]);
+        }
+    }
+
+    #[test]
+    fn a_deck_over_the_road_stands_on_no_pier_on_it() {
+        // A motorway across the made-up road (along x, at z = 40), high
+        // over it, its points five metres apart: a pier every 25 m would
+        // stand on the road.
+        let route = made_up();
+        let line = Line::of(&route);
+        let points: Vec<Vec3> = (0..=16)
+            .map(|k| Vec3::new(60.0, 30.0, 15.0 + 5.0 * k as f32))
+            .collect();
+        let mut m = FlatMesh::new();
+        side_deck(&mut m, &route, &line, &points, 5.0, 0.0);
+        let piers: Vec<Vec3> = m
+            .faces()
+            .filter(|(_, color)| same(*color, rgb(PIER)))
+            .flat_map(|(corners, _)| corners)
+            .collect();
+        assert!(!piers.is_empty(), "no pier at all");
+        for p in &piers {
+            let (d, k, _) = line.off(p.x, p.z).unwrap();
+            assert!(
+                d > route.half_width_at(k) + route.shoulder_at(k),
+                "a pier on the road at {p}"
+            );
         }
     }
 

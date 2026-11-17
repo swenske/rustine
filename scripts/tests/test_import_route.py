@@ -24,10 +24,11 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported():
-    """The village's route as the importer writes it now: the bytes of the file, and what it printed."""
+def imported(motorway=False):
+    """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
+    `motorway`, the other village's."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory)
+        gpx, cache = village.build(directory, motorway)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -340,3 +341,55 @@ class TheImporter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnderAMotorway(unittest.TestCase):
+    """The other village: the road that is ridden goes under the motorway, which the data put on a bridge at the
+    height of the ground."""
+    @classmethod
+    def setUpClass(cls):
+        written, cls.log = imported(motorway=True)
+        cls.route = json.loads(written)
+
+    CLEAR, DECK = 4.5, 1.0
+
+    def test_the_road_goes_under_the_motorway_in_a_cutting(self):
+        line, base = self.route["line"], self.route["base"]
+        step = self.route["length"] / (len(line) - 1)
+        under = [k for k, p in enumerate(line) if village.MOTORWAY_X[0] - 6 <= p[0] <= village.MOTORWAY_X[1] + 6]
+        self.assertTrue(under)
+        for k in under:
+            x, z, y = line[k]
+            self.assertLess(y + base, village.ground(x, z) - self.CLEAR - self.DECK + 0.4, f"the road at x = {x} is not under the deck")
+        # Down to it and up again gently.
+        for k in range(max(under[0] - 40, 1), min(under[-1] + 40, len(line) - 1)):
+            grade = (line[k + 1][2] - line[k - 1][2]) / (2 * step)
+            self.assertLess(abs(grade), 0.065, f"{grade * 100:.1f} % at x = {line[k][0]}")
+        # Away from it, the road is where it was.
+        for k, (x, z, y) in enumerate(line):
+            if x < 100: self.assertAlmostEqual(y + base, village.ground(x, z), delta=1.0 if abs(x - village.RAVINE_X) > 40 else 12.0)
+        self.assertRegex(self.log, r"under a motorway at km 0\.\d\d: the route [4-7]\.\d m down, 4\.\d m under its deck")
+
+    def test_the_motorway_keeps_its_level_on_a_deck(self):
+        line, base = self.route["line"], self.route["base"]
+        motorway = [way for way in self.route["roads"] if way["kind"] == MOTORWAY]
+        decks = [way for way in motorway if "heights" in way]
+        # Each carriageway on a deck, in as many pieces as the data cut it in.
+        carriageways = {}
+        for way in decks:
+            carriageways.setdefault(round(way["points"][0][0]), []).extend(
+                (x, z, h + base) for (x, z), h in zip(way["points"], way["heights"]))
+        self.assertEqual(sorted(carriageways), list(village.MOTORWAY_X))
+        for points in carriageways.values():
+            points.sort(key=lambda p: p[1])
+            # Over the road, at the ground's level, clear of the road under it.
+            over = min(points, key=lambda p: off([q[:2] for q in line], p[0], p[1]))
+            self.assertAlmostEqual(over[2], village.ground(over[0], over[1]), delta=0.6)
+            road = min(line, key=lambda q: math.dist(q[:2], over[:2]))
+            self.assertGreater(over[2] - self.DECK - (road[2] + base), self.CLEAR - 0.4)
+            # Down to the ground as it was where it leaves the cutting, which it spans whole.
+            for end in (points[0], points[-1]):
+                self.assertAlmostEqual(end[2], village.ground(end[0], end[1]), delta=0.3)
+                self.assertGreater(off([q[:2] for q in line], end[0], end[1]), 15.0)
+        # Further away, on the ground.
+        self.assertTrue(any("heights" not in way and max(z for _, z in way["points"]) > 100 for way in motorway))

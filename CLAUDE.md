@@ -45,7 +45,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   over something well below its ends (over a stream in a pipe it is a
   road); its deck is the surface model's where that sees it, else as high
   as clears what it crosses (`deck_of`), and the road is moved near its
-  ends to meet it gently; a tunnel is never taken for a bridge. Every
+  ends to meet it gently; a tunnel is never taken for a bridge. A
+  motorway never crosses a road on the level: where the route meets one
+  (`Type autoroutier`, OSM's `motorway`) that is neither in a tunnel nor
+  on a bridge the ground dips under, the route goes under it in a
+  cutting, 4.5 m under a deck of 1 m, and the motorway keeps its level
+  on a deck over the cutting, whose piers the game never sets on the
+  route's road (`scripts/tests`' other village, `build(motorway=True)`). Every
   cell of water lies level, the bank sloping down to it. Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
   what a cache made before a source knew of something lacks is fetched

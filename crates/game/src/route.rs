@@ -1057,7 +1057,7 @@ pub fn ways(route: &Route) -> FlatMesh {
             band(&mut m, &points, false, -half, half, [lift, lift], |_| {
                 Some(color)
             });
-            crate::bridge::side_deck(&mut m, route, &points, half, lift);
+            crate::bridge::side_deck(&mut m, route, &line, &points, half, lift);
             continue;
         }
         // What of it is to be drawn, stretch by stretch, and whether each

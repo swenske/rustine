@@ -199,7 +199,7 @@ fn railway(
         |k| (!crossing(k)).then_some(ballast),
     );
     if bridge {
-        side_deck(m, route, points, half + 0.4, 0.0);
+        side_deck(m, route, line, points, half + 0.4, 0.0);
     } else {
         for side in [-1.0f32, 1.0] {
             let lifts = if side > 0.0 {

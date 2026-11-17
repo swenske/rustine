@@ -1,2 +1,2 @@
 A small map of the route, where it is presented and while riding (with you and the others on it), and a picture that says whether it is a road or a gravel route.
-Fixed: the equipment card that went to the top left corner while a route had the focus, and the buttons at the top cut short under the mouse.
+Fixed: the equipment card that went to the top left corner, the buttons at the top cut short under the mouse, and a lane that crossed a motorway rather than going under it.

@@ -26,6 +26,10 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
 - a main railway of two electrified tracks from west to east, through the wood, over the ravine on a bridge
   the data give no heights to; a single track that crosses it, the road that is ridden and the road that leaves
   at a shallow angle, on the level; a line that is no longer used.
+
+`build(directory, motorway=True)` makes another village, the same with a motorway: two carriageways from north
+to south that cross the road that is ridden near its end, "on a bridge" where they cross it, at the height of
+the ground, as the BD TOPO has it where the relief does not show the cutting the road goes through under them.
 """
 import array, ast, json, math, os, struct
 
@@ -122,6 +126,16 @@ ROADS = [
     ("footbridge beyond", "Sentier", [(-174, 60), (-187, 60), (-200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet", "position_par_rapport_au_sol": "1"}),
     ("path from the footbridge", "Sentier", [(-174, 60), (-140, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
 ]
+# The motorway of the other village: each carriageway in three pieces, the middle one "on a bridge" over the road.
+MOTORWAY_X = (330, 342)
+def carriageway(x, north_to_south):
+    pieces = [[(x, -35), (x, -20), (x, -5)], [(x, -5), (x, 7.5), (x, 20)], [(x, 20), (x, 100), (x, 200), (x, 290)]]
+    if not north_to_south: pieces = [list(reversed(piece)) for piece in reversed(pieces)]
+    return pieces
+MOTORWAY = [(f"motorway {x} {k}", "Type autoroutier", piece,
+             {"nombre_de_voies": 2, "largeur_de_chaussee": 10.5, "urbain": False, "importance": "1", "sens_de_circulation": "Sens direct",
+              "position_par_rapport_au_sol": "1" if piece[0][1] in (-5, 20) and piece[-1][1] in (-5, 20) else "0"})
+            for x, south in zip(MOTORWAY_X, (True, False)) for k, piece in enumerate(carriageway(x, south))]
 # The heights the data give a road's points: the ground's, but where they are said here (-1000: not known).
 HEIGHTS = {"tunnel": -1000.0, "bridge": -1000.0, "culvert": -1000.0, "footbridge": -1000.0, "footbridge beyond": -1000.0}
 STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)]
@@ -222,11 +236,11 @@ def looks(n):
             "altitude_minimale_toit": gutter, "altitude_maximale_toit": round(gutter + rise, 1)}
 
 
-def layers():
+def layers(motorway=False):
     return {
         "route": [feature({"nature": nature, "etat_de_l_objet": "En service", "position_par_rapport_au_sol": "0", **properties},
                           "LineString", [lambert(x, z) + [HEIGHTS.get(name, round(ground(x, z), 2))] for x, z in points])
-                  for name, nature, points, properties in ROADS],
+                  for name, nature, points, properties in ROADS + (MOTORWAY if motorway else [])],
         "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height, **looks(n)}, ring)
                      for n, (ring, nature, usage, height) in enumerate(BUILDINGS)],
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
@@ -281,8 +295,8 @@ def orthophoto(e, n):
     return head + struct.pack("<I", 0) + bytes(pixels)
 
 
-def build(directory):
-    """Writes the track and the cache into `directory`; returns (gpx, cache)."""
+def build(directory, motorway=False):
+    """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village."""
     cache = os.path.join(directory, "cache")
     os.makedirs(cache, exist_ok=True)
     w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
@@ -297,7 +311,7 @@ def build(directory):
             mnt.append(ground(x, z)); mns.append(ground(x, z) + canopy(x, z))
     write("mnt.bil", mnt.tobytes(), "wb")
     write("mns.bil", mns.tobytes(), "wb")
-    for name, features in layers().items(): write(f"{name}.json", json.dumps(features))
+    for name, features in layers(motorway).items(): write(f"{name}.json", json.dumps(features))
     os.makedirs(os.path.join(cache, "ortho"), exist_ok=True)
     for e, n in orthophoto_squares():
         with open(os.path.join(cache, "ortho", f"{e}_{n}.tif"), "wb") as out: out.write(orthophoto(e, n))

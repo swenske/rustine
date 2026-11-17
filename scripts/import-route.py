@@ -1197,6 +1197,83 @@ for at, span, clears, source, _ in spans_said:
     steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
     print(f"bridge at km {at[0] * step / 1000:.2f}, {span:.0f} m: {clears:.1f} m above what it crosses, heights from the {source}; "
           f"{steepest * 100:.1f} % at most within 120 m")
+# Under a motorway: one never meets another road on the level. Where the route crosses one (or a road built like
+# one) that the data neither put in a tunnel nor on a bridge the ground dips under (`give_decks` found none), the
+# route goes under it in a cutting, as deep as a lorry and a deck take, and the motorway keeps its own level on a
+# deck over the cutting. The data often put it "on a bridge" where the relief does not show the cutting (narrower
+# than its pixels); where they say nothing, it is so all the same. A motorway well below the route is one the
+# route goes over: left as it is.
+UNDER_CLEAR, UNDER_DECK = 4.5, 1.0                   # what passes under, and the deck's thickness
+CUT_FLAT, CUT_BLEND = ROAD_HALF + 3.0, ROAD_HALF + 16.0    # the cutting's floor and its sides, from the road's middle
+natural_ys = list(ys)
+crossings = []                                       # (route point, the motorway's level there, how far either way)
+for n, road in enumerate(roads_known):
+    if road["kind"] != 1 or road["above"] < 0: continue
+    if road["above"] > 0 and all(p[2] is not None for p in road["points"]): continue     # a deck of its own already
+    along = densify([p[:2] for p in road["points"]], 2.0)
+    before = None
+    for q, (x, z) in enumerate(along):
+        d, k, _, _, side = off_the_line(x, z)
+        if k < 0 or d > 8.0:
+            before = None; continue
+        if before is not None and before[1] != side and min(before[0], d) < 3.0 and bridge_at[k] is None and not decked[k]:
+            # Its level: the ground along it, beyond the route's own bench and what the relief saw of the cutting.
+            ground_by = [sample(MNT, *p) for p in along if 10.0 <= math.dist(p, (x, z)) <= 40.0]
+            if not ground_by: continue
+            level = sorted(ground_by)[len(ground_by) // 2]
+            if level < ys[k] - 2.0:
+                print(f"a motorway under the route at km {k * step / 1000:.2f}: left as it is"); continue
+            # How much of the route is under it: its width across the route, and a step more on each side.
+            (a, b), (c, e) = along[max(q - 1, 0)], pts[wrap(k + 1)]
+            ux, uz = x - a, z - b
+            vx, vz = c - pts[k][0], e - pts[k][1]
+            sine = abs(ux * vz - uz * vx) / ((math.hypot(ux, uz) * math.hypot(vx, vz)) or 1.0)
+            reach = (float(road["width"] or 9.0) / 2 + 3.0) / max(sine, 0.4)
+            crossings.append((k, level, math.ceil(reach / step)))
+        before = (d, side)
+underpasses = []                                     # (first, last point under it, its level)
+for k, level, reach in sorted(crossings):
+    # The two carriageways of one motorway are one passage under it.
+    if underpasses and (k - reach) - underpasses[-1][1] <= 20:
+        lo, hi, was = underpasses[-1]
+        underpasses[-1] = (lo, max(hi, k + reach), max(was, level))
+    else:
+        underpasses.append((k - reach, k + reach, level))
+if not closed: underpasses = [(max(lo, 0), min(hi, count_pts - 1), level) for lo, hi, level in underpasses]
+level_at = {}                                        # route point -> the level of the motorway it goes under
+for lo, hi, level in underpasses:
+    floor = level - UNDER_DECK - UNDER_CLEAR
+    for i in range(lo, hi + 1): ys[wrap(i)] = min(ys[wrap(i)], floor)
+    # Down to it and up again as the road comes to a bridge, but only ever down: over the fewest metres (36 to
+    # 204) that keep it under 6 %, or the gentlest, stopping short of a bridge or another passage.
+    for end, outward in ((wrap(lo), -1), (wrap(hi), 1)):
+        gap = ys[end] - natural_ys[end]
+        if gap >= -0.01: continue
+        def lowered_by(reach):
+            out, whole = [], True
+            for i in range(1, math.ceil(reach / step) + 2):
+                q = end + outward * i
+                if not closed and not 0 <= q < count_pts: break
+                q %= count_pts
+                if bridge_at[q] is not None or any(l <= q <= h for l, h, _ in underpasses):
+                    whole = False; break
+                y = min(ys[q], ys[q] + (gap * (1 - ramp(i * step / reach)) if i * step < reach else 0.0))
+                out.append((q, y))
+            grades = [abs(b - a) / step for a, b in zip([ys[end]] + [y for _, y in out], [y for _, y in out])]
+            return out, max(grades, default=0.0), whole
+        tries = [lowered_by(float(reach)) for reach in range(36, 205, 12)]
+        whole = [t for t in tries if t[2]] or tries
+        best = next((t for t in whole if t[1] <= 0.06), min(whole, key=lambda t: t[1]))
+        for q, y in best[0]: ys[q] = y
+for lo, hi, level in underpasses:
+    for i in range(lo - 60, hi + 61):
+        q = wrap(i)
+        if natural_ys[q] - ys[q] > 0.3: level_at[q] = max(level_at.get(q, level), level)
+    middle = wrap((lo + hi) // 2)
+    near = [wrap(lo + j) for j in range(-30, hi - lo + 30)]
+    steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
+    print(f"under a motorway at km {middle * step / 1000:.2f}: the route {natural_ys[middle] - ys[middle]:.1f} m down, "
+          f"{level - UNDER_DECK - ys[middle]:.1f} m under its deck; {steepest * 100:.1f} % at most within 120 m")
 climb = sum(max(0.0, ys[(i + 1) % len(ys)] - ys[i]) for i in range(len(ys) - (0 if closed else 1)))
 grades = [(ys[(i + 1) % len(ys)] - ys[i - 1]) / (2 * step) for i in (range(len(ys)) if closed else range(1, len(ys) - 1))]
 print(f"route: {LENGTH/1000:.2f} km, {len(pts)} points, {min(ys):.0f}..{max(ys):.0f} m, climb {climb:.0f} m, steepest {max(grades)*100:.1f} % up / {min(grades)*100:.1f} % down, {sum(1 for b in bridge_at if b is not None)} points on bridges")
@@ -1223,8 +1300,10 @@ benched = 0
 for j, i in close_to_the_route(BLEND, NX + 1, NZ + 1):
     x, z = X0 + i * CELL, Z0 + j * CELL
     d, k = route_distance(x, z, 2)
-    if d < BLEND and bridge_at[k] is None:
-        t = 0.0 if d <= FLAT else (d - FLAT) / (BLEND - FLAT)
+    # Under a motorway, a cutting: a narrow floor, and its sides up to the ground as it was.
+    flat, blend = (CUT_FLAT, CUT_BLEND) if k in level_at else (FLAT, BLEND)
+    if d < blend and bridge_at[k] is None:
+        t = 0.0 if d <= flat else (d - flat) / (blend - flat)
         t = t * t * (3 - 2 * t)
         heights[j * (NX + 1) + i] = (ys[k] - 0.12) * (1 - t) + heights[j * (NX + 1) + i] * t
         benched += 1
@@ -1568,6 +1647,41 @@ for ring in cemeteries:
 print(f"cemeteries: {cypresses} cypresses along their walls")
 
 # ---------------------------------------------------------------- the other roads, the streams, what stands out
+def over_the_cutting(piece):
+    """A motorway's piece, in parts: on the ground, or on a deck over a cutting the route goes under (with its
+    heights: its level over the cutting's floor, the ground as it was where the cutting's sides meet it). Parts
+    share their ends; one too short to be drawn on its own goes with the deck beside it."""
+    flat = [p[:2] for p in piece]
+    dense = densify(flat, 4.0) if len(flat) > 1 else flat
+    marks = [route_distance(x, z) for x, z in dense]
+    over = [k in level_at and d < CUT_BLEND + 3.0 for d, k in marks]
+    if not any(over): return [(piece, None)]
+    def height(at):
+        (x, z), (d, k) = dense[at], marks[at]
+        if k not in level_at: return sample(MNT, x, z)
+        w = min(max((d - CUT_FLAT) / (CUT_BLEND + 3.0 - CUT_FLAT), 0.0), 1.0)
+        w = w * w * (3 - 2 * w)
+        return level_at[k] * (1 - w) + sample(MNT, x, z) * w
+    runs, i = [], 0
+    while i < len(dense):
+        j = i
+        while j < len(dense) and over[j] == over[i]: j += 1
+        runs.append([i, j, over[i]])
+        i = j
+    for r, run in enumerate(runs):
+        length = sum(math.dist(dense[q], dense[q + 1]) for q in range(run[0], run[1] - 1)) + 4.0
+        if not run[2] and length < 8.0 and (r > 0 or r + 1 < len(runs)): run[2] = True
+    parts = []
+    for i, j, deck in runs:
+        if parts and parts[-1][2] == deck: parts[-1][1] = j
+        else: parts.append([i, j, deck])
+    out = []
+    for i, j, deck in parts:
+        a, b = max(i - 1, 0), min(j + 1, len(dense))          # each part shares its ends with the next
+        points = [(x, z, None) for x, z in dense[a:b]]
+        out.append((points, [height(q) for q in range(a, b)] if deck else None))
+    return out
+
 roads, dropped = [], 0
 ridden = set(along_road)
 for n, road in enumerate(roads_known):
@@ -1612,10 +1726,12 @@ for n, road in enumerate(roads_known):
         kept.append([dense[q] for q in reversed(before or [])] + dense[i:j] + [dense[q] for q in after or []])
     if len(kept) == 1 and len(pieces) == 1: kept = [road["points"]]             # untouched: as it was given
     if len(kept) < len(pieces): dropped += 1
-    for piece in kept:
+    kept = [(piece, [p[2] for p in piece] if own else None) for piece in kept]
+    if kind == 1 and level_at and not own: kept = [part for piece, _ in kept for part in over_the_cutting(piece)]
+    for piece, own_heights in kept:
         if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
         way = {"kind": kind, "width": width, "points": [[round(p[0], 1), round(p[1], 1)] for p in piece]}
-        if own: way["heights"] = [round(p[2] - BASE, 2) for p in piece]
+        if own_heights: way["heights"] = [round(h - BASE, 2) for h in own_heights]
         if kind < 2:
             # What is known of a road, and only that: a game takes the rest as it always did.
             if road["lanes"]: way["lanes"] = int(road["lanes"])
