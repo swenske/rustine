@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.34.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.33.0...v0.34.0) (2026-11-17)
+
+### Features
+
+* a board that counts the laps, on a loop and at the velodrome ([b5d2119](https://gitlab.sw-servers.net/swenske/rustine/commit/b5d2119657eb30def3f45db2c1d6408b4d41f4bb))
+* an inspection mode, to look a route over ([590bef2](https://gitlab.sw-servers.net/swenske/rustine/commit/590bef2f01112f8fb209576c6cd4dee2f0b184c4))
+* life by the lakes: boats, swans, anglers, a beach by day and a fire at night ([eb0ff8b](https://gitlab.sw-servers.net/swenske/rustine/commit/eb0ff8b3fda4a067ad9ff8bc0c44ee5cc96ad4ee))
+* rabbits dash into their burrows, eyes shine in the woods at night ([54a2c34](https://gitlab.sw-servers.net/swenske/rustine/commit/54a2c347a5dfd1f9f5931e0d0699af00769df374))
+* trees without their leaves in autumn and winter, dead leaves on the paths ([76d3cc3](https://gitlab.sw-servers.net/swenske/rustine/commit/76d3cc3bd2d698456762071e478b4b64b40e6636))
+
+### Bug Fixes
+
+* an interchange's slip roads meet its roundabouts, a pylon keeps off the road ([66913c1](https://gitlab.sw-servers.net/swenske/rustine/commit/66913c1dd31221715b402b5eb5ba7bece39c4f5e))
+* crossroads as they are: no pavement across a street, no path on a road ([9dcfb2a](https://gitlab.sw-servers.net/swenske/rustine/commit/9dcfb2a18864cdb3596d1a5dd9abe41cc7d34969))
+* no tree stands in a house ([315d728](https://gitlab.sw-servers.net/swenske/rustine/commit/315d728d44da714c8953855959474db40fffa02c))
+* progress bars move in place, the page is not built again ([b6cad39](https://gitlab.sw-servers.net/swenske/rustine/commit/b6cad3922d0594174542260a71b519da833e8b28))
+
 ## [0.33.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.32.0...v0.33.0) (2026-11-17)
 
 ### Features
