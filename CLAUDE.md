@@ -148,8 +148,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   whether an address has an account (same answer, and a mail to its
   owner); tokens sent by mail sit in the URL fragment and are used by a
   POST, never by opening the link; the website's session is a cookie that
-  only this site's own pages can use (`extract.rs`). The mails are French
-  plain text, in `mail.rs`. Web pages put what people typed in the page
+  only this site's own pages can use (`extract.rs`). The mails (`mail.rs`),
+  in the reader's language, are plain text and the same in HTML in the
+  website's colours with its logo (`assets/mail-logo.png`, made by
+  `scripts/make-icons.sh`), what people typed escaped; each has its own
+  `Message-ID`. Web pages put what people typed in the page
   as text (`textContent`), never as HTML.
   `directory.rs` is the directory of instances (`--directory`): read by
   anyone, proposed to by this server's players, decided by its

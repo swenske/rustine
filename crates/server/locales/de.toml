@@ -269,6 +269,9 @@ listed = "im Verzeichnis"
 rejected = "abgelehnt"
 suspended = "ausgesetzt"
 
+[mail.common]
+open = "Seite öffnen"
+
 [mail.verify]
 subject = "{instance}: Bestätige deine E-Mail-Adresse"
 body = """

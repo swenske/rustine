@@ -1,6 +1,8 @@
 //! The mails the server sends: an address to verify, an account approved,
-//! a password to reset. Plain text, in the language of whoever reads them
-//! (`locales/`, the `mail` texts).
+//! a password to reset. In the language of whoever reads them (`locales/`,
+//! the `mail` texts), as plain text and, beside it, in the colours of the
+//! website with the logo (`html_of`); each with its own `Message-ID`, which
+//! a mail without is marked down for.
 //!
 //! Mails go through a queue and are sent in the background, a few tries
 //! each. Without an SMTP server (development), they are written to the log
@@ -12,8 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use lettre::message::Mailbox;
-use lettre::message::header::ContentType;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use tokio::sync::mpsc;
@@ -32,8 +33,23 @@ const TRIES: u32 = 3;
 pub struct Mail {
     pub to: String,
     pub subject: String,
+    /// As plain text.
     pub body: String,
+    /// The same in HTML, in the website's colours, its logo the inline
+    /// image `cid:logo`.
+    pub html: String,
 }
+
+/// The logo at the top of a mail (`scripts/make-icons.sh`).
+const LOGO: &[u8] = include_bytes!("../assets/mail-logo.png");
+
+/// The website's colours (`web/theme.css`).
+const SKY: &str = "#f2dcb3";
+const PAPER: &str = "#fbf5ea";
+const INK: &str = "#2b2d42";
+const ACCENT: &str = "#e76f51";
+const MUTED: &str = "#8d867a";
+const FONT: &str = "Ubuntu,'Segoe UI',Helvetica,Arial,sans-serif";
 
 enum Sink {
     Queue(mpsc::Sender<Mail>),
@@ -128,13 +144,102 @@ fn transport(url: &str, hello: &str) -> Result<AsyncSmtpTransport<Tokio1Executor
 
 fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
     let to: Mailbox = mail.to.parse().context("bad recipient")?;
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
+    let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let logo = Attachment::new_inline("logo".to_string())
+        .body(LOGO.to_vec(), "image/png".parse().context("PNG type")?);
     Message::builder()
         .from(from.clone())
         .to(to)
         .subject(&mail.subject)
-        .header(ContentType::TEXT_PLAIN)
-        .body(mail.body.clone())
+        // In the sender's domain, as the rest of what says who sent it.
+        .message_id(Some(format!("<{id}@{}>", from.email.domain())))
+        .multipart(
+            MultiPart::alternative()
+                .singlepart(SinglePart::plain(mail.body.clone()))
+                .multipart(
+                    MultiPart::related()
+                        .singlepart(SinglePart::html(mail.html.clone()))
+                        .singlepart(logo),
+                ),
+        )
         .context("cannot build the mail")
+}
+
+/// Text made fit to stand in HTML.
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// A line of text in HTML: its links coral and clickable.
+fn line_of(text: &str) -> String {
+    text.split(' ')
+        .map(|word| {
+            if word.starts_with("https://") || word.starts_with("http://") {
+                format!(
+                    "<a href=\"{0}\" style=\"color:{ACCENT};\">{0}</a>",
+                    escape(word)
+                )
+            } else {
+                escape(word)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A mail's text in HTML, in the website's colours: its logo and the
+/// instance's name, its paragraphs on paper over the sky, a link alone on
+/// its line a coral button (`open` written on it, the address under it),
+/// and at the foot what the plain text ends with.
+fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) -> String {
+    let paragraphs: String = text
+        .trim()
+        .split("\n\n")
+        .map(|paragraph| {
+            let paragraph = paragraph.trim();
+            if !paragraph.contains(char::is_whitespace)
+                && (paragraph.starts_with("https://") || paragraph.starts_with("http://"))
+            {
+                let link = escape(paragraph);
+                format!(
+                    "<p style=\"margin:24px 0;\"><a href=\"{link}\" style=\"display:inline-block;\
+                     background:{ACCENT};color:#ffffff;font-weight:bold;text-decoration:none;\
+                     padding:12px 24px;border-radius:10px;\">{}</a><br>\
+                     <span style=\"font-size:12px;color:{MUTED};word-break:break-all;\">{link}</span></p>",
+                    escape(open)
+                )
+            } else {
+                let lines: Vec<String> = paragraph.lines().map(line_of).collect();
+                format!("<p style=\"margin:0 0 16px;\">{}</p>", lines.join("<br>"))
+            }
+        })
+        .collect();
+    let (instance, site_shown) = (escape(instance), escape(site));
+    format!(
+        "<!doctype html>\n<html><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title></head>\
+         <body style=\"margin:0;padding:0;background:{SKY};\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" \
+         style=\"background:{SKY};\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" \
+         style=\"max-width:560px;background:{PAPER};border-radius:16px;\">\
+         <tr><td style=\"padding:28px 32px 8px;\">\
+         <img src=\"cid:logo\" width=\"44\" height=\"44\" alt=\"\" \
+         style=\"vertical-align:middle;border:0;\">\
+         <span style=\"vertical-align:middle;padding-left:12px;font:bold 24px {FONT};\
+         color:{INK};\">{instance}</span></td></tr>\
+         <tr><td style=\"padding:12px 32px 16px;font:16px/1.5 {FONT};color:{INK};\">\
+         {paragraphs}</td></tr></table>\
+         <p style=\"margin:16px 0 0;font:13px {FONT};color:{MUTED};\">{instance} · \
+         <a href=\"{site_shown}\" style=\"color:{MUTED};\">{site_shown}</a></p>\
+         </td></tr></table></body></html>\n",
+        title = escape(subject),
+    )
 }
 
 async fn deliver(transport: &AsyncSmtpTransport<Tokio1Executor>, from: &Mailbox, mail: &Mail) {
@@ -213,15 +318,13 @@ impl Texts<'_> {
         let mut all = vec![value("instance", &self.instance)];
         all.extend_from_slice(values);
         let text = |part: &str| i18n::format(self.lang, &format!("mail.{kind}.{part}"), &all);
+        let (subject, body) = (text("subject"), text("body"));
+        let open = i18n::format(self.lang, "mail.common.open", &[]);
         Mail {
             to: to.to_string(),
-            subject: text("subject"),
-            body: format!(
-                "{}\n\n-- \n{} · {}\n",
-                text("body"),
-                self.instance,
-                self.site
-            ),
+            html: html_of(&subject, &body, self.instance, self.site, &open),
+            body: format!("{body}\n\n-- \n{} · {}\n", self.instance, self.site),
+            subject,
         }
     }
 
@@ -427,13 +530,48 @@ mod tests {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("From: Rustine <rustine@example.org>"));
         assert!(text.contains("To: lea@example.org"));
+        // Its own name, in the sender's domain, never two alike.
+        let id = |text: &str| {
+            text.lines()
+                .find(|l| l.starts_with("Message-ID: <"))
+                .map(str::to_string)
+        };
+        let first = id(&text).expect("a Message-ID");
+        assert!(first.ends_with("@example.org>"), "{first}");
+        let again = message(&from, &mail).unwrap().formatted();
+        assert_ne!(id(&String::from_utf8_lossy(&again)), Some(first));
+        // The text, and beside it the page with its logo.
+        assert!(text.contains("multipart/alternative"));
         assert!(text.contains("Content-Type: text/plain; charset=utf-8"));
+        assert!(text.contains("Content-Type: text/html; charset=utf-8"));
+        assert!(text.contains("Content-ID: <logo>"));
+        assert!(text.contains("Content-Type: image/png"));
         // A recipient that is not an address never becomes a header.
         let bad = Mail {
             to: "lea@example.org\r\nBcc: x@example.org".into(),
             ..mail
         };
         assert!(message(&from, &bad).is_err());
+    }
+
+    #[test]
+    fn a_mail_in_html_is_the_text_in_the_website_s_colours() {
+        let mail = TEXTS.verify("lea@example.org", "<Léa>", "TOKEN");
+        let html = &mail.html;
+        assert!(html.contains("background:#f2dcb3") && html.contains("background:#fbf5ea"));
+        assert!(html.contains("src=\"cid:logo\""));
+        // The link alone on its line: a button, its address under it.
+        let link = "https://rustine.example.org/fr/verify#token=TOKEN";
+        assert!(html.contains(&format!("<a href=\"{link}\" style=\"display:inline-block;")));
+        assert!(html.contains(">Ouvrir la page</a>"));
+        // What a player typed is text, never HTML.
+        assert!(html.contains("Bonjour &lt;Léa&gt;,") && !html.contains("<Léa>"));
+        // A link within a sentence: a link.
+        let again = TEXTS.already_registered("lea@example.org");
+        assert!(again.html.contains(
+            "<a href=\"https://rustine.example.org/fr/reset\" style=\"color:#e76f51;\">"
+        ));
+        assert!(html.contains("Rustine · <a href=\"https://rustine.example.org\""));
     }
 
     #[test]

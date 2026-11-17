@@ -275,6 +275,9 @@ listed = "dans l'annuaire"
 rejected = "refusé"
 suspended = "suspendu"
 
+[mail.common]
+open = "Ouvrir la page"
+
 [mail.verify]
 subject = "{instance} : confirme ton adresse e-mail"
 body = """

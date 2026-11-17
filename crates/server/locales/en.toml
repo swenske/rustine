@@ -269,6 +269,9 @@ listed = "in the directory"
 rejected = "declined"
 suspended = "suspended"
 
+[mail.common]
+open = "Open the page"
+
 [mail.verify]
 subject = "{instance}: confirm your e-mail address"
 body = """
