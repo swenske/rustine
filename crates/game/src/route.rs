@@ -191,6 +191,8 @@ impl Nearness {
 /// for what stands close to the road.
 pub struct Corridor {
     points: Vec<Vec2>,
+    /// The height of the road at each point.
+    heights: Vec<f32>,
     closed: bool,
     /// The segments that pass through each square of ground.
     squares: HashMap<(i32, i32), Vec<u32>>,
@@ -211,6 +213,7 @@ impl Corridor {
         let points: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
         let mut corridor = Self {
             points,
+            heights: route.line.iter().map(|p| p[2]).collect(),
             closed: route.closed,
             squares: HashMap::new(),
         };
@@ -252,6 +255,30 @@ impl Corridor {
             }
         }
         nearest
+    }
+
+    /// How high the road's middle line is where it is nearest to `p`,
+    /// when that is no further than `reach`.
+    fn height_near(&self, p: Vec2, reach: f32) -> Option<f32> {
+        let (i, j) = Self::square(p);
+        let mut nearest: Option<(f32, f32)> = None;
+        for di in -1..=1 {
+            for dj in -1..=1 {
+                for k in self.squares.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let k = *k as usize;
+                    let (a, b) = self.segment(k);
+                    let along = b - a;
+                    let t = ((p - a).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                    let away = p.distance(a + along * t);
+                    if away <= reach && nearest.is_none_or(|(d, _)| away < d) {
+                        let (ha, hb) =
+                            (self.heights[k], self.heights[(k + 1) % self.heights.len()]);
+                        nearest = Some((away, ha + (hb - ha) * t));
+                    }
+                }
+            }
+        }
+        nearest.map(|(_, height)| height)
     }
 
     /// Whether `p` is on the road or its shoulders, or within `margin`
@@ -1554,10 +1581,26 @@ pub const GLASS: u32 = 0x3f4c5a;
 /// The windows, shutters and door of a wall from `from` to `to` (at the
 /// foot of the wall), `tall` high, seen from the side `out` points to.
 pub fn openings(m: &mut FlatMesh, from: Vec3, to: Vec3, tall: f32, out: Vec3, kind: u8, n: u32) {
-    openings_in(m, from, to, tall, out, kind, n, &Facade::UNKNOWN);
+    openings_in(m, from, to, tall, out, kind, n, &Facade::UNKNOWN, None);
 }
 
-/// The same, as a house's `Facade` has them.
+/// How high the ground is at a point `(x, z)`.
+pub type Ground<'a> = &'a dyn Fn(f32, f32) -> f32;
+
+/// How far above the ground in front of it a window's sill has to be:
+/// lower, it would be in the ground.
+const ABOVE_GROUND_M: f32 = 0.25;
+/// How far a door's foot may be under the ground in front of it: a step
+/// down.
+const DOOR_UNDER_M: f32 = 0.3;
+/// How far from the road's middle line the street in front of a house is
+/// the road's height, its pavement's.
+const STREET_M: f32 = 7.0;
+
+/// The same, as a house's `Facade` has them. A house on a slope stands on
+/// the lowest of its ground (`ground`, when it is known): on its uphill
+/// side, what would be in the ground is not there, as on a house whose
+/// ground floor is half in the slope.
 #[allow(clippy::too_many_arguments)]
 pub fn openings_in(
     m: &mut FlatMesh,
@@ -1568,6 +1611,7 @@ pub fn openings_in(
     kind: u8,
     n: u32,
     facade: &Facade,
+    ground: Option<Ground<'_>>,
 ) {
     let length = from.distance(to);
     let along = (to - from) / length.max(1e-3);
@@ -1580,6 +1624,16 @@ pub fn openings_in(
             let b = a + along * width;
             m.quad_facing(a, b, b + Vec3::Y * height, a + Vec3::Y * height, out, color);
         };
+    // Whether the ground in front of an opening `width` wide, `centre`
+    // along the wall, rises above `line` (over the wall's foot).
+    let above = |centre: f32, line: f32, width: f32| {
+        ground.is_some_and(|ground| {
+            [-0.5, 0.0, 0.5].iter().any(|k| {
+                let at = from + along * (centre + k * width) + out * 0.6;
+                ground(at.x, at.z) > from.y + line
+            })
+        })
+    };
     let church = matches!(kind, Building::CHURCH | Building::CHAPEL);
     let (spacing, width, height, storey) = if church {
         (5.0, 0.9, (tall * 0.5).min(4.5), tall)
@@ -1626,7 +1680,12 @@ pub fn openings_in(
                 continue;
             }
             if level == 0 && door_at == Some(column) {
-                pane(m, centre, 0.4, 1.0, 2.1, door);
+                if !above(centre, 0.4 + DOOR_UNDER_M, 1.0) {
+                    pane(m, centre, 0.4, 1.0, 2.1, door);
+                }
+                continue;
+            }
+            if above(centre, foot - ABOVE_GROUND_M, width) {
                 continue;
             }
             if let Some(frame) = facade.dressing.filter(|_| !church) {
@@ -1700,6 +1759,18 @@ pub fn triangles_of(outline: &[Vec2]) -> Vec<[Vec2; 3]> {
         out.push([ring[0], ring[1], ring[2]]);
     }
     out
+}
+
+/// The ground in front of a house's walls: the land's, and in a street the
+/// road's and its pavement's, when they are higher.
+fn ground_of<'a>(g: &'a Grid, road: &'a Corridor) -> impl Fn(f32, f32) -> f32 + 'a {
+    move |x, z| {
+        let land = g.height(x, z);
+        match road.height_near(Vec2::new(x, z), STREET_M) {
+            Some(street) => land.max(street + PAVEMENT_UP_M),
+            None => land,
+        }
+    }
 }
 
 /// A building. One whose outline is close to a rectangle is a house of
@@ -1883,6 +1954,7 @@ pub fn building(
                     b.0,
                     n + k as u32,
                     &facade,
+                    Some(&ground_of(g, road)),
                 );
             }
         }
@@ -1941,7 +2013,17 @@ pub fn building(
             let out = ((low[k] + low[l]) / 2.0 - inside)
                 .with_y(0.0)
                 .normalize_or(Vec3::X);
-            openings_in(m, low[k], low[l], tall, out, b.0, n + k as u32, &facade);
+            openings_in(
+                m,
+                low[k],
+                low[l],
+                tall,
+                out,
+                b.0,
+                n + k as u32,
+                &facade,
+                Some(&ground_of(g, road)),
+            );
         }
     }
     if styled && rise == 0.0 {
@@ -2954,6 +3036,73 @@ impl World {
 #[allow(dead_code)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn no_window_is_in_the_ground_of_a_house_on_a_slope() {
+        // A wall 20 m long, two floors high, its foot where the house
+        // stands (0.4 m under its lowest ground), looking south.
+        let (from, to, out) = (
+            Vec3::new(0.0, -0.4, 0.0),
+            Vec3::new(20.0, -0.4, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        );
+        let glass = rgb(GLASS);
+        let panes = |ground: Option<Ground<'_>>| {
+            let mut m = FlatMesh::default();
+            openings_in(
+                &mut m,
+                from,
+                to,
+                6.5,
+                out,
+                Building::HOUSE,
+                5,
+                &Facade::UNKNOWN,
+                ground,
+            );
+            m.faces_of(glass, |_| true)
+        };
+        // On level ground, the windows of old, and the door.
+        let level = panes(Some(&|_, _| 0.0));
+        assert_eq!(
+            level.triangle_count(),
+            panes(None).triangle_count(),
+            "level ground changes nothing"
+        );
+        // Doors stay where they were on level ground, as many as before.
+        let doors = |ground: Option<Ground<'_>>, n: u32| {
+            let mut m = FlatMesh::default();
+            openings_in(
+                &mut m,
+                from,
+                to,
+                6.5,
+                out,
+                Building::HOUSE,
+                n,
+                &Facade::UNKNOWN,
+                ground,
+            );
+            m.faces_of(rgb(0x6b4a34), |_| true).triangle_count()
+        };
+        let with_a_door = (0..20).filter(|n| doors(None, *n) > 0).count();
+        assert!(with_a_door > 5, "{with_a_door} walls with a door");
+        for n in 0..20 {
+            assert_eq!(doors(Some(&|_, _| 0.0), n), doors(None, n), "wall {n}");
+        }
+        // The ground rises 3 m along the wall: the ground floor's windows
+        // where the slope is above them are not there, the others are.
+        let slope = |x: f32, _: f32| x * 0.15;
+        let sloped = panes(Some(&slope));
+        assert!(sloped.triangle_count() < level.triangle_count());
+        assert!(sloped.triangle_count() > level.triangle_count() / 2);
+        // Every pane's foot is above the ground in front of it.
+        for (corners, _) in sloped.faces() {
+            let foot = corners.iter().map(|c| c.y).fold(f32::MAX, f32::min);
+            let x = corners.iter().map(|c| c.x).sum::<f32>() / 3.0;
+            assert!(foot > slope(x, 0.0), "a pane under the ground at x {x}");
+        }
+    }
 
     #[test]
     fn an_outline_is_cut_into_triangles_that_cover_it() {

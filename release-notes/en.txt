@@ -1,3 +1,3 @@
 Ride together on every route now, not only at the velodrome. New Community tab: follow other riders (they accept first), see their rides and give them kudos; in the locker, say which country you are from.
-On the rivers, barges under way and others moored at the bank, and on summer days motorboats and jet skis.
-An “Import into Garmin Connect” button on a ride's screen. From the first start, the trainer follows the grade of the road, at 50 %. A heart rate monitor that stops sending is asked again, then reported with what to do.
+From the first start, the trainer follows the grade, at 50 %. A heart rate monitor that stops sending is asked again, then reported with what to do. The mouse pointer hides by itself, and the home page has big buttons to the routes and the rides.
+Fixed: the trainer's difficulty shows as soon as the slider moves, and no more windows half in the ground.

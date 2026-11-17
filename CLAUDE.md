@@ -79,7 +79,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   its walls by what they are made of and its roof as it was seen (else
   by its material), gives it its real roof (flat, two
   slopes, or hipped on a recent house), as many rows of windows as it
-  has floors, windows of its era, and a chimney if it is old. A building
+  has floors (none whose sill the ground in front of it, or the street's
+  pavement, would cover: a house stands on the lowest of its ground),
+  windows of its era, and a chimney if it is old. A building
   nothing is known of is drawn as it always was.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). What the menus show of a route is its
