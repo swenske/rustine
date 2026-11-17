@@ -449,7 +449,24 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     slot.set_mouse_filter(godot::classes::control::MouseFilter::IGNORE);
     slot.set_meta(DEVICES_SLOT, &true.to_variant());
     d.add_child(&slot);
+    let looked_over = match &ride {
+        Action::Ride(Some(path)) => Some(path.clone()),
+        _ => None,
+    };
     d.add_child(&primary(t("menu.ride"), true, actions, ride));
+    // Or looked over, a place at a time, nothing kept.
+    if let Some(path) = looked_over {
+        let mut row = row();
+        row.add_child(&spring());
+        row.add_child(&link(
+            t("routes.inspect"),
+            15,
+            actions,
+            Action::Inspect(path),
+        ));
+        row.add_child(&spring());
+        d.add_child(&row);
+    }
     split.add_child(&details);
     b.add_child(&split);
     shell

@@ -31,6 +31,7 @@ use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
+use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
 use rustine_game::menus::tabs::Back;
@@ -168,6 +169,10 @@ pub struct RustineGame {
     /// Enter was pressed since the last frame. Told by its event, not by
     /// how the key is held: a press shorter than a frame counts too.
     entered: bool,
+    /// The route looked over rather than ridden, and what was asked of it
+    /// since the last frame (keys, a click on the profile).
+    inspection: Option<Inspection>,
+    inspect_asks: Vec<Ask>,
     /// When the log last said what the devices read.
     readings_at: f32,
     /// The graphics card, as its driver names it.
@@ -228,6 +233,8 @@ impl INode3D for RustineGame {
             held: [false; 4],
             moved: 0,
             entered: false,
+            inspection: None,
+            inspect_asks: Vec::new(),
             readings_at: 0.0,
             gpu: String::new(),
         }
@@ -352,6 +359,11 @@ impl INode3D for RustineGame {
                     .warm_up
                     .filter(|_| self.chosen.is_some())
                     .map(WarmUp::new);
+                // `--inspect`: the route looked over.
+                if self.args.inspect && self.chosen.is_some() {
+                    self.warm_up = None;
+                    self.inspection = Some(Inspection::default());
+                }
                 self.menus.screen = if self.chosen.is_some() && self.warm_up.is_none() {
                     Screen::Loading
                 } else {
@@ -425,6 +437,34 @@ impl INode3D for RustineGame {
     }
 
     fn unhandled_key_input(&mut self, event: Gd<InputEvent>) {
+        // Looking a route over: its own keys, held ones moving again.
+        if self.inspection.is_some()
+            && self.menus.screen == Screen::Ride
+            && !self.menus.ending
+            && let Ok(key) = event.clone().try_cast::<InputEventKey>()
+            && key.is_pressed()
+        {
+            let step = if key.is_shift_pressed() {
+                LONG_STEP_M
+            } else {
+                STEP_M
+            };
+            let ask = match key.get_keycode() {
+                Key::SPACE if !key.is_echo() => Some(Ask::Toggle),
+                Key::RIGHT => Some(Ask::By(step)),
+                Key::LEFT => Some(Ask::By(-step)),
+                Key::UP if !key.is_echo() => Some(Ask::Faster),
+                Key::DOWN if !key.is_echo() => Some(Ask::Slower),
+                _ => None,
+            };
+            if let Some(ask) = ask {
+                self.inspect_asks.push(ask);
+                if let Some(mut viewport) = self.base().get_viewport() {
+                    viewport.set_input_as_handled();
+                }
+                return;
+            }
+        }
         if let Ok(key) = event.try_cast::<InputEventKey>()
             && key.is_pressed()
             && !key.is_echo()
@@ -607,14 +647,31 @@ impl INode3D for RustineGame {
             Some(route) if riding => road_grade(route, self.session.road_m()),
             _ => 0.0,
         };
+        // Looking a route over is not riding it: the trainer is left alone
+        // as in a demo.
         self.devices.wish(trainer::wish(
             &self.config,
-            self.args.demo,
+            self.args.demo || self.inspection.is_some(),
             self.args.simulate_power,
             grade,
             self.devices.gear,
         ));
-        self.session.step(&input, route.as_deref(), riding, dt);
+        let inspected = route.as_ref().filter(|_| riding);
+        if let (Some(look), Some(route)) = (&mut self.inspection, inspected) {
+            if let Some(hud) = &mut self.hud {
+                self.inspect_asks
+                    .extend(hud.take_seek().map(|share| Ask::To(f64::from(share))));
+            }
+            let (length, closed) = (f64::from(route.length), route.closed);
+            let mut at = self.session.road_m();
+            for ask in std::mem::take(&mut self.inspect_asks) {
+                at = look.ask(ask, at, length, closed);
+            }
+            at = look.advance(at, length, closed, dt);
+            self.session.place(route, at, look.speed_mps(), dt);
+        } else {
+            self.session.step(&input, route.as_deref(), riding, dt);
+        }
         let (position, rotation, pose) = self.session.pose(route.as_deref(), riding, self.seconds);
         if riding {
             self.recorder.record(&self.session, route.as_deref());
@@ -834,6 +891,9 @@ impl INode3D for RustineGame {
         if let Some(warm_up) = &self.warm_up {
             hud.dark = hud.dark.max(warm_up.dark());
             hud.warm_up = warm_up.words(self.session.motion.distance_m);
+        }
+        if let Some(look) = &self.inspection {
+            hud.inspecting(look, self.session.road_m());
         }
         if let Some(view) = &mut self.hud {
             view.layer.set_visible(riding);
@@ -1155,9 +1215,10 @@ impl RustineGame {
         self.since_painted = PAINT_EVERY_S;
         self.signs.forget();
         self.eye = None;
-        // A warm-up is not kept, and ridden alone: its route is.
+        // A warm-up is not kept, and ridden alone: its route is. A route
+        // looked over is not kept either.
         let warming = self.warm_up.is_some() && route.is_none();
-        let keep = self.keeps_this_ride() && !warming;
+        let keep = self.keeps_this_ride() && !warming && self.inspection.is_none();
         self.recorder.start(
             keep,
             self.config.server.as_deref(),
@@ -1222,6 +1283,8 @@ impl RustineGame {
     /// the route's world gone, the velodrome back.
     fn leave_ride(&mut self) {
         self.warm_up = None;
+        self.inspection = None;
+        self.inspect_asks.clear();
         self.route_ready = false;
         self.route_failed = false;
         self.recorder.finish(
@@ -1300,7 +1363,17 @@ impl RustineGame {
             Action::Resend => m.resend(),
             Action::Forgot => open_page(&m.page("/reset")),
             Action::Administration => open_page(&m.page("/admin")),
+            Action::Inspect(path) => {
+                // As a ride, without a warm-up, to look the route over.
+                m.pick_road(Pick::Route(path.clone()), &self.found);
+                self.chosen = Some(path);
+                let page = self.menus.routes_page(self.args.demo);
+                self.warm_up = None;
+                self.inspection = Some(Inspection::default());
+                self.menus.ride(&page, true);
+            }
             Action::Ride(path) => {
+                self.inspection = None;
                 let route = path.is_some();
                 // What is ridden stays picked, for the next ride.
                 let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);

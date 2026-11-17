@@ -7,14 +7,19 @@
 //! across the bottom, the keys above it; the picture going dark at the
 //! end of a road. In the menus' look (`menus::ui`).
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use godot::builtin::{Color, PackedVector2Array, Side, Vector2};
 use godot::classes::control::{LayoutPreset, MouseFilter};
 use godot::classes::text_server::AutowrapMode;
 use godot::classes::{
-    CanvasLayer, ColorRect, Control, HBoxContainer, Label, Line2D, PanelContainer, Polygon2D,
+    CanvasLayer, ColorRect, Control, HBoxContainer, InputEvent, InputEventMouse,
+    InputEventMouseButton, InputEventMouseMotion, Label, Line2D, PanelContainer, Polygon2D,
     StyleBoxFlat, VBoxContainer,
 };
-use godot::obj::{Gd, NewAlloc, NewGd};
+use godot::global::{MouseButton, MouseButtonMask};
+use godot::obj::{EngineBitfield, Gd, NewAlloc, NewGd};
 use rustine_game::hud::{Figure, Hud, Map, Others, Profile};
 use rustine_game::map::Plan;
 
@@ -175,6 +180,9 @@ pub struct HudView {
     map_drawn: Option<(Plan, Gd<Control>)>,
     map_here: [Gd<Line2D>; 2],
     map_others: Vec<Gd<Line2D>>,
+    /// Looking a route over: where along it a click or a drag on the
+    /// profile asked to go, from 0 to 1.
+    seek: Rc<Cell<Option<f32>>>,
     bottom: Gd<PanelContainer>,
     bottom_text: Gd<Label>,
 }
@@ -301,6 +309,31 @@ impl HudView {
         let mut profile_area = Control::new_alloc();
         profile_area.set_custom_minimum_size(Vector2::new(0.0, PROFILE_HEIGHT));
         profile_area.set_mouse_filter(MouseFilter::IGNORE);
+        // A click on the profile, or a drag along it, while a route is
+        // looked over: there.
+        let seek: Rc<Cell<Option<f32>>> = Rc::default();
+        {
+            let (seek, area) = (seek.clone(), profile_area.clone());
+            profile_area
+                .signals()
+                .gui_input()
+                .connect(move |event: Gd<InputEvent>| {
+                    let held = if let Ok(click) = event.clone().try_cast::<InputEventMouseButton>()
+                    {
+                        click.get_button_index() == MouseButton::LEFT && click.is_pressed()
+                    } else if let Ok(drag) = event.clone().try_cast::<InputEventMouseMotion>() {
+                        drag.get_button_mask().ord() & MouseButtonMask::LEFT.ord() != 0
+                    } else {
+                        false
+                    };
+                    if let Ok(mouse) = event.try_cast::<InputEventMouse>()
+                        && held
+                    {
+                        let width = area.get_size().x.max(1.0);
+                        seek.set(Some((mouse.get_position().x / width).clamp(0.0, 1.0)));
+                    }
+                });
+        }
         let mut profile_mark = Line2D::new_alloc();
         profile_mark.set_width(2.0);
         profile_mark.set_default_color(rgb(ACCENT));
@@ -371,6 +404,7 @@ impl HudView {
             map_drawn: None,
             map_here,
             map_others: Vec::new(),
+            seek,
             bottom,
             bottom_text,
         }
@@ -400,11 +434,20 @@ impl HudView {
         let under_band = 18.0 + band_size.y + 12.0;
 
         let mut under = under_band;
-        self.warm_up.set_visible(hud.warm_up.is_some());
-        if let Some(text) = &hud.warm_up {
+        // A warm-up's laps, or where a route is looked over from.
+        let line = hud.warm_up.as_ref().or(hud.inspect.as_ref());
+        self.warm_up.set_visible(line.is_some());
+        if let Some(text) = line {
             self.warm_up_text.set_text(text);
             under += centred(&mut self.warm_up, under).y + 10.0;
         }
+        // The profile takes clicks only while a route is looked over.
+        self.profile_area
+            .set_mouse_filter(if hud.inspect.is_some() {
+                MouseFilter::STOP
+            } else {
+                MouseFilter::IGNORE
+            });
         self.brake.set_visible(hud.brake.is_some());
         if let Some(text) = &hud.brake {
             self.brake_text.set_text(text);
@@ -479,6 +522,11 @@ impl HudView {
                 floor - 10.0 - wanted.y,
             ));
         }
+    }
+
+    /// Where a click on the profile asked to go, since the last time.
+    pub fn take_seek(&mut self) -> Option<f32> {
+        self.seek.take()
     }
 
     /// The map: its lines drawn again for another route, the riders on

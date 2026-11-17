@@ -185,6 +185,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the track to the rider. Nothing of the laps is kept nor ridden with
   others: the ride recorded is the route's. `--demo --route F --warm-up
   N` shows it.
+  `inspect.rs` looks a route over rather than riding it ("Inspecter le
+  parcours" under "Rouler"): the rider set along the road
+  (`RideSession::place`), played at a chosen pace or paused, moved ten
+  or a hundred metres by the arrows or to any place by a click on the
+  HUD's profile, the distance in metres; nothing kept, nobody met, the
+  trainer left alone as in a demo. `--demo --route F --inspect` shows
+  it.
   `presence.rs` is riding together: a thread holds the connection during
   a ride, and each rider is carried from its last word to now. Looking at
   it takes two games logged in as two riders: debug builds go straight

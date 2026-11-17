@@ -11,6 +11,7 @@ use rustine_world::{Route, Surface};
 use crate::config::DEFAULT_WEIGHT_KG;
 use crate::devices::Devices;
 use crate::i18n::{number, t};
+use crate::inspect::Inspection;
 use crate::map::Plan;
 use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
@@ -103,6 +104,9 @@ pub struct Hud {
     pub brake: Option<String>,
     /// Where a warm-up stands (the game's to say).
     pub warm_up: Option<String>,
+    /// Where the route is looked over from, and how it plays
+    /// ([`Hud::inspecting`]).
+    pub inspect: Option<String>,
     pub others: Others,
     /// The Ride's controllers are asleep: what to do.
     pub controllers_asleep: Option<String>,
@@ -222,6 +226,7 @@ impl Hud {
             },
             brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
             warm_up: None,
+            inspect: None,
             others: others(session, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
                 .then(|| t("hud.controllers_asleep").to_string()),
@@ -230,6 +235,20 @@ impl Hud {
             map: route.and_then(|route| map(route, session, presence)),
             bottom: format!("{source}   ·   {hint}"),
         }
+    }
+}
+
+impl Hud {
+    /// Looking the route over rather than riding it: the distance in
+    /// metres, where the rider is and how it plays, and the keys for it.
+    pub fn inspecting(&mut self, inspection: &Inspection, road_m: f64) {
+        let name = t("hud.distance");
+        if let Some(distance) = self.band.line.iter_mut().find(|f| f.name == name) {
+            distance.value = number(road_m, 0);
+            distance.unit = "m".to_string();
+        }
+        self.inspect = Some(inspection.words(road_m));
+        self.bottom = t("hud.hint_inspect").to_string();
     }
 }
 
@@ -445,6 +464,30 @@ mod tests {
             None,
         );
         assert_eq!(names(&hud.band.west), ["CADENCE", "CARDIO"]);
+    }
+
+    #[test]
+    fn looking_a_route_over_says_metres() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let session = RideSession::default();
+        let mut hud = Hud::of(
+            &session,
+            &Devices::default(),
+            &Presence::default(),
+            Some(&route),
+            None,
+            false,
+            None,
+        );
+        hud.inspecting(&Inspection::default(), 432.6);
+        let distance = &hud.band.line[0];
+        assert_eq!(
+            (distance.value.as_str(), distance.unit.as_str()),
+            ("433", "m")
+        );
+        assert_eq!(hud.inspect.as_deref(), Some("Inspection · ⏸ 433 m"));
+        assert!(hud.bottom.contains("Espace"));
     }
 
     #[test]

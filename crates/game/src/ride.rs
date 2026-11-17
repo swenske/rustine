@@ -312,6 +312,30 @@ impl RideSession {
                 self.lateral_m = self.lateral_m.clamp(low, high);
             }
         }
+        self.animate(riding, dt);
+    }
+
+    /// Looking the route over (`crate::inspect`): the rider set `at`
+    /// metres along it, going at `speed_mps` (pedalling as if it were
+    /// ridden there), with no power, no physics and no dark.
+    pub fn place(&mut self, route: &Route, at: f64, speed_mps: f32, dt: f32) {
+        self.pass_from_m = 0.0;
+        self.back_since_s = None;
+        self.dark = 0.0;
+        self.motion.distance_m = at;
+        self.motion.speed_mps = speed_mps;
+        self.power_w = 0.0;
+        self.brake = 0.0;
+        self.cadence_rpm = if speed_mps > 0.5 { 85.0 } else { 0.0 };
+        self.grade = route.along(at).grade;
+        self.surface = route.surface(at);
+        let (low, high) = route::lines(route, at);
+        self.lateral_m = self.lateral_m.clamp(low, high);
+        self.animate(true, dt);
+    }
+
+    /// The legs, the cranks, the wheels and the foot down, `dt` later.
+    fn animate(&mut self, riding: bool, dt: f32) {
         // Legs: the real cadence when there is one; while the trainer has
         // not sent one yet, a plausible one as soon as the rider pushes.
         let wanted = if self.cadence_rpm > 0.0 {

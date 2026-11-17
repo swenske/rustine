@@ -61,6 +61,8 @@ pub enum Action {
     Forgot,
     /// The rides to ride: the velodrome (none), or a route's file.
     Ride(Option<PathBuf>),
+    /// A route's file, to look it over rather than ride it.
+    Inspect(PathBuf),
     /// A road of the list is picked: its details show (and the list,
     /// from the home page).
     Select(Pick),

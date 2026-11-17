@@ -1,0 +1,145 @@
+//! Looking a route over rather than riding it: the rider is set along the
+//! road, played forward at a chosen pace or paused, moved by hand a few
+//! metres or to any place of its profile. Nothing of it is kept, nobody is
+//! met, and the trainer is left alone (`trainer::wish`, as in a demo).
+
+use crate::i18n::number;
+use crate::tr;
+
+/// The paces it can play at, km/h.
+pub const SPEEDS_KMH: [f32; 6] = [5.0, 15.0, 30.0, 60.0, 120.0, 240.0];
+/// How far a step by hand goes, metres, and with Shift.
+pub const STEP_M: f64 = 10.0;
+pub const LONG_STEP_M: f64 = 100.0;
+
+/// What is asked of an inspection.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ask {
+    /// Play, or pause.
+    Toggle,
+    Faster,
+    Slower,
+    /// Forward (or back) so many metres.
+    By(f64),
+    /// To that share of the road, from 0 to 1.
+    To(f64),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inspection {
+    pub playing: bool,
+    speed: usize,
+}
+
+impl Default for Inspection {
+    fn default() -> Self {
+        Self {
+            playing: false,
+            speed: 2,
+        }
+    }
+}
+
+/// Where `at` metres is on a road `length` long: round a loop, between the
+/// ends of a road that has ends.
+fn on_the_road(at: f64, length: f64, closed: bool) -> f64 {
+    if closed {
+        at.rem_euclid(length.max(1.0))
+    } else {
+        at.clamp(0.0, (length - 0.5).max(0.0))
+    }
+}
+
+impl Inspection {
+    pub fn speed_kmh(&self) -> f32 {
+        SPEEDS_KMH[self.speed]
+    }
+
+    pub fn speed_mps(&self) -> f32 {
+        if self.playing {
+            self.speed_kmh() / 3.6
+        } else {
+            0.0
+        }
+    }
+
+    /// Takes in what was asked, with the rider `at` metres along a road
+    /// `length` long: where the rider is now.
+    pub fn ask(&mut self, ask: Ask, at: f64, length: f64, closed: bool) -> f64 {
+        match ask {
+            Ask::Toggle => self.playing = !self.playing,
+            Ask::Faster => self.speed = (self.speed + 1).min(SPEEDS_KMH.len() - 1),
+            Ask::Slower => self.speed = self.speed.saturating_sub(1),
+            Ask::By(by) => return on_the_road(at + by, length, closed),
+            Ask::To(share) => return on_the_road(share.clamp(0.0, 1.0) * length, length, closed),
+        }
+        at
+    }
+
+    /// Where the rider is `dt` seconds later, from `at` metres: playing,
+    /// at its pace; at the end of a road that has ends, it stops there.
+    pub fn advance(&mut self, at: f64, length: f64, closed: bool, dt: f32) -> f64 {
+        if !self.playing {
+            return at;
+        }
+        let next = on_the_road(at + f64::from(self.speed_mps() * dt), length, closed);
+        if !closed && next >= length - 0.5 {
+            self.playing = false;
+        }
+        next
+    }
+
+    /// What the HUD says of it, the rider `at` metres along.
+    pub fn words(&self, at: f64) -> String {
+        let m = number(at, 0);
+        if self.playing {
+            tr!(
+                "hud.inspect_playing",
+                m = m,
+                speed = format!("{:.0}", self.speed_kmh())
+            )
+        } else {
+            tr!("hud.inspect_paused", m = m)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_plays_at_its_pace_and_stops_at_the_end_of_a_road() {
+        let mut look = Inspection::default();
+        // Paused at first: nothing moves.
+        assert_eq!(look.advance(100.0, 1000.0, false, 1.0), 100.0);
+        look.ask(Ask::Toggle, 100.0, 1000.0, false);
+        // 30 km/h: 8.33 m a second.
+        let at = look.advance(100.0, 1000.0, false, 1.0);
+        assert!((at - 108.333).abs() < 0.01, "{at}");
+        look.ask(Ask::Faster, at, 1000.0, false);
+        assert_eq!(look.speed_kmh(), 60.0);
+        // The end of a road with ends: there, and paused.
+        assert!(look.advance(990.0, 1000.0, false, 10.0) < 1000.0);
+        assert!(!look.playing);
+        // Round a loop.
+        look.ask(Ask::Toggle, 0.0, 1000.0, true);
+        let round = look.advance(990.0, 1000.0, true, 1.0);
+        assert!((round - 6.667).abs() < 0.01, "{round}");
+    }
+
+    #[test]
+    fn it_goes_where_it_is_asked() {
+        let mut look = Inspection::default();
+        assert_eq!(look.ask(Ask::By(STEP_M), 100.0, 1000.0, false), 110.0);
+        assert_eq!(look.ask(Ask::By(-LONG_STEP_M), 50.0, 1000.0, false), 0.0);
+        assert_eq!(look.ask(Ask::By(-LONG_STEP_M), 50.0, 1000.0, true), 950.0);
+        assert_eq!(look.ask(Ask::To(0.25), 0.0, 1000.0, false), 250.0);
+        // The paces end somewhere.
+        for _ in 0..10 {
+            look.ask(Ask::Slower, 0.0, 1000.0, false);
+        }
+        assert_eq!(look.speed_kmh(), SPEEDS_KMH[0]);
+        assert_eq!(look.words(1234.4), "Inspection · ⏸ 1234 m");
+    }
+}

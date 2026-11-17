@@ -77,6 +77,9 @@ pub struct Args {
     /// while the route gets ready.
     #[arg(long, hide = true)]
     pub warm_up: Option<u32>,
+    /// With --demo and --route: look the route over rather than ride it.
+    #[arg(long, hide = true)]
+    pub inspect: bool,
     /// Moves made as if with the Ride's buttons, one every 0.8 s from the
     /// fifth second on (`up`, `down`, `left`, `right`, `a`, `b`, `prev`,
     /// `next`): the menus driven from the bike, without one.

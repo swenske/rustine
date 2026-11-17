@@ -1,2 +1,3 @@
 Kahle Bäume im Herbst und im Winter, Laub auf den Wegen, Kaninchen, die in ihren Bau flitzen, und nach Einbruch der Dunkelheit leuchtende Augen im Wald.
+Ein Prüfmodus, um eine Strecke im eigenen Tempo abzufahren, vorwärts, rückwärts oder per Klick auf ihr Profil, ohne etwas aufzuzeichnen.
 Behoben: stimmigere Kreuzungen (kein Gehweg quer über eine Straße, kein Weg auf der Fahrbahn), ein Autobahnkreuz mit seinen Kreisverkehren, ein Strommast auf einem Weg, flackernde Fortschrittsbalken und Bäume in Häusern.
