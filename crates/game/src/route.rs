@@ -2934,6 +2934,7 @@ impl World {
             nightscape: Nightscape {
                 lamps: lamp_lights,
                 windows: window_lights,
+                fires: Vec::new(),
             },
             clouds: clouds(route),
             more_clouds: [(Layer::More, 0.3), (Layer::Sheet, 0.7)]

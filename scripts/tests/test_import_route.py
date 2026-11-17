@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN = os.path.join(HERE, "village.route.json")
 ROAD, MOTORWAY, TRACK, PATH, STREAM = range(5)
 GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD = range(7)
+SAND = 14
 BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
@@ -220,6 +221,25 @@ class TheImporter(unittest.TestCase):
         for k in range(max(on[0] - 30, 1), min(on[-1] + 30, len(line) - 1)):
             grade = (line[k + 1][2] - line[k - 1][2]) / (2 * step)
             self.assertLess(abs(grade), 0.06, f"{grade * 100:.1f} % at x = {line[k][0]}")
+
+    def test_a_bathing_place_is_a_beach_and_a_river_flows(self):
+        # On the pond's shore: sand on the land, the pond's water where it reaches. A rest area is not a beach.
+        grid = self.route["grid"]
+        cover = base64.b64decode(grid["cover"])
+        at = lambda x, z: cover[int((z - grid["z0"]) / grid["cell"]) * grid["nx"] + int((x - grid["x0"]) / grid["cell"])]
+        self.assertEqual(at(-340, 88), SAND)
+        self.assertEqual(at(-315, 88), WATER)
+        self.assertNotEqual(at(-105, 120), SAND)
+        # The pond's water lies still, the river's flows.
+        detail = base64.b64decode(grid["detail"])
+        tint = lambda x, z: detail[int((z - grid["z0"]) / grid["cell"]) * grid["nx"] + int((x - grid["x0"]) / grid["cell"])] & 15
+        self.assertEqual(tint(-305, 85), 0)
+        self.assertEqual(at(village.RAVINE_X, 150), WATER)
+        self.assertEqual(tint(village.RAVINE_X, 150), 1)
+        # One the BD TOPO marks by a point: a beach around it, as far as the water.
+        self.assertEqual(at(-265, 85), SAND)
+        self.assertEqual(at(-288, 85), WATER)
+        self.assertNotEqual(at(-240, 85), SAND)
 
     def test_water_stays_under_a_bridge(self):
         # Neither levelled for the road nor turned to grass beside it, and no tree stands on the deck.

@@ -17,7 +17,8 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   forty metres with the ridden one and leaves it at a shallow angle, a track that crosses, a path that ends at
   the road, a road that goes under it in a tunnel (whose heights the data do not know: -1000), a path that
   crosses the ravine on a footbridge in two pieces, which the surface model does not see;
-- a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it, a hedge
+- a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it and a
+  bathing place on its shore (a beach where it is not water), a hedge
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
@@ -143,6 +144,8 @@ RIVER = [(RAVINE_X, -300), (RAVINE_X, -100), (RAVINE_X, 0), (RAVINE_X, 100), (RA
 LAMP, BARGE = (-207.5, 2.5), -192.5          # a pixel of the surface model on the deck, and a column of them
 WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
 ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
+BATHING = box(-345, 75, -305, 100)                   # a bathing place on the pond's west shore, half in its water
+BATHING_POINT = box(-277.5, 82.5, -272.5, 87.5)      # and one by its east shore, a square of 5 m around a point
 HEDGES = [[(-380, 85), (-300, 85)],          # into the pond
           [(0, 4.2), (120, 4.2)]]            # along the road, a step from its shoulder, and across the path
 WHEAT, MEADOW = box(-200, 120, 180, 280), box(-190, 20, -130, 110)
@@ -258,6 +261,9 @@ def layers(motorway=False):
         "voie_ferree": [feature(properties, "LineString", [lambert(x, z) + [round(ground(x, z), 2) if fixed is None else fixed] for x, z in points])
                         for _, points, properties, fixed in RAILWAYS],
         "sport": [],
+        "zone": [polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING),
+                 polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING_POINT),
+                 polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130))],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW)],
     }
 

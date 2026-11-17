@@ -14,6 +14,7 @@ mod convert;
 mod course;
 mod game;
 mod hud;
+mod lake;
 mod lap_board;
 mod life;
 mod light;

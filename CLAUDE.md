@@ -54,7 +54,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   it where the data say it is a bridge), and the motorway keeps its level
   on a deck over the cutting, whose piers the game never sets on the
   route's road (`scripts/tests`' other village, `build(motorway=True)`). Every
-  cell of water lies level, the bank sloping down to it. Railways in
+  cell of water lies level, the bank sloping down to it; water that flows
+  (a river, a canal) has the tint 1, a lake, a pond or the sea 0. A
+  bathing place (the BD TOPO's `Baignade surveillée`, often a square of
+  a few metres around a point: then what lies within 22 m of it) is a
+  beach where it is not water; in Spain OpenStreetMap's beaches. Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
@@ -313,11 +317,21 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   boards and a St Andrew's cross on each side. `cemetery.rs` walls a
   cemetery, opens its gate towards the nearest road, puts a cross in its
   middle and graves in rows in those near the route.
+  `lake.rs` is life on and by the water near the road (a body of water
+  of 2000 m² at least): ducks and swans, rowing boats, and on still
+  water pedalos and windsurfers on a larger lake, going round rings that
+  keep off the bank; a fish that jumps now and then; anglers on a grassy
+  bank; on a beach (sand by the water) people on their towels, parasols
+  and swimmers, by day, dry and in summer only; at night a fire at the
+  back of the beach with people around it and a guitar. What a season
+  keeps home is left out when the ride is made ready
+  (`Lake::in_season`), what the hour or the rain keeps home is hidden
+  (`Lake::shown`).
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
-  windows and cars as the rider goes, and the bike's own lamps (the rear
-  one brighter under the brakes). A light is never a new material:
-  lamps are shown or hidden.
+  windows, a fire on a beach and cars as the rider goes, and the bike's
+  own lamps (the rear one brighter under the brakes). A light is never a
+  new material: lamps are shown or hidden.
   `traffic.rs` drives the cars: the other roads are a network (ends that
   meet are a junction, an end by the rider's road a turning onto it), and
   a car on the rider's road follows the rules at the top of that file

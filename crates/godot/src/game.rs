@@ -863,7 +863,15 @@ impl INode3D for RustineGame {
             None => self.velodrome.as_mut().map(|(_, life)| life),
         };
         if let Some(life) = life {
-            life.step(self.seconds, dt, pose.position, &looking, night, dim);
+            life.step(
+                self.seconds,
+                dt,
+                pose.position,
+                &looking,
+                night,
+                dim,
+                conditions.rain,
+            );
         }
         if let Some(camera) = &mut self.camera {
             camera.set_position(vector(eye));

@@ -13,11 +13,13 @@ use crate::daylight::{Daylight, EVENING};
 
 /// Where a route's lights are: the heads of its street lamps, and in front
 /// of its lit windows (with the darkness they are lit from,
-/// `daylight::Lamp`). Made with the route's world, gone with it.
+/// `daylight::Lamp`), and the fires on its beaches (`lake.rs`). Made with
+/// the route's world, gone with it.
 #[derive(Default)]
 pub struct Nightscape {
     pub lamps: Vec<Vec3>,
     pub windows: Vec<(Vec3, f32)>,
+    pub fires: Vec<Vec3>,
 }
 
 /// How many of each have a light at once.
@@ -30,6 +32,8 @@ pub const CARS: usize = 6;
 pub enum Shines {
     StreetLamp(usize),
     Window(usize),
+    /// The nearest fire on a beach, lit at night in dry weather.
+    Fire,
     Headlights(usize),
     BikeFront,
     BikeRear,
@@ -57,6 +61,7 @@ pub fn nearest(
 /// pavement in front of a window, each brighter than the moonlit ground.
 const STREET_LAMP_LM: f32 = 900_000.0;
 const WINDOW_LM: f32 = 30_000.0;
+const FIRE_LM: f32 = 60_000.0;
 const HEADLIGHTS_LM: f32 = 2_000_000.0;
 const BIKE_FRONT_LM: f32 = 600_000.0;
 const BIKE_REAR_LM: f32 = 1_500.0;
@@ -68,6 +73,7 @@ pub struct Lighting {
     strength: f32,
     lamps: Vec<Vec3>,
     windows: Vec<Vec3>,
+    fire: Option<Vec3>,
     /// The cars that have a light: where it comes from, and where they
     /// look.
     cars: Vec<(Vec3, Vec3)>,
@@ -114,6 +120,11 @@ impl Lighting {
             ),
             _ => (Vec::new(), Vec::new()),
         };
+        // A fire burns when its people are out (`lake::Lake::shown`), not
+        // under a grey sky.
+        let fire = nightscape
+            .filter(|_| daylight.night > 0.55 && grey < 0.5)
+            .and_then(|scape| nearest(scape.fires.iter().copied(), ahead, 160.0, 1).pop());
         // Where the cars are, and which way they look.
         let cars: Vec<(Vec3, Vec3)> = if strength > 0.0 {
             let near = nearest(
@@ -135,6 +146,7 @@ impl Lighting {
             strength,
             lamps,
             windows,
+            fire,
             cars,
             bike,
             braking,
@@ -156,6 +168,9 @@ impl Lighting {
                 .get(n)
                 .map(|at| (*at, Vec3::NEG_Y, STREET_LAMP_LM)),
             Shines::Window(n) => self.windows.get(n).map(|at| (*at, Vec3::NEG_Y, WINDOW_LM)),
+            Shines::Fire => self
+                .fire
+                .map(|at| (at + Vec3::Y * 0.7, Vec3::NEG_Y, FIRE_LM)),
             Shines::Headlights(n) => self
                 .cars
                 .get(n)

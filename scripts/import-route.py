@@ -14,7 +14,7 @@ In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
 - the orthophotos (BD ORTHO), 1 m, where there are buildings: the colour of their roofs;
 - BD TOPO: buildings, their heights and what the land registry says of them (walls, roof, floors, year), woods,
-  hedges, roads, railways, streams and ponds, pylons and power
+  hedges, roads, railways, streams and ponds, bathing places (a beach), pylons and power
   lines, water towers, steeples and crosses, cemeteries, the names of the places;
 - the Registre parcellaire graphique: every field, with what grows in it.
 
@@ -168,7 +168,8 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 # it), `foot` (no cars), and `usual`, what a road of its class is when nothing else is said. `above` is 1 for a
 # bridge, -1 for a tunnel, 0 on the ground; a height of a point is None when it is not known. Of a railway in
 # service: its points, how many tracks it has, whether it is electrified, whether its gauge is narrow, `above`.
-# A cemetery is its outline. What a cache made before a source knew of something lacks is fetched
+# What covers the ground comes with a tint within its class: water that flows (a river, a canal) has the tint 1, a
+# lake, a pond or the sea 0. A cemetery is its outline. What a cache made before a source knew of something lacks is fetched
 # (`fetch_more`).
 
 def tiff_rgb(data):
@@ -218,6 +219,7 @@ class France:
               "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
               "reservoir": "BDTOPO_V3:reservoir", "habitation": "BDTOPO_V3:zone_d_habitation", "cimetiere": "BDTOPO_V3:cimetiere",
               "sport": "BDTOPO_V3:terrain_de_sport", "voie_ferree": "BDTOPO_V3:troncon_de_voie_ferree",
+              "zone": "BDTOPO_V3:zone_d_activite_ou_d_interet",
               "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
@@ -233,6 +235,9 @@ class France:
              "PHI": 7, "PPR": 7, "FVL": 7, "POI": 7, "FEV": 7,                                             # peas and beans
              "LUZ": 8}                                                                                      # alfalfa
     MEADOWS = {"PPH", "PRL", "PTR", "SPH", "SPL", "BOR", "MLG"}
+    BEACHES = {"Baignade surveillée", "Plage"}           # zones d'activité ou d'intérêt that are beaches
+    BEACH_M = 22.0                                        # how far a beach marked by a point reaches
+    FLOWING = {"Cours d'eau", "Ecoulement naturel", "Ecoulement canalisé", "Canal"}
 
     def project(self, lat, lon): return l93(lat, lon)
 
@@ -332,10 +337,23 @@ class France:
             elif nature in ("Bois", "Peupleraie") or nature.startswith("Forêt"): kind, tint = FOREST, 0
             else: kind, tint = GRASS, 1                      # heath and the like
             yield kind, tint, True, self.rings_of(f)
-        for name, kind in (("sport", SPORT), ("cimetiere", CEMETERY), ("eau", WATER)):
+        # A bathing place is a beach where it is not water (the water comes after it). The BD TOPO often marks
+        # one by a square of a few metres around a point: the beach is then what lies within BEACH_M of it.
+        for name, kind in (("sport", SPORT), ("cimetiere", CEMETERY), ("zone", SAND), ("eau", WATER)):
             for f in self.load(name):
-                if name == "sport" and "terrain" not in (f["properties"].get("nature") or "").lower(): continue
-                yield kind, 0, None, self.rings_of(f)
+                nature = f["properties"].get("nature") or ""
+                if name == "sport" and "terrain" not in nature.lower(): continue
+                rings = self.rings_of(f)
+                if name == "zone":
+                    if nature not in self.BEACHES: continue
+                    rings = list(rings)
+                    if all(area_of(poly[0]) < 400 for poly in rings):
+                        cx, cz = middle_of(rings[0][0])
+                        rings = [[[(cx + self.BEACH_M * math.cos(a * math.pi / 8), cz + self.BEACH_M * math.sin(a * math.pi / 8))
+                                   for a in range(17)]]]
+                # Water that flows has the tint 1 (a lake, a pond, the sea: 0).
+                if name == "eau" and nature in self.FLOWING: yield kind, 1, 0, rings
+                else: yield kind, 0, None, rings
 
     def hedges(self):
         lines = [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("haie")]
@@ -662,7 +680,10 @@ class Spain:
         for way in self.osm("way"):
             what = self.NATURAL.get(way["tags"].get("natural"))
             points = self.line(way)
-            if what and len(points) > 3 and points[0] == points[-1]: yield what[0], what[1], None, [[points]]
+            if not what or len(points) <= 3 or points[0] != points[-1]: continue
+            # Water that flows has the tint 1 (a lake, a pond, the sea: 0).
+            if what[0] == WATER and way["tags"].get("water") in ("river", "canal", "stream", "ditch", "drain"): yield WATER, 1, 0, [[points]]
+            else: yield what[0], what[1], None, [[points]]
 
     def hedges(self): return []
 

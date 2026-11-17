@@ -29,9 +29,11 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Beside, Building, Climate, Cover, Line, Near, Route, Tree, Way, Ways};
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::geometry::{FlatMesh, mix, rgb};
+use crate::lake::{self, Lake};
+use crate::season::Season;
 use crate::velodrome;
 
 pub const SKIN: [u32; 3] = [0xf1c9a5, 0xd9a47c, 0x8d5a3b];
@@ -70,17 +72,17 @@ pub struct Pen<'a> {
 }
 
 impl Pen<'_> {
-    fn block(&mut self, center: Vec3, half: Vec3, color: [f32; 4]) {
+    pub(crate) fn block(&mut self, center: Vec3, half: Vec3, color: [f32; 4]) {
         self.m
             .cuboid(self.at + self.turn * center, half, self.turn, color);
     }
 
-    fn tilted(&mut self, center: Vec3, half: Vec3, tilt: Quat, color: [f32; 4]) {
+    pub(crate) fn tilted(&mut self, center: Vec3, half: Vec3, tilt: Quat, color: [f32; 4]) {
         self.m
             .cuboid(self.at + self.turn * center, half, self.turn * tilt, color);
     }
 
-    fn ball(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
+    pub(crate) fn ball(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
         let top = crate::geometry::mix(color, [1.0; 4], 0.12);
         // The solid's own points are 1.9 from its middle.
         let scale = Vec3::splat(radius / 1.9);
@@ -1745,7 +1747,15 @@ pub fn rambles(route: &Route, roadside: &Roadside) -> Vec<(u32, Path)> {
             .points
             .iter()
             .any(|p| roadside.within(Vec2::from(*p), 120.0));
-        if !near || dice(seed, 73) > 0.3 {
+        // Walks along the water are taken more.
+        let by_water = way.points.iter().step_by(3).any(|p| {
+            (0..8).any(|n| {
+                let a = n as f32 / 8.0 * std::f32::consts::TAU;
+                cover_at(route, Vec2::from(*p) + Vec2::new(a.cos(), a.sin()) * 20.0)
+                    == Some(Cover::Water)
+            })
+        });
+        if !near || dice(seed, 73) > if by_water { 0.85 } else { 0.3 } {
             continue;
         }
         if let Some(path) = ramble(route, way, &clear) {
@@ -1854,6 +1864,19 @@ pub enum Mover {
         watcher: Watcher,
         seed: u32,
     },
+    /// Life on and by the water (`lake.rs`).
+    Lake(Lake),
+}
+
+impl Mover {
+    /// Whether it is out in that season: what a lake has in summer only,
+    /// or but in winter ([`Lake::in_season`]); the rest always.
+    pub fn in_season(&self, season: Season) -> bool {
+        match self {
+            Self::Lake(lake) => lake.in_season(season),
+            _ => true,
+        }
+    }
 }
 
 /// What looks at the road from the woods, at night: its eyes catch the
@@ -2138,6 +2161,42 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             }
         }
     }
+    // On and by the water.
+    let lakes = lake::life(route);
+    let (afloat, beaches) = (
+        lakes
+            .iter()
+            .filter(|l| matches!(l, Lake::Afloat { .. }))
+            .count(),
+        lakes
+            .iter()
+            .filter(|l| matches!(l, Lake::Beach { .. }))
+            .count(),
+    );
+    let anglers = lakes
+        .iter()
+        .filter(|l| matches!(l, Lake::Angler(_)))
+        .count();
+    for life in &lakes {
+        let (what, at) = match life {
+            Lake::Afloat { what, path, .. } => (format!("{what:?}"), path.sample(0.0).0),
+            Lake::Fish { at, .. } => ("a fish".into(), *at),
+            Lake::Fire { at, .. } => ("a fire".into(), *at),
+            Lake::Beach { swimmers, .. } => (
+                "swimmers".into(),
+                swimmers.first().map_or(Vec3::ZERO, |s| s.0),
+            ),
+            Lake::Angler(_) => continue,
+        };
+        if let Some((k, d)) = roadside.nearest(Vec2::new(at.x, at.z)) {
+            debug!("by the water: {what} {d:.0} m from km {:.2}", km(k));
+        }
+    }
+    out.extend(lakes.into_iter().map(Mover::Lake));
+    info!(
+        "life on {}: {afloat} afloat, {anglers} anglers and {beaches} beaches by the water",
+        route.name
+    );
     info!(
         "life on {}: {walkers} walkers (in a village from km {first_stroll:.1?}), \
          {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \

@@ -10,6 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use rustine_world::Route;
 
 use crate::i18n::t;
+use crate::lake::Lake;
 use crate::life::{Mover, Roadside, movers};
 use crate::route::{self as roads, World};
 use crate::season::Look;
@@ -96,7 +97,17 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
         let _ = tx.send(Event::Step(Step::Ground));
         let world = World::build_in(&route, true, look);
         let _ = tx.send(Event::Step(Step::Life));
-        let movers = movers(&route);
+        let mut movers = movers(&route);
+        movers.retain(|mover| mover.in_season(look.season));
+        // The fires that are out light the night.
+        let mut world = world;
+        world.nightscape.fires = movers
+            .iter()
+            .filter_map(|mover| match mover {
+                Mover::Lake(Lake::Fire { at, .. }) => Some(*at),
+                _ => None,
+            })
+            .collect();
         let _ = tx.send(Event::Step(Step::Traffic));
         let roadside = Roadside::of(&route);
         let network = Network::of(route.clone(), &roadside);

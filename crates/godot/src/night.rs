@@ -46,6 +46,7 @@ impl NightLights {
         for n in 0..WINDOWS {
             add(Shines::Window(n), omni(indoors, 9.0));
         }
+        add(Shines::Fire, omni(Color::from_rgb(1.0, 0.5, 0.16), 14.0));
         for n in 0..CARS {
             add(Shines::Headlights(n), spot(halogen, 0.5));
         }

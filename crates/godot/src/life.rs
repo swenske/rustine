@@ -57,6 +57,8 @@ pub struct Models {
     /// strongly in the Bevy game.
     pub lamp: (Gd<StandardMaterial3D>, f32),
     pub rear_lamp: (Gd<StandardMaterial3D>, f32),
+    /// What lives on the water.
+    lake: crate::lake::Models,
 }
 
 fn drawn(draw: &dyn Fn(&mut Pen)) -> Gd<ArrayMesh> {
@@ -152,6 +154,7 @@ impl Models {
             lamp: glowing([1.0, 1.0, 1.0, 1.0], [60.0, 52.0, 34.0]),
             // Red in the sun too: a white lamp lit by day showed white.
             rear_lamp: glowing([0.78, 0.06, 0.07, 1.0], [22.0, 1.2, 0.8]),
+            lake: crate::lake::Models::new(),
         }
     }
 }
@@ -203,6 +206,8 @@ enum Living {
         at: Vec3,
         seed: u32,
     },
+    /// On and by the water.
+    Lake(crate::lake::Living),
     Aloft {
         root: Gd<Node3D>,
         crossing: Crossing,
@@ -224,6 +229,8 @@ pub struct Life {
     trail: Gd<StandardMaterial3D>,
     /// What eyes shine with, kind by kind, and how strongly.
     eyes: Vec<(Gd<StandardMaterial3D>, f32)>,
+    /// What a fire's flames glow with.
+    fire: (Gd<StandardMaterial3D>, f32),
 }
 
 /// Where the camera is and looks, for what crosses the sky.
@@ -263,12 +270,17 @@ impl Life {
             sky: models.sky.clone(),
             trail: models.trail.clone(),
             eyes: models.eyes.clone(),
+            fire: models.lake.fire.clone(),
         }
     }
 
     fn add(&mut self, mover: Mover, models: &Models) {
         let material = &models.material;
         match mover {
+            Mover::Lake(lake) => {
+                let living = crate::lake::Living::new(lake, &models.lake, material, &mut self.root);
+                self.living.push(Living::Lake(living));
+            }
             Mover::Walker { seed, path } => {
                 let walker = Walker::new(seed, Arc::new(path));
                 let mut root = Node3D::new_alloc();
@@ -454,15 +466,27 @@ impl Life {
     /// the rider is (rabbits and squirrels cross as it comes), `eye` the
     /// camera, `night` the darkness (what flies), `dim` what painted
     /// colours are brought down by (`light::painted_dim`).
-    pub fn step(&mut self, t: f32, dt: f32, rider: Vec3, eye: &Eye, night: f32, dim: f32) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(
+        &mut self,
+        t: f32,
+        dt: f32,
+        rider: Vec3,
+        eye: &Eye,
+        night: f32,
+        dim: f32,
+        rain: f32,
+    ) {
         let grey = Color::from_rgb(dim, dim, dim);
         self.sky.set_albedo(grey);
         self.trail.set_albedo(grey);
         for (shine, strongest) in &mut self.eyes {
             crate::mesh::glow_at(shine, *strongest, dim);
         }
+        crate::lake::glow(&mut self.fire, dim);
         for living in &mut self.living {
             match living {
+                Living::Lake(lake) => lake.step(t, dt, night, rain),
                 Living::Walker {
                     root,
                     traveller,
