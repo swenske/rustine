@@ -298,14 +298,21 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             slider.set_value_no_signal(f64::from(trainer.difficulty_pct));
             slider.set_editable(trainer.resistance);
             slider.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            // What it says follows the slider at once: the page is not
+            // built again while it moves.
+            let mut said = word(&format!("{} %", trainer.difficulty_pct), 18, TEXT);
+            said.set_custom_minimum_size(Vector2::new(60.0, 0.0));
+            let mut follows = said.clone();
             let moved = actions.clone();
             slider.signals().value_changed().connect(move |value: f64| {
+                let pct = value.round() as u8;
+                follows.set_text(&format!("{pct} %"));
                 moved
                     .borrow_mut()
-                    .push(Action::Change(Change::Difficulty(value.round() as u8)));
+                    .push(Action::Change(Change::Difficulty(pct)));
             });
             r.add_child(&keyed(slider, "difficulty"));
-            r.add_child(&word(&format!("{} %", trainer.difficulty_pct), 18, TEXT));
+            r.add_child(&said);
             b.add_child(&r);
             muted(b, t("trainer.difficulty_hint"));
             title(b, t("trainer.state"));
