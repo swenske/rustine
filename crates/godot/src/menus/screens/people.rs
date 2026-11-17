@@ -68,11 +68,13 @@ fn ride(one: &FeedRide, actions: &Actions) -> Gd<HBoxContainer> {
     r
 }
 
-/// A small button that does something about a rider.
-fn deed(caption: &str, actions: &Actions, action: Action) -> Gd<Button> {
+/// A small button that does something about a rider: the focus comes
+/// back to the button of the same `key` when the page is built again,
+/// whatever it says then (`ui::keyed`).
+fn deed(caption: &str, actions: &Actions, action: Action, key: &str) -> Gd<Button> {
     let mut b = button(caption, true, actions, action);
     b.add_theme_font_size_override("font_size", 15);
-    b
+    keyed(b, key)
 }
 
 pub fn people(context: &Context, actions: &Actions) -> Shell {
@@ -130,11 +132,13 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
                         t("people.accept"),
                         actions,
                         Action::LetFollow(rider.username.clone(), true),
+                        &format!("accept {}", rider.username),
                     ),
                     deed(
                         t("people.refuse"),
                         actions,
                         Action::LetFollow(rider.username.clone(), false),
+                        &format!("refuse {}", rider.username),
                     ),
                 ],
             ));
@@ -167,22 +171,26 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
         }
         for one in found {
             let name = one.rider.username.clone();
+            let key = format!("found {name}");
             let mut deeds = Vec::new();
             match one.relation {
                 Relation::Following => deeds.push(deed(
                     t("people.unfollow"),
                     actions,
                     Action::Follow(name, false),
+                    &key,
                 )),
                 Relation::Asked => deeds.push(deed(
                     t("people.cancel"),
                     actions,
                     Action::Follow(name, false),
+                    &key,
                 )),
                 Relation::None | Relation::Unknown => deeds.push(deed(
                     t("people.follow"),
                     actions,
                     Action::Follow(name, true),
+                    &key,
                 )),
             }
             let mut notes = Vec::new();
@@ -235,7 +243,8 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
                     name.set_clip_text(true);
                     name.set_h_size_flags(SizeFlags::EXPAND_FILL);
                     r.add_child(&name);
-                    r.add_child(&link(undo, 14, actions, action));
+                    let key = format!("{action:?}");
+                    r.add_child(&keyed(link(undo, 14, actions, action), &key));
                     b.add_child(&r);
                 }
             }
