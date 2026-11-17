@@ -3,11 +3,19 @@
 //! A WebSocket at [`PATH`] under the API's prefix, opened with the
 //! session's bearer token. Messages are JSON text frames. The game says
 //! where its rider is a few times a second ([`ClientMessage`]); the server
-//! says who is on the track and where the others are ([`ServerMessage`]).
+//! says who is there and where the others are ([`ServerMessage`]).
 //! The server relays, it does not simulate: each game moves its own rider,
 //! and draws the others where they said they were, a moment later.
+//!
+//! Riders meet on the track, or on a route: a game on a route opens the
+//! channel with `?route=` its [`route_room`], and meets only those who
+//! ride the same route (the same name and length: the same file, as a
+//! server shares it). A server that says `riding_routes`
+//! (`crate::api::ServerInfo`) has them; an older one would put everyone
+//! on the track, and a game does not ask it.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::appearance::Appearance;
 
@@ -18,15 +26,34 @@ pub const PATH: &str = "/ride/ws";
 /// second.
 pub const STATES_PER_SECOND: u32 = 5;
 
+/// The query that names a route's room.
+pub const ROUTE_QUERY: &str = "route";
+
+/// The room of a route: the SHA-256 of its name and its length in whole
+/// metres, in lowercase hexadecimal. Those who ride the same file meet
+/// there, and the server never learns which route it is.
+pub fn route_room(name: &str, length_m: f32) -> String {
+    let digest = Sha256::digest(format!("{}\n{}", name.trim(), length_m.round() as i64));
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether `room` is one a game may name: as [`route_room`] writes them.
+pub fn valid_room(room: &str) -> bool {
+    room.len() == 64 && room.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// Where a rider is and what it is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct RiderState {
     /// Where the rider is along the track's measurement line, metres from
-    /// the track's origin; laps add up.
+    /// the track's origin; laps add up. On a route, along its road from
+    /// its start; laps of a loop add up too.
     pub distance_m: f64,
-    /// The rider's line: metres from the inner edge of the track.
+    /// The rider's line: metres from the inner edge of the track; on a
+    /// route, from the left edge of a road of the usual width.
     pub lateral_m: f32,
-    /// Angle of the bike to the track, radians, positive up the banking.
+    /// Angle of the bike to the track, radians, positive up the banking;
+    /// on a route, to the road, positive to the right.
     pub heading: f32,
     pub speed_mps: f32,
     pub power_w: f32,
@@ -174,6 +201,27 @@ mod tests {
             serde_json::from_str::<ServerMessage>(r#"{"type":"fireworks","at":3}"#).unwrap(),
             ServerMessage::Unknown
         );
+    }
+
+    #[test]
+    fn a_route_s_room_is_its_name_and_length_and_tells_neither() {
+        let room = route_room("Tour du lac", 24_640.4);
+        assert!(valid_room(&room));
+        assert!(!room.contains("lac"));
+        // The same file, wherever it comes from.
+        assert_eq!(route_room(" Tour du lac ", 24_639.6), room);
+        // Another route, or another length of it: another room.
+        assert_ne!(route_room("Tour du lac", 24_700.0), room);
+        assert_ne!(route_room("Tour du lac bis", 24_640.0), room);
+        for wrong in [
+            "",
+            "track",
+            &room.to_uppercase(),
+            &room[1..],
+            &format!("{room}0"),
+        ] {
+            assert!(!valid_room(wrong), "{wrong}");
+        }
     }
 
     #[test]

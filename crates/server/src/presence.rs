@@ -1,23 +1,27 @@
-//! Riding together: who is on the track, and where (see
+//! Riding together: who is on the track or on a route, and where (see
 //! `rustine_net::ride` for the contract).
 //!
 //! The server relays and nothing more: every game says where its rider
 //! is, and gets back where the others said they were. What is relayed is
 //! bounded first, and a rider has one seat: connecting again gives up the
-//! earlier one.
+//! earlier one. A seat is on the track, or in a route's room (named by a
+//! digest of the route, which tells the server nothing of it): riders
+//! hear only those of their own.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use futures::{SinkExt, StreamExt};
+use rustine_net::api::ErrorCode;
 use rustine_net::ride::{
-    ClientMessage, Position, Rider, RiderState, STATES_PER_SECOND, ServerMessage,
+    ClientMessage, Position, Rider, RiderState, STATES_PER_SECOND, ServerMessage, valid_room,
 };
+use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -26,7 +30,7 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{Auth, same_origin};
 use crate::state::AppState;
 
-/// Riders on the track at once.
+/// Riders on the track and the routes at once.
 const MAX_RIDERS: usize = 64;
 /// Messages waiting for a game that reads slowly; beyond, it loses its
 /// seat rather than hold everyone's memory.
@@ -43,6 +47,8 @@ const MAX_MESSAGE_BYTES: usize = 4096;
 struct Seat {
     rider: Rider,
     user_id: i64,
+    /// The route's room; none on the track.
+    room: Option<String>,
     state: Option<RiderState>,
     outbox: mpsc::Sender<ServerMessage>,
 }
@@ -55,12 +61,15 @@ struct Seats {
 }
 
 impl Seats {
-    /// Tells every rider but `except`; one that cannot take the message
-    /// loses its seat.
-    fn tell(&mut self, message: &ServerMessage, except: Option<u64>) {
+    /// Tells every rider of `room` but `except`; one that cannot take the
+    /// message loses its seat.
+    fn tell(&mut self, room: Option<&str>, message: &ServerMessage, except: Option<u64>) {
         let mut gone = Vec::new();
         for (&id, seat) in &self.taken {
-            if Some(id) != except && seat.outbox.try_send(message.clone()).is_err() {
+            if Some(id) != except
+                && seat.room.as_deref() == room
+                && seat.outbox.try_send(message.clone()).is_err()
+            {
                 gone.push(id);
             }
         }
@@ -69,16 +78,16 @@ impl Seats {
         }
     }
 
-    /// Empties a seat and tells the others. Dropping its outbox is what
-    /// ends the connection that held it.
+    /// Empties a seat and tells the others of its room. Dropping its
+    /// outbox is what ends the connection that held it.
     fn vacate(&mut self, id: u64) {
-        if self.taken.remove(&id).is_some() {
-            self.tell(&ServerMessage::Left { id }, None);
+        if let Some(seat) = self.taken.remove(&id) {
+            self.tell(seat.room.as_deref(), &ServerMessage::Left { id }, None);
         }
     }
 }
 
-/// The track: one room for everyone, for now.
+/// The track and the routes' rooms: every seat of the server.
 #[derive(Default)]
 pub struct Room {
     seats: Mutex<Seats>,
@@ -89,10 +98,15 @@ impl Room {
         self.seats.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Seats a rider: its id and where its messages will come from, or
-    /// nothing when the track is full or the server stops. The account's
-    /// earlier seat, if any, is given up.
-    pub fn join(&self, user: &User) -> Option<(u64, mpsc::Receiver<ServerMessage>)> {
+    /// Seats a rider on the track, or in a route's `room`: its id and
+    /// where its messages will come from, or nothing when the seats are
+    /// all taken or the server stops. The account's earlier seat, if any,
+    /// is given up.
+    pub fn join(
+        &self,
+        user: &User,
+        room: Option<String>,
+    ) -> Option<(u64, mpsc::Receiver<ServerMessage>)> {
         let mut seats = self.seats();
         if seats.closed {
             return None;
@@ -124,12 +138,14 @@ impl Room {
             riders: seats
                 .taken
                 .values()
+                .filter(|seat| seat.room == room)
                 .map(|seat| seat.rider.clone())
                 .collect(),
         };
         // An empty outbox takes its first message.
         let _ = outbox.try_send(welcome);
         seats.tell(
+            room.as_deref(),
             &ServerMessage::Joined {
                 rider: rider.clone(),
             },
@@ -140,6 +156,7 @@ impl Room {
             Seat {
                 rider,
                 user_id: user.id,
+                room,
                 state: None,
                 outbox,
             },
@@ -172,20 +189,27 @@ impl Room {
         }
     }
 
-    /// Tells every rider where the others are.
+    /// Tells every rider where the others of their room are.
     pub fn relay(&self) {
         let mut seats = self.seats();
-        let positions: Vec<Position> = seats
+        let positions: Vec<(Option<&str>, Position)> = seats
             .taken
             .iter()
-            .filter_map(|(&id, seat)| seat.state.map(|state| Position { id, state }))
+            .filter_map(|(&id, seat)| {
+                seat.state
+                    .map(|state| (seat.room.as_deref(), Position { id, state }))
+            })
             .collect();
         if positions.is_empty() {
             return;
         }
         let mut gone = Vec::new();
         for (&id, seat) in &seats.taken {
-            let others: Vec<Position> = positions.iter().filter(|p| p.id != id).copied().collect();
+            let others: Vec<Position> = positions
+                .iter()
+                .filter(|(room, p)| p.id != id && *room == seat.room.as_deref())
+                .map(|(_, p)| *p)
+                .collect();
             if others.is_empty() {
                 continue;
             }
@@ -228,30 +252,46 @@ pub fn spawn(state: AppState) {
     });
 }
 
-/// `GET /ride/ws`: the upgrade to the live channel, for a logged-in rider.
+#[derive(Deserialize)]
+pub struct Where {
+    /// A route's room (`rustine_net::ride::route_room`); none, the track.
+    route: Option<String>,
+}
+
+/// `GET /ride/ws`: the upgrade to the live channel, for a logged-in rider,
+/// on the track or in the room of a route (`?route=`).
 pub async fn connect(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
     headers: HeaderMap,
     auth: Auth,
+    Query(place): Query<Where>,
 ) -> ApiResult<Response> {
     // A browser sends its cookie with a WebSocket whatever page opens it:
     // with a cookie, only this site's own pages get on the track.
     if auth.by_cookie && !same_origin(&headers, &state) {
         return Err(ApiError::forbidden());
     }
+    let room = place.route;
+    if room.as_deref().is_some_and(|room| !valid_room(room)) {
+        return Err(ApiError::bad_request(
+            ErrorCode::WrongState,
+            "not the room of a route",
+        ));
+    }
     Ok(ws
         .max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| ride(socket, state, auth.user)))
+        .on_upgrade(move |socket| ride(socket, state, auth.user, room)))
 }
 
-async fn ride(socket: WebSocket, state: AppState, user: User) {
-    let Some((id, mut inbox)) = state.room().join(&user) else {
-        tracing::warn!(username = %user.username, "no seat on the track");
+async fn ride(socket: WebSocket, state: AppState, user: User, room: Option<String>) {
+    let on_a_route = room.is_some();
+    let Some((id, mut inbox)) = state.room().join(&user, room) else {
+        tracing::warn!(username = %user.username, "no seat to ride on");
         return;
     };
-    tracing::info!(username = %user.username, id, "rider on the track");
+    tracing::info!(username = %user.username, id, on_a_route, "rider on");
     let (mut sink, mut stream) = socket.split();
     let mut heard = Instant::now();
     let mut second = (Instant::now(), 0u32);
@@ -299,7 +339,7 @@ async fn ride(socket: WebSocket, state: AppState, user: User) {
     }
     state.room().leave(id);
     let _ = sink.close().await;
-    tracing::info!(username = %user.username, id, "rider off the track");
+    tracing::info!(username = %user.username, id, "rider off");
 }
 
 #[cfg(test)]
@@ -340,7 +380,7 @@ mod tests {
     #[test]
     fn riders_come_see_each_other_and_go() {
         let room = Room::default();
-        let (lea, mut lea_inbox) = room.join(&user(1, "lea")).unwrap();
+        let (lea, mut lea_inbox) = room.join(&user(1, "lea"), None).unwrap();
         assert_eq!(
             next(&mut lea_inbox),
             Some(ServerMessage::Welcome {
@@ -348,7 +388,7 @@ mod tests {
                 riders: vec![]
             })
         );
-        let (tom, mut tom_inbox) = room.join(&user(2, "tom")).unwrap();
+        let (tom, mut tom_inbox) = room.join(&user(2, "tom"), None).unwrap();
         let Some(ServerMessage::Welcome { you, riders }) = next(&mut tom_inbox) else {
             panic!("no welcome");
         };
@@ -396,13 +436,58 @@ mod tests {
     }
 
     #[test]
+    fn riders_meet_only_those_of_their_room() {
+        let room = Room::default();
+        let lac = Some("a".repeat(64));
+        let col = Some("b".repeat(64));
+        let (lea, mut lea_inbox) = room.join(&user(1, "lea"), lac.clone()).unwrap();
+        let (_, mut tom_inbox) = room.join(&user(2, "tom"), None).unwrap();
+        let (max, mut max_inbox) = room.join(&user(3, "max"), col).unwrap();
+        // Each alone in their room: nobody to welcome, nobody told.
+        for inbox in [&mut lea_inbox, &mut tom_inbox, &mut max_inbox] {
+            let Some(ServerMessage::Welcome { riders, .. }) = next(inbox) else {
+                panic!("no welcome");
+            };
+            assert!(riders.is_empty());
+            assert_eq!(next(inbox), None);
+        }
+        // Inès rides Léa's route: they meet, and only they.
+        let (ines, mut ines_inbox) = room.join(&user(4, "ines"), lac).unwrap();
+        let Some(ServerMessage::Welcome { riders, .. }) = next(&mut ines_inbox) else {
+            panic!("no welcome");
+        };
+        assert_eq!(riders.len(), 1);
+        assert_eq!(riders[0].id, lea);
+        assert!(matches!(
+            next(&mut lea_inbox),
+            Some(ServerMessage::Joined { .. })
+        ));
+        assert_eq!(next(&mut tom_inbox), None);
+        assert_eq!(next(&mut max_inbox), None);
+        for (id, at_m) in [(lea, 100.0), (ines, 120.0), (max, 5000.0)] {
+            room.update(id, at(at_m));
+        }
+        room.relay();
+        let Some(ServerMessage::States { riders }) = next(&mut ines_inbox) else {
+            panic!("no states for ines");
+        };
+        assert_eq!((riders.len(), riders[0].id), (1, lea));
+        // Max is alone on his route; Tom said nothing and hears nothing.
+        assert_eq!(next(&mut max_inbox), None);
+        assert_eq!(next(&mut tom_inbox), None);
+        room.leave(lea);
+        assert_eq!(next(&mut ines_inbox), Some(ServerMessage::Left { id: lea }));
+        assert_eq!(next(&mut tom_inbox), None);
+    }
+
+    #[test]
     fn one_seat_per_account() {
         let room = Room::default();
-        let (first, mut first_inbox) = room.join(&user(1, "lea")).unwrap();
-        let (_tom, mut tom_inbox) = room.join(&user(2, "tom")).unwrap();
+        let (first, mut first_inbox) = room.join(&user(1, "lea"), None).unwrap();
+        let (_tom, mut tom_inbox) = room.join(&user(2, "tom"), None).unwrap();
         next(&mut tom_inbox);
         // Léa connects again, from another computer.
-        let (second, mut second_inbox) = room.join(&user(1, "lea")).unwrap();
+        let (second, mut second_inbox) = room.join(&user(1, "lea"), None).unwrap();
         assert_ne!(first, second);
         assert_eq!(room.riders(), 2);
         // The earlier connection is over; Tom saw one leave and one come.
@@ -439,9 +524,9 @@ mod tests {
         let room = Room::default();
         let mut inboxes = Vec::new();
         for n in 0..MAX_RIDERS as i64 {
-            inboxes.push(room.join(&user(n, &format!("rider{n}"))).unwrap());
+            inboxes.push(room.join(&user(n, &format!("rider{n}")), None).unwrap());
         }
-        assert!(room.join(&user(1000, "late")).is_none());
+        assert!(room.join(&user(1000, "late"), None).is_none());
         // A game that stopped reading loses its seat, the others stay.
         for _ in 0..OUTBOX * 2 {
             room.update(inboxes[1].0, at(1.0));
@@ -454,6 +539,6 @@ mod tests {
 
         room.close();
         assert_eq!(room.riders(), 0);
-        assert!(room.join(&user(1, "lea")).is_none());
+        assert!(room.join(&user(1, "lea"), None).is_none());
     }
 }

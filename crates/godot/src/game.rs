@@ -58,7 +58,7 @@ use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{i18n, logfile, tr, velodrome};
-use rustine_world::ROAD_HALF_WIDTH;
+use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
@@ -511,12 +511,21 @@ impl INode3D for RustineGame {
         }
         self.overviews.receive();
 
-        // `--preview ride`: from the menu straight to the track.
+        // `--preview ride`: from the menu straight to the track, or to
+        // the route `--route` names, as if picked there.
         #[cfg(debug_assertions)]
         if self.args.preview.as_deref() == Some("ride") && self.menus.screen == Screen::Menu {
             self.args.preview = None;
-            self.menus.ride_from = Screen::Menu;
-            self.menus.screen = Screen::Ride;
+            match self.args.route.as_deref() {
+                Some(asked) => {
+                    let path = roads::named(asked, &self.found);
+                    self.apply(Action::Ride(Some(path)));
+                }
+                None => {
+                    self.menus.ride_from = Screen::Menu;
+                    self.menus.screen = Screen::Ride;
+                }
+            }
         }
         // What a change of screen does, once.
         let screen = self.menus.screen;
@@ -718,14 +727,24 @@ impl INode3D for RustineGame {
             body.lamps(night >= EVENING, braking, dim);
         }
         if let Some(course) = &mut self.course {
-            course.traffic.drive(
-                riding.then(|| Rider {
-                    d: self.session.road_m() as f32,
-                    across: self.session.lateral_m - ROAD_HALF_WIDTH,
-                    speed: self.session.motion.speed_mps,
-                }),
-                dt,
-            );
+            // This game's rider and those who ride the route with them.
+            let riders: Vec<Rider> = if riding {
+                std::iter::once((
+                    self.session.road_m(),
+                    self.session.lateral_m,
+                    self.session.motion.speed_mps,
+                ))
+                .chain(self.presence.on_the_road())
+                .map(|(d, lateral, speed)| Rider {
+                    d: d as f32,
+                    across: lateral - ROAD_HALF_WIDTH,
+                    speed,
+                })
+                .collect()
+            } else {
+                Vec::new()
+            };
+            course.traffic.drive(&riders, dt);
         }
         if let Some([(head, head_strongest), (rear, rear_strongest)]) = &mut self.car_lamps {
             glow_at(head, *head_strongest, dim);
@@ -853,7 +872,9 @@ impl INode3D for RustineGame {
             light.focus(eye.distance(focus));
         }
         if let Some(together) = &mut self.together {
-            together.step(&mut self.presence, &mut self.session, now, dt, eye);
+            // On the route only once it is ridden: not in a warm-up's laps.
+            let road = route.as_deref().filter(|_| riding);
+            together.step(&mut self.presence, &mut self.session, road, now, dt, eye);
         }
         let looking = Eye {
             at: eye,
@@ -1270,17 +1291,32 @@ impl RustineGame {
             self.config.username.as_deref(),
             route.as_deref(),
         );
-        // Together only from the menu of a logged-in player, and on the
-        // track: a route is ridden alone for now.
+        // Together only from the menu of a logged-in player: on the track,
+        // or on a route with those who ride it where the server has them;
+        // never in a warm-up's laps nor a route looked over.
+        if !warming && self.inspection.is_none() {
+            self.ride_together(route.as_deref());
+        }
+    }
+
+    /// Gets on the track, or on `route` with those who ride it, when the
+    /// ride is a logged-in player's from the menu and the server has
+    /// riders meet there.
+    fn ride_together(&mut self, route: Option<&Route>) {
         let from_menu = self.menus.ride_from == Screen::Menu;
+        let meets = route.is_none()
+            || self
+                .menus
+                .server_info
+                .as_ref()
+                .is_some_and(|info| info.riding_routes);
         if !self.args.demo
             && from_menu
-            && route.is_none()
-            && !warming
+            && meets
             && let (Some(server), Some(token)) =
                 (self.config.server.clone(), self.config.token.clone())
         {
-            self.presence.connect(&server, token);
+            self.presence.connect(&server, token, route);
         }
     }
 
@@ -1322,6 +1358,9 @@ impl RustineGame {
             self.config.username.as_deref(),
             Some(&route),
         );
+        // The laps were ridden alone: the route is ridden with those who
+        // ride it.
+        self.ride_together(Some(&route));
     }
 
     /// The ride is over: its journal closed and sent, the others left,

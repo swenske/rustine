@@ -27,8 +27,10 @@
 //! On the other roads, a car drives a one-way road one way, and no car
 //! drives a street that is for people on foot.
 //!
-//! A route is ridden alone for now (`presence.rs`): the day riders share
-//! one, these rules are to hold for each of them.
+//! Riders who ride a route together (`presence.rs`) are each a rider to
+//! the cars: a car on the road minds the one nearest to it, by these
+//! rules, and gives way, or keeps from turning off, while any of them is
+//! near.
 //!
 //! A car's place is worked out from where it is on its line; what is
 //! drawn glides after it and turns at the pace a car turns, so that a
@@ -325,8 +327,8 @@ impl Network {
     }
 }
 
-/// The rider, as cars see them.
-#[derive(Clone, Copy)]
+/// A rider, as cars see them.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rider {
     /// Metres along the road.
     pub d: f32,
@@ -504,7 +506,7 @@ impl Car {
 }
 
 /// A car at the end of its road: what it does there.
-fn at_an_end(network: &Network, car: &mut Car, road: u32, end: u8, rider: Option<Rider>) -> Place {
+fn at_an_end(network: &Network, car: &mut Car, road: u32, end: u8, riders: &[Rider]) -> Place {
     let back = Place::Aside {
         road,
         s: if end == 0 {
@@ -536,8 +538,10 @@ fn at_an_end(network: &Network, car: &mut Car, road: u32, end: u8, rider: Option
             }
         }
         End::Turning(d) => {
-            // Gives way: not onto the road while the rider is near.
-            let near = rider.is_some_and(|rider| rider.keeps_off(network.ahead(rider.d, d)));
+            // Gives way: not onto the road while a rider is near.
+            let near = riders
+                .iter()
+                .any(|rider| rider.keeps_off(network.ahead(rider.d, d)));
             if near || !network.paved(d) {
                 // Still at the end, and facing it: it waits.
                 return Place::Aside {
@@ -559,20 +563,18 @@ fn at_an_end(network: &Network, car: &mut Car, road: u32, end: u8, rider: Option
 }
 
 impl Network {
+    /// The rider a car `d` metres along the road minds: the nearest.
+    fn nearest(&self, riders: &[Rider], d: f32) -> Option<Rider> {
+        riders.iter().copied().min_by(|a, b| {
+            let (a, b) = (self.ahead(a.d, d).abs(), self.ahead(b.d, d).abs());
+            a.total_cmp(&b)
+        })
+    }
+
     /// Moves every car on by `dt` seconds, by the rules at the top, with
-    /// the rider where they are (none outside a ride): where each is drawn
+    /// the riders where they are (none outside a ride): where each is drawn
     /// (`Car::shown`, gliding after its place) and which way it goes.
-    pub fn step(&self, cars: &mut [&mut Car], rider: Option<Rider>, dt: f32) {
-        // Whether a car comes the other way just in front of the rider: what
-        // one that would overtake looks at.
-        let oncoming = rider.is_some_and(|rider| {
-            cars.iter().any(|car| match car.place {
-                Place::WithRider { d, way } if way < 0.0 => {
-                    (0.0..130.0).contains(&self.ahead(rider.d, d))
-                }
-                _ => false,
-            })
-        });
+    pub fn step(&self, cars: &mut [&mut Car], riders: &[Rider], dt: f32) {
         // The cars on the rider's road, for those behind them: where, and
         // which way they go.
         let on_the_road: Vec<(f32, f32)> = cars
@@ -582,6 +584,13 @@ impl Network {
                 Place::Aside { .. } => None,
             })
             .collect();
+        // Whether a car comes the other way just in front of a rider: what
+        // one that would overtake them looks at.
+        let oncoming = |rider: Rider| {
+            on_the_road
+                .iter()
+                .any(|(d, way)| *way < 0.0 && (0.0..130.0).contains(&self.ahead(rider.d, *d)))
+        };
         for car in cars.iter_mut() {
             car.settling = (car.settling - dt).max(0.0);
             match car.place {
@@ -598,9 +607,9 @@ impl Network {
                         .min(pace_by(line.ends[1], through(line.ends[1]), to_end));
                     let s = s + way * speed * dt;
                     car.place = if s <= 0.0 && way < 0.0 {
-                        at_an_end(self, car, road, 0, rider)
+                        at_an_end(self, car, road, 0, riders)
                     } else if s >= length && way > 0.0 {
-                        at_an_end(self, car, road, 1, rider)
+                        at_an_end(self, car, road, 1, riders)
                     } else {
                         Place::Aside {
                             road,
@@ -612,10 +621,15 @@ impl Network {
                 Place::WithRider { d, way } => {
                     let cruise = 16.0 * car.keenness;
                     let lane = self.lane(d);
-                    let (mut wanted, mut speed) = match rider {
-                        Some(rider) => {
-                            manners(way, cruise, self.ahead(rider.d, d), rider, oncoming, lane)
-                        }
+                    let (mut wanted, mut speed) = match self.nearest(riders, d) {
+                        Some(rider) => manners(
+                            way,
+                            cruise,
+                            self.ahead(rider.d, d),
+                            rider,
+                            oncoming(rider),
+                            lane,
+                        ),
                         None if lane.single => (way * SINGLE_LANE_M, cruise),
                         None => (way * LANE_M.min(lane.half - 1.0), cruise),
                     };
@@ -649,8 +663,9 @@ impl Network {
                     if self.route.closed {
                         next = next.rem_euclid(length);
                     }
-                    let near =
-                        rider.is_some_and(|rider| rider.keeps_off(self.ahead(rider.d, next)));
+                    let near = riders
+                        .iter()
+                        .any(|rider| rider.keeps_off(self.ahead(rider.d, next)));
                     // Off the road at a turning, some of the time, and never
                     // across a rider who is close.
                     let turning = self.turning_between(d, next).filter(|(road, end)| {
@@ -788,7 +803,7 @@ mod tests {
             let mut car = car(seed);
             // Where the three roads meet: on to one of the two others,
             // from its start.
-            match at_an_end(&network, &mut car, 0, 1, None) {
+            match at_an_end(&network, &mut car, 0, 1, &[]) {
                 Place::Aside { road, s, way } => {
                     taken[road as usize] += 1;
                     assert_eq!((s, way), (0.0, 1.0));
@@ -798,7 +813,7 @@ mod tests {
             // Where a road leads nowhere: back the way it came.
             let length = network.roads[1].path.length();
             assert_eq!(
-                at_an_end(&network, &mut car, 1, 1, None),
+                at_an_end(&network, &mut car, 1, 1, &[]),
                 Place::Aside {
                     road: 1,
                     s: length,
@@ -901,7 +916,7 @@ mod tests {
         // the choice of the two others.
         for seed in 0..40 {
             let mut car = car(seed);
-            let place = at_an_end(&network, &mut car, 0, 1, None);
+            let place = at_an_end(&network, &mut car, 0, 1, &[]);
             assert_eq!(
                 place,
                 Place::Aside {
@@ -910,7 +925,7 @@ mod tests {
                     way: 1.0
                 }
             );
-            let Place::Aside { road, .. } = at_an_end(&network, &mut car, 2, 0, None) else {
+            let Place::Aside { road, .. } = at_an_end(&network, &mut car, 2, 0, &[]) else {
                 panic!("off the roads");
             };
             assert!(road == 0 || road == 1);
@@ -932,7 +947,7 @@ mod tests {
         // stays where it is, facing the road.
         for d in [470.0, 510.0] {
             let rider = Rider { d, ..rider(2.0) };
-            assert_eq!(at_an_end(&network, &mut car, 0, 0, Some(rider)), waiting);
+            assert_eq!(at_an_end(&network, &mut car, 0, 0, &[rider]), waiting);
         }
         // A rider who comes fast is waited for from further away.
         let fast = Rider {
@@ -940,14 +955,14 @@ mod tests {
             speed: 16.0,
             ..rider(2.0)
         };
-        assert_eq!(at_an_end(&network, &mut car, 0, 0, Some(fast)), waiting);
+        assert_eq!(at_an_end(&network, &mut car, 0, 0, &[fast]), waiting);
         // The rider is well past: onto the road, in the lane of the way
         // it takes, and gently.
         let past = Rider {
             d: 700.0,
             ..rider(2.0)
         };
-        match at_an_end(&network, &mut car, 0, 0, Some(past)) {
+        match at_an_end(&network, &mut car, 0, 0, &[past]) {
             Place::WithRider { d, way } => {
                 assert!((d - 500.0).abs() < 5.0);
                 assert_eq!(car.across, way * LANE_M);
@@ -955,6 +970,36 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn riders_together_are_each_given_way_and_the_nearest_minded() {
+        let network = crossroads();
+        let mut car = car(3);
+        let waiting = Place::Aside {
+            road: 0,
+            s: 0.0,
+            way: -1.0,
+        };
+        // One well past the turning, another coming up to it: it waits
+        // for the second.
+        let past = Rider {
+            d: 700.0,
+            ..rider(2.0)
+        };
+        let coming = Rider {
+            d: 480.0,
+            ..rider(-2.0)
+        };
+        assert_eq!(
+            at_an_end(&network, &mut car, 0, 0, &[past, coming]),
+            waiting
+        );
+        // A car on the road minds the rider nearest to it, whichever
+        // way.
+        assert_eq!(network.nearest(&[past, coming], 520.0), Some(coming));
+        assert_eq!(network.nearest(&[past, coming], 690.0), Some(past));
+        assert_eq!(network.nearest(&[], 690.0), None);
     }
 
     #[test]

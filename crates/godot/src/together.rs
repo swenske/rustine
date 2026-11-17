@@ -1,6 +1,6 @@
-//! Riding together: the others on the track, as the server relays them
-//! (`rustine_game::presence` holds the connection and says where they
-//! are); here their bodies, and their names above them.
+//! Riding together: the others on the track or on the route, as the
+//! server relays them (`rustine_game::presence` holds the connection and
+//! says where they are); here their bodies, and their names above them.
 
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -13,6 +13,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::presence::{Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, Presence, tag};
 use rustine_game::ride::RideSession;
 use rustine_game::rider::{Colors, STANDS_BELOW_MPS, WHEEL_RADIUS, ease_stand, leaning};
+use rustine_world::Route;
 
 use crate::convert::vector;
 use crate::rider::{Body, Rig};
@@ -41,16 +42,17 @@ impl Together {
 
     /// A frame later: what the server said taken in (`now`, the game's
     /// clock, seconds), this game's rider told, and the others moved and
-    /// named, for a camera at `eye`.
+    /// named, on `route` (none: the track), for a camera at `eye`.
     pub fn step(
         &mut self,
         presence: &mut Presence,
         session: &mut RideSession,
+        route: Option<&Route>,
         now: f64,
         dt: f32,
         eye: Vec3,
     ) {
-        for change in presence.hear(now, session) {
+        for change in presence.hear(now, session, route) {
             match change {
                 Change::Gone(id) => {
                     if let Some(mut other) = self.others.remove(&id) {
@@ -87,7 +89,7 @@ impl Together {
         }
         presence.tell(dt, session);
         let dt = dt.min(0.1);
-        for placed in presence.place(now, dt) {
+        for placed in presence.place(now, dt, route) {
             let Some(other) = self.others.get_mut(&placed.id) else {
                 continue;
             };

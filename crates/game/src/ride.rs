@@ -370,15 +370,10 @@ impl RideSession {
         seconds: f32,
     ) -> (Vec3, Quat, RiderPose) {
         if let Some(route) = route.filter(|_| riding) {
-            let here = route.along(self.road_m());
-            let forward = Vec3::new(here.forward[0], 0.0, here.forward[1]);
-            let right = Vec3::new(-forward.z, 0.0, forward.x);
+            let (position, rotation, forward, right) =
+                on_road(route, self.road_m(), self.lateral_m, self.heading);
             let across = self.lateral_m - rustine_world::ROAD_HALF_WIDTH;
-            let position = Vec3::new(here.position[0], here.position[1] + 0.06, here.position[2])
-                + right * across;
-            let uphill = Vec3::new(forward.x, here.grade, forward.z).normalize_or(forward);
-            let facing = uphill * self.heading.cos() + right * self.heading.sin();
-            let rotation = rider::leaning(looking_to(facing, Vec3::Y), self.stand);
+            let rotation = rider::leaning(rotation, self.stand);
             // The camera follows over the road itself and looks up it: it
             // turns as the road does, and never stands in a house.
             let at = self.road_m();
@@ -440,6 +435,16 @@ pub fn start_line(already_there: usize) -> f32 {
     RIDING_LINE_M + (already_there % PLACES) as f32 * APART_M
 }
 
+/// The line a ride starts on, on a route's road `at` metres along it,
+/// when `already_there` riders ride it: at the right edge of what the road
+/// is there, the others to its left, but never off it.
+pub fn start_beside(route: &Route, at: f64, already_there: usize) -> f32 {
+    const PLACES: usize = 4;
+    const APART_M: f32 = 0.9;
+    let (low, high) = route::lines(route, at);
+    (high - (already_there % PLACES) as f32 * APART_M).max(low)
+}
+
 /// Where a bike stands on the track, and how it is turned: `distance_m`
 /// along the measurement line (laps add up), `lateral_m` from the inner
 /// edge, `heading` to the track, within its surface.
@@ -452,6 +457,28 @@ pub fn on_track(distance_m: f64, lateral_m: f32, heading: f32) -> (Vec3, Quat, v
     let facing = station.forward * heading.cos() + up_the_track * heading.sin();
     let rotation = looking_to(facing, normal);
     (position, rotation, station)
+}
+
+/// Where a bike stands on a route's road, and how it is turned:
+/// `distance_m` along it from its start (laps of a loop add up),
+/// `lateral_m` from the left edge of a road of the usual width, `heading`
+/// to the road (positive to the right), tilted with its slope. Also the
+/// road's way forward and its right, level.
+pub fn on_road(
+    route: &Route,
+    distance_m: f64,
+    lateral_m: f32,
+    heading: f32,
+) -> (Vec3, Quat, Vec3, Vec3) {
+    let here = route.along(distance_m);
+    let forward = Vec3::new(here.forward[0], 0.0, here.forward[1]);
+    let right = Vec3::new(-forward.z, 0.0, forward.x);
+    let across = lateral_m - rustine_world::ROAD_HALF_WIDTH;
+    let position =
+        Vec3::new(here.position[0], here.position[1] + 0.06, here.position[2]) + right * across;
+    let uphill = Vec3::new(forward.x, here.grade, forward.z).normalize_or(forward);
+    let facing = uphill * heading.cos() + right * heading.sin();
+    (position, looking_to(facing, Vec3::Y), forward, right)
 }
 
 /// The bike's share of what the physics moves, kg.
@@ -573,6 +600,24 @@ mod tests {
         assert_eq!(road.motion.elapsed_s, 0.0);
         assert_eq!(road.rider.crr, Rider::default().crr);
         assert_eq!(road.rider.mass_kg, 70.0 + BIKE_KG);
+    }
+
+    #[test]
+    fn riders_who_start_a_route_together_start_side_by_side() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let (low, high) = route::lines(&route, 100.0);
+        let lines: Vec<f32> = (0..6).map(|n| start_beside(&route, 100.0, n)).collect();
+        // Alone, where a ride starts: at the right edge.
+        assert_eq!(lines[0], high);
+        assert_eq!(
+            RideSession::start(Rider::default(), None, Some(&route), 0.1).lateral_m,
+            high
+        );
+        // The others to the left, never off the road, and round again.
+        assert!(lines[1] < lines[0] && lines[2] < lines[1]);
+        assert!(lines.iter().all(|l| (low..=high).contains(l)));
+        assert_eq!(lines[4], lines[0]);
     }
 
     fn hold(steer: f32, speed: f32, seconds: f32, from: (f32, f32)) -> (f32, f32) {

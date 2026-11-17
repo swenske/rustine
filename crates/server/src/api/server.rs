@@ -23,6 +23,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         strava: settings.strava.is_some(),
         routes: settings.routes_dir.is_some(),
         social: true,
+        riding_routes: true,
     }))
 }
 

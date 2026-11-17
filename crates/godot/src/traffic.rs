@@ -43,9 +43,9 @@ impl Traffic {
 
     /// A frame of `dt` seconds later, the rider where it is on the road
     /// (none outside a ride).
-    pub fn drive(&mut self, rider: Option<Rider>, dt: f32) {
+    pub fn drive(&mut self, riders: &[Rider], dt: f32) {
         let mut all: Vec<&mut Car> = self.cars.iter_mut().map(|(car, _, _)| car).collect();
-        self.network.step(&mut all, rider, dt);
+        self.network.step(&mut all, riders, dt);
         for (car, node, turn) in &mut self.cars {
             let Some(shown) = car.shown else {
                 continue;

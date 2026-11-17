@@ -13,7 +13,7 @@ use crate::devices::Devices;
 use crate::i18n::{number, t};
 use crate::inspect::Inspection;
 use crate::map::Plan;
-use crate::presence::{Link, Presence};
+use crate::presence::{Course, Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 use crate::trainer::Gear;
 use crate::{tr, trn};
@@ -41,13 +41,15 @@ fn figure(name: &str, value: String, unit: &str) -> Figure {
     }
 }
 
-/// The others on the track, or why there are none to see.
+/// The others on the track or the route, or why there are none to see.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Others {
     Nobody,
     Word(String),
-    /// Each: name, where they are in words, speed; and how many more.
+    /// Where they are, then each: name, where they are in words, speed;
+    /// and how many more.
     Riders {
+        title: String,
         rows: Vec<[String; 3]>,
         more: Option<String>,
     },
@@ -253,14 +255,17 @@ impl Hud {
 }
 
 fn others(session: &RideSession, presence: &Presence) -> Others {
-    let others = presence.others(session.track_m());
+    let others = presence.others(session);
+    let on_track = presence.course() == Course::Track;
     let word = match presence.link() {
         Link::Off => None,
-        Link::Connecting => Some(t("hud.connecting")),
+        Link::Connecting if on_track => Some(t("hud.connecting")),
+        Link::Connecting => Some(t("hud.connecting_road")),
         Link::Lost => Some(t("hud.lost")),
         Link::Unsupported => Some(t("hud.unsupported")),
         Link::Refused => Some(t("hud.refused")),
-        Link::Online if others.is_empty() => Some(t("hud.alone")),
+        Link::Online if others.is_empty() && on_track => Some(t("hud.alone")),
+        Link::Online if others.is_empty() => Some(t("hud.alone_road")),
         Link::Online => None,
     };
     if let Some(word) = word {
@@ -270,6 +275,12 @@ fn others(session: &RideSession, presence: &Presence) -> Others {
         return Others::Nobody;
     }
     Others::Riders {
+        title: if on_track {
+            t("hud.riders")
+        } else {
+            t("hud.riders_road")
+        }
+        .to_string(),
         rows: others
             .iter()
             .take(RIDERS_SHOWN)
@@ -295,7 +306,7 @@ fn map(route: &Route, session: &RideSession, presence: &Presence) -> Option<Map>
     Some(Map {
         here: seen(road_m),
         others: presence
-            .others(session.track_m())
+            .others(session)
             .iter()
             .map(|other| seen(road_m + f64::from(other.gap_m)))
             .collect(),

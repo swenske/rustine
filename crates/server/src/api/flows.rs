@@ -1016,7 +1016,16 @@ type Socket =
 /// Asks for the track, as a game does (a token) or as a page would (a
 /// cookie, an origin).
 async fn track(addr: SocketAddr, headers: &[(&'static str, &str)]) -> Result<Socket, WsError> {
-    let mut request = format!("ws://{addr}/api/v1/ride/ws")
+    ride_on(addr, "", headers).await
+}
+
+/// Asks for the track (`query` empty) or a route's room (`?route=…`).
+async fn ride_on(
+    addr: SocketAddr,
+    query: &str,
+    headers: &[(&'static str, &str)],
+) -> Result<Socket, WsError> {
+    let mut request = format!("ws://{addr}/api/v1/ride/ws{query}")
         .into_client_request()
         .unwrap();
     for (name, value) in headers {
@@ -1157,6 +1166,73 @@ async fn riders_meet_on_the_track() {
         refused(track(addr, &[("authorization", &bearer(&lea))]).await),
         401
     );
+}
+
+#[tokio::test]
+async fn riders_of_a_route_meet_there_and_not_on_the_track() {
+    let server = open_server();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).riding_routes);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let addr = server.listen().await;
+    let bearer = |session: &Session| format!("Bearer {}", session.token);
+    let lac = format!(
+        "?route={}",
+        rustine_net::ride::route_room("Tour du lac", 24_640.0)
+    );
+
+    // Not a room a game names: refused.
+    for wrong in ["?route=Tour%20du%20lac", "?route="] {
+        assert_eq!(
+            refused(ride_on(addr, wrong, &[("authorization", &bearer(&lea))]).await),
+            400,
+            "{wrong}"
+        );
+    }
+    // Tom on the track, Léa and Seb on the lake's road.
+    let mut tom_socket = track(addr, &[("authorization", &bearer(&tom))])
+        .await
+        .unwrap();
+    heard(&mut tom_socket, |_| true).await;
+    let mut lea_socket = ride_on(addr, &lac, &[("authorization", &bearer(&lea))])
+        .await
+        .unwrap();
+    let ServerMessage::Welcome {
+        you: lea_id,
+        riders,
+    } = heard(&mut lea_socket, |_| true).await
+    else {
+        panic!("no welcome");
+    };
+    assert!(riders.is_empty(), "Tom is on the track");
+    let mut seb = ride_on(addr, &lac, &[("authorization", &bearer(&admin))])
+        .await
+        .unwrap();
+    let ServerMessage::Welcome { riders, .. } = heard(&mut seb, |_| true).await else {
+        panic!("no welcome");
+    };
+    assert_eq!((riders.len(), riders[0].id), (1, lea_id));
+    say(&mut lea_socket, 3_200.0).await;
+    say(&mut tom_socket, 50.0).await;
+    let is_states = |m: &ServerMessage| matches!(m, ServerMessage::States { .. });
+    let ServerMessage::States { riders } = heard(&mut seb, is_states).await else {
+        unreachable!();
+    };
+    assert_eq!(riders.len(), 1);
+    assert_eq!(
+        (riders[0].id, riders[0].state.distance_m),
+        (lea_id, 3_200.0)
+    );
+    // Tom heard of nobody: no one came on the track, and the lake's road
+    // is not his.
+    let quiet = tokio::time::timeout(
+        Duration::from_millis(600),
+        heard(&mut tom_socket, |m| !matches!(m, ServerMessage::Unknown)),
+    )
+    .await;
+    assert!(quiet.is_err(), "Tom heard {quiet:?}");
 }
 
 #[tokio::test]

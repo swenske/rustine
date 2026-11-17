@@ -87,6 +87,10 @@ pub struct ServerInfo {
     /// (`rustine_net::social`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub social: bool,
+    /// Whether riders meet on routes too, not only on the track
+    /// (`rustine_net::ride`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub riding_routes: bool,
 }
 
 /// How a server takes new players.

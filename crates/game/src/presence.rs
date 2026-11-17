@@ -1,5 +1,6 @@
-//! Riding together: the others on the track, as the server relays them
-//! (see `rustine_net::ride`).
+//! Riding together: the others on the track, or on the route ridden, as
+//! the server relays them (see `rustine_net::ride`): those who ride the
+//! same route meet on it ([`Course`]).
 //!
 //! A thread holds the connection for as long as the ride lasts, and tries
 //! again when it drops. The game tells it where its rider is, a few times
@@ -21,8 +22,10 @@ use rustine_net::api::PREFIX;
 use rustine_net::appearance::Appearance;
 use rustine_net::countries::is_country;
 use rustine_net::ride::{
-    ClientMessage, PATH, Rider as Who, RiderState, STATES_PER_SECOND, ServerMessage,
+    ClientMessage, PATH, ROUTE_QUERY, Rider as Who, RiderState, STATES_PER_SECOND, ServerMessage,
+    route_room,
 };
+use rustine_world::Route;
 use tracing::info;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::HeaderValue;
@@ -121,6 +124,55 @@ impl Drawn {
     }
 }
 
+/// Where riders meet: the track, or the road of a route.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Course {
+    #[default]
+    Track,
+    /// A route's road: how long it is, and whether it is a loop.
+    Road { length_m: f64, closed: bool },
+}
+
+impl Course {
+    pub fn of(route: Option<&Route>) -> Self {
+        match route {
+            Some(route) => Self::Road {
+                length_m: f64::from(route.length),
+                closed: route.closed,
+            },
+            None => Self::Track,
+        }
+    }
+
+    /// Where this game's rider is on it, metres: what the others are told.
+    pub fn mine(self, session: &RideSession) -> f64 {
+        match self {
+            Self::Track => session.track_m(),
+            Self::Road { .. } => session.road_m(),
+        }
+    }
+
+    /// How far ahead of `mine` (positive) or behind it another rider is,
+    /// metres: the short way round on the track or a loop.
+    pub fn gap_m(self, theirs: f64, mine: f64) -> f32 {
+        match self {
+            Self::Track => gap_m(theirs, mine),
+            Self::Road {
+                length_m,
+                closed: true,
+            } if length_m > 0.0 => {
+                let gap = (theirs - mine).rem_euclid(length_m);
+                (if gap > length_m / 2.0 {
+                    gap - length_m
+                } else {
+                    gap
+                }) as f32
+            }
+            Self::Road { .. } => (theirs - mine) as f32,
+        }
+    }
+}
+
 /// How far ahead of `mine` (positive) or behind it another rider is on
 /// the track, the short way round, metres.
 fn gap_m(theirs: f64, mine: f64) -> f32 {
@@ -193,6 +245,8 @@ struct Connection {
 #[derive(Default)]
 pub struct Presence {
     link: Link,
+    /// Where this game rides with the others.
+    course: Course,
     /// Dropping it is what ends the thread.
     connection: Option<Connection>,
     riders: HashMap<u64, Remote>,
@@ -210,9 +264,14 @@ impl Presence {
         &self.riders
     }
 
-    /// The others, the furthest ahead first, for a rider at `mine_m` on
-    /// the track.
-    pub fn others(&self, mine_m: f64) -> Vec<Other> {
+    /// Where this game rides with the others.
+    pub fn course(&self) -> Course {
+        self.course
+    }
+
+    /// The others, the furthest ahead first, for this game's rider.
+    pub fn others(&self, session: &RideSession) -> Vec<Other> {
+        let mine_m = self.course.mine(session);
         let mut others: Vec<Other> = self
             .riders
             .values()
@@ -220,7 +279,7 @@ impl Presence {
                 let (said, _) = remote.said?;
                 Some(Other {
                     name: tag(&remote.who),
-                    gap_m: gap_m(remote.drawn.distance_m, mine_m),
+                    gap_m: self.course.gap_m(remote.drawn.distance_m, mine_m),
                     speed_kmh: said.speed_mps * 3.6,
                 })
             })
@@ -229,12 +288,39 @@ impl Presence {
         others
     }
 
-    /// Gets on the track of this server, with this session, on a thread
-    /// of its own.
-    pub fn connect(&mut self, server: &str, token: String) {
+    /// The others on a route's road, as cars see them: how far along it
+    /// each is drawn, its line, and its speed. None on the track.
+    pub fn on_the_road(&self) -> Vec<(f64, f32, f32)> {
+        if self.course == Course::Track {
+            return Vec::new();
+        }
+        self.riders
+            .values()
+            .filter_map(|remote| {
+                let (said, _) = remote.said?;
+                Some((
+                    remote.drawn.distance_m,
+                    remote.drawn.lateral_m,
+                    said.speed_mps,
+                ))
+            })
+            .collect()
+    }
+
+    /// Gets on the track of this server, or on `route` with those who
+    /// ride it, with this session, on a thread of its own.
+    pub fn connect(&mut self, server: &str, token: String, route: Option<&Route>) {
         let Some(url) = track_url(server) else {
             return;
         };
+        let url = match route {
+            Some(route) => format!(
+                "{url}?{ROUTE_QUERY}={}",
+                route_room(&route.name, route.length)
+            ),
+            None => url,
+        };
+        self.course = Course::of(route);
         let (outgoing, from_game) = mpsc::channel();
         let (to_game, events) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -255,6 +341,7 @@ impl Presence {
         self.riders.clear();
         self.connection = None;
         self.link = Link::Off;
+        self.course = Course::Track;
     }
 
     fn add(&mut self, who: Who, changes: &mut Vec<Change>) {
@@ -283,9 +370,14 @@ impl Presence {
 
     /// Takes what the server said: who is there, who came, who left,
     /// where they are. `now` is the game's clock, seconds; `session` is
-    /// this game's ride, moved on the start line next to those already
-    /// there.
-    pub fn hear(&mut self, now: f64, session: &mut RideSession) -> Vec<Change> {
+    /// this game's ride, on `route` (none on the track), moved on the start
+    /// line next to those already there.
+    pub fn hear(
+        &mut self,
+        now: f64,
+        session: &mut RideSession,
+        route: Option<&Route>,
+    ) -> Vec<Change> {
         let mut changes = Vec::new();
         let Some(connection) = self.connection.as_ref() else {
             return changes;
@@ -314,8 +406,17 @@ impl Presence {
                     self.clear(&mut changes);
                     self.link = Link::Online;
                     // Still on the start line: next to those already there.
-                    if session.motion.elapsed_s < START.0 && session.motion.distance_m < START.1 {
-                        session.lateral_m = ride::start_line(riders.len());
+                    let starting = session.motion.elapsed_s < START.0;
+                    match route.filter(|_| self.course != Course::Track) {
+                        Some(route) if starting && session.motion.speed_mps < 2.0 => {
+                            session.lateral_m =
+                                ride::start_beside(route, session.road_m(), riders.len());
+                        }
+                        Some(_) => {}
+                        None if starting && session.motion.distance_m < START.1 => {
+                            session.lateral_m = ride::start_line(riders.len());
+                        }
+                        None => {}
                     }
                     for who in riders {
                         self.add(who, &mut changes);
@@ -325,7 +426,12 @@ impl Presence {
                     info!("track: {} is here", rider.username);
                     self.add(rider, &mut changes);
                 }
-                Event::Message(ServerMessage::Left { id }) => self.remove(id, &mut changes),
+                Event::Message(ServerMessage::Left { id }) => {
+                    if let Some(remote) = self.riders.get(&id) {
+                        info!("track: {} left", remote.who.username);
+                    }
+                    self.remove(id, &mut changes);
+                }
                 Event::Message(ServerMessage::States { riders }) => {
                     for position in riders {
                         if let Some(remote) = self.riders.get_mut(&position.id) {
@@ -333,6 +439,10 @@ impl Presence {
                             // relayed it.
                             let state = position.state.bounded();
                             if remote.said.is_none() {
+                                info!(
+                                    "track: {} is {:.0} m along",
+                                    remote.who.username, state.distance_m
+                                );
                                 remote.drawn = Drawn::at(&state);
                             }
                             remote.said = Some((state, now));
@@ -359,14 +469,22 @@ impl Presence {
             return;
         }
         self.since_told = 0.0;
-        let _ = connection.outgoing.send(session.state());
+        let _ = connection.outgoing.send(RiderState {
+            distance_m: self.course.mine(session),
+            ..session.state()
+        });
     }
 
     /// Moves the others, a frame of `dt` seconds later: where they said
-    /// they were, carried to `now` (the game's clock, seconds). Those that
-    /// have not said yet are not drawn.
-    pub fn place(&mut self, now: f64, dt: f32) -> Vec<Placed> {
+    /// they were, carried to `now` (the game's clock, seconds), on the
+    /// track or on `route`'s road. Those that have not said yet are not
+    /// drawn.
+    pub fn place(&mut self, now: f64, dt: f32, route: Option<&Route>) -> Vec<Placed> {
         let mut placed = Vec::new();
+        let road = route.filter(|_| self.course != Course::Track);
+        if road.is_none() && self.course != Course::Track {
+            return placed;
+        }
         for (&id, remote) in &mut self.riders {
             let Some((said, at)) = remote.said else {
                 continue;
@@ -374,8 +492,18 @@ impl Presence {
             let age = now - at;
             remote.drawn.follow(&said, age, dt);
             let drawn = remote.drawn;
-            let (position, rotation, _) =
-                ride::on_track(drawn.distance_m, drawn.lateral_m, drawn.heading);
+            let (position, rotation) = match road {
+                Some(route) => {
+                    let (position, rotation, _, _) =
+                        ride::on_road(route, drawn.distance_m, drawn.lateral_m, drawn.heading);
+                    (position, rotation)
+                }
+                None => {
+                    let (position, rotation, _) =
+                        ride::on_track(drawn.distance_m, drawn.lateral_m, drawn.heading);
+                    (position, rotation)
+                }
+            };
             let (speed_mps, cadence_rpm) = if age < KEEPS_GOING_S {
                 (said.speed_mps, said.cadence_rpm)
             } else {
@@ -761,6 +889,72 @@ mod tests {
             Some("wss://rustine.example.org/api/v1/ride/ws")
         );
         assert_eq!(track_url("ftp://rustine.example.org"), None);
+    }
+
+    #[test]
+    fn on_a_route_gaps_go_along_its_road() {
+        let lap = f64::from(LAP_M);
+        assert_eq!(Course::of(None), Course::Track);
+        assert_eq!(Course::Track.gap_m(lap - 5.0, 5.0), gap_m(lap - 5.0, 5.0));
+        // A loop: the short way round it, laps aside.
+        let lake = Course::Road {
+            length_m: 1000.0,
+            closed: true,
+        };
+        assert_eq!(lake.gap_m(990.0, 10.0), -20.0);
+        assert_eq!(lake.gap_m(2_040.0, 10.0), 30.0);
+        // A road with ends: as far as it is, ahead or behind.
+        let col = Course::Road {
+            length_m: 1000.0,
+            closed: false,
+        };
+        assert_eq!(col.gap_m(990.0, 10.0), 980.0);
+        assert_eq!(col.gap_m(10.0, 990.0), -980.0);
+    }
+
+    #[test]
+    fn the_others_are_drawn_on_the_road_of_the_route_ridden() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let mut presence = Presence {
+            course: Course::of(Some(&route)),
+            ..Presence::default()
+        };
+        let who = Who {
+            id: 7,
+            username: "lea".to_string(),
+            display_name: "Léa".to_string(),
+            appearance: Appearance::default(),
+            country: None,
+        };
+        presence.riders.insert(
+            7,
+            Remote {
+                who,
+                said: Some((said(300.0, 8.0), 10.0)),
+                drawn: Drawn::at(&said(300.0, 8.0)),
+            },
+        );
+        let placed = presence.place(10.0, 1.0 / 60.0, Some(&route));
+        assert_eq!(placed.len(), 1);
+        let (on_road, ..) = ride::on_road(&route, 300.0, 1.5, 0.0);
+        assert!(placed[0].position.distance(on_road) < 0.5);
+        // Without the route (it is not there yet), nobody is drawn on the
+        // track instead.
+        assert!(presence.place(10.0, 1.0 / 60.0, None).is_empty());
+        // The cars see them where they ride, and the list where they are.
+        let road = presence.on_the_road();
+        assert_eq!(road.len(), 1);
+        assert!((road[0].0 - 300.0).abs() < 1.0);
+        let mut session =
+            RideSession::start(rustine_sim::Rider::default(), None, Some(&route), 0.25);
+        session.motion.elapsed_s = 60.0;
+        let others = presence.others(&session);
+        assert!((others[0].gap_m - 50.0).abs() < 1.0, "{}", others[0].gap_m);
+        // Gone from the route: back to the track.
+        presence.leave();
+        assert_eq!(presence.course(), Course::Track);
+        assert!(presence.on_the_road().is_empty());
     }
 
     #[test]

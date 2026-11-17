@@ -476,8 +476,8 @@ impl HudView {
         let others = match &hud.others {
             Others::Nobody => None,
             Others::Word(word) => Some(word.clone()),
-            Others::Riders { rows, more } => {
-                let mut text = rustine_game::i18n::t("hud.riders").to_string();
+            Others::Riders { title, rows, more } => {
+                let mut text = title.clone();
                 for [name, gap, speed] in rows {
                     text.push_str(&format!("\n{name}    {gap}    {speed}"));
                 }

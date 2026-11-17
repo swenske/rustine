@@ -149,7 +149,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   administrators. It never fetches an address it is given.
   `presence.rs` is riding together (`rustine_net::ride`, a WebSocket):
   the server relays where each game says its rider is, bounded, and
-  simulates nothing; one seat per account.
+  simulates nothing; one seat per account, on the track or in the room
+  of a route (`?route=`, a digest of its name and length: the server
+  never learns which route), each hearing only those of its own.
   `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
   each ride itself, so one sent twice is kept once; the samples are
   stored compressed beside what they add up to; a rider's rides are shown
@@ -206,7 +208,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   onto it in the dark as it was ridden (`RideSession::onto`), from the
   finish line once the laps are done; a route that will not come leaves
   the track to the rider. Nothing of the laps is kept nor ridden with
-  others: the ride recorded is the route's. `--demo --route F --warm-up
+  others: the ride recorded, and ridden with those who ride it, is the
+  route's. `--demo --route F --warm-up
   N` shows it.
   `inspect.rs` looks a route over rather than riding it ("Inspecter le
   parcours" under "Rouler"): the rider set along the road
@@ -223,9 +226,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a lap counter at the edge of the infield after the finish line. A
   road with ends has none.
   `presence.rs` is riding together: a thread holds the connection during
-  a ride, and each rider is carried from its last word to now. Looking at
-  it takes two games logged in as two riders: debug builds go straight
-  to a ride with `--preview ride`.
+  a ride, and each rider is carried from its last word to now; on the
+  track, or on a route with those who ride the same file (`Course`,
+  where a server says `riding_routes`), drawn on its road
+  (`ride::on_road`) and minded by its cars. Never in a warm-up's laps
+  nor a route looked over. Looking at it takes two games logged in as
+  two riders: debug builds go straight to a ride with `--preview ride`
+  (`--route F` for a route).
   `recorder.rs` keeps a ride started from the menu of an account: a line
   for each second of the ride's own clock in a journal
   (`rides/<id>.rec` in the data directory), locked while it is written,
@@ -371,7 +378,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `traffic.rs` drives the cars: the other roads are a network (ends that
   meet are a junction, an end by the rider's road a turning onto it), and
   a car on the rider's road follows the rules at the top of that file
-  (`manners`, tested): it gives way at a turning, keeps to the half of
+  (`manners`, tested; with riders together, for the one nearest to it,
+  and giving way to all): it gives way at a turning, keeps to the half of
   the road the rider is not on, never overtakes into a car that comes,
   and is never run into from behind; on a single lane it pulls over
   onto the verge and waits for the rider to go by, and does not overtake
