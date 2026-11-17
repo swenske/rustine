@@ -602,6 +602,9 @@ impl INode3D for RustineGame {
             _ => {}
         }
         self.menus.look_after_people(&self.config, now);
+        if self.menus.look_after_news(&mut self.config) {
+            let _ = self.config.save();
+        }
 
         let keys = Keyboard::singleton();
         let held = [

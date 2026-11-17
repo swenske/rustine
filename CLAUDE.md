@@ -274,6 +274,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   requests to say yes or no to, a search, who follows whom, and of what
   they are told by mail; asked for when the tab comes up and now and
   then.
+  `news.rs` is what is new to a player: an option a release brings that
+  a player should hear of is listed there (its key, its screen), and its
+  tab says "NOUVEAU", the option itself "Nouveau", until the player has
+  left its screen (`config.seen_news`; a first start has seen
+  everything, a file of an older game nothing). One leaves the list a
+  release or two after it came.
   `menus/settings.rs` is where a player links Strava: the game opens the
   address the server gives only when it is Strava's own, and never sees
   a token. Its other pages are the video settings (`config::Video`, kept
@@ -286,8 +292,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `config.rs`; what 0.26 said of rays and DLSS is read and let go). The
   game opens in full screen (F11 or Alt+Enter for a window), and gave it
   once to the files of games up to 0.31, which opened a window
-  (`whole_screen_given`, the one field whose absence is not a first
-  start's); `--screenshot` keeps a window of 1600×900 unless `--size`
+  (`whole_screen_given`, one of the two fields whose absence is not a
+  first start's, with `seen_news`); `--screenshot` keeps a window of 1600×900 unless `--size`
   says otherwise. The mouse's pointer hides after three seconds
   still. The menus and the HUD are drawn for a window 1080
   pixels high, larger on a taller one (`window::ui_scale`). The

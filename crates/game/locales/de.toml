@@ -486,6 +486,10 @@ mails = "Per Mail benachrichtigen"
 mails_follows = "über Folge-Anfragen und Antworten"
 mails_bravos = "über Kudos"
 
+[news]
+tab = "NEU"
+here = "Neu"
+
 [countries]
 AD = "Andorra"
 AE = "Vereinigte Arabische Emirate"

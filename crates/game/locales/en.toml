@@ -486,6 +486,10 @@ mails = "Tell me by mail"
 mails_follows = "of follow requests and answers"
 mails_bravos = "of kudos"
 
+[news]
+tab = "NEW"
+here = "New"
+
 [countries]
 AD = "Andorra"
 AE = "United Arab Emirates"

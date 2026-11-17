@@ -9,6 +9,7 @@ use godot::obj::Gd;
 use rustine_game::i18n::t;
 use rustine_game::menus::Screen;
 use rustine_game::menus::settings::Tab;
+use rustine_game::news;
 use rustine_game::trn;
 
 use super::super::Action;
@@ -96,6 +97,13 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
                 n => format!("{}  ·  {n}", t("bar.people")),
             },
             _ => t("bar.locker").to_string(),
+        };
+        // What is new there, until it is seen; a count says enough.
+        let counted = screen == Screen::People && m.people.badge() > 0;
+        let caption = if news::on(context.config, screen) && !counted {
+            format!("{caption}  ·  {}", t("news.tab"))
+        } else {
+            caption
         };
         bar.add_child(&tab(
             &caption,

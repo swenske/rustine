@@ -288,6 +288,11 @@ pub struct Config {
     /// The warm-up before a route.
     #[serde(default)]
     pub warm_up: WarmUp,
+    /// What the player has seen of what is new (`news.rs`). Absent, a
+    /// file of an older game: nothing seen, what came since is new; a
+    /// first start has seen everything (`Config::first_start`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen_news: Vec<String>,
 }
 
 fn path() -> Option<PathBuf> {
@@ -299,7 +304,7 @@ impl Config {
     /// something ([`Config::read`]).
     pub fn load() -> Self {
         let Some(text) = path().and_then(|p| std::fs::read_to_string(p).ok()) else {
-            return Self::default();
+            return Self::first_start();
         };
         let (config, changed) = Self::read(&text);
         if changed {
@@ -308,13 +313,22 @@ impl Config {
         config
     }
 
+    /// What a first start has: the defaults, and nothing new, everything
+    /// being so.
+    pub fn first_start() -> Self {
+        Self {
+            seen_news: crate::news::all_seen(),
+            ..Self::default()
+        }
+    }
+
     /// Reads a file, and says whether what it holds now differs from what
     /// it said: a file of before the whole screen was the game's (games
     /// up to 0.31) is given it, once. A file that cannot be read is a
     /// first start's.
     pub fn read(text: &str) -> (Self, bool) {
         let Ok(mut config) = serde_json::from_str::<Self>(text) else {
-            return (Self::default(), false);
+            return (Self::first_start(), false);
         };
         let given = !config.video.whole_screen_given;
         if given {
@@ -389,7 +403,7 @@ mod tests {
         let (bare, changed) = Config::read(r#"{"language":"fr"}"#);
         assert!(!changed && bare.video.fullscreen);
         // A file that cannot be read: a first start.
-        assert_eq!(Config::read("{"), (Config::default(), false));
+        assert_eq!(Config::read("{"), (Config::first_start(), false));
     }
 
     #[test]

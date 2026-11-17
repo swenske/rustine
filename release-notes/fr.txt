@@ -1,3 +1,2 @@
-On roule maintenant à plusieurs sur tous les parcours, plus seulement au vélodrome. Nouvel onglet Communauté : suis d'autres coureurs (ils acceptent d'abord), vois leurs sorties et donne-leur un bravo ; dans le vestiaire, dis de quel pays tu es.
-Au premier lancement, le home-trainer suit la pente, à 50 %. Le pointeur de la souris s'efface tout seul, et l'accueil a de grands boutons vers les parcours et les sorties.
-Corrigé : sous Windows, un appareil qui perdait sa liaison (comme une montre cardio) restait « connecté » sans plus rien donner ; il est reconnecté, ou signalé. La difficulté du home-trainer suit le curseur, et plus de fenêtres à moitié sous terre.
+Tu es prévenu quand quelqu'un demande à te suivre, accepte ta demande ou donne un bravo à une de tes sorties : dans l'onglet Communauté, et par mail (à couper sous le fil, une sorte à la fois).
+Ce qui est nouveau est signalé là où c'est, comme le pays dans le vestiaire. Les mails ont les couleurs de Rustine.

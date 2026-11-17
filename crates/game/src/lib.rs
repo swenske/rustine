@@ -26,6 +26,7 @@ pub mod map;
 pub mod menus;
 pub mod motion;
 pub mod nav;
+pub mod news;
 pub mod night;
 pub mod overview;
 pub mod picture;

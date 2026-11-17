@@ -1,3 +1,2 @@
-Ride together on every route now, not only at the velodrome. New Community tab: follow other riders (they accept first), see their rides and give them kudos; in the locker, say which country you are from.
-From the first start, the trainer follows the grade, at 50 %. The mouse pointer hides by itself, and the home page has big buttons to the routes and the rides.
-Fixed: on Windows, a device that lost its link (such as a heart rate watch) stayed “connected” and gave nothing; it is connected again, or reported. The trainer's difficulty follows its slider, and no more windows half in the ground.
+You are told when someone asks to follow you, accepts your request or gives one of your rides kudos: in the Community tab, and by mail (to turn off under the feed, a kind at a time).
+What is new is marked where it is, such as the country in the locker. The mails wear Rustine's colours.
