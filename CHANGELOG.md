@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.37.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.36.0...v0.37.0) (2026-11-17)
+
+### Features
+
+* a rider says which country they are from ([ec6cc51](https://gitlab.sw-servers.net/swenske/rustine/commit/ec6cc5140e94bc00304af5ba8842eece7e449f38))
+* big buttons from the home page to all the routes and all the rides ([f09021e](https://gitlab.sw-servers.net/swenske/rustine/commit/f09021e9d5399bff5797bc394feaa8a2e3079cfa))
+* ride together on every route, not only on the velodrome ([06a8d5c](https://gitlab.sw-servers.net/swenske/rustine/commit/06a8d5c0000c8d226f63550b9e05df56d35b44b9))
+* riders follow each other and give each other's rides a bravo ([e6dc233](https://gitlab.sw-servers.net/swenske/rustine/commit/e6dc233860c42f68a92d6ce25775e308831e93fb))
+* the mouse pointer hides after three seconds still ([dc542e1](https://gitlab.sw-servers.net/swenske/rustine/commit/dc542e1ea02b9bf19d9c5f14a2552ad39ef7ca04))
+* the trainer follows the grade from the first start, at 50 % ([3dd89b5](https://gitlab.sw-servers.net/swenske/rustine/commit/3dd89b5f5008996ecce6284b36b51de18c3121ff))
+
+### Bug Fixes
+
+* a heart rate monitor that gives no heart rate says so ([e591f88](https://gitlab.sw-servers.net/swenske/rustine/commit/e591f88d18bbda9c4e94fd34a750f4d7ae4a96d4))
+* a heart rate monitor that stops sending is asked again, then let go ([e2636f6](https://gitlab.sw-servers.net/swenske/rustine/commit/e2636f69a7764e9496a2f75eba02c0fd9f574b3a))
+* no more windows half in the ground of a house on a slope ([2bda70d](https://gitlab.sw-servers.net/swenske/rustine/commit/2bda70dbef44b92f76636e9e771c758f88e77ebb))
+* on Windows, a device that loses its link is let go and connected again ([1457d7a](https://gitlab.sw-servers.net/swenske/rustine/commit/1457d7a162eb6d2a1660d9e0fc83419a3c814f94))
+* the Ride's pad keeps its place on the Community page ([2fb573a](https://gitlab.sw-servers.net/swenske/rustine/commit/2fb573ad1b478e3ff0cbf27a028fc5d49b10e66d))
+* the trainer's difficulty shows as the slider moves ([76d7e52](https://gitlab.sw-servers.net/swenske/rustine/commit/76d7e52958ffc2bc0809efb5ddb9b07aa4d156a6))
+
 ## [0.36.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.35.0...v0.36.0) (2026-11-17)
 
 ### Features
