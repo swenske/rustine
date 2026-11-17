@@ -185,6 +185,38 @@ impl FlatMesh {
         self.cuboid((from + to) / 2.0, half, rotation, color);
     }
 
+    /// A branch: three sides from `from` to `to`, `thick` across at its
+    /// foot and `thin` at its tip, no ends (one is in what it grows from,
+    /// the other too small to see).
+    pub fn limb(
+        &mut self,
+        from: Vec3,
+        to: Vec3,
+        thick: f32,
+        thin: f32,
+        turn: f32,
+        color: [f32; 4],
+    ) {
+        let axis = to - from;
+        let len = axis.length();
+        if len < 1e-4 {
+            return;
+        }
+        let rotation = Quat::from_rotation_arc(Vec3::Y, axis / len) * Quat::from_rotation_y(turn);
+        let corner = |k: usize, radius: f32| {
+            let a = k as f32 / 3.0 * std::f32::consts::TAU;
+            rotation * Vec3::new(a.cos() * radius, 0.0, a.sin() * radius)
+        };
+        for k in 0..3 {
+            let (a, b) = (corner(k, thick / 2.0), corner((k + 1) % 3, thick / 2.0));
+            let (c, d) = (corner(k, thin / 2.0), corner((k + 1) % 3, thin / 2.0));
+            let out = (a + b) / 2.0;
+            let quad = [from + a, from + b, to + d, to + c];
+            self.tri_facing(quad[0], quad[1], quad[2], out, color);
+            self.tri_facing(quad[0], quad[2], quad[3], out, color);
+        }
+    }
+
     /// A cone standing on `base`, `sides` faces around.
     pub fn cone(
         &mut self,

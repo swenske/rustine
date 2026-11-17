@@ -2119,8 +2119,73 @@ fn snowy(color: [f32; 4]) -> [f32; 4] {
     mix(color, rgb(0xf4f6f8), 0.45)
 }
 
-/// The trees as the season has them: their leaves' colours, the
-/// broadleaves bare and smaller in winter, and snow on them when it lies.
+/// How many of the broadleaves have lost their leaves: a few in autumn,
+/// most in winter (some oaks keep their dead ones).
+fn leafless_share(season: Season) -> f32 {
+    match season {
+        Season::Autumn => 0.25,
+        Season::Winter => 0.85,
+        _ => 0.0,
+    }
+}
+
+/// How near the road a tree without its leaves has its twigs drawn, and
+/// its branches: further, a mass of twigs.
+const TWIGS_M: f32 = 45.0;
+const BRANCHES_M: f32 = 100.0;
+
+/// A tree without its leaves, near the road: its trunk, its branches up
+/// and out as far as its crown would be (`radius`), and, nearer, their
+/// twigs.
+#[allow(clippy::too_many_arguments)]
+fn leafless(
+    m: &mut FlatMesh,
+    base: Vec3,
+    height: f32,
+    radius: f32,
+    n: u32,
+    bark: [f32; 4],
+    twigs: bool,
+) {
+    use std::f32::consts::TAU;
+    let trunk = height * 0.03 + 0.2;
+    let fork = base + Vec3::Y * height * (0.4 + 0.12 * chance(n, 11));
+    m.limb(
+        base,
+        fork + Vec3::Y * height * 0.08,
+        trunk,
+        trunk * 0.6,
+        0.0,
+        bark,
+    );
+    let turn = chance(n, 12) * TAU;
+    const BRANCHES: u32 = 5;
+    for b in 0..BRANCHES {
+        let a = turn + b as f32 / BRANCHES as f32 * TAU + (chance(n, 20 + b) - 0.5) * 0.8;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let reach = radius * (0.7 + 0.35 * chance(n, 30 + b));
+        let rise = (height - (fork.y - base.y)) * (0.7 + 0.3 * chance(n, 40 + b));
+        let tip = fork + out * reach + Vec3::Y * rise;
+        m.limb(fork, tip, trunk * 0.5, trunk * 0.1, a, bark);
+        if !twigs {
+            continue;
+        }
+        // Two twigs from further along it, one to each side.
+        let joint = fork.lerp(tip, 0.55 + 0.15 * chance(n, 50 + b));
+        for (t, side) in [(0, 1.0f32), (1, -1.0)] {
+            let a2 = a + side * (0.5 + 0.5 * chance(n, 60 + 2 * b + t));
+            let twig = joint
+                + Vec3::new(a2.cos(), 0.0, a2.sin()) * reach * 0.45
+                + Vec3::Y * rise * (0.25 + 0.2 * chance(n, 70 + 2 * b + t));
+            m.limb(joint, twig, trunk * 0.16, 0.02, a2, bark);
+        }
+    }
+}
+
+/// The trees as the season has them: their leaves' colours, some
+/// broadleaves without their leaves in autumn and most in winter (their
+/// branches near the road, a mass of twigs further), the others smaller
+/// in winter, and snow on them when it lies.
 pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
     let g = &route.grid;
     let near = Nearness::of(route);
@@ -2140,6 +2205,20 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
     } else {
         1.0
     };
+    let (twigs, _, _) = leaves_of(Season::Winter);
+    let twigs = twigs.map(|twig| white(rgb(twig)));
+    // In winter, those that keep their leaves keep dead ones (oaks do).
+    let leaves = if look.season == Season::Winter {
+        [0x9a6a3a, 0x8c5e34, 0xa47648, 0x7f5a3a, 0x94704c].map(|leaf| white(rgb(leaf)))
+    } else {
+        leaves
+    };
+    let bark = if look.snow {
+        mix(rgb(0x6b4c36), rgb(0xe8ecef), 0.3)
+    } else {
+        rgb(0x6b4c36)
+    };
+    let shed = leafless_share(look.season);
     for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
         let n = n as u32;
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
@@ -2234,12 +2313,25 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 );
             }
             _ => {
-                let color = leaves[(chance(n, 5) * leaves.len() as f32) as usize % leaves.len()];
+                // Orchards keep theirs till winter.
+                let shed = if kind == Tree::ORCHARD && look.season != Season::Winter {
+                    0.0
+                } else {
+                    shed
+                };
+                let without = chance(n, 9) < shed;
+                let palette = if without { &twigs } else { &leaves };
+                let color = palette[(chance(n, 5) * palette.len() as f32) as usize % palette.len()];
                 let (height, radius) = if kind == Tree::ORCHARD {
                     (height, 1.7 * bare)
                 } else {
                     (height, (height * 0.3).clamp(2.0, 6.5) * bare)
                 };
+                if without && near.within(x, z, BRANCHES_M) {
+                    let twigs = near.within(x, z, TWIGS_M);
+                    leafless(&mut m, base, height, radius, n, bark, twigs);
+                    continue;
+                }
                 let crown = base + Vec3::Y * (height - radius * 0.85);
                 if close {
                     m.beam(base, crown, height * 0.03 + 0.2, trunk);
@@ -2259,6 +2351,121 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                         mix(color, light, 0.35),
                     );
                 }
+            }
+        }
+    }
+    m
+}
+
+/// How far from a broadleaf its leaves fall, metres.
+const FALL_M: f32 = 9.0;
+/// How many fallen leaves a route has at most (two triangles each).
+const FALLEN_MAX: usize = 60_000;
+/// How far from the route's road the other ways have theirs.
+const FALLEN_WAYS_M: f32 = 160.0;
+
+/// In autumn, leaves fallen on the tracks and the paths under the
+/// broadleaves: on the route's road where it is not asphalt, and on the
+/// tracks and paths around it. Nothing in another season.
+pub fn fallen_leaves(route: &Route, look: Look) -> FlatMesh {
+    use std::f32::consts::TAU;
+    let mut m = FlatMesh::new();
+    if look.season != Season::Autumn {
+        return m;
+    }
+    let mut broadleaves = rustine_world::Near::new();
+    for (n, tree) in route.trees.iter().enumerate() {
+        if matches!(tree.3, Tree::BROADLEAF | Tree::ORCHARD) {
+            broadleaves.add(tree.0, tree.1, n);
+        }
+    }
+    let under = |p: Vec2| {
+        broadleaves.around(p.x, p.y).any(|n: usize| {
+            let tree = &route.trees[n];
+            (tree.0 - p.x).hypot(tree.1 - p.y) < FALL_M
+        })
+    };
+    let palette = [0xb5651d, 0xc98b2c, 0x8b4513, 0xd2a23c, 0x9c6b30, 0xa0522d].map(rgb);
+    // A leaf, or a few stuck together, flat on the ground at `at`.
+    let lay = |m: &mut FlatMesh, at: Vec3, seed: u32| {
+        let size = 0.18 + 0.24 * chance(seed, 1);
+        let a = chance(seed, 2) * TAU;
+        let u = Vec3::new(a.cos(), 0.0, a.sin()) * size;
+        let v = Vec3::new(-a.sin(), 0.0, a.cos()) * size * 0.7;
+        let color = palette[(chance(seed, 3) * palette.len() as f32) as usize % palette.len()];
+        m.quad_facing(
+            at - u - v,
+            at + u - v * 0.6,
+            at + u * 0.8 + v,
+            at - u * 0.7 + v * 0.9,
+            Vec3::Y,
+            color,
+        );
+    };
+    // The route's road, where it is a track or a path.
+    let last = route.line.len() - 1;
+    for k in 0..route.line.len() {
+        if route.surfaces[k] == Surface::Paved
+            || route.on_bridge(k)
+            || m.triangle_count() >= 2 * FALLEN_MAX
+        {
+            continue;
+        }
+        let p = route.line[k];
+        let middle = Vec2::new(p[0], p[1]);
+        if !under(middle) {
+            continue;
+        }
+        let along = heading(route, k);
+        let across = Vec2::new(-along.y, along.x);
+        let next = route.line[(k + 1).min(last)];
+        let rise = if k < last {
+            (next[2] - p[2]) / route.step()
+        } else {
+            0.0
+        };
+        let half = route.half_width_at(k);
+        for j in 0..7 {
+            let seed = (k as u32).wrapping_mul(7).wrapping_add(j);
+            let ahead = (chance(seed, 4) - 0.5) * route.step();
+            let side = (chance(seed, 5) * 2.0 - 1.0) * half * 0.95;
+            let at = middle + along * ahead + across * side;
+            // Over the road's surface and what is painted on it.
+            lay(
+                &mut m,
+                Vec3::new(at.x, p[2] + rise * ahead + 0.065, at.y),
+                seed,
+            );
+        }
+    }
+    // The tracks and the paths around it.
+    let line = Line::of(route);
+    for (n, way) in route.ways.iter().enumerate() {
+        if !matches!(way.kind, Way::TRACK | Way::PATH) || way.heights.is_some() {
+            continue;
+        }
+        let lift = lift_of(way.kind) + 0.02;
+        let points = way_line(route, way);
+        for (j, pair) in points.windows(2).enumerate() {
+            if m.triangle_count() >= 2 * FALLEN_MAX {
+                break;
+            }
+            let (a, b) = (pair[0], pair[1]);
+            let flat = Vec2::new(a.x, a.z);
+            if !under(flat) || line.off(a.x, a.z).is_none_or(|(d, ..)| d > FALLEN_WAYS_M) {
+                continue;
+            }
+            let along = Vec2::new(b.x - a.x, b.z - a.z).normalize_or_zero();
+            let across = Vec3::new(-along.y, 0.0, along.x);
+            let pieces = (a.distance(b) / 0.8).ceil() as u32;
+            for piece in 0..pieces {
+                let seed = (n as u32)
+                    .wrapping_mul(7919)
+                    .wrapping_add((j as u32) << 8)
+                    .wrapping_add(piece);
+                let at = a.lerp(b, (piece as f32 + chance(seed, 6)) / pieces as f32)
+                    + across * (chance(seed, 7) * 2.0 - 1.0) * way.width * 0.5;
+                lay(&mut m, at + Vec3::Y * lift, seed);
             }
         }
     }
@@ -2636,6 +2843,7 @@ impl World {
             ("cemeteries", crate::cemetery::cemeteries(route)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),
+            ("fallen leaves", fallen_leaves(route, look)),
             ("landmarks", landmarks(route)),
             ("lamps", lamp_posts),
             ("life", crate::life::still(route)),

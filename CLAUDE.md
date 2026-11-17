@@ -235,8 +235,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   night; the sky's dome repainted twice a second in its corners, never a
   new material. A ride's `Look` (its season, and in winter whether snow
   lies) is decided before its world is built: the leaves, the fields and
-  the snow are colours of the world's meshes. Summer without snow is the
-  world as it always was (tested).
+  the snow are colours of the world's meshes. In autumn a quarter of the
+  broadleaves have lost their leaves and in winter most (`leafless`:
+  branches near the road, their twigs nearer still, a grey mass further;
+  those that keep theirs in winter keep dead ones), and in autumn leaves
+  lie on the tracks and the paths under the broadleaves
+  (`fallen_leaves`). Summer without snow is the world as it always was
+  (tested).
   `weather.rs` is the weather: drawn at a ride's start, turning now and
   then over a minute (a shower lasts five to ten minutes, the rest a
   quarter to half an hour), held by the settings or `--weather`; it dims the

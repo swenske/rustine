@@ -1,2 +1,3 @@
-Eine kleine Karte der Strecke, bei ihrer Vorstellung und während der Fahrt, und ein Bildchen, das sagt, ob sie auf Asphalt oder Schotter (Gravel) verläuft; Kaninchen, die in ihren Bau flitzen, und nach Einbruch der Dunkelheit leuchtende Augen im Wald.
-Behoben: die Ausrüstungskarte, die nach oben links sprang, die oberen Schaltflächen, die unter der Maus abgeschnitten wurden, flackernde Fortschrittsbalken, ein Weg, der eine Schnellstraße kreuzte, statt unter ihr hindurchzuführen, und Bäume in Häusern.
+Eine kleine Karte der Strecke, bei ihrer Vorstellung und während der Fahrt, und ein Bildchen, das sagt, ob sie auf Asphalt oder Schotter (Gravel) verläuft.
+Kahle Bäume im Herbst und im Winter, Laub auf den Wegen, Kaninchen, die in ihren Bau flitzen, und nach Einbruch der Dunkelheit leuchtende Augen im Wald.
+Behoben: die Ausrüstungskarte, abgeschnittene obere Schaltflächen, flackernde Fortschrittsbalken, ein Weg, der eine Schnellstraße kreuzte, und Bäume in Häusern.
