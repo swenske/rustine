@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.35.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.34.0...v0.35.0) (2026-11-17)
+
+### Features
+
+* points of interest by the road: benches, fountains, shop fronts and terraces ([3ea62c1](https://gitlab.sw-servers.net/swenske/rustine/commit/3ea62c1700bd9988070f741cd43d99aadafbe5d2))
+
 ## [0.34.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.33.0...v0.34.0) (2026-11-17)
 
 ### Features
