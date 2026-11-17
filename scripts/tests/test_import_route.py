@@ -124,12 +124,23 @@ class TheImporter(unittest.TestCase):
         banks = [tree for tree in route["trees"] if off(stream["points"], tree[0], tree[1]) < 8.0]
         self.assertGreater(len(banks), 30)
 
+    def test_no_tree_stands_in_a_house(self):
+        # Nor of the houses at the edge of the wood: no trunk inside one, nor against its wall.
+        def foot(height, kind):
+            return min(max(0.45 * height, 1.2), 1.9) if kind == HEDGE else 1.7 if kind == FRUIT_TREE else 0.6
+        for _, _, ring in self.route["buildings"]:
+            ring = ring + [ring[0]]
+            for x, z, height, kind in self.route["trees"]:
+                self.assertFalse(village.within(ring, x, z), f"a tree at {x}, {z} stands in a house")
+                self.assertGreaterEqual(off(ring, x, z), foot(height, kind), f"a tree at {x}, {z} stands against a wall")
+
     def test_a_bush_by_the_road_keeps_its_whole_width_off_it(self):
         # The hedge along the village street is a step from the shoulder: its bushes, which reach the ground and
-        # are as wide as they are, are moved back until none hangs over the road. A trunk may stand closer.
+        # are as wide as they are, are moved back until none hangs over the road (those that would then stand
+        # against a house are left out). A trunk may stand closer.
         line = [p[:2] for p in self.route["line"]]
         hedge = [tree for tree in self.route["trees"] if tree[3] == HEDGE and 0 <= tree[0] <= 120 and 0 < tree[1] < 12]
-        self.assertGreater(len(hedge), 15)
+        self.assertGreater(len(hedge), 10)
         for x, z, height, kind in hedge:
             foot = min(max(0.45 * height, 1.2), 1.9)
             self.assertGreaterEqual(off(line, x, z), ROAD_HALF + 0.3 + foot, f"the bush at {x}, {z} hangs over the road")

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::{Railway, Route, Way};
+use crate::{Building, Railway, Route, Way};
 
 /// What is near a point: things filed by the square of ground they are on.
 pub struct Near<T> {
@@ -182,8 +182,100 @@ impl<'a> Rails<'a> {
     }
 }
 
+/// The buildings of a route, to keep out of: filed under every square
+/// their outline spans, so that a point deep inside a large one finds it.
+pub struct Houses<'a> {
+    buildings: &'a [Building],
+    filed: Near<usize>,
+}
+
+impl<'a> Houses<'a> {
+    pub fn of(buildings: &'a [Building]) -> Self {
+        let mut filed = Near::new();
+        let step = Near::<usize>::SQUARE_M / 2.0;
+        for (n, building) in buildings.iter().enumerate() {
+            let ring = &building.2;
+            let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+            for p in ring {
+                for axis in 0..2 {
+                    low[axis] = low[axis].min(p[axis]);
+                    high[axis] = high[axis].max(p[axis]);
+                }
+            }
+            let mut x = low[0];
+            while x <= high[0] + step {
+                let mut z = low[1];
+                while z <= high[1] + step {
+                    filed.add(x.min(high[0]), z.min(high[1]), n);
+                    z += step;
+                }
+                x += step;
+            }
+        }
+        Self { buildings, filed }
+    }
+
+    /// Whether a point is inside a building, or within `margin` metres of
+    /// one of its walls.
+    pub fn within(&self, x: f32, z: f32, margin: f32) -> bool {
+        let mut seen = Vec::new();
+        self.filed.around(x, z).any(|n| {
+            if seen.contains(&n) {
+                return false;
+            }
+            seen.push(n);
+            let ring = &self.buildings[n].2;
+            if ring.len() < 3 {
+                return false;
+            }
+            let walls = || ring.iter().zip(ring.iter().cycle().skip(1));
+            let mut inside = false;
+            for (a, b) in walls() {
+                if (a[1] <= z) != (b[1] <= z)
+                    && x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+                {
+                    inside = !inside;
+                }
+            }
+            inside || walls().any(|(a, b)| to_segment(x, z, *a, *b).0 < margin)
+        })
+    }
+}
+
 impl<T: Copy> Default for Near<T> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_is_in_a_house_or_close_to_its_walls() {
+        let style = crate::Style::default();
+        let buildings = [
+            Building(
+                0,
+                6.0,
+                vec![[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]],
+                style,
+            ),
+            // A long shed, longer than a few squares: its middle too.
+            Building(
+                1,
+                8.0,
+                vec![[100.0, 0.0], [220.0, 0.0], [220.0, 30.0], [100.0, 30.0]],
+                style,
+            ),
+        ];
+        let houses = Houses::of(&buildings);
+        assert!(houses.within(5.0, 3.0, 0.0));
+        assert!(houses.within(5.0, 6.4, 0.6), "within a trunk of the wall");
+        assert!(!houses.within(5.0, 7.0, 0.6));
+        assert!(!houses.within(-3.0, 3.0, 0.6));
+        assert!(houses.within(160.0, 15.0, 0.0), "deep in the shed");
+        assert!(!houses.within(160.0, 45.0, 0.6));
     }
 }

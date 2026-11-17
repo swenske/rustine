@@ -1789,10 +1789,10 @@ print(f"railways: {len(railways)} pieces, {sum(math.dist(a, b) for r in railways
       f"({sum(1 for r in railways if 'heights' in r)} on a bridge, from {rail_decks} with a deck)")
 print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn ({sum(1 for r in roads if 'heights' in r)} on a bridge, from {side_decks} pieces with a deck), {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
-# ---------------------------------------------------------------- trees keep off the ways, the streams and the water
-# Decided on what the file says (positions to the decimetre, the ways as they are written), so that the game,
-# which checks the same when it reads a route, finds nothing left to take out. A wood knows nothing of the path
-# that goes through it, nor a hedge of the pond it runs into.
+# ---------------------------------------------------------------- trees keep off the ways, the streams, the water and the houses
+# Decided on what the file says (positions to the decimetre, the ways and the houses as they are written), so that
+# the game, which checks the same when it reads a route, finds nothing left to take out. A wood knows nothing of
+# the path that goes through it, nor a hedge of the pond it runs into, nor either of the houses at their edge.
 def foot(height, kind):
     """How far around its middle a tree stands at the height of a rider: a trunk, or a bush down to the ground."""
     if kind == HEDGE: return min(max(0.45 * height, 1.2), 1.9)
@@ -1811,6 +1811,18 @@ for way in roads:
         for x, z in densify([a, b], 12.0): way_parts.add(x, z, (a, b, reach))
 def on_a_way(x, z):
     return any(to_segment(x, z, a, b)[0] < reach + 0.05 for a, b, reach in way_parts.near(x, z))
+house_parts = Hash(25.0)
+for n, (_, _, ring) in enumerate(buildings):
+    xs, zs = [p[0] for p in ring], [p[1] for p in ring]
+    for gx in range(int(math.ceil((max(xs) - min(xs)) / 12.0)) + 1):
+        for gz in range(int(math.ceil((max(zs) - min(zs)) / 12.0)) + 1):
+            house_parts.add(min(min(xs) + 12.0 * gx, max(xs)), min(min(zs) + 12.0 * gz, max(zs)), n)
+def in_a_house(x, z, margin):
+    """Inside a building, or within `margin` of one of its walls."""
+    for n in set(house_parts.near(x, z)):
+        ring = buildings[n][2] + [buildings[n][2][0]]
+        if inside([ring], x, z) or any(to_segment(x, z, a, b)[0] < margin for a, b in zip(ring, ring[1:])): return True
+    return False
 def in_water(x, z):
     """Water at a point, as the game draws the ground (crates/world, Grid::cut_corner): the cell's cover, but for
     a corner of it that its three neighbours, alike and unlike it, take. On the cut itself, either."""
@@ -1825,7 +1837,7 @@ def in_water(x, z):
         if corner < 0.49: return cover[aj * NX + ai] == WATER
         if corner < 0.51: return WATER in (cover[j * NX + i], cover[aj * NX + ai])
     return cover[j * NX + i] == WATER
-standing, moved_back, on_ways, in_the_water = [], 0, 0, 0
+standing, moved_back, on_ways, in_the_water, in_houses = [], 0, 0, 0, 0
 for x, z, h, kind in trees:
     x, z, h = round(x, 1), round(z, 1), round(h, 1)
     d, k, ux, uz, _ = off_the_line(x, z)
@@ -1839,8 +1851,10 @@ for x, z, h, kind in trees:
             on_ways += 1; continue
     if on_a_way(x, z): on_ways += 1
     elif in_water(x, z): in_the_water += 1
+    elif in_a_house(x, z, foot(h, kind) + 0.05): in_houses += 1
     else: standing.append((x, z, h, kind))
-print(f"trees: {moved_back} moved back from the road, {on_ways} left out on a way or in a stream, {in_the_water} in the water; {len(standing)} stand")
+print(f"trees: {moved_back} moved back from the road, {on_ways} left out on a way or in a stream, {in_the_water} in the water, "
+      f"{in_houses} in a house; {len(standing)} stand")
 trees = standing
 
 landmarks = SRC.landmarks(canopy)

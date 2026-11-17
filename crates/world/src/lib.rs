@@ -17,7 +17,7 @@ mod near;
 mod tidy;
 
 pub use junction::Mouth;
-pub use near::{Line, Near, Rails, Ways, to_segment};
+pub use near::{Houses, Line, Near, Rails, Ways, to_segment};
 
 /// The version of the file this crate reads.
 pub const FORMAT: u32 = 1;

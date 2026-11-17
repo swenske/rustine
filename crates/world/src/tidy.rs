@@ -1,14 +1,15 @@
 //! What a route file says that is not drawn as said.
 //!
 //! A wood knows nothing of the path that goes through it, nor a hedge of
-//! the pond it runs into: files made before the importer knew better hold
-//! trees on paths, in streams and in the water (and on railways: a file
-//! that says where they are is one the importer kept them off already). They are taken out when a
+//! the pond it runs into, nor either of the houses at their edge: files
+//! made before the importer knew better hold trees on paths, in streams
+//! and in the water, and in houses (and on railways: a file that says
+//! where they are is one the importer kept them off already). They are taken out when a
 //! route is read, by the rule the importer now applies itself
 //! (`scripts/import-route.py`, "trees keep off the ways"), which is a few
 //! centimetres stricter: nothing is taken from a file it made.
 
-use crate::near::{Line, Rails, Ways};
+use crate::near::{Houses, Line, Rails, Ways};
 use crate::{CLEAR_M, Cover, FOOTWAY_M, PARAPET_M, Route, Tree, Way};
 
 /// How far around its middle a tree stands at the height of a rider: a
@@ -34,12 +35,13 @@ fn reach(way: &Way) -> f32 {
 }
 
 /// Takes out of a route the trees that stand on a way, in a stream or in
-/// the water, or by its road on a bridge, and moves back the bushes that
-/// hang over its road.
+/// the water, in a house (or against its wall), or by its road on a
+/// bridge, and moves back the bushes that hang over its road.
 pub(crate) fn trees(route: &mut Route) {
     let mut kept = Vec::with_capacity(route.trees.len());
     {
         let (line, ways, rails) = (Line::of(route), Ways::of(route), Rails::of(route));
+        let houses = Houses::of(&route.buildings);
         // A bridge: what stands under it stays.
         let on_a_way =
             |x: f32, z: f32| ways.within(x, z, |way| way.heights.is_none().then(|| reach(way)));
@@ -67,6 +69,7 @@ pub(crate) fn trees(route: &mut Route) {
             }
             if on_a_way(tree.0, tree.1)
                 || on_a_railway(tree.0, tree.1)
+                || houses.within(tree.0, tree.1, foot(&tree))
                 || route.grid.cover_at(tree.0, tree.1) == Some(Cover::Water)
             {
                 continue;

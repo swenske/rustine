@@ -79,7 +79,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   up), for the menus and the HUD's map. A route made from someone's
   track is personal data: never in the repository, nor in a test.
   Reading a route also puts right what a file says that is not to be
-  drawn as said (trees on a way or in water, `tidy.rs`; side roads that
+  drawn as said (trees on a way, in water or in a house, `tidy.rs`, the
+  importer keeping them off the same; side roads that
   stop short of the road, `junction.rs`), and works out what everything
   placed along the road goes by: what kind of road it is and how wide
   (`Profile`, said by the file or two lanes), where another way opens
