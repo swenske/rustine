@@ -10,7 +10,7 @@ use rustine_net::api::{
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
 use rustine_net::routes::SharedRoute;
-use rustine_net::social::{Bravos, Circle, FeedRide, Found};
+use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -434,6 +434,34 @@ impl Client {
     /// Gives a bravo to a ride (`on`), or takes it back.
     pub fn bravo(&self, token: &str, id: i64, on: bool) -> Result<Bravos, ApiError> {
         self.mark(&format!("/activities/{id}/bravo"), token, on)
+    }
+
+    /// What the player is told of, the latest first.
+    pub fn notices(&self, token: &str) -> Result<Notices, ApiError> {
+        self.get("/social/notices", Some(token))
+    }
+
+    /// All of it is seen.
+    pub fn notices_seen(&self, token: &str) -> Result<Notices, ApiError> {
+        self.ask("/social/notices/seen", token)
+    }
+
+    /// Of what the player is told by mail.
+    pub fn mails(&self, token: &str) -> Result<MailSettings, ApiError> {
+        self.get("/me/mails", Some(token))
+    }
+
+    pub fn set_mails(&self, token: &str, change: &MailChange) -> Result<MailSettings, ApiError> {
+        let json = serde_json::to_string(change).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/mails"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
     }
 
     /// Who gave a bravo to one of the player's rides.

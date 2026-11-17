@@ -10,11 +10,13 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use rustine_net::api::ErrorCode;
-use rustine_net::social::{Bravos, Circle, FOUND, FeedRide, Found, SEARCH_MIN_CHARS};
+use rustine_net::social::{
+    Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices, SEARCH_MIN_CHARS,
+};
 use serde::Deserialize;
 
 use super::clean;
-use crate::db;
+use crate::db::{self, Told};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Auth;
 use crate::state::AppState;
@@ -23,6 +25,8 @@ use crate::state::AppState;
 const MAX_FOLLOWING: i64 = 500;
 /// As many rides as the feed gives at once.
 const MAX_LISTED: u32 = 100;
+/// As many notices as a rider is shown.
+const NOTICES: i64 = 30;
 
 /// Another active rider of this server, by their user name: never
 /// oneself.
@@ -83,9 +87,13 @@ pub async fn follow(
                 "this account follows as many riders as it may",
             ));
         }
-        db::ask_to_follow(&conn, auth.user.id, them, db::now())?;
+        if !db::ask_to_follow(&conn, auth.user.id, them, db::now())? {
+            drop(conn);
+            return circle_of(&state, &auth);
+        }
     }
     tracing::info!(user = %auth.user.username, followed = %username, "asked to follow");
+    tell(&state, &auth, them, Told::Asked, None)?;
     circle_of(&state, &auth)
 }
 
@@ -96,7 +104,11 @@ pub async fn unfollow(
     Path(username): Path<String>,
 ) -> ApiResult<Json<Circle>> {
     let them = other(&state, &auth, &username)?;
-    db::stop_following(&state.db(), auth.user.id, them)?;
+    {
+        let conn = state.db();
+        db::stop_following(&conn, auth.user.id, them)?;
+        db::untell(&conn, them, Told::Asked, auth.user.id, None)?;
+    }
     circle_of(&state, &auth)
 }
 
@@ -107,10 +119,17 @@ pub async fn accept(
     Path(username): Path<String>,
 ) -> ApiResult<Json<Circle>> {
     let them = other(&state, &auth, &username)?;
-    if !db::accept_follower(&state.db(), auth.user.id, them)? {
-        return Err(ApiError::not_found());
+    let accepted = db::accept_follower(&state.db(), auth.user.id, them)?;
+    match accepted {
+        None => return Err(ApiError::not_found()),
+        Some(true) => {
+            tracing::info!(user = %auth.user.username, follower = %username, "follower accepted");
+            // The asking is answered: seen.
+            db::see_notice(&state.db(), auth.user.id, Told::Asked, them)?;
+            tell(&state, &auth, them, Told::Accepted, None)?;
+        }
+        Some(false) => {}
     }
-    tracing::info!(user = %auth.user.username, follower = %username, "follower accepted");
     circle_of(&state, &auth)
 }
 
@@ -121,7 +140,11 @@ pub async fn refuse(
     Path(username): Path<String>,
 ) -> ApiResult<Json<Circle>> {
     let them = other(&state, &auth, &username)?;
-    db::stop_following(&state.db(), them, auth.user.id)?;
+    {
+        let conn = state.db();
+        db::stop_following(&conn, them, auth.user.id)?;
+        db::untell(&conn, auth.user.id, Told::Asked, them, None)?;
+    }
     circle_of(&state, &auth)
 }
 
@@ -150,19 +173,99 @@ pub async fn feed(
 /// Gives a bravo to the ride of a rider one follows, or takes it back.
 async fn bravo(state: &AppState, auth: &Auth, id: i64, given: bool) -> ApiResult<Json<Bravos>> {
     state.limit("bravo", &auth.user.username, 600, 3600)?;
-    let conn = state.db();
-    match db::ride_seen_by(&conn, auth.user.id, id)? {
-        Some((owner, _)) if owner == auth.user.id => Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            ErrorCode::Forbidden,
-            "a rider gives no bravo to their own ride",
-        )),
-        Some((_, true)) => {
-            db::set_bravo(&conn, auth.user.id, id, given, db::now())?;
-            Ok(Json(db::bravos(&conn, auth.user.id, id, false)?))
+    let (owner, changed) = {
+        let conn = state.db();
+        match db::ride_seen_by(&conn, auth.user.id, id)? {
+            Some((owner, _)) if owner == auth.user.id => {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    ErrorCode::Forbidden,
+                    "a rider gives no bravo to their own ride",
+                ));
+            }
+            Some((owner, true)) => (
+                owner,
+                db::set_bravo(&conn, auth.user.id, id, given, db::now())?,
+            ),
+            _ => return Err(ApiError::not_found()),
         }
-        _ => Err(ApiError::not_found()),
+    };
+    // Told once, and no longer when taken back.
+    if changed && given {
+        tell(state, auth, owner, Told::Bravo, Some(id))?;
+    } else if changed {
+        db::untell(&state.db(), owner, Told::Bravo, auth.user.id, Some(id))?;
     }
+    Ok(Json(db::bravos(&state.db(), auth.user.id, id, false)?))
+}
+
+/// Tells the rider `to` of what the one logged in did (about the ride
+/// `ride`): in the game, and by mail unless they said not to.
+fn tell(state: &AppState, auth: &Auth, to: i64, kind: Told, ride: Option<i64>) -> ApiResult<()> {
+    let (user, settings, title) = {
+        let conn = state.db();
+        db::tell(&conn, to, kind, auth.user.id, ride, db::now())?;
+        let title = match ride {
+            Some(id) => db::ride_owner(&conn, id)?.map(|(_, title)| title),
+            None => None,
+        };
+        (
+            db::user_by_id(&conn, to)?,
+            db::mail_settings(&conn, to)?,
+            title,
+        )
+    };
+    let Some(user) = user else {
+        return Ok(());
+    };
+    let wanted = match kind {
+        Told::Asked | Told::Accepted => settings.follows,
+        Told::Bravo => settings.bravos,
+    };
+    let Some(address) = user.email.as_deref().filter(|_| wanted) else {
+        return Ok(());
+    };
+    let texts = state.texts().speaking(user.lang);
+    let who = &auth.user.display_name;
+    let mail = match kind {
+        Told::Asked => texts.follow_asked(address, &user.display_name, who, &auth.user.username),
+        Told::Accepted => texts.follow_accepted(address, &user.display_name, who),
+        Told::Bravo => texts.bravo(
+            address,
+            &user.display_name,
+            who,
+            title.as_deref().unwrap_or_default(),
+        ),
+    };
+    state.mailer().notify(mail, db::now());
+    Ok(())
+}
+
+/// What the rider logged in is told of, the latest first.
+pub async fn notices(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Notices>> {
+    Ok(Json(db::notices(&state.db(), auth.user.id, NOTICES)?))
+}
+
+/// All of it is seen.
+pub async fn notices_seen(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Notices>> {
+    let conn = state.db();
+    db::see_notices(&conn, auth.user.id)?;
+    Ok(Json(db::notices(&conn, auth.user.id, NOTICES)?))
+}
+
+/// Of what the rider logged in is told by mail.
+pub async fn mails(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<MailSettings>> {
+    Ok(Json(db::mail_settings(&state.db(), auth.user.id)?))
+}
+
+pub async fn set_mails(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(change): Json<MailChange>,
+) -> ApiResult<Json<MailSettings>> {
+    let conn = state.db();
+    db::set_mail_settings(&conn, auth.user.id, change)?;
+    Ok(Json(db::mail_settings(&conn, auth.user.id)?))
 }
 
 pub async fn give_bravo(

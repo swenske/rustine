@@ -177,7 +177,7 @@ connections_nothing_else = "No tracker, no advertising, nothing loaded from anot
 rides = "Your rides"
 rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route."
 rides_who = "They are shown to you, and to those you accept as followers, as far as the next point says. You can delete one from the game at any time."
-rides_followers = "Another member can find you by your name and ask to follow you; until you accept, they see nothing of your rides. Those you accept see each ride's title, route, date, distance, time, climb and average power, never its second-by-second detail nor where it went, and can give it kudos: you see who did. The server keeps who follows whom, the requests waiting and the kudos; you can remove a follower, or stop following someone, at any time."
+rides_followers = "Another member can find you by your name and ask to follow you; until you accept, they see nothing of your rides. Those you accept see each ride's title, route, date, distance, time, climb and average power, never its second-by-second detail nor where it went, and can give it kudos: you see who did. The server keeps who follows whom, the requests waiting and the kudos; you can remove a follower, or stop following someone, at any time. It also keeps what you are told of (who asks to follow you, who accepted your request, who gave one of your rides kudos) and mails it to you, unless you turned that off in the game, a kind at a time."
 rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
 rides_routes = "The routes the administrators add are offered to every member, whose game downloads them. A route made from someone's track shows everyone where it goes: an administrator adds one only with that person's consent."
 how_long = "How long"
@@ -271,6 +271,36 @@ suspended = "suspended"
 
 [mail.common]
 open = "Open the page"
+stop = "To stop these mails: in the game, Community tab, “Tell me by mail”."
+
+[mail.follow_asked]
+subject = "{instance}: {who} wants to follow you"
+body = """
+Hello {name},
+
+{who} ({username}) asks to follow you on “{instance}”. Until you accept, nothing of your rides is shown to them.
+
+To accept or decline: the game's Community tab.
+
+{stop}"""
+
+[mail.follow_accepted]
+subject = "{instance}: {who} accepted your request"
+body = """
+Hello {name},
+
+{who} accepted that you follow them on “{instance}”: their rides now show in the game's Community tab.
+
+{stop}"""
+
+[mail.bravo]
+subject = "{instance}: {who} gave your ride kudos"
+body = """
+Hello {name},
+
+{who} gave your ride “{ride}” kudos.
+
+{stop}"""
 
 [mail.verify]
 subject = "{instance}: confirm your e-mail address"

@@ -27,6 +27,11 @@ const QUEUE: usize = 200;
 /// Mails sent per hour at most, all recipients together: whatever happens,
 /// the server does not become a way to flood mailboxes.
 const HOURLY_BUDGET: u32 = 120;
+/// Of which what riders are told of what others did (a follow, a bravo),
+/// at most, all together and to one of them: those never take the place of
+/// the mails an account needs.
+const NOTICES_BUDGET: u32 = 40;
+const NOTICES_EACH: u32 = 6;
 const TRIES: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +68,9 @@ pub struct Mailer {
     /// The hour (Unix time / 3600) the count below is for.
     hour: AtomicI64,
     sent_this_hour: AtomicU32,
+    /// The notices sent: the hour they are counted for, and how many to
+    /// each address.
+    notices: std::sync::Mutex<(i64, std::collections::HashMap<String, u32>)>,
 }
 
 impl Mailer {
@@ -71,6 +79,7 @@ impl Mailer {
             sink,
             hour: AtomicI64::new(0),
             sent_this_hour: AtomicU32::new(0),
+            notices: std::sync::Mutex::new((0, std::collections::HashMap::new())),
         }
     }
 
@@ -122,6 +131,31 @@ impl Mailer {
             }
             #[cfg(test)]
             Sink::Capture(mails) => mails.lock().unwrap().push(mail),
+        }
+    }
+
+    /// Queues a mail that tells a rider of what another did: within the
+    /// notices' own budget, and a few an hour to one address at most.
+    pub fn notify(&self, mail: Mail, now: i64) {
+        let allowed = {
+            let mut notices = self.notices.lock().unwrap_or_else(|e| e.into_inner());
+            let (hour, sent) = &mut *notices;
+            if *hour != now / 3600 {
+                *hour = now / 3600;
+                sent.clear();
+            }
+            let all: u32 = sent.values().sum();
+            let to = sent.entry(mail.to.to_lowercase()).or_default();
+            let allowed = all < NOTICES_BUDGET && *to < NOTICES_EACH;
+            if allowed {
+                *to += 1;
+            }
+            allowed
+        };
+        if allowed {
+            self.send(mail, now);
+        } else {
+            tracing::warn!(to = %mail.to, subject = %mail.subject, "notice not mailed: enough this hour");
         }
     }
 
@@ -417,6 +451,50 @@ impl Texts<'_> {
     pub fn test(&self, to: &str) -> Mail {
         self.mail(to, "test", &[])
     }
+
+    /// A mail that tells a rider of what another did, ending with how to
+    /// be told no more.
+    fn notice(&self, to: &str, kind: &str, values: &[Value<'_>]) -> Mail {
+        let stop = i18n::format(self.lang, "mail.common.stop", &[]);
+        let mut all = values.to_vec();
+        all.push(value("stop", &stop));
+        self.mail(to, kind, &all)
+    }
+
+    /// To a rider: `who` (`username`) asks to follow them.
+    pub fn follow_asked(&self, to: &str, name: &str, who: &str, username: &str) -> Mail {
+        self.notice(
+            to,
+            "follow_asked",
+            &[
+                value("name", &name),
+                value("who", &who),
+                value("username", &username),
+            ],
+        )
+    }
+
+    /// To a rider: `who` said yes to their asking.
+    pub fn follow_accepted(&self, to: &str, name: &str, who: &str) -> Mail {
+        self.notice(
+            to,
+            "follow_accepted",
+            &[value("name", &name), value("who", &who)],
+        )
+    }
+
+    /// To a rider: `who` gave their ride `ride` a bravo.
+    pub fn bravo(&self, to: &str, name: &str, who: &str, ride: &str) -> Mail {
+        self.notice(
+            to,
+            "bravo",
+            &[
+                value("name", &name),
+                value("who", &who),
+                value("ride", &ride),
+            ],
+        )
+    }
 }
 
 #[cfg(test)]
@@ -445,6 +523,9 @@ mod tests {
                 texts.new_address(to, "Léa", "T"),
                 texts.instance_proposed(to, "copains", "https://velo.example.net", "lea"),
                 texts.test(to),
+                texts.follow_asked(to, "Léa", "Tom", "tom"),
+                texts.follow_accepted(to, "Léa", "Tom"),
+                texts.bravo(to, "Léa", "Tom", "Tour du lac"),
             ];
             for mail in mails {
                 // No text missing, no value left to fill, and the links
@@ -572,6 +653,41 @@ mod tests {
             "<a href=\"https://rustine.example.org/fr/reset\" style=\"color:#e76f51;\">"
         ));
         assert!(html.contains("Rustine · <a href=\"https://rustine.example.org\""));
+    }
+
+    #[test]
+    fn notices_never_take_the_place_of_an_account_s_mails() {
+        let (mailer, mails) = Mailer::capture();
+        let now = 1_000_000 * 3600;
+        // A few an hour to one rider, whatever happens.
+        for _ in 0..10 {
+            mailer.notify(
+                TEXTS.bravo("lea@example.org", "Léa", "Tom", "Tour du lac"),
+                now,
+            );
+        }
+        assert_eq!(mails.lock().unwrap().len(), NOTICES_EACH as usize);
+        // Not many more to all of them.
+        for n in 0..100 {
+            mailer.notify(
+                TEXTS.bravo(&format!("r{n}@example.org"), "R", "Tom", "T"),
+                now,
+            );
+        }
+        assert_eq!(mails.lock().unwrap().len(), NOTICES_BUDGET as usize);
+        // The mails of an account still go, and the next hour notices again.
+        mailer.send(TEXTS.verify("max@example.org", "Max", "T"), now);
+        assert_eq!(mails.lock().unwrap().len(), NOTICES_BUDGET as usize + 1);
+        mailer.notify(
+            TEXTS.bravo("lea@example.org", "Léa", "Tom", "T"),
+            now + 3600,
+        );
+        assert_eq!(mails.lock().unwrap().len(), NOTICES_BUDGET as usize + 2);
+        // Each says how to be told no more.
+        let bravo = TEXTS.bravo("lea@example.org", "Léa", "Tom", "Tour du lac");
+        assert_eq!(bravo.subject, "Rustine : Tom a donné un bravo à ta sortie");
+        assert!(bravo.body.contains("« Tour du lac »"));
+        assert!(bravo.body.contains("Communauté"), "{}", bravo.body);
     }
 
     #[test]

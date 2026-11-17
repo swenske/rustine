@@ -13,6 +13,16 @@
 //! | PUT    | `/activities/{id}/bravo`        | –                 | [`Bravos`]                |
 //! | DELETE | `/activities/{id}/bravo`        | –                 | [`Bravos`]                |
 //! | GET    | `/activities/{id}/bravos`       | –                 | [`Bravos`], with who      |
+//! | GET    | `/social/notices`               | –                 | [`Notices`]               |
+//! | POST   | `/social/notices/seen`          | –                 | [`Notices`], all seen     |
+//! | GET    | `/me/mails`                     | –                 | [`MailSettings`]          |
+//! | PUT    | `/me/mails`                     | [`MailChange`]    | [`MailSettings`]          |
+//!
+//! A rider is told of what others did that concerns them ([`Notice`]):
+//! who asks to follow them, who said yes to them, who gave one of their
+//! rides a bravo; in the game, and by mail unless they said not to, a
+//! kind at a time ([`MailSettings`]). What is taken back (a request
+//! withdrawn or refused, a bravo taken back) is no longer told.
 //!
 //! All of them need a session. To follow someone is to ask them: nothing
 //! of their rides is shown before they said yes (`PUT /followers/…` on
@@ -126,6 +136,68 @@ pub struct Bravos {
     pub who: Vec<Rider>,
 }
 
+/// What someone did that concerns a rider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// They ask to follow the rider.
+    Asked,
+    /// They said yes to the rider's asking.
+    Accepted,
+    /// They gave one of the rider's rides a bravo.
+    Bravo,
+    /// Something a newer build knows.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+/// One thing a rider is told of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    pub id: i64,
+    #[serde(default)]
+    pub kind: NoticeKind,
+    /// Who did it.
+    pub rider: Rider,
+    /// The ride it is about, for a bravo: its number and its title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ride: Option<(i64, String)>,
+    /// When: Unix time.
+    pub at: i64,
+    /// Whether the rider has seen it already.
+    #[serde(default)]
+    pub seen: bool,
+}
+
+/// What a rider is told of, the latest first.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Notices {
+    /// How many they have not seen.
+    #[serde(default)]
+    pub unseen: u32,
+    #[serde(default)]
+    pub notices: Vec<Notice>,
+}
+
+/// Of what a rider is told by mail, a kind at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailSettings {
+    /// Who asks to follow them, and who said yes to them.
+    pub follows: bool,
+    /// The bravos their rides are given.
+    pub bravos: bool,
+}
+
+/// A change to them; what is absent stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MailChange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bravos: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +229,23 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Bravos::default()).unwrap(),
             r#"{"count":0}"#
+        );
+        // A notice of a kind a newer server knows still reads.
+        let notice: Notice = serde_json::from_str(
+            r#"{"id":3,"kind":"cheered_loudly","rider":{"username":"tom","display_name":"Tom"},"at":1}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (notice.kind, notice.ride, notice.seen),
+            (NoticeKind::Unknown, None, false)
+        );
+        assert_eq!(
+            serde_json::to_string(&MailChange {
+                bravos: Some(false),
+                ..MailChange::default()
+            })
+            .unwrap(),
+            r#"{"bravos":false}"#
         );
     }
 }

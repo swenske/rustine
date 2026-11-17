@@ -183,7 +183,7 @@ connections_nothing_else = "Aucun traceur, aucune publicité, rien de chargé de
 rides = "Tes sorties"
 rides_what = "Quand une sortie se termine, ton jeu l'envoie au serveur, qui la garde : sa date, le parcours, et pour chaque seconde la distance, la vitesse, la puissance, la cadence, la fréquence cardiaque si tu portes une ceinture, l'altitude et la position sur le parcours."
 rides_who = "Elles ne sont montrées qu'à toi, et à ceux que tu acceptes comme abonnés, dans la mesure qui suit. Tu peux en supprimer une depuis le jeu, à tout moment."
-rides_followers = "Un autre membre peut te trouver par ton nom et demander à te suivre ; tant que tu n'as pas accepté, il ne voit rien de tes sorties. Ceux que tu acceptes voient de chacune son titre, son parcours, sa date, sa distance, sa durée, son dénivelé et sa puissance moyenne, jamais le détail seconde par seconde ni par où elle est passée, et peuvent lui donner un bravo : tu vois qui. Le serveur garde qui suit qui, les demandes en attente et les bravos ; tu peux retirer un abonné, ou cesser de suivre quelqu'un, à tout moment."
+rides_followers = "Un autre membre peut te trouver par ton nom et demander à te suivre ; tant que tu n'as pas accepté, il ne voit rien de tes sorties. Ceux que tu acceptes voient de chacune son titre, son parcours, sa date, sa distance, sa durée, son dénivelé et sa puissance moyenne, jamais le détail seconde par seconde ni par où elle est passée, et peuvent lui donner un bravo : tu vois qui. Le serveur garde qui suit qui, les demandes en attente et les bravos ; tu peux retirer un abonné, ou cesser de suivre quelqu'un, à tout moment. Il garde aussi ce qui t'est signalé (qui demande à te suivre, qui a accepté ta demande, qui a donné un bravo à une de tes sorties) et te l'écrit par mail, sauf si tu l'as coupé dans le jeu, une catégorie à la fois."
 rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage, et sous leur titre une ligne qui dit qu'elles ont été faites avec Rustine, avec l'adresse de ce site. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
 rides_routes = "Les parcours que les administrateurs ajoutent sont proposés à tous les membres, dont le jeu les télécharge. Un parcours fait de la trace de quelqu'un montre à tous par où elle passe : un administrateur n'en ajoute un qu'avec l'accord de cette personne."
 how_long = "Combien de temps"
@@ -277,6 +277,36 @@ suspended = "suspendu"
 
 [mail.common]
 open = "Ouvrir la page"
+stop = "Pour ne plus recevoir ces mails : dans le jeu, onglet Communauté, « Me prévenir par mail »."
+
+[mail.follow_asked]
+subject = "{instance} : {who} veut te suivre"
+body = """
+Bonjour {name},
+
+{who} ({username}) demande à te suivre sur « {instance} ». Tant que tu n'as pas accepté, rien de tes sorties ne lui est montré.
+
+Pour accepter ou refuser : l'onglet Communauté du jeu.
+
+{stop}"""
+
+[mail.follow_accepted]
+subject = "{instance} : {who} a accepté ta demande"
+body = """
+Bonjour {name},
+
+{who} a accepté ta demande sur « {instance} » : ses sorties apparaissent maintenant dans l'onglet Communauté du jeu.
+
+{stop}"""
+
+[mail.bravo]
+subject = "{instance} : {who} a donné un bravo à ta sortie"
+body = """
+Bonjour {name},
+
+{who} a donné un bravo à ta sortie « {ride} ».
+
+{stop}"""
 
 [mail.verify]
 subject = "{instance} : confirme ton adresse e-mail"

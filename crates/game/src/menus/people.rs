@@ -4,7 +4,10 @@
 //! whom. To follow is to ask: nothing of a rider shows before they said
 //! yes (`rustine_net::social`).
 
-use rustine_net::social::{Bravos, Circle, FeedRide, Found, Relation, Rider, SEARCH_MIN_CHARS};
+use rustine_net::social::{
+    Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
+    Relation, Rider, SEARCH_MIN_CHARS,
+};
 
 use super::{Menus, Reply, Screen};
 use crate::api::Client;
@@ -35,6 +38,11 @@ pub struct People {
     pub query: String,
     /// What was looked for last, and who was found.
     pub found: Option<(String, Vec<Found>)>,
+    /// What the player is told of: who asks to follow them, who said yes,
+    /// who gave a bravo.
+    pub notices: Option<Notices>,
+    /// Of what they are told by mail.
+    pub mails: Option<MailSettings>,
     /// When to look again, and whether the tab was up then.
     next_look: Option<(f64, bool)>,
 }
@@ -43,6 +51,15 @@ impl People {
     /// How many riders wait for the player's word.
     pub fn requests(&self) -> usize {
         self.circle.as_ref().map_or(0, |c| c.requests.len())
+    }
+
+    /// What the tab counts: what the player has not seen yet, or, from a
+    /// server that tells nothing, the riders who wait for their word.
+    pub fn badge(&self) -> usize {
+        match &self.notices {
+            Some(notices) => notices.unseen as usize,
+            None => self.requests(),
+        }
     }
 
     /// Where the player stands with a rider, as the circle says.
@@ -93,6 +110,26 @@ pub fn feed_brief(ride: &FeedRide) -> String {
     }
 }
 
+/// What the player is told of, in a line: who did what, and when.
+pub fn notice_line(notice: &Notice) -> String {
+    let who = named(&notice.rider);
+    let what = match notice.kind {
+        NoticeKind::Asked => tr!("people.notice_asked", who = who),
+        NoticeKind::Accepted => tr!("people.notice_accepted", who = who),
+        NoticeKind::Bravo => tr!(
+            "people.notice_bravo",
+            who = who,
+            ride = notice.ride.as_ref().map_or("", |(_, title)| title.as_str())
+        ),
+        NoticeKind::Unknown => who,
+    };
+    tr!(
+        "people.notice_when",
+        what = what,
+        day = day_of(notice.at, None)
+    )
+}
+
 /// How many bravos a ride has, as its button says it.
 pub fn bravo_count(bravos: &Bravos) -> String {
     number(f64::from(bravos.count), 0)
@@ -118,6 +155,14 @@ impl Menus {
             }
             return;
         }
+        // Left, what was shown there is seen.
+        if !up
+            && self.people.next_look.is_some_and(|(_, was_up)| was_up)
+            && self.people.notices.as_ref().is_some_and(|n| n.unseen > 0)
+        {
+            let (server, token) = (self.server.clone(), token.clone());
+            self.run_quietly(move || Reply::Notices(Client::new(&server).notices_seen(&token)));
+        }
         let every = if up { LOOK_EVERY_S } else { LOOK_AWAY_EVERY_S };
         self.people.next_look = Some((now + every, up));
         if up {
@@ -133,17 +178,29 @@ impl Menus {
         self.user.is_some() && self.server_info.as_ref().is_some_and(|info| info.social)
     }
 
-    /// Asks who the player follows and who follows them.
+    /// Asks who the player follows and who follows them, and what they are
+    /// told of.
     pub fn fetch_circle(&mut self, token: String) {
-        let server = self.server.clone();
+        let (server, again) = (self.server.clone(), token.clone());
         self.run_quietly(move || Reply::Circle(Client::new(&server).circle(&token)));
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Notices(Client::new(&server).notices(&again)));
     }
 
-    /// Asks for all the tab shows: the circle and the feed.
+    /// Asks for all the tab shows: the circle, what the player is told of,
+    /// the feed and of what they are told by mail.
     pub fn fetch_people(&mut self, token: String) {
         self.fetch_circle(token.clone());
-        let server = self.server.clone();
+        let (server, again) = (self.server.clone(), token.clone());
         self.run_quietly(move || Reply::Feed(Client::new(&server).feed(&token, FEED)));
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Mails(Client::new(&server).mails(&again)));
+    }
+
+    /// Changes of what the player is told by mail.
+    pub fn set_mails(&mut self, token: String, change: MailChange) {
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Mails(Client::new(&server).set_mails(&token, &change)));
     }
 
     /// Looks for the riders whose name holds what is typed.
@@ -254,6 +311,39 @@ pub fn preview() -> People {
             ride(2, ines.clone(), "La corniche", 27, 43.8, 513.0),
             ride(3, tom, "Vélodrome de Lurenberg", 50, 18.2, 0.0),
         ]),
+        notices: Some(Notices {
+            unseen: 2,
+            notices: vec![
+                Notice {
+                    id: 3,
+                    kind: NoticeKind::Bravo,
+                    rider: rider("ines", "Inès", Some("ES")),
+                    ride: Some((9, "Tour du lac".to_string())),
+                    at: crate::clock::now() - 1800,
+                    seen: false,
+                },
+                Notice {
+                    id: 2,
+                    kind: NoticeKind::Asked,
+                    rider: rider("jules", "Jules", None),
+                    ride: None,
+                    at: crate::clock::now() - 7200,
+                    seen: false,
+                },
+                Notice {
+                    id: 1,
+                    kind: NoticeKind::Accepted,
+                    rider: rider("tom", "Tom", Some("BE")),
+                    ride: None,
+                    at: crate::clock::now() - 86_400,
+                    seen: true,
+                },
+            ],
+        }),
+        mails: Some(MailSettings {
+            follows: true,
+            bravos: false,
+        }),
         query: "ma".to_string(),
         found: Some((
             "ma".to_string(),
@@ -308,6 +398,29 @@ mod tests {
     }
 
     #[test]
+    fn what_the_player_is_told_of_reads_as_a_line() {
+        let notice = |kind, ride: Option<&str>| Notice {
+            id: 1,
+            kind,
+            rider: rider("tom", Some("BE")),
+            ride: ride.map(|title| (7, title.to_string())),
+            // 2026-11-11 08:05 UTC.
+            at: 1_794_384_300,
+            seen: false,
+        };
+        let line = notice_line(&notice(NoticeKind::Asked, None));
+        assert!(
+            line.starts_with("TOM (Belgique) veut te suivre · "),
+            "{line}"
+        );
+        assert!(
+            notice_line(&notice(NoticeKind::Bravo, Some("Tour du lac")))
+                .contains("a donné un bravo à « Tour du lac »")
+        );
+        assert!(notice_line(&notice(NoticeKind::Accepted, None)).contains("a accepté ta demande"));
+    }
+
+    #[test]
     fn a_rider_is_named_with_their_country() {
         assert_eq!(named(&rider("lea", Some("FR"))), "LEA (France)");
         assert_eq!(named(&rider("lea", None)), "LEA");
@@ -343,22 +456,29 @@ mod tests {
         assert_eq!(asked(&m), 0);
         m.screen = Screen::People;
         m.look_after_people(&config, 1.0);
-        // The circle and the feed.
-        assert_eq!(asked(&m), 2);
-        m.look_after_people(&config, 30.0);
-        assert_eq!(asked(&m), 2);
-        m.look_after_people(&config, 62.0);
+        // The circle, the notices, the feed and the mails.
         assert_eq!(asked(&m), 4);
-        // Away, the circle only, and seldom.
+        m.look_after_people(&config, 30.0);
+        assert_eq!(asked(&m), 4);
+        m.look_after_people(&config, 62.0);
+        assert_eq!(asked(&m), 8);
+        // Left with notices not seen: they are seen now; and away, the
+        // circle and the notices only, and seldom.
+        m.people.notices = Some(Notices {
+            unseen: 1,
+            ..Notices::default()
+        });
         m.screen = Screen::Menu;
         m.look_after_people(&config, 130.0);
-        assert_eq!(asked(&m), 5);
+        assert_eq!(asked(&m), 11);
         m.look_after_people(&config, 200.0);
-        assert_eq!(asked(&m), 5);
+        assert_eq!(asked(&m), 11);
         // Back: at once.
         m.screen = Screen::People;
         m.look_after_people(&config, 201.0);
-        assert_eq!(asked(&m), 7);
+        assert_eq!(asked(&m), 15);
+        // The tab counts what was not seen.
+        assert_eq!(m.people.badge(), 1);
     }
 
     #[test]

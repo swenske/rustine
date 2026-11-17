@@ -174,6 +174,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   give it a bravo, whose ride it is sees who did; a rider not active,
   oneself or unknown is a 404 alike. Members find each other by name
   (`/social/riders`), as riding together shows their names already.
+  A rider is told (`notices`, `/social/notices`) of who asks to follow
+  them, who said yes, who gave a bravo: once each, no longer once taken
+  back, and by mail unless they turned that kind off (`/me/mails`);
+  those mails have a budget of their own, a few an hour to anyone
+  (`Mailer::notify`), never taking the place of an account's.
   `api/routes.rs` shares routes with the members
   (`rustine_net::routes`): an administrator sends a route file from the
   website's admin page, the server reads it as the game does
@@ -264,9 +269,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   screen is the model's (`Menus::back`), and in a ride it asks first
   whether the ride is to end (Escape the same).
   `menus/people.rs` is the community tab (a server that says `social`):
-  the rides of those followed with their bravos, the requests to say yes
-  or no to (counted on the tab), a search, and who follows whom; asked
-  for when the tab comes up and now and then.
+  the rides of those followed with their bravos, what the player is told
+  of (its unseen counted on the tab, seen once the tab is left), the
+  requests to say yes or no to, a search, who follows whom, and of what
+  they are told by mail; asked for when the tab comes up and now and
+  then.
   `menus/settings.rs` is where a player links Strava: the game opens the
   address the server gives only when it is Strava's own, and never sees
   a token. Its other pages are the video settings (`config::Video`, kept

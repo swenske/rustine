@@ -234,12 +234,12 @@ impl Context<'_> {
         if m.screen == Screen::People {
             let p = &m.people;
             s += &format!(
-                "|{:?}|{}|{:?}|{}|{:?}",
-                p.circle, p.circle_failed, p.feed, p.feed_failed, p.found
+                "|{:?}|{}|{:?}|{}|{:?}|{:?}|{:?}",
+                p.circle, p.circle_failed, p.feed, p.feed_failed, p.found, p.notices, p.mails
             );
         }
         // The bar says who waits for the player's word.
-        s += &format!("|{}", m.people.requests());
+        s += &format!("|{}", m.people.badge());
         if m.screen == Screen::Activity
             && let Some(shown) = &m.rides.shown
         {

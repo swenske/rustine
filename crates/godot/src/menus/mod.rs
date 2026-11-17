@@ -103,6 +103,10 @@ pub enum Action {
     Follow(String, bool),
     LetFollow(String, bool),
     Bravo(i64, bool),
+    /// Of what the player is told by mail: follow requests and answers,
+    /// bravos.
+    MailFollows(bool),
+    MailBravos(bool),
     SaveLocker,
     BackToMenu,
     /// The settings: a page, a change, Strava, back.

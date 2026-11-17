@@ -74,6 +74,9 @@ pub fn router() -> Router<AppState> {
         .route("/social", get(social::circle))
         .route("/social/riders", get(social::search))
         .route("/social/feed", get(social::feed))
+        .route("/social/notices", get(social::notices))
+        .route("/social/notices/seen", post(social::notices_seen))
+        .route("/me/mails", get(social::mails).put(social::set_mails))
         .route(
             "/social/following/{username}",
             put(social::follow).delete(social::unfollow),

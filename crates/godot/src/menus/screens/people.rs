@@ -7,14 +7,18 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{Button, HBoxContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::i18n::t;
-use rustine_game::menus::people::{bravo_count, feed_brief, named};
+use rustine_game::menus::people::{bravo_count, feed_brief, named, notice_line};
 use rustine_game::{tr, trn};
 use rustine_net::social::{FeedRide, Relation, Rider};
 
 use super::super::Action;
 use super::super::ui::{
-    Actions, SOFT, Shell, TEXT, button, keyed, link, primary, row, spring, strong, text, word,
+    ACCENT, Actions, SOFT, Shell, TEXT, button, check, keyed, link, primary, row, spring, strong,
+    text, word,
 };
+
+/// As many of what the player is told of as the page shows.
+const NEWS_SHOWN: usize = 6;
 use super::{Context, Field, card, error, heading, input, muted, rule, spinner};
 
 /// A rider in a line, a few words about them, and what can be done
@@ -87,8 +91,6 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
 
     // The rides of those followed.
     let (mut panel, mut inside) = card(10);
-    panel.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    panel.set_stretch_ratio(1.5);
     panel.set_v_size_flags(SizeFlags::SHRINK_BEGIN);
     heading(&mut inside, t("people.feed"));
     match &p.feed {
@@ -111,7 +113,31 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
         None if p.feed_failed => muted(&mut inside, t("people.failed")),
         None => spinner(&mut inside, ""),
     }
-    columns.add_child(&panel);
+    let mut left = VBoxContainer::new_alloc();
+    left.add_theme_constant_override("separation", 18);
+    left.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    left.set_stretch_ratio(1.5);
+    left.add_child(&panel);
+    // Of what the player is told by mail, under the feed.
+    if let Some(mails) = p.mails {
+        let (mut panel, mut inside) = card(8);
+        panel.set_v_size_flags(SizeFlags::SHRINK_BEGIN);
+        heading(&mut inside, t("people.mails"));
+        inside.add_child(&check(
+            t("people.mails_follows"),
+            mails.follows,
+            actions,
+            Action::MailFollows,
+        ));
+        inside.add_child(&check(
+            t("people.mails_bravos"),
+            mails.bravos,
+            actions,
+            Action::MailBravos,
+        ));
+        left.add_child(&panel);
+    }
+    columns.add_child(&left);
 
     // Who asks, who to look for, who follows whom.
     let (mut panel, mut inside) = card(8);
@@ -119,6 +145,24 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
     panel.set_v_size_flags(SizeFlags::SHRINK_BEGIN);
     let b = &mut inside;
     error(b, &m.error);
+    // What the player is told of, those not seen yet marked.
+    if let Some(notices) = p.notices.as_ref().filter(|n| !n.notices.is_empty()) {
+        heading(b, t("people.news"));
+        for notice in notices.notices.iter().take(NEWS_SHOWN) {
+            let mut r = row();
+            r.add_child(&word(
+                if notice.seen { " " } else { "●" },
+                14,
+                if notice.seen { SOFT } else { ACCENT },
+            ));
+            let mut line = word(&notice_line(notice), 16, TEXT);
+            line.set_clip_text(true);
+            line.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            r.add_child(&line);
+            b.add_child(&r);
+        }
+        b.add_child(&rule());
+    }
     if let Some(circle) = &p.circle
         && !circle.requests.is_empty()
     {

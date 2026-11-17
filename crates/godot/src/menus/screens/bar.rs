@@ -91,7 +91,7 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
             Screen::Routes => t("bar.routes").to_string(),
             Screen::Rides => t("bar.rides").to_string(),
             // Who waits for the player's word shows on the tab.
-            Screen::People => match m.people.requests() {
+            Screen::People => match m.people.badge() {
                 0 => t("bar.people").to_string(),
                 n => format!("{}  ·  {n}", t("bar.people")),
             },

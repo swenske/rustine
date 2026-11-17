@@ -4,7 +4,9 @@
 use axum::http::StatusCode;
 use rustine_net::activity::{ActivityDetail, ActivitySummary};
 use rustine_net::api::{ErrorCode, ServerInfo, Session};
-use rustine_net::social::{Bravos, Circle, FeedRide, Found, Relation};
+use rustine_net::social::{
+    Bravos, Circle, FeedRide, Found, MailSettings, NoticeKind, Notices, Relation,
+};
 use serde_json::Value;
 
 use super::flows::{code, open_server, ride, sent};
@@ -247,4 +249,100 @@ async fn the_feed_goes_from_the_latest_ride_back() {
     // Each sees only those they follow.
     assert_eq!(server.feed(&max).await.len(), 2);
     assert!(server.feed(&tom).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_rider_is_told_of_requests_answers_and_bravos_in_the_game_and_by_mail() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let notices = |who: &Session| {
+        let (server, who) = (&server, who.clone());
+        async move {
+            let (status, notices) = server.social("GET", "/social/notices", &who).await;
+            assert_eq!(status, StatusCode::OK);
+            parse::<Notices>(notices)
+        }
+    };
+    assert_eq!(notices(&lea).await, Notices::default());
+
+    // Tom asks: Léa is told, in the game and by mail; once.
+    for _ in 0..2 {
+        server.social("PUT", "/social/following/lea", &tom).await;
+    }
+    let told = notices(&lea).await;
+    assert_eq!(told.unseen, 1);
+    assert_eq!(told.notices[0].kind, NoticeKind::Asked);
+    assert_eq!(told.notices[0].rider.username, "tom");
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
+    assert_eq!(mails[0].subject, "Test : tom veut te suivre");
+    // He takes it back: nothing left to tell.
+    server.social("DELETE", "/social/following/lea", &tom).await;
+    assert_eq!(notices(&lea).await, Notices::default());
+
+    // He asks again and she says yes: her notice is seen, he is told.
+    server.social("PUT", "/social/following/lea", &tom).await;
+    server.new_mails();
+    server.social("PUT", "/social/followers/tom", &lea).await;
+    assert_eq!(notices(&lea).await.unseen, 0);
+    let his = notices(&tom).await;
+    assert_eq!((his.unseen, his.notices[0].kind), (1, NoticeKind::Accepted));
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "tom@example.org");
+
+    // A bravo: told once, with the ride; taken back, no longer.
+    let ride = server.keep(&lea, 1, 1_790_000_000).await;
+    let path = format!("/activities/{}/bravo", ride.id);
+    for _ in 0..2 {
+        server.social("PUT", &path, &tom).await;
+    }
+    let told = notices(&lea).await;
+    assert_eq!(told.unseen, 1);
+    assert_eq!(told.notices[0].kind, NoticeKind::Bravo);
+    assert_eq!(
+        told.notices[0].ride,
+        Some((ride.id, "Sortie du soir".to_string()))
+    );
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].body.contains("« Sortie du soir »"));
+    server.social("DELETE", &path, &tom).await;
+    assert_eq!(notices(&lea).await.unseen, 0);
+
+    // She wants no more bravos by mail: told in the game only.
+    let (status, settings) = server
+        .call(
+            "PUT",
+            "/me/mails",
+            Some(&lea.token),
+            Some(serde_json::json!({ "bravos": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        parse::<MailSettings>(settings),
+        MailSettings {
+            follows: true,
+            bravos: false
+        }
+    );
+    server.social("PUT", &path, &tom).await;
+    assert_eq!(notices(&lea).await.unseen, 1);
+    assert!(server.new_mails().is_empty());
+
+    // Seen, all of it.
+    let (status, seen) = server.social("POST", "/social/notices/seen", &lea).await;
+    assert_eq!(status, StatusCode::OK);
+    let seen: Notices = parse(seen);
+    assert_eq!(seen.unseen, 0);
+    assert!(seen.notices.iter().all(|n| n.seen));
+    // Nobody else's, and nothing without a session.
+    for path in ["/social/notices", "/me/mails"] {
+        let (status, _) = server.call("GET", path, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
 }

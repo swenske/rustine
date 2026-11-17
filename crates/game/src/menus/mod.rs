@@ -130,6 +130,10 @@ pub enum Reply {
     Bravo(i64, Result<Bravos, ApiError>),
     /// Who gave a bravo to one of the player's rides.
     Bravos(i64, Result<Bravos, ApiError>),
+    /// What the player is told of.
+    Notices(Result<social::Notices, ApiError>),
+    /// Of what they are told by mail.
+    Mails(Result<social::MailSettings, ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -708,6 +712,16 @@ impl Menus {
                     answer,
                 ) {
                     shown.bravos = Some(bravos);
+                }
+            }
+            Reply::Notices(Ok(notices)) => self.people.notices = Some(notices),
+            // An older server tells nothing: the tab counts the requests.
+            Reply::Notices(Err(e)) => warn!("notices: {}", e.message()),
+            Reply::Mails(Ok(mails)) => self.people.mails = Some(mails),
+            Reply::Mails(Err(e)) => {
+                warn!("mails: {}", e.message());
+                if self.screen == Screen::People && self.people.mails.is_some() {
+                    self.error = Some(e.message());
                 }
             }
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),

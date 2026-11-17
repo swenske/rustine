@@ -60,6 +60,7 @@ use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{i18n, logfile, tr, velodrome};
+use rustine_net::social::MailChange;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
 
@@ -1583,6 +1584,24 @@ impl RustineGame {
             Action::Bravo(id, on) => {
                 if let Some(token) = self.config.token.clone() {
                     self.menus.bravo(token, id, on);
+                }
+            }
+            Action::MailFollows(on) => {
+                if let Some(token) = self.config.token.clone() {
+                    let change = MailChange {
+                        follows: Some(on),
+                        ..MailChange::default()
+                    };
+                    self.menus.set_mails(token, change);
+                }
+            }
+            Action::MailBravos(on) => {
+                if let Some(token) = self.config.token.clone() {
+                    let change = MailChange {
+                        bravos: Some(on),
+                        ..MailChange::default()
+                    };
+                    self.menus.set_mails(token, change);
                 }
             }
             Action::SaveLocker => self.menus.save_locker(&self.config),

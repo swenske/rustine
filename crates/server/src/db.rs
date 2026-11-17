@@ -11,7 +11,10 @@ use rustine_net::api::{AccountState, AdminUser, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
-use rustine_net::social::{Bravos, Circle, FeedRide, Found, Relation, Rider};
+use rustine_net::social::{
+    Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
+    Relation, Rider,
+};
 
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
@@ -200,6 +203,23 @@ const MIGRATIONS: &[&str] = &[
         given_at    INTEGER NOT NULL,
         PRIMARY KEY (activity_id, user_id)
     );
+",
+    // What a rider is told of (`rustine_net::social::Notice`): once per
+    // kind, rider and ride; and of what by mail.
+    r"
+    CREATE TABLE notices (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL CHECK (kind IN ('asked', 'accepted', 'bravo')),
+        from_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        activity_id INTEGER REFERENCES activities(id) ON DELETE CASCADE,
+        created_at  INTEGER NOT NULL,
+        seen        INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX notices_user ON notices(user_id, id DESC);
+    CREATE UNIQUE INDEX notices_once ON notices(user_id, kind, from_id, IFNULL(activity_id, 0));
+    ALTER TABLE users ADD COLUMN mail_follows INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN mail_bravos INTEGER NOT NULL DEFAULT 1;
 ",
 ];
 
@@ -649,13 +669,13 @@ pub fn count_following(conn: &Connection, user_id: i64) -> Result<i64> {
     )?)
 }
 
-/// A rider asks to follow another; asking again changes nothing.
-pub fn ask_to_follow(conn: &Connection, follower: i64, followed: i64, now: i64) -> Result<()> {
-    conn.execute(
+/// A rider asks to follow another; asking again changes nothing. Whether
+/// it is new.
+pub fn ask_to_follow(conn: &Connection, follower: i64, followed: i64, now: i64) -> Result<bool> {
+    Ok(conn.execute(
         "INSERT OR IGNORE INTO follows (follower_id, followed_id, asked_at) VALUES (?1, ?2, ?3)",
         params![follower, followed, now],
-    )?;
-    Ok(())
+    )? > 0)
 }
 
 /// A rider no longer follows another, or takes back their asking.
@@ -666,12 +686,170 @@ pub fn stop_following(conn: &Connection, follower: i64, followed: i64) -> Result
     )? > 0)
 }
 
-/// A rider says yes to who asked to follow them: whether somebody had.
-pub fn accept_follower(conn: &Connection, followed: i64, follower: i64) -> Result<bool> {
-    Ok(conn.execute(
-        "UPDATE follows SET accepted = 1 WHERE follower_id = ?1 AND followed_id = ?2",
-        params![follower, followed],
-    )? > 0)
+/// A rider says yes to who asked to follow them: none when nobody had,
+/// else whether the yes is new.
+pub fn accept_follower(conn: &Connection, followed: i64, follower: i64) -> Result<Option<bool>> {
+    let accepted: Option<bool> = conn
+        .query_row(
+            "SELECT accepted FROM follows WHERE follower_id = ?1 AND followed_id = ?2",
+            params![follower, followed],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if accepted == Some(false) {
+        conn.execute(
+            "UPDATE follows SET accepted = 1 WHERE follower_id = ?1 AND followed_id = ?2",
+            params![follower, followed],
+        )?;
+    }
+    Ok(accepted.map(|was| !was))
+}
+
+/// What a rider is told of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Asked,
+    Accepted,
+    Bravo,
+}
+
+impl Told {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Asked => "asked",
+            Self::Accepted => "accepted",
+            Self::Bravo => "bravo",
+        }
+    }
+}
+
+/// Tells `user_id` of what `from_id` did (about the ride `activity_id`);
+/// once.
+pub fn tell(
+    conn: &Connection,
+    user_id: i64,
+    kind: Told,
+    from_id: i64,
+    activity_id: Option<i64>,
+    now: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO notices (user_id, kind, from_id, activity_id, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user_id, kind.as_str(), from_id, activity_id, now],
+    )?;
+    Ok(())
+}
+
+/// What was taken back is no longer told.
+pub fn untell(
+    conn: &Connection,
+    user_id: i64,
+    kind: Told,
+    from_id: i64,
+    activity_id: Option<i64>,
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM notices WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3 \
+         AND IFNULL(activity_id, 0) = IFNULL(?4, 0)",
+        params![user_id, kind.as_str(), from_id, activity_id],
+    )?;
+    Ok(())
+}
+
+/// What a rider is told of, the latest first: of active riders only.
+pub fn notices(conn: &Connection, user_id: i64, limit: i64) -> Result<Notices> {
+    let mut query = conn.prepare(
+        "SELECT n.id, n.kind, u.username, u.display_name, u.country, n.activity_id, a.title, \
+             n.created_at, n.seen \
+         FROM notices n JOIN users u ON u.id = n.from_id AND u.state = 'active' \
+         LEFT JOIN activities a ON a.id = n.activity_id \
+         WHERE n.user_id = ?1 ORDER BY n.id DESC LIMIT ?2",
+    )?;
+    let rows = query.query_map(params![user_id, limit], |r| {
+        let ride: Option<i64> = r.get(5)?;
+        let title: Option<String> = r.get(6)?;
+        Ok(Notice {
+            id: r.get(0)?,
+            kind: match r.get::<_, String>(1)?.as_str() {
+                "asked" => NoticeKind::Asked,
+                "accepted" => NoticeKind::Accepted,
+                "bravo" => NoticeKind::Bravo,
+                _ => NoticeKind::Unknown,
+            },
+            rider: rider_from(r, 2)?,
+            ride: ride.zip(title),
+            at: r.get(7)?,
+            seen: r.get(8)?,
+        })
+    })?;
+    let notices: Vec<Notice> = rows.collect::<rusqlite::Result<_>>()?;
+    let unseen = conn.query_row(
+        "SELECT COUNT(*) FROM notices n JOIN users u ON u.id = n.from_id AND u.state = 'active' \
+         WHERE n.user_id = ?1 AND NOT n.seen",
+        [user_id],
+        |r| r.get(0),
+    )?;
+    Ok(Notices { unseen, notices })
+}
+
+/// What `from_id` did, of this kind, is seen by `user_id`.
+pub fn see_notice(conn: &Connection, user_id: i64, kind: Told, from_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notices SET seen = 1 WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3",
+        params![user_id, kind.as_str(), from_id],
+    )?;
+    Ok(())
+}
+
+/// Everything a rider is told of is seen.
+pub fn see_notices(conn: &Connection, user_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notices SET seen = 1 WHERE user_id = ?1 AND NOT seen",
+        [user_id],
+    )?;
+    Ok(())
+}
+
+/// Of what a rider is told by mail.
+pub fn mail_settings(conn: &Connection, user_id: i64) -> Result<MailSettings> {
+    Ok(conn.query_row(
+        "SELECT mail_follows, mail_bravos FROM users WHERE id = ?1",
+        [user_id],
+        |r| {
+            Ok(MailSettings {
+                follows: r.get(0)?,
+                bravos: r.get(1)?,
+            })
+        },
+    )?)
+}
+
+pub fn set_mail_settings(conn: &Connection, user_id: i64, change: MailChange) -> Result<()> {
+    if let Some(follows) = change.follows {
+        conn.execute(
+            "UPDATE users SET mail_follows = ?2 WHERE id = ?1",
+            params![user_id, follows],
+        )?;
+    }
+    if let Some(bravos) = change.bravos {
+        conn.execute(
+            "UPDATE users SET mail_bravos = ?2 WHERE id = ?1",
+            params![user_id, bravos],
+        )?;
+    }
+    Ok(())
+}
+
+/// Whose a ride is, and its title.
+pub fn ride_owner(conn: &Connection, id: i64) -> Result<Option<(i64, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT user_id, title FROM activities WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
 }
 
 /// The rides of those a rider follows, the latest first, with their
@@ -734,20 +912,20 @@ pub fn ride_seen_by(conn: &Connection, user_id: i64, id: i64) -> Result<Option<(
         .optional()?)
 }
 
-/// Gives a ride a bravo, or takes it back.
-pub fn set_bravo(conn: &Connection, user_id: i64, id: i64, given: bool, now: i64) -> Result<()> {
-    if given {
+/// Gives a ride a bravo, or takes it back: whether that changed anything.
+pub fn set_bravo(conn: &Connection, user_id: i64, id: i64, given: bool, now: i64) -> Result<bool> {
+    let changed = if given {
         conn.execute(
             "INSERT OR IGNORE INTO bravos (activity_id, user_id, given_at) VALUES (?1, ?2, ?3)",
             params![id, user_id, now],
-        )?;
+        )?
     } else {
         conn.execute(
             "DELETE FROM bravos WHERE activity_id = ?1 AND user_id = ?2",
             params![id, user_id],
-        )?;
-    }
-    Ok(())
+        )?
+    };
+    Ok(changed > 0)
 }
 
 /// The bravos of a ride, as `user_id` sees them; with who gave them, the
