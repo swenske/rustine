@@ -1,7 +1,7 @@
 //! The home page of an account: a word of welcome and the way to a ride,
 //! what the last seven days add up to, and the latest rides.
 
-use godot::builtin::{Side, Vector2};
+use godot::builtin::{Color, Side, Vector2};
 use godot::classes::control::{LayoutPreset, MouseFilter, SizeFlags};
 use godot::classes::{Button, GridContainer, HBoxContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
@@ -16,13 +16,26 @@ use rustine_game::{tr, trn};
 
 use super::super::Action;
 use super::super::ui::{
-    Actions, SOFT, Shell, TEXT, button, link, primary, row, spring, strong, text, word,
+    ACCENT, Actions, SOFT, STRONG_BUTTON, Shell, TEXT, button, paint, primary, row, spring, strong,
+    text, word,
 };
 use super::profile::profile;
 use super::{Context, card, figure, heading, line, muted, notice, spinner};
 
 /// The routes the home page shows, as cards: the last ridden first.
 const ROUTES_SHOWN: usize = 4;
+
+/// The way to a whole list: a button as large as the one to ride, to be
+/// seen from the bike, a step from the screen (but not the page's main
+/// one, which the first move goes to).
+fn to_all(caption: &str, actions: &Actions, action: Action) -> Gd<Button> {
+    let mut b = button(caption, true, actions, action);
+    paint(&mut b, ACCENT, 0xd9604a, Color::WHITE);
+    b.set_theme_type_variation(STRONG_BUTTON);
+    b.add_theme_font_size_override("font_size", 19);
+    b.set_custom_minimum_size(Vector2::new(260.0, 0.0));
+    b
+}
 
 /// A route as a card: its name, its figures, its profile; a click picks
 /// it on the choice of a road.
@@ -161,9 +174,8 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
         let mut head = row();
         head.add_child(&strong(&t("home.routes").to_uppercase(), 15, SOFT));
         head.add_child(&spring());
-        head.add_child(&link(
+        head.add_child(&to_all(
             t("home.all_routes"),
-            15,
             actions,
             Action::Go(Screen::Routes),
         ));
@@ -189,9 +201,8 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
         let mut head = row();
         head.add_child(&strong(&t("menu.rides").to_uppercase(), 15, SOFT));
         head.add_child(&spring());
-        head.add_child(&link(
+        head.add_child(&to_all(
             t("home.all_rides"),
-            15,
             actions,
             Action::Go(Screen::Rides),
         ));
