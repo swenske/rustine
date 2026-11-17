@@ -72,6 +72,10 @@ pub struct Rider {
     pub display_name: String,
     #[serde(default)]
     pub appearance: Appearance,
+    /// The country the rider says they are from, when they say
+    /// ([`crate::countries`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
 }
 
 /// A rider's state, with whose it is.
@@ -165,6 +169,7 @@ mod tests {
             panic!("not a joined message");
         };
         assert_eq!(rider.appearance, Appearance::default());
+        assert_eq!(rider.country, None);
         assert_eq!(
             serde_json::from_str::<ServerMessage>(r#"{"type":"fireworks","at":3}"#).unwrap(),
             ServerMessage::Unknown

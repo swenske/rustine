@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 pub use rustine_i18n::Lang;
 use rustine_i18n::{Catalogue, Value};
 
+use crate::countries::KEYS;
+
 static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
     Catalogue::parse(&[
         (Lang::Fr, include_str!("../locales/fr.toml")),
@@ -68,6 +70,44 @@ pub fn count(key: &str, n: u64, values: &[Value<'_>]) -> String {
 /// A number as the language writes it: `17,6` in French and German.
 pub fn number(value: f64, decimals: usize) -> String {
     language().number(value, decimals)
+}
+
+/// The name of a country, from its code (`FR`): none for a code the
+/// game does not know.
+pub fn country(code: &str) -> Option<&'static str> {
+    let at = KEYS
+        .binary_search_by(|(known, _)| (*known).cmp(code))
+        .ok()?;
+    Some(t(KEYS[at].1))
+}
+
+/// Every country, as its code and its name, in the order of their names
+/// (accents aside, as a list in that language has them).
+pub fn countries() -> Vec<(&'static str, &'static str)> {
+    let mut all: Vec<(&'static str, &'static str)> =
+        KEYS.iter().map(|(code, key)| (*code, t(key))).collect();
+    all.sort_by_cached_key(|(_, name)| plain(name));
+    all
+}
+
+/// A name as one sorts it: in lower case, without its accents.
+fn plain(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' => 'a',
+            'ç' | 'č' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => 'o',
+            'š' => 's',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ž' => 'z',
+            c => c,
+        })
+        .collect()
 }
 
 /// A text with its values: `tr!("menu.hello", name = display)`.
@@ -179,6 +219,25 @@ mod tests {
         // the test of the keys does not look for it).
         let absent = "no.such.text";
         assert_eq!(t(absent), absent);
+    }
+
+    #[test]
+    fn every_country_has_its_name_in_the_order_of_names() {
+        let codes: Vec<&str> = KEYS.iter().map(|(code, _)| *code).collect();
+        assert_eq!(codes, rustine_net::countries::CODES);
+        for (code, key) in KEYS {
+            assert_eq!(key, format!("countries.{code}"));
+        }
+        // Tests read French.
+        assert_eq!(country("FR"), Some("France"));
+        assert_eq!(country("DE"), Some("Allemagne"));
+        assert_eq!(country("XL"), None);
+        let all = countries();
+        assert_eq!(all.len(), KEYS.len());
+        let at = |code: &str| all.iter().position(|(c, _)| *c == code).unwrap();
+        // An accent sorts as its letter: Égypte, Équateur, Érythrée.
+        assert!(at("EG") < at("EC") && at("EC") < at("ER"));
+        assert!(at("AF") < at("ZA") && at("DE") < at("AD"));
     }
 
     #[test]

@@ -50,6 +50,10 @@ notices:
 		"Godot Engine, which the game is made with, and what it is made of" \
 		"================================================================================" >> $(NOTICES)
 	cat godot/GODOT-COPYRIGHT.txt >> $(NOTICES)
+	printf '\n%s\n%s\n%s\n\n' "================================================================================" \
+		"The names of the countries, from the Unicode CLDR" \
+		"================================================================================" >> $(NOTICES)
+	cat crates/game/locales/COUNTRIES-LICENSE.txt >> $(NOTICES)
 
 installer: client-windows notices
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$(VERSION) -DROOT=$(CURDIR) \

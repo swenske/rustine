@@ -5,6 +5,7 @@ pub mod activity;
 pub mod api;
 pub mod appearance;
 pub mod connections;
+pub mod countries;
 pub mod directory;
 pub mod ride;
 pub mod routes;

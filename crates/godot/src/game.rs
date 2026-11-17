@@ -1494,6 +1494,7 @@ impl RustineGame {
                 }
             }
             Action::Weight(kg) => self.config.weight_kg = Some(kg),
+            Action::RiderCountry(code) => self.menus.choose_country(code),
             Action::SaveLocker => self.menus.save_locker(&self.config),
             Action::Tab(tab) => {
                 m.settings.tab = tab;

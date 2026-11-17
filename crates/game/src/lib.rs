@@ -10,6 +10,7 @@ pub mod bridge;
 pub mod cemetery;
 pub mod clock;
 pub mod config;
+pub mod countries;
 pub mod daylight;
 pub mod devices;
 pub mod environment;

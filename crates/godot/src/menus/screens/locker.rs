@@ -3,10 +3,10 @@
 //! right, in the world, not blurred.
 
 use godot::builtin::Vector2;
-use godot::classes::{HFlowContainer, SpinBox, StyleBoxFlat};
+use godot::classes::{HFlowContainer, OptionButton, SpinBox, StyleBoxFlat};
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::config::DEFAULT_WEIGHT_KG;
-use rustine_game::i18n::t;
+use rustine_game::i18n::{countries, t};
 use rustine_game::menus::locker::{Part, WEIGHT_KG};
 
 use super::super::Action;
@@ -38,6 +38,26 @@ fn swatches(part: Part, current: u32, actions: &Actions) -> Gd<HFlowContainer> {
     flow
 }
 
+/// The countries to say one's own from, none first, the one said picked.
+fn country_picker(current: Option<&str>, actions: &Actions) -> Gd<OptionButton> {
+    let mut picker = OptionButton::new_alloc();
+    let mut codes: Vec<Option<&'static str>> = vec![None];
+    picker.add_item(t("locker.country_none"));
+    for (code, name) in countries() {
+        picker.add_item(name);
+        codes.push(Some(code));
+    }
+    let at = codes.iter().position(|code| *code == current).unwrap_or(0);
+    picker.select(at as i32);
+    let actions = actions.clone();
+    picker.signals().item_selected().connect(move |k: i64| {
+        if let Some(code) = codes.get(k as usize) {
+            actions.borrow_mut().push(Action::RiderCountry(*code));
+        }
+    });
+    keyed(picker, "country")
+}
+
 pub fn locker(context: &Context, actions: &Actions) -> Shell {
     let m = context.menus;
     let busy = m.busy();
@@ -66,6 +86,13 @@ pub fn locker(context: &Context, actions: &Actions) -> Shell {
     r.add_child(&keyed(kg, "weight"));
     b.add_child(&r);
     muted(b, t("locker.weight_note"));
+    if m.user.is_some() {
+        let mut r = row();
+        r.add_child(&word(t("locker.country"), 15, SOFT));
+        r.add_child(&country_picker(m.country.as_deref(), actions));
+        b.add_child(&r);
+        muted(b, t("locker.country_note"));
+    }
     if let Some(notice) = &m.notice {
         b.add_child(&word(notice, 18, TEXT));
     }

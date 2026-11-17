@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use glam::{Quat, Vec3};
 use rustine_net::api::PREFIX;
 use rustine_net::appearance::Appearance;
+use rustine_net::countries::is_country;
 use rustine_net::ride::{
     ClientMessage, PATH, Rider as Who, RiderState, STATES_PER_SECOND, ServerMessage,
 };
@@ -128,6 +129,16 @@ fn gap_m(theirs: f64, mine: f64) -> f32 {
     (if gap > lap / 2.0 { gap - lap } else { gap }) as f32
 }
 
+/// Who a rider is, as the track shows it: their name, and the code of
+/// their country when they say it (`Léa · FR`).
+pub fn tag(who: &Who) -> String {
+    let name = short(&who.display_name);
+    match who.country.as_deref().filter(|c| is_country(c)) {
+        Some(country) => format!("{name} · {country}"),
+        None => name,
+    }
+}
+
 /// A name as the track shows it.
 pub fn short(name: &str) -> String {
     if name.chars().count() <= NAME_CHARS {
@@ -208,7 +219,7 @@ impl Presence {
             .filter_map(|remote| {
                 let (said, _) = remote.said?;
                 Some(Other {
-                    name: short(&remote.who.display_name),
+                    name: tag(&remote.who),
                     gap_m: gap_m(remote.drawn.distance_m, mine_m),
                     speed_kmh: said.speed_mps * 3.6,
                 })
@@ -769,6 +780,21 @@ mod tests {
         let cut = short("Un nom vraiment beaucoup trop long pour la piste");
         assert_eq!(cut.chars().count(), NAME_CHARS);
         assert!(cut.ends_with('…'));
+    }
+
+    #[test]
+    fn a_rider_s_country_follows_their_name() {
+        let who = |country: Option<&str>| Who {
+            id: 1,
+            username: "lea".to_string(),
+            display_name: "Léa".to_string(),
+            appearance: Appearance::default(),
+            country: country.map(str::to_string),
+        };
+        assert_eq!(tag(&who(Some("FR"))), "Léa · FR");
+        assert_eq!(tag(&who(None)), "Léa");
+        // What no list knows is not shown.
+        assert_eq!(tag(&who(Some("<b>"))), "Léa");
     }
 
     #[test]

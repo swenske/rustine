@@ -143,6 +143,9 @@ pub struct Menus {
     /// Good news to show, such as a mail sent again.
     pub notice: Option<String>,
     pub user: Option<UserInfo>,
+    /// The country the locker shows, as its code: the account's, until
+    /// another is picked there and saved.
+    pub country: Option<String>,
     /// Where the account stands, when it cannot log in yet.
     pub account_state: Option<AccountState>,
     /// Accounts waiting for this administrator.
@@ -537,6 +540,7 @@ impl Menus {
                 self.screen = Screen::Connect;
             }
             Reply::Profile(Ok(user)) => {
+                self.country = user.country.clone();
                 self.user = Some(user);
                 self.notice = Some(t("locker.saved").to_string());
             }
@@ -555,6 +559,7 @@ impl Menus {
                 let is_admin = session.user.is_admin;
                 wear(config, &session.user);
                 self.forget_session();
+                self.country = session.user.country.clone();
                 self.user = Some(session.user);
                 self.password.clear();
                 self.password_again.clear();
@@ -580,6 +585,7 @@ impl Menus {
                 let is_admin = user.is_admin;
                 wear(config, &user);
                 self.forget_session();
+                self.country = user.country.clone();
                 self.user = Some(user);
                 self.screen = Screen::Menu;
                 self.rides_of_the_session(config, recorder);
@@ -693,9 +699,10 @@ impl Menus {
             }
             "locker" => {
                 self.user = serde_json::from_str(
-                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
                 )
                 .ok();
+                self.country = Some("FR".to_string());
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = Screen::Locker;
             }

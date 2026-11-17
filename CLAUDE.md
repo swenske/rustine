@@ -31,7 +31,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 - `crates/i18n`: the languages (French, English, German) and the
   catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`
   forms for a number. No I/O; the game and the server embed their own
-  catalogues (`crates/game/locales/`, `crates/server/locales/`).
+  catalogues (`crates/game/locales/`, `crates/server/locales/`). The
+  countries' names (`[countries]` of the game's catalogues, the codes in
+  `rustine_net::countries` and `crates/game/src/countries.rs`) are the
+  Unicode CLDR's, written by `scripts/make-countries.py` (on the box,
+  Babel): never by hand; their licence goes with the notices.
 - `crates/world`: routes (a real road, its relief and its landscape): the
   file format and what reads it, no I/O and no engine. Route files are
   made by `scripts/import-route.py` from a GPX track and public data (one
@@ -110,8 +114,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   A new thing a file may say is optional, and a
   file that does not say it is read, drawn and ridden exactly as before.
 - `crates/net`: API types and the rules both sides enforce (user names,
-  passwords, versions). No I/O. The server answers in English with an
-  `ErrorCode`; the client words the code in its language. The API only grows:
+  passwords, versions, the countries a rider may say they are from:
+  `countries.rs`, ISO 3166-1 and `XK`). No I/O. The server answers in
+  English with an `ErrorCode`; the client words the code in its language.
+  The API only grows:
   new fields are optional (`#[serde(default)]`), because a game meets a
   newer server before it updates. `activity.rs` is a ride: its samples, a
   column each, one value a second, what they add up to (worked out by the

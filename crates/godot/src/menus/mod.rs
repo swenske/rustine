@@ -92,6 +92,8 @@ pub enum Action {
     /// The locker: a part's colour, the weight, keep it, back.
     Colour(Part, u32),
     Weight(f32),
+    /// The country the rider says they are from; none, they say none.
+    RiderCountry(Option<&'static str>),
     SaveLocker,
     BackToMenu,
     /// The settings: a page, a change, Strava, back.

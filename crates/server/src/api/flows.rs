@@ -790,6 +790,44 @@ async fn a_rider_is_dressed_and_stays_so() {
 }
 
 #[tokio::test]
+async fn a_rider_says_their_country_or_no_longer_does() {
+    let server = open_server();
+    let admin = server.admin().await;
+    assert_eq!(admin.user.country, None);
+    let profile = |body: serde_json::Value| {
+        let (server, token) = (&server, admin.token.clone());
+        async move {
+            server
+                .call("PUT", "/me/profile", Some(&token), Some(body))
+                .await
+        }
+    };
+    let (status, me) = profile(json!({ "country": "FR" })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<UserInfo>(me).country.as_deref(), Some("FR"));
+    // Kept, at the next login too, whatever else changes.
+    let (_, me) = profile(json!({ "display_name": "Séb" })).await;
+    assert_eq!(parse::<UserInfo>(me).country.as_deref(), Some("FR"));
+    let (_, session) = server.login("seb", PASSWORD).await;
+    assert_eq!(
+        parse::<Session>(session).user.country.as_deref(),
+        Some("FR")
+    );
+    // A code no list has, or in the wrong case, is refused and changes
+    // nothing.
+    for wrong in ["XX", "fr", "France", "<b>"] {
+        let (status, body) = profile(json!({ "country": wrong })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+        assert_eq!(code(body), Some(ErrorCode::InvalidCountry));
+    }
+    let (_, me) = server.call("GET", "/me", Some(&admin.token), None).await;
+    assert_eq!(parse::<UserInfo>(me).country.as_deref(), Some("FR"));
+    // Empty: no country.
+    let (_, me) = profile(json!({ "country": "" })).await;
+    assert_eq!(parse::<UserInfo>(me).country, None);
+}
+
+#[tokio::test]
 async fn the_website_logs_in_with_a_cookie_its_own_pages_only_can_use() {
     let server = open_server();
     server.admin().await;

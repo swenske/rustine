@@ -10,7 +10,7 @@ use godot::builtin::Color;
 use godot::classes::base_material_3d::BillboardMode;
 use godot::classes::{Label3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
-use rustine_game::presence::{Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, Presence, short};
+use rustine_game::presence::{Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, Presence, tag};
 use rustine_game::ride::RideSession;
 use rustine_game::rider::{Colors, STANDS_BELOW_MPS, WHEEL_RADIUS, ease_stand, leaning};
 
@@ -108,7 +108,7 @@ impl Together {
             let near = eye.distance(above) <= NAMES_WITHIN_M;
             other.name.set_visible(near);
             if near && let Some(remote) = presence.riders().get(&placed.id) {
-                other.name.set_text(&short(&remote.who.display_name));
+                other.name.set_text(&tag(&remote.who));
             }
         }
     }

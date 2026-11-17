@@ -116,6 +116,7 @@ impl Room {
             username: user.username.clone(),
             display_name: user.display_name.clone(),
             appearance: user.appearance.unwrap_or_default(),
+            country: user.country.clone(),
         };
         let (outbox, inbox) = mpsc::channel(OUTBOX);
         let welcome = ServerMessage::Welcome {
@@ -317,6 +318,7 @@ mod tests {
             state: AccountState::Active,
             appearance: None,
             lang: None,
+            country: None,
         }
     }
 

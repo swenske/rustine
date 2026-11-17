@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use rustine_net::api::{DeleteAccount, EmailChange, ErrorCode, PasswordChange, Profile, UserInfo};
+use rustine_net::countries::is_country;
 
 use super::register::VERIFY_SECONDS;
 use super::{clean, confirm_password, email, password};
@@ -17,13 +18,28 @@ pub async fn me(auth: Auth) -> Json<UserInfo> {
     Json(auth.user.info())
 }
 
-/// Changes how others see the player: their name, their rider's colours.
+/// Changes how others see the player: their name, their rider's colours,
+/// their country (an empty one: they no longer say).
 pub async fn update_profile(
     State(state): State<AppState>,
     auth: Auth,
     Json(req): Json<Profile>,
 ) -> ApiResult<Json<UserInfo>> {
+    let country = match req.country.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(code) if is_country(code) => Some(Some(code)),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                ErrorCode::InvalidCountry,
+                "not a country this server knows",
+            ));
+        }
+    };
     let conn = state.db();
+    if let Some(country) = country {
+        db::set_country(&conn, auth.user.id, country)?;
+    }
     if let Some(name) = clean(req.display_name.as_deref(), 64) {
         db::set_display_name(&conn, auth.user.id, &name)?;
     }

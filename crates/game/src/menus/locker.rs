@@ -3,6 +3,7 @@
 
 use rustine_net::api::Profile;
 use rustine_net::appearance::{Appearance, Rgb};
+use rustine_net::countries::is_country;
 
 use super::{Menus, Reply};
 use crate::api::Client;
@@ -79,8 +80,14 @@ impl Part {
 }
 
 impl Menus {
-    /// Keeps the locker's choices: on this computer, and the colours with
-    /// the account (the weight stays here).
+    /// The country the rider says they are from, to be saved with the
+    /// locker; none, they say none.
+    pub fn choose_country(&mut self, code: Option<&str>) {
+        self.country = code.filter(|c| is_country(c)).map(str::to_string);
+    }
+
+    /// Keeps the locker's choices: on this computer, and the colours and
+    /// the country with the account (the weight stays here).
     pub fn save_locker(&mut self, config: &Config) {
         let _ = config.save();
         match config.token.clone() {
@@ -89,6 +96,8 @@ impl Menus {
                 let profile = Profile {
                     display_name: None,
                     appearance: Some(config.appearance.unwrap_or_default()),
+                    // Empty: none.
+                    country: Some(self.country.clone().unwrap_or_default()),
                 };
                 self.run(move || {
                     Reply::Profile(Client::new(&server).update_profile(&token, &profile))
@@ -102,6 +111,18 @@ impl Menus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_country_is_one_of_the_list_or_none() {
+        let mut m = Menus::default();
+        m.choose_country(Some("FR"));
+        assert_eq!(m.country.as_deref(), Some("FR"));
+        m.choose_country(Some("XL"));
+        assert_eq!(m.country, None);
+        m.choose_country(Some("DE"));
+        m.choose_country(None);
+        assert_eq!(m.country, None);
+    }
 
     #[test]
     fn every_part_has_its_colour_and_the_default_is_on_offer() {

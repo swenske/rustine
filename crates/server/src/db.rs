@@ -177,6 +177,11 @@ const MIGRATIONS: &[&str] = &[
         updated_at INTEGER NOT NULL
     );
 ",
+    // The country a rider says they are from, as its code
+    // (`rustine_net::countries`).
+    r"
+    ALTER TABLE users ADD COLUMN country TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +198,8 @@ pub struct User {
     /// The language to write to them in, once their game or their browser
     /// said one.
     pub lang: Option<Lang>,
+    /// The country they say they are from, once they said.
+    pub country: Option<String>,
 }
 
 impl User {
@@ -204,6 +211,7 @@ impl User {
             is_admin: self.is_admin,
             email: self.email.clone(),
             appearance: self.appearance,
+            country: self.country.clone(),
         }
     }
 }
@@ -260,9 +268,9 @@ fn parse_state(text: &str) -> AccountState {
 }
 
 /// How many columns `USER_COLUMNS` names: where what a query adds starts.
-const USER_COLUMN_COUNT: usize = 8;
-const USER_COLUMNS: &str =
-    "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, u.appearance, u.lang";
+const USER_COLUMN_COUNT: usize = 9;
+const USER_COLUMNS: &str = "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, \
+     u.appearance, u.lang, u.country";
 
 fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
@@ -277,6 +285,7 @@ fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
             .get::<_, Option<String>>(6)?
             .and_then(|json| serde_json::from_str(&json).ok()),
         lang: lang_from(row.get(7)?),
+        country: row.get(8)?,
     })
 }
 
@@ -405,6 +414,7 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
         state: new.state,
         appearance: None,
         lang: new.lang,
+        country: None,
     })
 }
 
@@ -469,6 +479,15 @@ pub fn set_display_name(conn: &Connection, id: i64, display_name: &str) -> Resul
     conn.execute(
         "UPDATE users SET display_name = ?2 WHERE id = ?1",
         params![id, display_name],
+    )?;
+    Ok(())
+}
+
+/// The country a user says they are from; none, they no longer say.
+pub fn set_country(conn: &Connection, id: i64, country: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET country = ?2 WHERE id = ?1",
+        params![id, country],
     )?;
     Ok(())
 }

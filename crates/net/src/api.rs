@@ -222,6 +222,10 @@ pub struct UserInfo {
     /// The rider's colours, once chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
+    /// The country the rider says they are from, as its code
+    /// ([`crate::countries`]), once they said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
 }
 
 /// What a player changes of how others see them; what is absent stays as
@@ -232,6 +236,10 @@ pub struct Profile {
     pub display_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
+    /// A code of [`crate::countries::CODES`]; empty, the rider no longer
+    /// says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
 }
 
 /// Answer to a successful setup or login.
@@ -297,6 +305,8 @@ pub enum ErrorCode {
     /// Not a route file this server can share: not one at all, or one of
     /// a format the game does not read.
     InvalidRoute,
+    /// Not a country of [`crate::countries::CODES`].
+    InvalidCountry,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,
@@ -335,6 +345,7 @@ mod tests {
                 .unwrap();
         assert_eq!(user.email, None);
         assert_eq!(user.appearance, None);
+        assert_eq!(user.country, None);
         let body: ErrorBody = serde_json::from_str(r#"{"error":"wrong setup code"}"#).unwrap();
         assert_eq!(body.code, None);
     }
