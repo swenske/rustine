@@ -32,6 +32,7 @@ use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
+use rustine_game::lap_board::{LapBoard, lap_of};
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
 use rustine_game::menus::tabs::Back;
@@ -55,13 +56,14 @@ use rustine_game::update::{Stage, Updater};
 use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
-use rustine_game::{i18n, logfile, tr};
+use rustine_game::{i18n, logfile, tr, velodrome};
 use rustine_world::ROAD_HALF_WIDTH;
 use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
 use crate::course::{Course, Placing};
 use crate::hud::HudView;
+use crate::lap_board::BoardView;
 use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
 use crate::menus::screens::Context;
@@ -130,6 +132,8 @@ pub struct RustineGame {
     /// The velodrome, its land and who walks around it: there always,
     /// hidden during a ride on a route.
     velodrome: Option<(Drawn, Life)>,
+    /// The velodrome's scoreboard, which says the lap.
+    scoreboard: Option<BoardView>,
     material: Option<Gd<StandardMaterial3D>>,
     models: Option<Models>,
     weather: Weather,
@@ -206,6 +210,7 @@ impl INode3D for RustineGame {
             session: RideSession::default(),
             course: None,
             velodrome: None,
+            scoreboard: None,
             material: None,
             models: None,
             weather: Weather::default(),
@@ -264,7 +269,7 @@ impl INode3D for RustineGame {
 
         let material = material();
         let models = Models::new(&material);
-        let drawn = Drawn::velodrome(&material, self.velodrome_look());
+        let drawn = self.velodrome_drawn(&material, self.velodrome_look());
         let life = Life::velodrome(&models);
         self.base_mut().add_child(&drawn.root);
         self.base_mut().add_child(&life.root);
@@ -895,6 +900,19 @@ impl INode3D for RustineGame {
         if let Some(look) = &self.inspection {
             hud.inspecting(look, self.session.road_m());
         }
+        // The lap, on the boards that say it.
+        match (&mut self.course, &mut self.scoreboard) {
+            (Some(course), _) => {
+                if let Some(board) = &mut course.board {
+                    board.show(lap_of(self.session.road_m(), course.route.length));
+                }
+            }
+            (None, Some(board)) => board.show(lap_of(
+                self.session.track_m() - f64::from(velodrome::finish_line_m()),
+                velodrome::LAP_M,
+            )),
+            _ => {}
+        }
         if let Some(view) = &mut self.hud {
             view.layer.set_visible(riding);
             if riding {
@@ -1059,6 +1077,23 @@ impl RustineGame {
         )
     }
 
+    /// The velodrome, in a season, with its scoreboard.
+    fn velodrome_drawn(&mut self, material: &Gd<StandardMaterial3D>, look: Look) -> Drawn {
+        Self::with_scoreboard(&mut self.scoreboard, material, look)
+    }
+
+    fn with_scoreboard(
+        scoreboard: &mut Option<BoardView>,
+        material: &Gd<StandardMaterial3D>,
+        look: Look,
+    ) -> Drawn {
+        let mut drawn = Drawn::velodrome(material, look);
+        let board = BoardView::new(&LapBoard::velodrome(), material);
+        drawn.root.add_child(&board.root);
+        *scoreboard = Some(board);
+        drawn
+    }
+
     /// The velodrome made again: another season.
     fn velodrome_again(&mut self) {
         let look = self.velodrome_look();
@@ -1067,7 +1102,7 @@ impl RustineGame {
         };
         if let Some((drawn, _)) = &mut self.velodrome {
             let shown = drawn.root.is_visible();
-            let mut again = Drawn::velodrome(&material, look);
+            let mut again = Self::with_scoreboard(&mut self.scoreboard, &material, look);
             again.root.set_visible(shown);
             let old = std::mem::replace(drawn, again);
             let mut root = old.root;

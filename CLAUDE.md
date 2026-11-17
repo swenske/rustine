@@ -192,6 +192,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   HUD's profile, the distance in metres; nothing kept, nobody met, the
   trainer left alone as in a demo. `--demo --route F --inspect` shows
   it.
+  `lap_board.rs` says the lap a rider is on: on a loop, a board on the
+  right a few metres after the start (on its post in a street, hung
+  from a wall over the pavement where the houses stand along it, under
+  a little wooden roof in the country), where nothing else stands
+  (houses, ways, water, trees, railways, bridges); at the velodrome,
+  a lap counter at the edge of the infield after the finish line. A
+  road with ends has none.
   `presence.rs` is riding together: a thread holds the connection during
   a ride, and each rider is carried from its last word to now. Looking at
   it takes two games logged in as two riders: debug builds go straight

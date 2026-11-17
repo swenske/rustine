@@ -8,11 +8,14 @@ use std::time::Instant;
 
 use godot::classes::{Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
+use rustine_game::lap_board::LapBoard;
 use rustine_game::life::Mover;
 use rustine_game::prepare::Ready;
 use rustine_game::traffic::{Car, Network};
 use rustine_world::Route;
+use tracing::info;
 
+use crate::lap_board::BoardView;
 use crate::life::{Life, Models};
 use crate::sky::Sky;
 use crate::traffic::Traffic;
@@ -25,6 +28,8 @@ pub struct Course {
     pub life: Life,
     pub traffic: Traffic,
     pub sky: Sky,
+    /// The board that says the lap, on a loop.
+    pub board: Option<BoardView>,
 }
 
 impl Course {
@@ -89,6 +94,13 @@ impl Placing {
         root.add_child(&life.root);
         root.add_child(&traffic.root);
         root.add_child(&sky.root);
+        let board = LapBoard::of_route(&self.route).map(|board| {
+            info!("a lap board: {:?}, at {:.0}", board.kind, board.foot);
+            BoardView::new(&board, material)
+        });
+        if let Some(board) = &board {
+            root.add_child(&board.root);
+        }
         Course {
             route: self.route,
             root,
@@ -96,6 +108,7 @@ impl Placing {
             life,
             traffic,
             sky,
+            board,
         }
     }
 }

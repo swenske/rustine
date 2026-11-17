@@ -17,6 +17,7 @@ pub mod geometry;
 pub mod hud;
 pub mod i18n;
 pub mod inspect;
+pub mod lap_board;
 pub mod life;
 pub mod logfile;
 pub mod map;

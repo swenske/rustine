@@ -1,3 +1,3 @@
 Trees without their leaves in autumn and winter, dead leaves on the paths, rabbits that dash into their burrows, and after dark eyes that shine in the woods.
-An inspection mode to go along a route at your own pace, forward, back or with a click on its profile, without recording anything.
+An inspection mode to go along a route at your own pace, forward, back or with a click on its profile, without recording anything; on loops and at the velodrome, a board counts the laps.
 Fixed: truer crossroads (no pavement across a street, no path on the road), an interchange and its roundabouts, a pylon on a path, progress bars that flickered, and trees in houses.
