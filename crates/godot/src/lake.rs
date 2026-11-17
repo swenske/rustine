@@ -17,12 +17,15 @@ use crate::convert::{quaternion, vector};
 use crate::life::part;
 use crate::mesh::{array_mesh, glow_at, glowing, instance};
 
-const AFLOAT: [Afloat; 5] = [
+const AFLOAT: [Afloat; 8] = [
     Afloat::Ducks,
     Afloat::Swans,
     Afloat::Rowboat,
     Afloat::Pedalo,
     Afloat::Windsurf,
+    Afloat::Barge,
+    Afloat::Motorboat,
+    Afloat::JetSki,
 ];
 
 /// The meshes of what lives on the water, made once.
@@ -62,9 +65,11 @@ impl Models {
 /// How it moves.
 enum Motion {
     Afloat {
+        what: Afloat,
         path: Arc<Path>,
         s: f32,
         speed: f32,
+        right: f32,
         /// Each of the company, and how far behind the first.
         members: Vec<(Gd<Node3D>, f32)>,
         seed: u32,
@@ -112,6 +117,7 @@ impl Living {
                 path,
                 s,
                 speed,
+                right,
                 seed,
             } => {
                 let meshes = &models.afloat[what as usize];
@@ -130,12 +136,15 @@ impl Living {
                     path: path.clone(),
                     s,
                     speed,
+                    right,
                     seed,
                 };
                 let motion = Motion::Afloat {
+                    what,
                     path: Arc::new(path),
                     s,
                     speed,
+                    right,
                     members,
                     seed,
                 };
@@ -150,6 +159,10 @@ impl Living {
             Lake::Angler(still) => {
                 root.add_child(&instance(&still.0, material));
                 (Lake::Angler(Still::default()), Motion::Still)
+            }
+            Lake::Moored(still) => {
+                root.add_child(&instance(&still.0, material));
+                (Lake::Moored(Still::default()), Motion::Still)
             }
             Lake::Beach { people, swimmers } => {
                 root.add_child(&instance(&people.0, material));
@@ -218,21 +231,39 @@ impl Living {
         }
         match &mut self.motion {
             Motion::Afloat {
+                what,
                 path,
                 s,
                 speed,
+                right,
                 members,
                 seed,
             } => {
                 let length = path.length();
-                *s = (*s + *speed * dt).rem_euclid(length);
+                if path.closed() {
+                    *s = (*s + *speed * dt).rem_euclid(length);
+                } else {
+                    // Up a river and down again: about turn at its ends.
+                    let next = *s + *speed * dt;
+                    if !(0.0..=length).contains(&next) {
+                        *speed = -*speed;
+                    }
+                    *s = next.clamp(0.0, length);
+                }
                 let way = speed.signum();
                 for (n, (node, behind)) in members.iter_mut().enumerate() {
                     let (at, along) = path.sample((*s - *behind * way).rem_euclid(length));
                     let phase = *seed as f32 * 0.37 + n as f32 * 1.3;
                     let bob = 0.025 * (t * 1.7 + phase).sin();
-                    node.set_position(vector(at + Vec3::Y * bob));
                     let forward = along * way;
+                    // Its own right of the line; a jet ski weaves about it.
+                    let weave = if *what == Afloat::JetSki {
+                        6.0 * (t * 0.55 + phase).sin()
+                    } else {
+                        0.0
+                    };
+                    let aside = Vec3::new(-forward.z, 0.0, forward.x).normalize_or(Vec3::X);
+                    node.set_position(vector(at + aside * (*right + weave) + Vec3::Y * bob));
                     let roll = Quat::from_rotation_z(0.03 * (t * 1.3 + phase).sin());
                     node.set_quaternion(quaternion(looking_to(forward, Vec3::Y) * roll));
                 }

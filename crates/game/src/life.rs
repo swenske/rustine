@@ -2179,6 +2179,10 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             .filter(|l| matches!(l, Lake::Beach { .. }))
             .count(),
     );
+    let moored = lakes
+        .iter()
+        .filter(|l| matches!(l, Lake::Moored(_)))
+        .count();
     let anglers = lakes
         .iter()
         .filter(|l| matches!(l, Lake::Angler(_)))
@@ -2192,7 +2196,7 @@ pub fn movers(route: &Route) -> Vec<Mover> {
                 "swimmers".into(),
                 swimmers.first().map_or(Vec3::ZERO, |s| s.0),
             ),
-            Lake::Angler(_) => continue,
+            Lake::Angler(_) | Lake::Moored(_) => continue,
         };
         if let Some((k, d)) = roadside.nearest(Vec2::new(at.x, at.z)) {
             debug!("by the water: {what} {d:.0} m from km {:.2}", km(k));
@@ -2213,7 +2217,8 @@ pub fn movers(route: &Route) -> Vec<Mover> {
     out.extend(placed.letterings.into_iter().map(Mover::Lettering));
     out.extend(placed.terraces.into_iter().map(Mover::Terrace));
     info!(
-        "life on {}: {afloat} afloat, {anglers} anglers and {beaches} beaches by the water",
+        "life on {}: {afloat} afloat, {moored} barges moored, {anglers} anglers and {beaches} \
+         beaches by the water",
         route.name
     );
     info!(

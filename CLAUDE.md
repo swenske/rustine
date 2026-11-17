@@ -328,7 +328,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   keep off the bank; a fish that jumps now and then; anglers on a grassy
   bank; on a beach (sand by the water) people on their towels, parasols
   and swimmers, by day, dry and in summer only; at night a fire at the
-  back of the beach with people around it and a guitar. What a season
+  back of the beach with people around it and a guitar. On a wide river
+  (water that flows, its line in the data's streams put end to end):
+  barges up and down it keeping to their right, by day and in the
+  evening, a few moored at the bank clear of bridges, and in summer by
+  day motorboats and jet skis. What a season
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden
   (`Lake::shown`).

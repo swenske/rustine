@@ -2,7 +2,9 @@
 //! lake, rowing boats, pedalos and windsurfers on a larger one, a fish
 //! that jumps now and then, anglers on the bank; on a beach (sand by the
 //! water) people in the sun and swimmers, by day in summer; and at night
-//! a fire on the beach, people around it, one with a guitar.
+//! a fire on the beach, people around it, one with a guitar. On a wide
+//! river, barges go up and down keeping to their right, others are moored
+//! at the bank, and in summer motorboats and jet skis go by.
 //!
 //! Placed from what a route says of its land, with numbers drawn from
 //! positions ([`dice`]), so the same at every ride; what moves is drawn
@@ -18,7 +20,7 @@ use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Cover, Houses, Line, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, mix, rgb};
-use crate::life::{HAIR, Path, SKIN, cover_at, dice, facing, pen, person, pick};
+use crate::life::{HAIR, Path, SKIN, cover_at, dice, facing, pen, person, pick, right_of};
 use crate::season::Season;
 
 /// Up to how far from the road a lake is looked at, and its life placed,
@@ -44,6 +46,10 @@ pub enum Afloat {
     Rowboat,
     Pedalo,
     Windsurf,
+    /// A barge going up or down a river.
+    Barge,
+    Motorboat,
+    JetSki,
 }
 
 impl Afloat {
@@ -71,15 +77,19 @@ impl fmt::Debug for Still {
 /// Life on or by a lake.
 #[derive(Debug, Clone)]
 pub enum Lake {
-    /// Going round on the water: `s` metres along its ring to start with,
-    /// at `speed` m/s.
+    /// Going round on the water (a ring), or up and down a river (a line,
+    /// keeping `right` metres to its right of it): `s` metres along to
+    /// start with, at `speed` m/s.
     Afloat {
         what: Afloat,
         path: Path,
         s: f32,
         speed: f32,
+        right: f32,
         seed: u32,
     },
+    /// A barge moored at a river's bank, where it lies.
+    Moored(Still),
     /// A fish that jumps out of the water now and then, around `at`.
     Fish { at: Vec3, seed: u32 },
     /// Somebody fishing from the bank: the angler, the stool and the rod.
@@ -102,7 +112,7 @@ impl Lake {
     pub fn in_season(&self, season: Season) -> bool {
         match self {
             Self::Afloat {
-                what: Afloat::Pedalo | Afloat::Windsurf,
+                what: Afloat::Pedalo | Afloat::Windsurf | Afloat::Motorboat | Afloat::JetSki,
                 ..
             }
             | Self::Beach { .. } => season == Season::Summer,
@@ -124,7 +134,13 @@ impl Lake {
             Self::Afloat {
                 what: Afloat::Ducks | Afloat::Swans,
                 ..
-            } => true,
+            }
+            | Self::Moored(_) => true,
+            // Barges go by day and in the evening.
+            Self::Afloat {
+                what: Afloat::Barge,
+                ..
+            } => night < 0.6,
             Self::Afloat { .. } => night < 0.4 && rain < 0.3,
             Self::Fish { .. } => night < 0.6,
             Self::Angler(_) => night < 0.5 && rain < 0.5,
@@ -391,6 +407,7 @@ pub fn life(route: &Route) -> Vec<Lake> {
                             s: dice(k, 6) * path.length(),
                             path,
                             speed: speed * (0.8 + 0.4 * dice(k, 7)) * way,
+                            right: 0.0,
                             seed: k,
                         });
                         put += 1;
@@ -517,7 +534,238 @@ pub fn life(route: &Route) -> Vec<Lake> {
             }
         }
     }
+    rivers(route, &cells, &from_road, placed, &ways, &mut out);
     out
+}
+
+/// Lines put end to end where one ends within a few metres of where
+/// another starts or ends; where several go on, the straightest.
+fn end_to_end(mut pieces: Vec<Vec<Vec2>>) -> Vec<Vec<Vec2>> {
+    const MEET_M: f32 = 3.0;
+    let mut out = Vec::new();
+    while let Some(mut line) = pieces.pop() {
+        for _ in 0..2 {
+            loop {
+                let end = line[line.len() - 1];
+                let ahead = (end - line[line.len() - 2]).normalize_or_zero();
+                let next = pieces
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| {
+                        let (first, last) = (p[0], p[p.len() - 1]);
+                        if first.distance(end) < MEET_M {
+                            Some((i, false, (p[1] - first).normalize_or_zero().dot(ahead)))
+                        } else if last.distance(end) < MEET_M {
+                            Some((
+                                i,
+                                true,
+                                (p[p.len() - 2] - last).normalize_or_zero().dot(ahead),
+                            ))
+                        } else {
+                            None
+                        }
+                    })
+                    .max_by(|a, b| a.2.total_cmp(&b.2));
+                match next {
+                    Some((i, backwards, straight)) if straight > 0.3 => {
+                        let mut piece = pieces.swap_remove(i);
+                        if backwards {
+                            piece.reverse();
+                        }
+                        line.extend(piece.into_iter().skip(1));
+                    }
+                    _ => break,
+                }
+            }
+            // And from its other end.
+            line.reverse();
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// How wide a river is to have barges, and boats, metres; how far apart a
+/// river's line is looked at.
+const BARGES_WIDE_M: f32 = 40.0;
+const BOATS_WIDE_M: f32 = 25.0;
+const RIVER_STEP_M: f32 = 8.0;
+/// How long a stretch of river is at least, to go up and down, metres.
+const STRETCH_M: f32 = 400.0;
+
+/// The boats of the wide rivers near the road: barges up and down the
+/// line the data give of a river (keeping to their right), barges moored
+/// at its bank, and in summer motorboats and jet skis.
+fn rivers(
+    route: &Route,
+    cells: &Cells,
+    from_road: &[u16],
+    placed_cells: u16,
+    ways: &Ways,
+    out: &mut Vec<Lake>,
+) {
+    let wet = |p: Vec2| cover_at(route, p) == Some(Cover::Water);
+    let flowing = |p: Vec2| {
+        cells
+            .of(p)
+            .is_some_and(|c| cells.cover(c) == (Cover::Water, 1))
+    };
+    // How far the water goes on the right of a way, and on its left.
+    let banks = |p: Vec2, ahead: Vec2| {
+        let right = right_of(ahead);
+        let reach = |side: f32| {
+            (1..=100)
+                .map(|n| n as f32 * 2.0)
+                .find(|d| !wet(p + right * side * *d))
+                .unwrap_or(200.0)
+        };
+        (reach(1.0), reach(-1.0))
+    };
+    let near_road = |p: Vec2| cells.of(p).is_some_and(|c| from_road[c] <= placed_cells);
+    let (mut moored_count, mut moored_at): (usize, Vec<Vec2>) = (0, Vec::new());
+    let mut stretches = 0;
+    // The data cut a river's line at each bridge and each confluence: its
+    // pieces in water that flows, end to end again.
+    let pieces = route
+        .ways
+        .iter()
+        .filter(|way| way.kind == Way::STREAM && way.points.len() >= 2)
+        .filter(|way| {
+            way.points
+                .iter()
+                .filter(|p| flowing(Vec2::from(**p)))
+                .count()
+                * 2
+                > way.points.len()
+        })
+        .map(|way| way.points.iter().map(|p| Vec2::from(*p)).collect())
+        .collect();
+    for line in end_to_end(pieces) {
+        // Along its line, a point every few metres: which way it goes, and
+        // how far the water goes each side.
+        let mut along: Vec<(Vec2, Vec2, f32, f32)> = Vec::new();
+        for pair in line.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let ahead = (b - a).normalize_or(Vec2::X);
+            let pieces = (a.distance(b) / RIVER_STEP_M).ceil().max(1.0) as usize;
+            for n in 0..pieces {
+                let p = a.lerp(b, n as f32 / pieces as f32);
+                let (r, l) = banks(p, ahead);
+                along.push((p, ahead, r, l));
+            }
+        }
+        // Water that flows, wide enough, and its line well inside it.
+        let wide = |s: &(Vec2, Vec2, f32, f32)| {
+            flowing(s.0) && s.2 + s.3 >= BOATS_WIDE_M && s.2.min(s.3) >= 6.0
+        };
+        for stretch in along.split(|s| !wide(s)) {
+            let long = stretch.len() as f32 * RIVER_STEP_M;
+            if stretches >= 6 || long < STRETCH_M || !stretch.iter().any(|s| near_road(s.0)) {
+                continue;
+            }
+            stretches += 1;
+            tracing::debug!(
+                "a river: {long:.0} m from ({:.0}, {:.0}) to ({:.0}, {:.0})",
+                stretch[0].0.x,
+                stretch[0].0.y,
+                stretch[stretch.len() - 1].0.x,
+                stretch[stretch.len() - 1].0.y
+            );
+            let seed = (stretch[0].0.x.to_bits() ^ stretch[0].0.y.to_bits()) >> 5;
+            let mut widths: Vec<f32> = stretch.iter().map(|s| s.2 + s.3).collect();
+            widths.sort_by(f32::total_cmp);
+            let width = widths[widths.len() / 2];
+            // The narrower side, along all of it: how far right one may keep.
+            let room = stretch
+                .iter()
+                .map(|s| s.2.min(s.3))
+                .fold(f32::MAX, f32::min);
+            let points: Vec<Vec3> = stretch
+                .iter()
+                .map(|s| Vec3::new(s.0.x, route.grid.height(s.0.x, s.0.y) + 0.02, s.0.y))
+                .collect();
+            let Some(path) = Path::new(points) else {
+                continue;
+            };
+            let mut go = |what: Afloat, k: u32, speed: f32, right: f32| {
+                let way = if dice(k, 71) < 0.5 { 1.0 } else { -1.0 };
+                out.push(Lake::Afloat {
+                    what,
+                    s: dice(k, 72) * path.length(),
+                    path: path.clone(),
+                    speed: speed * (0.85 + 0.3 * dice(k, 73)) * way,
+                    right,
+                    seed: k,
+                });
+            };
+            // So many as the river is long: a barge every kilometre or so,
+            // fewer boats.
+            let every = |m: f32, most: u32| ((long / m).round() as u32).clamp(1, most);
+            if width >= BARGES_WIDE_M {
+                let keep = (width / 4.0).min(room - 7.0).max(0.0);
+                for n in 0..every(800.0, 30) {
+                    go(Afloat::Barge, seed ^ n << 8, 3.0, keep);
+                }
+            }
+            let free = (room - 4.0).max(0.0);
+            for n in 0..every(2500.0, 6) {
+                go(
+                    Afloat::Motorboat,
+                    seed ^ 0x51 ^ n << 6,
+                    7.0,
+                    (dice(seed ^ n, 76) - 0.5) * free,
+                );
+            }
+            for n in 0..every(2500.0, 6) {
+                go(
+                    Afloat::JetSki,
+                    seed ^ 0x77 ^ n << 4,
+                    11.0,
+                    (dice(seed ^ n, 78) - 0.5) * free * 0.6,
+                );
+            }
+            // Barges moored at the bank, near the road, clear of bridges.
+            if width < BARGES_WIDE_M {
+                continue;
+            }
+            for s in stretch.iter().step_by(5) {
+                if moored_count >= 6 || !near_road(s.0) {
+                    continue;
+                }
+                let k = (s.0.x.to_bits() ^ s.0.y.to_bits().rotate_left(9)) >> 4;
+                if dice(k, 79) > 0.35 || moored_at.iter().any(|q| q.distance(s.0) < 250.0) {
+                    continue;
+                }
+                let side = if dice(k, 80) < 0.5 { 1.0 } else { -1.0 };
+                let bank = if side > 0.0 { s.2 } else { s.3 };
+                if bank < 12.0 {
+                    continue;
+                }
+                let across = right_of(s.1) * side;
+                let (half, wide) = (barge_length(k) / 2.0, barge_half_width(k));
+                let centre = s.0 + across * (bank - wide - 1.8);
+                let afloat = (-((half / 4.0) as i32)..=(half / 4.0) as i32).all(|n| {
+                    let p = centre + s.1 * (n as f32 * 4.0);
+                    wet(p + across * (wide + 0.3)) && wet(p - across * (wide + 0.3))
+                });
+                let bridge = ways.within(centre.x, centre.y, |way| {
+                    way.heights.is_some().then_some(half + 15.0)
+                });
+                if !afloat || bridge {
+                    continue;
+                }
+                let level = route.grid.height(centre.x, centre.y) + 0.02;
+                let turn = facing(s.1 * if dice(k, 81) < 0.5 { 1.0 } else { -1.0 });
+                out.push(Lake::Moored(Still(placed(
+                    &moored(k),
+                    Vec3::new(centre.x, level, centre.y),
+                    turn,
+                ))));
+                moored_at.push(s.0);
+                moored_count += 1;
+            }
+        }
+    }
 }
 
 /// A pose on the beach.
@@ -846,6 +1094,170 @@ pub fn afloat_model(what: Afloat, k: u32) -> FlatMesh {
         Afloat::Rowboat => rowboat(&mut m, k),
         Afloat::Pedalo => pedalo(&mut m, k),
         Afloat::Windsurf => windsurf(&mut m, k),
+        Afloat::Barge => barge(&mut m, k),
+        Afloat::Motorboat => motorboat(&mut m, k),
+        Afloat::JetSki => jet_ski(&mut m, k),
+    }
+    m
+}
+
+/// How long a barge of that look is, metres: a Freycinet barge, or a
+/// large one of the Seine; and half as wide.
+pub fn barge_length(k: u32) -> f32 {
+    if k % LOOKS == 1 { 80.0 } else { 38.5 }
+}
+
+pub fn barge_half_width(k: u32) -> f32 {
+    if k % LOOKS == 1 { 4.6 } else { 2.55 }
+}
+
+fn barge(m: &mut FlatMesh, k: u32) {
+    let long = barge_length(k);
+    let (half_l, half_w) = (long / 2.0, barge_half_width(k));
+    let hull = rgb([0x1f2328, 0x23395b, 0x7a2e2e][(k % LOOKS) as usize]);
+    let (white, glass, cover) = (rgb(0xf2efe6), rgb(0x33414f), rgb(0x4a4f57));
+    let mut p = pen(m, Vec3::ZERO, 0.0);
+    // The hull, its bow, its rim; the hold's covers; at the stern the
+    // living quarters and the wheelhouse.
+    p.block(
+        Vec3::new(0.0, 0.4, 0.0),
+        Vec3::new(half_w, 0.9, half_l),
+        hull,
+    );
+    p.tilted(
+        Vec3::new(0.0, 0.75, -half_l - 0.7),
+        Vec3::new(half_w * 0.85, 0.55, 1.1),
+        Quat::from_rotation_x(0.4),
+        hull,
+    );
+    p.block(
+        Vec3::new(0.0, 1.32, 0.0),
+        Vec3::new(half_w + 0.02, 0.05, half_l),
+        white,
+    );
+    p.block(
+        Vec3::new(0.0, 1.55, -half_l * 0.12),
+        Vec3::new(half_w - 0.45, 0.25, half_l * 0.7),
+        cover,
+    );
+    p.block(
+        Vec3::new(0.0, 1.85, half_l - 2.4),
+        Vec3::new(half_w - 0.3, 0.55, 2.0),
+        white,
+    );
+    p.block(
+        Vec3::new(0.0, 3.0, half_l - 4.6),
+        Vec3::new(half_w * 0.55, 0.65, 1.6),
+        white,
+    );
+    p.block(
+        Vec3::new(0.0, 3.2, half_l - 4.6),
+        Vec3::new(half_w * 0.57, 0.28, 1.62),
+        glass,
+    );
+    p.block(
+        Vec3::new(0.0, 3.7, half_l - 4.6),
+        Vec3::new(half_w * 0.68, 0.06, 1.9),
+        rgb(0x2b2d33),
+    );
+    m.beam(
+        Vec3::new(0.0, 1.3, half_l - 0.3),
+        Vec3::new(0.0, 4.4, half_l - 0.3),
+        0.06,
+        rgb(0xd8d5cf),
+    );
+    if k % LOOKS == 2 {
+        // The family car, on the roof of the quarters.
+        crate::life::car(m, Vec3::new(0.0, 2.4, half_l - 2.2), PI / 2.0, k, false);
+    }
+}
+
+/// A barge moored for good: a home, with pots of flowers on its covers.
+fn moored(k: u32) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    barge(&mut m, k);
+    let half_l = barge_length(k) / 2.0;
+    let mut z = -half_l * 0.75;
+    let mut n = 0;
+    while z < half_l * 0.5 {
+        let green = rgb([0x3f7d3a, 0x2f6b4f, 0x5a8f3c][n % 3]);
+        let bloom = pick(&[0xe63946, 0xffd166, 0xf4a3c0, 0xf2efe6], k ^ n as u32, 61);
+        let at = Vec3::new(if n % 2 == 0 { -0.9 } else { 0.9 }, 1.95, z);
+        m.cuboid(
+            at,
+            Vec3::new(0.22, 0.15, 0.22),
+            Quat::IDENTITY,
+            rgb(0x9c5a3c),
+        );
+        m.icosahedron(at + Vec3::Y * 0.35, Vec3::splat(0.32 / 1.9), green, bloom);
+        z += 3.2;
+        n += 1;
+    }
+    m
+}
+
+fn motorboat(m: &mut FlatMesh, k: u32) {
+    let trim = pick(&[0x24406e, 0xb23a3a, 0x2f6b4f], k, 62);
+    let mut p = pen(m, Vec3::ZERO, 0.0);
+    p.block(
+        Vec3::new(0.0, 0.25, 0.0),
+        Vec3::new(0.95, 0.35, 2.7),
+        rgb(0xf6f4ee),
+    );
+    p.tilted(
+        Vec3::new(0.0, 0.35, -2.95),
+        Vec3::new(0.8, 0.25, 0.6),
+        Quat::from_rotation_x(0.45),
+        rgb(0xf6f4ee),
+    );
+    p.block(Vec3::new(0.0, 0.5, 0.0), Vec3::new(0.97, 0.06, 2.72), trim);
+    p.tilted(
+        Vec3::new(0.0, 0.85, -0.7),
+        Vec3::new(0.85, 0.25, 0.03),
+        Quat::from_rotation_x(-0.5),
+        rgb(0x33414f),
+    );
+    p.block(
+        Vec3::new(0.0, 0.45, 2.85),
+        Vec3::new(0.18, 0.4, 0.18),
+        rgb(0x2b2d33),
+    );
+    person(m, Vec3::new(0.35, 0.15, 0.1), 0.0, k, true);
+    if k.is_multiple_of(2) {
+        person(m, Vec3::new(-0.35, 0.15, 0.9), 0.0, k ^ 0x55, true);
+    }
+}
+
+fn jet_ski(m: &mut FlatMesh, k: u32) {
+    let hull = pick(&[0xffd166, 0xe63946, 0x3a86ff], k, 63);
+    let mut p = pen(m, Vec3::ZERO, 0.0);
+    p.block(Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.48, 0.25, 1.4), hull);
+    p.tilted(
+        Vec3::new(0.0, 0.32, -1.5),
+        Vec3::new(0.4, 0.18, 0.35),
+        Quat::from_rotation_x(0.5),
+        hull,
+    );
+    p.block(
+        Vec3::new(0.0, 0.58, 0.35),
+        Vec3::new(0.24, 0.1, 0.6),
+        rgb(0x1f2328),
+    );
+    p.block(
+        Vec3::new(0.0, 0.85, -0.45),
+        Vec3::new(0.35, 0.03, 0.03),
+        rgb(0x1f2328),
+    );
+    person(m, Vec3::new(0.0, 0.3, 0.25), 0.0, k, true);
+}
+
+/// A model set where it stands, turned (its front, -z, the way of `turn`).
+fn placed(model: &FlatMesh, at: Vec3, turn: f32) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let rotation = Quat::from_rotation_y(turn);
+    for (corners, color) in model.faces() {
+        let [a, b, c] = corners.map(|v| at + rotation * v);
+        m.tri(a, b, c, color);
     }
     m
 }
@@ -1121,6 +1533,103 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A road along a river a hundred metres wide (water that flows),
+    /// 120 m from it, the river's line down its middle.
+    fn by_a_river() -> Route {
+        use base64::Engine;
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let (nx, nz) = (80usize, 50usize);
+        let heights = vec![0u8; (nx + 1) * (nz + 1) * 2];
+        let mut cover = vec![2u8; nx * nz];
+        let mut detail = vec![0u8; nx * nz];
+        for j in 20..30 {
+            for i in 0..nx {
+                cover[j * nx + i] = 4;
+                detail[j * nx + i] = 1;
+            }
+        }
+        let line: Vec<String> = (0..150)
+            .map(|k| format!("[{},120,0]", -300.0 + k as f32 * 4.0))
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Au fil de l'eau","closed":false,"length":596,"climb":0,"base":20,
+               "line":[{}],
+               "grid":{{"x0":-400,"z0":-250,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "buildings":[],"trees":[],
+               "roads":[{{"kind":4,"width":2.2,"points":[[-400,0],[0,1],[400,0]]}}]}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&cover),
+            encode(&detail),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_wide_river_has_its_barges_its_boats_and_barges_at_its_bank() {
+        let route = by_a_river();
+        let life = life(&route);
+        let what = |w: Afloat| {
+            life.iter()
+                .filter(|l| matches!(l, Lake::Afloat { what, .. } if *what == w))
+                .count()
+        };
+        assert!(
+            what(Afloat::Barge) >= 1 && what(Afloat::JetSki) >= 1,
+            "{life:?}"
+        );
+        // No pedalo on a river.
+        assert_eq!(what(Afloat::Pedalo), 0);
+        for lake in &life {
+            match lake {
+                // Up and down the river, on its right, on the water.
+                Lake::Afloat {
+                    what: Afloat::Barge,
+                    path,
+                    right,
+                    ..
+                } => {
+                    assert!(!path.closed() && *right > 5.0 && *right < 40.0, "{right}");
+                }
+                // Moored: all of it on the water, along the bank.
+                Lake::Moored(still) => {
+                    assert!(still.0.corners().all(|c| c.z > -50.0 && c.z < 50.0));
+                    assert!(still.0.corners().any(|c| c.z.abs() > 40.0));
+                }
+                _ => {}
+            }
+        }
+        assert!(life.iter().any(|l| matches!(l, Lake::Moored(_))));
+        // In summer, by day: the jet skis; the barges in the evening too.
+        let jet = life.iter().find(|l| {
+            matches!(
+                l,
+                Lake::Afloat {
+                    what: Afloat::JetSki,
+                    ..
+                }
+            )
+        });
+        let jet = jet.unwrap();
+        assert!(jet.in_season(Season::Summer) && !jet.in_season(Season::Autumn));
+        assert!(jet.shown(0.0, 0.0) && !jet.shown(0.5, 0.0));
+    }
+
+    #[test]
+    fn a_river_cut_in_pieces_is_one_line_again() {
+        let v = |x: f32, z: f32| Vec2::new(x, z);
+        let lines = end_to_end(vec![
+            vec![v(0.0, 0.0), v(100.0, 0.0)],
+            vec![v(200.0, 0.0), v(100.5, 0.5)],
+            // A side arm, leaving square: not the river's way on.
+            vec![v(100.0, 0.0), v(100.0, 80.0)],
+            vec![v(200.0, 0.0), v(300.0, 10.0)],
+        ]);
+        let longest = lines.iter().max_by_key(|l| l.len()).unwrap();
+        assert_eq!(longest.len(), 4, "{lines:?}");
+        assert_eq!(lines.len(), 2);
     }
 
     #[test]
