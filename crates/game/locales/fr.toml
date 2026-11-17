@@ -229,6 +229,8 @@ bluetooth_off = "Bluetooth désactivé"
 bluetooth_starting = "Bluetooth : démarrage…"
 connected = "Connecté : {name}"
 disconnected = "Déconnecté : {name}"
+heart_silent = "aucune mesure"
+heart_silent_hint = "Rien ne vient du cardio : sur une montre, active la diffusion de la fréquence cardiaque."
 
 [register]
 title = "Créer un compte"

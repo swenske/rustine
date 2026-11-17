@@ -39,6 +39,9 @@ pub struct Devices {
     pub trainer: Option<String>,
     pub controllers: Vec<String>,
     pub heart_strap: Option<String>,
+    /// The heart rate monitor is connected but gives no heart rate: a
+    /// watch not broadcasting it, as far as the game can tell.
+    pub heart_silent: bool,
     power_w: Option<(f64, f32)>,
     cadence_rpm: Option<(f64, f32)>,
     heart_rate: Option<(f64, u16)>,
@@ -155,74 +158,93 @@ impl Devices {
             None => return,
         };
         for event in events {
-            match &event {
-                Event::Status(s) => info!("bluetooth: {s}"),
-                Event::Connected { device } => info!(
-                    "bluetooth: connected to {} ({:?})",
-                    device.name, device.kind
-                ),
-                Event::Disconnected { device } => {
-                    info!("bluetooth: lost {} ({:?})", device.name, device.kind)
-                }
-                Event::Control { device, protocol } => match protocol {
-                    Some(p) => info!("trainer: {} driven ({p:?})", device.name),
-                    None => info!("trainer: {} only read", device.name),
-                },
-                _ => {}
+            self.take(event, now);
+        }
+    }
+
+    /// Takes in one thing the devices said, at `now`.
+    fn take(&mut self, event: Event, now: f64) {
+        match &event {
+            Event::Status(s) => info!("bluetooth: {s}"),
+            Event::Connected { device } => info!(
+                "bluetooth: connected to {} ({:?})",
+                device.name, device.kind
+            ),
+            Event::Disconnected { device } => {
+                info!("bluetooth: lost {} ({:?})", device.name, device.kind)
             }
-            match event {
-                Event::Status(s) => self.status = s,
-                Event::Connected { device } => {
-                    self.status = tr!("devices.connected", name = device.name);
-                    match device.kind {
-                        DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
-                            self.trainer = Some(device.name)
-                        }
-                        DeviceKind::ZwiftController(t) => {
-                            self.controllers.push(t.label().to_string())
-                        }
-                        DeviceKind::HeartRate => self.heart_strap = Some(device.name),
+            Event::Control { device, protocol } => match protocol {
+                Some(p) => info!("trainer: {} driven ({p:?})", device.name),
+                None => info!("trainer: {} only read", device.name),
+            },
+            Event::Silent { device } => info!(
+                "bluetooth: {} is connected but gives no heart rate",
+                device.name
+            ),
+            _ => {}
+        }
+        match event {
+            Event::Status(s) => self.status = s,
+            Event::Connected { device } => {
+                self.status = tr!("devices.connected", name = device.name);
+                match device.kind {
+                    DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                        self.trainer = Some(device.name)
+                    }
+                    DeviceKind::ZwiftController(t) => self.controllers.push(t.label().to_string()),
+                    DeviceKind::HeartRate => {
+                        self.heart_strap = Some(device.name);
+                        self.heart_silent = false;
                     }
                 }
-                Event::Disconnected { device } => {
-                    self.status = tr!("devices.disconnected", name = device.name);
-                    match device.kind {
-                        DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
-                            self.trainer = None;
-                            self.control = None;
-                        }
-                        DeviceKind::ZwiftController(t) => {
-                            let label = t.label();
-                            self.controllers.retain(|c| c != label);
-                            self.ride.remove(&device.address.to_string());
-                            // What it held is let go.
-                            let held = self.ride.values().fold(0, |all, s| all | s.pressed);
-                            self.buttons.feed(held, now);
-                        }
-                        DeviceKind::HeartRate => self.heart_strap = None,
-                    }
-                }
-                Event::Trainer(d) => {
-                    if let Some(p) = d.power_w {
-                        self.power_w = Some((now, f32::from(p.max(0))));
-                    }
-                    if let Some(c) = d.cadence_rpm {
-                        self.cadence_rpm = Some((now, c));
-                    }
-                }
-                Event::HeartRate { bpm } => self.heart_rate = Some((now, bpm)),
-                Event::Ride { from, state } => {
-                    self.ride.insert(from.to_string(), state);
-                    // The left controller relays the right one: a press is
-                    // counted once, however many report it.
-                    let held = self.ride.values().fold(0, |all, s| all | s.pressed);
-                    let shift = self.shifter.shift(held);
-                    self.shifts += shift;
-                    self.buttons.feed(held, now);
-                }
-                Event::Control { protocol, .. } => self.control = protocol,
-                Event::Raw { .. } => {}
             }
+            Event::Disconnected { device } => {
+                self.status = tr!("devices.disconnected", name = device.name);
+                match device.kind {
+                    DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                        self.trainer = None;
+                        self.control = None;
+                    }
+                    DeviceKind::ZwiftController(t) => {
+                        let label = t.label();
+                        self.controllers.retain(|c| c != label);
+                        self.ride.remove(&device.address.to_string());
+                        // What it held is let go.
+                        let held = self.ride.values().fold(0, |all, s| all | s.pressed);
+                        self.buttons.feed(held, now);
+                    }
+                    DeviceKind::HeartRate => {
+                        self.heart_strap = None;
+                        self.heart_silent = false;
+                    }
+                }
+            }
+            Event::Trainer(d) => {
+                if let Some(p) = d.power_w {
+                    self.power_w = Some((now, f32::from(p.max(0))));
+                }
+                if let Some(c) = d.cadence_rpm {
+                    self.cadence_rpm = Some((now, c));
+                }
+            }
+            Event::HeartRate { bpm } => {
+                self.heart_rate = Some((now, bpm));
+                self.heart_silent = false;
+            }
+            Event::Silent { device } => {
+                self.heart_silent = device.kind == DeviceKind::HeartRate;
+            }
+            Event::Ride { from, state } => {
+                self.ride.insert(from.to_string(), state);
+                // The left controller relays the right one: a press is
+                // counted once, however many report it.
+                let held = self.ride.values().fold(0, |all, s| all | s.pressed);
+                let shift = self.shifter.shift(held);
+                self.shifts += shift;
+                self.buttons.feed(held, now);
+            }
+            Event::Control { protocol, .. } => self.control = protocol,
+            Event::Raw { .. } => {}
         }
     }
 
@@ -239,6 +261,8 @@ impl Devices {
 
 #[cfg(test)]
 mod tests {
+    use rustine_hub::feed::Device;
+
     use super::*;
 
     #[test]
@@ -251,5 +275,43 @@ mod tests {
         assert_eq!(devices.found(), 2);
         devices.heart_strap = Some("HRM".to_string());
         assert_eq!(devices.found(), 3);
+    }
+
+    #[test]
+    fn a_watch_that_gives_no_heart_rate_is_said_silent_until_it_does() {
+        let mut devices = Devices::default();
+        let watch = Device {
+            address: Default::default(),
+            kind: DeviceKind::HeartRate,
+            name: "fenix 6X Sapphire".to_string(),
+        };
+        devices.take(
+            Event::Connected {
+                device: watch.clone(),
+            },
+            0.0,
+        );
+        assert!(!devices.heart_silent);
+        devices.take(
+            Event::Silent {
+                device: watch.clone(),
+            },
+            30.0,
+        );
+        assert!(devices.heart_silent);
+        assert_eq!(devices.heart_strap.as_deref(), Some("fenix 6X Sapphire"));
+        // Its first heart rate: no longer.
+        devices.take(Event::HeartRate { bpm: 118 }, 31.0);
+        assert!(!devices.heart_silent);
+        assert_eq!(devices.heart_rate(31.5), Some(118));
+        // Silent again, then gone: nothing left to say.
+        devices.take(
+            Event::Silent {
+                device: watch.clone(),
+            },
+            60.0,
+        );
+        devices.take(Event::Disconnected { device: watch }, 61.0);
+        assert!(!devices.heart_silent && devices.heart_strap.is_none());
     }
 }

@@ -228,6 +228,8 @@ bluetooth_off = "Bluetooth ausgeschaltet"
 bluetooth_starting = "Bluetooth: startet…"
 connected = "Verbunden: {name}"
 disconnected = "Getrennt: {name}"
+heart_silent = "keine Messung"
+heart_silent_hint = "Vom Pulsmesser kommt nichts: Schalte auf einer Uhr das Senden der Herzfrequenz ein."
 
 [register]
 title = "Konto anlegen"

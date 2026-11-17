@@ -17,7 +17,7 @@ pub struct DevicesView {
     ring: Gd<PanelContainer>,
     lines: [Gd<Label>; 3],
     status: Gd<Label>,
-    shown: Option<(usize, [Option<String>; 3], String)>,
+    shown: Option<(usize, [Option<String>; 3], String, bool)>,
 }
 
 impl DevicesView {
@@ -70,9 +70,17 @@ impl DevicesView {
             (!devices.controllers.is_empty()).then(|| devices.controllers.join(", ")),
             devices.heart_strap.clone(),
         ];
-        let now = (devices.found(), names, devices.status.clone());
+        // A heart rate monitor that gives none: said on its line, and what
+        // to do in place of the status.
+        let silent = devices.heart_silent && devices.heart_strap.is_some();
+        let status = if silent {
+            t("devices.heart_silent_hint").to_string()
+        } else {
+            devices.status.clone()
+        };
+        let now = (devices.found(), names, status, silent);
         if self.shown.as_ref() != Some(&now) {
-            let (found, names, status) = &now;
+            let (found, names, status, silent) = &now;
             self.count.set_text(&format!("{found}/3"));
             let mut look = style(rgba(INK, 0), 23, 0.0);
             look.set_border_width_all(3);
@@ -83,8 +91,16 @@ impl DevicesView {
                 t("devices.controllers"),
                 t("devices.heart"),
             ];
-            for ((line, kind), name) in self.lines.iter_mut().zip(kinds).zip(names) {
+            for (k, ((line, kind), name)) in self.lines.iter_mut().zip(kinds).zip(names).enumerate()
+            {
                 match name {
+                    Some(name) if k == 2 && *silent => {
+                        line.set_text(&format!(
+                            "● {kind} · {name} · {}",
+                            t("devices.heart_silent")
+                        ));
+                        line.add_theme_color_override("font_color", rgb(ACCENT));
+                    }
                     Some(name) => {
                         line.set_text(&format!("● {kind} · {name}"));
                         line.add_theme_color_override("font_color", rgb(FOUND));

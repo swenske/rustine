@@ -201,7 +201,7 @@ pub async fn run(options: Options) -> Result<()> {
                         );
                     }
                 }
-                Event::HeartRate { .. } => {}
+                Event::HeartRate { .. } | Event::Silent { .. } => {}
             }
         }
         for line in lines.try_iter() {

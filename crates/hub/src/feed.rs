@@ -42,6 +42,12 @@ pub enum Event {
     HeartRate {
         bpm: u16,
     },
+    /// A heart rate monitor that is connected but gives no heart rate,
+    /// even when asked again ([`SILENT`] each time): a watch that is not
+    /// broadcasting, as far as one can tell from here.
+    Silent {
+        device: Device,
+    },
     /// Button and paddle state from one Zwift Ride controller. The left
     /// controller also relays the right one's buttons.
     Ride {
@@ -170,6 +176,30 @@ const SCAN: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(10);
 /// How long a stopping feed gives its trainer to be handed back.
 const HAND_BACK: Duration = Duration::from_secs(3);
+/// How long a heart rate monitor may say nothing once subscribed to:
+/// once, and it is asked again; twice, and it is said to be silent.
+pub const SILENT: Duration = Duration::from_secs(15);
+
+/// A characteristic as a status says it: its name when Rustine reads it,
+/// else its short number for the standard ones, else all of it.
+fn named(uuid: &uuid::Uuid) -> String {
+    let name = match *uuid {
+        sensors::HEART_RATE_MEASUREMENT => "heart rate",
+        sensors::CYCLING_POWER_MEASUREMENT => "cycling power",
+        ftms::INDOOR_BIKE_DATA => "indoor bike data",
+        ftms::CONTROL_POINT => "FTMS control point",
+        zwift::SYNC_TX_CHARACTERISTIC => "Zwift sync",
+        zwift::ASYNC_CHARACTERISTIC => "Zwift async",
+        _ => {
+            let text = uuid.to_string();
+            return match text.strip_suffix("-0000-1000-8000-00805f9b34fb") {
+                Some(sig) if sig.starts_with("0000") => format!("0x{}", &sig[4..]),
+                _ => text,
+            };
+        }
+    };
+    name.to_string()
+}
 
 async fn run(
     adapter_index: usize,
@@ -342,6 +372,7 @@ async fn attach(
     // Take the stream before subscribing so the first values are not lost.
     let mut notifications = p.notifications().await.context("notification stream")?;
     let characteristics = p.characteristics();
+    let mut read = Vec::new();
     for c in characteristics.iter().filter(|c| {
         wanted.contains(&c.uuid)
             && c.properties
@@ -350,7 +381,29 @@ async fn attach(
         p.subscribe(c)
             .await
             .with_context(|| format!("subscribe to {}", c.uuid))?;
+        read.push(named(&c.uuid));
     }
+    // What is read of it, for the log; a heart rate monitor that has no
+    // heart rate to give is no connection to show as made.
+    let heart = characteristics
+        .iter()
+        .find(|c| c.uuid == sensors::HEART_RATE_MEASUREMENT)
+        .filter(|_| read.contains(&named(&sensors::HEART_RATE_MEASUREMENT)))
+        .cloned();
+    if device.kind == DeviceKind::HeartRate && heart.is_none() {
+        let mut found: Vec<String> = characteristics.iter().map(|c| named(&c.uuid)).collect();
+        found.sort();
+        anyhow::bail!("no heart rate to read (it has {})", found.join(", "));
+    }
+    let _ = tx.send(Event::Status(format!(
+        "Bluetooth: {}: reading {}",
+        device.name,
+        if read.is_empty() {
+            "nothing".to_string()
+        } else {
+            read.join(", ")
+        }
+    )));
     if let DeviceKind::ZwiftController(_) = device.kind {
         let sync_rx = characteristics
             .iter()
@@ -375,10 +428,50 @@ async fn attach(
     let tx = tx.clone();
     let closed = closed.clone();
     let from = device.address;
+    // A heart rate monitor is watched until its first heart rate.
+    let mut watched = heart
+        .filter(|_| device.kind == DeviceKind::HeartRate)
+        .map(|c| (p.clone(), device.clone(), c));
     tokio::spawn(async move {
         let mut decoder = Decoder::new(from);
         let start = std::time::Instant::now();
-        while let Some(n) = notifications.next().await {
+        let mut asked_again = false;
+        loop {
+            let next = match &watched {
+                Some((peripheral, device, heart)) => {
+                    match tokio::time::timeout(SILENT, notifications.next()).await {
+                        Ok(next) => next,
+                        Err(_) if !asked_again => {
+                            // Asked again: a subscription a device let pass.
+                            asked_again = true;
+                            let _ = tx.send(Event::Status(format!(
+                                "Bluetooth: {}: no heart rate yet, asking again",
+                                device.name
+                            )));
+                            let _ = peripheral.unsubscribe(heart).await;
+                            if let Err(e) = peripheral.subscribe(heart).await {
+                                let _ = tx.send(Event::Status(format!(
+                                    "Bluetooth: {}: subscribe to heart rate: {e}",
+                                    device.name
+                                )));
+                            }
+                            continue;
+                        }
+                        Err(_) => {
+                            let _ = tx.send(Event::Silent {
+                                device: device.clone(),
+                            });
+                            watched = None;
+                            continue;
+                        }
+                    }
+                }
+                None => notifications.next().await,
+            };
+            let Some(n) = next else { break };
+            if n.uuid == sensors::HEART_RATE_MEASUREMENT {
+                watched = None;
+            }
             let now_s = start.elapsed().as_secs_f64();
             if options.raw {
                 let _ = tx.send(Event::Raw {
@@ -473,6 +566,21 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn characteristics_are_named_in_a_status() {
+        assert_eq!(named(&sensors::HEART_RATE_MEASUREMENT), "heart rate");
+        // A standard one Rustine does not read: its short number.
+        assert_eq!(
+            named(&uuid::Uuid::from_u128(
+                0x00002a19_0000_1000_8000_00805f9b34fb
+            )),
+            "0x2a19"
+        );
+        // Anything else, whole.
+        let garmin = uuid::Uuid::from_u128(0x6a4e2401_667b_11e3_949a_0800200c9a66);
+        assert_eq!(named(&garmin), garmin.to_string());
+    }
 
     #[test]
     fn decodes_trainer_and_ride() {
