@@ -68,6 +68,11 @@ app="$profile/AppData/Local/Programs/Rustine"
 log="$profile/AppData/Local/Rustine/data/logs/rustine.log"
 fail() {
     echo "FAILED: $*" >&2
+    # The game before the last one that started: its log was set aside.
+    if [ -f "${log%.log}.previous.log" ]; then
+        echo "--- the log of the game before:" >&2
+        grep -vE '^ +([0-9]+:|at ) ' "${log%.log}.previous.log" | tail -n 20 | cut -c1-240 >&2
+    fi
     if [ -f "$log" ]; then
         echo "--- the game's log:" >&2
         grep -vE '^ +([0-9]+:|at ) ' "$log" | tail -n 20 | cut -c1-240 >&2
