@@ -208,11 +208,13 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     end_stops(&tabs);
     tabs.add_child(&spring());
     if let Some((done, total)) = context.fetching {
-        tabs.add_child(&word(
+        let mut fetching = word(
             &tr!("routes.fetching", done = done, total = total),
             14,
             SOFT,
-        ));
+        );
+        fetching.set_meta(super::LIVE, &super::Live::Fetching.key().to_variant());
+        tabs.add_child(&fetching);
     }
     b.add_child(&tabs);
 

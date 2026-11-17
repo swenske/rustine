@@ -5,29 +5,30 @@ use godot::classes::VBoxContainer;
 use godot::obj::Gd;
 use rustine_game::i18n::{self, number, t};
 use rustine_game::menus::Screen;
-use rustine_game::menus::update::{megabytes, share};
 use rustine_game::tr;
 use rustine_game::update::{Offer, Stage};
 
 use super::super::Action;
 use super::super::ui::{Actions, Panel, TEXT, button, primary, row, text};
-use super::{Context, bar, error, muted};
+use super::{Context, Live, bar, error, muted};
 
 /// The two things an update is made of, and how far each is: the
-/// download, in bytes, then the installation, as the installer says.
-fn progress(body: &mut Gd<VBoxContainer>, offer: &Offer, received: u64, installed: u8) {
-    let total = offer.asset.as_ref().map_or(0, |asset| asset.size);
-    let so_far = tr!(
-        "update.download_progress",
-        received = megabytes(received),
-        total = megabytes(total)
-    );
-    bar(body, t("update.download"), share(received, total), &so_far);
+/// download, in bytes, then the installation, as the installer says;
+/// changed in place as they go.
+fn progress(body: &mut Gd<VBoxContainer>, context: &Context) {
     bar(
         body,
-        t("update.installation"),
-        f32::from(installed.min(100)) / 100.0,
-        "",
+        (t("update.download"), None),
+        Live::Download,
+        Some(Live::DownloadWords),
+        context,
+    );
+    bar(
+        body,
+        (t("update.installation"), None),
+        Live::Installation,
+        None,
+        context,
     );
 }
 
@@ -53,7 +54,6 @@ pub fn update(context: &Context, actions: &Actions) -> Option<Panel> {
             b.add_child(&button(t("menu.quit"), true, actions, Action::Quit));
         }
     };
-    let whole = |offer: &Offer| offer.asset.as_ref().map_or(0, |asset| asset.size);
     let panel = match &updater.stage {
         Stage::Offered(offer) => {
             let subtitle = match updater.needed_by_server() {
@@ -72,22 +72,22 @@ pub fn update(context: &Context, actions: &Actions) -> Option<Panel> {
             way_out(&mut panel.body);
             panel
         }
-        Stage::Downloading { offer, received } => {
+        Stage::Downloading { offer, .. } => {
             let mut panel = Panel::new(
                 t("update.title"),
                 &tr!("update.arriving", version = offer.version),
             );
             notes(&mut panel.body, offer);
-            progress(&mut panel.body, offer, *received, 0);
+            progress(&mut panel.body, context);
             panel
         }
-        Stage::Installing { offer, percent } => {
+        Stage::Installing { offer, .. } => {
             let mut panel = Panel::new(
                 t("update.title"),
                 &tr!("update.arriving", version = offer.version),
             );
             notes(&mut panel.body, offer);
-            progress(&mut panel.body, offer, whole(offer), *percent);
+            progress(&mut panel.body, context);
             muted(&mut panel.body, t("update.stay"));
             panel
         }
@@ -96,7 +96,7 @@ pub fn update(context: &Context, actions: &Actions) -> Option<Panel> {
                 t("update.title"),
                 &tr!("update.ready", version = offer.version),
             );
-            progress(&mut panel.body, offer, whole(offer), 100);
+            progress(&mut panel.body, context);
             panel
                 .body
                 .add_child(&text(t("update.ready_hint"), 18, TEXT));
@@ -144,7 +144,13 @@ pub fn loading(context: &Context, actions: &Actions) -> Panel {
         .step
         .unwrap_or(rustine_game::prepare::Step::Reading)
         .words();
-    bar(&mut panel.body, words, l.share, "");
+    bar(
+        &mut panel.body,
+        (words, Some(Live::LoadingWords)),
+        Live::Loading,
+        None,
+        context,
+    );
     let mut r = row();
     r.add_child(&button(
         t("common.back"),

@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
 use godot::builtin::Vector2;
-use godot::classes::{CanvasLayer, ColorRect, Control, LineEdit, Node};
+use godot::classes::{CanvasLayer, ColorRect, Control, Label, LineEdit, Node, ProgressBar};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::SortBy;
 use rustine_game::i18n::Lang;
@@ -23,7 +23,7 @@ use rustine_game::menus::routes::Pick;
 use rustine_game::menus::settings::{Change, Tab};
 
 use self::devices::DevicesView;
-use self::screens::Context;
+use self::screens::{Context, LIVE, Live, Shown};
 use self::ui::{Actions, DEVICES_SLOT, FIRST, FOCUS, Frame, PRIMARY, backdrop, full};
 
 /// A field the player types in.
@@ -143,6 +143,8 @@ pub struct MenusView {
     devices: DevicesView,
     /// The place the page keeps for the devices, if it keeps one.
     slot: Option<Gd<Control>>,
+    /// What changes on the page as it goes, changed in place.
+    live: Vec<(Live, Gd<Control>)>,
     /// The focus goes to the page's main button when it is built again.
     to_primary: bool,
     /// What had the focus at the last frame.
@@ -169,6 +171,7 @@ impl MenusView {
             page: None,
             devices,
             slot: None,
+            live: Vec::new(),
             to_primary: false,
             focus_seen: None,
             actions: Actions::default(),
@@ -256,6 +259,7 @@ impl MenusView {
                 page.place(size);
             }
             self.show_devices(context, size, false);
+            self.show_live(context);
             return;
         }
         // Where the focus was, to give it back on the page built again.
@@ -269,6 +273,7 @@ impl MenusView {
             let mut old = page.root();
             old.queue_free();
         }
+        tracing::debug!("page built: {:?}", screen);
         let mut page = screens::page(context, &self.actions);
         let root = page.root();
         self.root.add_child(&root);
@@ -278,6 +283,8 @@ impl MenusView {
         self.page = Some(page);
         self.built = Some(signature);
         self.slot = find_meta(root.clone().upcast(), DEVICES_SLOT);
+        self.live.clear();
+        find_live(root.clone().upcast(), &mut self.live);
         self.show_devices(context, size, true);
         let to_primary = std::mem::take(&mut self.to_primary);
         let primary = find_meta(root.clone().upcast(), PRIMARY).filter(|_| to_primary);
@@ -315,6 +322,47 @@ impl MenusView {
         let waiting = fresh && slot.is_some();
         self.devices
             .show(context.devices, size, slot, shown && !waiting);
+    }
+}
+
+impl MenusView {
+    /// What changes as it goes, as it is now: a bar's share, a line's
+    /// words; set only when it changed.
+    fn show_live(&mut self, context: &Context) {
+        for (live, control) in &self.live {
+            if !control.is_instance_valid() {
+                continue;
+            }
+            match context.live(*live) {
+                Shown::Share(share) => {
+                    if let Ok(mut bar) = control.clone().try_cast::<ProgressBar>()
+                        && (bar.get_value() - share).abs() > 1e-4
+                    {
+                        bar.set_value(share);
+                    }
+                }
+                Shown::Words(words) => {
+                    if let Ok(mut label) = control.clone().try_cast::<Label>()
+                        && label.get_text().to_string() != words
+                    {
+                        label.set_text(&words);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every control under `node` that changes as it goes ([`LIVE`]).
+fn find_live(node: Gd<Node>, found: &mut Vec<(Live, Gd<Control>)>) {
+    if let Ok(control) = node.clone().try_cast::<Control>()
+        && control.has_meta(LIVE)
+        && let Some(live) = Live::of_key(&control.get_meta(LIVE).to_string())
+    {
+        found.push((live, control));
+    }
+    for child in node.get_children().iter_shared() {
+        find_live(child, found);
     }
 }
 

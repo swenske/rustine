@@ -18,6 +18,7 @@ mod update;
 use godot::builtin::Vector2;
 use godot::classes::control::{MouseFilter, SizeFlags};
 use godot::classes::{Button, ColorRect, HBoxContainer, ProgressBar, VBoxContainer};
+use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::api::is_unencrypted;
 use rustine_game::config::Config;
@@ -62,10 +63,100 @@ pub struct Context<'a> {
     pub overviews: &'a Overviews,
 }
 
+/// The meta of what changes on a page as it goes, without the page being
+/// built again (a bar, the words beside it): its key ([`Live`]).
+pub const LIVE: &str = "rustine_live";
+
+/// What changes as it goes: how far an update's download and installation
+/// are, a route getting ready, the server's routes on their way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Live {
+    Download,
+    DownloadWords,
+    Installation,
+    Loading,
+    LoadingWords,
+    Fetching,
+}
+
+impl Live {
+    const ALL: [Live; 6] = [
+        Live::Download,
+        Live::DownloadWords,
+        Live::Installation,
+        Live::Loading,
+        Live::LoadingWords,
+        Live::Fetching,
+    ];
+
+    pub fn key(self) -> String {
+        format!("{self:?}")
+    }
+
+    pub fn of_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|live| live.key() == key)
+    }
+}
+
+/// What a [`Live`] thing shows now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shown {
+    /// A bar's share, from 0 to 1.
+    Share(f64),
+    Words(String),
+}
+
 impl Context<'_> {
+    /// What a thing that changes as it goes shows now.
+    pub fn live(&self, live: Live) -> Shown {
+        use rustine_game::menus::update::{megabytes, share};
+        let stage = &self.updater.stage;
+        let total = |offer: &rustine_game::update::Offer| {
+            offer.asset.as_ref().map_or(0, |asset| asset.size)
+        };
+        let received = match stage {
+            Stage::Downloading { offer, received } => Some((*received, total(offer))),
+            Stage::Installing { offer, .. } | Stage::Ready(offer) => {
+                Some((total(offer), total(offer)))
+            }
+            _ => None,
+        };
+        match live {
+            Live::Download => {
+                Shown::Share(received.map_or(0.0, |(got, of)| f64::from(share(got, of))))
+            }
+            Live::DownloadWords => Shown::Words(received.map_or(String::new(), |(got, of)| {
+                tr!(
+                    "update.download_progress",
+                    received = megabytes(got),
+                    total = megabytes(of)
+                )
+            })),
+            Live::Installation => Shown::Share(match stage {
+                Stage::Installing { percent, .. } => f64::from((*percent).min(100)) / 100.0,
+                Stage::Ready(_) => 1.0,
+                _ => 0.0,
+            }),
+            Live::Loading => Shown::Share(f64::from(self.menus.loading.share)),
+            Live::LoadingWords => Shown::Words(
+                self.menus
+                    .loading
+                    .step
+                    .unwrap_or(rustine_game::prepare::Step::Reading)
+                    .words()
+                    .to_string(),
+            ),
+            Live::Fetching => Shown::Words(match self.fetching {
+                Some((done, total)) => tr!("routes.fetching", done = done, total = total),
+                None => String::new(),
+            }),
+        }
+    }
+
     /// What the page shows, in a word: the page is built again when it
     /// changes. What is typed is not in it: the fields show it already;
-    /// nor the devices, which show in a corner of their own.
+    /// nor the devices, which show in a corner of their own; nor what
+    /// changes as it goes ([`Live`]), which changes in place.
     pub fn signature(&self) -> String {
         let m = self.menus;
         let u = self.updater;
@@ -73,8 +164,8 @@ impl Context<'_> {
             Stage::Idle => "idle".to_string(),
             Stage::Available(offer) => format!("available {}", offer.version),
             Stage::Offered(offer) => format!("offered {}", offer.version),
-            Stage::Downloading { received, .. } => format!("downloading {}", received / 524_288),
-            Stage::Installing { percent, .. } => format!("installing {percent}"),
+            Stage::Downloading { .. } => "downloading".to_string(),
+            Stage::Installing { .. } => "installing".to_string(),
             Stage::Ready(_) => "ready".to_string(),
             Stage::Failed { reason, .. } => format!("failed {reason}"),
         };
@@ -92,7 +183,7 @@ impl Context<'_> {
             m.account_state,
             m.directory.len(),
             m.other_server,
-            self.fetching,
+            self.fetching.is_some(),
             self.found.len(),
             self.waiting,
             self.config.routes_sort,
@@ -102,8 +193,7 @@ impl Context<'_> {
         s += &format!("|{}|{}", m.ending, self.devices.controllers.is_empty());
         if m.screen == Screen::Loading {
             let l = &m.loading;
-            // Every two hundredths: no more pages than the bar shows.
-            s += &format!("|{:?}|{:?}|{}", l.route, l.step, (l.share * 50.0).round());
+            s += &format!("|{:?}", l.route);
         }
         if m.screen == Screen::Settings {
             let s2 = &m.settings;
@@ -388,20 +478,40 @@ fn notice(body: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     body.add_child(&r);
 }
 
-/// A bar of how far something is.
-fn bar(body: &mut Gd<VBoxContainer>, name: &str, done: f32, detail: &str) {
-    muted(body, name);
+/// A bar of how far something is (`live`: what it shows, changed in place
+/// as it goes), under its name, and words beside it (`words`, the same).
+fn bar(
+    body: &mut Gd<VBoxContainer>,
+    name: (&str, Option<Live>),
+    live: Live,
+    words: Option<Live>,
+    context: &Context,
+) {
+    let mut label = text(name.0, 14, SOFT);
+    if let Some(changing) = name.1 {
+        label.set_meta(LIVE, &changing.key().to_variant());
+    }
+    body.add_child(&label);
     let mut progress = ProgressBar::new_alloc();
     progress.set_min(0.0);
     progress.set_max(1.0);
-    progress.set_value(f64::from(done));
+    if let Shown::Share(done) = context.live(live) {
+        progress.set_value(done);
+    }
+    progress.set_meta(LIVE, &live.key().to_variant());
     progress.set_show_percentage(false);
     progress.set_custom_minimum_size(Vector2::new(0.0, 18.0));
     progress.add_theme_stylebox_override("background", &style(rgb(super::ui::DEEP), 9, 0.0));
     progress.add_theme_stylebox_override("fill", &style(rgb(super::ui::ACCENT), 9, 0.0));
     body.add_child(&progress);
-    if !detail.is_empty() {
-        muted(body, detail);
+    if let Some(words) = words {
+        let shown = match context.live(words) {
+            Shown::Words(words) => words,
+            Shown::Share(_) => String::new(),
+        };
+        let mut detail = text(&shown, 14, SOFT);
+        detail.set_meta(LIVE, &words.key().to_variant());
+        body.add_child(&detail);
     }
 }
 

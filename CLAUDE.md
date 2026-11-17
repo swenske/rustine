@@ -309,7 +309,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `menus/tabs.rs` in `crates/game`, `screens/bar.rs`), what comes before
   an account or stops it all in a panel in the middle, over the world
   blurred (`ui::backdrop`; not in the locker, where the rider turns),
-  the devices in a corner changed in place (`menus/devices.rs`). A
+  the devices in a corner changed in place (`menus/devices.rs`), and so
+  is what changes as it goes, a bar and its words (`screens::Live`: an
+  update, a route getting ready, the server's routes on their way),
+  never a reason to build a page again. A
   `FlatMesh` becomes Godot's mesh with each triangle's corners turned the
   other way (Godot's front faces) and its colours linear (`mesh.rs`):
   one material for what is lit, others for what is painted (the sky)
