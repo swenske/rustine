@@ -280,6 +280,7 @@ mod tests {
             length_m,
             climb_m,
             country: country.map(str::to_string),
+            unpaved: None,
         }
     }
 

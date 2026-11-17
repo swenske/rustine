@@ -18,6 +18,7 @@ pub mod hud;
 pub mod i18n;
 pub mod life;
 pub mod logfile;
+pub mod map;
 pub mod menus;
 pub mod motion;
 pub mod nav;

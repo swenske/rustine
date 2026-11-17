@@ -11,8 +11,9 @@ use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::config::WarmUp;
 use rustine_game::config::{RouteSort, SortBy};
 use rustine_game::i18n::{number, t};
+use rustine_game::map::Plan;
 use rustine_game::menus::routes::{HOME, Pick, duration, groups};
-use rustine_game::overview::{ESTIMATE_W_PER_KG, Known, estimate_s};
+use rustine_game::overview::{ESTIMATE_W_PER_KG, Ground, Known, estimate_s};
 use rustine_game::route::Found;
 use rustine_game::velodrome::LAP_M;
 use rustine_game::{tr, trn};
@@ -23,6 +24,8 @@ use super::super::ui::{
     TEXT, button, check, column, end_stops, link, primary, rgb, row, scrolled, spring, strong,
     style, text, word,
 };
+use super::ground::{self, picto};
+use super::map::plan;
 use super::profile::profile;
 use super::{Cell, Context, card, cell, figure, muted, name_cell, rule, spinner, table_row};
 
@@ -31,7 +34,11 @@ const DISTANCE: f32 = 120.0;
 const CLIMB: f32 = 120.0;
 const TIME: f32 = 130.0;
 /// The panel of the road picked.
-const DETAILS: f32 = 450.0;
+const DETAILS: f32 = 520.0;
+/// What is inside it, as wide as its margins leave.
+const INSIDE: f32 = DETAILS - 52.0;
+/// The road seen from above, in it.
+const MAP: f32 = 190.0;
 /// The room the devices take in it.
 const DEVICES_HEIGHT: f32 = 128.0;
 
@@ -119,10 +126,14 @@ fn sort_head(
     b
 }
 
-/// A road's row: its name, distance, climb and time.
-fn cells(name: &str, km: String, climb: String, time: String) -> Vec<Cell> {
+/// A road's row: what it is ridden on, its name, distance, climb and
+/// time.
+fn cells(name: &str, ground: Option<Ground>, km: String, climb: String, time: String) -> Vec<Cell> {
     vec![
-        name_cell(name),
+        Cell {
+            ground: Some(ground),
+            ..name_cell(name)
+        },
         cell(km, Some(DISTANCE)),
         cell(climb, Some(CLIMB)),
         cell(time, Some(TIME)),
@@ -214,8 +225,9 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     table.set_h_size_flags(SizeFlags::EXPAND_FILL);
     let mut head = row();
     head.add_theme_constant_override("separation", 12);
+    // As far from the left as the rows' names, after their pictures.
     let mut pad = godot::classes::Control::new_alloc();
-    pad.set_custom_minimum_size(Vector2::new(4.0, 0.0));
+    pad.set_custom_minimum_size(Vector2::new(4.0 + ground::SIZE.x + 12.0, 0.0));
     head.add_child(&pad);
     head.add_child(&sort_head(
         t("routes.column_name"),
@@ -258,7 +270,13 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     if country == HOME {
         let lap = format!("{LAP_M:.0} m");
         rows.add_child(&road_row(
-            &cells(t("routes.velodrome"), lap, "–".to_string(), "–".to_string()),
+            &cells(
+                t("routes.velodrome"),
+                Some(Ground::Road),
+                lap,
+                "–".to_string(),
+                "–".to_string(),
+            ),
             &picked,
             Pick::Velodrome,
             actions,
@@ -271,6 +289,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
             rows.add_child(&road_row(
                 &cells(
                     &route.name,
+                    context.overviews.ground(route),
                     km(route.length_m),
                     format!("{:.0} m", route.climb_m),
                     time_of(context, route),
@@ -320,7 +339,18 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                 let mut name = text(&route.name, 26, TEXT);
                 name.set_theme_type_variation(super::super::ui::STRONG);
                 d.add_child(&name);
-                d.add_child(&word(t(country), 16, SOFT));
+                // What it is ridden on, and where.
+                let mut kind = row();
+                let ground = context.overviews.ground(route);
+                if let Some(ground) = ground {
+                    kind.add_child(&picto(Some(ground)));
+                }
+                let said = match ground {
+                    Some(ground) => format!("{}  ·  {}", ground::word(ground), t(country)),
+                    None => t(country).to_string(),
+                };
+                kind.add_child(&word(&said, 16, SOFT));
+                d.add_child(&kind);
                 let mut grid = GridContainer::new_alloc();
                 grid.set_columns(2);
                 grid.add_theme_constant_override("h_separation", 24);
@@ -337,13 +367,15 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                     "m",
                     t("activity.climb"),
                 );
+                // The road seen from above beside its figures.
+                let mut figures = row();
+                figures.add_theme_constant_override("separation", 18);
                 match context.overviews.of(route) {
                     Known::Read(overview) => {
-                        d.add_child(&profile(
-                            overview,
-                            Vector2::new(DETAILS - 52.0, 120.0),
-                            40.0,
-                        ));
+                        d.add_child(&profile(overview, Vector2::new(INSIDE, 96.0), 40.0));
+                        if let Some(seen) = Plan::of_overview(overview) {
+                            figures.add_child(&plan(&seen, Vector2::new(MAP, MAP), 3.0, true));
+                        }
                         figure(
                             &mut grid,
                             &number(f64::from(overview.max_grade) * 100.0, 1),
@@ -371,7 +403,10 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                     Known::Reading => spinner(d, t("routes.reading")),
                     Known::Failed => muted(d, t("routes.unreadable")),
                 }
-                d.add_child(&grid);
+                grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
+                grid.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+                figures.add_child(&grid);
+                d.add_child(&figures);
                 // A few laps of the track first, while it gets ready.
                 let warm_up = context.config.warm_up;
                 let laps = warm_up.laps();

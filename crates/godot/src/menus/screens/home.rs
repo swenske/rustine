@@ -3,7 +3,7 @@
 
 use godot::builtin::{Side, Vector2};
 use godot::classes::control::{LayoutPreset, MouseFilter, SizeFlags};
-use godot::classes::{Button, GridContainer, VBoxContainer};
+use godot::classes::{Button, GridContainer, HBoxContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::clock;
 use rustine_game::i18n::{number, t};
@@ -36,9 +36,18 @@ fn route_card(context: &Context, route: &Found, actions: &Actions) -> Gd<Button>
     let mut inside = VBoxContainer::new_alloc();
     inside.add_theme_constant_override("separation", 4);
     inside.set_mouse_filter(MouseFilter::IGNORE);
+    // Its name, after what it is ridden on, once that is known.
+    let mut head = HBoxContainer::new_alloc();
+    head.add_theme_constant_override("separation", 10);
+    head.set_mouse_filter(MouseFilter::IGNORE);
+    if let Some(ground) = context.overviews.ground(route) {
+        head.add_child(&super::ground::picto(Some(ground)));
+    }
     let mut name = strong(&route.name, 18, TEXT);
     name.set_clip_text(true);
-    inside.add_child(&name);
+    name.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    head.add_child(&name);
+    inside.add_child(&head);
     inside.add_child(&word(
         &tr!(
             "routes.detail",

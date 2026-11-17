@@ -143,6 +143,8 @@ pub fn list(found: &mut Vec<Found>, dir: &Path) {
         length_m: route.length_m,
         climb_m: route.climb_m,
         country: route.country,
+        // Its file may be there, or not yet: its overview will say.
+        unpaved: None,
     });
     merge(found, shared);
 }
@@ -389,6 +391,7 @@ mod tests {
             length_m,
             climb_m: 100.0,
             country: None,
+            unpaved: None,
         };
         let mut list = vec![found("mine/a.json", "Col", 8000.0)];
         merge(

@@ -631,6 +631,44 @@ pub struct Summary {
     pub length: f32,
     #[serde(default)]
     pub climb: f32,
+    /// How many points its line has: counted, not kept.
+    #[serde(default, rename = "line", deserialize_with = "counted")]
+    points: usize,
+    #[serde(default)]
+    surfaces: Vec<(usize, u8)>,
+}
+
+impl Summary {
+    /// How much of the road is off the asphalt, from 0 to 1.
+    pub fn unpaved(&self) -> f32 {
+        if self.points == 0 {
+            return 0.0;
+        }
+        let unpaved = surfaces_along(self.points, &self.surfaces)
+            .iter()
+            .filter(|surface| **surface != Surface::Paved)
+            .count();
+        unpaved as f32 / self.points as f32
+    }
+}
+
+/// How many things a list holds, read without keeping them.
+fn counted<'de, D: serde::Deserializer<'de>>(list: D) -> Result<usize, D::Error> {
+    struct Count;
+    impl<'de> serde::de::Visitor<'de> for Count {
+        type Value = usize;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<usize, A::Error> {
+            let mut count = 0;
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                count += 1;
+            }
+            Ok(count)
+        }
+    }
+    list.deserialize_seq(Count)
 }
 
 /// What a route's file says of its road, and no more: read for a
@@ -676,6 +714,9 @@ pub struct Overview {
     /// Points evenly along the road: metres from the start, altitude
     /// (metres above sea level), and the surface from there to the next.
     pub points: Vec<(f32, f32, Surface)>,
+    /// Where each of them is, seen from above: `x` (east) and `z`
+    /// (south), metres.
+    pub plan: Vec<[f32; 2]>,
     /// The steepest climb over [`STEEPEST_OVER_M`] or so, rise over run.
     pub max_grade: f32,
     /// Metres off the asphalt.
@@ -707,17 +748,20 @@ impl Overview {
             .count() as f32
             * step;
         let count = points.clamp(2, line.len());
-        let points = (0..count)
-            .map(|i| {
-                let k = i * (line.len() - 1) / (count - 1);
-                (k as f32 * step, base + height(k), surface(k))
-            })
+        let taken: Vec<usize> = (0..count)
+            .map(|i| i * (line.len() - 1) / (count - 1))
             .collect();
+        let points = taken
+            .iter()
+            .map(|&k| (k as f32 * step, base + height(k), surface(k)))
+            .collect();
+        let plan = taken.iter().map(|&k| [line[k][0], line[k][1]]).collect();
         Self {
             length,
             climb,
             closed,
             points,
+            plan,
             max_grade,
             unpaved_m,
         }
@@ -1310,6 +1354,12 @@ mod tests {
         assert!((o.max_grade - 0.1).abs() < 1e-4, "{}", o.max_grade);
         assert_eq!(o.unpaved_m, 100.0);
         assert_eq!((o.length, o.climb, o.closed), (400.0, 20.0, false));
+        // Seen from above: where each of those points is.
+        assert_eq!(o.plan.len(), 11);
+        assert_eq!((o.plan[0], o.plan[10]), ([0.0, 0.0], [400.0, 0.0]));
+        // A list says how much of it is off the asphalt: 26 points of 101.
+        let summary = Route::summary(&json).unwrap();
+        assert!((summary.unpaved() - 26.0 / 101.0).abs() < 1e-6);
         // A file of another format is not one this build reads.
         assert!(Route::overview(&json.replace("\"format\":1", "\"format\":2"), 11).is_err());
     }
@@ -1821,6 +1871,8 @@ mod tests {
         assert_eq!(summary.country.as_deref(), Some("ES-CT"));
         assert!(summary.closed);
         assert_eq!((summary.length, summary.climb), (8.0, 3.5));
+        // Nothing said of its surface: all asphalt.
+        assert_eq!(summary.unpaved(), 0.0);
         // A file from before countries: none, and the route reads the same.
         assert_eq!(Route::summary(&text("")).unwrap().country, None);
         assert_eq!(Route::parse(&text("")).unwrap().country, None);

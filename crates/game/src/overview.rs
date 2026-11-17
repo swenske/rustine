@@ -24,6 +24,32 @@ pub const ESTIMATE_W_PER_KG: f32 = 2.5;
 const DOWNHILL_MPS: f32 = 15.0;
 /// How slowly a wall is climbed, at least, m/s.
 const CRAWL_MPS: f32 = 1.5;
+/// How much of a route off the asphalt makes it a gravel one.
+pub const GRAVEL_SHARE: f32 = 0.2;
+
+/// What a route is ridden on: asphalt, or mostly so; or stones and earth
+/// for a good part of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ground {
+    Road,
+    Gravel,
+}
+
+impl Ground {
+    /// A route with `unpaved` of it (0 to 1) off the asphalt.
+    pub fn of_share(unpaved: f32) -> Self {
+        if unpaved >= GRAVEL_SHARE {
+            Ground::Gravel
+        } else {
+            Ground::Road
+        }
+    }
+
+    /// A route's, from its overview.
+    pub fn of(overview: &Overview) -> Self {
+        Self::of_share(overview.unpaved_m / overview.length.max(1.0))
+    }
+}
 
 /// A route's overview, as far as it is known.
 #[derive(Debug, Clone, PartialEq)]
@@ -122,6 +148,16 @@ impl Overviews {
         }
     }
 
+    /// What a route of the list is ridden on: its file said when it was
+    /// listed; a server's says once its overview is read.
+    pub fn ground(&self, found: &Found) -> Option<Ground> {
+        match (found.unpaved, self.of(found)) {
+            (Some(unpaved), _) => Some(Ground::of_share(unpaved)),
+            (None, Known::Read(overview)) => Some(Ground::of(overview)),
+            (None, _) => None,
+        }
+    }
+
     /// How many are read: what the menus are built again for.
     pub fn read(&self) -> usize {
         self.known
@@ -198,11 +234,24 @@ pub fn preview(found: &Found) -> Overview {
     } else {
         0.0
     };
+    // A loop that wanders, as long as the route.
+    let radius = found.length_m / std::f32::consts::TAU;
+    let plan = (0..POINTS)
+        .map(|k| {
+            let a = k as f32 / (POINTS - 1) as f32 * std::f32::consts::TAU;
+            let wobble = 1.0 + 0.25 * (a * (2.0 + seed % 3.0)).sin();
+            [
+                radius * wobble * a.cos() * 1.3,
+                radius * wobble * a.sin() * (0.8 + 0.1 * (seed % 4.0)),
+            ]
+        })
+        .collect();
     Overview {
         length: found.length_m,
         climb: found.climb_m,
         closed: false,
         points,
+        plan,
         max_grade: 0.02 + found.climb_m / found.length_m.max(1.0) * 4.0,
         unpaved_m,
     }
@@ -222,6 +271,7 @@ mod tests {
             points: (0..=10)
                 .map(|k| (length * k as f32 / 10.0, 100.0, surface))
                 .collect(),
+            plan: (0..=10).map(|k| [length * k as f32 / 10.0, 0.0]).collect(),
             max_grade: 0.0,
             unpaved_m: 0.0,
         }
@@ -236,6 +286,17 @@ mod tests {
         // flat, a little faster.
         assert!(estimate_s(&flat(30_000.0, Surface::Gravel), None) > s);
         assert!(estimate_s(&flat(30_000.0, Surface::Paved), Some(90.0)) < s);
+    }
+
+    #[test]
+    fn a_route_off_the_asphalt_for_a_fifth_of_it_is_a_gravel_one() {
+        assert_eq!(Ground::of_share(0.0), Ground::Road);
+        assert_eq!(Ground::of_share(0.15), Ground::Road);
+        assert_eq!(Ground::of_share(0.2), Ground::Gravel);
+        let mut stones = flat(1000.0, Surface::Gravel);
+        stones.unpaved_m = 600.0;
+        assert_eq!(Ground::of(&stones), Ground::Gravel);
+        assert_eq!(Ground::of(&flat(1000.0, Surface::Paved)), Ground::Road);
     }
 
     #[test]
@@ -260,6 +321,7 @@ mod tests {
         let summary = Route::summary(village).unwrap();
         let found = Found {
             path: path.clone(),
+            unpaved: Some(summary.unpaved()),
             name: summary.name,
             length_m: summary.length,
             climb_m: summary.climb,

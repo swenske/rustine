@@ -1,1 +1,2 @@
+Une mini-carte du parcours, dans sa présentation et en roulant (avec toi et les autres dessus), et un picto qui dit s'il est sur route ou en gravel.
 Corrigé : la carte de l'équipement qui partait en haut à gauche quand un parcours avait le focus, et les boutons du haut rognés sous la souris.

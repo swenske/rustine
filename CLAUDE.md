@@ -63,10 +63,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). What the menus show of a route is its
   `Overview` (`Route::overview` reads the road and passes the rest over:
-  its profile, its steepest climb, what is off the asphalt), read on a
-  thread by `crates/game`'s `overview.rs`, which also tells how long it
-  takes at 2.5 W/kg (`rustine_sim::Rider::steady_speed_mps`). A route made from someone's track is
-  personal data: never in the repository, nor in a test.
+  its profile, its line seen from above, its steepest climb, what is off
+  the asphalt), read on a thread by `crates/game`'s `overview.rs`, which
+  also tells how long it takes at 2.5 W/kg
+  (`rustine_sim::Rider::steady_speed_mps`) and whether it is a road or a
+  gravel route (`Ground`: a fifth of it off the asphalt; a list knows
+  it from `Summary::unpaved`, a server's route once its overview is
+  read). `crates/game`'s `map.rs` fits a route's line in a square (north
+  up), for the menus and the HUD's map. A route made from someone's
+  track is personal data: never in the repository, nor in a test.
   Reading a route also puts right what a file says that is not to be
   drawn as said (trees on a way or in water, `tidy.rs`; side roads that
   stop short of the road, `junction.rs`), and works out what everything
@@ -290,7 +295,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   riders (`rider.rs`, and `together.rs` for the others, their names
   above them), the HUD (`hud.rs`: a band at the top, the power large and
   what it is a kilo of the locker's weight between the legs and the
-  speed, the route's profile across the bottom), and the menus (`menus/`, built in code from
+  speed, the route's map in the top right corner with the riders on it,
+  its profile across the bottom), and the menus (`menus/`, built in code from
   `rustine_game::menus`, again whenever what they show changes, the
   focus coming back to the control of the same key, `ui::FOCUS`): an
   account's pages under a bar of tabs (home, routes, rides, locker:

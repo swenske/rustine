@@ -5,8 +5,10 @@
 
 mod account;
 mod bar;
+mod ground;
 mod home;
 mod locker;
+pub mod map;
 mod profile;
 mod rides;
 mod routes;
@@ -228,6 +230,9 @@ pub struct Cell {
     pub words: String,
     pub width: Option<f32>,
     pub strong: bool,
+    /// A picture before the words, of what a route is ridden on (the
+    /// room for it, while that is not known).
+    pub ground: Option<Option<rustine_game::overview::Ground>>,
 }
 
 pub fn cell(words: impl Into<String>, width: Option<f32>) -> Cell {
@@ -235,6 +240,7 @@ pub fn cell(words: impl Into<String>, width: Option<f32>) -> Cell {
         words: words.into(),
         width,
         strong: false,
+        ground: None,
     }
 }
 
@@ -244,6 +250,7 @@ pub fn name_cell(words: impl Into<String>) -> Cell {
         words: words.into(),
         width: None,
         strong: true,
+        ground: None,
     }
 }
 
@@ -293,6 +300,9 @@ fn table_row(cells: &[Cell], chosen: bool, actions: &Actions, action: Action) ->
     cells_row.add_theme_constant_override("separation", 12);
     cells_row.set_mouse_filter(MouseFilter::IGNORE);
     for c in cells {
+        if let Some(ground) = c.ground {
+            cells_row.add_child(&ground::picto(ground));
+        }
         let mut label = if c.strong {
             strong(&c.words, 18, words)
         } else {

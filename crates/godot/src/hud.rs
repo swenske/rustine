@@ -2,9 +2,10 @@
 //! the top, the power large in its middle between the legs and the heart
 //! and the speed and the slope, distance, time, height and gear under it;
 //! the brakes and the place just entered under the band, a road sign; the
-//! others on the right; the route's profile across the bottom, the keys
-//! above it; the picture going dark at the end of a road. In the menus'
-//! look (`menus::ui`).
+//! route seen from above in the top right corner, with the rider and the
+//! others on it, and who the others are under it; the route's profile
+//! across the bottom, the keys above it; the picture going dark at the
+//! end of a road. In the menus' look (`menus::ui`).
 
 use godot::builtin::{Color, PackedVector2Array, Side, Vector2};
 use godot::classes::control::{LayoutPreset, MouseFilter};
@@ -14,14 +15,21 @@ use godot::classes::{
     StyleBoxFlat, VBoxContainer,
 };
 use godot::obj::{Gd, NewAlloc, NewGd};
-use rustine_game::hud::{Figure, Hud, Others, Profile};
+use rustine_game::hud::{Figure, Hud, Map, Others, Profile};
+use rustine_game::map::Plan;
 
+use crate::menus::screens::map::{dot, place, plan};
 use crate::menus::ui::{ACCENT, INK, SOFT, STRONG, TEXT, rgb, rgba, style, theme};
 
 /// How far from the edges.
 const MARGIN: f32 = 24.0;
 /// The profile's height, and how far it keeps from the sides.
 const PROFILE_HEIGHT: f32 = 64.0;
+/// The map's side, and how wide its line is.
+const MAP_SIDE: f32 = 190.0;
+const MAP_LINE: f32 = 2.5;
+/// The others, on the map.
+const OTHERS: u32 = 0x8ecae6;
 
 /// A profile's line, as [`Profile::pieces`] gives it.
 type Pieces = Vec<(Vec<(f32, f32)>, bool)>;
@@ -161,6 +169,12 @@ pub struct HudView {
     /// ride, and the next route has a profile of its own).
     profile_drawn: Option<(Pieces, i32)>,
     profile_lines: Vec<Gd<Control>>,
+    map: Gd<PanelContainer>,
+    map_area: Gd<Control>,
+    /// The map's lines, drawn once for a route: what from, and them.
+    map_drawn: Option<(Plan, Gd<Control>)>,
+    map_here: [Gd<Line2D>; 2],
+    map_others: Vec<Gd<Line2D>>,
     bottom: Gd<PanelContainer>,
     bottom_text: Gd<Label>,
 }
@@ -303,6 +317,23 @@ impl HudView {
         profile.set_visible(false);
         root.add_child(&profile);
 
+        // The map, in the top right corner.
+        let mut map = panel(190);
+        let mut map_area = Control::new_alloc();
+        map_area.set_custom_minimum_size(Vector2::new(MAP_SIDE, MAP_SIDE));
+        map_area.set_mouse_filter(MouseFilter::IGNORE);
+        // The rider: a white ring round a coral dot.
+        let map_here = [
+            dot(Vector2::ZERO, 7.5, Color::WHITE),
+            dot(Vector2::ZERO, 5.5, rgb(ACCENT)),
+        ];
+        for d in &map_here {
+            map_area.add_child(d);
+        }
+        map.add_child(&map_area);
+        map.set_visible(false);
+        root.add_child(&map);
+
         let mut bottom = panel(190);
         let mut bottom_text = label(14, rgb(0xe6dfd2), false);
         bottom_text.set_autowrap_mode(AutowrapMode::OFF);
@@ -335,6 +366,11 @@ impl HudView {
             profile_source,
             profile_drawn: None,
             profile_lines: Vec::new(),
+            map,
+            map_area,
+            map_drawn: None,
+            map_here,
+            map_others: Vec::new(),
             bottom,
             bottom_text,
         }
@@ -380,6 +416,20 @@ impl HudView {
             centred(&mut self.place, under + 8.0);
         }
 
+        // The map in the top right corner, beside the band where there is
+        // room, else under it; who the others are under it.
+        let mut right = under_band;
+        self.map.set_visible(hud.map.is_some());
+        if let Some(map) = &hud.map {
+            self.draw_map(map);
+            let wanted = fit(&mut self.map);
+            let beside = (size.x + band_size.x) / 2.0 + 16.0 <= size.x - wanted.x - MARGIN;
+            let y = if beside { 18.0 } else { under_band };
+            self.map
+                .set_position(Vector2::new(size.x - wanted.x - MARGIN, y));
+            right = right.max(y + wanted.y + 10.0);
+        }
+
         let others = match &hud.others {
             Others::Nobody => None,
             Others::Word(word) => Some(word.clone()),
@@ -399,7 +449,7 @@ impl HudView {
             self.others_text.set_text(&text);
             let wanted = fit(&mut self.others);
             self.others
-                .set_position(Vector2::new(size.x - wanted.x - MARGIN, under_band));
+                .set_position(Vector2::new(size.x - wanted.x - MARGIN, right));
         }
 
         // From the bottom up: the profile, the keys, the controllers.
@@ -428,6 +478,43 @@ impl HudView {
                 (size.x - wanted.x) / 2.0,
                 floor - 10.0 - wanted.y,
             ));
+        }
+    }
+
+    /// The map: its lines drawn again for another route, the riders on
+    /// it every frame, the rider over the others.
+    fn draw_map(&mut self, map: &Map) {
+        let size = Vector2::new(MAP_SIDE, MAP_SIDE);
+        if self.map_drawn.as_ref().map(|(drawn, _)| drawn) != Some(&map.plan) {
+            if let Some((_, mut lines)) = self.map_drawn.take() {
+                lines.queue_free();
+            }
+            let lines = plan(&map.plan, size, MAP_LINE, false);
+            self.map_area.add_child(&lines);
+            self.map_area.move_child(&lines, 0);
+            self.map_drawn = Some((map.plan.clone(), lines));
+        }
+        let at = place(size, MAP_LINE + 6.0);
+        while self.map_others.len() < map.others.len() {
+            let other = dot(Vector2::ZERO, 4.5, rgb(OTHERS));
+            self.map_area.add_child(&other);
+            self.map_others.push(other);
+            let last = self.map_area.get_child_count() - 1;
+            for here in &self.map_here {
+                self.map_area.move_child(here, last);
+            }
+        }
+        for (k, other) in self.map_others.iter_mut().enumerate() {
+            match map.others.get(k) {
+                Some(p) => {
+                    other.set_position(at(*p));
+                    other.set_visible(true);
+                }
+                None => other.set_visible(false),
+            }
+        }
+        for here in &mut self.map_here {
+            here.set_position(at(map.here));
         }
     }
 

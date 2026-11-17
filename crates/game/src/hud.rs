@@ -2,14 +2,16 @@
 //! power (and what it is a kilo) between the legs and the heart on one
 //! side, the speed and the road's slope (or the laps) on the other, with
 //! distance, time, height and the virtual gear under it; who else is on
-//! the track, the place just entered, the route's profile, and what the
-//! keys do. A game shell lays it out ([`Hud::of`] every frame).
+//! the track, the place just entered, the route's profile and its map
+//! (where the rider and the others are on it), and what the keys do. A
+//! game shell lays it out ([`Hud::of`] every frame).
 
 use rustine_world::{Route, Surface};
 
 use crate::config::DEFAULT_WEIGHT_KG;
 use crate::devices::Devices;
 use crate::i18n::{number, t};
+use crate::map::Plan;
 use crate::presence::{Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 use crate::trainer::Gear;
@@ -66,6 +68,16 @@ pub struct Profile {
     pub source: Option<String>,
 }
 
+/// The route seen from above, and who is where on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Map {
+    pub plan: Plan,
+    /// Where the rider is, in the plan's box.
+    pub here: (f32, f32),
+    /// Where the others riding it are.
+    pub others: Vec<(f32, f32)>,
+}
+
 /// The band at the top of the picture: the power in the middle, large,
 /// and what goes with it on either side and under it.
 #[derive(Debug, Clone, PartialEq)]
@@ -97,6 +109,7 @@ pub struct Hud {
     /// The place just entered, as a road sign would say it.
     pub place: Option<String>,
     pub profile: Option<Profile>,
+    pub map: Option<Map>,
     /// Where the power comes from, and what the keys do.
     pub bottom: String,
 }
@@ -214,6 +227,7 @@ impl Hud {
                 .then(|| t("hud.controllers_asleep").to_string()),
             place: route.and(place).map(str::to_string),
             profile: route.map(|route| profile(route, session)),
+            map: route.and_then(|route| map(route, session, presence)),
             bottom: format!("{source}   ·   {hint}"),
         }
     }
@@ -250,6 +264,24 @@ fn others(session: &RideSession, presence: &Presence) -> Others {
             .collect(),
         more: (others.len() > RIDERS_SHOWN).then(|| trn!("hud.more", others.len() - RIDERS_SHOWN)),
     }
+}
+
+fn map(route: &Route, session: &RideSession, presence: &Presence) -> Option<Map> {
+    let plan = Plan::of_route(route)?;
+    let seen = |distance: f64| {
+        let position = route.along(distance).position;
+        plan.at([position[0], position[2]])
+    };
+    let road_m = session.road_m();
+    Some(Map {
+        here: seen(road_m),
+        others: presence
+            .others(session.track_m())
+            .iter()
+            .map(|other| seen(road_m + f64::from(other.gap_m)))
+            .collect(),
+        plan,
+    })
 }
 
 fn profile(route: &Route, session: &RideSession) -> Profile {
@@ -398,7 +430,7 @@ mod tests {
         assert_eq!(names(&hud.band.west), ["CADENCE"]);
         assert_eq!(names(&hud.band.east), ["VITESSE", "TOURS"]);
         assert_eq!(names(&hud.band.line), ["DISTANCE", "TEMPS"]);
-        assert!(hud.profile.is_none());
+        assert!(hud.profile.is_none() && hud.map.is_none());
         let strapped = RideSession {
             heart_rate: Some(142),
             ..session
@@ -413,5 +445,34 @@ mod tests {
             None,
         );
         assert_eq!(names(&hud.band.west), ["CADENCE", "CARDIO"]);
+    }
+
+    #[test]
+    fn the_map_shows_where_the_rider_is_on_the_route() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let mut session = RideSession::default();
+        let at = |session: &RideSession| {
+            Hud::of(
+                session,
+                &Devices::default(),
+                &Presence::default(),
+                Some(&route),
+                None,
+                false,
+                None,
+            )
+            .map
+            .unwrap()
+        };
+        let map = at(&session);
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 0.01;
+        assert!(near(map.here, map.plan.start), "{:?}", map.here);
+        assert!(map.others.is_empty());
+        // Halfway: somewhere else, in the box.
+        session.motion.distance_m = f64::from(route.length) / 2.0;
+        let map = at(&session);
+        assert!(!near(map.here, map.plan.start));
+        assert!((0.0..=1.0).contains(&map.here.0) && (0.0..=1.0).contains(&map.here.1));
     }
 }

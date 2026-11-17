@@ -1,1 +1,2 @@
+Eine kleine Karte der Strecke, bei ihrer Vorstellung und während der Fahrt (mit dir und den anderen darauf), und ein Bildchen, das sagt, ob sie auf Asphalt oder Schotter (Gravel) verläuft.
 Behoben: die Ausrüstungskarte, die nach oben links sprang, solange eine Strecke den Fokus hatte, und die oberen Schaltflächen, die unter der Maus abgeschnitten wurden.

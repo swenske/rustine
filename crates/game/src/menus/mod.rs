@@ -794,6 +794,7 @@ fn preview_routes() -> Vec<Found> {
         length_m: km * 1000.0,
         climb_m: climb,
         country: country.map(str::to_string),
+        unpaved: None,
     };
     vec![
         route("Tour du lac", Some("FR"), 24.6, 180.0),
