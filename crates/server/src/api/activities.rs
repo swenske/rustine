@@ -2,7 +2,9 @@
 //! them, listed, given back, as they are or as a file, and forgotten.
 //!
 //! A rider's rides are their own: nobody else, administrators included,
-//! reads them through the API, and somebody else's ride is not found.
+//! reads them here, and somebody else's ride is not found. The followers
+//! they accepted see what each adds up to, and nothing more
+//! (`social.rs`).
 
 use std::io::{Read, Write};
 

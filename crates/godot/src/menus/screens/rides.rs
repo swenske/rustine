@@ -8,7 +8,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::clock;
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::rides::{
-    Chart, Latest, STRAVA_IMPORT, StravaLine, day, figures, headline, waiting,
+    Chart, Latest, STRAVA_IMPORT, StravaLine, bravos_line, day, figures, headline, waiting,
 };
 
 use super::super::Action;
@@ -110,6 +110,9 @@ pub fn activity(context: &Context, actions: &Actions) -> Shell {
         grid.add_child(&cell);
     }
     b.add_child(&grid);
+    if let Some(line) = bravos_line(shown) {
+        b.add_child(&word(&line, 17, TEXT));
+    }
     match &shown.detail {
         Some(detail) => chart(b, &detail.samples),
         None if shown.failed.is_some() => error(b, &shown.failed),

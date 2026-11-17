@@ -1,5 +1,6 @@
 //! The bar at the top of the menus of an account: its tabs (home, the
-//! routes, the rides, the locker), the one that is lit, and the way from
+//! routes, the rides, the community, the locker), the one that is lit,
+//! and the way from
 //! one to the next. Without an account (a demo, a try) the bar only has
 //! the routes. And where going back leads, from every screen (Escape, or
 //! the Ride's B), a ride asking first whether it is to end.
@@ -35,6 +36,9 @@ impl Menus {
         if self.keeps_rides() {
             tabs.push(Screen::Rides);
         }
+        if self.social() {
+            tabs.push(Screen::People);
+        }
         tabs.push(Screen::Locker);
         tabs
     }
@@ -43,7 +47,9 @@ impl Menus {
     /// was opened from; the settings are in none.
     pub fn lit_tab(&self) -> Option<Screen> {
         match self.screen {
-            Screen::Menu | Screen::Routes | Screen::Rides | Screen::Locker => Some(self.screen),
+            Screen::Menu | Screen::Routes | Screen::Rides | Screen::People | Screen::Locker => {
+                Some(self.screen)
+            }
             Screen::Activity => Some(self.rides.back.unwrap_or(Screen::Menu)),
             _ => None,
         }
@@ -103,7 +109,7 @@ impl Menus {
                 _ => self.close_ride(),
             },
             Screen::Settings => self.leave_settings(),
-            Screen::Locker | Screen::Rides => self.switch_tab(Screen::Menu),
+            Screen::Locker | Screen::Rides | Screen::People => self.switch_tab(Screen::Menu),
             Screen::Routes if self.with_account(demo) => self.switch_tab(Screen::Menu),
             Screen::Routes => {
                 if let Some(back) = self.routes_page(demo).back {
@@ -171,6 +177,25 @@ mod tests {
             menus(false, false).tabs(false),
             [Screen::Menu, Screen::Routes, Screen::Locker]
         );
+        // One whose riders follow each other has its community.
+        let mut social = menus(false, true);
+        if let Some(info) = &mut social.server_info {
+            info.social = true;
+        }
+        assert_eq!(
+            social.tabs(false),
+            [
+                Screen::Menu,
+                Screen::Routes,
+                Screen::Rides,
+                Screen::People,
+                Screen::Locker
+            ]
+        );
+        social.screen = Screen::People;
+        assert_eq!(social.lit_tab(), Some(Screen::People));
+        social.back(false);
+        assert_eq!(social.screen, Screen::Menu);
     }
 
     #[test]

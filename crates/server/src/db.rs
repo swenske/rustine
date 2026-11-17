@@ -11,6 +11,7 @@ use rustine_net::api::{AccountState, AdminUser, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
+use rustine_net::social::{Bravos, Circle, FeedRide, Found, Relation, Rider};
 
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
@@ -181,6 +182,24 @@ const MIGRATIONS: &[&str] = &[
     // (`rustine_net::countries`).
     r"
     ALTER TABLE users ADD COLUMN country TEXT;
+",
+    // Who follows whom (`rustine_net::social`): asked, then accepted by
+    // whom is followed; and the bravos given to rides.
+    r"
+    CREATE TABLE follows (
+        follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        followed_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        accepted    INTEGER NOT NULL DEFAULT 0,
+        asked_at    INTEGER NOT NULL,
+        PRIMARY KEY (follower_id, followed_id)
+    );
+    CREATE INDEX follows_followed ON follows(followed_id, accepted);
+    CREATE TABLE bravos (
+        activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        given_at    INTEGER NOT NULL,
+        PRIMARY KEY (activity_id, user_id)
+    );
 ",
 ];
 
@@ -532,9 +551,231 @@ pub fn delete_user(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// A rider as other riders see them, from `u.username, u.display_name,
+/// u.country` at `first`.
+fn rider_from(row: &Row<'_>, first: usize) -> rusqlite::Result<Rider> {
+    Ok(Rider {
+        username: row.get(first)?,
+        display_name: row.get(first + 1)?,
+        country: row.get(first + 2)?,
+    })
+}
+
+/// The id of an active account, from its user name.
+pub fn active_user_id(conn: &Connection, username: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM users WHERE username = ?1 AND state = 'active'",
+            [username],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Who a rider follows and who follows them, and what waits for a yes:
+/// active accounts only, by name.
+pub fn circle(conn: &Connection, user_id: i64) -> Result<Circle> {
+    let list = |side: &str, other: &str, accepted: bool| -> Result<Vec<Rider>> {
+        let mut query = conn.prepare(&format!(
+            "SELECT u.username, u.display_name, u.country FROM follows f \
+             JOIN users u ON u.id = f.{other} AND u.state = 'active' \
+             WHERE f.{side} = ?1 AND f.accepted = ?2 \
+             ORDER BY u.display_name COLLATE NOCASE, u.username"
+        ))?;
+        let rows = query.query_map(params![user_id, accepted], |r| rider_from(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    Ok(Circle {
+        following: list("follower_id", "followed_id", true)?,
+        asked: list("follower_id", "followed_id", false)?,
+        followers: list("followed_id", "follower_id", true)?,
+        requests: list("followed_id", "follower_id", false)?,
+    })
+}
+
+/// LIKE's own characters, taken as they are.
+fn like_escaped(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
+/// The active riders whose user name starts with `typed`, or whose name
+/// holds it, but the one who searches; with where they stand with them.
+pub fn search_riders(
+    conn: &Connection,
+    user_id: i64,
+    typed: &str,
+    limit: usize,
+) -> Result<Vec<Found>> {
+    let typed = like_escaped(typed);
+    let mut query = conn.prepare(
+        "SELECT u.username, u.display_name, u.country, \
+             (SELECT accepted FROM follows WHERE follower_id = ?1 AND followed_id = u.id), \
+             EXISTS(SELECT 1 FROM follows WHERE follower_id = u.id AND followed_id = ?1) \
+         FROM users u \
+         WHERE u.state = 'active' AND u.id <> ?1 \
+             AND (u.username LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?3 ESCAPE '\\') \
+         ORDER BY u.display_name COLLATE NOCASE, u.username LIMIT ?4",
+    )?;
+    let rows = query.query_map(
+        params![
+            user_id,
+            format!("{typed}%"),
+            format!("%{typed}%"),
+            limit as i64
+        ],
+        |r| {
+            Ok(Found {
+                rider: rider_from(r, 0)?,
+                relation: match r.get::<_, Option<bool>>(3)? {
+                    None => Relation::None,
+                    Some(false) => Relation::Asked,
+                    Some(true) => Relation::Following,
+                },
+                follows_you: r.get(4)?,
+            })
+        },
+    )?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// How many riders a rider follows or asked to.
+pub fn count_following(conn: &Connection, user_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM follows WHERE follower_id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// A rider asks to follow another; asking again changes nothing.
+pub fn ask_to_follow(conn: &Connection, follower: i64, followed: i64, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO follows (follower_id, followed_id, asked_at) VALUES (?1, ?2, ?3)",
+        params![follower, followed, now],
+    )?;
+    Ok(())
+}
+
+/// A rider no longer follows another, or takes back their asking.
+pub fn stop_following(conn: &Connection, follower: i64, followed: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM follows WHERE follower_id = ?1 AND followed_id = ?2",
+        params![follower, followed],
+    )? > 0)
+}
+
+/// A rider says yes to who asked to follow them: whether somebody had.
+pub fn accept_follower(conn: &Connection, followed: i64, follower: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE follows SET accepted = 1 WHERE follower_id = ?1 AND followed_id = ?2",
+        params![follower, followed],
+    )? > 0)
+}
+
+/// The rides of those a rider follows, the latest first, with their
+/// bravos.
+pub fn feed(
+    conn: &Connection,
+    user_id: i64,
+    before: Option<i64>,
+    limit: i64,
+) -> Result<Vec<FeedRide>> {
+    let mut query = conn.prepare(
+        "SELECT a.id, u.username, u.display_name, u.country, a.started_at, a.utc_offset_s, \
+             a.title, a.route, a.country, a.source, a.moving_s, a.distance_m, a.climb_m, \
+             a.avg_power_w, \
+             (SELECT COUNT(*) FROM bravos b WHERE b.activity_id = a.id), \
+             EXISTS(SELECT 1 FROM bravos b WHERE b.activity_id = a.id AND b.user_id = ?1) \
+         FROM activities a \
+         JOIN follows f ON f.followed_id = a.user_id AND f.follower_id = ?1 AND f.accepted \
+         JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+         WHERE (?2 IS NULL OR a.started_at < ?2) \
+         ORDER BY a.started_at DESC, a.id DESC LIMIT ?3",
+    )?;
+    let rows = query.query_map(params![user_id, before, limit], |r| {
+        Ok(FeedRide {
+            id: r.get(0)?,
+            rider: rider_from(r, 1)?,
+            started_at: r.get(4)?,
+            utc_offset_s: r.get(5)?,
+            title: r.get(6)?,
+            route: r.get(7)?,
+            country: r.get(8)?,
+            source: Source::from_text(&r.get::<_, String>(9)?),
+            moving_s: r.get(10)?,
+            distance_m: r.get(11)?,
+            climb_m: r.get(12)?,
+            avg_power_w: r.get(13)?,
+            bravos: Bravos {
+                count: r.get(14)?,
+                given: r.get(15)?,
+                who: Vec::new(),
+            },
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whose a ride is, and whether `user_id` may see it: theirs, or of an
+/// active rider they follow.
+pub fn ride_seen_by(conn: &Connection, user_id: i64, id: i64) -> Result<Option<(i64, bool)>> {
+    Ok(conn
+        .query_row(
+            "SELECT a.user_id, a.user_id = ?1 OR EXISTS( \
+                 SELECT 1 FROM follows f JOIN users u ON u.id = f.followed_id \
+                 WHERE f.follower_id = ?1 AND f.followed_id = a.user_id AND f.accepted \
+                     AND u.state = 'active') \
+             FROM activities a WHERE a.id = ?2",
+            params![user_id, id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Gives a ride a bravo, or takes it back.
+pub fn set_bravo(conn: &Connection, user_id: i64, id: i64, given: bool, now: i64) -> Result<()> {
+    if given {
+        conn.execute(
+            "INSERT OR IGNORE INTO bravos (activity_id, user_id, given_at) VALUES (?1, ?2, ?3)",
+            params![id, user_id, now],
+        )?;
+    } else {
+        conn.execute(
+            "DELETE FROM bravos WHERE activity_id = ?1 AND user_id = ?2",
+            params![id, user_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// The bravos of a ride, as `user_id` sees them; with who gave them, the
+/// latest first, when asked.
+pub fn bravos(conn: &Connection, user_id: i64, id: i64, with_who: bool) -> Result<Bravos> {
+    let (count, given) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(user_id = ?2), 0) FROM bravos WHERE activity_id = ?1",
+        params![id, user_id],
+        |r| Ok((r.get(0)?, r.get::<_, i64>(1)? > 0)),
+    )?;
+    let who = if with_who {
+        let mut query = conn.prepare(
+            "SELECT u.username, u.display_name, u.country FROM bravos b \
+             JOIN users u ON u.id = b.user_id AND u.state = 'active' \
+             WHERE b.activity_id = ?1 ORDER BY b.given_at DESC, u.username",
+        )?;
+        let rows = query.query_map([id], |r| rider_from(r, 0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    Ok(Bravos { count, given, who })
+}
+
 const ACTIVITY_COLUMNS: &str = "id, started_at, utc_offset_s, title, route, country, source, \
      elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, avg_heart_bpm, \
-     max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, state, remote_id, error, detail";
+     max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, state, remote_id, error, detail, \
+     (SELECT COUNT(*) FROM bravos WHERE bravos.activity_id = activities.id)";
 /// Where they are read from: a ride, and where it stands at Strava when it
 /// was sent there. No column has the same name in both.
 const ACTIVITY_TABLES: &str =
@@ -561,6 +802,7 @@ fn activity_from(row: &Row) -> rusqlite::Result<ActivitySummary> {
         energy_kj: row.get(16)?,
         has_position: row.get(17)?,
         strava: export_from(row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?),
+        bravos: row.get(22)?,
     })
 }
 

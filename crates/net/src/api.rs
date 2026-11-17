@@ -24,7 +24,8 @@
 //!
 //! A player's rides are in [`crate::activity`] (`/activities…`), where
 //! they go on to in [`crate::connections`] (`/connections…`), riding
-//! together in [`crate::ride`] (`/ride/ws`).
+//! together in [`crate::ride`] (`/ride/ws`), who follows whom and the
+//! bravos in [`crate::social`] (`/social…`).
 //!
 //! Errors carry an [`ErrorBody`]. The game authenticates with
 //! `Authorization: Bearer <token>`; the website with the cookie that
@@ -82,6 +83,10 @@ pub struct ServerInfo {
     /// (`rustine_net::routes`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub routes: bool,
+    /// Whether its riders can follow each other and give bravos
+    /// (`rustine_net::social`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub social: bool,
 }
 
 /// How a server takes new players.
@@ -307,6 +312,8 @@ pub enum ErrorCode {
     InvalidRoute,
     /// Not a country of [`crate::countries::CODES`].
     InvalidCountry,
+    /// This account follows as many riders as a server lets it.
+    TooManyFollowed,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

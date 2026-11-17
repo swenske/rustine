@@ -13,6 +13,9 @@ mod routes;
 mod routes_flows;
 mod server;
 mod session;
+mod social;
+#[cfg(test)]
+mod social_flows;
 #[cfg(test)]
 mod strava_flows;
 
@@ -63,6 +66,22 @@ pub fn router() -> Router<AppState> {
             get(activities::one).delete(activities::delete),
         )
         .route("/activities/{id}/fit", get(activities::file))
+        .route(
+            "/activities/{id}/bravo",
+            put(social::give_bravo).delete(social::take_bravo),
+        )
+        .route("/activities/{id}/bravos", get(social::bravos))
+        .route("/social", get(social::circle))
+        .route("/social/riders", get(social::search))
+        .route("/social/feed", get(social::feed))
+        .route(
+            "/social/following/{username}",
+            put(social::follow).delete(social::unfollow),
+        )
+        .route(
+            "/social/followers/{username}",
+            put(social::accept).delete(social::refuse),
+        )
         .route(
             "/activities/{id}/exports/strava",
             post(connections::export).get(connections::export_state),

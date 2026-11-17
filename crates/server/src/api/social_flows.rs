@@ -1,0 +1,250 @@
+//! Riders who follow each other and cheer each other's rides, as their
+//! games meet the server.
+
+use axum::http::StatusCode;
+use rustine_net::activity::{ActivityDetail, ActivitySummary};
+use rustine_net::api::{ErrorCode, ServerInfo, Session};
+use rustine_net::social::{Bravos, Circle, FeedRide, Found, Relation};
+use serde_json::Value;
+
+use super::flows::{code, open_server, ride, sent};
+use crate::testutil::{TestServer, parse};
+
+impl TestServer {
+    async fn social(&self, method: &str, path: &str, who: &Session) -> (StatusCode, Value) {
+        self.call(method, path, Some(&who.token), None).await
+    }
+
+    async fn circle(&self, who: &Session) -> Circle {
+        let (status, circle) = self.social("GET", "/social", who).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(circle)
+    }
+
+    async fn feed(&self, who: &Session) -> Vec<FeedRide> {
+        let (status, feed) = self.social("GET", "/social/feed", who).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(feed)
+    }
+
+    async fn search(&self, who: &Session, typed: &str) -> Vec<Found> {
+        let (status, found) = self
+            .social("GET", &format!("/social/riders?q={typed}"), who)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        parse(found)
+    }
+
+    async fn keep(&self, who: &Session, name: u32, started_at: i64) -> ActivitySummary {
+        let (status, kept) = self
+            .call(
+                "POST",
+                "/activities",
+                Some(&who.token),
+                sent(&ride(name, started_at, 120)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+        parse(kept)
+    }
+}
+
+fn names(riders: &[rustine_net::social::Rider]) -> Vec<&str> {
+    riders.iter().map(|r| r.username.as_str()).collect()
+}
+
+#[tokio::test]
+async fn a_rider_is_followed_once_they_said_yes_and_sees_who_cheered() {
+    let server = open_server();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).social);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let ride = server.keep(&lea, 1, 1_790_000_000).await;
+    assert_eq!(ride.bravos, 0);
+
+    // Tom finds Léa by the start of her user name, never himself.
+    let found = server.search(&tom, "le").await;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].rider.username, "lea");
+    assert_eq!(found[0].relation, Relation::None);
+    assert!(server.search(&tom, "tom").await.is_empty());
+    // One letter is too few to look for anyone.
+    assert!(server.search(&tom, "l").await.is_empty());
+
+    // He asks: nothing of hers shows before she says yes.
+    let (status, circle) = server.social("PUT", "/social/following/lea", &tom).await;
+    assert_eq!(status, StatusCode::OK);
+    let circle: Circle = parse(circle);
+    assert_eq!(names(&circle.asked), ["lea"]);
+    assert!(circle.following.is_empty());
+    assert!(server.feed(&tom).await.is_empty());
+    let path = format!("/activities/{}/bravo", ride.id);
+    let (status, _) = server.social("PUT", &path, &tom).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        server.search(&tom, "lea").await[0].relation,
+        Relation::Asked
+    );
+    // Asking again changes nothing.
+    let (status, _) = server.social("PUT", "/social/following/lea", &tom).await;
+    assert_eq!(status, StatusCode::OK);
+    let hers = server.circle(&lea).await;
+    assert_eq!(names(&hers.requests), ["tom"]);
+    assert!(hers.followers.is_empty());
+    assert!(server.search(&lea, "to").await[0].follows_you);
+
+    // She says yes: he sees what her ride adds up to.
+    let (status, circle) = server.social("PUT", "/social/followers/tom", &lea).await;
+    assert_eq!(status, StatusCode::OK);
+    let circle: Circle = parse(circle);
+    assert_eq!(names(&circle.followers), ["tom"]);
+    assert!(circle.requests.is_empty());
+    assert_eq!(names(&server.circle(&tom).await.following), ["lea"]);
+    let feed = server.feed(&tom).await;
+    assert_eq!(feed.len(), 1);
+    assert_eq!(feed[0].id, ride.id);
+    assert_eq!(feed[0].rider.username, "lea");
+    assert_eq!(feed[0].title, "Sortie du soir");
+    assert_eq!(feed[0].bravos, Bravos::default());
+    // Not its seconds, nor its file: those stay hers.
+    for path in [
+        format!("/activities/{}", ride.id),
+        format!("/activities/{}/fit", ride.id),
+        format!("/activities/{}/bravos", ride.id),
+    ] {
+        let (status, _) = server.social("GET", &path, &tom).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // A bravo, once however many times it is given; she sees who.
+    for _ in 0..2 {
+        let (status, bravos) = server.social("PUT", &path, &tom).await;
+        assert_eq!(status, StatusCode::OK);
+        let bravos: Bravos = parse(bravos);
+        assert_eq!((bravos.count, bravos.given), (1, true));
+        assert!(bravos.who.is_empty());
+    }
+    assert_eq!(server.feed(&tom).await[0].bravos.count, 1);
+    let (status, bravos) = server
+        .social("GET", &format!("/activities/{}/bravos", ride.id), &lea)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let bravos: Bravos = parse(bravos);
+    assert_eq!((bravos.count, bravos.given), (1, false));
+    assert_eq!(names(&bravos.who), ["tom"]);
+    let (_, list) = server.social("GET", "/activities", &lea).await;
+    assert_eq!(parse::<Vec<ActivitySummary>>(list)[0].bravos, 1);
+    let (_, one) = server
+        .social("GET", &format!("/activities/{}", ride.id), &lea)
+        .await;
+    assert_eq!(parse::<ActivityDetail>(one).summary.bravos, 1);
+    // None to one's own ride.
+    let (status, body) = server.social("PUT", &path, &lea).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(code(body), Some(ErrorCode::Forbidden));
+    // Taken back.
+    let (_, bravos) = server.social("DELETE", &path, &tom).await;
+    assert_eq!(parse::<Bravos>(bravos).count, 0);
+
+    // The administrator follows nobody: nothing shows to them either.
+    assert!(server.feed(&admin).await.is_empty());
+    let (status, _) = server.social("PUT", &path, &admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // She lets him go: her rides no longer show to him.
+    let (status, _) = server.social("DELETE", "/social/followers/tom", &lea).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(server.feed(&tom).await.is_empty());
+    assert_eq!(server.circle(&tom).await, Circle::default());
+    let (status, _) = server.social("PUT", &path, &tom).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn nobody_else_is_found_nor_followed() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    for path in [
+        "/social/following/nobody",
+        "/social/following/lea",
+        "/social/followers/tom",
+        "/social/followers/nobody",
+    ] {
+        let (status, _) = server.social("PUT", path, &lea).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
+    // Nothing without a session.
+    for path in ["/social", "/social/feed", "/social/riders?q=lea"] {
+        let (status, _) = server.call("GET", path, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    // A search takes what it is given as letters: none of LIKE's own.
+    assert!(server.search(&lea, "%25%25").await.is_empty());
+    assert!(server.search(&lea, "t_m").await.is_empty());
+
+    // A rider switched off is out of every list, and so are their rides.
+    server.social("PUT", "/social/following/tom", &lea).await;
+    server.social("PUT", "/social/followers/lea", &tom).await;
+    server.keep(&tom, 2, 1_790_000_000).await;
+    assert_eq!(server.feed(&lea).await.len(), 1);
+    let tom_id = server.id_of(&admin, "tom").await;
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{tom_id}/disable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(server.feed(&lea).await.is_empty());
+    assert_eq!(server.circle(&lea).await, Circle::default());
+    assert!(server.search(&lea, "tom").await.is_empty());
+}
+
+#[tokio::test]
+async fn the_feed_goes_from_the_latest_ride_back() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let max = server.player(&admin, "max").await;
+    for who in [&lea, &max] {
+        server.social("PUT", "/social/following/tom", who).await;
+    }
+    server.social("PUT", "/social/followers/lea", &tom).await;
+    server.social("PUT", "/social/followers/max", &tom).await;
+    server.social("PUT", "/social/following/max", &lea).await;
+    server.social("PUT", "/social/followers/lea", &max).await;
+    server.keep(&tom, 1, 1_790_000_000).await;
+    server.keep(&max, 2, 1_790_003_600).await;
+    server.keep(&tom, 3, 1_790_007_200).await;
+    // Léa's own rides are not in her feed.
+    server.keep(&lea, 4, 1_790_010_800).await;
+    let feed = server.feed(&lea).await;
+    let order: Vec<(&str, i64)> = feed
+        .iter()
+        .map(|r| (r.rider.username.as_str(), r.started_at))
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("tom", 1_790_007_200),
+            ("max", 1_790_003_600),
+            ("tom", 1_790_000_000)
+        ]
+    );
+    let (_, page) = server
+        .social("GET", "/social/feed?limit=1&before=1790007200", &lea)
+        .await;
+    let page: Vec<FeedRide> = parse(page);
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].rider.username, "max");
+    // Each sees only those they follow.
+    assert_eq!(server.feed(&max).await.len(), 2);
+    assert!(server.feed(&tom).await.is_empty());
+}

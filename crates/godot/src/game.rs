@@ -562,6 +562,7 @@ impl INode3D for RustineGame {
             Screen::Activity => self.menus.look_after_strava(&self.config, now),
             _ => {}
         }
+        self.menus.look_after_people(&self.config, now);
 
         let keys = Keyboard::singleton();
         let held = [
@@ -1368,6 +1369,7 @@ impl RustineGame {
                     Field::Password => &mut m.password,
                     Field::PasswordAgain => &mut m.password_again,
                     Field::Message => &mut m.message,
+                    Field::RiderSearch => &mut m.people.query,
                 };
                 *slot = text;
             }
@@ -1495,6 +1497,26 @@ impl RustineGame {
             }
             Action::Weight(kg) => self.config.weight_kg = Some(kg),
             Action::RiderCountry(code) => self.menus.choose_country(code),
+            Action::SearchRiders => {
+                if let Some(token) = self.config.token.clone() {
+                    self.menus.search_riders(token);
+                }
+            }
+            Action::Follow(username, on) => {
+                if let Some(token) = self.config.token.clone() {
+                    self.menus.follow(token, username, on);
+                }
+            }
+            Action::LetFollow(username, on) => {
+                if let Some(token) = self.config.token.clone() {
+                    self.menus.let_follow(token, username, on);
+                }
+            }
+            Action::Bravo(id, on) => {
+                if let Some(token) = self.config.token.clone() {
+                    self.menus.bravo(token, id, on);
+                }
+            }
             Action::SaveLocker => self.menus.save_locker(&self.config),
             Action::Tab(tab) => {
                 m.settings.tab = tab;

@@ -9,8 +9,9 @@
 //! | DELETE | `/activities/{id}`       | –               | 204                            |
 //! | GET    | `/activities/{id}/fit`   | –               | the ride as a FIT file         |
 //!
-//! All of them need a session, and a rider only ever sees their own rides:
-//! somebody else's is not found. A ride is a column of numbers per thing
+//! All of them need a session, and a rider only ever sees their own rides
+//! here: somebody else's is not found. Their followers see what they add
+//! up to, and nothing more, in [`crate::social`]. A ride is a column of numbers per thing
 //! measured, one number a second, as whole numbers: a ride of three hours
 //! is half a megabyte of JSON.
 //!
@@ -276,6 +277,14 @@ pub struct ActivitySummary {
     /// Where it stands at Strava, once it was sent there or was to be.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strava: Option<Export>,
+    /// How many bravos the rider's followers gave it
+    /// ([`crate::social`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bravos: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A ride with its samples.
@@ -466,6 +475,7 @@ mod tests {
                 energy_kj: 24,
                 has_position: true,
                 strava: None,
+                bravos: 0,
             },
             samples: ride(),
         };

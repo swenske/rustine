@@ -130,6 +130,8 @@ strava_unauthorized = "Nicht gesendet: Strava kennt die Verknüpfung nicht mehr.
 strava_unreachable = "Nicht gesendet: Strava antwortet nicht."
 strava_refused = "Strava hat sie abgelehnt: {detail}"
 strava_failed = "Nicht an Strava gesendet."
+bravos = { one = "{n} Kudos", other = "{n} Kudos" }
+bravos_who = { one = "{n} Kudos: {who}", other = "{n} Kudos: {who}" }
 
 [month]
 january = "Januar"
@@ -350,6 +352,7 @@ routes = "STRECKEN"
 rides = "FAHRTEN"
 locker = "UMKLEIDE"
 requests = { one = "{n} wartet", other = "{n} warten" }
+people = "COMMUNITY"
 
 [home]
 last_route = "Deine letzte Strecke: {name}."
@@ -441,6 +444,34 @@ life = "Was entlang der Straße lebt…"
 traffic = "Die Autos…"
 placing = "Alles wird aufgestellt…"
 failed = "Diese Strecke kann nicht gefahren werden: {why}"
+
+[people]
+feed = "Ihre letzten Fahrten"
+feed_nobody = "Du folgst noch niemandem: Suche rechts nach einem Fahrer und frage, ob du ihm folgen darfst."
+feed_none = "Die, denen du folgst, sind noch nicht gefahren."
+failed = "Der Server konnte nicht antworten. Versuche es gleich noch einmal."
+requests = "Sie möchten dir folgen"
+requests_note = "Wen du annimmst, sieht die Zusammenfassung deiner Fahrten, nie ihre Einzelheiten noch ihre Strecke, und kann ihnen Kudos geben."
+accept = "Annehmen"
+refuse = "Ablehnen"
+search = "Fahrer suchen"
+search_hint = "Name oder Benutzername"
+search_go = "Suchen"
+found_none = "Niemand auf diesem Server für „{typed}“."
+follow = "Folgen"
+unfollow = "Nicht mehr folgen"
+cancel = "Anfrage zurückziehen"
+remove = "Entfernen"
+asked = "Anfrage gesendet"
+follows_you = "folgt dir"
+following = { one = "Du folgst {n} Fahrer", other = "Du folgst {n} Fahrern" }
+asked_list = { one = "{n} Anfrage wartet auf Antwort", other = "{n} Anfragen warten auf Antwort" }
+followers = { one = "{n} Fahrer folgt dir", other = "{n} Fahrer folgen dir" }
+how = "Um jemandem zu folgen, suche ihn oben: Er muss annehmen. Von deinen Fahrten wird niemandem etwas gezeigt, solange du niemanden annimmst."
+from = "{name} ({country})"
+with_power = "{ride} · {watts} W"
+bravo = "Kudos · {n}"
+bravo_given = "Kudos gegeben · {n}"
 
 [countries]
 AD = "Andorra"

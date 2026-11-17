@@ -24,7 +24,7 @@ pub(super) const SITE: &str = "https://rustine.example.org";
 pub(super) const PASSWORD: &str = "a long password";
 
 /// A server that takes new accounts.
-fn open_server() -> TestServer {
+pub(super) fn open_server() -> TestServer {
     TestServer::with(Settings {
         name: "Test".into(),
         public_url: Some(SITE.into()),

@@ -9,6 +9,7 @@ mod ground;
 mod home;
 mod locker;
 pub mod map;
+mod people;
 mod profile;
 mod rides;
 mod routes;
@@ -225,7 +226,24 @@ impl Context<'_> {
             );
         }
         if m.screen == Screen::Locker {
-            s += &format!("|{:?}|{:?}", self.config.appearance, self.config.weight_kg);
+            s += &format!(
+                "|{:?}|{:?}|{:?}",
+                self.config.appearance, self.config.weight_kg, m.country
+            );
+        }
+        if m.screen == Screen::People {
+            let p = &m.people;
+            s += &format!(
+                "|{:?}|{}|{:?}|{}|{:?}",
+                p.circle, p.circle_failed, p.feed, p.feed_failed, p.found
+            );
+        }
+        // The bar says who waits for the player's word.
+        s += &format!("|{}", m.people.requests());
+        if m.screen == Screen::Activity
+            && let Some(shown) = &m.rides.shown
+        {
+            s += &format!("|{:?}", shown.bravos);
         }
         if matches!(m.screen, Screen::Menu | Screen::Routes) {
             s += &format!(
@@ -255,9 +273,12 @@ impl Context<'_> {
         let m = self.menus;
         match m.screen {
             Screen::Routes => true,
-            Screen::Menu | Screen::Rides | Screen::Locker | Screen::Activity | Screen::Settings => {
-                m.with_account(self.demo)
-            }
+            Screen::Menu
+            | Screen::Rides
+            | Screen::People
+            | Screen::Locker
+            | Screen::Activity
+            | Screen::Settings => m.with_account(self.demo),
             _ => false,
         }
     }
@@ -590,6 +611,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
             Screen::Menu => home::home(context, actions),
             Screen::Routes => routes::routes(context, actions),
             Screen::Rides => rides::list(context, actions),
+            Screen::People => people::people(context, actions),
             Screen::Activity => rides::activity(context, actions),
             Screen::Locker => locker::locker(context, actions),
             _ => settings::settings_shell(context, actions),

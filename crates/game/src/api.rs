@@ -10,6 +10,7 @@ use rustine_net::api::{
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
 use rustine_net::routes::SharedRoute;
+use rustine_net::social::{Bravos, Circle, FeedRide, Found};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -372,6 +373,72 @@ impl Client {
             .send_empty()
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
+    }
+
+    /// Puts something in place (`on`), or takes it away, as the logged-in
+    /// player, with no word more than its address: the answer says what
+    /// it changed.
+    fn mark<T: DeserializeOwned>(&self, path: &str, token: &str, on: bool) -> Result<T, ApiError> {
+        let url = self.url(path);
+        let bearer = format!("Bearer {token}");
+        let resp = if on {
+            self.agent
+                .put(&url)
+                .header("Authorization", &bearer)
+                .header("Accept-Language", language().code())
+                .send_empty()
+        } else {
+            self.agent
+                .delete(&url)
+                .header("Authorization", &bearer)
+                .header("Accept-Language", language().code())
+                .call()
+        }
+        .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// Who the player follows and who follows them.
+    pub fn circle(&self, token: &str) -> Result<Circle, ApiError> {
+        self.get("/social", Some(token))
+    }
+
+    /// The riders of the server whose name holds what was typed.
+    pub fn search_riders(&self, token: &str, typed: &str) -> Result<Vec<Found>, ApiError> {
+        let resp = self
+            .agent
+            .get(&self.url("/social/riders"))
+            .query("q", typed)
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept-Language", language().code())
+            .call()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// Asks to follow a rider (`on`), or no longer follows them.
+    pub fn follow(&self, token: &str, username: &str, on: bool) -> Result<Circle, ApiError> {
+        self.mark(&format!("/social/following/{username}"), token, on)
+    }
+
+    /// Lets a rider who asked follow the player (`on`), or no longer.
+    pub fn let_follow(&self, token: &str, username: &str, on: bool) -> Result<Circle, ApiError> {
+        self.mark(&format!("/social/followers/{username}"), token, on)
+    }
+
+    /// The latest rides of those the player follows.
+    pub fn feed(&self, token: &str, limit: usize) -> Result<Vec<FeedRide>, ApiError> {
+        self.get(&format!("/social/feed?limit={limit}"), Some(token))
+    }
+
+    /// Gives a bravo to a ride (`on`), or takes it back.
+    pub fn bravo(&self, token: &str, id: i64, on: bool) -> Result<Bravos, ApiError> {
+        self.mark(&format!("/activities/{id}/bravo"), token, on)
+    }
+
+    /// Who gave a bravo to one of the player's rides.
+    pub fn bravos(&self, token: &str, id: i64) -> Result<Bravos, ApiError> {
+        self.get(&format!("/activities/{id}/bravos"), Some(token))
     }
 
     /// Has the server forget a ride.

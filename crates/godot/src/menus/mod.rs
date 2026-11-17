@@ -37,6 +37,8 @@ pub enum Field {
     Password,
     PasswordAgain,
     Message,
+    /// What is typed to look for a rider.
+    RiderSearch,
 }
 
 /// What the player did on a card.
@@ -94,6 +96,13 @@ pub enum Action {
     Weight(f32),
     /// The country the rider says they are from; none, they say none.
     RiderCountry(Option<&'static str>),
+    /// The community: look for riders, ask to follow one (or no longer),
+    /// let one follow (or no longer), give a ride a bravo (or take it
+    /// back).
+    SearchRiders,
+    Follow(String, bool),
+    LetFollow(String, bool),
+    Bravo(i64, bool),
     SaveLocker,
     BackToMenu,
     /// The settings: a page, a change, Strava, back.

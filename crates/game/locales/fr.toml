@@ -131,6 +131,8 @@ strava_unauthorized = "Pas envoyée : Strava ne reconnaît plus le lien. Relie t
 strava_unreachable = "Pas envoyée : Strava ne répond pas."
 strava_refused = "Strava n'en a pas voulu : {detail}"
 strava_failed = "Pas envoyée vers Strava."
+bravos = { one = "{n} bravo", other = "{n} bravos" }
+bravos_who = { one = "{n} bravo : {who}", other = "{n} bravos : {who}" }
 
 [month]
 january = "janvier"
@@ -351,6 +353,7 @@ routes = "PARCOURS"
 rides = "SORTIES"
 locker = "VESTIAIRE"
 requests = { one = "{n} en attente", other = "{n} en attente" }
+people = "COMMUNAUTÉ"
 
 [home]
 last_route = "Ton dernier parcours : {name}."
@@ -442,6 +445,34 @@ life = "Ce qui vit le long de la route…"
 traffic = "Les voitures…"
 placing = "Mise en place…"
 failed = "Ce parcours ne peut pas être roulé : {why}"
+
+[people]
+feed = "Leurs dernières sorties"
+feed_nobody = "Tu ne suis personne pour l'instant : cherche un coureur à droite et demande à le suivre."
+feed_none = "Ceux que tu suis n'ont pas encore roulé."
+failed = "Le serveur n'a pas pu répondre. Réessaie dans un instant."
+requests = "Ils demandent à te suivre"
+requests_note = "Ceux que tu acceptes voient le résumé de tes sorties, jamais leur détail ni leur trace, et peuvent leur donner un bravo."
+accept = "Accepter"
+refuse = "Refuser"
+search = "Chercher un coureur"
+search_hint = "Son nom ou son nom d'utilisateur"
+search_go = "Chercher"
+found_none = "Personne sur ce serveur pour « {typed} »."
+follow = "Suivre"
+unfollow = "Ne plus suivre"
+cancel = "Annuler la demande"
+remove = "Retirer"
+asked = "demande envoyée"
+follows_you = "te suit"
+following = { one = "Tu suis {n} coureur", other = "Tu suis {n} coureurs" }
+asked_list = { one = "{n} demande en attente de réponse", other = "{n} demandes en attente de réponse" }
+followers = { one = "{n} coureur te suit", other = "{n} coureurs te suivent" }
+how = "Pour suivre quelqu'un, cherche-le ci-dessus : il devra accepter. Rien de tes sorties n'est montré à personne tant que tu n'as accepté personne."
+from = "{name} ({country})"
+with_power = "{ride} · {watts} W"
+bravo = "Bravo · {n}"
+bravo_given = "Bravo ! · {n}"
 
 [countries]
 AD = "Andorre"

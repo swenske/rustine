@@ -153,7 +153,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
   each ride itself, so one sent twice is kept once; the samples are
   stored compressed beside what they add up to; a rider's rides are shown
-  to nobody else, administrators included (somebody else's is a 404).
+  to nobody else, administrators included (somebody else's is a 404),
+  but to the followers they accepted, and to them only what each adds up
+  to. `api/social.rs` is who follows whom (`rustine_net::social`, whole
+  journeys in `api/social_flows.rs`): to follow is to ask, and nothing of
+  a rider shows before they said yes; a follower sees a ride's summary
+  (`FeedRide`: never its seconds, its file nor where it went) and may
+  give it a bravo, whose ride it is sees who did; a rider not active,
+  oneself or unknown is a 404 alike. Members find each other by name
+  (`/social/riders`), as riding together shows their names already.
   `api/routes.rs` shares routes with the members
   (`rustine_net::routes`): an administrator sends a route file from the
   website's admin page, the server reads it as the game does
@@ -238,6 +246,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   controllers send, as the shifters' are; where back goes from each
   screen is the model's (`Menus::back`), and in a ride it asks first
   whether the ride is to end (Escape the same).
+  `menus/people.rs` is the community tab (a server that says `social`):
+  the rides of those followed with their bravos, the requests to say yes
+  or no to (counted on the tab), a search, and who follows whom; asked
+  for when the tab comes up and now and then.
   `menus/settings.rs` is where a player links Strava: the game opens the
   address the server gives only when it is Strava's own, and never sees
   a token. Its other pages are the video settings (`config::Video`, kept
@@ -378,7 +390,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   its profile across the bottom), and the menus (`menus/`, built in code from
   `rustine_game::menus`, again whenever what they show changes, the
   focus coming back to the control of the same key, `ui::FOCUS`): an
-  account's pages under a bar of tabs (home, routes, rides, locker:
+  account's pages under a bar of tabs (home, routes, rides, community,
+  locker:
   `menus/tabs.rs` in `crates/game`, `screens/bar.rs`), what comes before
   an account or stops it all in a panel in the middle, over the world
   blurred (`ui::backdrop`; not in the locker, where the rider turns),

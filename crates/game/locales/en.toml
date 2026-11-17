@@ -130,6 +130,8 @@ strava_unauthorized = "Not sent: Strava no longer knows the link. Link your acco
 strava_unreachable = "Not sent: Strava does not answer."
 strava_refused = "Strava would not have it: {detail}"
 strava_failed = "Not sent to Strava."
+bravos = { one = "{n} kudos", other = "{n} kudos" }
+bravos_who = { one = "{n} kudos: {who}", other = "{n} kudos: {who}" }
 
 [month]
 january = "January"
@@ -350,6 +352,7 @@ routes = "ROUTES"
 rides = "RIDES"
 locker = "LOCKER"
 requests = { one = "{n} waiting", other = "{n} waiting" }
+people = "COMMUNITY"
 
 [home]
 last_route = "Your last route: {name}."
@@ -441,6 +444,34 @@ life = "What lives along the road…"
 traffic = "The cars…"
 placing = "Setting it all out…"
 failed = "This route cannot be ridden: {why}"
+
+[people]
+feed = "Their latest rides"
+feed_nobody = "You follow nobody yet: look for a rider on the right and ask to follow them."
+feed_none = "Those you follow have not ridden yet."
+failed = "The server could not answer. Try again in a moment."
+requests = "They ask to follow you"
+requests_note = "Those you accept see what your rides add up to, never their detail nor their track, and can give them kudos."
+accept = "Accept"
+refuse = "Decline"
+search = "Find a rider"
+search_hint = "Their name or user name"
+search_go = "Search"
+found_none = "Nobody on this server for “{typed}”."
+follow = "Follow"
+unfollow = "Unfollow"
+cancel = "Cancel the request"
+remove = "Remove"
+asked = "request sent"
+follows_you = "follows you"
+following = { one = "You follow {n} rider", other = "You follow {n} riders" }
+asked_list = { one = "{n} request waiting for an answer", other = "{n} requests waiting for an answer" }
+followers = { one = "{n} rider follows you", other = "{n} riders follow you" }
+how = "To follow someone, look for them above: they will have to accept. Nothing of your rides is shown to anyone until you accept someone."
+from = "{name} ({country})"
+with_power = "{ride} · {watts} W"
+bravo = "Kudos · {n}"
+bravo_given = "Kudos given · {n}"
 
 [countries]
 AD = "Andorra"

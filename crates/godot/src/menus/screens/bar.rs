@@ -87,13 +87,18 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
     let lit = m.lit_tab();
     for screen in m.tabs(context.demo) {
         let caption = match screen {
-            Screen::Menu => t("bar.home"),
-            Screen::Routes => t("bar.routes"),
-            Screen::Rides => t("bar.rides"),
-            _ => t("bar.locker"),
+            Screen::Menu => t("bar.home").to_string(),
+            Screen::Routes => t("bar.routes").to_string(),
+            Screen::Rides => t("bar.rides").to_string(),
+            // Who waits for the player's word shows on the tab.
+            Screen::People => match m.people.requests() {
+                0 => t("bar.people").to_string(),
+                n => format!("{}  ·  {n}", t("bar.people")),
+            },
+            _ => t("bar.locker").to_string(),
         };
         bar.add_child(&tab(
-            caption,
+            &caption,
             lit == Some(screen),
             actions,
             Action::Go(screen),

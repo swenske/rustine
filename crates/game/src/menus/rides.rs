@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use directories::{ProjectDirs, UserDirs};
 use rustine_net::activity::{ActivityDetail, ActivitySummary, Samples, Source, fit};
 use rustine_net::connections::{Export, ExportError, ExportState};
+use rustine_net::social::Bravos;
 
 use super::settings::strava_page;
 use super::{Menus, Reply, Screen};
@@ -75,6 +76,9 @@ pub struct Shown {
     pub confirm: bool,
     /// Where its file was saved.
     pub notice: Option<String>,
+    /// Who gave it a bravo, once the server said (only asked for a ride
+    /// that has some).
+    pub bravos: Option<Bravos>,
     /// When to ask again where it stands at Strava, while it is on its
     /// way there.
     next_look: f64,
@@ -88,6 +92,7 @@ impl Shown {
             failed: None,
             confirm: false,
             notice: None,
+            bravos: None,
             next_look: 0.0,
         }
     }
@@ -162,7 +167,12 @@ pub fn week(rides: &[ActivitySummary], now: i64) -> Week {
 
 /// A ride's day, as a line of the list says it.
 pub fn day(ride: &ActivitySummary) -> String {
-    let at = started(ride);
+    day_of(ride.started_at, ride.utc_offset_s)
+}
+
+/// The day of a ride started at `started_at`, `utc_offset_s` east of UTC.
+pub fn day_of(started_at: i64, utc_offset_s: Option<i32>) -> String {
+    let at = started_at_on(started_at, utc_offset_s);
     tr!("activity.day", day = at.day, month = month(&at))
 }
 
@@ -187,10 +197,12 @@ pub fn failure(export: &Export) -> String {
 
 /// When a ride started, on the clock it was ridden by.
 fn started(ride: &ActivitySummary) -> clock::Shown {
-    let offset = ride
-        .utc_offset_s
-        .unwrap_or_else(|| clock::local_offset_s(ride.started_at));
-    clock::shown(ride.started_at, offset)
+    started_at_on(ride.started_at, ride.utc_offset_s)
+}
+
+fn started_at_on(started_at: i64, utc_offset_s: Option<i32>) -> clock::Shown {
+    let offset = utc_offset_s.unwrap_or_else(|| clock::local_offset_s(started_at));
+    clock::shown(started_at, offset)
 }
 
 fn month(at: &clock::Shown) -> &'static str {
@@ -199,21 +211,40 @@ fn month(at: &clock::Shown) -> &'static str {
 
 /// A ride in a line of the menu: its day, how far, how long, how high.
 pub fn brief(ride: &ActivitySummary) -> String {
-    let at = started(ride);
-    let day = tr!("activity.day", day = at.day, month = month(&at));
-    let km = number(f64::from(ride.distance_m) / 1000.0, 1);
-    let time = clock::span(ride.moving_s);
-    if ride.climb_m >= 1.0 {
+    brief_of(&day(ride), ride.distance_m, ride.moving_s, ride.climb_m)
+}
+
+/// A ride's day, how far, how long, how high, in a line.
+pub fn brief_of(day: &str, distance_m: f32, moving_s: u32, climb_m: f32) -> String {
+    let km = number(f64::from(distance_m) / 1000.0, 1);
+    let time = clock::span(moving_s);
+    if climb_m >= 1.0 {
         tr!(
             "menu.ride_detail_climb",
             day = day,
             km = km,
             time = time,
-            climb = format!("{:.0}", ride.climb_m)
+            climb = format!("{climb_m:.0}")
         )
     } else {
         tr!("menu.ride_detail", day = day, km = km, time = time)
     }
+}
+
+/// The bravos the rider's followers gave a ride, and, once the server
+/// said, who: none without any.
+pub fn bravos_line(shown: &Shown) -> Option<String> {
+    let count = shown.summary.bravos;
+    if count == 0 {
+        return None;
+    }
+    Some(match &shown.bravos {
+        Some(bravos) if !bravos.who.is_empty() => {
+            let who: Vec<&str> = bravos.who.iter().map(|r| r.display_name.as_str()).collect();
+            trn!("activity.bravos_who", bravos.count, who = who.join(", "))
+        }
+        _ => trn!("activity.bravos", count),
+    })
 }
 
 /// The day and the time a ride started, and what its power came from.
@@ -602,6 +633,7 @@ pub fn preview() -> Rides {
             energy_kj: totals.energy_kj,
             has_position: samples.has_position(),
             strava: None,
+            bravos: 0,
         }
     };
     // Shorter ones, and one on the track: no hill there.
@@ -699,7 +731,27 @@ mod tests {
             energy_kj: 703,
             has_position: true,
             strava: None,
+            bravos: 0,
         }
+    }
+
+    #[test]
+    fn a_ride_says_its_bravos_and_who_gave_them() {
+        let mut shown = Shown::new(ride());
+        assert_eq!(bravos_line(&shown), None);
+        shown.summary.bravos = 2;
+        assert_eq!(bravos_line(&shown).as_deref(), Some("2 bravos"));
+        let who = |name: &str| rustine_net::social::Rider {
+            username: name.to_lowercase(),
+            display_name: name.to_string(),
+            country: None,
+        };
+        shown.bravos = Some(Bravos {
+            count: 2,
+            given: false,
+            who: vec![who("Léa"), who("Tom")],
+        });
+        assert_eq!(bravos_line(&shown).as_deref(), Some("2 bravos : Léa, Tom"));
     }
 
     #[test]

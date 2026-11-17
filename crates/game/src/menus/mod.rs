@@ -8,6 +8,7 @@
 
 pub mod account;
 pub mod locker;
+pub mod people;
 pub mod rides;
 pub mod routes;
 pub mod settings;
@@ -26,6 +27,7 @@ use rustine_net::api::{
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{Instance, validate_url};
 use rustine_net::rules::{self, PasswordError, UsernameError};
+use rustine_net::social::{self, Bravos, Circle, FeedRide};
 use rustine_net::version::Version;
 use tracing::warn;
 
@@ -67,6 +69,9 @@ pub enum Screen {
     Routes,
     /// The rider's rides, the latest first.
     Rides,
+    /// The riders of the server: who the player follows, who follows
+    /// them, and the latest rides of those followed.
+    People,
     /// The Vestiaire: the rider's colours and the cyclist's weight.
     Locker,
     /// One of the rider's rides, looked at closely.
@@ -115,6 +120,16 @@ pub enum Reply {
     /// The way to Strava, to link an account there.
     LinkStarted(Result<LinkStart, ApiError>),
     Unlinked(Result<(), ApiError>),
+    /// Who the player follows and who follows them.
+    Circle(Result<Circle, ApiError>),
+    /// The latest rides of those followed.
+    Feed(Result<Vec<FeedRide>, ApiError>),
+    /// The riders found for what was typed.
+    Found(String, Result<Vec<social::Found>, ApiError>),
+    /// A ride of the feed was given a bravo, or no longer.
+    Bravo(i64, Result<Bravos, ApiError>),
+    /// Who gave a bravo to one of the player's rides.
+    Bravos(i64, Result<Bravos, ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -173,6 +188,8 @@ pub struct Menus {
     pub rides: rides::Rides,
     /// Where rides go on to, as far as the server said.
     pub settings: settings::Settings,
+    /// The riders of the server, as far as it said.
+    pub people: people::People,
     /// The call the screen waits for: one at a time.
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
     /// Calls nothing waits for: their answers change what a screen shows
@@ -362,7 +379,7 @@ impl Menus {
 
     /// Opens a ride of the list, and asks for its seconds.
     pub fn open_ride(&mut self, ride: ActivitySummary, token: Option<String>) {
-        let (server, id) = (self.server.clone(), ride.id);
+        let (server, id, bravos) = (self.server.clone(), ride.id, ride.bravos);
         self.rides.shown = Some(rides::Shown::new(ride));
         if matches!(self.screen, Screen::Menu | Screen::Rides) {
             self.rides.back = Some(self.screen);
@@ -370,6 +387,12 @@ impl Menus {
         self.error = None;
         self.screen = Screen::Activity;
         if let Some(token) = token {
+            if bravos > 0 {
+                let (server, token) = (server.clone(), token.clone());
+                self.run_quietly(move || {
+                    Reply::Bravos(id, Client::new(&server).bravos(&token, id))
+                });
+            }
             self.run_quietly(move || {
                 Reply::Ride(id, Client::new(&server).activity(&token, id).map(Box::new))
             });
@@ -394,6 +417,7 @@ impl Menus {
     pub fn forget_session(&mut self) {
         self.quiet.clear();
         self.settings = settings::Settings::default();
+        self.people = people::People::default();
         self.rides = rides::Rides {
             sent_seen: self.rides.sent_seen,
             ..Default::default()
@@ -493,6 +517,10 @@ impl Menus {
             self.fetch_rides(token.clone());
             self.fetch_connections(token.clone());
             recorder.send_waiting(server, token, username);
+        }
+        // Who asks to follow the player shows on the bar.
+        if self.social() {
+            self.fetch_circle(token.clone());
         }
     }
 
@@ -645,6 +673,43 @@ impl Menus {
                 warn!("connections: {}", e.message());
                 self.settings.failed = self.settings.connections.is_none();
             }
+            Reply::Circle(Ok(circle)) => self.circle_changed(circle, config.token.clone()),
+            Reply::Circle(Err(e)) => {
+                warn!("circle: {}", e.message());
+                self.people.circle_failed = self.people.circle.is_none();
+                if self.screen == Screen::People {
+                    self.error = Some(e.message());
+                }
+            }
+            Reply::Feed(Ok(feed)) => {
+                self.people.feed = Some(feed);
+                self.people.feed_failed = false;
+            }
+            Reply::Feed(Err(e)) => {
+                warn!("feed: {}", e.message());
+                self.people.feed_failed = self.people.feed.is_none();
+            }
+            // What was looked for before what is typed now is nobody's.
+            Reply::Found(typed, Ok(found)) => {
+                if typed == self.people.query.trim() {
+                    self.people.found = Some((typed, found));
+                }
+            }
+            Reply::Found(_, Err(e)) => warn!("search: {}", e.message()),
+            Reply::Bravo(id, Ok(bravos)) => self.bravo_given(id, bravos),
+            Reply::Bravo(_, Err(e)) => {
+                if self.screen == Screen::People {
+                    self.error = Some(e.message());
+                }
+            }
+            Reply::Bravos(id, answer) => {
+                if let (Some(shown), Ok(bravos)) = (
+                    self.rides.shown.as_mut().filter(|s| s.summary.id == id),
+                    answer,
+                ) {
+                    shown.bravos = Some(bravos);
+                }
+            }
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
             Reply::Unlinked(Ok(())) => {
                 if let Some(connections) = &mut self.settings.connections {
@@ -683,7 +748,7 @@ impl Menus {
 
 /// Screens that otherwise take a server and an account in the right
 /// state to reach, to look at them (`--preview`, development builds):
-/// `locker`, `routes`, `video`, `trainer`, `home` (or `rides`), `ride-end`,
+/// `locker`, `people`, `routes`, `video`, `trainer`, `home` (or `rides`), `ride-end`,
 /// `rides-list`, `activity`, `settings`, `settings-new`,
 /// `settings-video`, `directory`, `register`, `unverified`, `pending`.
 /// Says whether it was one.
@@ -757,6 +822,19 @@ impl Menus {
                     "activity" => Screen::Activity,
                     _ => Screen::Settings,
                 };
+            }
+            "people" => {
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.people = people::preview();
+                self.screen = Screen::People;
             }
             "directory" => {
                 let instance = |handle: &str, name: &str, description: &str| Instance {

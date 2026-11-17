@@ -10,6 +10,7 @@ pub mod directory;
 pub mod ride;
 pub mod routes;
 pub mod rules;
+pub mod social;
 pub mod version;
 
 /// Port a Rustine server listens on unless told otherwise.
