@@ -273,7 +273,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   once to the files of games up to 0.31, which opened a window
   (`whole_screen_given`, the one field whose absence is not a first
   start's); `--screenshot` keeps a window of 1600×900 unless `--size`
-  says otherwise. The menus and the HUD are drawn for a window 1080
+  says otherwise. The mouse's pointer hides after three seconds
+  still. The menus and the HUD are drawn for a window 1080
   pixels high, larger on a taller one (`window::ui_scale`). The
   pages are looked at with `--preview video` and `--preview trainer`,
   a way of making the picture with a `"video": {…}` in the

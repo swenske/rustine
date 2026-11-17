@@ -20,9 +20,11 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
 use godot::classes::base_material_3d::Flags;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
+use godot::classes::input::MouseMode;
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey, InputMap,
-    MeshInstance3D, Node3D, Os, RenderingServer, StandardMaterial3D,
+    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey,
+    InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D, Os,
+    RenderingServer, StandardMaterial3D,
 };
 use godot::global::{Error, Key};
 use godot::prelude::*;
@@ -93,6 +95,9 @@ const LOADING_FRAME: Duration = Duration::from_millis(12);
 const WARM_UP_FRAME: Duration = Duration::from_millis(4);
 /// How often the log says what the devices read, seconds.
 const READINGS_EVERY_S: f32 = 10.0;
+/// How long the mouse's pointer stays shown once the mouse stops, seconds:
+/// a player on the bike rides with the Ride's buttons, not the mouse.
+const POINTER_HIDES_AFTER_S: f32 = 3.0;
 
 #[derive(GodotClass)]
 #[class(base = Node3D)]
@@ -180,6 +185,10 @@ pub struct RustineGame {
     inspect_asks: Vec<Ask>,
     /// When the log last said what the devices read.
     readings_at: f32,
+    /// When the mouse last moved or clicked (`seconds`), and whether its
+    /// pointer is hidden since.
+    mouse_at: f32,
+    pointer_hidden: bool,
     /// The graphics card, as its driver names it.
     gpu: String,
 }
@@ -242,6 +251,8 @@ impl INode3D for RustineGame {
             inspection: None,
             inspect_asks: Vec::new(),
             readings_at: 0.0,
+            mouse_at: 0.0,
+            pointer_hidden: false,
             gpu: String::new(),
         }
     }
@@ -403,6 +414,19 @@ impl INode3D for RustineGame {
     /// on a page where nothing has the focus gives it to the page's first
     /// choice, rather than moving it.
     fn input(&mut self, event: Gd<InputEvent>) {
+        // The mouse moves or clicks: its pointer is back. A motion of
+        // nothing (which hiding the pointer may make) is no move.
+        let moved = match event.clone().try_cast::<InputEventMouseMotion>() {
+            Ok(motion) => motion.get_relative() != Vector2::ZERO,
+            Err(event) => event.try_cast::<InputEventMouseButton>().is_ok(),
+        };
+        if moved {
+            self.mouse_at = self.seconds;
+            if self.pointer_hidden {
+                self.pointer_hidden = false;
+                Keyboard::singleton().set_mouse_mode(MouseMode::VISIBLE);
+            }
+        }
         let arrow = ["ui_up", "ui_down", "ui_left", "ui_right"]
             .iter()
             .any(|action| event.is_action_pressed_ex(*action).allow_echo(true).done());
@@ -484,6 +508,11 @@ impl INode3D for RustineGame {
         let dt = (delta as f32).min(0.1);
         self.seconds += delta as f32;
         let now = f64::from(self.seconds);
+        // A mouse left alone: its pointer goes, until it moves again.
+        if !self.pointer_hidden && self.seconds - self.mouse_at > POINTER_HIDES_AFTER_S {
+            self.pointer_hidden = true;
+            Keyboard::singleton().set_mouse_mode(MouseMode::HIDDEN);
+        }
         self.devices.drain(now);
 
         // What the player did on the menus, and what the server answered.
