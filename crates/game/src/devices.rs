@@ -39,8 +39,9 @@ pub struct Devices {
     pub trainer: Option<String>,
     pub controllers: Vec<String>,
     pub heart_strap: Option<String>,
-    /// The heart rate monitor is connected but gives no heart rate: a
-    /// watch not broadcasting it, as far as the game can tell.
+    /// The heart rate monitor gave no heart rate, or stopped, and was let
+    /// go: a watch not broadcasting it, as far as the game can tell. Until
+    /// a heart rate comes again.
     pub heart_silent: bool,
     power_w: Option<(f64, f32)>,
     cadence_rpm: Option<(f64, f32)>,
@@ -192,10 +193,7 @@ impl Devices {
                         self.trainer = Some(device.name)
                     }
                     DeviceKind::ZwiftController(t) => self.controllers.push(t.label().to_string()),
-                    DeviceKind::HeartRate => {
-                        self.heart_strap = Some(device.name);
-                        self.heart_silent = false;
-                    }
+                    DeviceKind::HeartRate => self.heart_strap = Some(device.name),
                 }
             }
             Event::Disconnected { device } => {
@@ -213,10 +211,7 @@ impl Devices {
                         let held = self.ride.values().fold(0, |all, s| all | s.pressed);
                         self.buttons.feed(held, now);
                     }
-                    DeviceKind::HeartRate => {
-                        self.heart_strap = None;
-                        self.heart_silent = false;
-                    }
+                    DeviceKind::HeartRate => self.heart_strap = None,
                 }
             }
             Event::Trainer(d) => {
@@ -292,6 +287,9 @@ mod tests {
             0.0,
         );
         assert!(!devices.heart_silent);
+        devices.take(Event::HeartRate { bpm: 56 }, 1.0);
+        // It stops (an activity started on the watch): said, then let go,
+        // and still said once connected again, until a heart rate comes.
         devices.take(
             Event::Silent {
                 device: watch.clone(),
@@ -299,19 +297,23 @@ mod tests {
             30.0,
         );
         assert!(devices.heart_silent);
-        assert_eq!(devices.heart_strap.as_deref(), Some("fenix 6X Sapphire"));
-        // Its first heart rate: no longer.
-        devices.take(Event::HeartRate { bpm: 118 }, 31.0);
-        assert!(!devices.heart_silent);
-        assert_eq!(devices.heart_rate(31.5), Some(118));
-        // Silent again, then gone: nothing left to say.
         devices.take(
-            Event::Silent {
+            Event::Disconnected {
                 device: watch.clone(),
             },
-            60.0,
+            30.0,
         );
-        devices.take(Event::Disconnected { device: watch }, 61.0);
-        assert!(!devices.heart_silent && devices.heart_strap.is_none());
+        assert!(devices.heart_silent && devices.heart_strap.is_none());
+        assert_eq!(devices.heart_rate(30.0), None);
+        devices.take(
+            Event::Connected {
+                device: watch.clone(),
+            },
+            45.0,
+        );
+        assert!(devices.heart_silent);
+        devices.take(Event::HeartRate { bpm: 118 }, 46.0);
+        assert!(!devices.heart_silent);
+        assert_eq!(devices.heart_rate(46.5), Some(118));
     }
 }

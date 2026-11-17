@@ -229,7 +229,7 @@ bluetooth_starting = "Bluetooth: starting…"
 connected = "Connected: {name}"
 disconnected = "Disconnected: {name}"
 heart_silent = "no reading"
-heart_silent_hint = "Nothing comes from the heart rate monitor: on a watch, turn on heart rate broadcasting."
+heart_silent_hint = "Nothing comes from the heart rate monitor: on a watch, heart rate broadcasting must be on, and stay on during an activity started on the watch."
 
 [register]
 title = "Create an account"

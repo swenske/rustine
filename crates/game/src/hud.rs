@@ -112,6 +112,8 @@ pub struct Hud {
     pub others: Others,
     /// The Ride's controllers are asleep: what to do.
     pub controllers_asleep: Option<String>,
+    /// The heart rate monitor gives no heart rate: what to do.
+    pub heart_silent: Option<String>,
     /// The place just entered, as a road sign would say it.
     pub place: Option<String>,
     pub profile: Option<Profile>,
@@ -232,6 +234,9 @@ impl Hud {
             others: others(session, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
                 .then(|| t("hud.controllers_asleep").to_string()),
+            heart_silent: devices
+                .heart_silent
+                .then(|| t("devices.heart_silent_hint").to_string()),
             place: route.and(place).map(str::to_string),
             profile: route.map(|route| profile(route, session)),
             map: route.and_then(|route| map(route, session, presence)),

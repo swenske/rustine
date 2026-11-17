@@ -42,9 +42,11 @@ pub enum Event {
     HeartRate {
         bpm: u16,
     },
-    /// A heart rate monitor that is connected but gives no heart rate,
-    /// even when asked again ([`SILENT`] each time): a watch that is not
-    /// broadcasting, as far as one can tell from here.
+    /// A heart rate monitor that is connected but gives no heart rate, or
+    /// no longer, even when asked again ([`SILENT`] each time): a watch
+    /// that does not broadcast it (or stopped when an activity started on
+    /// it), as far as one can tell from here. It is let go just after, to
+    /// be connected afresh when it is seen again.
     Silent {
         device: Device,
     },
@@ -176,8 +178,9 @@ const SCAN: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(10);
 /// How long a stopping feed gives its trainer to be handed back.
 const HAND_BACK: Duration = Duration::from_secs(3);
-/// How long a heart rate monitor may say nothing once subscribed to:
-/// once, and it is asked again; twice, and it is said to be silent.
+/// How long a heart rate monitor may say nothing, a heart rate coming
+/// every second: once, and it is asked again; twice, and it is said to be
+/// silent, and let go.
 pub const SILENT: Duration = Duration::from_secs(15);
 
 /// A characteristic as a status says it: its name when Rustine reads it,
@@ -428,8 +431,9 @@ async fn attach(
     let tx = tx.clone();
     let closed = closed.clone();
     let from = device.address;
-    // A heart rate monitor is watched until its first heart rate.
-    let mut watched = heart
+    // A heart rate monitor is watched for as long as it is connected: a
+    // watch can stop broadcasting and stay connected.
+    let watched = heart
         .filter(|_| device.kind == DeviceKind::HeartRate)
         .map(|c| (p.clone(), device.clone(), c));
     tokio::spawn(async move {
@@ -445,8 +449,9 @@ async fn attach(
                             // Asked again: a subscription a device let pass.
                             asked_again = true;
                             let _ = tx.send(Event::Status(format!(
-                                "Bluetooth: {}: no heart rate yet, asking again",
-                                device.name
+                                "Bluetooth: {}: no heart rate for {} s, asking again",
+                                device.name,
+                                SILENT.as_secs()
                             )));
                             let _ = peripheral.unsubscribe(heart).await;
                             if let Err(e) = peripheral.subscribe(heart).await {
@@ -458,11 +463,13 @@ async fn attach(
                             continue;
                         }
                         Err(_) => {
+                            // Said, and let go: connected afresh when it
+                            // is seen again.
                             let _ = tx.send(Event::Silent {
                                 device: device.clone(),
                             });
-                            watched = None;
-                            continue;
+                            let _ = peripheral.disconnect().await;
+                            break;
                         }
                     }
                 }
@@ -470,7 +477,7 @@ async fn attach(
             };
             let Some(n) = next else { break };
             if n.uuid == sensors::HEART_RATE_MEASUREMENT {
-                watched = None;
+                asked_again = false;
             }
             let now_s = start.elapsed().as_secs_f64();
             if options.raw {

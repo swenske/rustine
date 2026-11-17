@@ -1,3 +1,3 @@
 On roule maintenant à plusieurs sur tous les parcours, plus seulement au vélodrome. Nouvel onglet Communauté : suis d'autres coureurs (ils acceptent d'abord), vois leurs sorties et donne-leur un bravo ; dans le vestiaire, dis de quel pays tu es.
 Sur les fleuves, des péniches qui naviguent et d'autres à quai, et l'été en journée des bateaux à moteur et des jet-skis.
-Un bouton « Importer dans Garmin Connect » sur l'écran d'une sortie. Au premier lancement, le home-trainer suit la pente de la route, à 50 %. Un cardio connecté qui ne donne rien est signalé, avec quoi faire.
+Un bouton « Importer dans Garmin Connect » sur l'écran d'une sortie. Au premier lancement, le home-trainer suit la pente de la route, à 50 %. Un cardio qui cesse de transmettre est relancé, puis signalé avec quoi faire.

@@ -513,9 +513,15 @@ impl HudView {
         floor -= wanted.y;
         self.bottom
             .set_position(Vector2::new((size.x - wanted.x) / 2.0, floor));
-        self.asleep.set_visible(hud.controllers_asleep.is_some());
-        if let Some(text) = &hud.controllers_asleep {
-            self.asleep_text.set_text(text);
+        // What to do about the devices, one above the other.
+        let hints: Vec<&str> = [&hud.controllers_asleep, &hud.heart_silent]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        self.asleep.set_visible(!hints.is_empty());
+        if !hints.is_empty() {
+            self.asleep_text.set_text(&hints.join("\n"));
             let wanted = fit(&mut self.asleep);
             self.asleep.set_position(Vector2::new(
                 (size.x - wanted.x) / 2.0,

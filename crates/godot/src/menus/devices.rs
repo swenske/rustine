@@ -73,7 +73,7 @@ impl DevicesView {
         // A heart rate monitor that gives none: said on its line, and what
         // to do in place of the status.
         let silent = devices.heart_silent && devices.heart_strap.is_some();
-        let status = if silent {
+        let status = if devices.heart_silent {
             t("devices.heart_silent_hint").to_string()
         } else {
             devices.status.clone()

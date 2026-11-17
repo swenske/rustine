@@ -230,7 +230,7 @@ bluetooth_starting = "Bluetooth : démarrage…"
 connected = "Connecté : {name}"
 disconnected = "Déconnecté : {name}"
 heart_silent = "aucune mesure"
-heart_silent_hint = "Rien ne vient du cardio : sur une montre, active la diffusion de la fréquence cardiaque."
+heart_silent_hint = "Rien ne vient du cardio : sur une montre, la diffusion de la fréquence cardiaque doit être active, et le rester pendant une activité lancée sur la montre."
 
 [register]
 title = "Créer un compte"

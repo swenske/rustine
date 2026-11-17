@@ -229,7 +229,7 @@ bluetooth_starting = "Bluetooth: startet…"
 connected = "Verbunden: {name}"
 disconnected = "Getrennt: {name}"
 heart_silent = "keine Messung"
-heart_silent_hint = "Vom Pulsmesser kommt nichts: Schalte auf einer Uhr das Senden der Herzfrequenz ein."
+heart_silent_hint = "Vom Pulsmesser kommt nichts: Auf einer Uhr muss das Senden der Herzfrequenz eingeschaltet sein und auch während einer auf der Uhr gestarteten Aktivität bleiben."
 
 [register]
 title = "Konto anlegen"
