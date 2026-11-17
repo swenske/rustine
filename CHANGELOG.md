@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.33.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.32.0...v0.33.0) (2026-11-17)
+
+### Features
+
+* a map of the route beside its profile and while riding, a picture of road or gravel ([0ddd5f9](https://gitlab.sw-servers.net/swenske/rustine/commit/0ddd5f9268fa50efec313f2132662b8ec5aee2ed))
+
+### Bug Fixes
+
+* a road goes under a motorway rather than across it ([152dfb6](https://gitlab.sw-servers.net/swenske/rustine/commit/152dfb61fc6f7a2fd95a5995b79ef106d1ee9540))
+* the devices stay in their place, the bar's buttons whole under the mouse ([52f4e88](https://gitlab.sw-servers.net/swenske/rustine/commit/52f4e8838b6ac68b43a7823a8caf55d4cc9d69a0))
+
 ## [0.32.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.31.0...v0.32.0) (2026-11-16)
 
 ### Features
