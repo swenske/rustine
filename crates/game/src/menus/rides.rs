@@ -390,6 +390,20 @@ fn save(detail: &ActivityDetail, position: bool) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// What the ride's screen says once its file is written: where it is; for
+/// Garmin Connect, which file to drop onto its import page.
+fn written(path: &Path, for_garmin: bool) -> String {
+    if for_garmin {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        tr!("activity.garmin_ready", file = name)
+    } else {
+        tr!("activity.saved", file = path.display())
+    }
+}
+
 /// What the ride's screen offers about Strava.
 pub enum StravaLine {
     /// The server has no application there.
@@ -469,8 +483,19 @@ impl Menus {
         }
     }
 
-    /// Writes the ride's file; says where its folder is, to show it.
+    /// Writes the ride's file; says where it is, to show it.
     pub fn save_ride(&mut self) -> Option<PathBuf> {
+        self.write_ride(false)
+    }
+
+    /// Writes the ride's file for Garmin Connect, which offers no other way
+    /// in than its import page: says where it is, to show it beside that
+    /// page, and which file to drop there.
+    pub fn ride_to_garmin(&mut self) -> Option<PathBuf> {
+        self.write_ride(true)
+    }
+
+    fn write_ride(&mut self, for_garmin: bool) -> Option<PathBuf> {
         let position = self.settings.with_position();
         let saved = self
             .rides
@@ -482,9 +507,9 @@ impl Menus {
             Some(Ok(path)) => {
                 self.error = None;
                 if let Some(shown) = &mut self.rides.shown {
-                    shown.notice = Some(tr!("activity.saved", file = path.display()));
+                    shown.notice = Some(written(&path, for_garmin));
                 }
-                path.parent().map(Path::to_path_buf)
+                Some(path)
             }
             Some(Err(why)) => {
                 self.error = Some(tr!("activity.save_failed", detail = why));
@@ -829,5 +854,16 @@ mod tests {
             [120, 120, 120, 120, 125, 125]
         );
         assert_eq!(beats(&[0, 0]), [0, 0]);
+    }
+
+    #[test]
+    fn a_file_for_garmin_says_which_to_drop_onto_its_page() {
+        let path = Path::new("/home/someone/Downloads/rustine-2026-11-17-1830.fit");
+        let garmin = written(path, true);
+        assert!(
+            garmin.contains("rustine-2026-11-17-1830.fit") && garmin.contains("Garmin Connect")
+        );
+        assert!(!garmin.contains("/home/someone"));
+        assert!(written(path, false).contains("/home/someone/Downloads"));
     }
 }

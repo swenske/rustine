@@ -33,6 +33,7 @@ use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
 use rustine_game::lap_board::{LapBoard, lap_of};
+use rustine_game::menus::rides::GARMIN_IMPORT;
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
 use rustine_game::menus::tabs::Back;
@@ -1535,8 +1536,14 @@ impl RustineGame {
                 }
             }
             Action::SaveRide => {
-                if let Some(dir) = m.save_ride() {
-                    logfile::show(&dir);
+                if let Some(file) = m.save_ride() {
+                    logfile::point_at(&file);
+                }
+            }
+            Action::ToGarmin => {
+                if let Some(file) = m.ride_to_garmin() {
+                    logfile::point_at(&file);
+                    open_page(GARMIN_IMPORT);
                 }
             }
             Action::Open(url) => open_page(url),

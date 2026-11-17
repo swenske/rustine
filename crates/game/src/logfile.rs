@@ -94,6 +94,27 @@ pub fn open_dir() {
     }
 }
 
+/// Shows a file in the system's file manager: selected in its folder on
+/// Windows, its folder elsewhere.
+pub fn point_at(file: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Explorer wants `/select,"path"` as it is, quotes inside.
+        let select = format!("/select,\"{}\"", file.display());
+        if let Err(e) = std::process::Command::new("explorer")
+            .raw_arg(select)
+            .spawn()
+        {
+            warn!("cannot show {}: {e}", file.display());
+        }
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = file.parent() {
+        show(dir);
+    }
+}
+
 /// Shows a directory in the system's file manager.
 pub fn show(dir: &std::path::Path) {
     let program = if cfg!(windows) {

@@ -8,7 +8,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::clock;
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::rides::{
-    Chart, GARMIN_IMPORT, Latest, STRAVA_IMPORT, StravaLine, day, figures, headline, waiting,
+    Chart, Latest, STRAVA_IMPORT, StravaLine, day, figures, headline, waiting,
 };
 
 use super::super::Action;
@@ -177,6 +177,14 @@ pub fn activity(context: &Context, actions: &Actions) -> Shell {
     );
     save.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
     r.add_child(&save);
+    // Garmin Connect takes rides only from its import page: the file
+    // written, shown, and that page opened, at once.
+    r.add_child(&button(
+        t("activity.to_garmin"),
+        shown.detail.is_some(),
+        actions,
+        Action::ToGarmin,
+    ));
     b.add_child(&r);
     // Where the file went, once it has; until then, what it is for.
     muted(
@@ -185,12 +193,6 @@ pub fn activity(context: &Context, actions: &Actions) -> Shell {
     );
     if shown.notice.is_some() {
         let mut r = row();
-        r.add_child(&link(
-            t("activity.import_garmin"),
-            14,
-            actions,
-            Action::Open(GARMIN_IMPORT),
-        ));
         r.add_child(&link(
             t("activity.import_strava"),
             14,

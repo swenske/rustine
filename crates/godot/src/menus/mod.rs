@@ -111,6 +111,9 @@ pub enum Action {
     SendStrava,
     ViewStrava,
     SaveRide,
+    /// The ride's file written, shown, and Garmin Connect's import page
+    /// opened.
+    ToGarmin,
     Open(&'static str),
     /// The update: install it (again), later, start the new game, or
     /// offer again the one put off.
