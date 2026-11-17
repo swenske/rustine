@@ -81,7 +81,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Reading a route also puts right what a file says that is not to be
   drawn as said (trees on a way, in water or in a house, `tidy.rs`, the
   importer keeping them off the same; side roads that
-  stop short of the road, `junction.rs`), and works out what everything
+  stop short of the road, `junction.rs`: carried on to it straight, or
+  the shortest way when straight on runs beside it; one that ends on its
+  shoulder or its pavement whatever it joins, which is where two streets
+  meet the route's: none is left without its mouth, and no pavement runs
+  across a street), and works out what everything
   placed along the road goes by: what kind of road it is and how wide
   (`Profile`, said by the file or two lanes), where another way opens
   onto it (`Mouth`), and the strips beside it (`Route::beside`: one for a
@@ -273,7 +277,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   are made, on a profile of their own (`way_line`: level across, the
   ground's height smoothed along, never under the ground), with a bank
   where they stand above it; cars and riders on them follow the same
-  profile. Power lines are cut where they leave the world, hang from
+  profile. A track or a path stops at the edge of the route's road and of
+  the other roads, square to the edge, and goes on beyond them; nothing
+  of it lies on a road. Power lines are cut where they leave the world, hang from
   pylons whose arms are across the line, sag between them and keep clear
   of the ground; a pylon the data leaves out is never set on a road.
   `bridge.rs` holds up the road where the route says it is on a bridge:

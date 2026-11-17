@@ -93,6 +93,10 @@ pub struct Args {
     /// bridge from the bank.
     #[arg(long, hide = true)]
     pub aside: bool,
+    /// Look down at the road from just above the rider: to see how the
+    /// other ways meet it.
+    #[arg(long, hide = true)]
+    pub above: bool,
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,

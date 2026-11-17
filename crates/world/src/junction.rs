@@ -49,6 +49,9 @@ const UNDER_M: f32 = 6.5;
 const SHORT_M: f32 = 12.0;
 /// No mouth opens more of the road's edge than this, metres.
 const WIDEST_M: f32 = 24.0;
+/// A side way that ends within this of the road's middle, heading for it
+/// but not straight at it, joins it the shortest way.
+const NEAR_M: f32 = 8.0;
 
 /// The ways that can open onto the road: roads, tracks and paths that lie
 /// on the ground. A bridge passes over, a stream under.
@@ -123,32 +126,46 @@ pub(crate) fn tidy(route: &mut Route) {
             let Some(ahead) = unit([end[0] - before[0], end[1] - before[1]]) else {
                 continue;
             };
-            // Short of the road, heading for it, and joined to nothing.
+            // Short of the road, heading for it, and joined to nothing;
+            // or ending on its shoulder or its pavement, whatever it is
+            // joined to (where two streets meet the route's, the data's
+            // crossing is a step off the middle of its road, as the route
+            // has it).
             let heading_in = -(ahead[0] * away[0] + ahead[1] * away[1]);
             let joined = ends
                 .around(end[0], end[1])
                 .any(|(other, at)| other != n && length([at[0] - end[0], at[1] - end[1]]) < 3.0);
-            if d <= edge || d >= SHORT_M || heading_in < 0.25 || joined {
+            let on_the_side = d <= edge + route.shoulder_at(k) + 0.5;
+            if d <= edge || d >= SHORT_M || (!on_the_side && (heading_in < 0.25 || joined)) {
                 continue;
             }
-            // Straight on, until it is well on the asphalt.
+            // Straight on, until it is well on the asphalt; else, near
+            // enough, the shortest way to the middle of the road.
             let mut more = Vec::new();
-            for step in 1..=15 {
+            let mut reached = false;
+            for step in 1..=if on_the_side { 0 } else { 15 } {
                 let p = [
                     end[0] + ahead[0] * 2.0 * step as f32,
                     end[1] + ahead[1] * 2.0 * step as f32,
                 ];
                 more.push(p);
                 if off(p).is_some_and(|(d, k, _)| d < route.half_width_at(k) - 0.5) {
-                    if last {
-                        way.points.extend(more);
-                    } else {
-                        more.reverse();
-                        more.extend(std::mem::take(&mut way.points));
-                        way.points = more;
-                    }
+                    reached = true;
                     break;
                 }
+            }
+            if !reached {
+                if d >= NEAR_M {
+                    continue;
+                }
+                more = vec![[end[0] - away[0] * d, end[1] - away[1] * d]];
+            }
+            if last {
+                way.points.extend(more);
+            } else {
+                more.reverse();
+                more.extend(std::mem::take(&mut way.points));
+                way.points = more;
             }
         }
         kept.push(way);

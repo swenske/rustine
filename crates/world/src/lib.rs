@@ -1601,6 +1601,24 @@ mod tests {
     }
 
     #[test]
+    fn the_street_the_route_turns_off_opens_onto_it() {
+        // The route goes east and turns south at (100, 0); the street it
+        // came along goes on east, three metres off the middle of the road
+        // as the data have it, and stops five metres from the corner,
+        // where the import cut it. Straight on it would run beside the road
+        // for ever: it joins it the shortest way, and opens onto it (no
+        // pavement across it).
+        let route = crossroads(r#"{"kind":0,"width":5,"points":[[130,-3],[104,-3]]}"#);
+        let end = route.ways[0].points.last().unwrap();
+        assert!(end[0] <= 101.0 && end[1].abs() <= 1.0, "{end:?}");
+        assert_eq!(route.mouths.len(), 1, "{:?}", route.mouths);
+        // Further than that from the road, it is another street.
+        let far = crossroads(r#"{"kind":0,"width":5,"points":[[130,-9],[106,-9]]}"#);
+        assert_eq!(far.ways[0].points.len(), 2);
+        assert!(far.mouths.is_empty());
+    }
+
+    #[test]
     fn a_way_that_crosses_makes_a_mouth_on_each_side() {
         let route = crossroads(r#"{"kind":2,"width":3,"points":[[30,-30],[30,30]]}"#);
         let [north, south] = &route.mouths[..] else {

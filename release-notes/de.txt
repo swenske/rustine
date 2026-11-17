@@ -1,3 +1,2 @@
-Eine kleine Karte der Strecke, bei ihrer Vorstellung und während der Fahrt, und ein Bildchen, das sagt, ob sie auf Asphalt oder Schotter (Gravel) verläuft.
 Kahle Bäume im Herbst und im Winter, Laub auf den Wegen, Kaninchen, die in ihren Bau flitzen, und nach Einbruch der Dunkelheit leuchtende Augen im Wald.
-Behoben: die Ausrüstungskarte, abgeschnittene obere Schaltflächen, flackernde Fortschrittsbalken, ein Weg, der eine Schnellstraße kreuzte, und Bäume in Häusern.
+Behoben: stimmigere Kreuzungen (kein Gehweg quer über eine Straße, kein Weg auf der Fahrbahn), flackernde Fortschrittsbalken und Bäume in Häusern.

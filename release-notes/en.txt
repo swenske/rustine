@@ -1,3 +1,2 @@
-A small map of the route, where it is presented and while riding, and a picture that says whether it is a road or a gravel route.
 Trees without their leaves in autumn and winter, dead leaves on the paths, rabbits that dash into their burrows, and after dark eyes that shine in the woods.
-Fixed: the equipment card, the buttons at the top cut short, progress bars that flickered, a lane that crossed a motorway, and trees in houses.
+Fixed: truer crossroads (no pavement across a street, no path on the road), progress bars that flickered, and trees in houses.
