@@ -386,13 +386,13 @@ mod tests {
     #[test]
     fn a_change_goes_where_it_belongs() {
         let mut config = Config::default();
-        Change::Resistance(true).apply(&mut config);
+        Change::Resistance(false).apply(&mut config);
         Change::Difficulty(250).apply(&mut config);
         Change::Low(true).apply(&mut config);
         Change::Size(Some((1280, 720))).apply(&mut config);
         Change::Weather(WeatherChoice::Rain).apply(&mut config);
         Change::Season(SeasonChoice::Autumn).apply(&mut config);
-        assert!(config.trainer.resistance && config.low_graphics);
+        assert!(!config.trainer.resistance && config.low_graphics);
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);

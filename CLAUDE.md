@@ -448,8 +448,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 ## Hardware safety
 
 - Nothing writes to a trainer unless the user asked for that command: in
-  the game, ticking "the trainer follows the grade" (`config::Trainer`, off
-  at first, never in `--demo` nor with `--simulate-power`); on the command
+  the game, while "the trainer follows the grade" is ticked
+  (`config::Trainer`: ticked at a first start, at 50 %, as in Zwift, the
+  owner's choice of 2026-11-17; never in `--demo` nor with
+  `--simulate-power`; unticked, nothing is written); on the command
   line, `rustine-hub trainer`. `dump` only listens to trainers; its only
   write is `RideOn` to Zwift controllers.
 - Never suggest or perform a controller firmware update: Zwift Ride firmware

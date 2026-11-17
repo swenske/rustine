@@ -74,8 +74,8 @@ pub fn road_grade(route: &Route, distance_m: f64) -> f32 {
 const BIKE_KG: f32 = 8.0;
 /// What is wanted of the trainer, for the road's `grade` under the rider
 /// (rise over run; 0 outside a ride) and the gear. The feed writes it only
-/// where `control` is true: when the player asked for it in the settings,
-/// and never in a demo (`demo`) nor with simulated power
+/// where `control` is true: while the settings' box is ticked (it is at
+/// first), and never in a demo (`demo`) nor with simulated power
 /// (`simulate_power`). That rule stays.
 pub fn wish(config: &Config, demo: bool, simulate_power: bool, grade: f32, gear: Gear) -> Wish {
     Wish {
@@ -93,17 +93,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nothing_is_asked_of_the_trainer_unless_the_player_ticked_it() {
+    fn nothing_is_asked_of_the_trainer_once_the_player_unticked_it() {
         let mut config = Config::default();
-        // Off at first: only read.
-        assert!(!config.trainer.resistance);
-        assert!(!wish(&config, false, false, 0.05, Gear::default()).control);
-        // Ticked: asked, but never in a demo nor with simulated power.
-        config.trainer.resistance = true;
+        // On at first: asked, but never in a demo nor with simulated
+        // power.
+        assert!(config.trainer.resistance);
         assert!(wish(&config, false, false, 0.05, Gear::default()).control);
         assert!(!wish(&config, true, false, 0.05, Gear::default()).control);
         assert!(!wish(&config, false, true, 0.05, Gear::default()).control);
         assert!(!wish(&config, true, true, 0.05, Gear::default()).control);
+        // Unticked: only read.
+        config.trainer.resistance = false;
+        assert!(!wish(&config, false, false, 0.05, Gear::default()).control);
     }
 
     #[test]

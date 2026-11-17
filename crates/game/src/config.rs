@@ -203,8 +203,9 @@ impl Default for Ambiance {
 #[serde(default)]
 pub struct Trainer {
     /// The trainer's resistance follows the road (and, on a trainer that
-    /// speaks Zwift's protocol, the virtual gear): nothing is written to
-    /// a trainer before the player asks for it here.
+    /// speaks Zwift's protocol, the virtual gear): on at first, as in
+    /// Zwift; unticked, nothing is written to the trainer, and never in a
+    /// demo nor with simulated power (`trainer::wish`).
     pub resistance: bool,
     /// How much of the road's grade the trainer makes felt, percent: as
     /// in Zwift, half at first.
@@ -214,7 +215,7 @@ pub struct Trainer {
 impl Default for Trainer {
     fn default() -> Self {
         Self {
-            resistance: false,
+            resistance: true,
             difficulty_pct: 50,
         }
     }
@@ -423,17 +424,19 @@ mod tests {
     }
 
     #[test]
-    fn the_trainer_is_only_read_until_the_player_says_otherwise() {
-        // A file from before: nothing is written to the trainer.
+    fn the_trainer_follows_the_grade_at_half_from_the_first_start() {
+        // A first start, or a file that says nothing of the trainer: the
+        // grade, half of it.
+        assert!(Config::default().trainer.resistance);
         let config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
         assert_eq!(config.trainer, Trainer::default());
-        assert!(!config.trainer.resistance);
-        assert_eq!(config.trainer.difficulty_pct, 50);
-        // What a file says is kept, and what it does not say is a first
-        // start's.
-        let config: Config =
-            serde_json::from_str(r#"{"trainer":{"resistance":true,"gears":"zwift"}}"#).unwrap();
         assert!(config.trainer.resistance);
+        assert_eq!(config.trainer.difficulty_pct, 50);
+        // What a file says is kept, the box unticked too, and what it
+        // does not say is a first start's.
+        let config: Config =
+            serde_json::from_str(r#"{"trainer":{"resistance":false,"gears":"zwift"}}"#).unwrap();
+        assert!(!config.trainer.resistance);
         assert_eq!(config.trainer.difficulty_pct, 50);
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.trainer, config.trainer);

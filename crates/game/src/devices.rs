@@ -1,7 +1,7 @@
 //! The bike's devices, as the game sees them: latest trainer readings,
 //! heart rate, Zwift controller state, connection status; and what the
 //! game wants of the trainer ([`Devices::wish`]), which the feed only
-//! writes to it once the player asked for its resistance.
+//! writes to it while the player has its resistance follow the road.
 //!
 //! What the game shell does: start it, drain it every frame, and stop it
 //! when the game ends.

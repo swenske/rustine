@@ -1,2 +1,3 @@
 On the rivers, barges under way and others moored at the bank, and on summer days motorboats and jet skis.
 An “Import into Garmin Connect” button on a ride's screen: the file is ready, shown in its folder, and Garmin's import page opens; all that is left is to drag it there.
+From the first start, the trainer follows the grade of the road, at 50 %.
