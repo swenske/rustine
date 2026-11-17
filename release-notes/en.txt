@@ -1,2 +1,2 @@
-A small map of the route, where it is presented and while riding (with you and the others on it), and a picture that says whether it is a road or a gravel route.
+A small map of the route, where it is presented and while riding, and a picture that says whether it is a road or a gravel route; rabbits that dash into their burrows, and after dark eyes that shine in the woods.
 Fixed: the equipment card that went to the top left corner, the buttons at the top cut short under the mouse, progress bars that flickered, a lane that crossed a motorway rather than going under it, and trees in houses.

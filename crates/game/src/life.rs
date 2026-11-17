@@ -601,6 +601,47 @@ pub fn rabbit() -> FlatMesh {
     m
 }
 
+/// A rabbit's burrow: a dark hole in the grass, the earth dug out of it
+/// heaped behind (towards -z, the way a rabbit runs into it).
+pub fn burrow() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let (hole, earth) = (rgb(0x241b14), rgb(0x7a5b3d));
+    let rim: Vec<Vec3> = (0..8)
+        .map(|k| {
+            let a = k as f32 / 8.0 * std::f32::consts::TAU;
+            Vec3::new(a.cos() * 0.13, 0.015, a.sin() * 0.1)
+        })
+        .collect();
+    for k in 0..8 {
+        m.tri_facing(
+            Vec3::new(0.0, 0.015, 0.0),
+            rim[k],
+            rim[(k + 1) % 8],
+            Vec3::Y,
+            hole,
+        );
+    }
+    // The heap: low, wider than the hole, just behind it.
+    let heap = Vec3::new(0.0, 0.0, -0.2);
+    let ring: Vec<Vec3> = (0..6)
+        .map(|k| {
+            let a = k as f32 / 6.0 * std::f32::consts::TAU;
+            heap + Vec3::new(a.cos() * 0.26, 0.0, a.sin() * 0.16)
+        })
+        .collect();
+    let top = heap + Vec3::Y * 0.11;
+    for k in 0..6 {
+        m.tri_outward(
+            ring[k],
+            ring[(k + 1) % 6],
+            top,
+            heap + Vec3::Y * 0.03,
+            earth,
+        );
+    }
+    m
+}
+
 /// An airliner, a few thousand metres up, at night: a grey shape whose
 /// lights are what shows (red on the left wingtip, green on the right,
 /// white at the tail), brighter than a colour goes so that they glow.
@@ -850,9 +891,9 @@ impl Path {
 }
 
 /// A rabbit or a squirrel that waits by the road and crosses it when
-/// somebody comes. A rabbit stays across, and crosses back for the next
-/// rider; a squirrel runs to the foot of a tree, climbs it and is lost in
-/// its leaves.
+/// somebody comes. A rabbit runs into its burrow across the road and
+/// goes down it, out again by the road once nobody is near; a squirrel
+/// runs to the foot of a tree, climbs it and is lost in its leaves.
 pub struct Dasher {
     pub from: Vec3,
     pub to: Vec3,
@@ -862,14 +903,22 @@ pub struct Dasher {
     pub resting: bool,
     /// How high up the tree at `to` its leaves begin, for a squirrel.
     pub tree: Option<f32>,
-    /// How far up the tree it is.
+    /// How far up the tree it is (down the burrow, below 0).
     pub up: f32,
-    /// In the leaves: seen no more.
+    /// In the leaves, or down the burrow: seen no more.
     pub gone: bool,
+    /// A rabbit, whose burrow is at `to`.
+    pub burrow: bool,
 }
 
 /// How fast a squirrel goes up a trunk, metres a second.
 const CLIMBS_MPS: f32 = 1.8;
+/// How deep a rabbit goes down its burrow before it is seen no more, and
+/// how fast.
+const BURROW_M: f32 = 0.35;
+const DIVES_MPS: f32 = 1.4;
+/// How far everybody is when a rabbit comes out of its burrow again.
+const COMES_OUT_M: f32 = 60.0;
 
 impl Dasher {
     pub fn new(from: Vec3, to: Vec3) -> Self {
@@ -881,7 +930,30 @@ impl Dasher {
             tree: None,
             up: 0.0,
             gone: false,
+            burrow: false,
         }
+    }
+
+    /// A rabbit, which runs into its burrow at `to`.
+    pub fn to_burrow(from: Vec3, to: Vec3) -> Self {
+        Self {
+            burrow: true,
+            ..Self::new(from, to)
+        }
+    }
+
+    /// A rabbit down its burrow comes out by the road again once the
+    /// rider at `rider` is far from both: says whether it did.
+    pub fn comes_out(&mut self, rider: Vec3) -> bool {
+        let far = rider.distance(self.from) > COMES_OUT_M && rider.distance(self.to) > COMES_OUT_M;
+        if !(self.burrow && self.gone && far) {
+            return false;
+        }
+        self.run = None;
+        self.up = 0.0;
+        self.gone = false;
+        self.resting = false;
+        true
     }
 
     /// One that runs to the foot of a tree at `to`, whose leaves begin
@@ -901,6 +973,13 @@ impl Dasher {
     /// Goes on for `dt` seconds with the rider at `rider`: where it is, and
     /// whether it has just come across (to its tree, for a squirrel).
     pub fn step(&mut self, rider: Vec3, dt: f32) -> (Vec3, bool) {
+        if self.burrow && self.run == Some(1.0) {
+            if !self.gone {
+                self.up = (self.up - DIVES_MPS * dt).max(-BURROW_M);
+                self.gone = self.up <= -BURROW_M;
+            }
+            return (self.to + Vec3::Y * self.up, false);
+        }
         if let (Some(leaves), Some(1.0)) = (self.tree, self.run) {
             if !self.gone {
                 self.up = (self.up + CLIMBS_MPS * dt).min(leaves);
@@ -926,8 +1005,9 @@ impl Dasher {
             self.run = Some(run);
             return (at, false);
         }
-        if self.tree.is_some() {
-            // At the foot of its tree: up it goes.
+        if self.tree.is_some() || self.burrow {
+            // At the foot of its tree, or at its burrow: up it goes, or
+            // down.
             self.run = Some(1.0);
             return (self.to, true);
         }
@@ -1755,8 +1835,8 @@ pub enum Mover {
     },
     /// A bird of prey, turning slowly high over the fields.
     Raptor { centre: Vec3, seed: u32 },
-    /// A rabbit in the open, or a squirrel in the woods, waiting at `from`
-    /// to cross the road to `to` ([`Dasher`]), facing it (radians).
+    /// A rabbit in the open, waiting at `from` to cross the road to its
+    /// burrow at `to` ([`Dasher`]), facing it (radians).
     Rabbit { from: Vec3, to: Vec3, facing: f32 },
     /// A squirrel by the woods, which runs across to the foot of the tree
     /// at `to` and climbs it, up to where its leaves begin (`leaves`
@@ -1767,6 +1847,96 @@ pub enum Mover {
         facing: f32,
         leaves: f32,
     },
+    /// Eyes in a wood by the road, shining now and then from dusk to dawn
+    /// ([`Watcher`]): between them, at `at`.
+    Eyes {
+        at: Vec3,
+        watcher: Watcher,
+        seed: u32,
+    },
+}
+
+/// What looks at the road from the woods, at night: its eyes catch the
+/// light, a pair of dots that shine a few seconds and are gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Watcher {
+    /// On a branch, a few metres up: wide amber eyes.
+    Owl,
+    /// Low on the ground: yellow-green.
+    Fox,
+    /// A little higher, set wider: reddish.
+    Boar,
+    /// At a man's waist: green-white.
+    Deer,
+}
+
+impl Watcher {
+    pub const ALL: [Self; 4] = [Self::Owl, Self::Fox, Self::Boar, Self::Deer];
+
+    /// How high its eyes are, metres, give or take (`dice` 0 to 1).
+    pub fn height(self, dice: f32) -> f32 {
+        match self {
+            Self::Owl => 3.0 + 3.0 * dice,
+            Self::Fox => 0.32,
+            Self::Boar => 0.55,
+            Self::Deer => 1.15,
+        }
+    }
+
+    /// How far apart its eyes are, and how large each is drawn, metres:
+    /// larger than life, for two dots to show from the road.
+    pub fn eyes(self) -> (f32, f32) {
+        match self {
+            Self::Owl => (0.16, 0.05),
+            Self::Fox => (0.12, 0.035),
+            Self::Boar => (0.18, 0.035),
+            Self::Deer => (0.2, 0.045),
+        }
+    }
+
+    /// The colour the light they catch shines in: brighter than a colour
+    /// goes, so that it glows.
+    pub fn shine(self) -> [f32; 3] {
+        match self {
+            Self::Owl => [9.0, 6.0, 1.5],
+            Self::Fox => [7.0, 8.0, 2.5],
+            Self::Boar => [8.0, 2.6, 1.2],
+            Self::Deer => [5.0, 8.0, 6.0],
+        }
+    }
+}
+
+/// How dark it is when eyes start to shine (`Daylight::night`): from dusk
+/// to dawn.
+pub const EYES_FROM_NIGHT: f32 = 0.3;
+/// From how far to how far from the rider they shine, metres.
+pub const EYES_SEEN_M: (f32, f32) = (12.0, 80.0);
+
+/// Whether a pair of eyes shines at `t` (seconds), the rider `away`
+/// metres from it, with the night at `night`: now and then, a few seconds
+/// at a time, with a blink; not by day, not too close (it has fled), not
+/// too far.
+pub fn eyes_shine(seed: u32, t: f32, away: f32, night: f32) -> bool {
+    if night < EYES_FROM_NIGHT || !(EYES_SEEN_M.0..EYES_SEEN_M.1).contains(&away) {
+        return false;
+    }
+    let period = 18.0 + 30.0 * dice(seed, 151);
+    let open = 3.0 + 3.0 * dice(seed, 152);
+    let at = (t + dice(seed, 153) * period).rem_euclid(period);
+    let blink = open * (0.35 + 0.3 * dice(seed, 154));
+    at < open && !(blink..blink + 0.15).contains(&at)
+}
+
+/// An eye: a small bright stone, as large as one unit.
+pub fn eye() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.icosahedron(
+        Vec3::ZERO,
+        Vec3::ONE,
+        [1.0, 1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0],
+    );
+    m
 }
 
 /// How high up a tree its leaves begin, give or take: as `route::trees`
@@ -1790,10 +1960,11 @@ pub fn movers(route: &Route) -> Vec<Mover> {
     let step = route.step().max(0.5);
     let mut out = Vec::new();
     let (mut walkers, mut tractors, mut flights, mut squirrels) = (0, 0, 0, 0);
-    let (mut raptors, mut rabbits) = (0, 0);
+    let (mut raptors, mut rabbits, mut eyes) = (0, 0, 0);
     // Where the first of each kind is, kilometres along: to go and look.
     let km = |k: usize| k as f32 * step / 1000.0;
     let (mut first_stroll, mut first_tractor, mut first_squirrel) = (None, None, None);
+    let (mut first_rabbit, mut first_eyes) = (None, None);
 
     // People on the paths and the tracks.
     for (seed, path) in rambles(route, &roadside) {
@@ -1895,9 +2066,10 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             raptors += 1;
         }
 
-        // A rabbit in the open by the road, which bolts across it.
+        // A rabbit in the open by the road, which bolts across it into its
+        // burrow, a few steps further.
         let reach = route.half_width_at(k) + 3.0;
-        let (from, to) = (here + out_ * reach, here - out_ * reach);
+        let (from, to) = (here + out_ * reach, here - out_ * (reach + 2.5));
         let open = |p: Vec2| matches!(cover_at(route, p), Some(Cover::Meadow | Cover::Grass));
         if rabbits < 20
             && dice(seed, 127) < 0.12
@@ -1912,6 +2084,24 @@ pub fn movers(route: &Route) -> Vec<Mover> {
                 facing: facing(-out_),
             });
             rabbits += 1;
+            first_rabbit.get_or_insert(km(k));
+        }
+
+        // Eyes in the wood by the road, for the night.
+        let into = here + out_ * (route.half_width_at(k) + 9.0 + dice(seed, 155) * 22.0);
+        let wooded = |p: Vec2| cover_at(route, p) == Some(Cover::Forest);
+        if eyes < 40 && dice(seed, 156) < 0.3 && wooded(into) && !built.within(into, 15.0) {
+            let pick = dice(seed, 157);
+            let watcher = match pick {
+                p if p < 0.3 => Watcher::Owl,
+                p if p < 0.65 => Watcher::Fox,
+                p if p < 0.85 => Watcher::Boar,
+                _ => Watcher::Deer,
+            };
+            let at = on_ground(route, into) + Vec3::Y * watcher.height(dice(seed, 158));
+            out.push(Mover::Eyes { at, watcher, seed });
+            eyes += 1;
+            first_eyes.get_or_insert(km(k));
         }
 
         // A squirrel where the road goes through the woods or along their
@@ -1952,7 +2142,8 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         "life on {}: {walkers} walkers (in a village from km {first_stroll:.1?}), \
          {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \
          squirrels (km {first_squirrel:.1?}), {cyclists} cyclists, {raptors} birds of prey, \
-         {rabbits} rabbits, placed in {} ms",
+         {rabbits} rabbits (km {first_rabbit:.1?}), {eyes} pairs of eyes in the woods (km \
+         {first_eyes:.1?}), placed in {} ms",
         route.name,
         started.elapsed().as_millis()
     );
@@ -2097,27 +2288,47 @@ mod tests {
     }
 
     #[test]
-    fn a_rabbit_crosses_once_and_stays_across() {
-        let (near, far) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 9.0));
-        let mut rabbit = Dasher::new(near, far);
+    fn eyes_shine_now_and_then_from_dusk_to_dawn() {
+        // At night, at a good distance: some of the time, not all of it.
+        let shining = (0..2000)
+            .filter(|k| eyes_shine(7, *k as f32 * 0.05, 40.0, 1.0))
+            .count();
+        assert!((40..1000).contains(&shining), "{shining} of 2000");
+        // Never by day, nor once the rider is on it (it has fled), nor
+        // too far to be seen.
+        for k in 0..2000 {
+            let t = k as f32 * 0.05;
+            assert!(!eyes_shine(7, t, 40.0, 0.0));
+            assert!(!eyes_shine(7, t, 5.0, 1.0));
+            assert!(!eyes_shine(7, t, 200.0, 1.0));
+        }
+        // An owl's are up a tree, a fox's near the ground.
+        assert!(Watcher::Owl.height(0.0) > 2.5 && Watcher::Fox.height(0.5) < 0.5);
+    }
+
+    #[test]
+    fn a_rabbit_runs_into_its_burrow_and_comes_out_later() {
+        let (near, burrow) = (Vec3::ZERO, Vec3::new(0.0, 0.0, 11.0));
+        let mut rabbit = Dasher::to_burrow(near, burrow);
         // A rider who stops 20 m away, by the side it waits on.
         let rider = Vec3::new(20.0, 0.0, 0.0);
         let mut seen = Vec::new();
         for _ in 0..200 {
             seen.push(rabbit.step(rider, 1.0 / 30.0).0);
+            if rabbit.gone {
+                break;
+            }
         }
-        let landed = seen.iter().position(|at| *at == far).unwrap();
+        let landed = seen.iter().position(|at| *at == burrow).unwrap();
         assert!(landed > 10, "it ran across");
-        assert!(
-            seen[landed..].iter().all(|at| *at == far),
-            "and stayed there"
-        );
-        // Once the rider has gone, the next one sends it back.
-        rabbit.step(Vec3::new(0.0, 0.0, 80.0), 0.1);
-        let back = (0..200)
-            .map(|_| rabbit.step(Vec3::new(20.0, 0.0, 9.0), 1.0 / 30.0).0)
-            .last();
-        assert_eq!(back, Some(near));
+        assert!(rabbit.gone, "and went down its burrow");
+        assert!(seen.last().unwrap().y < -0.3);
+        // Not out again while the rider is there; out by the road once
+        // nobody is near.
+        assert!(!rabbit.comes_out(rider));
+        assert!(rabbit.comes_out(Vec3::new(0.0, 0.0, 200.0)));
+        assert_eq!(rabbit.step(Vec3::new(0.0, 0.0, 200.0), 0.1).0, near);
+        assert!(!rabbit.gone);
     }
 
     #[test]
@@ -2395,6 +2606,8 @@ mod tests {
         for model in [
             squirrel(),
             rabbit(),
+            burrow(),
+            eye(),
             airliner(),
             light_aircraft(),
             strobe(),

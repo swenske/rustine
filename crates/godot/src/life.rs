@@ -15,9 +15,9 @@ use godot::classes::{ArrayMesh, MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
-    Craft, DOG_AHEAD, Dasher, Mover, PAINT, Pen, TRACTORS, WALKER_HALF_M, airliner, bird_body, car,
-    dog_body, dog_legs, headlamps, leg, light_aircraft, pen, rabbit, rear_lamps, rider_colors,
-    squirrel, strobe, torso, tractor, trail, wing,
+    Craft, DOG_AHEAD, Dasher, Mover, PAINT, Pen, TRACTORS, WALKER_HALF_M, Watcher, airliner,
+    bird_body, burrow, car, dog_body, dog_legs, eye, eyes_shine, headlamps, leg, light_aircraft,
+    pen, rabbit, rear_lamps, rider_colors, squirrel, strobe, torso, tractor, trail, wing,
 };
 use rustine_game::motion::{
     self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
@@ -38,6 +38,11 @@ pub struct Models {
     /// A body and a wing, dark birds then white ones.
     birds: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
     squirrel: Gd<ArrayMesh>,
+    burrow: Gd<ArrayMesh>,
+    /// An eye in the woods at night, and what each kind's shine with
+    /// ([`Watcher`]).
+    eye: Gd<ArrayMesh>,
+    eyes: Vec<(Gd<StandardMaterial3D>, f32)>,
     rabbit: Gd<ArrayMesh>,
     /// What crosses the sky ([`Craft`]), and its trail.
     aircraft: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
@@ -102,6 +107,16 @@ impl Models {
                 (array_mesh(&bird_body(white)), array_mesh(&wing(white))),
             ],
             squirrel: array_mesh(&squirrel()),
+            burrow: array_mesh(&burrow()),
+            eye: array_mesh(&eye()),
+            eyes: Watcher::ALL
+                .iter()
+                .map(|watcher| {
+                    let [r, g, b] = watcher.shine();
+                    let top = r.max(g).max(b);
+                    glowing([r / top, g / top, b / top, 1.0], watcher.shine())
+                })
+                .collect(),
             rabbit: array_mesh(&rabbit()),
             aircraft: [
                 (
@@ -183,6 +198,11 @@ enum Living {
         root: Gd<Node3D>,
         dasher: Dasher,
     },
+    Eyes {
+        root: Gd<Node3D>,
+        at: Vec3,
+        seed: u32,
+    },
     Aloft {
         root: Gd<Node3D>,
         crossing: Crossing,
@@ -192,12 +212,18 @@ enum Living {
     },
 }
 
+/// Up to how far from the camera eyes are drawn as large as they are;
+/// further, larger, to stay a few pixels across.
+const EYES_TRUE_M: f32 = 12.0;
+
 /// What a ride brought to life.
 pub struct Life {
     pub root: Gd<Node3D>,
     living: Vec<Living>,
     sky: Gd<StandardMaterial3D>,
     trail: Gd<StandardMaterial3D>,
+    /// What eyes shine with, kind by kind, and how strongly.
+    eyes: Vec<(Gd<StandardMaterial3D>, f32)>,
 }
 
 /// Where the camera is and looks, for what crosses the sky.
@@ -236,6 +262,7 @@ impl Life {
             living: Vec::new(),
             sky: models.sky.clone(),
             trail: models.trail.clone(),
+            eyes: models.eyes.clone(),
         }
     }
 
@@ -321,7 +348,30 @@ impl Life {
             }
             Mover::Raptor { centre, seed } => self.bird(models, 0, motion::raptor(seed, centre)),
             Mover::Rabbit { from, to, facing } => {
-                self.dasher(&models.rabbit, material, from, to, facing)
+                // Its burrow, where it goes.
+                let mut hole = self.node(&models.burrow, material, to, facing);
+                hole.set_name("burrow");
+                let mut root = self.node(&models.rabbit, material, from, facing);
+                root.set_name("rabbit");
+                self.living.push(Living::Dasher {
+                    root,
+                    dasher: Dasher::to_burrow(from, to),
+                });
+            }
+            Mover::Eyes { at, watcher, seed } => {
+                let mut root = Node3D::new_alloc();
+                root.set_name("eyes");
+                let (apart, size) = watcher.eyes();
+                let shine = &models.eyes[watcher as usize].0;
+                for side in [-0.5, 0.5] {
+                    let mut node = part(&mut root, &models.eye, shine, false);
+                    node.set_position(vector(Vec3::X * apart * side));
+                    node.set_scale(vector(Vec3::splat(size)));
+                }
+                root.set_position(vector(at));
+                root.set_visible(false);
+                self.root.add_child(&root);
+                self.living.push(Living::Eyes { root, at, seed });
             }
             Mover::Squirrel {
                 from,
@@ -352,21 +402,6 @@ impl Life {
         }
         self.root.add_child(&root);
         self.living.push(Living::Bird { root, bird, wings });
-    }
-
-    fn dasher(
-        &mut self,
-        mesh: &Gd<ArrayMesh>,
-        material: &Gd<StandardMaterial3D>,
-        from: Vec3,
-        to: Vec3,
-        facing: f32,
-    ) {
-        let root = self.node(mesh, material, from, facing);
-        self.living.push(Living::Dasher {
-            root,
-            dasher: Dasher::new(from, to),
-        });
     }
 
     /// A node that draws `mesh` at `at`, turned to `facing`.
@@ -423,6 +458,9 @@ impl Life {
         let grey = Color::from_rgb(dim, dim, dim);
         self.sky.set_albedo(grey);
         self.trail.set_albedo(grey);
+        for (shine, strongest) in &mut self.eyes {
+            crate::mesh::glow_at(shine, *strongest, dim);
+        }
         for living in &mut self.living {
             match living {
                 Living::Walker {
@@ -462,6 +500,12 @@ impl Life {
                 }
                 Living::Dasher { root, dasher } => {
                     if dasher.gone {
+                        // Out of its burrow again, by the road, once
+                        // nobody is near.
+                        if dasher.comes_out(rider) {
+                            root.set_position(vector(dasher.from));
+                            root.set_visible(true);
+                        }
                         continue;
                     }
                     if dasher.run.is_none() && !dasher.resting {
@@ -490,6 +534,21 @@ impl Life {
                             back,
                             Vec3::Y,
                         )));
+                    }
+                }
+                Living::Eyes { root, at, seed } => {
+                    let shines = eyes_shine(*seed, t, rider.distance(*at), night);
+                    if shines {
+                        // Looking at the camera, and a few pixels across
+                        // however far: what catches the light is seen
+                        // further than its size would say.
+                        let to = (eye.at - *at) * Vec3::new(1.0, 0.0, 1.0);
+                        root.set_quaternion(quaternion(Quat::from_rotation_y(to.x.atan2(to.z))));
+                        let far = (eye.at.distance(*at) / EYES_TRUE_M).max(1.0);
+                        root.set_scale(vector(Vec3::splat(far)));
+                    }
+                    if root.is_visible() != shines {
+                        root.set_visible(shines);
                     }
                 }
                 Living::Aloft {

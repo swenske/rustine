@@ -257,8 +257,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   nowhere else, so that people and parked cars are never on each other's
   ground, and keeps out of the mouths of the side roads. A squirrel is
   only where the woods are (or along their edge): it runs to a tree that
-  stands near the road, climbs it and is lost in its leaves. A car parked
-  on a slope leans as the road and the verge do.
+  stands near the road, climbs it and is lost in its leaves. A rabbit
+  bolts across the road into its burrow (a hole in the grass) and comes
+  out again once nobody is near. From dusk to dawn, eyes shine now and
+  then in the woods by the road (`Watcher`: an owl's up a tree, a fox's,
+  a boar's or a deer's lower), drawn larger further away to stay a few
+  pixels across. A car parked on a slope leans as the road and the verge
+  do.
   The other roads, tracks and paths (`route::ways`) are drawn as roads
   are made, on a profile of their own (`way_line`: level across, the
   ground's height smoothed along, never under the ground), with a bank
