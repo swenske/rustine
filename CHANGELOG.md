@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.35.0...v0.36.0) (2026-11-17)
+
+### Features
+
+* a ride goes to Garmin Connect in one click ([d16033f](https://gitlab.sw-servers.net/swenske/rustine/commit/d16033f59072c7b507ac90fa231cf77079e4f7d9))
+* barges on the rivers, and in summer motorboats and jet skis ([097cd56](https://gitlab.sw-servers.net/swenske/rustine/commit/097cd566fea70c6a1d1740aa892755f74791eafa))
+
 ## [0.35.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.34.0...v0.35.0) (2026-11-17)
 
 ### Features
