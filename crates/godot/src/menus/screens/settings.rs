@@ -4,7 +4,7 @@
 use godot::builtin::Vector2;
 use godot::classes::control::SizeFlags;
 use godot::classes::{CheckBox, HSlider, OptionButton, VBoxContainer};
-use godot::obj::{Gd, NewAlloc, NewGd};
+use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{AntiAliasing, SeasonChoice, WeatherChoice};
 use rustine_game::i18n::t;
 use rustine_game::menus::settings::{
@@ -361,11 +361,13 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                                 actions,
                                 Action::LinkStrava,
                             );
-                            let mut orange = godot::classes::StyleBoxFlat::new_gd();
-                            orange.set_bg_color(rgb(0xfc5200));
-                            orange.set_corner_radius_all(10);
-                            orange.set_content_margin_all(11.0);
-                            connect.add_theme_stylebox_override("normal", &orange);
+                            // Strava's own orange, in every state.
+                            super::super::ui::paint(
+                                &mut connect,
+                                0xfc5200,
+                                0xe34a00,
+                                godot::builtin::Color::WHITE,
+                            );
                             b.add_child(&connect);
                             muted(b, t("settings.strava_how"));
                         }

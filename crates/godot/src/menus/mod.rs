@@ -120,11 +120,16 @@ pub enum Action {
 
 impl Action {
     /// Whether the card is to be built again after it: not for what is
-    /// typed, which the field shows already.
+    /// typed, which the field shows already, nor for a road that has the
+    /// focus (its row gets it again on the page built again: the page says
+    /// whether the road changed).
     fn changes_the_card(&self) -> bool {
         !matches!(
             self,
-            Action::Typed(..) | Action::Weight(_) | Action::Change(Change::Difficulty(_))
+            Action::Typed(..)
+                | Action::Weight(_)
+                | Action::Change(Change::Difficulty(_))
+                | Action::Hover(_)
         )
     }
 }
@@ -250,7 +255,7 @@ impl MenusView {
             if let Some(page) = &mut self.page {
                 page.place(size);
             }
-            self.show_devices(context, size);
+            self.show_devices(context, size, false);
             return;
         }
         // Where the focus was, to give it back on the page built again.
@@ -273,7 +278,7 @@ impl MenusView {
         self.page = Some(page);
         self.built = Some(signature);
         self.slot = find_meta(root.clone().upcast(), DEVICES_SLOT);
-        self.show_devices(context, size);
+        self.show_devices(context, size, true);
         let to_primary = std::mem::take(&mut self.to_primary);
         let primary = find_meta(root.clone().upcast(), PRIMARY).filter(|_| to_primary);
         if focused.is_some()
@@ -295,7 +300,8 @@ impl MenusView {
 impl MenusView {
     /// The devices: where the page keeps a place for them, else in the
     /// corner; not over the locker's rider, an update or a loading.
-    fn show_devices(&mut self, context: &Context, size: Vector2) {
+    /// `fresh`: the page was built in this frame.
+    fn show_devices(&mut self, context: &Context, size: Vector2, fresh: bool) {
         let screen = context.menus.screen;
         let shown = !context.updater.busy()
             && !matches!(screen, Screen::Locker | Screen::Loading | Screen::Ride);
@@ -305,8 +311,8 @@ impl MenusView {
             .filter(|slot| slot.is_instance_valid())
             .map(|slot| slot.get_global_rect());
         // A page built in this frame is laid out at its end: its place for
-        // the devices has no size yet, and they wait for it.
-        let waiting = slot.is_some_and(|slot| slot.size.y <= 0.0);
+        // the devices is not where it will be yet, and they wait for it.
+        let waiting = fresh && slot.is_some();
         self.devices
             .show(context.devices, size, slot, shown && !waiting);
     }

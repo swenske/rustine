@@ -49,14 +49,27 @@ fn tab(caption: &str, lit: bool, actions: &Actions, action: Action) -> Gd<Button
     b
 }
 
-/// A quiet button of the bar's right end.
+/// A quiet button of the bar's right end: bare, lit under the pointer,
+/// its words where they are in every state (the theme's wider margins
+/// would cut them).
 fn flat(caption: &str, actions: &Actions, action: Action) -> Gd<Button> {
     let mut b = button(caption, true, actions, action);
     b.add_theme_font_size_override("font_size", 16);
-    let mut look = style(Color::from_rgba(0.0, 0.0, 0.0, 0.0), 10, 8.0);
-    look.set_content_margin(Side::LEFT, 12.0);
-    look.set_content_margin(Side::RIGHT, 12.0);
-    b.add_theme_stylebox_override("normal", &look);
+    let look = |fill: Color| {
+        let mut look = style(fill, 10, 8.0);
+        look.set_content_margin(Side::LEFT, 12.0);
+        look.set_content_margin(Side::RIGHT, 12.0);
+        look
+    };
+    let bare = Color::from_rgba(0.0, 0.0, 0.0, 0.0);
+    for (name, fill) in [
+        ("normal", bare),
+        ("hover", rgb(QUIET_HOVER)),
+        ("pressed", rgb(QUIET_HOVER)),
+        ("disabled", bare),
+    ] {
+        b.add_theme_stylebox_override(name, &look(fill));
+    }
     b
 }
 

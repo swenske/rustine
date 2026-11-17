@@ -7,7 +7,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{Button, GridContainer, VBoxContainer};
 use godot::global::HorizontalAlignment;
 use godot::meta::ToGodot;
-use godot::obj::{Gd, NewAlloc};
+use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::config::WarmUp;
 use rustine_game::config::{RouteSort, SortBy};
 use rustine_game::i18n::{number, t};
@@ -154,10 +154,16 @@ fn road_row(cells: &[Cell], picked: &Pick, pick: Pick, actions: &Actions) -> Gd<
     if *picked == pick {
         b.set_meta(FIRST, &true.to_variant());
     }
+    // Not under the mouse: the click that gave the focus picks the road
+    // when it ends, which a page built again in between would lose.
     let hovered = actions.clone();
-    b.signals()
-        .focus_entered()
-        .connect(move || hovered.borrow_mut().push(Action::Hover(pick.clone())));
+    b.signals().focus_entered().connect(move || {
+        if !godot::classes::Input::singleton()
+            .is_mouse_button_pressed(godot::global::MouseButton::LEFT)
+        {
+            hovered.borrow_mut().push(Action::Hover(pick.clone()));
+        }
+    });
     b
 }
 

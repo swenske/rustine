@@ -1,3 +1,1 @@
-New menus over the blurred velodrome: a bar of tabs, your rides and your week, routes by country with their profile and an estimated time; all of it works with the controllers.
-Before a route, a few laps of the velodrome to warm up while it gets ready; while riding, the power large (W/kg) and the profile across the screen; full screen (F11 for a window).
-Fixed: the profile of a second route ridden without restarting the game.
+Fixed: the equipment card that went to the top left corner while a route had the focus, and the buttons at the top cut short under the mouse.
