@@ -182,6 +182,10 @@ const HAND_BACK: Duration = Duration::from_secs(3);
 /// every second: once, and it is asked again; twice, and it is said to be
 /// silent, and let go.
 pub const SILENT: Duration = Duration::from_secs(15);
+/// How long any device may say nothing before the feed looks whether it
+/// is still connected: on Windows, the stream of a device that is gone
+/// does not end, and it would stay shown connected, never connected again.
+const QUIET: Duration = Duration::from_secs(5);
 
 /// A characteristic as a status says it: its name when Rustine reads it,
 /// else its short number for the standard ones, else all of it.
@@ -433,52 +437,66 @@ async fn attach(
     let from = device.address;
     // A heart rate monitor is watched for as long as it is connected: a
     // watch can stop broadcasting and stay connected.
-    let watched = heart
-        .filter(|_| device.kind == DeviceKind::HeartRate)
-        .map(|c| (p.clone(), device.clone(), c));
+    let heart = heart.filter(|_| device.kind == DeviceKind::HeartRate);
+    let (peripheral, device) = (p.clone(), device.clone());
     tokio::spawn(async move {
         let mut decoder = Decoder::new(from);
         let start = std::time::Instant::now();
+        let mut heard_heart = std::time::Instant::now();
         let mut asked_again = false;
         loop {
-            let next = match &watched {
-                Some((peripheral, device, heart)) => {
-                    match tokio::time::timeout(SILENT, notifications.next()).await {
-                        Ok(next) => next,
-                        Err(_) if !asked_again => {
-                            // Asked again: a subscription a device let pass.
-                            asked_again = true;
-                            let _ = tx.send(Event::Status(format!(
-                                "Bluetooth: {}: no heart rate for {} s, asking again",
-                                device.name,
-                                SILENT.as_secs()
-                            )));
-                            let _ = peripheral.unsubscribe(heart).await;
-                            if let Err(e) = peripheral.subscribe(heart).await {
-                                let _ = tx.send(Event::Status(format!(
-                                    "Bluetooth: {}: subscribe to heart rate: {e}",
-                                    device.name
-                                )));
-                            }
-                            continue;
-                        }
-                        Err(_) => {
-                            // Said, and let go: connected afresh when it
-                            // is seen again.
-                            let _ = tx.send(Event::Silent {
-                                device: device.clone(),
-                            });
-                            let _ = peripheral.disconnect().await;
-                            break;
-                        }
-                    }
-                }
-                None => notifications.next().await,
-            };
-            let Some(n) = next else { break };
-            if n.uuid == sensors::HEART_RATE_MEASUREMENT {
+            let next = tokio::time::timeout(QUIET, notifications.next()).await;
+            if let Ok(Some(n)) = &next
+                && n.uuid == sensors::HEART_RATE_MEASUREMENT
+            {
+                heard_heart = std::time::Instant::now();
                 asked_again = false;
             }
+            // A heart rate monitor that says nothing: asked again, then
+            // said to be silent and let go, to be connected afresh when it
+            // is seen again.
+            if let Some(heart) = &heart
+                && heard_heart.elapsed() >= SILENT
+            {
+                if asked_again {
+                    let _ = tx.send(Event::Silent {
+                        device: device.clone(),
+                    });
+                    let _ = peripheral.disconnect().await;
+                    break;
+                }
+                asked_again = true;
+                heard_heart = std::time::Instant::now();
+                let _ = tx.send(Event::Status(format!(
+                    "Bluetooth: {}: no heart rate for {} s, asking again",
+                    device.name,
+                    SILENT.as_secs()
+                )));
+                let _ = peripheral.unsubscribe(heart).await;
+                if let Err(e) = peripheral.subscribe(heart).await {
+                    let _ = tx.send(Event::Status(format!(
+                        "Bluetooth: {}: subscribe to heart rate: {e}",
+                        device.name
+                    )));
+                }
+            }
+            let n = match next {
+                Ok(Some(n)) => n,
+                // The stream ended: the device is gone.
+                Ok(None) => break,
+                Err(_) => {
+                    // Nothing for a while: is it still there? Windows does
+                    // not end the stream of a device that is gone.
+                    if !peripheral.is_connected().await.unwrap_or(true) {
+                        let _ = tx.send(Event::Status(format!(
+                            "Bluetooth: {}: link lost",
+                            device.name
+                        )));
+                        break;
+                    }
+                    continue;
+                }
+            };
             let now_s = start.elapsed().as_secs_f64();
             if options.raw {
                 let _ = tx.send(Event::Raw {

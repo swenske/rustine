@@ -26,7 +26,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Windows), tokio, and the `rustine-hub` CLI. `feed.rs` is what the game
   sees of the devices; `control.rs` drives a trainer from what the game
   wishes (`Plan` decides what to write and when, tested without
-  Bluetooth); `rustine-hub trainer` goes through the same feed.
+  Bluetooth); `rustine-hub trainer` goes through the same feed. A device
+  that says nothing for 5 s is asked whether it is still connected
+  (WinRT never ends the notifications of a device that is gone, which
+  then stayed "connected" and was never connected again); a heart rate
+  monitor silent for 15 s is subscribed to again, then let go
+  (`Event::Silent`).
 - `crates/sim`: physics shared by client and server. No I/O.
 - `crates/i18n`: the languages (French, English, German) and the
   catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`

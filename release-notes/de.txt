@@ -1,3 +1,3 @@
 Gemeinsam fahren jetzt auf allen Strecken, nicht nur im Velodrom. Neuer Reiter Community: Folge anderen Fahrern (sie nehmen zuerst an), sieh ihre Fahrten und gib ihnen Kudos; in der Umkleide kannst du dein Land angeben.
-Schon beim ersten Start folgt der Rollentrainer der Steigung, zu 50 %. Ein Pulsmesser, der nichts mehr sendet, wird neu angefragt und dann mit einem Tipp gemeldet. Der Mauszeiger verschwindet von selbst, und die Startseite hat große Schaltflächen zu Strecken und Fahrten.
-Behoben: Die Schwierigkeit des Rollentrainers erscheint, sobald man den Regler bewegt, und keine Fenster mehr halb im Boden.
+Schon beim ersten Start folgt der Rollentrainer der Steigung, zu 50 %. Der Mauszeiger verschwindet von selbst, und die Startseite hat große Schaltflächen zu Strecken und Fahrten.
+Behoben: Unter Windows blieb ein Gerät, das die Verbindung verlor (etwa eine Pulsuhr), „verbunden“, ohne etwas zu liefern; jetzt wird es neu verbunden oder gemeldet. Die Schwierigkeit des Rollentrainers folgt dem Regler, und keine Fenster mehr halb im Boden.
