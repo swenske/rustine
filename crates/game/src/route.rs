@@ -2571,12 +2571,33 @@ const WIRE_CLEARS_M: f32 = 8.0;
 
 /// A pylon: four legs leaning in, and its arms across the line it carries
 /// (`across`, level).
+/// How far a pylon's legs stand from its middle, along and across.
+const PYLON_LEGS_M: f32 = 3.2;
+
+/// Where a pylon of the data stands: where the data put it, unless its
+/// legs would stand on the rider's road or its shoulder, in which case it
+/// is moved back from the road until they clear it.
+fn pylon_spot(route: &Route, line: &Line, x: f32, z: f32) -> Vec2 {
+    let at = Vec2::new(x, z);
+    let Some((d, k, away)) = line.off(x, z) else {
+        return at;
+    };
+    // The legs, a diagonal from the middle, whichever way it is turned.
+    let reach = PYLON_LEGS_M * std::f32::consts::SQRT_2 + 0.4;
+    let clear = route.half_width_at(k) + route.shoulder_at(k) + 0.3 + reach;
+    if d >= clear || route.on_bridge(k) {
+        return at;
+    }
+    let away = if d > 1e-3 { Vec2::from(away) } else { Vec2::X };
+    at + away * (clear - d)
+}
+
 fn pylon(m: &mut FlatMesh, foot: Vec3, h: f32, across: Vec3, steel: [f32; 4]) {
     let along = Vec3::new(across.z, 0.0, -across.x);
     let top = foot + Vec3::Y * h;
     for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
         m.beam(
-            foot + (across * dx + along * dz) * 3.2,
+            foot + (across * dx + along * dz) * PYLON_LEGS_M,
             top + (across * dx + along * dz) * 0.5,
             0.35,
             steel,
@@ -2632,7 +2653,10 @@ fn power_lines(route: &Route, on_ground: &dyn Fn(f32, f32) -> Vec3) -> Vec<Vec<T
         .iter()
         .enumerate()
         .filter(|(_, mark)| mark.kind == "pylon")
-        .map(|(n, mark)| (n, on_ground(mark.x, mark.z), mark.height.max(2.0)))
+        .map(|(n, mark)| {
+            let at = pylon_spot(route, &line, mark.x, mark.z);
+            (n, on_ground(at.x, at.y), mark.height.max(2.0))
+        })
         .collect();
     let mut lines = Vec::new();
     for line in &route.wires {
@@ -2694,13 +2718,15 @@ pub fn landmarks(route: &Route) -> FlatMesh {
         .flatten()
         .filter_map(|tower| tower.mark.map(|mark| (mark, tower.across)))
         .collect();
+    let line = Line::of(route);
     for (n, mark) in route.landmarks.iter().enumerate() {
         let foot = on_ground(mark.x, mark.z);
         let h = mark.height.max(2.0);
         match mark.kind.as_str() {
             "pylon" => {
                 let across = across_of.get(&n).copied().unwrap_or(Vec3::X);
-                pylon(&mut m, foot, h, across, steel);
+                let at = pylon_spot(route, &line, mark.x, mark.z);
+                pylon(&mut m, on_ground(at.x, at.y), h, across, steel);
             }
             "water_tower" => {
                 column(&mut m, foot, [3.0, 2.6], h * 0.68, 8, concrete);
@@ -3458,6 +3484,21 @@ pub mod tests {
                 .faces()
                 .any(|(_, color)| fallen.iter().any(|leaf| same(color, rgb(*leaf))))
         );
+    }
+
+    #[test]
+    fn a_pylon_of_the_data_keeps_its_legs_off_the_road() {
+        // The made-up road runs along x at z = 40: a pylon the data put six
+        // metres from its middle has a leg on its shoulder, and is moved
+        // back; one twenty metres off stays where it is.
+        let route = made_up();
+        let line = Line::of(&route);
+        let near = pylon_spot(&route, &line, 50.0, 46.0);
+        assert!((near.x - 50.0).abs() < 1e-3 && near.y > 46.0, "{near}");
+        let (d, k, _) = line.off(near.x, near.y).unwrap();
+        let edge = route.half_width_at(k) + route.shoulder_at(k);
+        assert!(d - PYLON_LEGS_M * std::f32::consts::SQRT_2 > edge, "{d}");
+        assert_eq!(pylon_spot(&route, &line, 50.0, 60.0), Vec2::new(50.0, 60.0));
     }
 
     #[test]

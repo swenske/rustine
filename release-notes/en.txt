@@ -1,2 +1,2 @@
 Trees without their leaves in autumn and winter, dead leaves on the paths, rabbits that dash into their burrows, and after dark eyes that shine in the woods.
-Fixed: truer crossroads (no pavement across a street, no path on the road), progress bars that flickered, and trees in houses.
+Fixed: truer crossroads (no pavement across a street, no path on the road), an interchange and its roundabouts, a pylon on a path, progress bars that flickered, and trees in houses.

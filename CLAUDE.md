@@ -47,9 +47,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   as clears what it crosses (`deck_of`), and the road is moved near its
   ends to meet it gently; a tunnel is never taken for a bridge. A
   motorway never crosses a road on the level: where the route meets one
-  (`Type autoroutier`, OSM's `motorway`) that is neither in a tunnel nor
-  on a bridge the ground dips under, the route goes under it in a
-  cutting, 4.5 m under a deck of 1 m, and the motorway keeps its level
+  (`Type autoroutier`, OSM's `motorway`; not their slip roads, which
+  meet roundabouts on the level) that is neither in a tunnel nor on a
+  bridge the ground dips under, the route goes under it in a cutting,
+  4.5 m under a deck of 1 m (the deck as high as the surface model sees
+  it where the data say it is a bridge), and the motorway keeps its level
   on a deck over the cutting, whose piers the game never sets on the
   route's road (`scripts/tests`' other village, `build(motorway=True)`). Every
   cell of water lies level, the bank sloping down to it. Railways in
@@ -281,7 +283,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the other roads, square to the edge, and goes on beyond them; nothing
   of it lies on a road. Power lines are cut where they leave the world, hang from
   pylons whose arms are across the line, sag between them and keep clear
-  of the ground; a pylon the data leaves out is never set on a road.
+  of the ground; a pylon the data leaves out is never set on a road, and
+  one the data has whose legs would stand on the rider's road is moved
+  back from it.
   `bridge.rs` holds up the road where the route says it is on a bridge:
   the deck's sides and underside (as thick as the importer reckoned),
   parapets, piers never on a way nor in the middle of a stream, and an

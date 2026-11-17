@@ -306,6 +306,7 @@ class France:
             yield {"points": [(*self.local(c[0], c[1]), c[2] if len(c) > 2 and c[2] > -999 else None) for c in f["geometry"]["coordinates"]],
                    "kind": self.ROADS.get(p.get("nature")),
                    "snap": p.get("nature") not in ("Type autoroutier", "Bretelle") and p.get("etat_de_l_objet") in (None, "En service"),
+                   "through": p.get("nature") == "Type autoroutier",
                    "above": (level > 0) - (level < 0),
                    "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED),
                    "lanes": p.get("nombre_de_voies"), "measured": p.get("largeur_de_chaussee"),
@@ -636,6 +637,7 @@ class Spain:
             surface = self.SURFACES.get(tags.get("surface"), {2: TRACK, 3: PAVED if tags.get("highway") == "cycleway" else PATH}.get(kind, PAVED))
             if kind == 3 and surface == TRACK: surface = PATH                    # a path is narrow whatever it is made of
             yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width, "surface": surface,
+                   "through": highway == "motorway",
                    "lanes": lanes, "measured": measured, "oneway": oneway, "street": street,
                    "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
                    "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED}
@@ -1197,18 +1199,19 @@ for at, span, clears, source, _ in spans_said:
     steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
     print(f"bridge at km {at[0] * step / 1000:.2f}, {span:.0f} m: {clears:.1f} m above what it crosses, heights from the {source}; "
           f"{steepest * 100:.1f} % at most within 120 m")
-# Under a motorway: one never meets another road on the level. Where the route crosses one (or a road built like
-# one) that the data neither put in a tunnel nor on a bridge the ground dips under (`give_decks` found none), the
-# route goes under it in a cutting, as deep as a lorry and a deck take, and the motorway keeps its own level on a
-# deck over the cutting. The data often put it "on a bridge" where the relief does not show the cutting (narrower
-# than its pixels); where they say nothing, it is so all the same. A motorway well below the route is one the
-# route goes over: left as it is.
+# Under a motorway: one never meets another road on the level. Where the route crosses one (its carriageways, not
+# the slip roads, which meet roundabouts on the level) that the data neither put in a tunnel nor on a bridge the
+# ground dips under (`give_decks` found none), the route goes under it in a cutting, as deep as a lorry and a deck
+# take, and the motorway keeps its own level on a deck over it. The data often put it "on a bridge" where the
+# relief does not show the cutting (narrower than its pixels): where the surface model sees that deck over the
+# route, it is as high as seen, and the cutting only as deep as what is missing; where they say nothing, it is so
+# all the same. A motorway well below the route is one the route goes over: left as it is.
 UNDER_CLEAR, UNDER_DECK = 4.5, 1.0                   # what passes under, and the deck's thickness
 CUT_FLAT, CUT_BLEND = ROAD_HALF + 3.0, ROAD_HALF + 16.0    # the cutting's floor and its sides, from the road's middle
 natural_ys = list(ys)
 crossings = []                                       # (route point, the motorway's level there, how far either way)
 for n, road in enumerate(roads_known):
-    if road["kind"] != 1 or road["above"] < 0: continue
+    if not road.get("through") or road["above"] < 0: continue
     if road["above"] > 0 and all(p[2] is not None for p in road["points"]): continue     # a deck of its own already
     along = densify([p[:2] for p in road["points"]], 2.0)
     before = None
@@ -1221,6 +1224,7 @@ for n, road in enumerate(roads_known):
             ground_by = [sample(MNT, *p) for p in along if 10.0 <= math.dist(p, (x, z)) <= 40.0]
             if not ground_by: continue
             level = sorted(ground_by)[len(ground_by) // 2]
+            if road["above"] > 0 and sample(MNS, x, z) - ys[k] >= 2.5: level = max(level, sample(MNS, x, z))
             if level < ys[k] - 2.0:
                 print(f"a motorway under the route at km {k * step / 1000:.2f}: left as it is"); continue
             # How much of the route is under it: its width across the route, and a step more on each side.
@@ -1266,9 +1270,10 @@ for lo, hi, level in underpasses:
         best = next((t for t in whole if t[1] <= 0.06), min(whole, key=lambda t: t[1]))
         for q, y in best[0]: ys[q] = y
 for lo, hi, level in underpasses:
+    # Under it, whether the route went down or not; and where it did.
     for i in range(lo - 60, hi + 61):
         q = wrap(i)
-        if natural_ys[q] - ys[q] > 0.3: level_at[q] = max(level_at.get(q, level), level)
+        if lo <= i <= hi or natural_ys[q] - ys[q] > 0.3: level_at[q] = max(level_at.get(q, level), level)
     middle = wrap((lo + hi) // 2)
     near = [wrap(lo + j) for j in range(-30, hi - lo + 30)]
     steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
@@ -1727,7 +1732,7 @@ for n, road in enumerate(roads_known):
     if len(kept) == 1 and len(pieces) == 1: kept = [road["points"]]             # untouched: as it was given
     if len(kept) < len(pieces): dropped += 1
     kept = [(piece, [p[2] for p in piece] if own else None) for piece in kept]
-    if kind == 1 and level_at and not own: kept = [part for piece, _ in kept for part in over_the_cutting(piece)]
+    if road.get("through") and level_at and not own: kept = [part for piece, _ in kept for part in over_the_cutting(piece)]
     for piece, own_heights in kept:
         if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
         way = {"kind": kind, "width": width, "points": [[round(p[0], 1), round(p[1], 1)] for p in piece]}
