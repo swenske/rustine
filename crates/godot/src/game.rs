@@ -543,6 +543,7 @@ impl INode3D for RustineGame {
         // then start the new game.
         if std::mem::take(&mut self.entered) && !riding {
             if let Stage::Offered(offer) = &self.updater.stage {
+                info!("the update is asked for, by Enter");
                 let offer = offer.clone();
                 self.updater.install(offer);
             } else if matches!(self.updater.stage, Stage::Ready(_)) && {
@@ -1423,6 +1424,7 @@ impl RustineGame {
                     _ => None,
                 };
                 if let Some(offer) = offer {
+                    info!("the update is asked for, by its button");
                     self.updater.install(offer);
                 }
             }

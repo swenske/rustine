@@ -30,9 +30,13 @@
 # xvfb-run, makensis, minisign, cargo-about, Vulkan's software renderer
 # (lavapipe), and what scripts/game.sh needs.
 set -eu
-# One X display for the whole run: the game the installer starts again
-# needs it as much as the first one.
-if [ -z "${DISPLAY:-}" ]; then
+# One X display for the whole run, of its own: the game the installer
+# starts again needs it as much as the first one, and on the display of
+# whoever runs the test (an ssh session that forwards one) the games would
+# show there and take that person's clicks and keys. WATCH=1 shows them on
+# the display there is.
+if [ -z "${WATCH:-}" ] && [ -z "${SELF_UPDATE_DISPLAY:-}" ]; then
+    export SELF_UPDATE_DISPLAY=1
     exec xvfb-run -a -s "-screen 0 1280x800x24" "$0" "$@"
 fi
 cd "$(dirname "$0")/.."
@@ -92,9 +96,27 @@ export WGPU_BACKEND=vulkan VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
 play() { # play [ARGUMENTS OF THE GAME]
     wine explorer /desktop=rustine,1280x800 "$app/rustine.exe" --no-bluetooth --low "$@" >/dev/null 2>&1 &
 }
+# Waits for the game's log to say something, a minute and a half at most:
+# a game under Wine on a busy machine may take long to start.
+said() { # said PATTERN [SECONDS]
+    tries=0
+    until grep -q "$1" "$log" 2>/dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -le "${2:-90}" ] || return 1
+        sleep 1
+    done
+}
+# Ends every game, and waits for Wine to be done with them.
+stop() {
+    wineserver -k 2>/dev/null || true
+    wineserver -w 2>/dev/null || true
+    rm -f "$log"
+}
 
 minisign -G -W -p "$work/keys/release.pub" -s "$work/keys/release.key" >/dev/null
 minisign -G -W -p "$work/keys/other.pub" -s "$work/keys/other.key" >/dev/null
+# Where the focus of the menus goes, in the log: what a key presses.
+export RUST_LOG=info,rustine_godot::menus=debug
 RUSTINE_UPDATE_URL=http://127.0.0.1:$port/download
 RUSTINE_UPDATE_KEYS=$(tail -n 1 "$work/keys/release.pub")
 export RUSTINE_UPDATE_URL RUSTINE_UPDATE_KEYS
@@ -147,17 +169,17 @@ publish() { # publish KEY: the manifest of $next, signed with KEY
 step "a release signed with another key is ignored"
 publish "$work/keys/other.key"
 play
-sleep 25
+said "update check: the manifest is not signed by a release key" || fail "the refusal is not in the log"
+sleep 5
 [ "$(version_of "$app/rustine.exe")" = "$this" ] || fail "the game installed a release it should not trust"
-grep -q "update check: the manifest is not signed by a release key" "$log" || fail "the refusal is not in the log"
-wineserver -k 2>/dev/null || true
-sleep 2
+stop
 
 step "a release signed with the build's key is offered, and waits to be asked for"
 publish "$work/keys/release.key"
 play
-sleep 25
-grep -q "version $next is available" "$log" || fail "the game did not find the release"
+said "version $next is available" || fail "the game did not find the release"
+# Long enough to see that nothing happens behind the player's back.
+sleep 10
 [ "$(version_of "$app/rustine.exe")" = "$this" ] || fail "the game installed a release nobody asked it to"
 [ ! -e "$app/rustine.old.exe" ] || fail "the game was moved aside before anybody asked"
 
@@ -174,7 +196,13 @@ shot() {
 if command -v xdotool >/dev/null 2>&1; then
     step "the player says yes: the game installs it while it stays open"
     shot 1-offered
-    press Return
+    # Again if the game did not hear it (under Wine, a game that has just
+    # started may not have the keyboard yet): never once it has.
+    for attempt in 1 2 3 4; do
+        press Return
+        if said "downloading version $next" 20; then break; fi
+        [ "$attempt" -lt 4 ] || fail "the game did not hear Enter"
+    done
     tries=0
     until grep -q "version $next is installed" "$log"; do
         tries=$((tries + 1))
@@ -188,10 +216,17 @@ if command -v xdotool >/dev/null 2>&1; then
     ! grep -q "Rustine $next " "$log" || fail "the new game started before anybody said so"
     shot 2-ready
     step "the player says \"restart\": the new game starts, the old one closes"
-    press Return
+    # The new game, once it starts, sets the old one's log aside.
+    for attempt in 1 2 3 4; do
+        press Return
+        if said "the new game is asked for\|Rustine $next " 20 \
+            || grep -q "the new game is asked for" "${log%.log}.previous.log" 2>/dev/null; then
+            break
+        fi
+        [ "$attempt" -lt 4 ] || fail "the game did not hear Enter"
+    done
 else
-    wineserver -k 2>/dev/null || true
-    sleep 2
+    stop
     step "asked to, the game installs it while it stays open, then starts the new one"
     play --unattended-update
 fi

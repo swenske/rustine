@@ -534,6 +534,7 @@ impl Updater {
         };
         let (tx, rx) = mpsc::channel();
         let version = offer.version;
+        info!("downloading version {version}");
         let own = self.own.clone();
         std::thread::spawn(move || {
             let progress = tx.clone();
