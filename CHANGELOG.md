@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.38.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.37.0...v0.38.0) (2026-11-17)
+
+### Features
+
+* mails in Rustine's colours, each with its own Message-ID ([696d508](https://gitlab.sw-servers.net/swenske/rustine/commit/696d508c879730b2e2d8613b87c5f6c6b8e7d540))
+* riders are told of follow requests, answers and bravos, in the game and by mail ([acd781a](https://gitlab.sw-servers.net/swenske/rustine/commit/acd781a26cf02e75b55ce0ea79098f3b42eebbf0))
+* what is new is marked where it is until the player has seen it ([9f257e6](https://gitlab.sw-servers.net/swenske/rustine/commit/9f257e619657fb9182f66bd37c9b3d9b3e5d5f2a))
+
 ## [0.37.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.36.0...v0.37.0) (2026-11-17)
 
 ### Features
