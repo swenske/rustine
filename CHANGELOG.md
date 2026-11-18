@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.39.0...v0.40.0) (2026-11-18)
+
+### Features
+
+* several route files sent at once from the admin page ([23d3f4d](https://gitlab.sw-servers.net/swenske/rustine/commit/23d3f4df9f31ca4eeec69b1769c1cc2e56bd8595))
+* the website says what the game does now, shows its routes, under a turning sky ([545d425](https://gitlab.sw-servers.net/swenske/rustine/commit/545d4254e5b77937c62f30a9a3e4c260a6329d09))
+
 ## [0.39.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.38.0...v0.39.0) (2026-11-18)
 
 ### Features
