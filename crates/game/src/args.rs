@@ -100,6 +100,10 @@ pub struct Args {
     /// other ways meet it.
     #[arg(long, hide = true)]
     pub above: bool,
+    /// The world alone, without the HUD: pictures of the game, for the
+    /// website.
+    #[arg(long, hide = true)]
+    pub clean: bool,
     /// Do not look for a newer version at start.
     #[arg(long)]
     pub no_update: bool,

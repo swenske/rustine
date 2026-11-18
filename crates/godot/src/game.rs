@@ -993,8 +993,9 @@ impl INode3D for RustineGame {
             _ => {}
         }
         if let Some(view) = &mut self.hud {
-            view.layer.set_visible(riding);
-            if riding {
+            let shown = riding && !self.args.clean;
+            view.layer.set_visible(shown);
+            if shown {
                 view.show(&hud, size);
             }
         }
