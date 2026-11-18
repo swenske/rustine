@@ -370,6 +370,7 @@ mod tests {
             speed_mps: 10.0,
             power_w: 200.0,
             cadence_rpm: 90.0,
+            at_s: None,
         }
     }
 

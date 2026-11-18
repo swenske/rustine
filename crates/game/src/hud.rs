@@ -3,8 +3,9 @@
 //! side, the speed and the road's slope (or the laps) on the other, with
 //! distance, time, height and the virtual gear under it; who else is on
 //! the track, the place just entered, the route's profile and its map
-//! (where the rider and the others are on it), and what the keys do. A
-//! game shell lays it out ([`Hud::of`] every frame).
+//! (where the rider and the others are on it), and without a trainer
+//! where the power comes from. A game shell lays it out ([`Hud::of`]
+//! every frame).
 
 use rustine_world::{Route, Surface};
 
@@ -46,13 +47,23 @@ fn figure(name: &str, value: String, unit: &str) -> Figure {
 pub enum Others {
     Nobody,
     Word(String),
-    /// Where they are, then each: name, where they are in words, speed;
-    /// and how many more.
+    /// Where they are, then each of them; and how many more.
     Riders {
         title: String,
-        rows: Vec<[String; 3]>,
+        rows: Vec<Row>,
         more: Option<String>,
     },
+}
+
+/// Another rider in the list of who is there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Row {
+    pub name: String,
+    /// Their country's code, for its flag, when they say it.
+    pub country: Option<String>,
+    /// Where they are, in words.
+    pub gap: String,
+    pub speed: String,
 }
 
 /// The route's profile, and where the rider is on it.
@@ -64,6 +75,8 @@ pub struct Profile {
     pub pieces: Vec<(Vec<(f32, f32)>, bool)>,
     /// Where the rider is, the same way.
     pub here: (f32, f32),
+    /// Where the others riding it are.
+    pub others: Vec<(f32, f32)>,
     /// How far along, of how far, the climb, and the surface off the
     /// asphalt.
     pub caption: String,
@@ -118,8 +131,9 @@ pub struct Hud {
     pub place: Option<String>,
     pub profile: Option<Profile>,
     pub map: Option<Map>,
-    /// Where the power comes from, and what the keys do.
-    pub bottom: String,
+    /// At the bottom: without a trainer, where the power comes from;
+    /// looking a route over, what the keys do.
+    pub bottom: Option<String>,
 }
 
 /// Where another rider is, in words.
@@ -135,15 +149,14 @@ pub fn gap_text(gap_m: f32) -> String {
 
 impl Hud {
     /// What to show now. `place`: the place just entered ([`Signs`]);
-    /// `quits`: Escape leaves the game rather than the ride; `weight_kg`:
-    /// the cyclist's, for the watts a kilo (none: the weight assumed).
+    /// `weight_kg`: the cyclist's, for the watts a kilo (none: the weight
+    /// assumed).
     pub fn of(
         session: &RideSession,
         devices: &Devices,
         presence: &Presence,
         route: Option<&Route>,
         place: Option<&str>,
-        quits: bool,
         weight_kg: Option<f32>,
     ) -> Self {
         let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG).max(1.0);
@@ -205,19 +218,12 @@ impl Hud {
                 &format!("/ {}", Gear::COUNT),
             ));
         }
-        let source = match session.source {
-            PowerSource::Trainer => tr!(
-                "hud.source_trainer",
-                name = devices.trainer.clone().unwrap_or_default()
-            ),
-            PowerSource::Simulated => t("hud.source_simulated").to_string(),
-            PowerSource::Keyboard => t("hud.source_keyboard").to_string(),
-        };
-        let hint = match (quits, devices.gears()) {
-            (true, false) => t("hud.hint_quit"),
-            (false, false) => t("hud.hint_menu"),
-            (true, true) => t("hud.hint_quit_gears"),
-            (false, true) => t("hud.hint_menu_gears"),
+        // With a trainer, nothing: the rider knows where the power comes
+        // from, and the controllers say what they do.
+        let bottom = match session.source {
+            PowerSource::Trainer => None,
+            PowerSource::Simulated => Some(t("hud.source_simulated").to_string()),
+            PowerSource::Keyboard => Some(t("hud.source_keyboard").to_string()),
         };
         Self {
             dark: session.dark.clamp(0.0, 1.0),
@@ -238,9 +244,9 @@ impl Hud {
                 .heart_silent
                 .then(|| t("devices.heart_silent_hint").to_string()),
             place: route.and(place).map(str::to_string),
-            profile: route.map(|route| profile(route, session)),
+            profile: route.map(|route| profile(route, session, presence)),
             map: route.and_then(|route| map(route, session, presence)),
-            bottom: format!("{source}   ·   {hint}"),
+            bottom,
         }
     }
 }
@@ -255,7 +261,7 @@ impl Hud {
             distance.unit = "m".to_string();
         }
         self.inspect = Some(inspection.words(road_m));
-        self.bottom = t("hud.hint_inspect").to_string();
+        self.bottom = Some(t("hud.hint_inspect").to_string());
     }
 }
 
@@ -289,12 +295,11 @@ fn others(session: &RideSession, presence: &Presence) -> Others {
         rows: others
             .iter()
             .take(RIDERS_SHOWN)
-            .map(|other| {
-                [
-                    other.name.clone(),
-                    gap_text(other.gap_m),
-                    format!("{:.0} km/h", other.speed_kmh),
-                ]
+            .map(|other| Row {
+                name: other.name.clone(),
+                country: other.country.clone(),
+                gap: gap_text(other.gap_m),
+                speed: format!("{:.0} km/h", other.speed_kmh),
             })
             .collect(),
         more: (others.len() > RIDERS_SHOWN).then(|| trn!("hud.more", others.len() - RIDERS_SHOWN)),
@@ -319,7 +324,7 @@ fn map(route: &Route, session: &RideSession, presence: &Presence) -> Option<Map>
     })
 }
 
-fn profile(route: &Route, session: &RideSession) -> Profile {
+fn profile(route: &Route, session: &RideSession, presence: &Presence) -> Profile {
     let (low, high) = route
         .line
         .iter()
@@ -351,8 +356,22 @@ fn profile(route: &Route, session: &RideSession) -> Profile {
         ));
         from = to;
     }
-    let done = session.road_m().rem_euclid(f64::from(route.length));
-    let here = ((done / f64::from(route.length)) * (count - 1) as f64) as usize;
+    let length = f64::from(route.length);
+    let point = |road_m: f64| {
+        let along = if route.closed {
+            road_m.rem_euclid(length)
+        } else {
+            road_m.clamp(0.0, length)
+        };
+        at((((along / length) * (count - 1) as f64) as usize).min(count - 1))
+    };
+    let done = session.road_m().rem_euclid(length);
+    let road_m = session.road_m();
+    let others = presence
+        .others(session)
+        .iter()
+        .map(|other| point(road_m + f64::from(other.gap_m)))
+        .collect();
     let (done_km, total_km) = (
         number(done / 1000.0, 1),
         number(f64::from(route.length) / 1000.0, 1),
@@ -381,7 +400,8 @@ fn profile(route: &Route, session: &RideSession) -> Profile {
     };
     Profile {
         pieces,
-        here: at(here.min(count - 1)),
+        here: point(road_m),
+        others,
         caption,
         // All of them: whose data a route is made of is said while it is
         // ridden (OpenStreetMap's licence asks it as well).
@@ -446,21 +466,12 @@ mod tests {
             &Presence::default(),
             None,
             None,
-            false,
             Some(70.0),
         );
         assert_eq!(hud.band.power.value, "245");
         assert_eq!(hud.band.per_kg, "3,5 W/kg");
         // The weight assumed without one.
-        let assumed = Hud::of(
-            &session,
-            &devices,
-            &Presence::default(),
-            None,
-            None,
-            false,
-            None,
-        );
+        let assumed = Hud::of(&session, &devices, &Presence::default(), None, None, None);
         assert_eq!(assumed.band.per_kg, "3,3 W/kg");
         // On the track: the laps, no altitude, no gear without a trainer
         // that has them, no heart without a strap.
@@ -472,15 +483,7 @@ mod tests {
             heart_rate: Some(142),
             ..session
         };
-        let hud = Hud::of(
-            &strapped,
-            &devices,
-            &Presence::default(),
-            None,
-            None,
-            false,
-            None,
-        );
+        let hud = Hud::of(&strapped, &devices, &Presence::default(), None, None, None);
         assert_eq!(names(&hud.band.west), ["CADENCE", "CARDIO"]);
     }
 
@@ -495,7 +498,6 @@ mod tests {
             &Presence::default(),
             Some(&route),
             None,
-            false,
             None,
         );
         hud.inspecting(&Inspection::default(), 432.6);
@@ -515,7 +517,7 @@ mod tests {
             source.starts_with("IGN") && source.ends_with("© OpenStreetMap (ODbL)"),
             "{source}"
         );
-        assert!(hud.bottom.contains("Espace"));
+        assert!(hud.bottom.unwrap().contains("Espace"));
     }
 
     #[test]
@@ -530,7 +532,6 @@ mod tests {
                 &Presence::default(),
                 Some(&route),
                 None,
-                false,
                 None,
             )
             .map

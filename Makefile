@@ -54,6 +54,10 @@ notices:
 		"The names of the countries, from the Unicode CLDR" \
 		"================================================================================" >> $(NOTICES)
 	cat crates/game/locales/COUNTRIES-LICENSE.txt >> $(NOTICES)
+	printf '\n%s\n%s\n%s\n\n' "================================================================================" \
+		"The countries' flags, from flag-icons (crates/godot/assets/flags.png)" \
+		"================================================================================" >> $(NOTICES)
+	cat crates/godot/assets/FLAGS-LICENSE.txt >> $(NOTICES)
 
 installer: client-windows notices
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$(VERSION) -DROOT=$(CURDIR) \

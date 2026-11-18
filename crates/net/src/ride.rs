@@ -23,8 +23,8 @@ use crate::appearance::Appearance;
 pub const PATH: &str = "/ride/ws";
 
 /// What a game sends its state at, and the server relays everyone's, per
-/// second.
-pub const STATES_PER_SECOND: u32 = 5;
+/// second (5 up to 0.40).
+pub const STATES_PER_SECOND: u32 = 10;
 
 /// The query that names a route's room.
 pub const ROUTE_QUERY: &str = "route";
@@ -58,6 +58,11 @@ pub struct RiderState {
     pub speed_mps: f32,
     pub power_w: f32,
     pub cadence_rpm: f32,
+    /// When the rider was there, on its game's own clock, seconds: so that
+    /// the others draw it smoothly however long each word took on its way,
+    /// and take a word relayed twice for one. Games up to 0.40 say none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_s: Option<f64>,
 }
 
 impl RiderState {
@@ -86,6 +91,7 @@ impl RiderState {
             speed_mps: finite(self.speed_mps, 40.0),
             power_w: finite(self.power_w, 3000.0),
             cadence_rpm: finite(self.cadence_rpm, 250.0),
+            at_s: self.at_s.filter(|at| at.is_finite()),
         }
     }
 }
@@ -157,6 +163,7 @@ mod tests {
             speed_mps: 11.0,
             power_w: 230.0,
             cadence_rpm: 88.0,
+            at_s: Some(12.5),
         }
     }
 
@@ -186,6 +193,12 @@ mod tests {
             serde_json::from_str::<ServerMessage>(&json).unwrap(),
             states
         );
+        // A game up to 0.40 says not when.
+        let old = r#"{"type":"state","distance_m":1,"lateral_m":1,"heading":0,"speed_mps":9,"power_w":180,"cadence_rpm":85}"#;
+        let Ok(ClientMessage::State(said)) = serde_json::from_str::<ClientMessage>(old) else {
+            panic!("an older game's state is not read");
+        };
+        assert_eq!(said.at_s, None);
         // A rider without colours wears the defaults; a newer server's
         // message is skipped, not an error.
         let joined: ServerMessage = serde_json::from_str(
@@ -233,6 +246,7 @@ mod tests {
             speed_mps: f32::INFINITY,
             power_w: 1.0e9,
             cadence_rpm: -1.0,
+            at_s: Some(f64::INFINITY),
         }
         .bounded();
         assert_eq!(wild.distance_m, 0.0);
@@ -241,6 +255,7 @@ mod tests {
         assert_eq!(wild.speed_mps, 0.0);
         assert_eq!(wild.power_w, 3000.0);
         assert_eq!(wild.cadence_rpm, 0.0);
+        assert_eq!(wild.at_s, None);
         assert_eq!(state().bounded(), state());
     }
 }

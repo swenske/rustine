@@ -15,6 +15,7 @@ use super::super::ui::{
     Actions, PAPER, SOFT, Shell, TEXT, badge, button, keyed, link, primary, rgb, row, word,
 };
 use super::{Context, card, error, muted, spinner};
+use crate::flags;
 
 /// A row of colours to pick one from: each a round swatch, the one worn
 /// ringed.
@@ -44,8 +45,16 @@ fn country_picker(current: Option<&str>, actions: &Actions) -> Gd<OptionButton> 
     let mut picker = OptionButton::new_alloc();
     let mut codes: Vec<Option<&'static str>> = vec![None];
     picker.add_item(t("locker.country_none"));
+    // Each with its flag, small.
+    picker.add_theme_constant_override("icon_max_width", 28);
+    if let Some(mut list) = picker.get_popup() {
+        list.add_theme_constant_override("icon_max_width", 28);
+    }
     for (code, name) in countries() {
-        picker.add_item(name);
+        match flags::flag(code) {
+            Some(flag) => picker.add_icon_item(&flag, name),
+            None => picker.add_item(name),
+        }
         codes.push(Some(code));
     }
     let at = codes.iter().position(|code| *code == current).unwrap_or(0);

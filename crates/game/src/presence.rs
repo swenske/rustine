@@ -3,9 +3,13 @@
 //! same route meet on it ([`Course`]).
 //!
 //! A thread holds the connection for as long as the ride lasts, and tries
-//! again when it drops. The game tells it where its rider is, a few times
-//! a second, and draws the others where they said they were, a little
-//! further: between two messages a rider keeps its speed.//!
+//! again when it drops. The game tells it where its rider is, ten times a
+//! second, and when on its own clock; it draws the others where they said
+//! they were, a little further: between two words a rider keeps its
+//! speed, and a word is put at the time it was said, whatever the delays
+//! on its way (a word relayed twice is taken once), so that a rider moves
+//! on smoothly rather than by jerks.
+//!
 //! What the game shell does: join when a ride starts, hear the server and
 //! tell it where its rider is every frame, draw the others where
 //! [`Presence::place`] puts them, and leave when the ride ends.
@@ -43,7 +47,11 @@ const KEEPS_GOING_S: f64 = 1.5;
 /// once rather than brought there, metres.
 const SNAP_M: f64 = 25.0;
 /// How quickly what is drawn closes in on what was said, 1/s.
-const CATCH_UP: f32 = 5.0;
+const CATCH_UP: f32 = 3.0;
+/// How much longer than the shortest seen a word may take to come as
+/// time goes, seconds a second: the two games' clocks drift apart, and
+/// the way between them may grow longer.
+const DRIFT: f64 = 0.002;
 /// Names are shown above the riders closer than this, metres.
 pub const NAMES_WITHIN_M: f32 = 120.0;
 /// Where a rider's head is, from the ground between its wheels: up the
@@ -184,14 +192,10 @@ fn gap_m(theirs: f64, mine: f64) -> f32 {
     (if gap > lap / 2.0 { gap - lap } else { gap }) as f32
 }
 
-/// Who a rider is, as the track shows it: their name, and the code of
-/// their country when they say it (`Léa · FR`).
-pub fn tag(who: &Who) -> String {
-    let name = short(&who.display_name);
-    match who.country.as_deref().filter(|c| is_country(c)) {
-        Some(country) => format!("{name} · {country}"),
-        None => name,
-    }
+/// The country a rider says they are from, for its flag beside their
+/// name: one a list knows only.
+pub fn country_of(who: &Who) -> Option<String> {
+    who.country.clone().filter(|c| is_country(c))
 }
 
 /// A name as the track shows it.
@@ -207,14 +211,71 @@ pub fn short(name: &str) -> String {
 /// Another rider on the track.
 pub struct Remote {
     pub who: Who,
-    /// Its last word, and when it came (the game's clock, seconds).
+    /// Its last word, and when it was true (the game's clock, seconds).
     pub said: Option<(RiderState, f64)>,
     drawn: Drawn,
+    clock: Clock,
+}
+
+impl Remote {
+    fn new(who: Who) -> Self {
+        Self {
+            who,
+            said: None,
+            drawn: Drawn::default(),
+            clock: Clock::default(),
+        }
+    }
+
+    /// Its word `state`, come `now` (the game's clock, seconds): put at
+    /// the time it was said when it says when, else now. A word older
+    /// than the last, or the same again, says nothing new.
+    fn take(&mut self, state: RiderState, now: f64) {
+        let when = match state.at_s {
+            Some(at) => {
+                let before = self.said.and_then(|(said, _)| said.at_s);
+                if before.is_some_and(|before| at <= before) {
+                    return;
+                }
+                self.clock.time_of(at, now)
+            }
+            None => now,
+        };
+        if self.said.is_none() {
+            self.drawn = Drawn::at(&state);
+        }
+        self.said = Some((state, when));
+    }
+}
+
+/// Another game's clock, against this one's.
+#[derive(Debug, Clone, Copy, Default)]
+struct Clock {
+    /// What to add to its time to make it this game's: the shortest a
+    /// word took, a little longer as time goes ([`DRIFT`]); and when that
+    /// was reckoned.
+    offset: Option<(f64, f64)>,
+}
+
+impl Clock {
+    /// When `at` on the other game's clock was on this one's, from a word
+    /// said then and come `now`: never later than now.
+    fn time_of(&mut self, at: f64, now: f64) -> f64 {
+        let took = now - at;
+        let offset = match self.offset {
+            Some((offset, since)) => (offset + DRIFT * (now - since).max(0.0)).min(took),
+            None => took,
+        };
+        self.offset = Some((offset, now));
+        at + offset
+    }
 }
 
 /// Another rider, for the list of who is there.
 pub struct Other {
     pub name: String,
+    /// Their country, for its flag ([`country_of`]).
+    pub country: Option<String>,
     /// Ahead (positive) or behind, metres.
     pub gap_m: f32,
     pub speed_kmh: f32,
@@ -281,7 +342,8 @@ impl Presence {
             .filter_map(|remote| {
                 let (said, _) = remote.said?;
                 Some(Other {
-                    name: tag(&remote.who),
+                    name: short(&remote.who.display_name),
+                    country: country_of(&remote.who),
                     gap_m: self.course.gap_m(remote.drawn.distance_m, mine_m),
                     speed_kmh: said.speed_mps * 3.6,
                 })
@@ -351,12 +413,7 @@ impl Presence {
         self.remove(who.id, changes);
         changes.push(Change::Came(who.id, who.appearance));
         // Out of sight until it says where it is.
-        let remote = Remote {
-            who,
-            said: None,
-            drawn: Drawn::default(),
-        };
-        self.riders.insert(remote.who.id, remote);
+        self.riders.insert(who.id, Remote::new(who));
     }
 
     fn remove(&mut self, id: u64, changes: &mut Vec<Change>) {
@@ -446,9 +503,8 @@ impl Presence {
                                     "track: {} is {:.0} m along",
                                     remote.who.username, state.distance_m
                                 );
-                                remote.drawn = Drawn::at(&state);
                             }
-                            remote.said = Some((state, now));
+                            remote.take(state, now);
                         }
                     }
                 }
@@ -461,9 +517,10 @@ impl Presence {
         changes
     }
 
-    /// Tells the server where this game's rider is, a few times a second;
-    /// `dt` is the time since the last call, seconds.
-    pub fn tell(&mut self, dt: f32, session: &RideSession) {
+    /// Tells the server where this game's rider is, ten times a second,
+    /// and when: `now`, the game's clock, seconds; `dt` is the time since
+    /// the last call, seconds.
+    pub fn tell(&mut self, now: f64, dt: f32, session: &RideSession) {
         let Some(connection) = &self.connection else {
             return;
         };
@@ -474,6 +531,7 @@ impl Presence {
         self.since_told = 0.0;
         let _ = connection.outgoing.send(RiderState {
             distance_m: self.course.mine(session),
+            at_s: Some(now),
             ..session.state()
         });
     }
@@ -883,6 +941,7 @@ mod tests {
             speed_mps,
             power_w: 220.0,
             cadence_rpm: 88.0,
+            at_s: None,
         }
     }
 
@@ -942,9 +1001,9 @@ mod tests {
         presence.riders.insert(
             7,
             Remote {
-                who,
                 said: Some((said(300.0, 8.0), 10.0)),
                 drawn: Drawn::at(&said(300.0, 8.0)),
+                ..Remote::new(who)
             },
         );
         let placed = presence.place(10.0, 1.0 / 60.0, Some(&route));
@@ -989,7 +1048,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rider_s_country_follows_their_name() {
+    fn a_rider_s_country_is_one_a_list_knows() {
         let who = |country: Option<&str>| Who {
             id: 1,
             username: "lea".to_string(),
@@ -997,10 +1056,10 @@ mod tests {
             appearance: Appearance::default(),
             country: country.map(str::to_string),
         };
-        assert_eq!(tag(&who(Some("FR"))), "Léa · FR");
-        assert_eq!(tag(&who(None)), "Léa");
+        assert_eq!(country_of(&who(Some("FR"))).as_deref(), Some("FR"));
+        assert_eq!(country_of(&who(None)), None);
         // What no list knows is not shown.
-        assert_eq!(tag(&who(Some("<b>"))), "Léa");
+        assert_eq!(country_of(&who(Some("<b>"))), None);
     }
 
     #[test]
@@ -1025,6 +1084,63 @@ mod tests {
                 "frame {frame}"
             );
             previous = drawn.distance_m;
+        }
+    }
+
+    #[test]
+    fn a_rider_moves_on_smoothly_whatever_its_words_take_on_their_way() {
+        // 10 m/s, a word every 100 ms said when, 30 ms to the server,
+        // which relays the last it has a little more often than ten times
+        // a second (some twice), each 20 to 250 ms on its way; sixty
+        // frames a second.
+        let dt = 1.0 / 60.0;
+        let mut remote = Remote::new(Who {
+            id: 1,
+            username: "lea".to_string(),
+            display_name: "Léa".to_string(),
+            appearance: Appearance::default(),
+            country: None,
+        });
+        // Its clock is 1000 s ahead of this one.
+        let truth = |t: f64| 100.0 + 10.0 * t;
+        let word = |t: f64| RiderState {
+            at_s: Some(1000.0 + t),
+            ..said(truth(t), 10.0)
+        };
+        let mut arrivals: Vec<(f64, RiderState)> = Vec::new();
+        for k in 0..220u32 {
+            let relayed = f64::from(k) * 0.097 + 0.037;
+            // The last word said before the relay.
+            let said_at = ((relayed - 0.03) * 10.0).floor() / 10.0;
+            let took = 0.02 + 0.23 * ((f64::from(k) * 2.399).sin() * 0.5 + 0.5);
+            arrivals.push((relayed + took, word(said_at.max(0.0))));
+        }
+        arrivals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut next = 0;
+        let mut previous: Option<f64> = None;
+        for frame in 1..=1080u32 {
+            let now = f64::from(frame) * f64::from(dt);
+            while next < arrivals.len() && arrivals[next].0 <= now {
+                remote.take(arrivals[next].1, now);
+                next += 1;
+            }
+            let Some((state, when)) = remote.said else {
+                continue;
+            };
+            remote.drawn.follow(&state, now - when, dt);
+            if now > 1.0 {
+                // As fast as it rides, frame after frame: no jerks.
+                let step = remote.drawn.distance_m - previous.unwrap();
+                assert!(
+                    (step / f64::from(dt) - 10.0).abs() < 1.5,
+                    "frame {frame}: {step}"
+                );
+                // And about where it was a word's shortest way ago (50 to
+                // 130 ms): never the 250 ms of the slowest.
+                let behind = truth(now - 0.05) - remote.drawn.distance_m;
+                assert!((-0.2..0.9).contains(&behind), "frame {frame}: {behind}");
+            }
+            previous = Some(remote.drawn.distance_m);
         }
     }
 

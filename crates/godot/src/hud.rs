@@ -3,9 +3,11 @@
 //! and the speed and the slope, distance, time, height and gear under it;
 //! the brakes and the place just entered under the band, a road sign; the
 //! route seen from above in the top right corner, with the rider and the
-//! others on it, and who the others are under it; the route's profile
-//! across the bottom, the keys above it; the picture going dark at the
-//! end of a road. In the menus' look (`menus::ui`).
+//! others on it, and who the others are under it, their flags before
+//! their names; the route's profile across the bottom, where the others
+//! are on it too, and without a trainer where the power comes from above
+//! it; the picture going dark at the end of a road. Read from three
+//! metres away, on a bike. In the menus' look (`menus::ui`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,16 +15,18 @@ use std::rc::Rc;
 use godot::builtin::{Color, PackedVector2Array, Side, Vector2};
 use godot::classes::control::{LayoutPreset, MouseFilter};
 use godot::classes::text_server::AutowrapMode;
+use godot::classes::texture_rect::{ExpandMode, StretchMode};
 use godot::classes::{
-    CanvasLayer, ColorRect, Control, HBoxContainer, InputEvent, InputEventMouse,
+    CanvasLayer, ColorRect, Control, GridContainer, HBoxContainer, InputEvent, InputEventMouse,
     InputEventMouseButton, InputEventMouseMotion, Label, Line2D, PanelContainer, Polygon2D,
-    StyleBoxFlat, VBoxContainer,
+    StyleBoxFlat, TextureRect, VBoxContainer,
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::obj::{EngineBitfield, Gd, NewAlloc, NewGd};
-use rustine_game::hud::{Figure, Hud, Map, Others, Profile};
+use rustine_game::hud::{Figure, Hud, Map, Others, Profile, Row};
 use rustine_game::map::Plan;
 
+use crate::flags;
 use crate::menus::screens::map::{dot, place, plan};
 use crate::menus::ui::{ACCENT, INK, SOFT, STRONG, TEXT, rgb, rgba, style, theme};
 
@@ -31,8 +35,8 @@ const MARGIN: f32 = 24.0;
 /// The profile's height, and how far it keeps from the sides.
 const PROFILE_HEIGHT: f32 = 64.0;
 /// The map's side, and how wide its line is.
-const MAP_SIDE: f32 = 190.0;
-const MAP_LINE: f32 = 2.5;
+const MAP_SIDE: f32 = 270.0;
+const MAP_LINE: f32 = 3.5;
 /// The others, on the map.
 const OTHERS: u32 = 0x8ecae6;
 
@@ -135,6 +139,178 @@ impl Figures {
     }
 }
 
+/// Another rider in the list: a cell each of a row of the grid.
+struct RowView {
+    flag: Gd<TextureRect>,
+    name: Gd<Label>,
+    gap: Gd<Label>,
+    speed: Gd<Label>,
+    /// The country whose flag it shows.
+    country: Option<String>,
+}
+
+impl RowView {
+    fn new(grid: &mut Gd<GridContainer>) -> Self {
+        let mut flag = TextureRect::new_alloc();
+        flag.set_expand_mode(ExpandMode::IGNORE_SIZE);
+        flag.set_stretch_mode(StretchMode::KEEP_ASPECT_CENTERED);
+        flag.set_custom_minimum_size(Vector2::new(32.0, 24.0));
+        flag.set_mouse_filter(MouseFilter::IGNORE);
+        let name = label(22, rgb(TEXT), true);
+        let gap = label(20, rgb(SOFT), false);
+        let mut speed = label(20, rgb(TEXT), false);
+        speed.set_horizontal_alignment(godot::global::HorizontalAlignment::RIGHT);
+        grid.add_child(&flag);
+        grid.add_child(&name);
+        grid.add_child(&gap);
+        grid.add_child(&speed);
+        Self {
+            flag,
+            name,
+            gap,
+            speed,
+            country: None,
+        }
+    }
+
+    fn show(&mut self, row: Option<&Row>) {
+        let shown = row.is_some();
+        self.flag.set_visible(shown);
+        self.name.set_visible(shown);
+        self.gap.set_visible(shown);
+        self.speed.set_visible(shown);
+        let Some(row) = row else {
+            return;
+        };
+        self.name.set_text(&row.name);
+        self.gap.set_text(&row.gap);
+        self.speed.set_text(&row.speed);
+        if self.country != row.country {
+            self.country = row.country.clone();
+            match row.country.as_deref().and_then(flags::flag) {
+                Some(flag) => self.flag.set_texture(&flag),
+                None => self
+                    .flag
+                    .set_texture(None::<&Gd<godot::classes::Texture2D>>),
+            }
+        }
+    }
+}
+
+/// Who else rides: a title (or why there is nobody to see), a row each,
+/// and how many more.
+struct OthersView {
+    panel: Gd<PanelContainer>,
+    title: Gd<Label>,
+    grid: Gd<GridContainer>,
+    rows: Vec<RowView>,
+    more: Gd<Label>,
+}
+
+impl OthersView {
+    fn new() -> Self {
+        let mut panel = panel(200);
+        let mut column = VBoxContainer::new_alloc();
+        column.add_theme_constant_override("separation", 8);
+        column.set_mouse_filter(MouseFilter::IGNORE);
+        let title = label(18, rgb(SOFT), true);
+        let mut grid = GridContainer::new_alloc();
+        grid.set_columns(4);
+        grid.add_theme_constant_override("h_separation", 14);
+        grid.add_theme_constant_override("v_separation", 6);
+        grid.set_mouse_filter(MouseFilter::IGNORE);
+        let more = label(18, rgb(SOFT), false);
+        column.add_child(&title);
+        column.add_child(&grid);
+        column.add_child(&more);
+        panel.add_child(&column);
+        panel.set_visible(false);
+        Self {
+            panel,
+            title,
+            grid,
+            rows: Vec::new(),
+            more,
+        }
+    }
+
+    /// Shows them; whether there is anything to show.
+    fn show(&mut self, others: &Others) -> bool {
+        let (title, rows, more): (&str, &[Row], Option<&String>) = match others {
+            Others::Nobody => {
+                self.panel.set_visible(false);
+                return false;
+            }
+            Others::Word(word) => (word, &[], None),
+            Others::Riders { title, rows, more } => (title, rows, more.as_ref()),
+        };
+        self.panel.set_visible(true);
+        self.title.set_text(title);
+        while self.rows.len() < rows.len() {
+            let row = RowView::new(&mut self.grid);
+            self.rows.push(row);
+        }
+        for (k, view) in self.rows.iter_mut().enumerate() {
+            view.show(rows.get(k));
+        }
+        self.grid.set_visible(!rows.is_empty());
+        self.more.set_visible(more.is_some());
+        if let Some(more) = more {
+            self.more.set_text(more);
+        }
+        true
+    }
+}
+
+/// A rider's mark on the profile: an upright line from the bottom to its
+/// place, and a dot there.
+struct Mark {
+    line: Gd<Line2D>,
+    dot: Gd<Line2D>,
+}
+
+impl Mark {
+    fn new(color: Color, dot_wide: f32) -> Self {
+        let mut line = Line2D::new_alloc();
+        line.set_width(2.0);
+        line.set_default_color(color);
+        let mut dot = Line2D::new_alloc();
+        dot.set_width(dot_wide);
+        dot.set_default_color(color);
+        dot.set_begin_cap_mode(godot::classes::line_2d::LineCapMode::ROUND);
+        dot.set_end_cap_mode(godot::classes::line_2d::LineCapMode::ROUND);
+        Self { line, dot }
+    }
+
+    fn add_to(&self, area: &mut Gd<Control>) {
+        area.add_child(&self.line);
+        area.add_child(&self.dot);
+    }
+
+    /// On top of what the area holds.
+    fn raise(&self, area: &mut Gd<Control>) {
+        let last = area.get_child_count() - 1;
+        area.move_child(&self.line, last);
+        area.move_child(&self.dot, last);
+    }
+
+    fn put(&mut self, at: Vector2) {
+        let mut points = PackedVector2Array::new();
+        points.push(Vector2::new(at.x, PROFILE_HEIGHT));
+        points.push(at);
+        self.line.set_points(&points);
+        let mut dot = PackedVector2Array::new();
+        dot.push(at);
+        dot.push(at + Vector2::new(0.01, 0.0));
+        self.dot.set_points(&dot);
+    }
+
+    fn set_visible(&mut self, shown: bool) {
+        self.line.set_visible(shown);
+        self.dot.set_visible(shown);
+    }
+}
+
 /// A thin upright line between the parts of the band.
 fn divider() -> Gd<ColorRect> {
     let mut line = ColorRect::new_alloc();
@@ -157,16 +333,16 @@ pub struct HudView {
     brake_text: Gd<Label>,
     warm_up: Gd<PanelContainer>,
     warm_up_text: Gd<Label>,
-    others: Gd<PanelContainer>,
-    others_text: Gd<Label>,
+    others: OthersView,
     asleep: Gd<PanelContainer>,
     asleep_text: Gd<Label>,
     place: Gd<PanelContainer>,
     place_text: Gd<Label>,
     profile: Gd<PanelContainer>,
     profile_area: Gd<Control>,
-    profile_mark: Gd<Line2D>,
-    profile_dot: Gd<Line2D>,
+    /// Where the rider is on it, and the others.
+    profile_here: Mark,
+    profile_others: Vec<Mark>,
     profile_caption: Gd<Label>,
     profile_source: Gd<Label>,
     /// The profile's lines, drawn once for a route and a width: what they
@@ -261,11 +437,8 @@ impl HudView {
         warm_up.set_visible(false);
         root.add_child(&warm_up);
 
-        let mut others = panel(200);
-        let others_text = label(16, rgb(TEXT), false);
-        others.add_child(&others_text);
-        others.set_visible(false);
-        root.add_child(&others);
+        let others = OthersView::new();
+        root.add_child(&others.panel);
 
         let mut asleep = panel(215);
         let asleep_text = label(15, rgb(0xf4a261), false);
@@ -334,16 +507,8 @@ impl HudView {
                     }
                 });
         }
-        let mut profile_mark = Line2D::new_alloc();
-        profile_mark.set_width(2.0);
-        profile_mark.set_default_color(rgb(ACCENT));
-        let mut profile_dot = Line2D::new_alloc();
-        profile_dot.set_width(11.0);
-        profile_dot.set_default_color(rgb(ACCENT));
-        profile_dot.set_begin_cap_mode(godot::classes::line_2d::LineCapMode::ROUND);
-        profile_dot.set_end_cap_mode(godot::classes::line_2d::LineCapMode::ROUND);
-        profile_area.add_child(&profile_mark);
-        profile_area.add_child(&profile_dot);
+        let profile_here = Mark::new(rgb(ACCENT), 11.0);
+        profile_here.add_to(&mut profile_area);
         column.add_child(&captions);
         column.add_child(&profile_area);
         profile.add_child(&column);
@@ -357,8 +522,8 @@ impl HudView {
         map_area.set_mouse_filter(MouseFilter::IGNORE);
         // The rider: a white ring round a coral dot.
         let map_here = [
-            dot(Vector2::ZERO, 7.5, Color::WHITE),
-            dot(Vector2::ZERO, 5.5, rgb(ACCENT)),
+            dot(Vector2::ZERO, 10.0, Color::WHITE),
+            dot(Vector2::ZERO, 7.5, rgb(ACCENT)),
         ];
         for d in &map_here {
             map_area.add_child(d);
@@ -386,15 +551,14 @@ impl HudView {
             warm_up,
             warm_up_text,
             others,
-            others_text,
             asleep,
             asleep_text,
             place,
             place_text,
             profile,
             profile_area,
-            profile_mark,
-            profile_dot,
+            profile_here,
+            profile_others: Vec::new(),
             profile_caption,
             profile_source,
             profile_drawn: None,
@@ -473,29 +637,15 @@ impl HudView {
             right = right.max(y + wanted.y + 10.0);
         }
 
-        let others = match &hud.others {
-            Others::Nobody => None,
-            Others::Word(word) => Some(word.clone()),
-            Others::Riders { title, rows, more } => {
-                let mut text = title.clone();
-                for [name, gap, speed] in rows {
-                    text.push_str(&format!("\n{name}    {gap}    {speed}"));
-                }
-                if let Some(more) = more {
-                    text.push_str(&format!("\n{more}"));
-                }
-                Some(text)
-            }
-        };
-        self.others.set_visible(others.is_some());
-        if let Some(text) = others {
-            self.others_text.set_text(&text);
-            let wanted = fit(&mut self.others);
+        if self.others.show(&hud.others) {
+            let wanted = fit(&mut self.others.panel);
             self.others
+                .panel
                 .set_position(Vector2::new(size.x - wanted.x - MARGIN, right));
         }
 
-        // From the bottom up: the profile, the keys, the controllers.
+        // From the bottom up: the profile, where the power comes from or
+        // the keys, the controllers.
         let mut floor = size.y - MARGIN;
         self.profile.set_visible(hud.profile.is_some());
         if let Some(profile) = &hud.profile {
@@ -508,11 +658,14 @@ impl HudView {
             self.profile.set_position(Vector2::new(MARGIN, floor));
             floor -= 10.0;
         }
-        self.bottom_text.set_text(&hud.bottom);
-        let wanted = fit(&mut self.bottom);
-        floor -= wanted.y;
-        self.bottom
-            .set_position(Vector2::new((size.x - wanted.x) / 2.0, floor));
+        self.bottom.set_visible(hud.bottom.is_some());
+        if let Some(text) = &hud.bottom {
+            self.bottom_text.set_text(text);
+            let wanted = fit(&mut self.bottom);
+            floor -= wanted.y;
+            self.bottom
+                .set_position(Vector2::new((size.x - wanted.x) / 2.0, floor));
+        }
         // What to do about the devices, one above the other.
         let hints: Vec<&str> = [&hud.controllers_asleep, &hud.heart_silent]
             .into_iter()
@@ -550,7 +703,7 @@ impl HudView {
         }
         let at = place(size, MAP_LINE + 6.0);
         while self.map_others.len() < map.others.len() {
-            let other = dot(Vector2::ZERO, 4.5, rgb(OTHERS));
+            let other = dot(Vector2::ZERO, 6.5, rgb(OTHERS));
             self.map_area.add_child(&other);
             self.map_others.push(other);
             let last = self.map_area.get_child_count() - 1;
@@ -613,21 +766,30 @@ impl HudView {
                 line.set_points(&drawn);
                 holder.add_child(&line);
             }
-            // The rider's mark on top.
-            let last = self.profile_area.get_child_count() - 1;
-            self.profile_area.move_child(&self.profile_mark, last);
-            self.profile_area.move_child(&self.profile_dot, last);
+            // The marks on top, the rider's over the others'.
+            for mark in &self.profile_others {
+                mark.raise(&mut self.profile_area);
+            }
+            self.profile_here.raise(&mut self.profile_area);
             self.profile_drawn = Some(key);
         }
-        let mark = at(profile.here);
-        let mut points = PackedVector2Array::new();
-        points.push(Vector2::new(mark.x, PROFILE_HEIGHT));
-        points.push(mark);
-        self.profile_mark.set_points(&points);
-        let mut dot = PackedVector2Array::new();
-        dot.push(mark);
-        dot.push(mark + Vector2::new(0.01, 0.0));
-        self.profile_dot.set_points(&dot);
+        // The others: white.
+        while self.profile_others.len() < profile.others.len() {
+            let mark = Mark::new(Color::WHITE, 9.0);
+            mark.add_to(&mut self.profile_area);
+            self.profile_others.push(mark);
+            self.profile_here.raise(&mut self.profile_area);
+        }
+        for (k, mark) in self.profile_others.iter_mut().enumerate() {
+            match profile.others.get(k) {
+                Some(p) => {
+                    mark.put(at(*p));
+                    mark.set_visible(true);
+                }
+                None => mark.set_visible(false),
+            }
+        }
+        self.profile_here.put(at(profile.here));
         self.profile_caption.set_text(&profile.caption);
         self.profile_source.set_visible(profile.source.is_some());
         if let Some(source) = &profile.source {

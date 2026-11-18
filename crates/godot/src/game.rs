@@ -965,7 +965,6 @@ impl INode3D for RustineGame {
             &self.presence,
             route.as_deref(),
             self.signs.shown(),
-            self.menus.ride_from == Screen::Ride,
             self.config.weight_kg,
         );
         if let Some(warm_up) = &self.warm_up {

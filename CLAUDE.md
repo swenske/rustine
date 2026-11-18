@@ -258,7 +258,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   at the edge of the infield after the finish line. A road with ends
   has none.
   `presence.rs` is riding together: a thread holds the connection during
-  a ride, and each rider is carried from its last word to now; on the
+  a ride, a game says where its rider is ten times a second and when on
+  its own clock (`RiderState::at_s`), and each rider is carried from its
+  last word to now, the word put at the time it was said (`Clock`: the
+  shortest a word took), so that it moves on without jerks; on the
   track, or on a route with those who ride the same file (`Course`,
   where a server says `riding_routes`), drawn on its road
   (`ride::on_road`) and minded by its cars. Never in a warm-up's laps
@@ -448,11 +451,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `rustine-game` says: the world and the course of a ride (`world.rs`,
   `course.rs`), the light of the hour and the weather (`light.rs`,
   `sky.rs`), the night's lights (`night.rs`), life and traffic, the
-  riders (`rider.rs`, and `together.rs` for the others, their names
-  above them), the HUD (`hud.rs`: a band at the top, the power large and
+  riders (`rider.rs`, leaning into the bends of a road as fast as they
+  ride them, `ride::lean_into`; `together.rs` for the others, their
+  names above them, their country's flag before: `flags.rs`, one picture
+  of them all, `assets/flags.png`, written by `scripts/make-flags.sh`
+  from flag-icons, MIT, whose licence the notices carry: never by
+  hand), the HUD (`hud.rs`, read from three metres away on a bike: a
+  band at the top, the power large and
   what it is a kilo of the locker's weight between the legs and the
-  speed, the route's map in the top right corner with the riders on it,
-  its profile across the bottom), and the menus (`menus/`, built in code from
+  speed, the route's map in the top right corner with the riders on it
+  and who they are under it, its profile across the bottom with the
+  riders on it too; without a trainer, where the power comes from), and
+  the menus (`menus/`, built in code from
   `rustine_game::menus`, again whenever what they show changes, the
   focus coming back to the control of the same key, `ui::FOCUS`): an
   account's pages under a bar of tabs (home, routes, rides, community,

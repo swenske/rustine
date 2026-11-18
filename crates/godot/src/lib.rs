@@ -12,6 +12,7 @@
 
 mod convert;
 mod course;
+mod flags;
 mod game;
 mod hud;
 mod lake;

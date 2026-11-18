@@ -319,13 +319,8 @@ riders_road = "AUF DIESER STRECKE"
 connecting_road = "Verbindung zur Strecke…"
 alone_road = "Im Moment allein auf dieser Strecke."
 controllers_asleep = "Controller nicht verbunden: Drücke an jedem eine Taste, um sie zu wecken"
-source_trainer = "Rollentrainer: {name}"
 source_simulated = "Demo: simulierte Leistung, Tasten hoch / runter zum Ändern"
 source_keyboard = "Kein Rollentrainer: Pfeiltasten hoch / runter für die Leistung"
-hint_quit = "Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): beenden"
-hint_menu = "Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): Fahrt beenden"
-hint_quit_gears = "Schalttasten (oder + / −): Gang wechseln   ·   Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): beenden"
-hint_menu_gears = "Schalttasten (oder + / −): Gang wechseln   ·   Schaltwippen ziehen (oder links / rechts): Linie wechseln   ·   Drücken (oder Leertaste): bremsen   ·   B (oder Esc): Fahrt beenden"
 gear = "GANG"
 
 [update]
