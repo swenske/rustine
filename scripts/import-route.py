@@ -1055,7 +1055,38 @@ for n, road in enumerate(roads_known):
             # while its side lanes stay up is the usual case): only a bridge has heights of its own.
             road_pts.add(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ux, uz, max(road["above"], 0), n))
 
+def out_and_back(points):
+    """Where a line goes out and back on itself (a few tens of metres the wrong way and back, as a GPS that lost
+    its way, a rider who turned about, or a track snapped to a road beside its own), the road does not: the
+    stretches (i, j) whose points between are left out, the line going straight on from i to j. Not a hairpin,
+    whose two legs go opposite ways."""
+    def heading(a, b):
+        d = math.dist(a, b) or 1.0
+        return (b[0] - a[0]) / d, (b[1] - a[1]) / d
+    cuts, i = [], 1
+    while i < len(points) - 2:
+        run, j = 0.0, i + 1
+        while j < len(points) - 1 and run < 150.0:
+            run += math.dist(points[j - 1], points[j])
+            back = math.dist(points[i], points[j])
+            if back < 8.0 and run > 2 * back + 15.0:
+                before, after = heading(points[i - 1], points[i]), heading(points[j], points[j + 1])
+                if before[0] * after[0] + before[1] * after[1] > 0.7:
+                    cuts.append((i, j))
+                    i = j - 1
+                    break
+            j += 1
+        i += 1
+    return cuts
+
+def without(values, cuts):
+    """The values of a line but for those its cuts leave out."""
+    gone = {k for i, j in cuts for k in range(i + 1, j)}
+    return [v for k, v in enumerate(values) if k not in gone]
+
 dense = densify(track, 5.0)
+cuts = out_and_back(dense)
+dense = without(dense, cuts)
 snapped, on_bridge, on_way, on_road = [], [], [], []
 for i, (x, z) in enumerate(dense):
     j0, j1 = max(i - 1, 0), min(i + 1, len(dense) - 1)
@@ -1074,6 +1105,10 @@ for i, (x, z) in enumerate(dense):
 moved = sorted(math.dist(a, b) for a, b in zip(dense, snapped))
 print(f"track: {len(track)} points, {'closed' if closed else 'open'}; snapped {sum(1 for d in moved if d > 0)} of {len(dense)} samples to the roads, median move {moved[len(moved)//2]:.1f} m, largest {moved[-1]:.1f} m")
 
+# Snapped to a road beside its own for a moment, the track may go out and back too.
+snapped_cuts = out_and_back(snapped)
+snapped, on_bridge, on_way, on_road = (without(v, snapped_cuts) for v in (snapped, on_bridge, on_way, on_road))
+if cuts or snapped_cuts: print(f"track: {len(cuts) + len(snapped_cuts)} out-and-back spurs left out")
 if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; on_way = on_way[:-1]; on_road = on_road[:-1]
 line = smooth(snapped, 3, closed)
 # Resample along the smoothed line, every STEP metres.

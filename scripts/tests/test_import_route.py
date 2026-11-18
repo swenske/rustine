@@ -25,11 +25,11 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported(motorway=False):
+def imported(motorway=False, spur=False):
     """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
-    `motorway`, the other village's."""
+    `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory, motorway)
+        gpx, cache = village.build(directory, motorway, spur)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -80,6 +80,16 @@ class TheImporter(unittest.TestCase):
             self.fail("the importer no longer writes scripts/tests/village.route.json as it is kept:\n  "
                       + "\n  ".join(differences(json.loads(golden), self.route) or ["(the same values, written differently)"])
                       + "\nmeant? UPDATE_GOLDEN=1 writes the new one")
+
+    def test_a_track_that_goes_out_and_back_goes_straight_on(self):
+        written, log = imported(spur=True)
+        route = json.loads(written)
+        self.assertIn("out-and-back", log)
+        line = route["line"]
+        for a, b, c in zip(line, line[1:], line[2:]):
+            ahead = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])
+            self.assertGreater(ahead, 0.0, f"the line turns back at {b}")
+        self.assertAlmostEqual(route["length"], self.route["length"], delta=3.0)
 
     def test_the_fixture_has_one_of_everything(self):
         route = self.route

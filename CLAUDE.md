@@ -53,7 +53,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `scripts/tests/` holds that: the importer is run on a village that does
   not exist, built as France's data would describe it, and has to write
   the route kept there again; `scripts/route-diff.py` says what a change
-  moved in a real route). A bridge is decided whole, from bank to bank,
+  moved in a real route). Where the track goes out and back on itself (a
+  few tens of metres the wrong way and back; a hairpin's legs go
+  opposite ways and are kept), the route goes straight on. A bridge is
+  decided whole, from bank to bank,
   over something well below its ends (over a stream in a pipe it is a
   road); its deck is the surface model's where that sees it, else as high
   as clears what it crosses (`deck_of`), and the road is moved near its

@@ -33,6 +33,8 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
 `build(directory, motorway=True)` makes another village, the same with a motorway: two carriageways from north
 to south that cross the road that is ridden near its end, "on a bridge" where they cross it, at the height of
 the ground, as the BD TOPO has it where the relief does not show the cutting the road goes through under them.
+`build(directory, spur=True)` is the first village, ridden by somebody who went thirty metres back the way they
+came and on again.
 """
 import array, ast, json, math, os, struct
 
@@ -282,12 +284,14 @@ def layers(motorway=False):
     }
 
 
-def track():
+def track(spur=False):
     """What somebody rode: the road, as a receiver would have it (a point every fifteen metres, a metre or two
-    off)."""
+    off). With `spur`, thirty metres back the way it came and on again, at x = -100."""
     points = []
     for i, x in enumerate(range(-380, 371, 15)):
         points.append((x, road_z(x) + 1.5 * math.sin(i * 1.7)))
+        if spur and x == -110:
+            points += [(b, road_z(b) + 1.0) for b in (-120, -130, -140, -130, -120)]
     return points
 
 
@@ -315,8 +319,9 @@ def orthophoto(e, n):
     return head + struct.pack("<I", 0) + bytes(pixels)
 
 
-def build(directory, motorway=False):
-    """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village."""
+def build(directory, motorway=False, spur=False):
+    """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village;
+    with `spur`, the track goes out and back on itself once."""
     cache = os.path.join(directory, "cache")
     os.makedirs(cache, exist_ok=True)
     w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
@@ -347,7 +352,7 @@ def build(directory, motorway=False):
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')
         at = (46.3, -2.2)
-        for x, z in track():
+        for x, z in track(spur):
             at = unproject(l93, E0 + x, N0 - z, *at)
             out.write(f'<trkpt lat="{at[0]:.7f}" lon="{at[1]:.7f}"></trkpt>\n')
         out.write("</trkseg></trk></gpx>\n")
