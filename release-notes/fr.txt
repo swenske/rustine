@@ -1,2 +1,3 @@
-Le site de Rustine fait peau neuve : ce que fait le jeu, ses parcours en images, et un ciel qui passe du jour à la nuit.
-Les administrateurs d'un serveur partagent plusieurs parcours d'un coup.
+Rouler ensemble est plus fluide : les autres avancent sans à-coups, se voient sur le profil du parcours, et le drapeau de leur pays suit leur nom.
+Le cycliste se penche dans les virages ; carte et liste des coureurs plus grandes ; une pastille rouge signale ce qui est nouveau ; le portique compte les tours faits.
+Les mails sont regroupés, un seul par bravo, aux couleurs du site. Corrigé : le compteur de la Communauté qui ne s'effaçait pas.

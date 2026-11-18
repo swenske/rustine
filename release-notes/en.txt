@@ -1,2 +1,3 @@
-Rustine's website has a new look: what the game does, its routes in pictures, and a sky that turns from day to night.
-A server's administrators share several routes at once.
+Riding together is smoother: the others move on without jerks, show on the route's profile, and their country's flag goes with their name.
+The rider leans into bends; bigger map and list of riders; a red dot shows what is new; the gantry counts the laps done.
+Mails are grouped, only one per kudos, in the website's colours. Fixed: the Community count that did not go away.

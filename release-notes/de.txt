@@ -1,2 +1,3 @@
-Die Website von Rustine sieht neu aus: was das Spiel kann, seine Strecken in Bildern und ein Himmel, der vom Tag zur Nacht wechselt.
-Die Administratoren eines Servers teilen mehrere Strecken auf einmal.
+Gemeinsam fahren läuft flüssiger: Die anderen fahren ohne Ruckeln, erscheinen im Streckenprofil, und die Flagge ihres Landes steht bei ihrem Namen.
+Der Radfahrer legt sich in die Kurven; größere Karte und Fahrerliste; ein roter Punkt zeigt Neues; das Portal zählt die gefahrenen Runden.
+Mails werden gebündelt, nur eine pro Kudos, in den Farben der Website. Behoben: die Zahl bei Community, die nicht verschwand.
