@@ -1,8 +1,9 @@
 //! The mails the server sends: an address to verify, an account approved,
 //! a password to reset, what a rider was told of. In the language of
 //! whoever reads them (`locales/`, the `mail` texts), as plain text and,
-//! beside it, in the colours of the website with the logo (`html_of`);
-//! each with its own `Message-ID`, which a mail without is marked down for.
+//! beside it, as the website looks, its logo at the top and its hills at
+//! the foot (`html_of`); each with its own `Message-ID`, which a mail
+//! without is marked down for.
 //!
 //! Mails go through a queue and are sent in the background, a few tries
 //! each. Without an SMTP server (development), they are written to the log
@@ -14,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -41,12 +43,14 @@ pub struct Mail {
     /// As plain text.
     pub body: String,
     /// The same in HTML, in the website's colours, its logo the inline
-    /// image `cid:logo`.
+    /// image `cid:logo` and its hills `cid:hills`.
     pub html: String,
 }
 
-/// The logo at the top of a mail (`scripts/make-icons.sh`).
+/// The logo at the top of a mail, and the website's hills at its foot
+/// (`scripts/make-icons.sh`).
 const LOGO: &[u8] = include_bytes!("../assets/mail-logo.png");
+const HILLS: &[u8] = include_bytes!("../assets/mail-hills.png");
 
 /// The website's colours (`web/theme.css`).
 const SKY: &str = "#f2dcb3";
@@ -54,6 +58,8 @@ const PAPER: &str = "#fbf5ea";
 const INK: &str = "#2b2d42";
 const ACCENT: &str = "#e76f51";
 const MUTED: &str = "#8d867a";
+/// The hills' last band, on which the mail ends (`web/hero.svg`).
+const NIGHT: &str = "#264653";
 const FONT: &str = "Ubuntu,'Segoe UI',Helvetica,Arial,sans-serif";
 
 enum Sink {
@@ -181,8 +187,9 @@ fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
     let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let logo = Attachment::new_inline("logo".to_string())
-        .body(LOGO.to_vec(), "image/png".parse().context("PNG type")?);
+    let png: ContentType = "image/png".parse().context("PNG type")?;
+    let logo = Attachment::new_inline("logo".to_string()).body(LOGO.to_vec(), png.clone());
+    let hills = Attachment::new_inline("hills".to_string()).body(HILLS.to_vec(), png);
     Message::builder()
         .from(from.clone())
         .to(to)
@@ -195,7 +202,8 @@ fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
                 .multipart(
                     MultiPart::related()
                         .singlepart(SinglePart::html(mail.html.clone()))
-                        .singlepart(logo),
+                        .singlepart(logo)
+                        .singlepart(hills),
                 ),
         )
         .context("cannot build the mail")
@@ -209,7 +217,9 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// A line of text in HTML: its links coral and clickable.
+/// A line of text in HTML: its links coral and clickable, and never
+/// broken inside French quotes nor before the marks French puts a space
+/// before.
 fn line_of(text: &str) -> String {
     text.split(' ')
         .map(|word| {
@@ -224,12 +234,20 @@ fn line_of(text: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+        .replace("« ", "«&nbsp;")
+        .replace(" »", "&nbsp;»")
+        .replace(" :", "&nbsp;:")
+        .replace(" ;", "&nbsp;;")
+        .replace(" !", "&nbsp;!")
+        .replace(" ?", "&nbsp;?")
 }
 
-/// A mail's text in HTML, in the website's colours: its logo and the
+/// A mail's text in HTML, as the website looks: its logo and the
 /// instance's name, its paragraphs on paper over the sky, a link alone on
-/// its line a coral button (`open` written on it, the address under it),
-/// and at the foot what the plain text ends with.
+/// its line a coral button (`open` written on it, the address under it);
+/// under it the hills across the whole width, and on their last band what
+/// the plain text ends with. Tables and inline styles, which every mail
+/// reader takes; no background image, which many leave out.
 fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) -> String {
     let paragraphs: String = text
         .trim()
@@ -256,22 +274,28 @@ fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) ->
     let (instance, site_shown) = (escape(instance), escape(site));
     format!(
         "<!doctype html>\n<html><head><meta charset=\"utf-8\">\
-         <meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title></head>\
+         <meta name=\"viewport\" content=\"width=device-width\">\
+         <meta name=\"color-scheme\" content=\"light only\">\
+         <meta name=\"supported-color-schemes\" content=\"light\"><title>{title}</title></head>\
          <body style=\"margin:0;padding:0;background:{SKY};\">\
-         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" \
-         style=\"background:{SKY};\"><tr><td align=\"center\" style=\"padding:32px 16px;\">\
-         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" \
-         style=\"max-width:560px;background:{PAPER};border-radius:16px;\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         bgcolor=\"{SKY}\" style=\"background:{SKY};\"><tr><td align=\"center\" style=\"padding:32px 16px 0;\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+         bgcolor=\"{PAPER}\" style=\"max-width:560px;background:{PAPER};border-radius:16px;\">\
          <tr><td style=\"padding:28px 32px 8px;\">\
          <img src=\"cid:logo\" width=\"44\" height=\"44\" alt=\"\" \
          style=\"vertical-align:middle;border:0;\">\
          <span style=\"vertical-align:middle;padding-left:12px;font:bold 24px {FONT};\
          color:{INK};\">{instance}</span></td></tr>\
          <tr><td style=\"padding:12px 32px 16px;font:16px/1.5 {FONT};color:{INK};\">\
-         {paragraphs}</td></tr></table>\
-         <p style=\"margin:16px 0 0;font:13px {FONT};color:{MUTED};\">{instance} · \
-         <a href=\"{site_shown}\" style=\"color:{MUTED};\">{site_shown}</a></p>\
-         </td></tr></table></body></html>\n",
+         {paragraphs}</td></tr></table></td></tr>\
+         <tr><td style=\"padding:32px 0 0;font-size:0;line-height:0;\">\
+         <img src=\"cid:hills\" width=\"100%\" alt=\"\" \
+         style=\"display:block;width:100%;height:auto;border:0;\"></td></tr>\
+         <tr><td align=\"center\" bgcolor=\"{NIGHT}\" style=\"background:{NIGHT};\
+         padding:4px 16px 28px;font:13px {FONT};color:{SKY};\">{instance} · \
+         <a href=\"{site_shown}\" style=\"color:{SKY};\">{site_shown}</a></td></tr>\
+         </table></body></html>\n",
         title = escape(subject),
     )
 }
@@ -847,7 +871,8 @@ mod tests {
         assert!(text.contains("Content-Type: text/plain; charset=utf-8"));
         assert!(text.contains("Content-Type: text/html; charset=utf-8"));
         assert!(text.contains("Content-ID: <logo>"));
-        assert!(text.contains("Content-Type: image/png"));
+        assert!(text.contains("Content-ID: <hills>"));
+        assert_eq!(text.matches("Content-Type: image/png").count(), 2);
         // A recipient that is not an address never becomes a header.
         let bad = Mail {
             to: "lea@example.org\r\nBcc: x@example.org".into(),
@@ -873,7 +898,30 @@ mod tests {
         assert!(again.html.contains(
             "<a href=\"https://rustine.example.org/fr/reset\" style=\"color:#e76f51;\">"
         ));
-        assert!(html.contains("Rustine · <a href=\"https://rustine.example.org\""));
+        // French quotes and marks hold to their words: never alone at the
+        // end of a line.
+        let bravo = TEXTS.bravo("lea@example.org", "Léa", "Tom", "Tour du lac");
+        assert!(bravo.html.contains("ta sortie «&nbsp;Tour du lac&nbsp;»."));
+        assert!(bravo.html.contains("mails&nbsp;: dans le jeu"));
+        // Under the paper, the hills across the whole width, and on their
+        // last band, in the sky's colour, what the text ends with.
+        let hills = html.find("src=\"cid:hills\"").expect("the hills");
+        assert!(html.find("Bonjour").unwrap() < hills);
+        assert!(html[hills..].starts_with("src=\"cid:hills\" width=\"100%\" alt=\"\""));
+        let foot = &html[hills..];
+        assert!(foot.contains("bgcolor=\"#264653\" style=\"background:#264653;"));
+        assert!(foot.contains(
+            "color:#f2dcb3;\">Rustine · <a href=\"https://rustine.example.org\" \
+             style=\"color:#f2dcb3;\">"
+        ));
+    }
+
+    #[test]
+    fn the_mail_s_pictures_are_small_pngs() {
+        for (picture, at_most) in [(LOGO, 10_000), (HILLS, 40_000)] {
+            assert!(picture.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert!(picture.len() < at_most, "{} bytes", picture.len());
+        }
     }
 
     #[test]

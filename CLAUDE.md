@@ -164,7 +164,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   POST, never by opening the link; the website's session is a cookie that
   only this site's own pages can use (`extract.rs`). The mails (`mail.rs`),
   in the reader's language, are plain text and the same in HTML in the
-  website's colours with its logo (`assets/mail-logo.png`, made by
+  website's colours with its logo, and its hills at the foot
+  (`assets/mail-logo.png` and `mail-hills.png`, made by
   `scripts/make-icons.sh`), what people typed escaped; each has its own
   `Message-ID`. Web pages put what people typed in the page
   as text (`textContent`), never as HTML.
