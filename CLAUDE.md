@@ -286,14 +286,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   whether the ride is to end (Escape the same).
   `menus/people.rs` is the community tab (a server that says `social`):
   the rides of those followed with their bravos, what the player is told
-  of (its unseen counted on the tab, seen once the tab is left), the
+  of (its unseen counted in a red dot on the tab, seen as soon as the tab
+  shows it, marked new there until it is left), the
   requests to say yes or no to, a search, who follows whom, and of what
   they are told by mail; asked for when the tab comes up and now and
   then.
   `news.rs` is what is new to a player: an option a release brings that
   a player should hear of is listed there (its key, its screen), and its
-  tab says "NOUVEAU", the option itself "Nouveau", until the player has
-  left its screen (`config.seen_news`; a first start has seen
+  tab and the option itself carry a red dot (`ui::badge`) until the
+  player has left its screen (`config.seen_news`; a first start has seen
   everything, a file of an older game nothing). One leaves the list a
   release or two after it came.
   `menus/settings.rs` is where a player links Strava: the game opens the

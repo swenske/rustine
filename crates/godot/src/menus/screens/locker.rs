@@ -3,7 +3,7 @@
 //! right, in the world, not blurred.
 
 use godot::builtin::Vector2;
-use godot::classes::{HFlowContainer, OptionButton, SpinBox, StyleBoxFlat};
+use godot::classes::{CenterContainer, HFlowContainer, OptionButton, SpinBox, StyleBoxFlat};
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::config::DEFAULT_WEIGHT_KG;
 use rustine_game::i18n::{countries, t};
@@ -12,7 +12,7 @@ use rustine_game::news;
 
 use super::super::Action;
 use super::super::ui::{
-    ACCENT, Actions, PAPER, SOFT, Shell, TEXT, button, keyed, link, primary, rgb, row, strong, word,
+    Actions, PAPER, SOFT, Shell, TEXT, badge, button, keyed, link, primary, rgb, row, word,
 };
 use super::{Context, card, error, muted, spinner};
 
@@ -92,7 +92,9 @@ pub fn locker(context: &Context, actions: &Actions) -> Shell {
         r.add_child(&word(t("locker.country"), 15, SOFT));
         r.add_child(&country_picker(m.country.as_deref(), actions));
         if news::is_new(context.config, news::COUNTRY) {
-            r.add_child(&strong(t("news.here"), 14, ACCENT));
+            let mut dot = CenterContainer::new_alloc();
+            dot.add_child(&badge(None));
+            r.add_child(&dot);
         }
         b.add_child(&r);
         muted(b, t("locker.country_note"));

@@ -130,8 +130,9 @@ pub enum Reply {
     Bravo(i64, Result<Bravos, ApiError>),
     /// Who gave a bravo to one of the player's rides.
     Bravos(i64, Result<Bravos, ApiError>),
-    /// What the player is told of.
-    Notices(Result<social::Notices, ApiError>),
+    /// What the player is told of, as answered to an ask of the tab
+    /// (counted: see `People`).
+    Notices(u64, Result<social::Notices, ApiError>),
     /// Of what they are told by mail.
     Mails(Result<social::MailSettings, ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
@@ -723,9 +724,9 @@ impl Menus {
                     shown.bravos = Some(bravos);
                 }
             }
-            Reply::Notices(Ok(notices)) => self.people.notices = Some(notices),
+            Reply::Notices(asked, Ok(notices)) => self.take_notices(asked, notices, config),
             // An older server tells nothing: the tab counts the requests.
-            Reply::Notices(Err(e)) => warn!("notices: {}", e.message()),
+            Reply::Notices(_, Err(e)) => warn!("notices: {}", e.message()),
             Reply::Mails(Ok(mails)) => self.people.mails = Some(mails),
             Reply::Mails(Err(e)) => {
                 warn!("mails: {}", e.message());

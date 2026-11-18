@@ -15,7 +15,7 @@ use rustine_game::trn;
 use super::super::Action;
 use super::super::ui::{
     ACCENT, Actions, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell, TEXT, button, end_stops,
-    rgb, spring, strong, style, word,
+    pin_badge, rgb, spring, strong, style, word,
 };
 use super::Context;
 
@@ -88,29 +88,26 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
     let lit = m.lit_tab();
     for screen in m.tabs(context.demo) {
         let caption = match screen {
-            Screen::Menu => t("bar.home").to_string(),
-            Screen::Routes => t("bar.routes").to_string(),
-            Screen::Rides => t("bar.rides").to_string(),
-            // Who waits for the player's word shows on the tab.
-            Screen::People => match m.people.badge() {
-                0 => t("bar.people").to_string(),
-                n => format!("{}  ·  {n}", t("bar.people")),
-            },
-            _ => t("bar.locker").to_string(),
+            Screen::Menu => t("bar.home"),
+            Screen::Routes => t("bar.routes"),
+            Screen::Rides => t("bar.rides"),
+            Screen::People => t("bar.people"),
+            _ => t("bar.locker"),
         };
-        // What is new there, until it is seen; a count says enough.
-        let counted = screen == Screen::People && m.people.badge() > 0;
-        let caption = if news::on(context.config, screen) && !counted {
-            format!("{caption}  ·  {}", t("news.tab"))
+        let mut b = tab(caption, lit == Some(screen), actions, Action::Go(screen));
+        // A red dot: what waits for the player there (who asks, what they
+        // are told of), counted; else what is new there, until it is seen.
+        let count = if screen == Screen::People {
+            m.people.badge()
         } else {
-            caption
+            0
         };
-        bar.add_child(&tab(
-            &caption,
-            lit == Some(screen),
-            actions,
-            Action::Go(screen),
-        ));
+        if count > 0 {
+            pin_badge(&mut b, Some(count));
+        } else if news::on(context.config, screen) {
+            pin_badge(&mut b, None);
+        }
+        bar.add_child(&b);
     }
     bar.add_child(&spring());
     if !m.with_account(context.demo) {

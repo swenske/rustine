@@ -33,6 +33,8 @@ pub const SOFT: u32 = 0xb8b2a6;
 /// Lines between rows, and the rim of a field.
 pub const LINE: u32 = 0x4a4d66;
 pub const ACCENT: u32 = 0xe76f51;
+/// What waits to be seen: a red dot.
+pub const BADGE: u32 = 0xe5383b;
 /// What is chosen: paper, with ink words.
 pub const PAPER: u32 = 0xfbf5ea;
 pub const ERROR: u32 = 0xff8f7a;
@@ -233,6 +235,56 @@ pub fn strong(content: &str, size: i32, color: u32) -> Gd<Label> {
     let mut label = word(content, size, color);
     label.set_theme_type_variation(STRONG);
     label
+}
+
+/// What waits to be seen: a red dot, the count in it when there is one
+/// (`None`: something new).
+pub fn badge(count: Option<usize>) -> Gd<PanelContainer> {
+    let mut dot = PanelContainer::new_alloc();
+    let mut look = StyleBoxFlat::new_gd();
+    look.set_bg_color(rgb(BADGE));
+    look.set_corner_radius_all(64);
+    let (across, down) = if count.is_some() {
+        (6.0, 0.0)
+    } else {
+        (5.0, 5.0)
+    };
+    look.set_content_margin(Side::LEFT, across);
+    look.set_content_margin(Side::RIGHT, across);
+    look.set_content_margin(Side::TOP, down);
+    look.set_content_margin(Side::BOTTOM, down);
+    dot.add_theme_stylebox_override("panel", &look);
+    dot.set_mouse_filter(MouseFilter::IGNORE);
+    if let Some(count) = count {
+        let shown = if count > 99 {
+            "99+".to_string()
+        } else {
+            count.to_string()
+        };
+        let mut label = strong(&shown, 13, 0xffffff);
+        label.set_horizontal_alignment(godot::global::HorizontalAlignment::CENTER);
+        label.set_custom_minimum_size(Vector2::new(10.0, 0.0));
+        dot.add_child(&label);
+    }
+    dot
+}
+
+/// The same pinned to the top right corner of `control`: a count over
+/// its edge, a dot just inside it.
+pub fn pin_badge(control: &mut Gd<impl Inherits<Control>>, count: Option<usize>) {
+    let (right, top) = if count.is_some() {
+        (8.0, -4.0)
+    } else {
+        (-5.0, 7.0)
+    };
+    let mut dot = badge(count);
+    dot.set_anchor(Side::LEFT, 1.0);
+    dot.set_anchor(Side::RIGHT, 1.0);
+    dot.set_offset(Side::LEFT, right);
+    dot.set_offset(Side::RIGHT, right);
+    dot.set_offset(Side::TOP, top);
+    dot.set_h_grow_direction(godot::classes::control::GrowDirection::BEGIN);
+    control.upcast_mut::<Control>().add_child(&dot);
 }
 
 /// A button that queues `action` when clicked.

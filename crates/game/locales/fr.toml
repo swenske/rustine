@@ -487,10 +487,6 @@ mails = "Me prévenir par mail"
 mails_follows = "des demandes d'abonnement et des réponses"
 mails_bravos = "des bravos"
 
-[news]
-tab = "NOUVEAU"
-here = "Nouveau"
-
 [countries]
 AD = "Andorre"
 AE = "Émirats arabes unis"

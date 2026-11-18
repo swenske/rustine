@@ -43,8 +43,18 @@ pub struct People {
     pub notices: Option<Notices>,
     /// Of what they are told by mail.
     pub mails: Option<MailSettings>,
+    /// What the tab marks as new while it is up: not seen when it came
+    /// (the server hears at once that it is seen), until the tab is left.
+    pub fresh: Vec<i64>,
     /// When to look again, and whether the tab was up then.
     next_look: Option<(f64, bool)>,
+    /// Whether the tab was up at the last frame.
+    up: bool,
+    /// The asks for what the player is told of, counted, and the last of
+    /// them that said all of it was seen: what one asked before answers is
+    /// no longer so.
+    asked: u64,
+    seen_asked: u64,
 }
 
 impl People {
@@ -60,6 +70,11 @@ impl People {
             Some(notices) => notices.unseen as usize,
             None => self.requests(),
         }
+    }
+
+    /// Whether a notice is marked new on the tab.
+    pub fn is_new(&self, notice: &Notice) -> bool {
+        !notice.seen || self.fresh.contains(&notice.id)
     }
 
     /// Where the player stands with a rider, as the circle says.
@@ -141,10 +156,15 @@ impl Menus {
     /// up; elsewhere, the circle is asked for now and then, for the
     /// requests the bar shows.
     pub fn look_after_people(&mut self, config: &Config, now: f64) {
+        let up = self.screen == Screen::People;
+        // Left, what it marked new is no longer.
+        if self.people.up && !up {
+            self.people.fresh.clear();
+        }
+        self.people.up = up;
         let Some(token) = config.token.clone().filter(|_| self.social()) else {
             return;
         };
-        let up = self.screen == Screen::People;
         let due = match self.people.next_look {
             Some((at, was_up)) => now >= at || (up && !was_up),
             None => up,
@@ -154,14 +174,6 @@ impl Menus {
                 self.people.next_look = Some((now + LOOK_AWAY_EVERY_S, false));
             }
             return;
-        }
-        // Left, what was shown there is seen.
-        if !up
-            && self.people.next_look.is_some_and(|(_, was_up)| was_up)
-            && self.people.notices.as_ref().is_some_and(|n| n.unseen > 0)
-        {
-            let (server, token) = (self.server.clone(), token.clone());
-            self.run_quietly(move || Reply::Notices(Client::new(&server).notices_seen(&token)));
         }
         let every = if up { LOOK_EVERY_S } else { LOOK_AWAY_EVERY_S };
         self.people.next_look = Some((now + every, up));
@@ -183,8 +195,50 @@ impl Menus {
     pub fn fetch_circle(&mut self, token: String) {
         let (server, again) = (self.server.clone(), token.clone());
         self.run_quietly(move || Reply::Circle(Client::new(&server).circle(&token)));
+        self.ask_notices(again, false);
+    }
+
+    /// Asks for what the player is told of; `seen`: and says it is seen.
+    fn ask_notices(&mut self, token: String, seen: bool) {
+        self.people.asked += 1;
+        let asked = self.people.asked;
+        if seen {
+            self.people.seen_asked = asked;
+        }
         let server = self.server.clone();
-        self.run_quietly(move || Reply::Notices(Client::new(&server).notices(&again)));
+        self.run_quietly(move || {
+            let client = Client::new(&server);
+            Reply::Notices(
+                asked,
+                if seen {
+                    client.notices_seen(&token)
+                } else {
+                    client.notices(&token)
+                },
+            )
+        });
+    }
+
+    /// What the player is told of, as answered to the ask `asked`: shown
+    /// on the tab, it is seen at once (and marked new until the tab is
+    /// left); the count on the tab goes with it.
+    pub(super) fn take_notices(&mut self, asked: u64, mut notices: Notices, config: &Config) {
+        if asked < self.people.seen_asked {
+            return;
+        }
+        let up = self.screen == Screen::People;
+        let token = config.token.clone().filter(|_| up && notices.unseen > 0);
+        if let Some(token) = token {
+            for notice in notices.notices.iter_mut().filter(|n| !n.seen) {
+                if !self.people.fresh.contains(&notice.id) {
+                    self.people.fresh.push(notice.id);
+                }
+                notice.seen = true;
+            }
+            notices.unseen = 0;
+            self.ask_notices(token, true);
+        }
+        self.people.notices = Some(notices);
     }
 
     /// Asks for all the tab shows: the circle, what the player is told of,
@@ -462,23 +516,66 @@ mod tests {
         assert_eq!(asked(&m), 4);
         m.look_after_people(&config, 62.0);
         assert_eq!(asked(&m), 8);
-        // Left with notices not seen: they are seen now; and away, the
-        // circle and the notices only, and seldom.
-        m.people.notices = Some(Notices {
-            unseen: 1,
-            ..Notices::default()
-        });
+        // Away, the circle and the notices only, and seldom.
         m.screen = Screen::Menu;
         m.look_after_people(&config, 130.0);
-        assert_eq!(asked(&m), 11);
+        assert_eq!(asked(&m), 10);
         m.look_after_people(&config, 200.0);
-        assert_eq!(asked(&m), 11);
+        assert_eq!(asked(&m), 10);
         // Back: at once.
         m.screen = Screen::People;
         m.look_after_people(&config, 201.0);
-        assert_eq!(asked(&m), 15);
-        // The tab counts what was not seen.
-        assert_eq!(m.people.badge(), 1);
+        assert_eq!(asked(&m), 14);
+    }
+
+    #[test]
+    fn what_the_tab_shows_is_seen_at_once_and_marked_new_until_it_is_left() {
+        let mut m = Menus {
+            server: "http://127.0.0.1:9".to_string(),
+            ..Menus::default()
+        };
+        let config = Config {
+            token: Some("t".to_string()),
+            ..Config::default()
+        };
+        let notices = |unseen: u32| Notices {
+            unseen,
+            notices: (1..=3)
+                .map(|id| Notice {
+                    id,
+                    kind: NoticeKind::Bravo,
+                    rider: rider("tom", None),
+                    ride: Some((id, "Tour du lac".to_string())),
+                    at: 1_794_384_300,
+                    seen: id > i64::from(unseen),
+                })
+                .collect(),
+        };
+        // Elsewhere, the tab counts what was not seen.
+        m.screen = Screen::Menu;
+        m.take_notices(1, notices(2), &config);
+        assert_eq!(m.people.badge(), 2);
+        assert!(m.quiet.is_empty());
+        // Shown: seen at once, the count gone, the two marked new.
+        m.screen = Screen::People;
+        m.people.asked = 2;
+        m.take_notices(2, notices(2), &config);
+        assert_eq!(m.people.badge(), 0);
+        assert_eq!(m.quiet.len(), 1);
+        assert_eq!(m.people.seen_asked, 3);
+        let shown = m.people.notices.clone().unwrap();
+        let new: Vec<bool> = shown.notices.iter().map(|n| m.people.is_new(n)).collect();
+        assert_eq!(new, [true, true, false]);
+        // An answer to an ask from before that is no longer so.
+        m.take_notices(2, notices(2), &config);
+        assert_eq!(m.people.badge(), 0);
+        assert_eq!(m.quiet.len(), 1);
+        // The tab left: nothing new any more.
+        m.server_info = None;
+        m.people.up = true;
+        m.screen = Screen::Menu;
+        m.look_after_people(&config, 10.0);
+        assert!(m.people.fresh.is_empty());
     }
 
     #[test]

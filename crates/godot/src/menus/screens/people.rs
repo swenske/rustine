@@ -13,7 +13,7 @@ use rustine_net::social::{FeedRide, Relation, Rider};
 
 use super::super::Action;
 use super::super::ui::{
-    ACCENT, Actions, SOFT, Shell, TEXT, button, check, keyed, link, primary, row, spring, strong,
+    Actions, BADGE, SOFT, Shell, TEXT, button, check, keyed, link, primary, row, spring, strong,
     text, word,
 };
 
@@ -150,10 +150,11 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
         heading(b, t("people.news"));
         for notice in notices.notices.iter().take(NEWS_SHOWN) {
             let mut r = row();
+            let new = p.is_new(notice);
             r.add_child(&word(
-                if notice.seen { " " } else { "●" },
+                if new { "●" } else { " " },
                 14,
-                if notice.seen { SOFT } else { ACCENT },
+                if new { BADGE } else { SOFT },
             ));
             let mut line = word(&notice_line(notice), 16, TEXT);
             line.set_clip_text(true);
