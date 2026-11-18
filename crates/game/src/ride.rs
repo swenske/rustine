@@ -75,6 +75,9 @@ pub struct RideSession {
     pub grade: f32,
     /// From 0, riding, to 1, stopped with a foot on the ground.
     pub stand: f32,
+    /// How far the bike leans into a bend of the road, radians, positive
+    /// to the right ([`lean_into`]).
+    pub lean: f32,
     /// What the road is made of under the wheels.
     pub surface: Surface,
     /// Cadence the legs are drawn at: follows the real one smoothly, and
@@ -116,6 +119,7 @@ impl Default for RideSession {
             brake: 0.0,
             grade: 0.0,
             stand: 0.0,
+            lean: 0.0,
             surface: Surface::Paved,
             leg_cadence_rpm: 0.0,
             crank_angle: 0.0,
@@ -155,6 +159,7 @@ impl RideSession {
             speed_mps: self.motion.speed_mps,
             power_w: self.power_w,
             cadence_rpm: self.cadence_rpm,
+            at_s: None,
         }
     }
 }
@@ -312,7 +317,17 @@ impl RideSession {
                 self.lateral_m = self.lateral_m.clamp(low, high);
             }
         }
+        self.lean_on(route.filter(|_| riding), dt);
         self.animate(riding, dt);
+    }
+
+    /// The bike leans into the bends of `route`'s road (none on the
+    /// track, whose banking does it), a frame of `dt` seconds later.
+    fn lean_on(&mut self, route: Option<&Route>, dt: f32) {
+        let wanted = route.map_or(0.0, |route| {
+            lean_into(route, self.road_m(), self.motion.speed_mps)
+        });
+        self.lean = ease_lean(self.lean, wanted, dt);
     }
 
     /// Looking the route over (`crate::inspect`): the rider set `at`
@@ -331,6 +346,7 @@ impl RideSession {
         self.surface = route.surface(at);
         let (low, high) = route::lines(route, at);
         self.lateral_m = self.lateral_m.clamp(low, high);
+        self.lean_on(Some(route), dt);
         self.animate(true, dt);
     }
 
@@ -373,7 +389,7 @@ impl RideSession {
             let (position, rotation, forward, right) =
                 on_road(route, self.road_m(), self.lateral_m, self.heading);
             let across = self.lateral_m - rustine_world::ROAD_HALF_WIDTH;
-            let rotation = rider::leaning(rotation, self.stand);
+            let rotation = rider::leaning(leaned(rotation, self.lean), self.stand);
             // The camera follows over the road itself and looks up it: it
             // turns as the road does, and never stands in a house.
             let at = self.road_m();
@@ -476,9 +492,79 @@ pub fn on_road(
     let across = lateral_m - rustine_world::ROAD_HALF_WIDTH;
     let position =
         Vec3::new(here.position[0], here.position[1] + 0.06, here.position[2]) + right * across;
-    let uphill = Vec3::new(forward.x, here.grade, forward.z).normalize_or(forward);
-    let facing = uphill * heading.cos() + right * heading.sin();
+    // The bike follows the road's direction smoothed: its line's points
+    // would turn it by jerks.
+    let smooth = smooth_forward(route, distance_m);
+    let side = Vec3::new(-smooth.z, 0.0, smooth.x);
+    let uphill = Vec3::new(smooth.x, here.grade, smooth.z).normalize_or(smooth);
+    let facing = uphill * heading.cos() + side * heading.sin();
     (position, looking_to(facing, Vec3::Y), forward, right)
+}
+
+/// How the road's direction is smoothed around a point: where along it
+/// it is taken, metres either way, and how much each counts; and over how
+/// many metres either way its bend is reckoned.
+const SMOOTH_OVER_M: [(f64, f32); 7] = [
+    (-9.0, 1.0),
+    (-6.0, 2.0),
+    (-3.0, 3.0),
+    (0.0, 4.0),
+    (3.0, 3.0),
+    (6.0, 2.0),
+    (9.0, 1.0),
+];
+const BEND_OVER_M: f64 = 6.0;
+/// What a rider dares lean into a bend, radians.
+pub const MAX_LEAN: f32 = 0.5;
+/// How quickly a lean follows the bend, 1/s.
+const LEAN_RATE: f32 = 4.0;
+/// Gravity, m/s².
+const G: f32 = 9.81;
+
+/// The road's direction `distance_m` along it, level, smoothed over a few
+/// metres either way: what a bike's frame follows.
+pub fn smooth_forward(route: &Route, distance_m: f64) -> Vec3 {
+    let mut sum = Vec3::ZERO;
+    for (offset, weight) in SMOOTH_OVER_M {
+        let f = route.along(distance_m + offset).forward;
+        sum += Vec3::new(f[0], 0.0, f[1]) * weight;
+    }
+    let here = route.along(distance_m).forward;
+    sum.try_normalize()
+        .unwrap_or(Vec3::new(here[0], 0.0, here[1]))
+}
+
+/// How much the road turns `distance_m` along it, radians a metre,
+/// positive to the right.
+pub fn bend(route: &Route, distance_m: f64) -> f32 {
+    let (a, b) = (
+        smooth_forward(route, distance_m - BEND_OVER_M),
+        smooth_forward(route, distance_m + BEND_OVER_M),
+    );
+    // b towards a's right, (-a.z, a.x).
+    let turn = (a.x * b.z - a.z * b.x).clamp(-1.0, 1.0).asin();
+    turn / (2.0 * BEND_OVER_M) as f32
+}
+
+/// How far a bike at `speed_mps` leans into the bend of the road
+/// `distance_m` along it, radians, positive to the right: as far as
+/// balances its weight and the turn, within what a rider dares.
+pub fn lean_into(route: &Route, distance_m: f64, speed_mps: f32) -> f32 {
+    let bend = bend(route, distance_m);
+    (speed_mps * speed_mps * bend / G)
+        .atan()
+        .clamp(-MAX_LEAN, MAX_LEAN)
+}
+
+/// A lean a frame of `dt` seconds later, on its way to `wanted`.
+pub fn ease_lean(lean: f32, wanted: f32, dt: f32) -> f32 {
+    lean + (wanted - lean) * (1.0 - (-LEAN_RATE * dt).exp())
+}
+
+/// A bike's `rotation` leaned `lean` radians to the right, about the line
+/// its wheels touch the ground along.
+pub fn leaned(rotation: Quat, lean: f32) -> Quat {
+    rotation * Quat::from_rotation_z(-lean)
 }
 
 /// The bike's share of what the physics moves, kg.
@@ -576,6 +662,131 @@ mod tests {
         }
         assert!(darks.windows(2).all(|w| w[1] <= w[0]), "{darks:?}");
         assert_eq!((darks[19], since), (0.0, None));
+    }
+
+    /// A loop that is a circle `radius` metres across from its middle,
+    /// turning right (or left) as it goes.
+    fn ring(radius: f32, right: bool) -> Route {
+        let length = std::f32::consts::TAU * radius;
+        let count = (length / 4.0).round() as usize;
+        let way = if right { 1.0 } else { -1.0 };
+        let line: Vec<String> = (0..count)
+            .map(|k| {
+                let a = k as f32 / count as f32 * std::f32::consts::TAU * way;
+                format!("[{:.3},{:.3},0]", radius * a.cos(), radius * a.sin())
+            })
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Anneau","closed":true,"length":{length},"climb":0,"base":0,
+               "line":[{}],
+               "grid":{{"x0":-200,"z0":-200,"cell":400,"nx":1,"nz":1,"heights":"AAAAAAAAAAA=","cover":"AA==","detail":"AA=="}}}}"#,
+            line.join(",")
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_bike_leans_into_a_bend_as_far_as_its_speed_asks() {
+        // 50 m round at 10 m/s: atan(v² / g r), 11.5°, to the right.
+        let right = ring(50.0, true);
+        assert!((bend(&right, 100.0) - 1.0 / 50.0).abs() < 0.002);
+        let lean = lean_into(&right, 100.0, 10.0);
+        assert!(
+            (lean - (100.0f32 / (G * 50.0)).atan()).abs() < 0.02,
+            "{lean}"
+        );
+        // The other way, the other side; slowly, hardly; never too far.
+        let left = ring(50.0, false);
+        assert!((lean_into(&left, 100.0, 10.0) + lean).abs() < 0.02);
+        assert!(lean_into(&right, 100.0, 2.0).abs() < 0.02);
+        assert_eq!(lean_into(&ring(10.0, true), 20.0, 15.0), MAX_LEAN);
+        // A straight road: upright.
+        let village = crate::route::tests::village();
+        assert!(lean_into(&village, 200.0, 12.0).abs() < 0.01);
+
+        // Riding the bend, the bike comes to lean into it, and is drawn so.
+        let mut session = RideSession::start(Rider::default(), None, Some(&right), 0.0);
+        session.motion.speed_mps = 10.0;
+        let input = Input {
+            trainer: Some((250.0, 90.0)),
+            ..Input::default()
+        };
+        for _ in 0..120 {
+            session.step(&input, Some(&right), true, 1.0 / 60.0);
+        }
+        let wanted = lean_into(&right, session.road_m(), session.motion.speed_mps);
+        assert!(
+            wanted > 0.15 && (session.lean - wanted).abs() < 0.03,
+            "{}",
+            session.lean
+        );
+        let (position, rotation, pose) = session.pose(Some(&right), true, 2.0);
+        // Its top towards the middle of the bend, its right.
+        let up = rotation * Vec3::Y;
+        assert!(up.dot(pose.outward) > 0.15, "{up}");
+        assert!(position.length() < 60.0);
+    }
+
+    /// A road of these points, 4 m apart.
+    fn road_of(points: &[(f32, f32)]) -> Route {
+        let line: Vec<String> = points
+            .iter()
+            .map(|(x, z)| format!("[{x:.3},{z:.3},0]"))
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Essai","closed":false,"length":{},"climb":0,"base":0,
+               "line":[{}],
+               "grid":{{"x0":-300,"z0":-300,"cell":600,"nx":1,"nz":1,"heights":"AAAAAAAAAAA=","cover":"AA==","detail":"AA=="}}}}"#,
+            4 * (points.len() - 1),
+            line.join(",")
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    /// Which way a bike on `road` faces, metre after metre, radians.
+    fn yaws(road: &Route, from: f64, to: f64) -> Vec<f32> {
+        let mut yaws = Vec::new();
+        let mut d = from;
+        while d <= to {
+            let (_, rotation, ..) = on_road(road, d, 2.0, 0.0);
+            let facing = rotation * Vec3::NEG_Z;
+            yaws.push(facing.z.atan2(facing.x));
+            d += 1.0;
+        }
+        yaws
+    }
+
+    #[test]
+    fn the_bike_turns_smoothly_whatever_the_points_of_the_road() {
+        // A road whose points stray a little either side of a straight
+        // line: the bike goes straight on, upright.
+        let wavy: Vec<(f32, f32)> = (0..60)
+            .map(|k| (k as f32 * 4.0, 0.5 * (k as f32 * 1.7).sin()))
+            .collect();
+        let road = road_of(&wavy);
+        let straight = yaws(&road, 30.0, 200.0);
+        let worst = straight.iter().fold(0.0f32, |w, y| w.max(y.abs()));
+        let leans = (30..200).map(|d| lean_into(&road, f64::from(d), 12.0).abs());
+        let leaning = leans.fold(0.0f32, f32::max);
+        // The line's own direction swings 7° and would lean it 14°.
+        assert!(worst < 0.02 && leaning < 0.03, "{worst} {leaning}");
+        // A square corner: the bike turns gradually, never by a jerk.
+        let mut corner: Vec<(f32, f32)> = (0..26).map(|k| (k as f32 * 4.0, 0.0)).collect();
+        corner.extend((1..26).map(|k| (100.0, k as f32 * 4.0)));
+        let road = road_of(&corner);
+        let turning = yaws(&road, 60.0, 140.0);
+        let rates: Vec<f32> = turning.windows(2).map(|w| w[1] - w[0]).collect();
+        let fastest = rates.iter().fold(0.0f32, |w, r| w.max(r.abs()));
+        let jolt = rates
+            .windows(2)
+            .fold(0.0f32, |w, r| w.max((r[1] - r[0]).abs()));
+        // Its own points turn it 90° in 8 m, from one metre to the next.
+        let turned = turning.last().unwrap() - turning[0];
+        assert!(
+            (turned - std::f32::consts::FRAC_PI_2).abs() < 0.01,
+            "{turned}"
+        );
+        assert!(fastest < 0.15 && jolt < 0.06, "{fastest} {jolt}");
     }
 
     #[test]

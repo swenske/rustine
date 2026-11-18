@@ -90,6 +90,8 @@ struct Drawn {
     distance_m: f64,
     lateral_m: f32,
     heading: f32,
+    /// Into the bend of a route's road (`ride::lean_into`).
+    lean: f32,
 }
 
 impl Drawn {
@@ -98,6 +100,7 @@ impl Drawn {
             distance_m: said.distance_m,
             lateral_m: said.lateral_m,
             heading: said.heading,
+            lean: 0.0,
         }
     }
 
@@ -491,12 +494,21 @@ impl Presence {
             };
             let age = now - at;
             remote.drawn.follow(&said, age, dt);
+            let riding = if age < KEEPS_GOING_S {
+                said.speed_mps
+            } else {
+                0.0
+            };
+            if let Some(route) = road {
+                let wanted = ride::lean_into(route, remote.drawn.distance_m, riding);
+                remote.drawn.lean = ride::ease_lean(remote.drawn.lean, wanted, dt);
+            }
             let drawn = remote.drawn;
             let (position, rotation) = match road {
                 Some(route) => {
                     let (position, rotation, _, _) =
                         ride::on_road(route, drawn.distance_m, drawn.lateral_m, drawn.heading);
-                    (position, rotation)
+                    (position, ride::leaned(rotation, drawn.lean))
                 }
                 None => {
                     let (position, rotation, _) =
