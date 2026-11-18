@@ -5,7 +5,10 @@
 //! is the rest of the deck, as thick as its span asks (the importer
 //! clears what it crosses by that much), its parapets, its piers down to
 //! the ground or the water, never on a path nor in the middle of a
-//! stream, and at each end an abutment down to the bank.
+//! stream, and at each end an abutment down to the bank. Where the road
+//! still stands high above the ground beyond an end (the importer brings
+//! it up to the deck), the parapets go on along it on a wall down to the
+//! ground, until the road is back near the ground.
 
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Line, PARAPET_M, PAVEMENT_UP_M, Route, Way, Ways};
@@ -19,6 +22,11 @@ pub const PARAPET_UP_M: f32 = 0.95;
 pub const PIERS_M: f32 = 30.0;
 /// A deck no further above what is under it than this needs no pier.
 const LOW_M: f32 = 1.0;
+/// How high above the ground the edge of the road beyond a bridge stands,
+/// at least, for its parapet to go on along it on a wall; and how far that
+/// goes at most.
+const APPROACH_UP_M: f32 = 0.5;
+const APPROACH_M: f32 = 60.0;
 
 /// The stone and the concrete of a bridge: its sides, its parapets, its
 /// underside in its own shade, its piers and abutments.
@@ -59,17 +67,230 @@ pub fn bridges(route: &Route) -> FlatMesh {
         let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
         let span = route.step() * (at.len() - 1) as f32;
         deck(&mut m, &points, &across, &inner, thickness(span), PARAPET_M);
-        piers(
-            &mut m,
+        for pier in piers(route, &ways, &points, &across, &inner, thickness(span)) {
+            pier.draw(&mut m);
+        }
+    }
+    for approach in approaches(route) {
+        approach_wall(&mut m, route, &approach);
+    }
+    m
+}
+
+/// Where the road stands well above the ground beyond an end of one of
+/// its bridges, on one side: that side (1 to the right of the way the
+/// road goes, -1 to the left), and the points of the line from the end of
+/// the deck outwards, the deck's own first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Approach {
+    pub side: f32,
+    pub points: Vec<usize>,
+}
+
+/// How high the edge of the road stands above the ground at a point, on a
+/// side.
+fn edge_above(route: &Route, k: usize, side: f32) -> f32 {
+    let p = route.line[k];
+    let h = heading(route, k);
+    let out = route.half_width_at(k) + route.shoulder_at(k) + PARAPET_M;
+    let at = Vec2::new(p[0], p[1]) + Vec2::new(-h.y, h.x) * side * out;
+    p[2] - route.grid.height(at.x, at.y)
+}
+
+/// The approaches of a route's bridges where the road stands high above
+/// the ground ([`Approach`]).
+pub fn approaches(route: &Route) -> Vec<Approach> {
+    let count = route.line.len();
+    let reach = (APPROACH_M / route.step().max(0.5)) as usize;
+    let mut out = Vec::new();
+    for bridge in &route.bridges {
+        let at: Vec<usize> = bridge.points(count).collect();
+        let (Some(&first), Some(&last)) = (at.first(), at.last()) else {
+            continue;
+        };
+        for (end, way) in [(first, -1isize), (last, 1)] {
+            for side in [-1.0f32, 1.0] {
+                let mut points = vec![end];
+                for n in 1..=reach as isize {
+                    let k = end as isize + way * n;
+                    let k = if route.closed {
+                        k.rem_euclid(count as isize) as usize
+                    } else if (0..count as isize).contains(&k) {
+                        k as usize
+                    } else {
+                        break;
+                    };
+                    if route.on_bridge(k) || edge_above(route, k, side) < APPROACH_UP_M {
+                        break;
+                    }
+                    points.push(k);
+                }
+                if points.len() >= 2 {
+                    out.push(Approach { side, points });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The parapet going on beyond a bridge's end, on a wall down to the
+/// ground: from the deck's parapet, drawn in to the edge of the road, as
+/// high, and closed at its far end.
+fn approach_wall(m: &mut FlatMesh, route: &Route, approach: &Approach) {
+    let (wall, side_color) = (rgb(PARAPET), rgb(SIDE));
+    let s = approach.side;
+    let n = approach.points.len();
+    let top = PAVEMENT_UP_M + PARAPET_UP_M;
+    let spots: Vec<(Vec3, Vec3, f32)> = approach
+        .points
+        .iter()
+        .enumerate()
+        .map(|(j, &k)| {
+            let p = route.line[k];
+            let h = heading(route, k);
+            let deck = route.deck_half_width_at(k);
+            let road = route.half_width_at(k) + route.shoulder_at(k);
+            // From the deck's parapet to the road's edge, over two points.
+            let inner = if j == 0 {
+                deck
+            } else {
+                road + (deck - road) * (1.0 - j as f32 / 2.0).max(0.0)
+            };
+            (
+                Vec3::new(p[0], p[2], p[1]),
+                Vec3::new(-h.y, 0.0, h.x) * s,
+                inner,
+            )
+        })
+        .collect();
+    let ground = |p: Vec3| route.grid.height(p.x, p.z) - 0.3;
+    for j in 0..n - 1 {
+        let (a, b) = (spots[j], spots[j + 1]);
+        let at = |spot: (Vec3, Vec3, f32), out: f32, up: f32| spot.0 + spot.1 * out + Vec3::Y * up;
+        let (ai, bi) = (a.2, b.2);
+        let (ao, bo) = (a.2 + PARAPET_M, b.2 + PARAPET_M);
+        // Its face to the road, its top, and its outer face down to the
+        // ground.
+        m.quad_facing(
+            at(a, ai, -0.1),
+            at(b, bi, -0.1),
+            at(b, bi, top),
+            at(a, ai, top),
+            -a.1,
+            wall,
+        );
+        m.quad_facing(
+            at(a, ai, top),
+            at(b, bi, top),
+            at(b, bo, top),
+            at(a, ao, top),
+            Vec3::Y,
+            wall,
+        );
+        let (fa, fb) = (at(a, ao, 0.0), at(b, bo, 0.0));
+        m.quad_facing(
+            at(a, ao, top),
+            at(b, bo, top),
+            fb.with_y(ground(fb)),
+            fa.with_y(ground(fa)),
+            a.1,
+            side_color,
+        );
+    }
+    // Its far end, closed.
+    let end = spots[n - 1];
+    let away = (spots[n - 1].0 - spots[n - 2].0)
+        .with_y(0.0)
+        .normalize_or(Vec3::X);
+    let (i, o) = (end.0 + end.1 * end.2, end.0 + end.1 * (end.2 + PARAPET_M));
+    m.quad_facing(
+        i + Vec3::Y * top,
+        o + Vec3::Y * top,
+        o.with_y(ground(o)),
+        i.with_y(ground(i)),
+        away,
+        side_color,
+    );
+}
+
+/// A pier of a bridge: where it stands, which way the bridge goes there
+/// (a unit vector on the ground), half its thickness along the bridge and
+/// half its width across it, and from how deep to how high it goes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pier {
+    pub at: Vec2,
+    pub along: Vec2,
+    pub thick: f32,
+    pub wide: f32,
+    pub foot: f32,
+    pub top: f32,
+}
+
+impl Pier {
+    fn draw(&self, m: &mut FlatMesh) {
+        let turn = Quat::from_rotation_y((-self.along.y).atan2(self.along.x));
+        m.cuboid(
+            Vec3::new(self.at.x, (self.foot + self.top) / 2.0, self.at.y),
+            Vec3::new(self.thick, (self.top - self.foot) / 2.0, self.wide),
+            turn,
+            rgb(PIER),
+        );
+    }
+
+    /// How far `p` is from its sides (0 inside it).
+    pub fn distance(&self, p: Vec2) -> f32 {
+        let d = p - self.at;
+        let across = Vec2::new(-self.along.y, self.along.x);
+        let (x, z) = (d.dot(self.along).abs(), d.dot(across).abs());
+        Vec2::new((x - self.thick).max(0.0), (z - self.wide).max(0.0)).length()
+    }
+}
+
+/// Every pier of a route: its road's bridges', and those of the other
+/// roads that have heights of their own. What goes on the water keeps
+/// clear of them.
+pub fn piers_of(route: &Route) -> Vec<Pier> {
+    let ways = Ways::of(route);
+    let line = Line::of(route);
+    let count = route.line.len();
+    let mut out = Vec::new();
+    for bridge in &route.bridges {
+        let at: Vec<usize> = bridge.points(count).collect();
+        if at.len() < 2 {
+            continue;
+        }
+        let points: Vec<Vec3> = at
+            .iter()
+            .map(|&k| {
+                let p = route.line[k];
+                Vec3::new(p[0], p[2], p[1])
+            })
+            .collect();
+        let across: Vec<Vec3> = at
+            .iter()
+            .map(|&k| {
+                let h = heading(route, k);
+                Vec3::new(-h.y, 0.0, h.x)
+            })
+            .collect();
+        let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
+        let span = route.step() * (at.len() - 1) as f32;
+        out.extend(piers(
             route,
             &ways,
             &points,
             &across,
             &inner,
             thickness(span),
-        );
+        ));
     }
-    m
+    for way in route.ways.iter().filter(|way| way.heights.is_some()) {
+        let points = crate::route::way_line(route, way);
+        let lift = crate::route::lift_of(way.kind);
+        out.extend(side_piers(route, &line, &points, way.width / 2.0, lift));
+    }
+    out
 }
 
 /// A deck along `points`: on each side a parapet from `inner[k]` to
@@ -166,19 +387,19 @@ pub fn deck(
 /// high enough to need one; moved a little along it rather than stand on
 /// a way or in the middle of a stream, and left out where it cannot be.
 fn piers(
-    m: &mut FlatMesh,
     route: &Route,
     ways: &Ways,
     points: &[Vec3],
     across: &[Vec3],
     inner: &[f32],
     thick: f32,
-) {
+) -> Vec<Pier> {
+    let mut out = Vec::new();
     let n = points.len();
     let span = route.step() * (n - 1) as f32;
     let count = (span / PIERS_M).ceil() as usize;
     if count < 2 {
-        return;
+        return out;
     }
     let in_the_way = |p: Vec2| {
         ways.within(p.x, p.y, |way| match way.kind {
@@ -217,16 +438,16 @@ fn piers(
         if underside - ground < LOW_M {
             continue;
         }
-        let foot = ground - 0.5;
-        let along = Vec2::new(across[k].z, -across[k].x);
-        let turn = Quat::from_rotation_y((-along.y).atan2(along.x));
-        m.cuboid(
-            Vec3::new(c.x, (foot + underside) / 2.0, c.z),
-            Vec3::new(0.6, (underside - foot) / 2.0, half),
-            turn,
-            rgb(PIER),
-        );
+        out.push(Pier {
+            at: Vec2::new(c.x, c.z),
+            along: Vec2::new(across[k].z, -across[k].x),
+            thick: 0.6,
+            wide: half,
+            foot: ground - 0.5,
+            top: underside,
+        });
     }
+    out
 }
 
 /// Another road's bridge: its parapets on each side of its band (`half`
@@ -281,6 +502,46 @@ pub fn side_deck(
                 0.6,
                 0.2,
             );
+        }
+    }
+    for pier in side_piers(route, line, points, half, lift) {
+        pier.draw(m);
+    }
+}
+
+/// The piers of another road's bridge (`side_deck`): every 25 m where it
+/// stands well above the ground, never on the route's road.
+fn side_piers(route: &Route, line: &Line, points: &[Vec3], half: f32, lift: f32) -> Vec<Pier> {
+    let mut out = Vec::new();
+    let n = points.len();
+    if n < 2 {
+        return out;
+    }
+    let raised: Vec<Vec3> = points
+        .iter()
+        .map(|p| *p + Vec3::Y * (lift - PAVEMENT_UP_M))
+        .collect();
+    let across: Vec<Vec3> = (0..n)
+        .map(|k| {
+            let along = (points[(k + 1).min(n - 1)] - points[k.saturating_sub(1)])
+                .with_y(0.0)
+                .normalize_or(Vec3::X);
+            Vec3::new(-along.z, 0.0, along.x)
+        })
+        .collect();
+    let above = |k: usize| points[k].y - route.grid.height(points[k].x, points[k].z) > 0.8;
+    let mut k = 0;
+    while k < n {
+        if !above(k) {
+            k += 1;
+            continue;
+        }
+        let from = k.saturating_sub(1);
+        while k < n && above(k) {
+            k += 1;
+        }
+        let to = k.min(n - 1);
+        if to > from {
             let mut s = 0.0;
             for j in from + 1..to {
                 s += points[j].distance(points[j - 1]);
@@ -301,18 +562,18 @@ pub fn side_deck(
                     s = 25.0;
                     continue;
                 }
-                let along = Vec2::new(across[j].z, -across[j].x);
-                let turn = Quat::from_rotation_y((-along.y).atan2(along.x));
-                let (foot, underside) = (ground - 0.5, c.y - 0.6);
-                m.cuboid(
-                    Vec3::new(c.x, (foot + underside) / 2.0, c.z),
-                    Vec3::new(0.4, (underside - foot) / 2.0, half * 0.6),
-                    turn,
-                    rgb(PIER),
-                );
+                out.push(Pier {
+                    at: Vec2::new(c.x, c.z),
+                    along: Vec2::new(across[j].z, -across[j].x),
+                    thick: 0.4,
+                    wide: half * 0.6,
+                    foot: ground - 0.5,
+                    top: c.y - 0.6,
+                });
             }
         }
     }
+    out
 }
 
 #[cfg(test)]

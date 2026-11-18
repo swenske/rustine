@@ -3,7 +3,8 @@
 //! that jumps now and then, anglers on the bank; on a beach (sand by the
 //! water) people in the sun and swimmers, by day in summer; and at night
 //! a fire on the beach, people around it, one with a guitar. On a wide
-//! river, barges go up and down keeping to their right, others are moored
+//! river, barges go up and down keeping to their right (turning about in
+//! a wide arc, and between the piers of its bridges), others are moored
 //! at the bank, and in summer motorboats and jet skis go by.
 //!
 //! Placed from what a route says of its land, with numbers drawn from
@@ -19,6 +20,7 @@ use std::fmt;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Cover, Houses, Line, Route, Way, Ways};
 
+use crate::bridge::{Pier, piers_of};
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::life::{HAIR, Path, SKIN, cover_at, dice, facing, pen, person, pick, right_of};
 use crate::season::Season;
@@ -534,7 +536,8 @@ pub fn life(route: &Route) -> Vec<Lake> {
             }
         }
     }
-    rivers(route, &cells, &from_road, placed, &ways, &mut out);
+    let piers = piers_of(route);
+    rivers(route, &cells, &from_road, placed, &ways, &piers, &mut out);
     out
 }
 
@@ -592,6 +595,180 @@ const BOATS_WIDE_M: f32 = 25.0;
 const RIVER_STEP_M: f32 = 8.0;
 /// How long a stretch of river is at least, to go up and down, metres.
 const STRETCH_M: f32 = 400.0;
+/// How far a boat keeps from a bridge's pier, beyond its own width.
+const PIER_CLEAR_M: f32 = 2.5;
+/// How tight a boat turns about at the end of its stretch at the
+/// tightest, metres.
+const TURN_M: f32 = 6.0;
+
+/// The way round a stretch of river for a boat `half` wide (with how far
+/// it weaves): up the river's `line` `right` metres to the right of it,
+/// about in an arc a little before its end, down it as far to the right
+/// of the other way, and about again near its start; on the water (at
+/// each point of the line, `banks` says how far it goes to the right and
+/// to the left of it: a boat keeps a metre off), and clear of the `piers`
+/// (where one stands in the way, the boat moves over gently to pass
+/// between them). A ring, so that nothing turns back on the spot; none
+/// where no way clear is found.
+fn river_round(
+    line: &[Vec3],
+    banks: &[(f32, f32)],
+    right: f32,
+    half: f32,
+    piers: &[Pier],
+) -> Option<Path> {
+    // The line every two metres, with the way to its right, and from how
+    // far to the left to how far to the right of it a boat's middle may go.
+    let keep = |(r, l): (f32, f32)| (half + 1.0 - l, r - half - 1.0);
+    let mut dense: Vec<(Vec3, Vec2)> = Vec::new();
+    let mut water: Vec<(f32, f32)> = Vec::new();
+    for (k, pair) in line.windows(2).enumerate() {
+        let ahead = Vec2::new(pair[1].x - pair[0].x, pair[1].z - pair[0].z).normalize_or(Vec2::X);
+        let pieces = (pair[0].distance(pair[1]) / 2.0).ceil().max(1.0) as usize;
+        let (a, b) = (*banks.get(k)?, *banks.get(k + 1)?);
+        for piece in 0..pieces {
+            let t = piece as f32 / pieces as f32;
+            dense.push((pair[0].lerp(pair[1], t), right_of(ahead)));
+            water.push(keep((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)));
+        }
+    }
+    let end_right = dense.last()?.1;
+    dense.push((*line.last()?, end_right));
+    water.push(keep(*banks.last()?));
+    let n = dense.len();
+    if n < 40 {
+        return None;
+    }
+    // The way to the right, smoothed round the bends; the water, the
+    // narrowest a little before and after: no lane squeezes into a notch
+    // of the bank.
+    let sides: Vec<Vec2> = (0..n)
+        .map(|i| {
+            (i.saturating_sub(3)..(i + 4).min(n))
+                .map(|j| dense[j].1)
+                .sum::<Vec2>()
+                .normalize_or(dense[i].1)
+        })
+        .collect();
+    let room: Vec<(f32, f32)> = (0..n)
+        .map(|i| {
+            (i.saturating_sub(4)..(i + 5).min(n))
+                .map(|j| water[j])
+                .fold((f32::MIN, f32::MAX), |a, b| (a.0.max(b.0), a.1.min(b.1)))
+        })
+        .collect();
+    if room.iter().any(|(low, high)| low > high) {
+        return None;
+    }
+    let ground = |i: usize| Vec2::new(dense[i].0.x, dense[i].0.z);
+    let at = |i: usize, off: f32| ground(i) + sides[i] * off;
+    let clear = |p: Vec2| {
+        piers
+            .iter()
+            .all(|pier| pier.distance(p) > half + PIER_CLEAR_M)
+    };
+    let afloat = |i: usize, off: f32| (room[i].0..=room[i].1).contains(&off) && clear(at(i, off));
+    let radius = right.abs().max(TURN_M);
+    let side = if right < 0.0 { -1.0 } else { 1.0 };
+    // A lane at `base` to the right of the line, as far over as the water
+    // lets it, moved over where a pier stands in it: under each bridge,
+    // an offset clear all along it (where it would be anyway when that is
+    // clear); from one bridge to the next when they are close, else back
+    // over 80 m each side.
+    const RAMP: usize = 40;
+    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+    let lane = |base: f32| -> Option<Vec<f32>> {
+        let want: Vec<f32> = (0..n).map(|i| base.clamp(room[i].0, room[i].1)).collect();
+        let near = |p: Vec2| {
+            piers
+                .iter()
+                .any(|pier| pier.distance(p) < half + PIER_CLEAR_M + 4.0)
+        };
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for i in (0..n).filter(|&i| near(at(i, want[i]))) {
+            match runs.last_mut() {
+                Some(run) if i <= run.1 + 3 => run.1 = i,
+                _ => runs.push((i, i)),
+            }
+        }
+        let passes: Vec<(usize, usize, f32)> = runs
+            .iter()
+            .map(|&(first, last)| {
+                let (a, b) = (first.saturating_sub(5), (last + 5).min(n - 1));
+                let wanted = want[(a + b) / 2];
+                std::iter::once(wanted)
+                    .chain(
+                        (1..=400).flat_map(|k| [wanted + k as f32 * 0.5, wanted - k as f32 * 0.5]),
+                    )
+                    .find(|o| (a..=b).all(|i| afloat(i, *o)))
+                    .map(|moved| (a, b, moved))
+            })
+            .collect::<Option<_>>()?;
+        let mut off = want.clone();
+        for (j, &(a, b, moved)) in passes.iter().enumerate() {
+            off[a..=b].fill(moved);
+            let (from, before) = match j.checked_sub(1).map(|p| passes[p]) {
+                Some((_, end, before)) if a.saturating_sub(end) <= 2 * RAMP => (end, Some(before)),
+                _ => (a.saturating_sub(RAMP), None),
+            };
+            for (i, off) in off.iter_mut().enumerate().take(a).skip(from + 1) {
+                let t = smooth((i - from) as f32 / (a - from) as f32);
+                let start = before.unwrap_or(want[i]);
+                *off = start + (moved - start) * t;
+            }
+            let far = passes
+                .get(j + 1)
+                .is_none_or(|next| next.0.saturating_sub(b) > 2 * RAMP);
+            if far {
+                let to = (b + RAMP).min(n - 1);
+                for (i, off) in off.iter_mut().enumerate().take(to + 1).skip(b + 1) {
+                    let t = smooth((i - b) as f32 / (to - b) as f32);
+                    *off = moved + (want[i] - moved) * t;
+                }
+            }
+        }
+        (0..n).all(|i| afloat(i, off[i])).then_some(off)
+    };
+    let (up, down) = (lane(side * radius)?, lane(-side * radius)?);
+    // About in an arc at `i`, from `a` to `b` to the right of the line,
+    // bulging the way `ahead` goes.
+    let arc = |i: usize, a: f32, b: f32, ahead: f32| -> Vec<Vec3> {
+        let along = Vec2::new(sides[i].y, -sides[i].x) * ahead;
+        (1..12)
+            .map(|u| {
+                let t = PI * u as f32 / 12.0;
+                let off = (a + b) / 2.0 + (a - b) / 2.0 * t.cos();
+                let p = at(i, off) + along * ((a - b).abs() / 2.0) * t.sin();
+                Vec3::new(p.x, dense[i].0.y, p.y)
+            })
+            .collect()
+    };
+    let arc_clear = |points: &[Vec3]| points.iter().all(|p| clear(Vec2::new(p.x, p.z)));
+    // Where it turns about: a little before each end, further in where a
+    // pier stands in the way of the arc.
+    let reach = (radius / 2.0).ceil() as usize + 1;
+    let mut from = reach;
+    while from + 40 < n && !arc_clear(&arc(from, down[from], up[from], -1.0)) {
+        from += 5;
+    }
+    let mut to = n.saturating_sub(1 + reach);
+    while to > from + 40 && !arc_clear(&arc(to, up[to], down[to], 1.0)) {
+        to -= 5;
+    }
+    if to <= from + 40 {
+        return None;
+    }
+    let lift = |i: usize, off: f32| {
+        let p = at(i, off);
+        Vec3::new(p.x, dense[i].0.y, p.y)
+    };
+    let mut points: Vec<Vec3> = (from..=to).map(|i| lift(i, up[i])).collect();
+    points.extend(arc(to, up[to], down[to], 1.0));
+    points.extend((from..=to).rev().map(|i| lift(i, down[i])));
+    points.extend(arc(from, down[from], up[from], -1.0));
+    points.push(points[0]);
+    Path::new(points)
+}
 
 /// The boats of the wide rivers near the road: barges up and down the
 /// line the data give of a river (keeping to their right), barges moored
@@ -602,6 +779,7 @@ fn rivers(
     from_road: &[u16],
     placed_cells: u16,
     ways: &Ways,
+    piers: &[Pier],
     out: &mut Vec<Lake>,
 ) {
     let wet = |p: Vec2| cover_at(route, p) == Some(Cover::Water);
@@ -684,17 +862,29 @@ fn rivers(
                 .iter()
                 .map(|s| Vec3::new(s.0.x, route.grid.height(s.0.x, s.0.y) + 0.02, s.0.y))
                 .collect();
-            let Some(path) = Path::new(points) else {
-                continue;
-            };
-            let mut go = |what: Afloat, k: u32, speed: f32, right: f32| {
-                let way = if dice(k, 71) < 0.5 { 1.0 } else { -1.0 };
+            // The piers that stand in it, or near.
+            let near: Vec<Pier> = piers
+                .iter()
+                .filter(|pier| {
+                    stretch
+                        .iter()
+                        .step_by(4)
+                        .any(|s| s.0.distance(pier.at) < 2.0 * width + 40.0)
+                })
+                .copied()
+                .collect();
+            // Each goes round its own ring, up one side and down the other.
+            let banks: Vec<(f32, f32)> = stretch.iter().map(|s| (s.2, s.3)).collect();
+            let mut go = |what: Afloat, k: u32, speed: f32, right: f32, half: f32| {
+                let Some(path) = river_round(&points, &banks, right, half, &near) else {
+                    return;
+                };
                 out.push(Lake::Afloat {
                     what,
                     s: dice(k, 72) * path.length(),
-                    path: path.clone(),
-                    speed: speed * (0.85 + 0.3 * dice(k, 73)) * way,
-                    right,
+                    path,
+                    speed: speed * (0.85 + 0.3 * dice(k, 73)),
+                    right: 0.0,
                     seed: k,
                 });
             };
@@ -702,9 +892,12 @@ fn rivers(
             // fewer boats.
             let every = |m: f32, most: u32| ((long / m).round() as u32).clamp(1, most);
             if width >= BARGES_WIDE_M {
-                let keep = (width / 4.0).min(room - 7.0).max(0.0);
+                // A quarter of the way across; nearer the line where the
+                // river narrows (`river_round`).
+                let keep = width / 4.0;
                 for n in 0..every(800.0, 30) {
-                    go(Afloat::Barge, seed ^ n << 8, 3.0, keep);
+                    let k = seed ^ n << 8;
+                    go(Afloat::Barge, k, 3.0, keep, barge_half_width(k));
                 }
             }
             let free = (room - 4.0).max(0.0);
@@ -714,14 +907,17 @@ fn rivers(
                     seed ^ 0x51 ^ n << 6,
                     7.0,
                     (dice(seed ^ n, 76) - 0.5) * free,
+                    1.3,
                 );
             }
             for n in 0..every(2500.0, 6) {
+                // It weaves six metres about its way.
                 go(
                     Afloat::JetSki,
                     seed ^ 0x77 ^ n << 4,
                     11.0,
                     (dice(seed ^ n, 78) - 0.5) * free * 0.6,
+                    6.8,
                 );
             }
             // Barges moored at the bank, near the road, clear of bridges.
@@ -750,7 +946,7 @@ fn rivers(
                 });
                 let bridge = ways.within(centre.x, centre.y, |way| {
                     way.heights.is_some().then_some(half + 15.0)
-                });
+                }) || piers.iter().any(|pier| pier.distance(centre) < half + 6.0);
                 if !afloat || bridge {
                     continue;
                 }
@@ -1584,14 +1780,20 @@ mod tests {
         assert_eq!(what(Afloat::Pedalo), 0);
         for lake in &life {
             match lake {
-                // Up and down the river, on its right, on the water.
+                // Round the river: up on one side and down on the other,
+                // turning in an arc, all of it on the water.
                 Lake::Afloat {
                     what: Afloat::Barge,
                     path,
                     right,
                     ..
                 } => {
-                    assert!(!path.closed() && *right > 5.0 && *right < 40.0, "{right}");
+                    assert!(path.closed() && *right == 0.0);
+                    let zs: Vec<f32> = (0..400)
+                        .map(|k| path.sample(k as f32 / 400.0 * path.length()).0.z)
+                        .collect();
+                    assert!(zs.iter().all(|z| z.abs() < 45.0), "{zs:?}");
+                    assert!(zs.iter().any(|z| *z > 5.0) && zs.iter().any(|z| *z < -5.0));
                 }
                 // Moored: all of it on the water, along the bank.
                 Lake::Moored(still) => {
@@ -1615,6 +1817,76 @@ mod tests {
         let jet = jet.unwrap();
         assert!(jet.in_season(Season::Summer) && !jet.in_season(Season::Autumn));
         assert!(jet.shown(0.0, 0.0) && !jet.shown(0.5, 0.0));
+    }
+
+    #[test]
+    fn a_boat_goes_round_between_the_piers_of_a_bridge() {
+        // A river 100 m wide along x, and a bridge across it at x = 0 on
+        // piers every 24 m.
+        let line: Vec<Vec3> = (0..=100)
+            .map(|k| Vec3::new(-400.0 + k as f32 * 8.0, 0.0, 0.0))
+            .collect();
+        let banks = vec![(50.0, 50.0); line.len()];
+        let piers: Vec<Pier> = (-2..=2)
+            .map(|n| Pier {
+                at: Vec2::new(0.0, n as f32 * 24.0),
+                along: Vec2::Y,
+                thick: 0.6,
+                wide: 3.0,
+                foot: -2.0,
+                top: 6.0,
+            })
+            .collect();
+        for right in [12.0, -12.0, 25.0, 3.0] {
+            let half = 5.5;
+            let path = river_round(&line, &banks, right, half, &piers).expect("a way round");
+            assert!(path.closed());
+            for k in 0..4000 {
+                let (at, _) = path.sample(k as f32 / 4000.0 * path.length());
+                let at = Vec2::new(at.x, at.z);
+                assert!(at.y.abs() <= 50.0 - half - 1.0 + 0.01, "{at}");
+                for pier in &piers {
+                    assert!(
+                        pier.distance(at) > half + PIER_CLEAR_M - 0.05,
+                        "{at} {pier:?}"
+                    );
+                }
+            }
+        }
+        // Two bridges close together, a railway's beside a road's, their
+        // piers not in line: from the gap of one to the gap of the other.
+        let side_by_side: Vec<Pier> = piers
+            .iter()
+            .copied()
+            .chain([-36.0, -12.0, 12.0, 36.0].map(|z| Pier {
+                at: Vec2::new(60.0, z),
+                ..piers[0]
+            }))
+            .collect();
+        let half = 5.5;
+        let path = river_round(&line, &banks, 12.0, half, &side_by_side).expect("a way round");
+        for k in 0..4000 {
+            let (at, _) = path.sample(k as f32 / 4000.0 * path.length());
+            let at = Vec2::new(at.x, at.z);
+            for pier in &side_by_side {
+                assert!(
+                    pier.distance(at) > half + PIER_CLEAR_M - 0.05,
+                    "{at} {pier:?}"
+                );
+            }
+        }
+        // A bridge with no room between its piers: no boat goes there.
+        let wall: Vec<Pier> = (-10..=10)
+            .map(|n| Pier {
+                at: Vec2::new(0.0, n as f32 * 5.0),
+                along: Vec2::Y,
+                thick: 0.6,
+                wide: 3.0,
+                foot: -2.0,
+                top: 6.0,
+            })
+            .collect();
+        assert!(river_round(&line, &banks, 12.0, 5.5, &wall).is_none());
     }
 
     #[test]

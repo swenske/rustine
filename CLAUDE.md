@@ -364,9 +364,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `bridge.rs` holds up the road where the route says it is on a bridge:
   the deck's sides and underside (as thick as the importer reckoned),
   parapets, piers never on a way nor in the middle of a stream, and an
-  abutment at each end; nothing is placed by the road there, and what
+  abutment at each end; beyond an end where the road still stands high
+  above the ground, the parapets go on along it on a wall down to the
+  ground (`approaches`); nothing is placed by the road there, and what
   passes under (a stream, a towpath) is drawn under it. Another road's
-  bridge (a way with heights) gets a lighter one. `railway.rs` lays a
+  bridge (a way with heights) gets a lighter one. Every pier is known
+  (`piers_of`): what goes on the water keeps clear of them. `railway.rs` lays a
   railway on a profile of its own (gentler than a road's): ballast,
   sleepers near the route, rails, the masts and wires of an electrified
   line (never on a road or a way), its bridges; where it crosses the
@@ -384,7 +387,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (water that flows, its line in the data's streams put end to end):
   barges up and down it keeping to their right, by day and in the
   evening, a few moored at the bank clear of bridges, and in summer by
-  day motorboats and jet skis. What a season
+  day motorboats and jet skis: each round a ring (`river_round`), up
+  one side and down the other, turning about in an arc, moved over
+  gently to pass between the piers of a bridge; nothing goes through
+  anything. What a season
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden
   (`Lake::shown`).
