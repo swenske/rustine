@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.39.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.38.0...v0.39.0) (2026-11-18)
+
+### Features
+
+* a gantry of orange lights tells the lap, and stars fall at night ([76fab4f](https://gitlab.sw-servers.net/swenske/rustine/commit/76fab4f3db9d98fa334681ef9913e05e8bc27dac))
+* rides imported into Garmin Connect count in the training load ([ab3c66f](https://gitlab.sw-servers.net/swenske/rustine/commit/ab3c66f65ae77c4c0ab7730235f594ab2502a237))
+* softer shadows, and a gentler lens blur further away ([4870477](https://gitlab.sw-servers.net/swenske/rustine/commit/48704770b9225ccc7fe663ffa0a0805c40c364b8))
+* stained glass in churches; roads meet on the level, lines follow the road ([6004e4a](https://gitlab.sw-servers.net/swenske/rustine/commit/6004e4a2d1ea5948deb797049212024658538cdf))
+
+### Bug Fixes
+
+* a track that goes out and back on itself is ridden straight on ([8c9c335](https://gitlab.sw-servers.net/swenske/rustine/commit/8c9c3355c45048d5b5681e0ce829f549ea418051))
+* barges pass between a bridge's piers, and parapets reach solid ground ([e6b3201](https://gitlab.sw-servers.net/swenske/rustine/commit/e6b3201eaf06cdd906842b0ecc63d3fd75b17d49))
+* rabbits' burrows in the ground, and no car turning on the spot ([2ecdc05](https://gitlab.sw-servers.net/swenske/rustine/commit/2ecdc054353355a45675f8bca6b1b01ab3dae36b))
+* rides sent to Strava show their map in the feed again ([2bc02c5](https://gitlab.sw-servers.net/swenske/rustine/commit/2bc02c50bad3ad314a2b92f3e520a43b14180777))
+
 ## [0.38.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.37.0...v0.38.0) (2026-11-17)
 
 ### Features
