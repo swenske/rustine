@@ -1,3 +1,2 @@
-In Garmin Connect importierte Fahrten zählen jetzt zu deiner Trainingsbelastung.
-Auf einer Schleife zeigt ein Portal mit orangen Lichtern die Runde an, auch nachts; Sternschnuppen ziehen über den Himmel, und Kirchen haben Buntglasfenster.
-Behoben: Im Strava-Feed fehlte die Karte; falsch gezeichnete Kreuzungen, Brückenenden, Markierungen und Häuser; ein Lastkahn fuhr durch eine Brücke, und ein Auto drehte sich auf der Stelle.
+Die Website von Rustine sieht neu aus: was das Spiel kann, seine Strecken in Bildern und ein Himmel, der vom Tag zur Nacht wechselt.
+Die Administratoren eines Servers teilen mehrere Strecken auf einmal.

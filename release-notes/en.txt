@@ -1,3 +1,2 @@
-Rides imported into Garmin Connect now count in your training load.
-On a loop, a gantry of orange lights tells the lap, even at night; shooting stars cross the sky and churches have stained glass.
-Fixed: the map was missing from the Strava feed; junctions, bridge ends, road markings and houses drawn wrong; a barge that went through a bridge and a car that spun on the spot.
+Rustine's website has a new look: what the game does, its routes in pictures, and a sky that turns from day to night.
+A server's administrators share several routes at once.

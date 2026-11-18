@@ -1,3 +1,2 @@
-Les sorties importées dans Garmin Connect comptent maintenant dans ta charge d'entraînement.
-Sur une boucle, un portique aux lumières orange annonce le tour, même la nuit ; des étoiles filantes passent dans le ciel et les églises ont des vitraux.
-Corrigé : la carte manquait dans le fil Strava ; des carrefours, des abords de ponts, des marquages et des maisons mal dessinés ; une péniche qui traversait un pont et une voiture qui tournait sur place.
+Le site de Rustine fait peau neuve : ce que fait le jeu, ses parcours en images, et un ciel qui passe du jour à la nuit.
+Les administrateurs d'un serveur partagent plusieurs parcours d'un coup.
