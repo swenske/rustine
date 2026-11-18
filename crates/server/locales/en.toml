@@ -118,7 +118,7 @@ directory = "Directory"
 routes = "Shared routes"
 routes_intro = "The routes offered to every member: their game downloads them and keeps them up to date. A file named like a route already there replaces it."
 no_routes = "No shared route."
-route_file = "Route file (.route.json)"
+route_file = "Route files (.route.json, one or more)"
 route_send = "Add or replace"
 
 [web.reset]
@@ -253,7 +253,11 @@ confirm_suspend = "Take {name} out of the directory?"
 confirm_delete_listing = "Delete {name} from the directory?"
 route_facts = "{km} km · {climb} m of climbing · {size} MB · {date}"
 route_remove = "Remove"
-route_choose = "Choose a route file first."
+route_choose = "Choose a route file first, or several."
+route_sending = "{name}: sending ({n} of {count})…"
+route_sent = "{name}: shared."
+route_refused = "{name}: {problem}"
+routes_refused = { one = "{n} file of {count} was not shared: the list above says why.", other = "{n} files of {count} were not shared: the list above says why." }
 confirm_route_remove = "Stop offering “{name}” to the members?"
 
 [js.admin.state]

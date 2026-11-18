@@ -312,3 +312,8 @@ p.actions {
 form h2 {
   margin-top: 28px;
 }
+
+/* What happens to each route file sent */
+ul.note {
+  list-style: none;
+}

@@ -79,10 +79,8 @@ async function routes() {
 }
 
 // Sends a route file as it is: it is shared, or replaces the one of its
-// name.
-onSubmit(document.getElementById("route-form"), async (form) => {
-  const file = form.get("file");
-  if (!file || !file.size) return t("admin.route_choose");
+// name. Says why not when it is refused.
+async function sendRoute(file) {
   const response = await fetch("/api/v1/admin/routes", {
     method: "POST",
     credentials: "same-origin",
@@ -95,9 +93,35 @@ onSubmit(document.getElementById("route-form"), async (form) => {
   } catch {
     // Not JSON: the refusal says so in general terms.
   }
-  if (response.status >= 400) return refusal({ status: response.status, body });
-  document.getElementById("route-form").reset();
+  return response.status >= 400 ? refusal({ status: response.status, body }) : null;
+}
+
+// Sends the route files chosen, one after the other, a line each saying
+// how it went.
+onSubmit(document.getElementById("route-form"), async (form) => {
+  const files = form.getAll("file").filter((file) => file && file.size);
+  if (!files.length) return t("admin.route_choose");
+  const progress = document.getElementById("route-progress");
+  progress.replaceChildren();
+  progress.hidden = false;
+  let refused = 0;
+  for (const [index, file] of files.entries()) {
+    const line = element("li", null, t("admin.route_sending", { name: file.name, n: index + 1, count: files.length }));
+    progress.append(line);
+    let problem;
+    try {
+      problem = await sendRoute(file);
+    } catch {
+      problem = t("no_answer");
+    }
+    if (problem) refused += 1;
+    line.textContent = problem
+      ? t("admin.route_refused", { name: file.name, problem })
+      : t("admin.route_sent", { name: file.name });
+  }
   await routes();
+  if (refused) return t("admin.routes_refused", { n: refused, count: files.length });
+  document.getElementById("route-form").reset();
   return null;
 });
 

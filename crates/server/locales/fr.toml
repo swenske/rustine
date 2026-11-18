@@ -124,7 +124,7 @@ directory = "Annuaire"
 routes = "Parcours partagés"
 routes_intro = "Les parcours proposés à tous les membres : leur jeu les télécharge et les tient à jour. Un fichier du même nom qu'un parcours déjà là le remplace."
 no_routes = "Aucun parcours partagé."
-route_file = "Fichier de parcours (.route.json)"
+route_file = "Fichiers de parcours (.route.json, un ou plusieurs)"
 route_send = "Ajouter ou remplacer"
 
 [web.reset]
@@ -259,7 +259,11 @@ confirm_suspend = "Retirer {name} de l'annuaire ?"
 confirm_delete_listing = "Supprimer {name} de l'annuaire ?"
 route_facts = "{km} km · {climb} m de dénivelé · {size} Mo · {date}"
 route_remove = "Retirer"
-route_choose = "Choisis d'abord un fichier de parcours."
+route_choose = "Choisis d'abord un fichier de parcours, ou plusieurs."
+route_sending = "{name} : envoi ({n} sur {count})…"
+route_sent = "{name} : partagé."
+route_refused = "{name} : {problem}"
+routes_refused = { one = "{n} fichier sur {count} n'a pas été partagé : la liste ci-dessus dit pourquoi.", other = "{n} fichiers sur {count} n'ont pas été partagés : la liste ci-dessus dit pourquoi." }
 confirm_route_remove = "Ne plus proposer « {name} » aux membres ?"
 
 [js.admin.state]

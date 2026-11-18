@@ -51,8 +51,9 @@
         <ul class="people" id="shared-routes"></ul>
         <form id="route-form">
           <label>{{admin.route_file}}
-            <input name="file" type="file" accept=".json,application/json" required>
+            <input name="file" type="file" accept=".json,application/json" multiple required>
           </label>
+          <ul class="note" id="route-progress" hidden></ul>
           <p class="error" hidden></p>
           <p><button class="button" type="submit">{{admin.route_send}}</button></p>
         </form>

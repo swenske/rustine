@@ -118,7 +118,7 @@ directory = "Verzeichnis"
 routes = "Geteilte Strecken"
 routes_intro = "Die Strecken, die allen Mitgliedern angeboten werden: Ihr Spiel lädt sie herunter und hält sie aktuell. Eine Datei mit dem Namen einer vorhandenen Strecke ersetzt diese."
 no_routes = "Keine geteilte Strecke."
-route_file = "Streckendatei (.route.json)"
+route_file = "Streckendateien (.route.json, eine oder mehrere)"
 route_send = "Hinzufügen oder ersetzen"
 
 [web.reset]
@@ -253,7 +253,11 @@ confirm_suspend = "{name} aus dem Verzeichnis nehmen?"
 confirm_delete_listing = "{name} aus dem Verzeichnis löschen?"
 route_facts = "{km} km · {climb} Höhenmeter · {size} MB · {date}"
 route_remove = "Entfernen"
-route_choose = "Wähle zuerst eine Streckendatei."
+route_choose = "Wähle zuerst eine Streckendatei oder mehrere."
+route_sending = "{name}: wird gesendet ({n} von {count}) …"
+route_sent = "{name}: geteilt."
+route_refused = "{name}: {problem}"
+routes_refused = { one = "{n} Datei von {count} wurde nicht geteilt: Die Liste oben sagt, warum.", other = "{n} Dateien von {count} wurden nicht geteilt: Die Liste oben sagt, warum." }
 confirm_route_remove = "„{name}“ den Mitgliedern nicht mehr anbieten?"
 
 [js.admin.state]
