@@ -55,8 +55,9 @@ linking, so the page shows whose account it is before anything is linked.
 
 From then on:
 
-- a ride on a trainer goes to Strava when it ends, as a virtual ride; the
-  player can turn that off;
+- a ride on a trainer goes to Strava when it ends, as a virtual ride (not
+  flagged as on a trainer, which would leave its map out of the feed);
+  the player can turn that off;
 - a ride on the keyboard, or one made up by the game, only goes when its
   rider asks, from the ride's screen;
 - the ride's screen says where it stands and links to its page at Strava;

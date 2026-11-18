@@ -457,9 +457,8 @@ async fn rides_on_a_trainer_go_on_to_strava() {
     server.work().await;
     assert_eq!(fake.uploads.lock().unwrap().len(), 1);
 
-    // What Strava got: the ride's own file, as a virtual ride on a
-    // trainer, under its title and the game's name for it, and a line
-    // about Rustine.
+    // What Strava got: the ride's own file, as a virtual ride, under its
+    // title and the game's name for it, and a line about Rustine.
     let (_, detail) = server
         .call(
             "GET",
@@ -477,7 +476,6 @@ async fn rides_on_a_trainer_go_on_to_strava() {
         for field in [
             "name=\"data_type\"\r\n\r\nfit\r\n",
             "name=\"sport_type\"\r\n\r\nVirtualRide\r\n",
-            "name=\"trainer\"\r\n\r\n1\r\n",
             "name=\"name\"\r\n\r\nSortie du soir\r\n",
             "name=\"external_id\"\r\n\r\nrustine-00000000000000000000000000000002\r\n",
             // And where Rustine is to be had, in the rider's language.
@@ -485,6 +483,9 @@ async fn rides_on_a_trainer_go_on_to_strava() {
         ] {
             assert!(contains(&got.body, field.as_bytes()), "{field}");
         }
+        // Not flagged as on a trainer: Strava would leave its map out of
+        // the feed.
+        assert!(!contains(&got.body, b"name=\"trainer\""));
     }
 
     // A ride on the keys only goes when asked; asked twice, it goes once.

@@ -1,2 +1,1 @@
-Tu es prévenu quand quelqu'un demande à te suivre, accepte ta demande ou donne un bravo à une de tes sorties : dans l'onglet Communauté, et par mail (à couper sous le fil, une sorte à la fois).
-Ce qui est nouveau est signalé là où c'est, comme le pays dans le vestiaire. Les mails ont les couleurs de Rustine.
+Corrigé : la carte du parcours manquait aux sorties envoyées dans le fil Strava.

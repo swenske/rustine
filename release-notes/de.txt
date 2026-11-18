@@ -1,2 +1,1 @@
-Du wirst benachrichtigt, wenn dir jemand folgen möchte, deine Anfrage annimmt oder einer deiner Fahrten Kudos gibt: im Reiter Community und per Mail (unter den Fahrten abschaltbar, Art für Art).
-Neues wird dort markiert, wo es ist, etwa das Land in der Umkleide. Die Mails tragen die Farben von Rustine.
+Behoben: An Strava gesendete Fahrten zeigten im Feed keine Karte ihrer Strecke.

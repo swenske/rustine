@@ -1,2 +1,1 @@
-You are told when someone asks to follow you, accepts your request or gives one of your rides kudos: in the Community tab, and by mail (to turn off under the feed, a kind at a time).
-What is new is marked where it is, such as the country in the locker. The mails wear Rustine's colours.
+Fixed: rides sent to Strava showed no map of their route in the feed.

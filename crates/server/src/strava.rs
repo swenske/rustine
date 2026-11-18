@@ -306,9 +306,11 @@ pub fn description(site: &str, lang: Lang) -> Option<String> {
     (!site.is_empty()).then(|| crate::i18n::format(lang, "strava.description", &[("site", &site)]))
 }
 
-/// Hands Strava a ride's file: a virtual ride, on a trainer, under the
-/// name the game gave it and with `description` under it. `external_id`
-/// is ours for it: Strava takes the same one once.
+/// Hands Strava a ride's file: a virtual ride, under the name the game
+/// gave it and with `description` under it. `external_id` is ours for
+/// it: Strava takes the same one once. Not flagged `trainer`, as Zwift's
+/// are not: Strava takes such a ride for one without a road, and leaves
+/// its map out of the feed.
 pub fn upload(
     app: &App,
     access_token: &str,
@@ -325,7 +327,6 @@ pub fn upload(
     let fields = [
         ("data_type", "fit"),
         ("sport_type", "VirtualRide"),
-        ("trainer", "1"),
         ("name", name),
         ("external_id", external_id),
     ];
