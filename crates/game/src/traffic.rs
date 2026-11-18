@@ -18,6 +18,9 @@
 //! - a car in front of a rider who comes faster than it goes speeds up:
 //!   a rider never runs into the back of one;
 //! - a car does not leave the road across a rider who is close;
+//! - a car comes onto the rider's road only where it is a road for cars
+//!   long enough to drive and turn about on (`DRIVEN_M`): never onto a
+//!   few metres of asphalt between two paths;
 //! - on a single lane, where two do not pass each other: a car that
 //!   meets the rider pulls over onto the verge, on the side the rider is
 //!   not on, and stops until the rider has gone by; one that catches up
@@ -59,6 +62,9 @@ const NEAR_M: f32 = 45.0;
 /// further out when it makes room.
 const LANE_M: f32 = ROAD_HALF_WIDTH / 2.0;
 const ASIDE_M: f32 = 1.6;
+/// How long a stretch of the rider's road a car drives onto, at least,
+/// metres: room to go along and turn about.
+const DRIVEN_M: f32 = 120.0;
 /// The speed a car goes by a rider at, m/s.
 const PASSING_MPS: f32 = 9.0;
 /// Half the width of a car, with its wheels.
@@ -172,6 +178,33 @@ impl Car {
     }
 }
 
+/// Whether the rider's road is one for cars `d` metres along.
+fn paved(route: &Route, d: f32) -> bool {
+    // A loop has no end to come to.
+    let d = if route.closed {
+        d.rem_euclid(route.length)
+    } else {
+        d
+    };
+    (0.0..=route.length).contains(&d) && route.surface(f64::from(d)) == Surface::Paved
+}
+
+/// How long the stretch of the rider's road for cars is around `d`, up to
+/// twice `DRIVEN_M`.
+fn paved_run(route: &Route, d: f32) -> f32 {
+    if !paved(route, d) {
+        return 0.0;
+    }
+    let reach = |way: f32| {
+        (1..=(DRIVEN_M / 5.0) as u32)
+            .map(|n| n as f32 * 5.0)
+            .take_while(|x| paved(route, d + way * x))
+            .last()
+            .unwrap_or(0.0)
+    };
+    reach(1.0) + reach(-1.0)
+}
+
 /// The other roads as lines on the ground, cut where they come up to the
 /// rider's road.
 fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
@@ -237,7 +270,8 @@ impl Network {
                     .filter(|(k, away)| {
                         *away < KEEP_OFF_M + 11.0 && route.surfaces.get(*k) == Some(&Surface::Paved)
                     })
-                    .map(|(k, _)| k as f32 * step);
+                    .map(|(k, _)| k as f32 * step)
+                    .filter(|d| paved_run(&route, *d) >= DRIVEN_M);
                 if let Some(d) = by_road {
                     road.ends[end as usize] = End::Turning(d);
                     turnings.push((d, n as u32, end));
@@ -265,9 +299,7 @@ impl Network {
 
     /// Whether the rider's road is one for cars `d` metres along.
     fn paved(&self, d: f32) -> bool {
-        // A loop has no end to come to.
-        let on_it = self.route.closed || (0.0..=self.route.length).contains(&d);
-        on_it && self.route.surface(f64::from(d)) == Surface::Paved
+        paved(&self.route, d)
     }
 
     /// What the rider's road is `d` metres along, for a car on it.
@@ -466,8 +498,9 @@ pub fn cars(network: &Network) -> Vec<Car> {
     for k in 0..wanted {
         let seed = k.wrapping_mul(977) ^ 0xca75;
         let d = dice(seed, 74) * route.length;
-        // Not on top of a rider who starts.
-        if !network.paved(d) || d < 120.0 {
+        // Not on top of a rider who starts, nor where there is not room
+        // to drive.
+        if paved_run(route, d) < DRIVEN_M || d < 120.0 {
             continue;
         }
         let way = if dice(seed, 75) < 0.6 { -1.0 } else { 1.0 };
@@ -681,9 +714,13 @@ impl Network {
                         };
                     } else {
                         // The end of the road, or of what is a road for cars:
-                        // about turn.
+                        // about turn; unless there is no more room behind,
+                        // when it stays where it is rather than turn about
+                        // again and again.
                         if !self.paved(next + way * 25.0) {
-                            way = -way;
+                            if self.paved(d - way * 25.0) {
+                                way = -way;
+                            }
                             next = d;
                         }
                         car.place = Place::WithRider { d: next, way };
@@ -823,6 +860,47 @@ mod tests {
         }
         // Never back onto the road it came by, and both others get cars.
         assert!(taken[0] == 0 && taken[1] > 5 && taken[2] > 5, "{taken:?}");
+    }
+
+    #[test]
+    fn no_car_comes_onto_a_few_metres_of_asphalt_between_two_paths() {
+        // The rider's road is a path but for 40 m where the side road
+        // meets it.
+        let line: Vec<String> = (0..=250).map(|k| format!("[{},0,0]", k * 4)).collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Sentier","closed":false,"length":1000,"climb":0,"base":0,
+               "line":[{}],"surfaces":[[0,3],[120,0],[130,3]],
+               "grid":{{"x0":-100,"z0":-400,"cell":600,"nx":2,"nz":2,"heights":"{}","cover":"AAAAAA==","detail":"AAAAAA=="}},
+               "buildings":[],"trees":[],"landmarks":[],"wires":[],"signs":[],
+               "roads":[{{"kind":0,"width":5,"points":[[500,0],[500,300]]}}]}}"#,
+            line.join(","),
+            "A".repeat(24),
+        );
+        let route = Arc::new(Route::parse(&json).unwrap());
+        assert!(paved(&route, 500.0) && !paved(&route, 400.0));
+        assert!(paved_run(&route, 500.0) < DRIVEN_M);
+        let network = Network::of(route.clone(), &Roadside::of(&route));
+        // No turning onto it: the road ends there as any road that meets
+        // nothing, and no car starts on the rider's road.
+        assert!(network.turnings.is_empty(), "{:?}", network.turnings);
+        assert!(!matches!(network.roads[0].ends[0], End::Turning(_)));
+        assert!(
+            cars(&network)
+                .iter()
+                .all(|car| matches!(car.place, Place::Aside { .. }))
+        );
+        // A car that is there all the same stays put rather than turn
+        // about on the spot, again and again.
+        let mut car = car(3);
+        car.place = Place::WithRider { d: 500.0, way: 1.0 };
+        let mut ways = Vec::new();
+        for _ in 0..20 {
+            network.step(&mut [&mut car], &[], 0.1);
+            if let Place::WithRider { way, .. } = car.place {
+                ways.push(way);
+            }
+        }
+        assert!(ways.windows(2).all(|w| w[0] == w[1]), "{ways:?}");
     }
 
     #[test]

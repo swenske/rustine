@@ -912,6 +912,44 @@ pub struct Dasher {
     pub gone: bool,
     /// A rabbit, whose burrow is at `to`.
     pub burrow: bool,
+    /// How high the ground is on the way across, evenly from `from` to
+    /// `to` (the road on its bank, the verges): what it runs over.
+    pub over: Option<[f32; ACROSS]>,
+}
+
+/// How many heights of the ground a rabbit or a squirrel knows on its way
+/// across.
+pub const ACROSS: usize = 12;
+
+/// How high the ground is on the way from `from` to `to`, across the road
+/// at its point `k`: the road where it is, else the ground.
+pub fn across(route: &Route, k: usize, from: Vec2, to: Vec2) -> [f32; ACROSS] {
+    let p = route.line[k];
+    let (middle, road) = (Vec2::new(p[0], p[1]), p[2]);
+    let reach = route.half_width_at(k) + route.shoulder_at(k);
+    let heading = heading_at(route, k);
+    std::array::from_fn(|n| {
+        let at = from.lerp(to, n as f32 / (ACROSS - 1) as f32);
+        let ground = route.grid.height(at.x, at.y);
+        let off = (at - middle).dot(right_of(heading)).abs();
+        if off <= reach {
+            ground.max(road)
+        } else {
+            ground
+        }
+    })
+}
+
+/// The lowest of the ground around `at`, within `reach`: where a hole is
+/// dug on a slope, and shows all round.
+pub fn lowest_around(route: &Route, at: Vec2, reach: f32) -> f32 {
+    [Vec2::ZERO, Vec2::X, -Vec2::X, Vec2::Y, -Vec2::Y]
+        .iter()
+        .map(|d| {
+            let p = at + *d * reach;
+            route.grid.height(p.x, p.y)
+        })
+        .fold(f32::MAX, f32::min)
 }
 
 /// How fast a squirrel goes up a trunk, metres a second.
@@ -934,6 +972,16 @@ impl Dasher {
             up: 0.0,
             gone: false,
             burrow: false,
+            over: None,
+        }
+    }
+
+    /// The same, running over the ground `over` says rather than straight
+    /// from `from` to `to` ([`across`]).
+    pub fn over(self, over: [f32; ACROSS]) -> Self {
+        Self {
+            over: Some(over),
+            ..self
         }
     }
 
@@ -1003,7 +1051,13 @@ impl Dasher {
         let across = self.from.distance(self.to).max(1.0);
         let run = (run + 5.5 * dt / across).min(1.0);
         let hop = (run * across * 4.0).sin().abs() * 0.14;
-        let at = self.from.lerp(self.to, run) + Vec3::Y * hop;
+        let mut at = self.from.lerp(self.to, run) + Vec3::Y * hop;
+        if let Some(over) = &self.over {
+            let s = run * (ACROSS - 1) as f32;
+            let n = (s.floor() as usize).min(ACROSS - 2);
+            let t = s - n as f32;
+            at.y = over[n] + (over[n + 1] - over[n]) * t + 0.03 + hop;
+        }
         if run < 1.0 {
             self.run = Some(run);
             return (at, false);
@@ -1016,6 +1070,9 @@ impl Dasher {
         }
         // It waits on the other side for the next one, not for this rider.
         (self.from, self.to) = (self.to, self.from);
+        if let Some(over) = &mut self.over {
+            over.reverse();
+        }
         self.run = None;
         self.resting = rider.distance(self.from) < 40.0;
         (self.from, true)
@@ -1847,8 +1904,14 @@ pub enum Mover {
     /// A bird of prey, turning slowly high over the fields.
     Raptor { centre: Vec3, seed: u32 },
     /// A rabbit in the open, waiting at `from` to cross the road to its
-    /// burrow at `to` ([`Dasher`]), facing it (radians).
-    Rabbit { from: Vec3, to: Vec3, facing: f32 },
+    /// burrow at `to` ([`Dasher`]), facing it (radians), over the ground
+    /// `over` says ([`across`]).
+    Rabbit {
+        from: Vec3,
+        to: Vec3,
+        facing: f32,
+        over: [f32; ACROSS],
+    },
     /// A squirrel by the woods, which runs across to the foot of the tree
     /// at `to` and climbs it, up to where its leaves begin (`leaves`
     /// metres up).
@@ -1857,6 +1920,7 @@ pub enum Mover {
         to: Vec3,
         facing: f32,
         leaves: f32,
+        over: [f32; ACROSS],
     },
     /// Eyes in a wood by the road, shining now and then from dusk to dawn
     /// ([`Watcher`]): between them, at `at`.
@@ -2106,11 +2170,14 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             && open(to - out_ * 3.0)
             && !built.within(from, 20.0)
         {
-            let y = route.line[k][2] + 0.03;
+            // On the ground, the burrow dug into it: on a slope, as low
+            // as its lowest side.
+            let over = across(route, k, from, to);
             out.push(Mover::Rabbit {
-                from: Vec3::new(from.x, y, from.y),
-                to: Vec3::new(to.x, y, to.y),
+                from: Vec3::new(from.x, over[0] + 0.03, from.y),
+                to: Vec3::new(to.x, lowest_around(route, to, 0.3), to.y),
                 facing: facing(-out_),
+                over,
             });
             rabbits += 1;
             first_rabbit.get_or_insert(km(k));
@@ -2155,12 +2222,13 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             if wooded(trunk) || wooded(from + out_ * 4.0) {
                 // At the foot of the trunk, on the side it comes from.
                 let foot = trunk - (trunk - from).normalize_or(-out_) * 0.35;
-                let y = route.line[k][2] + 0.03;
+                let over = across(route, k, from, foot);
                 out.push(Mover::Squirrel {
-                    from: Vec3::new(from.x, y, from.y),
-                    to: Vec3::new(foot.x, route.grid.height(foot.x, foot.y) + 0.03, foot.y),
+                    from: Vec3::new(from.x, over[0] + 0.03, from.y),
+                    to: Vec3::new(foot.x, over[ACROSS - 1] + 0.03, foot.y),
                     facing: facing(foot - from),
                     leaves,
+                    over,
                 });
                 squirrels += 1;
                 first_squirrel.get_or_insert(km(k));
@@ -2412,6 +2480,46 @@ mod tests {
         assert!(rabbit.comes_out(Vec3::new(0.0, 0.0, 200.0)));
         assert_eq!(rabbit.step(Vec3::new(0.0, 0.0, 200.0), 0.1).0, near);
         assert!(!rabbit.gone);
+    }
+
+    #[test]
+    fn a_rabbit_runs_over_the_road_on_its_bank_and_its_burrow_is_in_the_ground() {
+        // A road on a bank half a metre above the fields.
+        let mut route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let k = route.line.len() / 2;
+        let (x, z) = (route.line[k][0], route.line[k][1]);
+        let road = route.grid.height(x, z) + 0.5;
+        route.line[k][2] = road;
+        let heading = heading_at(&route, k);
+        let middle = Vec2::new(x, z);
+        let reach = route.half_width_at(k) + 3.0;
+        let (from, to) = (
+            middle + right_of(heading) * reach,
+            middle - right_of(heading) * (reach + 2.5),
+        );
+        let over = across(&route, k, from, to);
+        // The ground at both ends, the road in the middle.
+        assert_eq!(over[0], route.grid.height(from.x, from.y));
+        assert_eq!(over[ACROSS / 2], road);
+        let hole = lowest_around(&route, to, 0.3);
+        assert!(hole <= route.grid.height(to.x, to.y));
+        let start = Vec3::new(from.x, over[0] + 0.03, from.y);
+        let mut rabbit = Dasher::to_burrow(start, Vec3::new(to.x, hole, to.y)).over(over);
+        let rider = start + Vec3::new(20.0, 0.0, 0.0);
+        let mut highest = f32::MIN;
+        for _ in 0..200 {
+            let (at, _) = rabbit.step(rider, 1.0 / 30.0);
+            if rabbit.run.is_some_and(|run| run < 1.0) {
+                // Never under the road, nor in the air over the fields.
+                let off = (Vec2::new(at.x, at.z) - middle).length();
+                if off < route.half_width_at(k) {
+                    assert!(at.y >= road, "{} under the road {road}", at.y);
+                }
+                highest = highest.max(at.y);
+            }
+        }
+        assert!(highest < road + 0.03 + 0.15);
     }
 
     #[test]

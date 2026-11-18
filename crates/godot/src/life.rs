@@ -392,7 +392,12 @@ impl Life {
                 }
             }
             Mover::Raptor { centre, seed } => self.bird(models, 0, motion::raptor(seed, centre)),
-            Mover::Rabbit { from, to, facing } => {
+            Mover::Rabbit {
+                from,
+                to,
+                facing,
+                over,
+            } => {
                 // Its burrow, where it goes.
                 let mut hole = self.node(&models.burrow, material, to, facing);
                 hole.set_name("burrow");
@@ -400,7 +405,7 @@ impl Life {
                 root.set_name("rabbit");
                 self.living.push(Living::Dasher {
                     root,
-                    dasher: Dasher::to_burrow(from, to),
+                    dasher: Dasher::to_burrow(from, to).over(over),
                 });
             }
             Mover::Eyes { at, watcher, seed } => {
@@ -423,12 +428,13 @@ impl Life {
                 to,
                 facing,
                 leaves,
+                over,
             } => {
                 let mut root = self.node(&models.squirrel, material, from, facing);
                 root.set_name("squirrel");
                 self.living.push(Living::Dasher {
                     root,
-                    dasher: Dasher::to_tree(from, to, leaves),
+                    dasher: Dasher::to_tree(from, to, leaves).over(over),
                 });
             }
         }

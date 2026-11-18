@@ -344,17 +344,23 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   ground, and keeps out of the mouths of the side roads. A squirrel is
   only where the woods are (or along their edge): it runs to a tree that
   stands near the road, climbs it and is lost in its leaves. A rabbit
-  bolts across the road into its burrow (a hole in the grass) and comes
-  out again once nobody is near. From dusk to dawn, eyes shine now and
+  bolts across the road into its burrow (a hole dug into the ground,
+  as low as its lowest side) and comes out again once nobody is near;
+  both run over the ground as it is, the road on its bank included
+  (`life::across`). From dusk to dawn, eyes shine now and
   then in the woods by the road (`Watcher`: an owl's up a tree, a fox's,
   a boar's or a deer's lower), drawn larger further away to stay a few
   pixels across. A car parked on a slope leans as the road and the verge
   do.
   The other roads, tracks and paths (`route::ways`) are drawn as roads
   are made, on a profile of their own (`way_line`: level across, the
-  ground's height smoothed along, never under the ground), with a bank
-  where they stand above it; cars and riders on them follow the same
-  profile. A track or a path stops at the edge of the route's road and of
+  ground's height smoothed along, never under the ground, and brought to
+  the road's height over the last 25 m where they open onto it: roads
+  meet on the level), with a bank where they stand above it; cars and
+  riders on them follow the same profile. So does the route's road
+  where it stands above the ground beside it. Where the route turns off
+  a road whose lines go on along another way, or onto one, the lines are
+  that road's and the route's own stop at the mouth (`turning_off`). A track or a path stops at the edge of the route's road and of
   the other roads, square to the edge, and goes on beyond them; nothing
   of it lies on a road. Power lines are cut where they leave the world, hang from
   pylons whose arms are across the line, sag between them and keep clear
@@ -416,7 +422,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the road the rider is not on, never overtakes into a car that comes,
   and is never run into from behind; on a single lane it pulls over
   onto the verge and waits for the rider to go by, and does not overtake
-  at all. A change there keeps those true.
+  at all; and it drives onto the rider's road only where that is a road
+  for cars long enough to drive and turn about on. A change there keeps
+  those true.
 - `crates/godot`: the game, in Godot 4.7 (up to 0.26 it was a Bevy game,
   `crates/client`, whose look it took): a library Godot loads
   (godot-rust, `godot/rustine.gdextension`), whose `RustineGame` node
