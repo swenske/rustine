@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.41.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.40.0...v0.41.0) (2026-11-18)
+
+### Features
+
+* a red dot says what waits or is new, and the Community's count goes once seen ([a4f77e3](https://gitlab.sw-servers.net/swenske/rustine/commit/a4f77e30758b29366eb27928f316b7ab1f613487))
+* notice mails go as one digest, and a bravo given again is not mailed again ([14368de](https://gitlab.sw-servers.net/swenske/rustine/commit/14368ded17836175aa73292a97809a8e89bf874b))
+* riding together is smoother, with flags, the others on the profile, a larger map and list ([d37c564](https://gitlab.sw-servers.net/swenske/rustine/commit/d37c56496d038c84f6fd238a847c7ca0e4b9698b))
+* the lap boards count the laps done ([ee5f00a](https://gitlab.sw-servers.net/swenske/rustine/commit/ee5f00aba6229f023aeb9d6ad897ac5c5e0e591f))
+* the mails show the website's hills ([e76cfa1](https://gitlab.sw-servers.net/swenske/rustine/commit/e76cfa1eb9154318df7f3c64fb533769cc12d4ea))
+* the rider leans into bends, and turns without jerks ([b7ae1aa](https://gitlab.sw-servers.net/swenske/rustine/commit/b7ae1aa05e961734b9bea866133b349ecf5a8e94))
+
 ## [0.40.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.39.0...v0.40.0) (2026-11-18)
 
 ### Features
