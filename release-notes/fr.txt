@@ -1,2 +1,3 @@
 Les sorties importées dans Garmin Connect comptent maintenant dans ta charge d'entraînement.
-Corrigé : la carte du parcours manquait aux sorties envoyées dans le fil Strava.
+Sur une boucle, un portique aux lumières orange annonce le tour, même la nuit ; des étoiles filantes passent dans le ciel et les églises ont des vitraux.
+Corrigé : la carte manquait dans le fil Strava ; des carrefours, des abords de ponts, des marquages et des maisons mal dessinés ; une péniche qui traversait un pont et une voiture qui tournait sur place.

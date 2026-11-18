@@ -24,6 +24,7 @@ pub mod life;
 pub mod logfile;
 pub mod map;
 pub mod menus;
+pub mod meteors;
 pub mod motion;
 pub mod nav;
 pub mod news;

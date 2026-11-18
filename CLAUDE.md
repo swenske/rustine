@@ -242,13 +242,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   HUD's profile, the distance in metres; nothing kept, nobody met, the
   trainer left alone as in a demo. `--demo --route F --inspect` shows
   it.
-  `lap_board.rs` says the lap a rider is on: on a loop, a board on the
-  right a few metres after the start (on its post in a street, hung
-  from a wall over the pavement where the houses stand along it, under
-  a little wooden roof in the country), where nothing else stands
-  (houses, ways, water, trees, railways, bridges); at the velodrome,
-  a lap counter at the edge of the infield after the finish line. A
-  road with ends has none.
+  `lap_board.rs` says the lap a rider is on: on a loop, a gantry over
+  the road a few metres after the start, its posts beyond what lies
+  beside it where nothing else stands (houses, ways, water, trees,
+  railways, bridges), on the edge of the pavements in a street lined
+  with houses; under a banner in Rustine's colours, a panel of orange
+  lights writes the lap in capitals (`lit`, a font of five by seven of
+  its own), glowing by night as by day; at the velodrome, a lap counter
+  at the edge of the infield after the finish line. A road with ends
+  has none.
   `presence.rs` is riding together: a thread holds the connection during
   a ride, and each rider is carried from its last word to now; on the
   track, or on a route with those who ride the same file (`Course`,
@@ -320,7 +322,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the date's, unless the settings or `--season` hold one; winter on
   standard time); one light that is the sun by day and the moon by
   night; the sky's dome repainted twice a second in its corners, never a
-  new material. A ride's `Look` (its season, and in winter whether snow
+  new material; on a clear night a shooting star now and then, low in
+  the sky the camera looks at (`meteors.rs`). A ride's `Look` (its season, and in winter whether snow
   lies) is decided before its world is built: the leaves, the fields and
   the snow are colours of the world's meshes. In autumn a quarter of the
   broadleaves have lost their leaves and in winter most (`leafless`:

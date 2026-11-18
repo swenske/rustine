@@ -1,2 +1,3 @@
 In Garmin Connect importierte Fahrten zählen jetzt zu deiner Trainingsbelastung.
-Behoben: An Strava gesendete Fahrten zeigten im Feed keine Karte ihrer Strecke.
+Auf einer Schleife zeigt ein Portal mit orangen Lichtern die Runde an, auch nachts; Sternschnuppen ziehen über den Himmel, und Kirchen haben Buntglasfenster.
+Behoben: Im Strava-Feed fehlte die Karte; falsch gezeichnete Kreuzungen, Brückenenden, Markierungen und Häuser; ein Lastkahn fuhr durch eine Brücke, und ein Auto drehte sich auf der Stelle.

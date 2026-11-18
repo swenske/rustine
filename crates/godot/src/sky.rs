@@ -1,13 +1,17 @@
 //! The sky of a route, as the Bevy game paints it: a dome around the
 //! rider in the hour's colours, its stars, and the moon (`daylight::dome`,
-//! `Dome::colors`, `moon_disc`), painted again twice a second.
+//! `Dome::colors`, `moon_disc`), painted again twice a second; and the
+//! streak of a shooting star (`rustine_game::meteors`), every frame one
+//! falls.
 
 use glam::Vec3;
+use godot::classes::base_material_3d::{BlendMode, CullMode, Flags, ShadingMode};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{MeshInstance3D, Node3D, StandardMaterial3D};
-use godot::obj::{Gd, NewAlloc};
+use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::daylight::{Daylight, Dome, SKY_M, dome, moon_disc};
 use rustine_game::geometry::{FlatMesh, mix, rgb};
+use rustine_game::meteors::Streak;
 use rustine_game::ride::looking_to;
 
 use crate::convert::{quaternion, vector};
@@ -21,7 +25,12 @@ pub struct Sky {
     node: Gd<MeshInstance3D>,
     moon_shape: FlatMesh,
     moon: Gd<MeshInstance3D>,
+    /// A shooting star's streak, added to the sky behind it.
+    meteor: Gd<MeshInstance3D>,
 }
+
+/// How wide a shooting star's head is, as a share of how far it is.
+const STREAK_WIDE: f32 = 0.0018;
 
 impl Sky {
     pub fn new() -> Self {
@@ -37,6 +46,18 @@ impl Sky {
         moon.set_cast_shadows_setting(ShadowCastingSetting::OFF);
         moon.set_visible(false);
         root.add_child(&moon);
+        let mut streaking = StandardMaterial3D::new_gd();
+        streaking.set_shading_mode(ShadingMode::UNSHADED);
+        streaking.set_blend_mode(BlendMode::ADD);
+        streaking.set_cull_mode(CullMode::DISABLED);
+        streaking.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+        streaking.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+        streaking.set_flag(Flags::DISABLE_FOG, true);
+        let mut meteor = MeshInstance3D::new_alloc();
+        meteor.set_material_override(&streaking);
+        meteor.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        meteor.set_visible(false);
+        root.add_child(&meteor);
         Self {
             root,
             shape,
@@ -44,6 +65,7 @@ impl Sky {
             node,
             moon_shape: moon_disc(),
             moon,
+            meteor,
         }
     }
 
@@ -68,6 +90,33 @@ impl Sky {
             let corners = self.moon_shape.positions().len();
             self.moon
                 .set_mesh(&repainted(&self.moon_shape, &vec![lit; corners]));
+        }
+    }
+
+    /// The shooting star falling, if one is, its colours brought down by
+    /// `by` as the sky's: a sliver from its bright head to its tail, which
+    /// fades into the sky.
+    pub fn meteor(&mut self, streak: Option<Streak>, by: f32) {
+        let Some(streak) = streak.filter(|streak| streak.bright > 0.01) else {
+            if self.meteor.is_visible() {
+                self.meteor.set_visible(false);
+            }
+            return;
+        };
+        let far = SKY_M * 0.9;
+        let (head, tail) = (streak.head * far, streak.tail * far);
+        let side = (head - tail).cross(head).normalize_or(Vec3::Y) * far * STREAK_WIDE;
+        let mut m = FlatMesh::new();
+        let white = rgb(0xffffff);
+        // Both faces are drawn: the corners as they come.
+        m.tri(head + side, head - side, tail - side * 0.15, white);
+        m.tri(head + side, tail - side * 0.15, tail + side * 0.15, white);
+        let lit = 1.6 * streak.bright * by;
+        let (glow, none) = ([0.85 * lit, 0.92 * lit, lit, 1.0], [0.0, 0.0, 0.0, 1.0]);
+        let colors = [glow, glow, none, glow, none, none];
+        self.meteor.set_mesh(&repainted(&m, &colors));
+        if !self.meteor.is_visible() {
+            self.meteor.set_visible(true);
         }
     }
 

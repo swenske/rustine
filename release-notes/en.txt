@@ -1,2 +1,3 @@
 Rides imported into Garmin Connect now count in your training load.
-Fixed: rides sent to Strava showed no map of their route in the feed.
+On a loop, a gantry of orange lights tells the lap, even at night; shooting stars cross the sky and churches have stained glass.
+Fixed: the map was missing from the Strava feed; junctions, bridge ends, road markings and houses drawn wrong; a barge that went through a bridge and a car that spun on the spot.

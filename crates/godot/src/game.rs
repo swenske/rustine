@@ -40,6 +40,7 @@ use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
 use rustine_game::menus::tabs::Back;
 use rustine_game::menus::{Menus, Screen};
+use rustine_game::meteors::Meteors;
 use rustine_game::nav::Move;
 use rustine_game::night::Lighting;
 use rustine_game::overview::Overviews;
@@ -141,6 +142,8 @@ pub struct RustineGame {
     velodrome: Option<(Drawn, Life)>,
     /// The velodrome's scoreboard, which says the lap.
     scoreboard: Option<BoardView>,
+    /// Shooting stars on a clear night (`rustine_game::meteors`).
+    meteors: Meteors,
     material: Option<Gd<StandardMaterial3D>>,
     models: Option<Models>,
     weather: Weather,
@@ -222,6 +225,7 @@ impl INode3D for RustineGame {
             course: None,
             velodrome: None,
             scoreboard: None,
+            meteors: Meteors::new(0),
             material: None,
             models: None,
             weather: Weather::default(),
@@ -914,6 +918,13 @@ impl INode3D for RustineGame {
             forward: (target - eye).normalize_or(Vec3::NEG_Z),
             half_fov: (FOV_DEG / 2.0).to_radians(),
         };
+        if let Some(course) = &mut self.course {
+            let stars = self.clock.daylight().weathered(&conditions).stars;
+            let streak = self
+                .meteors
+                .step(dt, stars, looking.forward, looking.half_fov);
+            course.sky.meteor(streak, dim);
+        }
         let life = match &mut self.course {
             Some(course) => Some(&mut course.life),
             None => self.velodrome.as_mut().map(|(_, life)| life),
@@ -965,16 +976,20 @@ impl INode3D for RustineGame {
             hud.inspecting(look, self.session.road_m());
         }
         // The lap, on the boards that say it.
+        let dim = painted_dim(&self.daylight());
         match (&mut self.course, &mut self.scoreboard) {
             (Some(course), _) => {
                 if let Some(board) = &mut course.board {
-                    board.show(lap_of(self.session.road_m(), course.route.length));
+                    board.show(lap_of(self.session.road_m(), course.route.length), dim);
                 }
             }
-            (None, Some(board)) => board.show(lap_of(
-                self.session.track_m() - f64::from(velodrome::finish_line_m()),
-                velodrome::LAP_M,
-            )),
+            (None, Some(board)) => board.show(
+                lap_of(
+                    self.session.track_m() - f64::from(velodrome::finish_line_m()),
+                    velodrome::LAP_M,
+                ),
+                dim,
+            ),
             _ => {}
         }
         if let Some(view) = &mut self.hud {

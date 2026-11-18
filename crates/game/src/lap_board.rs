@@ -1,9 +1,11 @@
-//! A board that says which lap the rider is on: a few metres after the
-//! start of a loop, on its right, turned to the rider who comes (an
-//! advertising board on its post in a street, or hung from a wall over the
-//! pavement where the houses stand along it; a board under a little
-//! wooden roof in the country, as at the edge of a wood), and the
-//! scoreboard of the velodrome. A game shell writes the lap on its face.
+//! What says which lap the rider is on: over the road a few metres
+//! after the start of a loop, a gantry (two posts beyond what lies beside
+//! the road, on the pavement's edge in a street where houses stand
+//! behind it) carrying a panel of orange lights that writes the lap in
+//! large letters, by night as by day, under a banner in Rustine's
+//! colours; at the velodrome, the scoreboard at the edge of its infield.
+//! A game shell writes the lap: on the panel, with the lights `dots`
+//! says; on the scoreboard, in its lit figures.
 
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Cover, Houses, Line, Rails, Route, Way, Ways};
@@ -13,34 +15,47 @@ use crate::life::{cover_at, facing, heading_at, right_of};
 use crate::tr;
 use crate::velodrome::RADIUS_M;
 
-/// How far after the start of a loop the board stands at the soonest,
+/// How far after the start of a loop the gantry stands at the soonest,
 /// and how much further it may be, metres, where there is no room.
 const AFTER_M: f32 = 25.0;
 const FURTHER_M: f32 = 200.0;
-/// Its room: how far from the strips beside the road it stands, and how
-/// much free ground it needs around it.
+/// Its posts' room: how far from the strips beside the road they stand,
+/// and how much free ground each needs around it.
 const BACK_M: f32 = 0.9;
-const ROOM_M: f32 = 1.4;
-/// How wide a board hung from a wall is at most, and how high its middle
-/// is: people walk under it.
-const HANGING_M: f32 = 1.3;
-const FROM_WALL_M: f32 = 0.35;
-const HUNG_AT_M: f32 = 3.0;
+const ROOM_M: f32 = 1.2;
+/// On a street's pavement, how far from the kerb a post stands.
+const ON_KERB_M: f32 = 0.35;
+/// How high the beam is over the road, metres: the panel under it leaves
+/// room for a lorry.
+const BEAM_M: f32 = 6.0;
+/// The panel: how high it is, and how wide at most.
+const PANEL_HIGH_M: f32 = 1.35;
+const PANEL_WIDE_M: f32 = 6.0;
+/// The banner over the beam: how high it is.
+const BANNER_M: f32 = 1.0;
+/// How many lights the panel has across at least, and up (seven for a
+/// letter, one above and one under).
+const COLUMNS: usize = 48;
+const ROWS: usize = 9;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// On its post, in a street.
-    Town,
-    /// Hung from a house's wall, over the pavement, so wide.
-    Hanging { wide: f32 },
-    /// Under a little wooden roof, in the country.
-    Country,
+    /// Over the road: its posts so far to the left and to the right of
+    /// the road's middle, the ground at each so far above the road (below
+    /// it, negative).
+    Gantry {
+        left: f32,
+        right: f32,
+        left_foot: f32,
+        right_foot: f32,
+    },
     /// The velodrome's lap counter, at the edge of its infield.
     Scoreboard,
 }
 
-/// Where a board stands, which way its face looks (the angle a model whose
-/// face looks to +z is turned by), and what kind it is.
+/// Where a board stands (for a gantry, the middle of the road under it),
+/// which way its face looks (the angle a model whose face looks to +z is
+/// turned by), and what kind it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LapBoard {
     pub foot: Vec3,
@@ -58,12 +73,154 @@ pub fn words(lap: u32) -> String {
     tr!("hud.lap_board", n = lap)
 }
 
+/// What the banner over the panel says.
+pub const BANNER: &str = "RUSTINE";
+
+/// The lights of a letter, seven rows of five, from the top; a letter
+/// not known is left dark.
+fn glyph(c: char) -> [&'static str; 7] {
+    match c {
+        '0' => [
+            ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###.",
+        ],
+        '1' => [
+            "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###.",
+        ],
+        '2' => [
+            ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####",
+        ],
+        '3' => [
+            "####.", "....#", "....#", ".###.", "....#", "....#", "####.",
+        ],
+        '4' => [
+            "...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#.",
+        ],
+        '5' => [
+            "#####", "#....", "####.", "....#", "....#", "#...#", ".###.",
+        ],
+        '6' => [
+            "..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###.",
+        ],
+        '7' => [
+            "#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#...",
+        ],
+        '8' => [
+            ".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###.",
+        ],
+        '9' => [
+            ".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##..",
+        ],
+        'A' => [
+            ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+        ],
+        'B' => [
+            "####.", "#...#", "#...#", "####.", "#...#", "#...#", "####.",
+        ],
+        'C' => [
+            ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###.",
+        ],
+        'D' => [
+            "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####.",
+        ],
+        'E' => [
+            "#####", "#....", "#....", "####.", "#....", "#....", "#####",
+        ],
+        'F' => [
+            "#####", "#....", "#....", "####.", "#....", "#....", "#....",
+        ],
+        'G' => [
+            ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####",
+        ],
+        'H' => [
+            "#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+        ],
+        'I' => [
+            ".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###.",
+        ],
+        'J' => [
+            "..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##..",
+        ],
+        'K' => [
+            "#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#",
+        ],
+        'L' => [
+            "#....", "#....", "#....", "#....", "#....", "#....", "#####",
+        ],
+        'M' => [
+            "#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#",
+        ],
+        'N' => [
+            "#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#",
+        ],
+        'O' => [
+            ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.",
+        ],
+        'P' => [
+            "####.", "#...#", "#...#", "####.", "#....", "#....", "#....",
+        ],
+        'Q' => [
+            ".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#",
+        ],
+        'R' => [
+            "####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#",
+        ],
+        'S' => [
+            ".####", "#....", "#....", ".###.", "....#", "....#", "####.",
+        ],
+        'T' => [
+            "#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..",
+        ],
+        'U' => [
+            "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.",
+        ],
+        'V' => [
+            "#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#..",
+        ],
+        'W' => [
+            "#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#.",
+        ],
+        'X' => [
+            "#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#",
+        ],
+        'Y' => [
+            "#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#..",
+        ],
+        'Z' => [
+            "#####", "....#", "...#.", "..#..", ".#...", "#....", "#####",
+        ],
+        _ => ["....."; 7],
+    }
+}
+
+/// Which lights of a panel `COLUMNS` (or more) across and `ROWS` up are
+/// lit to write `text`, in capitals, in its middle: (column, row from the
+/// top) of each.
+pub fn lit(text: &str) -> (usize, Vec<(usize, usize)>) {
+    let letters: Vec<char> = text.to_uppercase().chars().collect();
+    let wide = (letters.len() * 6).saturating_sub(1);
+    let columns = COLUMNS.max(wide + 2);
+    let first = (columns - wide) / 2;
+    let mut on = Vec::new();
+    for (n, c) in letters.iter().enumerate() {
+        for (row, line) in glyph(*c).iter().enumerate() {
+            for (column, light) in line.chars().enumerate() {
+                if light == '#' {
+                    on.push((first + n * 6 + column, row + 1));
+                }
+            }
+        }
+    }
+    (columns, on)
+}
+
 impl LapBoard {
-    /// A loop's: a few metres after its start, on its right beyond what
-    /// lies beside the road (its shoulder, pavement, parking), its face to
-    /// the rider who comes; a little further where that ground is taken (a
-    /// house, a way that opens there, water, a tree, a railway, a bridge).
-    /// None for a road with ends, or where no room is found.
+    /// A loop's: a few metres after its start, over the road, its posts
+    /// beyond what lies beside it (its shoulder, pavement, parking) on
+    /// both sides, facing the rider who comes; a little further where
+    /// that ground is taken (a house, a way that opens there, water, a
+    /// tree, a railway, a bridge). In a street lined with houses, its
+    /// posts stand on the edge of the pavements. None for a road with
+    /// ends, or where no room is found.
     pub fn of_route(route: &Route) -> Option<Self> {
         if !route.closed || route.line.len() < 4 {
             return None;
@@ -75,7 +232,22 @@ impl LapBoard {
         let last = (((AFTER_M + FURTHER_M) / step) as usize).min(route.line.len() - 2);
         let mouth_near = |k: usize| {
             let reach = (6.0 / step).ceil() as usize;
-            (k.saturating_sub(reach)..=k + reach).any(|i| route.in_mouth(i, 1.0))
+            (k.saturating_sub(reach)..=k + reach)
+                .any(|i| route.in_mouth(i, 1.0) || route.in_mouth(i, -1.0))
+        };
+        let free = |at: Vec2, out: f32| {
+            !houses.within(at.x, at.y, ROOM_M)
+                && !ways.within(at.x, at.y, |way| {
+                    (way.kind != Way::STREAM).then_some(way.width / 2.0 + ROOM_M)
+                })
+                && !rails.near(at.x, at.y, ROOM_M)
+                && cover_at(route, at) != Some(Cover::Water)
+                && !route
+                    .trees
+                    .iter()
+                    .any(|tree| Vec2::new(tree.0, tree.1).distance(at) < ROOM_M + 1.0)
+                // Another stretch of the road that passes near.
+                && line.off(at.x, at.y).is_none_or(|(d, _, _)| d >= out - 0.3)
         };
         (first..=last).find_map(|k| {
             if route.on_bridge(k) || mouth_near(k) {
@@ -87,58 +259,36 @@ impl LapBoard {
                 beside.walk.1,
                 beside.park.map_or(0.0, |park| park.1),
             ];
-            let out = taken.into_iter().fold(0.0, f32::max) + BACK_M;
             let p = route.line[k];
-            let heading = heading_at(route, k);
-            let at = Vec2::new(p[0], p[1]) + right_of(heading) * out;
-            let room = !houses.within(at.x, at.y, ROOM_M)
-                && !ways.within(at.x, at.y, |way| {
-                    (way.kind != Way::STREAM).then_some(way.width / 2.0 + ROOM_M)
-                })
-                && !rails.near(at.x, at.y, ROOM_M)
-                && cover_at(route, at) != Some(Cover::Water)
-                && !route
-                    .trees
-                    .iter()
-                    .any(|tree| Vec2::new(tree.0, tree.1).distance(at) < ROOM_M + 1.0)
-                // Another stretch of the road that passes near.
-                && line.off(at.x, at.y).is_none_or(|(d, _, _)| d >= out - 0.3);
-            let street = route.street_at(k);
-            if room {
-                return Some(Self {
-                    foot: Vec3::new(at.x, route.grid.height(at.x, at.y), at.y),
-                    turn: facing(heading),
-                    kind: if street { Kind::Town } else { Kind::Country },
-                });
-            }
-            // Houses along the pavement: from the first wall, over it; the
-            // nearest wall a few metres back too, so that a house coming
-            // further forward does not hide it.
-            if !street {
-                return None;
-            }
-            let road = Vec2::new(p[0], p[1]);
-            let near_edge = beside.edge + 0.4;
-            let wall_from = |back: f32| {
-                let from = road - heading * back;
-                (0..40).map(|n| near_edge + 0.1 * n as f32).find(|d| {
-                    let at = from + right_of(heading) * *d;
-                    houses.within(at.x, at.y, 0.0)
-                })
+            let (middle, heading) = (Vec2::new(p[0], p[1]), heading_at(route, k));
+            let post = |out: f32, side: f32| middle + right_of(heading) * out * side;
+            let beyond = taken.into_iter().fold(0.0, f32::max) + BACK_M;
+            let out = if free(post(beyond, 1.0), beyond) && free(post(beyond, -1.0), beyond) {
+                beyond
+            } else {
+                // A street: on the edge of its pavements, short of where
+                // people walk.
+                let kerb = beside.edge + ON_KERB_M;
+                let clear = !houses.within(post(kerb, 1.0).x, post(kerb, 1.0).y, 0.4)
+                    && !houses.within(post(kerb, -1.0).x, post(kerb, -1.0).y, 0.4);
+                if !route.street_at(k) || kerb + 0.15 > beside.walk.0 || !clear {
+                    return None;
+                }
+                kerb
             };
-            let wall = [1.5, 3.0, 4.5]
-                .into_iter()
-                .filter_map(wall_from)
-                .fold(wall_from(0.0)?, f32::min);
-            let wide = (wall - FROM_WALL_M - near_edge).min(HANGING_M);
-            if wide < 0.6 {
-                return None;
-            }
-            let at = road + right_of(heading) * (wall - FROM_WALL_M - wide / 2.0);
+            let foot = |side: f32| {
+                let at = post(out, side);
+                route.grid.height(at.x, at.y).max(p[2] - 2.0) - p[2]
+            };
             Some(Self {
-                foot: Vec3::new(at.x, p[2].max(route.grid.height(at.x, at.y)), at.y),
+                foot: Vec3::new(p[0], p[2], p[1]),
                 turn: facing(heading),
-                kind: Kind::Hanging { wide },
+                kind: Kind::Gantry {
+                    left: out,
+                    right: out,
+                    left_foot: foot(-1.0),
+                    right_foot: foot(1.0),
+                },
             })
         })
     }
@@ -156,77 +306,96 @@ impl LapBoard {
         }
     }
 
-    /// Its frame, around its foot, its face to +z.
+    /// A gantry's panel: its middle (around the foot) and its half width;
+    /// its face looks to +z.
+    fn panel(&self) -> Option<(Vec3, f32)> {
+        let Kind::Gantry { left, right, .. } = self.kind else {
+            return None;
+        };
+        let half = ((left + right - 0.8) / 2.0).min(PANEL_WIDE_M / 2.0);
+        Some((
+            Vec3::new(
+                (right - left) / 2.0,
+                BEAM_M - PANEL_HIGH_M / 2.0 - 0.05,
+                0.0,
+            ),
+            half,
+        ))
+    }
+
+    /// Its frame, around its foot, its face to +z: for a gantry its posts,
+    /// its beam, the banner over it, and the panel with all its lights
+    /// out.
     pub fn mesh(&self) -> FlatMesh {
         let mut m = FlatMesh::new();
         let block = |m: &mut FlatMesh, center: Vec3, half: Vec3, color: u32| {
             m.cuboid(center, half, Quat::IDENTITY, rgb(color));
         };
         match self.kind {
-            Kind::Town => {
-                block(
-                    &mut m,
-                    Vec3::new(0.0, 0.4, 0.0),
-                    Vec3::new(0.08, 0.4, 0.08),
-                    0x5d6168,
-                );
-                block(
-                    &mut m,
-                    Vec3::new(0.0, 1.6, 0.0),
-                    Vec3::new(0.72, 0.95, 0.1),
-                    0x5d6168,
-                );
-                block(
-                    &mut m,
-                    Vec3::new(0.0, 1.6, 0.06),
-                    Vec3::new(0.62, 0.85, 0.05),
-                    0xf3efe6,
-                );
-            }
-            Kind::Hanging { wide } => {
-                let half = wide / 2.0;
-                // Its arm from the wall (on its right, +x), and the board.
-                block(
-                    &mut m,
-                    Vec3::new(FROM_WALL_M / 2.0, HUNG_AT_M + 0.55, 0.0),
-                    Vec3::new(half + FROM_WALL_M / 2.0, 0.03, 0.03),
-                    0x2f3136,
-                );
-                block(
-                    &mut m,
-                    Vec3::new(0.0, HUNG_AT_M, 0.0),
-                    Vec3::new(half, 0.48, 0.06),
-                    0x2f3136,
-                );
-                block(
-                    &mut m,
-                    Vec3::new(0.0, HUNG_AT_M, 0.0),
-                    Vec3::new(half - 0.06, 0.42, 0.08),
-                    0xf3efe6,
-                );
-            }
-            Kind::Country => {
-                for x in [-0.95, 0.95] {
+            Kind::Gantry {
+                left,
+                right,
+                left_foot,
+                right_foot,
+            } => {
+                let steel = 0x3a3d44;
+                let top = BEAM_M + 0.35 + BANNER_M;
+                for (x, foot) in [(-left, left_foot), (right, right_foot)] {
                     block(
                         &mut m,
-                        Vec3::new(x, 1.25, -0.1),
-                        Vec3::new(0.07, 1.25, 0.07),
-                        0x6e4a2e,
+                        Vec3::new(x, (foot + top) / 2.0, 0.0),
+                        Vec3::new(0.12, (top - foot) / 2.0, 0.12),
+                        steel,
+                    );
+                    // Its foot, in concrete.
+                    block(
+                        &mut m,
+                        Vec3::new(x, foot + 0.1, 0.0),
+                        Vec3::new(0.3, 0.25, 0.3),
+                        0xa8a39a,
                     );
                 }
-                // The little roof, a little forward.
-                m.cuboid(
-                    Vec3::new(0.0, 2.6, 0.05),
-                    Vec3::new(1.2, 0.05, 0.5),
-                    Quat::from_rotation_x(0.25),
-                    rgb(0x4f3524),
+                let middle = (right - left) / 2.0;
+                let span = (left + right) / 2.0;
+                // The beam, and the banner over it in Rustine's colours.
+                block(
+                    &mut m,
+                    Vec3::new(middle, BEAM_M + 0.175, 0.0),
+                    Vec3::new(span, 0.175, 0.2),
+                    steel,
                 );
                 block(
                     &mut m,
-                    Vec3::new(0.0, 1.55, -0.1),
-                    Vec3::new(0.85, 0.55, 0.04),
-                    0xd2b07a,
+                    Vec3::new(middle, BEAM_M + 0.35 + BANNER_M / 2.0, 0.0),
+                    Vec3::new(span - 0.1, BANNER_M / 2.0, 0.06),
+                    0xe76f51,
                 );
+                // The panel, hung under the beam, and its lights out.
+                if let Some((centre, half)) = self.panel() {
+                    block(
+                        &mut m,
+                        centre,
+                        Vec3::new(half + 0.08, PANEL_HIGH_M / 2.0 + 0.08, 0.15),
+                        0x202226,
+                    );
+                    block(
+                        &mut m,
+                        centre + Vec3::Z * 0.1,
+                        Vec3::new(half, PANEL_HIGH_M / 2.0, 0.06),
+                        0x0c0c0e,
+                    );
+                    let (columns, _) = lit("");
+                    for (at, size) in self.dots_at(columns, &all_lights(columns)) {
+                        m.quad_facing(
+                            at + Vec3::new(-size, -size, 0.0),
+                            at + Vec3::new(size, -size, 0.0),
+                            at + Vec3::new(size, size, 0.0),
+                            at + Vec3::new(-size, size, 0.0),
+                            Vec3::Z,
+                            rgb(0x2a1a14),
+                        );
+                    }
+                }
             }
             Kind::Scoreboard => {
                 for x in [-1.1, 1.1] {
@@ -254,16 +423,71 @@ impl LapBoard {
         m
     }
 
-    /// Where its words are written, around its foot, and how high a
-    /// letter is, metres.
-    pub fn face(&self) -> (Vec3, f32) {
-        match self.kind {
-            Kind::Town => (Vec3::new(0.0, 1.6, 0.12), 0.5),
-            Kind::Hanging { wide } => (Vec3::new(0.0, HUNG_AT_M, 0.09), (wide * 0.3).min(0.38)),
-            Kind::Country => (Vec3::new(0.0, 1.55, -0.05), 0.5),
-            Kind::Scoreboard => (Vec3::new(0.0, 1.45, 0.17), 0.85),
-        }
+    /// Where the given lights of the panel are, around the foot, and half
+    /// the side of each.
+    fn dots_at(&self, columns: usize, on: &[(usize, usize)]) -> Vec<(Vec3, f32)> {
+        let Some((centre, half)) = self.panel() else {
+            return Vec::new();
+        };
+        let pitch = (2.0 * half / columns as f32).min(PANEL_HIGH_M / ROWS as f32);
+        let size = pitch * 0.36;
+        let corner = centre
+            + Vec3::new(
+                -pitch * columns as f32 / 2.0 + pitch / 2.0,
+                pitch * ROWS as f32 / 2.0 - pitch / 2.0,
+                0.17,
+            );
+        on.iter()
+            .map(|(column, row)| {
+                (
+                    corner + Vec3::new(*column as f32 * pitch, -(*row as f32) * pitch, 0.0),
+                    size,
+                )
+            })
+            .collect()
     }
+
+    /// The lights a gantry's panel has lit to say `text`, as a mesh around
+    /// its foot, their face to +z: the game shell draws it glowing.
+    pub fn dots(&self, text: &str) -> FlatMesh {
+        let mut m = FlatMesh::new();
+        let (columns, on) = lit(text);
+        for (at, size) in self.dots_at(columns, &on) {
+            let at = at + Vec3::Z * 0.01;
+            m.quad_facing(
+                at + Vec3::new(-size, -size, 0.0),
+                at + Vec3::new(size, -size, 0.0),
+                at + Vec3::new(size, size, 0.0),
+                at + Vec3::new(-size, size, 0.0),
+                Vec3::Z,
+                rgb(0xff8a3d),
+            );
+        }
+        m
+    }
+
+    /// Where the banner's words are written, around the foot, and how
+    /// high a letter is; none but on a gantry.
+    pub fn banner(&self) -> Option<(Vec3, f32)> {
+        let (centre, _) = self.panel()?;
+        Some((
+            Vec3::new(centre.x, BEAM_M + 0.35 + BANNER_M / 2.0, 0.07),
+            BANNER_M * 0.95,
+        ))
+    }
+
+    /// Where the scoreboard's words are written, around its foot, and how
+    /// high a letter is, metres.
+    pub fn face(&self) -> (Vec3, f32) {
+        (Vec3::new(0.0, 1.45, 0.17), 0.85)
+    }
+}
+
+/// Every light of a panel `columns` across.
+fn all_lights(columns: usize) -> Vec<(usize, usize)> {
+    (0..ROWS)
+        .flat_map(|row| (0..columns).map(move |column| (column, row)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -280,20 +504,42 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_has_its_board_by_the_road_and_a_road_with_ends_none() {
+    fn a_loop_has_its_gantry_over_the_road_and_a_road_with_ends_none() {
         let mut route =
             Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
         assert!(LapBoard::of_route(&route).is_none());
         route.closed = true;
         let board = LapBoard::of_route(&route).unwrap();
+        let Kind::Gantry { left, right, .. } = board.kind else {
+            panic!("{:?}", board.kind);
+        };
+        // Its posts beyond the road on both sides, and not in a house.
         let line = rustine_world::Line::of(&route);
-        let (d, k, _) = line.off(board.foot.x, board.foot.z).unwrap();
-        assert!(
-            d > route.half_width_at(k) + route.shoulder_at(k) + 0.5,
-            "{d}"
-        );
-        assert!(!Houses::of(&route.buildings).within(board.foot.x, board.foot.z, 1.0));
+        let (_, k, _) = line.off(board.foot.x, board.foot.z).unwrap();
+        let edge = route.half_width_at(k);
+        assert!(left > edge && right > edge, "{left} {right}");
         assert!(board.mesh().triangle_count() > 0);
+        assert!(board.dots("Tour 2").triangle_count() > 0);
+        assert!(board.banner().is_some());
         assert!(LapBoard::velodrome().mesh().triangle_count() > 0);
+        assert!(LapBoard::velodrome().banner().is_none());
+    }
+
+    #[test]
+    fn the_panel_writes_in_capitals_in_its_middle() {
+        let (columns, on) = lit("Tour 2");
+        assert_eq!(columns, COLUMNS);
+        // T, O, U, R, a space and 2: six letters of five lights and a gap.
+        let used: Vec<usize> = on.iter().map(|(c, _)| *c).collect();
+        let (low, high) = (used.iter().min().unwrap(), used.iter().max().unwrap());
+        assert_eq!(high - low + 1, 6 * 6 - 1);
+        assert!(low.abs_diff(columns - 1 - high) <= 1, "{low} {high}");
+        // Every light within the rows, one dark row above and under.
+        assert!(on.iter().all(|(_, row)| (1..ROWS - 1).contains(row)));
+        // The top of the T is a row of five.
+        assert_eq!(on.iter().filter(|(c, r)| *r == 1 && c - low < 5).count(), 5);
+        // A longer text has a wider panel.
+        assert!(lit("Runde 1234567").0 > COLUMNS);
+        assert!(lit("").1.is_empty());
     }
 }
