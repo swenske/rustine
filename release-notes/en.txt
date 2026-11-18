@@ -1,1 +1,2 @@
+Rides imported into Garmin Connect now count in your training load.
 Fixed: rides sent to Strava showed no map of their route in the feed.

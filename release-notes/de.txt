@@ -1,1 +1,2 @@
+In Garmin Connect importierte Fahrten zählen jetzt zu deiner Trainingsbelastung.
 Behoben: An Strava gesendete Fahrten zeigten im Feed keine Karte ihrer Strecke.

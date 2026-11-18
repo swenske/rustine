@@ -1,1 +1,2 @@
+Les sorties importées dans Garmin Connect comptent maintenant dans ta charge d'entraînement.
 Corrigé : la carte du parcours manquait aux sorties envoyées dans le fil Strava.

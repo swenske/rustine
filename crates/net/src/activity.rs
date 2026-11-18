@@ -297,6 +297,17 @@ pub struct ActivityDetail {
 
 /// The ride as a FIT file, with or without where it went.
 pub fn fit(detail: &ActivityDetail, position: bool) -> Vec<u8> {
+    fit_by(detail, position, fit::Maker::Rustine)
+}
+
+/// The ride as a FIT file for Garmin Connect, which counts it in its
+/// rider's training load only from a maker it knows: the file says it is
+/// an Edge 830's ([`fit::Maker::GarminEdge830`]).
+pub fn garmin_fit(detail: &ActivityDetail, position: bool) -> Vec<u8> {
+    fit_by(detail, position, fit::Maker::GarminEdge830)
+}
+
+fn fit_by(detail: &ActivityDetail, position: bool, maker: fit::Maker) -> Vec<u8> {
     let s = &detail.samples;
     let position = position && s.has_position();
     let records: Vec<fit::Record> = (0..s.len())
@@ -313,6 +324,7 @@ pub fn fit(detail: &ActivityDetail, position: bool) -> Vec<u8> {
         })
         .collect();
     fit::encode(&fit::Activity {
+        maker,
         started_at: detail.summary.started_at,
         utc_offset_s: detail.summary.utc_offset_s.unwrap_or(0),
         // Two rides never start at the same second on the same account.
@@ -485,5 +497,10 @@ mod tests {
         // Eight bytes of position a second, and their definition.
         assert_eq!(with.len() - without.len(), 120 * 8 + 6);
         assert_eq!(fit(&detail, true), with);
+        // For Garmin Connect, the same size: only who made it differs.
+        let garmin = garmin_fit(&detail, true);
+        assert_eq!(garmin.len(), with.len());
+        assert_ne!(garmin, with);
+        assert_eq!(rustine_proto::fit::crc(&garmin), 0);
     }
 }

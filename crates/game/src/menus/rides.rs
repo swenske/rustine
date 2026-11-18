@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use directories::{ProjectDirs, UserDirs};
-use rustine_net::activity::{ActivityDetail, ActivitySummary, Samples, Source, fit};
+use rustine_net::activity::{ActivityDetail, ActivitySummary, Samples, Source, fit, garmin_fit};
 use rustine_net::connections::{Export, ExportError, ExportState};
 use rustine_net::social::Bravos;
 
@@ -412,12 +412,19 @@ pub fn file_name(ride: &ActivitySummary) -> String {
 }
 
 /// Writes the ride as a FIT file, with or without where it went, and
-/// says where the file is.
-fn save(detail: &ActivityDetail, position: bool) -> Result<PathBuf, String> {
+/// says where the file is. For Garmin Connect, the file says it comes
+/// from a Garmin device, or the ride would not count in the rider's
+/// training load there (`rustine_proto::fit::Maker::GarminEdge830`).
+fn save(detail: &ActivityDetail, position: bool, for_garmin: bool) -> Result<PathBuf, String> {
     let dir = export_dir().ok_or_else(|| "no directory".to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(file_name(&detail.summary));
-    fs::write(&path, fit(detail, position)).map_err(|e| e.to_string())?;
+    let file = if for_garmin {
+        garmin_fit(detail, position)
+    } else {
+        fit(detail, position)
+    };
+    fs::write(&path, file).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
@@ -533,7 +540,7 @@ impl Menus {
             .shown
             .as_ref()
             .and_then(|shown| shown.detail.as_ref())
-            .map(|detail| save(detail, position));
+            .map(|detail| save(detail, position, for_garmin));
         match saved {
             Some(Ok(path)) => {
                 self.error = None;

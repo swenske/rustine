@@ -7,7 +7,7 @@
 //! number, its size and its type; everything is little-endian here. A
 //! value a field cannot give is that type's "invalid" value (all ones).
 //!
-//! The file holds, in this order: who made it (`file_id`), a timer start,
+//! The file holds, in this order: who made it (`file_id`, see [`Maker`]), a timer start,
 //! one `record` per second, a timer stop, one `lap`, one `session` and one
 //! `activity`. A column nobody filled (heart rate without a strap,
 //! positions on the velodrome when they are left out) is not defined at
@@ -53,9 +53,36 @@ pub struct Record {
     pub position: Option<(f64, f64)>,
 }
 
+/// Who the file says made it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Maker {
+    /// No registered maker: the format's "development" (255).
+    Rustine,
+    /// A Garmin Edge 830 (Garmin is maker 1, the Edge 830 its product
+    /// 3122). Garmin Connect counts a ride in its rider's training load
+    /// only when its file comes from one of Garmin's devices or from a few
+    /// partners of theirs; an independent game has no way in. The file a
+    /// player imports there says it is an Edge 830's: the owner's choice
+    /// of 2026-11-18, tried on his own account first. The rides sent to
+    /// Strava and the files saved for anything else say `Rustine`.
+    GarminEdge830,
+}
+
+impl Maker {
+    /// The maker's and the product's numbers.
+    fn numbers(self) -> (u16, u16) {
+        match self {
+            Self::Rustine => (255, 0),
+            Self::GarminEdge830 => (1, 3122),
+        }
+    }
+}
+
 /// A ride to write.
 #[derive(Debug, Clone, Copy)]
 pub struct Activity<'a> {
+    /// Who the file says made it.
+    pub maker: Maker,
     /// When its first record was taken: Unix time, seconds.
     pub started_at: i64,
     /// How far east of UTC the rider's clock was, seconds: the summary
@@ -179,15 +206,15 @@ pub fn encode(activity: &Activity) -> Vec<u8> {
         out: Vec::with_capacity(64 + records.len() * 28),
         defined: Default::default(),
     };
-    // Who made the file: an activity (4), from no registered maker (255,
-    // "development").
+    // Who made the file: an activity (4), by its maker.
+    let (maker, product) = activity.maker.numbers();
     w.message(
         0,
         FILE_ID,
         &[
             (0, Value::Enum(4)),
-            (1, Value::U16(255)),
-            (2, Value::U16(0)),
+            (1, Value::U16(maker)),
+            (2, Value::U16(product)),
             (3, Value::U32z(activity.serial.max(1))),
             (4, start),
         ],
@@ -449,6 +476,7 @@ mod tests {
         let records = ride();
         let started_at = 1_794_400_000;
         let activity = Activity {
+            maker: Maker::Rustine,
             started_at,
             utc_offset_s: 3600,
             serial: 0xfeed,
@@ -466,8 +494,10 @@ mod tests {
             ]
         );
         let stamp = (started_at - EPOCH) as u32;
-        // An activity file, with its own number and its date.
+        // An activity file, of no registered maker, with its own number
+        // and its date.
         assert_eq!(number(&messages[0], 0), 4);
+        assert_eq!((number(&messages[0], 1), number(&messages[0], 2)), (255, 0));
         assert_eq!(number(&messages[0], 3), 0xfeed);
         assert_eq!(number(&messages[0], 4), stamp);
         // The timer starts, then stops for good at the last record.
@@ -527,6 +557,7 @@ mod tests {
             })
             .collect();
         let file = encode(&Activity {
+            maker: Maker::Rustine,
             started_at: 1_794_400_000,
             utc_offset_s: 0,
             serial: 1,
@@ -543,11 +574,36 @@ mod tests {
         assert_eq!(number(&messages[8], 16), 0xff);
         // A ride of no record at all is still a file a reader gets through.
         let empty = encode(&Activity {
+            maker: Maker::Rustine,
             started_at: 1_794_400_000,
             utc_offset_s: 0,
             serial: 0,
             records: &[],
         });
         assert_eq!(read(&empty).len(), 6);
+    }
+
+    #[test]
+    fn a_file_for_garmin_connect_names_an_edge_830_and_nothing_else_changes() {
+        let records = ride();
+        let ours = Activity {
+            maker: Maker::Rustine,
+            started_at: 1_794_400_000,
+            utc_offset_s: 3600,
+            serial: 7,
+            records: &records,
+        };
+        let garmin = encode(&Activity {
+            maker: Maker::GarminEdge830,
+            ..ours
+        });
+        let messages = read(&garmin);
+        assert_eq!(messages[0].0, FILE_ID);
+        assert_eq!(
+            (number(&messages[0], 1), number(&messages[0], 2)),
+            (1, 3122)
+        );
+        // The same ride otherwise.
+        assert_eq!(&messages[1..], &read(&encode(&ours))[1..]);
     }
 }

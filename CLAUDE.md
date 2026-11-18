@@ -21,7 +21,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   writes a ride as a FIT activity file, from the public description of the
   format: Garmin's SDK is under a licence that does not go with the GPL,
   none of its code comes here (reading a file with it, out of the
-  repository, to check ours is fine).
+  repository, to check ours is fine). A file says who made it
+  (`fit::Maker`): Rustine, but the one a player imports into Garmin
+  Connect says an Edge 830, as Garmin counts no independent maker's ride
+  in a training load (the owner's choice of 2026-11-18).
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
   Windows), tokio, and the `rustine-hub` CLI. `feed.rs` is what the game
   sees of the devices; `control.rs` drives a trainer from what the game
