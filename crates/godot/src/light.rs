@@ -51,6 +51,17 @@ pub fn painted_dim(daylight: &Daylight) -> f32 {
     MATCHED / opens(daylight)
 }
 
+/// How wide the sun is, degrees, and how much its shadows are blurred
+/// besides.
+const SUN_DEG: f32 = 0.55;
+const SHADOW_BLUR: f32 = 1.6;
+/// How far beyond the rider the lens keeps things sharp, metres, over
+/// how far they blur, and how much: softly, the far country a little
+/// out of focus.
+const FOCUS_AHEAD_M: f32 = 35.0;
+const FOCUS_FADE_M: f32 = 400.0;
+const BLUR: f32 = 0.04;
+
 pub struct Light {
     pub sun: Gd<DirectionalLight3D>,
     pub node: Gd<WorldEnvironment>,
@@ -69,6 +80,10 @@ impl Light {
         sun.set_shadow(true);
         sun.set_shadow_mode(ShadowMode::PARALLEL_4_SPLITS);
         sun.set_param(Param::SHADOW_MAX_DISTANCE, 260.0);
+        // The sun is half a degree across: a shadow softens the further
+        // it falls from what casts it, as a tree's on the road.
+        sun.set_param(Param::SIZE, SUN_DEG);
+        sun.set_param(Param::SHADOW_BLUR, SHADOW_BLUR);
 
         // Behind everything, the colour of the horizon (a sky of one
         // colour: a plain background colour came out dark); on a route,
@@ -119,18 +134,19 @@ impl Light {
     }
 
     /// Where the lens focuses: on the rider, `distance` metres away. The
-    /// country beyond softens a little, what passes between the camera
-    /// and the rider more.
+    /// country beyond the road ahead softens gently, further away the
+    /// more, what passes between the camera and the rider more.
     pub fn focus(&mut self, distance: f32) {
         if !self.bokeh {
             return;
         }
-        self.exposure.set_dof_blur_far_distance(distance + 20.0);
-        self.exposure.set_dof_blur_far_transition(300.0);
+        self.exposure
+            .set_dof_blur_far_distance(distance + FOCUS_AHEAD_M);
+        self.exposure.set_dof_blur_far_transition(FOCUS_FADE_M);
         self.exposure
             .set_dof_blur_near_distance((distance - 2.5).max(0.5));
         self.exposure.set_dof_blur_near_transition(2.0);
-        self.exposure.set_dof_blur_amount(0.06);
+        self.exposure.set_dof_blur_amount(BLUR);
     }
 
     /// The light of `daylight` (weathered), with the haze from `haze.0`
