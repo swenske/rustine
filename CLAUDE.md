@@ -86,11 +86,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   orthophotos show it, put right; `Style` in `crates/world`); the game colours
   its walls by what they are made of and its roof as it was seen (else
   by its material), gives it its real roof (flat, two
-  slopes, or hipped on a recent house), as many rows of windows as it
+  slopes, or hipped on a recent house; one with wings whose roof slopes
+  rises from every wall, `hipped`), as many rows of windows as it
   has floors (none whose sill the ground in front of it, or the street's
-  pavement, would cover: a house stands on the lowest of its ground),
+  pavement, would cover: a house stands on the lowest of its ground;
+  a low one of a floor, lower and shorter windows),
   windows of its era, and a chimney if it is old. A building
-  nothing is known of is drawn as it always was.
+  nothing is known of is drawn as it always was. A church's or a
+  chapel's windows are lancets of stained glass (`stained_glass`).
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). What the menus show of a route is its
   `Overview` (`Route::overview` reads the road and passes the rest over:

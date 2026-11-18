@@ -707,6 +707,26 @@ pub fn band_by(
     if n < 2 {
         return;
     }
+    let edges = band_edges(points, closed, across, lift);
+    let last = if closed { n } else { n - 1 };
+    for k in 0..last {
+        let Some(color) = color(k) else {
+            continue;
+        };
+        let (a, b) = (edges[k], edges[(k + 1) % n]);
+        m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+    }
+}
+
+/// The edges of a band at each point of its line: from so far to so far
+/// to the right of it, at so much above it.
+fn band_edges(
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+) -> Vec<(Vec3, Vec3)> {
+    let n = points.len();
     let side = |k: usize| {
         let before = if k == 0 {
             if closed { n - 1 } else { 0 }
@@ -723,7 +743,7 @@ pub fn band_by(
             .normalize_or(Vec3::X);
         Vec3::new(-along.z, 0.0, along.x)
     };
-    let edges: Vec<(Vec3, Vec3)> = (0..n)
+    let mut edges: Vec<(Vec3, Vec3)> = (0..n)
         .map(|k| {
             let (right, (from, to)) = (side(k), across(k));
             (
@@ -732,14 +752,111 @@ pub fn band_by(
             )
         })
         .collect();
-    let last = if closed { n } else { n - 1 };
-    for k in 0..last {
-        let Some(color) = color(k) else {
-            continue;
-        };
-        let (a, b) = (edges[k], edges[(k + 1) % n]);
-        m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+    // Round a bend tighter than the band is far from the line, its inner
+    // edge would go back on itself and the band fold over (two kerbs, two
+    // pavements on each other): an edge that would go back stays where it
+    // was until the bend is past.
+    let held = |before: Vec3, here: Vec3, ahead: Vec3| {
+        if (here - before).with_y(0.0).dot(ahead) < 0.0 {
+            Vec3::new(before.x, here.y, before.z)
+        } else {
+            here
+        }
+    };
+    for k in 1..n {
+        let ahead = (points[k] - points[k - 1]).with_y(0.0);
+        edges[k].0 = held(edges[k - 1].0, edges[k].0, ahead);
+        edges[k].1 = held(edges[k - 1].1, edges[k].1, ahead);
     }
+    edges
+}
+
+/// Where the route turns off a road whose lines go on along another way
+/// (a road of two lanes that opens there), or comes onto one from a way
+/// of its own (a path, a track, round a corner or alongside): there the
+/// lines are that road's, going straight on, and the route's own stop
+/// where its line leaves the road's (or start where it has come onto it)
+/// rather than follow it round onto its track or path, or across the
+/// road; and nobody gives way across the mouth of the road that goes on,
+/// which has the right of way. True at the points of the route's line
+/// left unpainted.
+pub fn turning_off(route: &Route) -> Vec<bool> {
+    // How far from the road's middle line the route's still is on it; and
+    // within some ten degrees of a way, going along it.
+    const ON_IT_M: f32 = 0.75;
+    const STRAIGHT: f32 = 0.985;
+    let n = route.line.len();
+    let mut off = vec![false; n];
+    if n < 4 {
+        return off;
+    }
+    let step = route.step().max(0.5);
+    let near = ((20.0 / step).round() as usize).max(1);
+    let reach = ((30.0 / step).round() as usize).max(1);
+    let lined = |k: usize| {
+        let k = k.min(n - 1);
+        route.surfaces[k.min(route.surfaces.len() - 1)] == Surface::Paved
+            && route.profiles[k.min(route.profiles.len() - 1)] == Profile::Lined
+    };
+    // The way the route goes from `a` to `b`, on the ground.
+    let going = |a: usize, b: usize| {
+        let (p, q) = (route.line[a.min(n - 1)], route.line[b.min(n - 1)]);
+        Vec2::new(q[0] - p[0], q[1] - p[1]).normalize_or_zero()
+    };
+    for mouth in &route.mouths {
+        let way = &route.ways[mouth.way];
+        let painted =
+            way.kind == Way::ROAD && way.lanes.is_some_and(|lanes| lanes >= 2) && way.width >= 5.0;
+        if !painted || way.heights.is_some() {
+            continue;
+        }
+        let away = Vec2::from(mouth.away);
+        let throat = Vec2::from(mouth.throat);
+        // How far a point of the route is from the road's middle line,
+        // carried on straight through the mouth.
+        let aside = |k: usize| {
+            let p = route.line[k];
+            (Vec2::new(p[0], p[1]) - throat).perp_dot(away).abs()
+        };
+        let (a, b) = mouth.points;
+        let before = going(a.saturating_sub(near), a);
+        let after = going(b, b + near);
+        // The road goes on ahead along the way, and the route leaves it:
+        // round a corner, or onto what is no road of two lanes.
+        let leaves = (a..(b + reach).min(n)).any(|k| !lined(k));
+        if away.dot(before) > 0.8 && (leaves || away.dot(before) > after.dot(before) + 0.1) {
+            // Up to its track or path; onto another road, through the
+            // turn.
+            off[a..=b.min(n - 1)].fill(true);
+            let turning = |k: usize| leaves || k <= b || heading(route, k).dot(after) < STRAIGHT;
+            for k in (a..(b + reach).min(n)).take_while(|k| lined(*k) && turning(*k)) {
+                off[k] = true;
+            }
+            for k in (a.saturating_sub(reach)..a)
+                .rev()
+                .take_while(|k| lined(*k) && aside(*k) > ON_IT_M)
+            {
+                off[k] = true;
+            }
+        }
+        // The road came along the way from behind, and the route comes
+        // onto it there.
+        let comes = (a.saturating_sub(reach)..=b.min(n - 1)).any(|k| !lined(k));
+        if (-away).dot(after) > 0.8 && (comes || (-away).dot(after) > before.dot(after) + 0.1) {
+            off[a..=b.min(n - 1)].fill(true);
+            let turning = |k: usize| comes || k >= a || heading(route, k).dot(before) < STRAIGHT;
+            for k in (a.saturating_sub(reach)..=b.min(n - 1))
+                .rev()
+                .take_while(|k| lined(*k) && turning(*k))
+            {
+                off[k] = true;
+            }
+            for k in (b + 1..(b + reach).min(n)).take_while(|k| lined(*k) && aside(*k) > ON_IT_M) {
+                off[k] = true;
+            }
+        }
+    }
+    off
 }
 
 /// The road of the route, as wide as what it is and what it is made of.
@@ -835,6 +952,56 @@ pub fn road(route: &Route) -> FlatMesh {
             |k| (here(k) && !route.on_bridge(k)).then_some(brighten(pavement, 0.9)),
         );
     }
+    // Where the road stands above the ground beside it (on a bank, near
+    // a bridge, over a dip), a bank down to the ground: nothing is seen
+    // under its edge. Not on a bridge, nor where a bridge's wall goes on
+    // along it (`bridge::approaches`), nor across a mouth.
+    let walled: std::collections::HashSet<(usize, i8)> = crate::bridge::approaches(route)
+        .into_iter()
+        .flat_map(|approach| {
+            let side = approach.side as i8;
+            approach.points.into_iter().map(move |k| (k, side))
+        })
+        .collect();
+    let count = points.len();
+    for side in [-1.0f32, 1.0] {
+        let edge = |k: usize| {
+            let k = k % count;
+            let h = heading(route, k);
+            let out = Vec3::new(-h.y, 0.0, h.x) * side;
+            let reach = half(k) + shoulder(k) + if street(k) { 0.1 } else { 0.0 };
+            let top = points[k] + out * reach + Vec3::Y * -0.1;
+            let above = top.y - route.grid.height(top.x, top.z);
+            (top, out, above)
+        };
+        let segments = if route.closed { count } else { count - 1 };
+        for k in 0..segments {
+            let l = (k + 1) % count;
+            let banked = |k: usize| {
+                !route.on_bridge(k) && !walled.contains(&(k, side as i8)) && !open(k, side)
+            };
+            if !banked(k) || !banked(l) {
+                continue;
+            }
+            let ((a, out_a, up_a), (b, out_b, up_b)) = (edge(k), edge(l));
+            if up_a.max(up_b) < 0.12 {
+                continue;
+            }
+            // Down at a slope of two to three, onto the ground.
+            let foot = |top: Vec3, out: Vec3, up: f32| {
+                let at = top + out * (0.3 + up.max(0.0) * 1.5).min(6.0);
+                at.with_y(route.grid.height(at.x, at.z) - 0.05)
+            };
+            m.quad_facing(
+                a,
+                b,
+                foot(b, out_b, up_b),
+                foot(a, out_a, up_a),
+                Vec3::Y,
+                mix(beside(k), grass, 0.6),
+            );
+        }
+    }
     band_by(
         &mut m,
         &points,
@@ -854,12 +1021,15 @@ pub fn road(route: &Route) -> FlatMesh {
     // each edge, and dashes in its middle if two cars pass each other on
     // it without a thought. A single lane has none, and a street leaves
     // its edges to its kerbs, with a darker gutter along them.
+    let unpainted = turning_off(route);
     let lined = |k: usize| {
         surface(k) == Surface::Paved
             && kind(k) == Profile::Lined
             && kind(k + 1) == Profile::Lined
             && route.settled(k)
             && route.settled(k + 1)
+            && !unpainted[k]
+            && !unpainted[(k + 1) % unpainted.len()]
     };
     for side in [-1.0f32, 1.0] {
         // From so far to so far inside the edge of the road.
@@ -888,7 +1058,8 @@ pub fn road(route: &Route) -> FlatMesh {
         );
         // Across the mouth of a side road, dashes: whoever comes out of
         // it gives way.
-        let asphalt_at = |k: &usize| surface(*k) == Surface::Paved && open(*k, side);
+        let asphalt_at =
+            |k: &usize| surface(*k) == Surface::Paved && open(*k, side) && !unpainted[*k];
         for k in (0..points.len() - 1).filter(asphalt_at) {
             let dash = [points[k], points[k].lerp(points[k + 1], 0.5)];
             let (from, to) = inside(k, 0.42, 0.30);
@@ -957,7 +1128,9 @@ pub fn heading(route: &Route, k: usize) -> Vec2 {
 /// stream on the ground, and the rest as a road is made: level across,
 /// its profile the ground's smoothed over some fifteen metres each way,
 /// and never under the ground anywhere across its width. It goes over a
-/// dip rather than into it, and up a rise.
+/// dip rather than into it, and up a rise. Where it meets the route's road
+/// (a mouth), it comes to the road's height over the last twenty-five
+/// metres, as far as the ground lets it: two roads meet on the level.
 pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
     let g = &route.grid;
     let stream = way.kind == Way::STREAM;
@@ -1014,12 +1187,30 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
             })
             .collect()
     };
-    let heights = smooth(&smooth(&high));
+    let mut heights = smooth(&smooth(&high));
+    // Down, or up, to the road it opens onto.
+    if let Some(n) = route.ways.iter().position(|other| std::ptr::eq(other, way)) {
+        for mouth in route.mouths.iter().filter(|mouth| mouth.way == n) {
+            let (at, road) = (Vec2::from(mouth.at), route.line[mouth.index][2]);
+            for (k, p) in flat.iter().enumerate() {
+                let off = (p.distance(at) - 2.0).max(0.0) / MEETS_M;
+                if off >= 1.0 {
+                    continue;
+                }
+                let keep = off * off * (3.0 - 2.0 * off);
+                let level = road + (heights[k] - road) * keep;
+                heights[k] = level.max(g.height(p.x, p.y));
+            }
+        }
+    }
     flat.iter()
         .zip(heights)
         .map(|(p, y)| Vec3::new(p.x, y, p.y))
         .collect()
 }
+
+/// Over how far a way comes to the height of the road it opens onto.
+const MEETS_M: f32 = 25.0;
 
 /// What the side of a way that stands above the ground is: a bank of
 /// earth and grass down to it.
@@ -1661,9 +1852,18 @@ pub fn openings_in(
         Era::Middle => (chance(n, 14) < 0.6, false),
         Era::Recent => (false, true),
     };
-    if columns == 0 || tall < 2.4 {
+    if columns == 0 || tall < 1.9 {
         return;
     }
+    // A low house, of one floor under its gutter: its windows lower and
+    // shorter, and its door no higher than its walls.
+    let low = !church && tall < 2.8;
+    let (sill, height) = if low {
+        (0.75, height.min(tall - 1.0))
+    } else {
+        (0.95, height)
+    };
+    let door_high = 2.1f32.min(tall - 0.15);
     // One door per house, on a wall chosen by the house itself.
     let door_at = (!church && chance(n, 12) < 0.55)
         .then(|| (chance(n, 13) * columns as f32) as u32 % columns);
@@ -1674,14 +1874,14 @@ pub fn openings_in(
                 + if church {
                     tall * 0.3
                 } else {
-                    0.95 + level as f32 * storey
+                    sill + level as f32 * storey
                 };
-            if foot + height > tall + 0.3 {
+            if foot + height > tall + 0.3 || height < 0.6 {
                 continue;
             }
             if level == 0 && door_at == Some(column) {
                 if !above(centre, 0.4 + DOOR_UNDER_M, 1.0) {
-                    pane(m, centre, 0.4, 1.0, 2.1, door);
+                    pane(m, centre, 0.4, 1.0, door_high, door);
                 }
                 continue;
             }
@@ -1696,6 +1896,18 @@ pub fn openings_in(
                 let b = a + along * (width + 0.3);
                 let up = Vec3::Y * (height + 0.3);
                 m.quad_facing(a, b, b + up, a + up, out, frame);
+            }
+            if church {
+                stained_glass(
+                    m,
+                    from + along * centre + Vec3::Y * foot,
+                    along,
+                    out,
+                    width,
+                    height,
+                    n + column,
+                );
+                continue;
             }
             pane(m, centre, foot, width, height, glass);
             if roller && !church {
@@ -1715,6 +1927,172 @@ pub fn openings_in(
             }
         }
     }
+}
+
+/// The roof of a house with wings that slopes up from every wall: the
+/// outline drawn in, turned the way `triangles_of` turns it (against the
+/// clock), and how high the roof rises to it. As far in as the roof's
+/// slope `rise` over half the house's width `half` makes it rise, within
+/// reason; less where the house is narrow; none where nothing fits.
+pub fn hipped(outline: &[Vec2], rise: f32, half: f32) -> Option<(Vec<Vec2>, f32)> {
+    let slope = (rise / half.max(1.0)).clamp(0.45, 1.2);
+    let wanted = (rise / slope).clamp(1.0, 3.5);
+    [1.0, 0.7, 0.5, 0.35]
+        .iter()
+        .map(|share| wanted * share)
+        .filter(|d| *d >= 0.8)
+        .find_map(|d| drawn_in(outline, d).map(|inner| (inner, d * slope)))
+}
+
+/// An outline with each wall moved `d` inwards, parallel to itself:
+/// against the clock, and none where that would turn it inside out or
+/// cross itself.
+pub fn drawn_in(outline: &[Vec2], d: f32) -> Option<Vec<Vec2>> {
+    let area: f32 = (0..outline.len())
+        .map(|k| outline[k].perp_dot(outline[(k + 1) % outline.len()]))
+        .sum();
+    let ring: Vec<Vec2> = if area < 0.0 {
+        outline.iter().rev().copied().collect()
+    } else {
+        outline.to_vec()
+    };
+    let n = ring.len();
+    if n < 3 {
+        return None;
+    }
+    let inward = |k: usize| {
+        let e = ring[(k + 1) % n] - ring[k];
+        Vec2::new(-e.y, e.x).normalize_or_zero()
+    };
+    let inner: Vec<Vec2> = (0..n)
+        .map(|k| {
+            let (before, after) = (inward((k + n - 1) % n), inward(k));
+            let bisector = before + after;
+            let cos = (1.0 + before.dot(after)) / 2.0;
+            if cos < 0.05 || bisector.length_squared() < 1e-6 {
+                return ring[k] + after * d;
+            }
+            ring[k] + bisector.normalize() * d / cos.sqrt()
+        })
+        .collect();
+    // Each wall keeps its way, and no two cross.
+    for k in 0..n {
+        let (old, new) = (ring[(k + 1) % n] - ring[k], inner[(k + 1) % n] - inner[k]);
+        if new.dot(old) <= 0.0 || new.length() < 0.15 {
+            return None;
+        }
+    }
+    let crosses = |a: Vec2, b: Vec2, c: Vec2, e: Vec2| {
+        let side = |p: Vec2, q: Vec2, r: Vec2| (q - p).perp_dot(r - p);
+        side(a, b, c) * side(a, b, e) < 0.0 && side(c, e, a) * side(c, e, b) < 0.0
+    };
+    for i in 0..n {
+        for j in i + 2..n {
+            if (j + 1) % n == i {
+                continue;
+            }
+            if crosses(inner[i], inner[(i + 1) % n], inner[j], inner[(j + 1) % n]) {
+                return None;
+            }
+        }
+    }
+    // Still turned the same way, and nothing of it near the walls.
+    let turned: f32 = (0..n).map(|k| inner[k].perp_dot(inner[(k + 1) % n])).sum();
+    if turned <= 0.0 || inner.iter().any(|p| to_outline(&ring, *p) < d * 0.5) {
+        return None;
+    }
+    Some(inner)
+}
+
+/// A church's window: a lancet of stained glass, coloured pieces in their
+/// lead, its point above, in a frame of stone; `foot` the middle of its
+/// sill on the wall, `along` the wall, `out` the way it faces.
+pub fn stained_glass(
+    m: &mut FlatMesh,
+    foot: Vec3,
+    along: Vec3,
+    out: Vec3,
+    width: f32,
+    height: f32,
+    n: u32,
+) {
+    const PIECES: [u32; 6] = [0x2c4a9e, 0x9e2236, 0xd4a12e, 0x2d7a4c, 0x5a3787, 0x4f86cf];
+    let (stone, lead) = (rgb(0xcbbf9f), rgb(0x2a2724));
+    let point = width * 0.6;
+    let quad = |m: &mut FlatMesh, x0: f32, x1: f32, y0: f32, y1: f32, off: f32, color| {
+        let at = |x: f32, y: f32| foot + along * x + Vec3::Y * y + out * off;
+        m.quad_facing(at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), out, color);
+    };
+    let tri = |m: &mut FlatMesh, a: (f32, f32), b: (f32, f32), c: (f32, f32), off: f32, color| {
+        let at = |(x, y): (f32, f32)| foot + along * x + Vec3::Y * y + out * off;
+        m.tri_facing(at(a), at(b), at(c), out, color);
+    };
+    let half = width / 2.0;
+    // The stone round it, and the lead behind the pieces.
+    let rim = 0.12;
+    quad(m, -half - rim, half + rim, -rim, height, 0.04, stone);
+    tri(
+        m,
+        (-half - rim, height),
+        (half + rim, height),
+        (0.0, height + point + rim * 1.6),
+        0.04,
+        stone,
+    );
+    quad(m, -half, half, 0.0, height, 0.055, lead);
+    tri(
+        m,
+        (-half, height),
+        (half, height),
+        (0.0, height + point),
+        0.055,
+        lead,
+    );
+    // The pieces: three across, rows of about forty centimetres.
+    let rows = (height / 0.4).round().max(3.0) as u32;
+    let (wide, high) = (width / 3.0, height / rows as f32);
+    let gap = 0.025;
+    let color = |i: u32, j: u32| rgb(PIECES[(chance(n + i * 7 + j * 13, 17) * 6.0) as usize % 6]);
+    for j in 0..rows {
+        for i in 0..3 {
+            let (x0, y0) = (-half + i as f32 * wide, j as f32 * high);
+            quad(
+                m,
+                x0 + gap,
+                x0 + wide - gap,
+                y0 + gap,
+                y0 + high - gap,
+                0.065,
+                color(i, j),
+            );
+        }
+    }
+    // Its point: a piece each side, one in the middle.
+    let top = height + gap;
+    tri(
+        m,
+        (-half + gap, top),
+        (-gap, top),
+        (-gap, top + point * 0.5),
+        0.065,
+        color(0, rows),
+    );
+    tri(
+        m,
+        (gap, top),
+        (half - gap, top),
+        (gap, top + point * 0.5),
+        0.065,
+        color(2, rows),
+    );
+    tri(
+        m,
+        (-half * 0.45, top + point * 0.55),
+        (half * 0.45, top + point * 0.55),
+        (0.0, top + point - 0.05),
+        0.065,
+        color(1, rows),
+    );
 }
 
 /// Cuts a simple outline into triangles: ears off, one at a time.
@@ -1986,6 +2364,36 @@ pub fn building(
                     inside,
                     brighten(roof, shade),
                 );
+            }
+        } else if let Some((inner, up)) = (styled && rise > 0.0)
+            .then(|| hipped(&outline, rise, hs))
+            .flatten()
+        {
+            // Wings whose roof the registry says slopes: a slope up from
+            // every wall to the outline drawn in, and flat between.
+            let ring: Vec<Vec2> = if clockwise {
+                outline.iter().rev().copied().collect()
+            } else {
+                outline.clone()
+            };
+            let top = eaves + up;
+            let count = ring.len();
+            for k in 0..count {
+                let l = (k + 1) % count;
+                let edge = ring[l] - ring[k];
+                let out = Vec3::new(edge.y, 0.0, -edge.x).normalize_or(Vec3::X);
+                let shade = 0.9 + 0.1 * out.dot(Vec3::new(-0.6, 0.0, 0.5)).abs();
+                m.quad_facing(
+                    flat(ring[k], eaves),
+                    flat(ring[l], eaves),
+                    flat(inner[l], top),
+                    flat(inner[k], top),
+                    out + Vec3::Y,
+                    brighten(roof, shade),
+                );
+            }
+            for [a, c, d] in triangles_of(&inner) {
+                m.tri_facing(flat(a, top), flat(c, top), flat(d, top), Vec3::Y, roof);
             }
         } else {
             // Wings, a yard: a flat roof over the outline as it is.
@@ -3036,6 +3444,110 @@ impl World {
 #[allow(dead_code)]
 pub mod tests {
     use super::*;
+
+    #[test]
+    fn a_band_round_a_tight_zigzag_never_folds_over() {
+        // Two right angles four metres apart, and a band from 2 to 6 m on
+        // the inside of the first.
+        let points: Vec<Vec3> = [
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (8.0, 0.0),
+            (8.0, 4.0),
+            (12.0, 4.0),
+            (16.0, 4.0),
+        ]
+        .iter()
+        .map(|(x, z)| Vec3::new(*x, 0.0, *z))
+        .collect();
+        for (from, to) in [(2.0, 6.0), (-6.0, -2.0)] {
+            let edges = band_edges(&points, false, |_| (from, to), [0.0, 0.0]);
+            // Neither edge goes back on itself: the band never folds.
+            for k in 1..points.len() {
+                let ahead = points[k] - points[k - 1];
+                for (before, here) in [(edges[k - 1].0, edges[k].0), (edges[k - 1].1, edges[k].1)] {
+                    assert!((here - before).dot(ahead) >= -1e-4, "{k}: {before} {here}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_house_with_wings_has_its_roof_drawn_in_from_every_wall() {
+        // An L, eight metres wide in each wing.
+        let l = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(20.0, 0.0),
+            Vec2::new(20.0, 8.0),
+            Vec2::new(8.0, 8.0),
+            Vec2::new(8.0, 18.0),
+            Vec2::new(0.0, 18.0),
+        ];
+        let (inner, rise) = hipped(&l, 3.0, 4.0).expect("a roof");
+        assert_eq!(inner.len(), l.len());
+        assert!(rise > 0.5 && rise < 3.5, "{rise}");
+        // Inside the walls, the same way round, the walls' ways kept.
+        for p in &inner {
+            assert!(p.x > 0.5 && p.y > 0.5 && p.x < 19.5 && p.y < 17.5, "{p}");
+        }
+        // Turned the other way, the same.
+        let reversed: Vec<Vec2> = l.iter().rev().copied().collect();
+        assert!(hipped(&reversed, 3.0, 4.0).is_some());
+        // Too narrow to draw in: none.
+        let thin = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(30.0, 0.0),
+            Vec2::new(30.0, 1.2),
+            Vec2::new(0.0, 1.2),
+        ];
+        assert!(drawn_in(&thin, 1.0).is_none());
+    }
+
+    #[test]
+    fn a_low_house_has_its_windows_and_a_church_its_stained_glass() {
+        let (from, to, out) = (
+            Vec3::new(0.0, -0.4, 0.0),
+            Vec3::new(20.0, -0.4, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        );
+        let facade = Facade::of(Style::default(), false, None);
+        // A house of a floor, 2.2 m to its gutter.
+        let mut low = FlatMesh::default();
+        openings_in(
+            &mut low,
+            from,
+            to,
+            2.2,
+            out,
+            Building::HOUSE,
+            7,
+            &facade,
+            None,
+        );
+        let glass = low.faces_of(rgb(GLASS), |_| true);
+        assert!(
+            glass.triangle_count() >= 2 * 4,
+            "{}",
+            glass.triangle_count()
+        );
+        // Every window within the wall.
+        assert!(glass.corners().all(|c| c.y < -0.4 + 2.2 + 0.4));
+        // A church: coloured pieces, no plain glass.
+        let mut church = FlatMesh::default();
+        openings_in(
+            &mut church,
+            from,
+            to,
+            10.0,
+            out,
+            Building::CHURCH,
+            7,
+            &facade,
+            None,
+        );
+        assert_eq!(church.faces_of(rgb(GLASS), |_| true).triangle_count(), 0);
+        assert!(church.triangle_count() > 3 * 40);
+    }
 
     #[test]
     fn no_window_is_in_the_ground_of_a_house_on_a_slope() {
