@@ -13,9 +13,18 @@
   box-sizing: border-box;
 }
 
+/* Behind it all, the hills under a sky that turns from day to night
+   (sky.svg, made by scripts/make-sky.py), little cyclists riding along
+   them; still, for a reader who asks for less motion. */
 html {
   min-height: 100%;
-  background: var(--sky) url("/hero.svg") center bottom / cover no-repeat fixed;
+  background: var(--sky) url("/sky.svg") center bottom / cover no-repeat fixed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    background-image: url("/hero.svg");
+  }
 }
 
 body {
@@ -142,6 +151,20 @@ a:focus-visible {
 
 .card.wide {
   max-width: 680px;
+}
+
+/* On a large screen, a wide page takes the room it has; its text keeps
+   lines one reads at a glance. */
+@media (min-width: 1100px) {
+  .card.wide {
+    max-width: 1120px;
+    padding: 40px 48px;
+  }
+
+  .card.wide > p,
+  .card.wide > ul:not(.gallery, .features) {
+    max-width: 78ch;
+  }
 }
 
 h2 {
@@ -316,4 +339,86 @@ form h2 {
 /* What happens to each route file sent */
 ul.note {
   list-style: none;
+}
+
+/* The home page: its opening beside its picture on a large screen, the
+   routes in a gallery, what the game does in a grid. */
+.opening {
+  display: grid;
+  gap: 8px 40px;
+  align-items: center;
+}
+
+.opening .shot {
+  margin: 8px 0;
+}
+
+@media (min-width: 1100px) {
+  .opening {
+    grid-template-columns: 1fr 1.25fr;
+  }
+
+  .opening.closing {
+    grid-template-columns: 1.25fr 1fr;
+  }
+}
+
+.gallery,
+.features {
+  display: grid;
+  gap: 18px;
+  margin: 16px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+
+.gallery li {
+  margin: 0;
+}
+
+.gallery figure {
+  margin: 0;
+}
+
+.gallery img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+.gallery figcaption {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.gallery figcaption strong {
+  display: block;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.features {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+
+.features li {
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+.features strong {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 500;
 }

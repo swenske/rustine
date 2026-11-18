@@ -143,6 +143,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   setup code printed in the log. It also serves the website from
   `crates/server/web/` (built into the binary; no inline script or style,
   the content security policy forbids them), `/download/` and `/healthz`.
+  Behind its pages, hills under a sky that turns from day to night with
+  cyclists riding along them (`sky.svg`, written by `scripts/make-sky.py`,
+  animated by SVG alone), still (`hero.svg`) for a reader who asks for
+  less motion; the home page's pictures of routes are the game's own
+  (`--clean`).
   Its pages are templates rendered in the reader's language (`i18n.rs`:
   `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
   (`/de/compte`), else the browser's; `?lang=de` redirects there. A link
@@ -598,7 +603,7 @@ with `godot --path godot -- --demo --screenshot shot.png` (add
 `--server <addr>` instead of `--demo` to capture the menus, `--route
 FILE` to ride a route; with routes in the routes directory and no
 `--route`, a demo opens on the choice of a road; `--hour` and `--weather`
-hold the hour and the weather) and look at the image; the log of a
+hold the hour and the weather, `--clean` leaves the HUD out) and look at the image; the log of a
 `--screenshot` run says how many frames a second were drawn. It runs on
 Mesa's software renderer (lavapipe) under Xvfb, slowly. A picture does
 not show what flickers: `--screenshots 8` saves eight frames in a row,
