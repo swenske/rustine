@@ -1,7 +1,7 @@
-//! What says the lap (`rustine_game::lap_board`): a loop's gantry, its
-//! frame, its banner and the panel's lights, lit again only when the lap
-//! changes and glowing by night as by day; the velodrome's scoreboard,
-//! its lit figures.
+//! What says the laps done (`rustine_game::lap_board`): a loop's gantry,
+//! its frame, its banner and the panel's lights, lit again only when the
+//! count changes and glowing by night as by day; the velodrome's
+//! scoreboard, its lit figures.
 
 use godot::builtin::{Color, Vector3};
 use godot::classes::label_3d::DrawFlags;
@@ -15,7 +15,7 @@ use crate::mesh::{array_mesh, glow_at, glowing, instance};
 /// How many pixels high a letter is drawn, before it is sized in metres.
 const FONT_PX: i32 = 64;
 
-/// What writes the lap.
+/// What writes the laps.
 enum Writing {
     /// The scoreboard's figures.
     Figures(Gd<Label3D>),
@@ -30,7 +30,7 @@ enum Writing {
 pub struct BoardView {
     pub root: Gd<Node3D>,
     writing: Writing,
-    lap: u32,
+    laps: Option<u32>,
 }
 
 /// A label of `letter_m` high letters at `at`, in `ink`.
@@ -83,24 +83,24 @@ impl BoardView {
         Self {
             root,
             writing,
-            lap: 0,
+            laps: None,
         }
     }
 
-    /// The lap the rider is on, and how bright what glows is (what painted
-    /// colours are brought down by, `light::painted_dim`).
-    pub fn show(&mut self, lap: u32, dim: f32) {
+    /// The laps the rider has done, and how bright what glows is (what
+    /// painted colours are brought down by, `light::painted_dim`).
+    pub fn show(&mut self, laps: u32, dim: f32) {
         if let Writing::Lights { glow, .. } = &mut self.writing {
             glow_at(&mut glow.0, glow.1, dim);
         }
-        if lap == self.lap {
+        if self.laps == Some(laps) {
             return;
         }
-        self.lap = lap;
+        self.laps = Some(laps);
         match &mut self.writing {
-            Writing::Figures(figures) => figures.set_text(&words(lap)),
+            Writing::Figures(figures) => figures.set_text(&words(laps)),
             Writing::Lights { board, node, .. } => {
-                node.set_mesh(&array_mesh(&board.dots(&words(lap))));
+                node.set_mesh(&array_mesh(&board.dots(&words(laps))));
             }
         }
     }

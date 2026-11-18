@@ -247,12 +247,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   HUD's profile, the distance in metres; nothing kept, nobody met, the
   trainer left alone as in a demo. `--demo --route F --inspect` shows
   it.
-  `lap_board.rs` says the lap a rider is on: on a loop, a gantry over
+  `lap_board.rs` says the laps a rider has done (none until the first
+  is over): on a loop, a gantry over
   the road a few metres after the start, its posts beyond what lies
   beside it where nothing else stands (houses, ways, water, trees,
   railways, bridges), on the edge of the pavements in a street lined
   with houses; under a banner in Rustine's colours, a panel of orange
-  lights writes the lap in capitals (`lit`, a font of five by seven of
+  lights writes them in capitals (`lit`, a font of five by seven of
   its own), glowing by night as by day; at the velodrome, a lap counter
   at the edge of the infield after the finish line. A road with ends
   has none.

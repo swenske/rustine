@@ -1,7 +1,7 @@
-//! What says which lap the rider is on: over the road a few metres
-//! after the start of a loop, a gantry (two posts beyond what lies beside
-//! the road, on the pavement's edge in a street where houses stand
-//! behind it) carrying a panel of orange lights that writes the lap in
+//! What says how many laps the rider has done: over the road a few
+//! metres after the start of a loop, a gantry (two posts beyond what lies
+//! beside the road, on the pavement's edge in a street where houses stand
+//! behind it) carrying a panel of orange lights that writes them in
 //! large letters, by night as by day, under a banner in Rustine's
 //! colours; at the velodrome, the scoreboard at the edge of its infield.
 //! A game shell writes the lap: on the panel, with the lights `dots`
@@ -63,14 +63,15 @@ pub struct LapBoard {
     pub kind: Kind,
 }
 
-/// The lap a rider is on, `ridden` metres into a loop `length` long.
-pub fn lap_of(ridden: f64, length: f32) -> u32 {
-    (ridden.max(0.0) / f64::from(length.max(1.0))) as u32 + 1
+/// The laps a rider has done, `ridden` metres into a loop `length` long:
+/// none until the first is over.
+pub fn laps_done(ridden: f64, length: f32) -> u32 {
+    (ridden.max(0.0) / f64::from(length.max(1.0))) as u32
 }
 
-/// What the board says.
-pub fn words(lap: u32) -> String {
-    tr!("hud.lap_board", n = lap)
+/// What the board says: the laps done.
+pub fn words(laps: u32) -> String {
+    tr!("hud.lap_board", n = laps)
 }
 
 /// What the banner over the panel says.
@@ -495,12 +496,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn laps_count_from_one() {
-        assert_eq!(lap_of(0.0, 1000.0), 1);
-        assert_eq!(lap_of(999.0, 1000.0), 1);
-        assert_eq!(lap_of(1000.0, 1000.0), 2);
-        assert_eq!(lap_of(2500.0, 1000.0), 3);
-        assert_eq!(words(2), "Tour 2");
+    fn the_board_counts_the_laps_done() {
+        assert_eq!(laps_done(0.0, 1000.0), 0);
+        assert_eq!(laps_done(999.0, 1000.0), 0);
+        assert_eq!(laps_done(1000.0, 1000.0), 1);
+        assert_eq!(laps_done(2500.0, 1000.0), 2);
+        assert_eq!(words(0), "Tours 0");
     }
 
     #[test]

@@ -34,7 +34,7 @@ use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
-use rustine_game::lap_board::{LapBoard, lap_of};
+use rustine_game::lap_board::{LapBoard, laps_done};
 use rustine_game::menus::rides::GARMIN_IMPORT;
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
@@ -975,16 +975,16 @@ impl INode3D for RustineGame {
         if let Some(look) = &self.inspection {
             hud.inspecting(look, self.session.road_m());
         }
-        // The lap, on the boards that say it.
+        // The laps done, on the boards that say them.
         let dim = painted_dim(&self.daylight());
         match (&mut self.course, &mut self.scoreboard) {
             (Some(course), _) => {
                 if let Some(board) = &mut course.board {
-                    board.show(lap_of(self.session.road_m(), course.route.length), dim);
+                    board.show(laps_done(self.session.road_m(), course.route.length), dim);
                 }
             }
             (None, Some(board)) => board.show(
-                lap_of(
+                laps_done(
                     self.session.track_m() - f64::from(velodrome::finish_line_m()),
                     velodrome::LAP_M,
                 ),
