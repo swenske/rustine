@@ -39,6 +39,12 @@ pub fn format(lang: Lang, key: &str, values: &[Value<'_>]) -> String {
     CATALOGUE.format(lang, key, values)
 }
 
+/// A text about `n` things, in the form the language gives that number
+/// (`{n}` in it is the number), with its values.
+pub fn count(lang: Lang, key: &str, n: u64, values: &[Value<'_>]) -> String {
+    CATALOGUE.count(lang, key, n, values)
+}
+
 /// What a page is rendered for.
 pub struct Page<'a> {
     pub lang: Lang,

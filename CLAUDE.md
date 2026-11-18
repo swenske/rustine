@@ -190,9 +190,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`/social/riders`), as riding together shows their names already.
   A rider is told (`notices`, `/social/notices`) of who asks to follow
   them, who said yes, who gave a bravo: once each, no longer once taken
-  back, and by mail unless they turned that kind off (`/me/mails`);
-  those mails have a budget of their own, a few an hour to anyone
-  (`Mailer::notify`), never taking the place of an account's.
+  back (done again, it is the same notice, seen and mailed as it was),
+  and by mail unless they turned that kind off (`/me/mails`) or saw it
+  in the game first: not at once, but all of a rider's in one mail once
+  nothing more came for five minutes, or half an hour after the first
+  (`notices.rs`, every minute); those mails have a budget of their own,
+  a few an hour to anyone (`Mailer::notify`), never taking the place of
+  an account's.
   `api/routes.rs` shares routes with the members
   (`rustine_net::routes`): an administrator sends a route file from the
   website's admin page, the server reads it as the game does

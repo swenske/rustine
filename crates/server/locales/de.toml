@@ -203,7 +203,7 @@ connections_nothing_else = "Kein Tracker, keine Werbung, nichts, was von einer a
 rides = "Deine Fahrten"
 rides_what = "Wenn eine Fahrt endet, schickt dein Spiel sie an den Server, der sie aufbewahrt: ihr Datum, die Strecke und für jede Sekunde die Distanz, die Geschwindigkeit, die Leistung, die Trittfrequenz, die Herzfrequenz, wenn du einen Brustgurt trägst, die Höhe und die Position auf der Strecke."
 rides_who = "Sie werden nur dir gezeigt, und denen, die du als Follower annimmst, so weit wie im nächsten Punkt beschrieben. Du kannst eine Fahrt jederzeit im Spiel löschen."
-rides_followers = "Ein anderes Mitglied kann dich über deinen Namen finden und anfragen, dir zu folgen; solange du nicht annimmst, sieht es nichts von deinen Fahrten. Wen du annimmst, der sieht von jeder Fahrt Titel, Strecke, Datum, Distanz, Dauer, Höhenmeter und Durchschnittsleistung, nie die Einzelheiten Sekunde für Sekunde noch, wo sie entlangführte, und kann ihr Kudos geben: Du siehst, wer. Der Server speichert, wer wem folgt, offene Anfragen und Kudos; du kannst jederzeit einen Follower entfernen oder jemandem nicht mehr folgen. Er speichert auch, worüber du benachrichtigt wirst (wer dir folgen möchte, wer deine Anfrage angenommen hat, wer einer deiner Fahrten Kudos gegeben hat), und schreibt es dir per Mail, außer du hast es im Spiel abgeschaltet, eine Art nach der anderen."
+rides_followers = "Ein anderes Mitglied kann dich über deinen Namen finden und anfragen, dir zu folgen; solange du nicht annimmst, sieht es nichts von deinen Fahrten. Wen du annimmst, der sieht von jeder Fahrt Titel, Strecke, Datum, Distanz, Dauer, Höhenmeter und Durchschnittsleistung, nie die Einzelheiten Sekunde für Sekunde noch, wo sie entlangführte, und kann ihr Kudos geben: Du siehst, wer. Der Server speichert, wer wem folgt, offene Anfragen und Kudos; du kannst jederzeit einen Follower entfernen oder jemandem nicht mehr folgen. Er speichert auch, worüber du benachrichtigt wirst (wer dir folgen möchte, wer deine Anfrage angenommen hat, wer einer deiner Fahrten Kudos gegeben hat), und auch, was danach zurückgenommen wurde, ohne es weiter zu zeigen, damit es nie zweimal geschrieben wird; er schreibt es dir per Mail, alles zusammen ein paar Minuten später, außer was du im Spiel schon gesehen hast und außer du hast es im Spiel abgeschaltet, eine Art nach der anderen."
 rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung, und unter ihrem Titel eine Zeile, die sagt, dass sie mit Rustine gefahren wurden, mit der Adresse dieser Website. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
 rides_routes = "Die Strecken, die die Administratoren hinzufügen, werden allen Mitgliedern angeboten, deren Spiel sie herunterlädt. Eine Strecke aus der Aufzeichnung einer Person zeigt allen, wo sie entlangführt: Ein Administrator fügt eine solche nur mit dem Einverständnis dieser Person hinzu."
 how_long = "Wie lange"
@@ -331,6 +331,24 @@ Hallo {name},
 {who} hat deiner Fahrt „{ride}“ Kudos gegeben.
 
 {stop}"""
+
+[mail.digest]
+subject = { one = "{instance}: eine Neuigkeit aus der Community", other = "{instance}: {n} Neuigkeiten aus der Community" }
+subject_bravos = { one = "{instance}: Kudos für deine Fahrt", other = "{instance}: {n} Kudos für deine Fahrten" }
+subject_bravos_from = { one = "{instance}: {who} hat deiner Fahrt Kudos gegeben", other = "{instance}: {who} hat {n} deiner Fahrten Kudos gegeben" }
+body = """
+Hallo {name},
+
+Neues für dich auf „{instance}“:
+
+{lines}
+
+Alles auf einen Blick: im Reiter Community des Spiels.
+
+{stop}"""
+asked = "• {who} ({username}) möchte dir folgen."
+accepted = "• {who} hat deine Anfrage angenommen: Du siehst jetzt die Fahrten von {who}."
+bravo = "• {who} hat deiner Fahrt „{ride}“ Kudos gegeben."
 
 [mail.verify]
 subject = "{instance}: Bestätige deine E-Mail-Adresse"

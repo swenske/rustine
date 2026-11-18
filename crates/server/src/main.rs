@@ -12,6 +12,7 @@ mod extract;
 mod i18n;
 mod mail;
 mod maintenance;
+mod notices;
 mod presence;
 mod ratelimit;
 mod state;
@@ -144,6 +145,7 @@ async fn serve(options: Options) -> Result<()> {
     };
     let state = AppState::new(conn, setup, settings, mailer)?;
     maintenance::spawn(state.clone(), backups);
+    notices::spawn(state.clone());
     presence::spawn(state.clone());
     strava::spawn(state.clone());
 

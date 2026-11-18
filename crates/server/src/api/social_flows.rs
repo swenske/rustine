@@ -10,6 +10,7 @@ use rustine_net::social::{
 use serde_json::Value;
 
 use super::flows::{code, open_server, ride, sent};
+use crate::mail::Mail;
 use crate::testutil::{TestServer, parse};
 
 impl TestServer {
@@ -38,16 +39,51 @@ impl TestServer {
     }
 
     async fn keep(&self, who: &Session, name: u32, started_at: i64) -> ActivitySummary {
+        self.keep_titled(who, name, started_at, "Sortie du soir")
+            .await
+    }
+
+    async fn keep_titled(
+        &self,
+        who: &Session,
+        name: u32,
+        started_at: i64,
+        title: &str,
+    ) -> ActivitySummary {
+        let mut kept = ride(name, started_at, 120);
+        kept.title = title.to_string();
         let (status, kept) = self
-            .call(
-                "POST",
-                "/activities",
-                Some(&who.token),
-                sent(&ride(name, started_at, 120)),
-            )
+            .call("POST", "/activities", Some(&who.token), sent(&kept))
             .await;
         assert_eq!(status, StatusCode::CREATED);
         parse(kept)
+    }
+
+    async fn notices(&self, who: &Session) -> Notices {
+        let (status, notices) = self.social("GET", "/social/notices", who).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(notices)
+    }
+
+    /// `follower` follows `followed`, who said yes; what either was told
+    /// of is mailed already.
+    async fn follows(&self, follower: &Session, followed: &Session) {
+        let (them, us) = (&followed.user.username, &follower.user.username);
+        let (status, _) = self
+            .social("PUT", &format!("/social/following/{them}"), follower)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = self
+            .social("PUT", &format!("/social/followers/{us}"), followed)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        self.notices_mailed(60);
+    }
+
+    /// The notices' mails, as the worker sends them `minutes` from now.
+    fn notices_mailed(&self, minutes: i64) -> Vec<Mail> {
+        crate::notices::run(&self.state, crate::db::now() + minutes * 60).unwrap();
+        self.new_mails()
     }
 }
 
@@ -257,42 +293,41 @@ async fn a_rider_is_told_of_requests_answers_and_bravos_in_the_game_and_by_mail(
     let admin = server.admin().await;
     let lea = server.player(&admin, "lea").await;
     let tom = server.player(&admin, "tom").await;
-    let notices = |who: &Session| {
-        let (server, who) = (&server, who.clone());
-        async move {
-            let (status, notices) = server.social("GET", "/social/notices", &who).await;
-            assert_eq!(status, StatusCode::OK);
-            parse::<Notices>(notices)
-        }
-    };
-    assert_eq!(notices(&lea).await, Notices::default());
+    assert_eq!(server.notices(&lea).await, Notices::default());
 
-    // Tom asks: Léa is told, in the game and by mail; once.
+    // Tom asks: Léa is told in the game at once, by mail a little later;
+    // once.
     for _ in 0..2 {
         server.social("PUT", "/social/following/lea", &tom).await;
     }
-    let told = notices(&lea).await;
+    let told = server.notices(&lea).await;
     assert_eq!(told.unseen, 1);
     assert_eq!(told.notices[0].kind, NoticeKind::Asked);
     assert_eq!(told.notices[0].rider.username, "tom");
-    let mails = server.new_mails();
+    assert!(server.new_mails().is_empty());
+    assert!(server.notices_mailed(1).is_empty());
+    let mails = server.notices_mailed(6);
     assert_eq!(mails.len(), 1);
     assert_eq!(mails[0].to, "lea@example.org");
     assert_eq!(mails[0].subject, "Test : tom veut te suivre");
+    assert!(server.notices_mailed(60).is_empty());
     // He takes it back: nothing left to tell.
     server.social("DELETE", "/social/following/lea", &tom).await;
-    assert_eq!(notices(&lea).await, Notices::default());
+    assert_eq!(server.notices(&lea).await, Notices::default());
 
-    // He asks again and she says yes: her notice is seen, he is told.
+    // He asks again: the same asking, not mailed again. She says yes:
+    // her notice is seen, he is told.
     server.social("PUT", "/social/following/lea", &tom).await;
-    server.new_mails();
+    assert_eq!(server.notices(&lea).await.unseen, 1);
+    assert!(server.notices_mailed(60).is_empty());
     server.social("PUT", "/social/followers/tom", &lea).await;
-    assert_eq!(notices(&lea).await.unseen, 0);
-    let his = notices(&tom).await;
+    assert_eq!(server.notices(&lea).await.unseen, 0);
+    let his = server.notices(&tom).await;
     assert_eq!((his.unseen, his.notices[0].kind), (1, NoticeKind::Accepted));
-    let mails = server.new_mails();
+    let mails = server.notices_mailed(6);
     assert_eq!(mails.len(), 1);
     assert_eq!(mails[0].to, "tom@example.org");
+    assert_eq!(mails[0].subject, "Test : lea a accepté ta demande");
 
     // A bravo: told once, with the ride; taken back, no longer.
     let ride = server.keep(&lea, 1, 1_790_000_000).await;
@@ -300,39 +335,53 @@ async fn a_rider_is_told_of_requests_answers_and_bravos_in_the_game_and_by_mail(
     for _ in 0..2 {
         server.social("PUT", &path, &tom).await;
     }
-    let told = notices(&lea).await;
+    let told = server.notices(&lea).await;
     assert_eq!(told.unseen, 1);
     assert_eq!(told.notices[0].kind, NoticeKind::Bravo);
     assert_eq!(
         told.notices[0].ride,
         Some((ride.id, "Sortie du soir".to_string()))
     );
-    let mails = server.new_mails();
+    let mails = server.notices_mailed(6);
     assert_eq!(mails.len(), 1);
     assert!(mails[0].body.contains("« Sortie du soir »"));
     server.social("DELETE", &path, &tom).await;
-    assert_eq!(notices(&lea).await.unseen, 0);
+    assert_eq!(server.notices(&lea).await.unseen, 0);
+    // Given again: the same bravo, still unseen, never mailed twice.
+    server.social("PUT", &path, &tom).await;
+    let told = server.notices(&lea).await;
+    assert_eq!((told.unseen, told.notices.len()), (1, 2));
+    assert!(server.notices_mailed(60).is_empty());
+    server.social("DELETE", &path, &tom).await;
 
-    // She wants no more bravos by mail: told in the game only.
-    let (status, settings) = server
-        .call(
-            "PUT",
-            "/me/mails",
-            Some(&lea.token),
-            Some(serde_json::json!({ "bravos": false })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
+    // She wants no more bravos by mail: told in the game only, and what
+    // she was told meanwhile is not mailed once she wants them again.
+    let bravos_by_mail = |bravos: bool| {
+        let (server, token) = (&server, lea.token.clone());
+        async move {
+            let change = serde_json::json!({ "bravos": bravos });
+            let (status, settings) = server
+                .call("PUT", "/me/mails", Some(&token), Some(change))
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            parse::<MailSettings>(settings)
+        }
+    };
     assert_eq!(
-        parse::<MailSettings>(settings),
+        bravos_by_mail(false).await,
         MailSettings {
             follows: true,
             bravos: false
         }
     );
-    server.social("PUT", &path, &tom).await;
-    assert_eq!(notices(&lea).await.unseen, 1);
-    assert!(server.new_mails().is_empty());
+    let second = server.keep(&lea, 2, 1_790_003_600).await;
+    server
+        .social("PUT", &format!("/activities/{}/bravo", second.id), &tom)
+        .await;
+    assert_eq!(server.notices(&lea).await.unseen, 1);
+    assert!(server.notices_mailed(6).is_empty());
+    assert!(bravos_by_mail(true).await.bravos);
+    assert!(server.notices_mailed(60).is_empty());
 
     // Seen, all of it.
     let (status, seen) = server.social("POST", "/social/notices/seen", &lea).await;
@@ -345,4 +394,124 @@ async fn a_rider_is_told_of_requests_answers_and_bravos_in_the_game_and_by_mail(
         let (status, _) = server.call("GET", path, None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
     }
+}
+
+#[tokio::test]
+async fn four_bravos_are_one_mail_and_none_is_mailed_twice() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let yann = server.player(&admin, "yann").await;
+    server.follows(&yann, &lea).await;
+    let titles = ["Tour du lac", "Col de la Croix", "Vallée", "Retour"];
+    let mut rides = Vec::new();
+    for (n, title) in (1..).zip(titles) {
+        let started_at = 1_790_000_000 + i64::from(n) * 3600;
+        rides.push(server.keep_titled(&lea, n, started_at, title).await);
+    }
+
+    // Yann cheers them all: no mail at once, nor while he goes on.
+    for ride in &rides {
+        let path = format!("/activities/{}/bravo", ride.id);
+        let (status, _) = server.social("PUT", &path, &yann).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    assert!(server.new_mails().is_empty());
+    assert!(server.notices_mailed(4).is_empty());
+    // Once he is done, one mail names the four rides.
+    let mails = server.notices_mailed(6);
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
+    assert_eq!(
+        mails[0].subject,
+        "Test : yann a donné 4 bravos à tes sorties"
+    );
+    for title in titles {
+        let line = format!("• yann a donné un bravo à ta sortie « {title} ».\n");
+        assert!(mails[0].body.contains(&line), "{}", mails[0].body);
+    }
+
+    // Taken back and given again: the same bravo, never mailed again.
+    let path = format!("/activities/{}/bravo", rides[0].id);
+    for _ in 0..3 {
+        server.social("DELETE", &path, &yann).await;
+        server.social("PUT", &path, &yann).await;
+        assert!(server.notices_mailed(6).is_empty());
+    }
+    assert!(server.notices_mailed(24 * 60).is_empty());
+    let told = server.notices(&lea).await;
+    let bravos = told
+        .notices
+        .iter()
+        .filter(|n| n.kind == NoticeKind::Bravo)
+        .count();
+    assert_eq!((told.unseen, bravos), (4, 4));
+}
+
+#[tokio::test]
+async fn what_is_taken_back_or_seen_before_the_mail_is_not_in_it() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let max = server.player(&admin, "max").await;
+    let yann = server.player(&admin, "yann").await;
+    server.follows(&yann, &lea).await;
+    server.follows(&yann, &max).await;
+    let mut rides = Vec::new();
+    for n in 1..=3 {
+        let title = format!("Sortie {n}");
+        let started_at = 1_790_000_000 + i64::from(n) * 3600;
+        rides.push(server.keep_titled(&lea, n, started_at, &title).await);
+    }
+    let his = server.keep_titled(&max, 9, 1_790_000_000, "Côte").await;
+    let bravo = |id: i64, given: bool| {
+        let server = &server;
+        let yann = yann.clone();
+        async move {
+            let method = if given { "PUT" } else { "DELETE" };
+            let path = format!("/activities/{id}/bravo");
+            let (status, _) = server.social(method, &path, &yann).await;
+            assert_eq!(status, StatusCode::OK);
+        }
+    };
+
+    // Three bravos to Léa, one taken back before the mail; one to Max.
+    for ride in &rides {
+        bravo(ride.id, true).await;
+    }
+    bravo(rides[1].id, false).await;
+    bravo(his.id, true).await;
+    // Each their own mail.
+    let mut mails = server.notices_mailed(6);
+    mails.sort_by(|a, b| a.to.cmp(&b.to));
+    assert_eq!(mails.len(), 2);
+    assert_eq!(mails[0].to, "lea@example.org");
+    assert_eq!(
+        mails[0].subject,
+        "Test : yann a donné 2 bravos à tes sorties"
+    );
+    assert!(mails[0].body.contains("« Sortie 1 »"));
+    assert!(mails[0].body.contains("« Sortie 3 »"));
+    assert!(!mails[0].body.contains("« Sortie 2 »"));
+    assert_eq!(mails[1].to, "max@example.org");
+    assert_eq!(mails[1].subject, "Test : yann a donné un bravo à ta sortie");
+    assert!(mails[1].body.contains("« Côte »"));
+
+    // What was never mailed is, once given again.
+    bravo(rides[1].id, true).await;
+    let mails = server.notices_mailed(6);
+    assert_eq!(mails.len(), 1);
+    assert!(mails[0].body.contains("« Sortie 2 »"));
+
+    // What Max saw in the game before the mail went is not mailed.
+    server
+        .social("DELETE", "/social/followers/yann", &max)
+        .await;
+    server.follows(&yann, &max).await;
+    let other = server.keep_titled(&max, 10, 1_790_007_200, "Plat").await;
+    bravo(other.id, true).await;
+    let (status, _) = server.social("POST", "/social/notices/seen", &max).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(server.notices_mailed(60).is_empty());
+    assert_eq!(server.notices(&max).await.unseen, 0);
 }

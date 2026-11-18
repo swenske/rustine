@@ -1,8 +1,8 @@
 //! The mails the server sends: an address to verify, an account approved,
-//! a password to reset. In the language of whoever reads them (`locales/`,
-//! the `mail` texts), as plain text and, beside it, in the colours of the
-//! website with the logo (`html_of`); each with its own `Message-ID`, which
-//! a mail without is marked down for.
+//! a password to reset, what a rider was told of. In the language of
+//! whoever reads them (`locales/`, the `mail` texts), as plain text and,
+//! beside it, in the colours of the website with the logo (`html_of`);
+//! each with its own `Message-ID`, which a mail without is marked down for.
 //!
 //! Mails go through a queue and are sent in the background, a few tries
 //! each. Without an SMTP server (development), they are written to the log
@@ -27,9 +27,9 @@ const QUEUE: usize = 200;
 /// Mails sent per hour at most, all recipients together: whatever happens,
 /// the server does not become a way to flood mailboxes.
 const HOURLY_BUDGET: u32 = 120;
-/// Of which what riders are told of what others did (a follow, a bravo),
-/// at most, all together and to one of them: those never take the place of
-/// the mails an account needs.
+/// Of which what riders are told of what others did (a follow, a bravo;
+/// several in one mail), at most, all together and to one of them: those
+/// never take the place of the mails an account needs.
 const NOTICES_BUDGET: u32 = 40;
 const NOTICES_EACH: u32 = 6;
 const TRIES: u32 = 3;
@@ -315,6 +315,17 @@ pub async fn send_now(url: &str, from: &str, hello: &str, mail: &Mail) -> Result
     Ok(answer.message().collect::<Vec<_>>().join(" "))
 }
 
+/// What a rider is told of by mail: what another did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notice<'a> {
+    /// `who` (`username`) asks to follow them.
+    Asked { who: &'a str, username: &'a str },
+    /// `who` said yes to their asking.
+    Accepted { who: &'a str },
+    /// `who` gave their ride `ride` a bravo.
+    Bravo { who: &'a str, ride: &'a str },
+}
+
 /// What the mails are about, and the language they are written in.
 #[derive(Clone, Copy)]
 pub struct Texts<'a> {
@@ -352,7 +363,11 @@ impl Texts<'_> {
         let mut all = vec![value("instance", &self.instance)];
         all.extend_from_slice(values);
         let text = |part: &str| i18n::format(self.lang, &format!("mail.{kind}.{part}"), &all);
-        let (subject, body) = (text("subject"), text("body"));
+        self.compose(to, text("subject"), text("body"))
+    }
+
+    /// A mail of this subject and this text.
+    fn compose(&self, to: &str, subject: String, body: String) -> Mail {
         let open = i18n::format(self.lang, "mail.common.open", &[]);
         Mail {
             to: to.to_string(),
@@ -452,6 +467,72 @@ impl Texts<'_> {
         self.mail(to, "test", &[])
     }
 
+    /// To a rider (`name`): what others did, in one mail; none when there
+    /// is nothing to tell. One thing alone has a mail of its own.
+    pub fn notices(&self, to: &str, name: &str, told: &[Notice<'_>]) -> Option<Mail> {
+        Some(match *told {
+            [] => return None,
+            [Notice::Asked { who, username }] => self.follow_asked(to, name, who, username),
+            [Notice::Accepted { who }] => self.follow_accepted(to, name, who),
+            [Notice::Bravo { who, ride }] => self.bravo(to, name, who, ride),
+            _ => self.digest(to, name, told),
+        })
+    }
+
+    /// Several things told at once: a line for each, and a subject that
+    /// says how many (bravos alone, from one rider or more, or news).
+    fn digest(&self, to: &str, name: &str, told: &[Notice<'_>]) -> Mail {
+        let line = |notice: &Notice<'_>| match *notice {
+            Notice::Asked { who, username } => i18n::format(
+                self.lang,
+                "mail.digest.asked",
+                &[value("who", &who), value("username", &username)],
+            ),
+            Notice::Accepted { who } => {
+                i18n::format(self.lang, "mail.digest.accepted", &[value("who", &who)])
+            }
+            Notice::Bravo { who, ride } => i18n::format(
+                self.lang,
+                "mail.digest.bravo",
+                &[value("who", &who), value("ride", &ride)],
+            ),
+        };
+        let lines = told.iter().map(line).collect::<Vec<_>>().join("\n");
+        // Who gave the bravos, when all of it is bravos.
+        let givers: Option<Vec<&str>> = told
+            .iter()
+            .map(|notice| match *notice {
+                Notice::Bravo { who, .. } => Some(who),
+                _ => None,
+            })
+            .collect();
+        let (key, who) = match givers.as_deref() {
+            Some([first, rest @ ..]) if rest.iter().all(|who| who == first) => {
+                ("mail.digest.subject_bravos_from", *first)
+            }
+            Some(_) => ("mail.digest.subject_bravos", ""),
+            None => ("mail.digest.subject", ""),
+        };
+        let subject = i18n::count(
+            self.lang,
+            key,
+            told.len() as u64,
+            &[value("instance", &self.instance), value("who", &who)],
+        );
+        let stop = i18n::format(self.lang, "mail.common.stop", &[]);
+        let body = i18n::format(
+            self.lang,
+            "mail.digest.body",
+            &[
+                value("instance", &self.instance),
+                value("name", &name),
+                value("lines", &lines),
+                value("stop", &stop),
+            ],
+        );
+        self.compose(to, subject, body)
+    }
+
     /// A mail that tells a rider of what another did, ending with how to
     /// be told no more.
     fn notice(&self, to: &str, kind: &str, values: &[Value<'_>]) -> Mail {
@@ -462,7 +543,7 @@ impl Texts<'_> {
     }
 
     /// To a rider: `who` (`username`) asks to follow them.
-    pub fn follow_asked(&self, to: &str, name: &str, who: &str, username: &str) -> Mail {
+    fn follow_asked(&self, to: &str, name: &str, who: &str, username: &str) -> Mail {
         self.notice(
             to,
             "follow_asked",
@@ -475,7 +556,7 @@ impl Texts<'_> {
     }
 
     /// To a rider: `who` said yes to their asking.
-    pub fn follow_accepted(&self, to: &str, name: &str, who: &str) -> Mail {
+    fn follow_accepted(&self, to: &str, name: &str, who: &str) -> Mail {
         self.notice(
             to,
             "follow_accepted",
@@ -484,7 +565,7 @@ impl Texts<'_> {
     }
 
     /// To a rider: `who` gave their ride `ride` a bravo.
-    pub fn bravo(&self, to: &str, name: &str, who: &str, ride: &str) -> Mail {
+    fn bravo(&self, to: &str, name: &str, who: &str, ride: &str) -> Mail {
         self.notice(
             to,
             "bravo",
@@ -526,7 +607,13 @@ mod tests {
                 texts.follow_asked(to, "Léa", "Tom", "tom"),
                 texts.follow_accepted(to, "Léa", "Tom"),
                 texts.bravo(to, "Léa", "Tom", "Tour du lac"),
-            ];
+            ]
+            .into_iter()
+            .chain(
+                DIGESTS
+                    .iter()
+                    .filter_map(|told| texts.notices(to, "Léa", told)),
+            );
             for mail in mails {
                 // No text missing, no value left to fill, and the links
                 // lead to the pages in the reader's language.
@@ -559,6 +646,140 @@ mod tests {
         );
         // Who never said their language is written to in the server's own.
         assert_eq!(TEXTS.speaking(None).lang, i18n::fallback());
+    }
+
+    /// Several things told at once: bravos from one rider, from several,
+    /// and of every kind.
+    const DIGESTS: [&[Notice<'static>]; 3] = [
+        &[
+            Notice::Bravo {
+                who: "Yann",
+                ride: "Tour du lac",
+            },
+            Notice::Bravo {
+                who: "Yann",
+                ride: "Col de la Croix",
+            },
+        ],
+        &[
+            Notice::Bravo {
+                who: "Yann",
+                ride: "Tour du lac",
+            },
+            Notice::Bravo {
+                who: "Tom",
+                ride: "Tour du lac",
+            },
+        ],
+        &[
+            Notice::Asked {
+                who: "Tom",
+                username: "tom",
+            },
+            Notice::Accepted { who: "Max" },
+            Notice::Bravo {
+                who: "Yann",
+                ride: "Tour du lac",
+            },
+        ],
+    ];
+
+    #[test]
+    fn what_a_rider_is_told_of_goes_in_one_mail() {
+        let to = "lea@example.org";
+        assert_eq!(TEXTS.notices(to, "Léa", &[]), None);
+        // One thing alone: its own mail, as ever.
+        let one = Notice::Bravo {
+            who: "Yann",
+            ride: "Tour du lac",
+        };
+        assert_eq!(
+            TEXTS.notices(to, "Léa", &[one]),
+            Some(TEXTS.bravo(to, "Léa", "Yann", "Tour du lac"))
+        );
+        let asked = Notice::Asked {
+            who: "Tom",
+            username: "tom",
+        };
+        assert_eq!(
+            TEXTS.notices(to, "Léa", &[asked]).unwrap().subject,
+            "Rustine : Tom veut te suivre"
+        );
+        assert_eq!(
+            TEXTS
+                .notices(to, "Léa", &[Notice::Accepted { who: "Max" }])
+                .unwrap()
+                .subject,
+            "Rustine : Max a accepté ta demande"
+        );
+
+        // Several: a line each, under a subject that counts them.
+        let subjects: Vec<String> = DIGESTS
+            .iter()
+            .map(|told| TEXTS.notices(to, "Léa", told).unwrap().subject)
+            .collect();
+        assert_eq!(
+            subjects,
+            [
+                "Rustine : Yann a donné 2 bravos à tes sorties",
+                "Rustine : 2 bravos pour tes sorties",
+                "Rustine : 3 nouvelles de la Communauté",
+            ]
+        );
+        let all = TEXTS.notices(to, "Léa", DIGESTS[2]).unwrap();
+        assert_eq!(all.to, to);
+        assert!(all.body.starts_with(
+            "Bonjour Léa,\n\nDu nouveau pour toi sur « Rustine » :\n\n\
+             • Tom (tom) demande à te suivre.\n\
+             • Max a accepté ta demande : tu vois maintenant ses sorties.\n\
+             • Yann a donné un bravo à ta sortie « Tour du lac ».\n\n\
+             Pour tout voir : l'onglet Communauté du jeu.\n\n"
+        ));
+        // How to be told no more, as in every notice.
+        assert!(
+            all.body.contains("« Me prévenir par mail »"),
+            "{}",
+            all.body
+        );
+        // In HTML, a line each.
+        assert!(
+            all.html
+                .contains("• Tom (tom) demande à te suivre.<br>• Max a accepté ta demande")
+        );
+        let german = TEXTS
+            .speaking(Some(Lang::De))
+            .notices(to, "Léa", DIGESTS[0])
+            .unwrap();
+        assert_eq!(
+            german.subject,
+            "Rustine: Yann hat 2 deiner Fahrten Kudos gegeben"
+        );
+        assert!(
+            german
+                .body
+                .contains("• Yann hat deiner Fahrt „Col de la Croix“ Kudos gegeben.\n")
+        );
+        let english = TEXTS
+            .speaking(Some(Lang::En))
+            .notices(to, "Léa", DIGESTS[2])
+            .unwrap();
+        assert_eq!(english.subject, "Rustine: 3 updates from the Community");
+        assert!(english.body.contains("• Tom (tom) asks to follow you.\n"));
+        // The one form, which a digest never takes, says the same.
+        for lang in Lang::ALL {
+            for key in ["subject", "subject_bravos", "subject_bravos_from"] {
+                let one = i18n::count(
+                    lang,
+                    &format!("mail.digest.{key}"),
+                    1,
+                    &[value("instance", &"Rustine"), value("who", &"Yann")],
+                );
+                assert!(
+                    one.starts_with("Rustine") && !one.contains(['{', '⟦']),
+                    "{one}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -221,6 +221,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN mail_follows INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE users ADD COLUMN mail_bravos INTEGER NOT NULL DEFAULT 1;
 ",
+    // Notices are mailed later, several in one mail (`notices.rs`):
+    // `mailed` once nothing is left to mail of one (it went, or was seen
+    // in the game first, or is not wanted by mail; those from before were
+    // mailed at once); `gone` while what it tells of is taken back, kept
+    // so that given again it is the same notice, never mailed twice.
+    r"
+    ALTER TABLE notices ADD COLUMN mailed INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE notices ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX notices_to_mail ON notices(user_id) WHERE mailed = 0 AND gone = 0;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,10 +731,20 @@ impl Told {
             Self::Bravo => "bravo",
         }
     }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "asked" => Some(Self::Asked),
+            "accepted" => Some(Self::Accepted),
+            "bravo" => Some(Self::Bravo),
+            _ => None,
+        }
+    }
 }
 
 /// Tells `user_id` of what `from_id` did (about the ride `activity_id`);
-/// once.
+/// once: what was taken back and is done again is the same notice, seen
+/// and mailed as it was.
 pub fn tell(
     conn: &Connection,
     user_id: i64,
@@ -734,14 +754,20 @@ pub fn tell(
     now: i64,
 ) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO notices (user_id, kind, from_id, activity_id, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT OR IGNORE INTO notices (user_id, kind, from_id, activity_id, created_at, mailed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 0)",
         params![user_id, kind.as_str(), from_id, activity_id, now],
+    )?;
+    conn.execute(
+        "UPDATE notices SET gone = 0 WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3 \
+         AND IFNULL(activity_id, 0) = IFNULL(?4, 0) AND gone",
+        params![user_id, kind.as_str(), from_id, activity_id],
     )?;
     Ok(())
 }
 
-/// What was taken back is no longer told.
+/// What was taken back is no longer told, nor mailed; it is kept, gone,
+/// for the day it is done again.
 pub fn untell(
     conn: &Connection,
     user_id: i64,
@@ -750,10 +776,69 @@ pub fn untell(
     activity_id: Option<i64>,
 ) -> Result<()> {
     conn.execute(
-        "DELETE FROM notices WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3 \
+        "UPDATE notices SET gone = 1 WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3 \
          AND IFNULL(activity_id, 0) = IFNULL(?4, 0)",
         params![user_id, kind.as_str(), from_id, activity_id],
     )?;
+    Ok(())
+}
+
+/// A notice that is still to be mailed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unmailed {
+    pub id: i64,
+    /// Who is told.
+    pub user_id: i64,
+    pub kind: Told,
+    /// Who did it: their user name and their name, and whether they are
+    /// still an active rider.
+    pub from_username: String,
+    pub from_name: String,
+    pub from_active: bool,
+    /// The ride's title, for a bravo.
+    pub ride: Option<String>,
+    pub at: i64,
+    pub seen: bool,
+}
+
+/// The notices still to be mailed, of every rider, rider by rider, the
+/// oldest first.
+pub fn unmailed_notices(conn: &Connection) -> Result<Vec<Unmailed>> {
+    let mut query = conn.prepare(
+        "SELECT n.id, n.user_id, n.kind, u.username, u.display_name, u.state = 'active', \
+             a.title, n.created_at, n.seen \
+         FROM notices n JOIN users u ON u.id = n.from_id \
+         LEFT JOIN activities a ON a.id = n.activity_id \
+         WHERE n.mailed = 0 AND n.gone = 0 ORDER BY n.user_id, n.id",
+    )?;
+    let rows = query.query_map([], |r| {
+        // The table takes no other kind.
+        let Some(kind) = Told::parse(&r.get::<_, String>(2)?) else {
+            return Ok(None);
+        };
+        Ok(Some(Unmailed {
+            id: r.get(0)?,
+            user_id: r.get(1)?,
+            kind,
+            from_username: r.get(3)?,
+            from_name: r.get(4)?,
+            from_active: r.get(5)?,
+            ride: r.get(6)?,
+            at: r.get(7)?,
+            seen: r.get(8)?,
+        }))
+    })?;
+    Ok(rows
+        .filter_map(Result::transpose)
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Nothing is left to mail of these notices.
+pub fn mark_mailed(conn: &Connection, ids: &[i64]) -> Result<()> {
+    let mut query = conn.prepare("UPDATE notices SET mailed = 1 WHERE id = ?1")?;
+    for id in ids {
+        query.execute([id])?;
+    }
     Ok(())
 }
 
@@ -764,7 +849,7 @@ pub fn notices(conn: &Connection, user_id: i64, limit: i64) -> Result<Notices> {
              n.created_at, n.seen \
          FROM notices n JOIN users u ON u.id = n.from_id AND u.state = 'active' \
          LEFT JOIN activities a ON a.id = n.activity_id \
-         WHERE n.user_id = ?1 ORDER BY n.id DESC LIMIT ?2",
+         WHERE n.user_id = ?1 AND NOT n.gone ORDER BY n.id DESC LIMIT ?2",
     )?;
     let rows = query.query_map(params![user_id, limit], |r| {
         let ride: Option<i64> = r.get(5)?;
@@ -786,26 +871,29 @@ pub fn notices(conn: &Connection, user_id: i64, limit: i64) -> Result<Notices> {
     let notices: Vec<Notice> = rows.collect::<rusqlite::Result<_>>()?;
     let unseen = conn.query_row(
         "SELECT COUNT(*) FROM notices n JOIN users u ON u.id = n.from_id AND u.state = 'active' \
-         WHERE n.user_id = ?1 AND NOT n.seen",
+         WHERE n.user_id = ?1 AND NOT n.seen AND NOT n.gone",
         [user_id],
         |r| r.get(0),
     )?;
     Ok(Notices { unseen, notices })
 }
 
-/// What `from_id` did, of this kind, is seen by `user_id`.
+/// What `from_id` did, of this kind, is seen by `user_id`: no longer to
+/// be mailed.
 pub fn see_notice(conn: &Connection, user_id: i64, kind: Told, from_id: i64) -> Result<()> {
     conn.execute(
-        "UPDATE notices SET seen = 1 WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3",
+        "UPDATE notices SET seen = 1, mailed = 1 \
+         WHERE user_id = ?1 AND kind = ?2 AND from_id = ?3 AND NOT gone",
         params![user_id, kind.as_str(), from_id],
     )?;
     Ok(())
 }
 
-/// Everything a rider is told of is seen.
+/// Everything a rider is told of is seen: none of it is to be mailed.
+/// What is taken back was not seen.
 pub fn see_notices(conn: &Connection, user_id: i64) -> Result<()> {
     conn.execute(
-        "UPDATE notices SET seen = 1 WHERE user_id = ?1 AND NOT seen",
+        "UPDATE notices SET seen = 1, mailed = 1 WHERE user_id = ?1 AND NOT seen AND NOT gone",
         [user_id],
     )?;
     Ok(())
@@ -839,17 +927,6 @@ pub fn set_mail_settings(conn: &Connection, user_id: i64, change: MailChange) ->
         )?;
     }
     Ok(())
-}
-
-/// Whose a ride is, and its title.
-pub fn ride_owner(conn: &Connection, id: i64) -> Result<Option<(i64, String)>> {
-    Ok(conn
-        .query_row(
-            "SELECT user_id, title FROM activities WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?)
 }
 
 /// The rides of those a rider follows, the latest first, with their
@@ -1947,6 +2024,52 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
         drop(conn);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn notices_from_before_digests_are_never_mailed_again() {
+        // What 0.40 wrote: notices mailed as soon as they were told.
+        let conn = prepare(
+            Connection::open_in_memory().unwrap(),
+            &MIGRATIONS[..MIGRATIONS.len() - 1],
+            None,
+        )
+        .unwrap();
+        let lea = create_user(&conn, &plain("lea", false)).unwrap();
+        let tom = create_user(&conn, &plain("tom", false)).unwrap();
+        conn.execute(
+            "INSERT INTO notices (user_id, kind, from_id, created_at) VALUES (?1, 'asked', ?2, 1)",
+            params![lea.id, tom.id],
+        )
+        .unwrap();
+        let conn = prepare(conn, MIGRATIONS, None).unwrap();
+        assert!(unmailed_notices(&conn).unwrap().is_empty());
+        assert_eq!(notices(&conn, lea.id, 10).unwrap().unseen, 1);
+
+        // A new one is to be mailed; taken back, it is not, nor shown.
+        tell(&conn, tom.id, Told::Accepted, lea.id, None, 2).unwrap();
+        let unmailed = unmailed_notices(&conn).unwrap();
+        assert_eq!(unmailed.len(), 1);
+        assert_eq!(
+            (unmailed[0].user_id, unmailed[0].kind, unmailed[0].at),
+            (tom.id, Told::Accepted, 2)
+        );
+        assert_eq!(unmailed[0].from_username, "lea");
+        untell(&conn, tom.id, Told::Accepted, lea.id, None).unwrap();
+        assert!(unmailed_notices(&conn).unwrap().is_empty());
+        assert_eq!(notices(&conn, tom.id, 10).unwrap(), Notices::default());
+        // Not seen while it was gone: back, it is to be seen and mailed.
+        see_notices(&conn, tom.id).unwrap();
+        tell(&conn, tom.id, Told::Accepted, lea.id, None, 3).unwrap();
+        assert_eq!(notices(&conn, tom.id, 10).unwrap().unseen, 1);
+        assert_eq!(unmailed_notices(&conn).unwrap().len(), 1);
+        // Seen, nothing is left to mail; mailed, nothing either.
+        see_notices(&conn, tom.id).unwrap();
+        assert!(unmailed_notices(&conn).unwrap().is_empty());
+        tell(&conn, lea.id, Told::Accepted, tom.id, None, 4).unwrap();
+        let id = unmailed_notices(&conn).unwrap()[0].id;
+        mark_mailed(&conn, &[id]).unwrap();
+        assert!(unmailed_notices(&conn).unwrap().is_empty());
     }
 
     #[test]
