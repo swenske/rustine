@@ -311,6 +311,43 @@ class TheImporter(unittest.TestCase):
         # Its ground: nowhere does the road run below it.
         self.assertIn("the road below the ground beside it: 0 stretches, 0 m\n", self.log)
 
+    def test_the_ground_near_the_road_is_finer_and_whole(self):
+        route, grid = self.route, self.route["grid"]
+        nx, cell = grid["nx"], grid["cell"]
+        cut = fine_of(route)
+        coarse = ground_of(route, fine=False)
+        line = [p[:2] for p in route["line"]]
+        cover = base64.b64decode(grid["cover"])
+        self.assertGreater(len(cut), 300)
+        for number, (s, nodes) in cut.items():
+            i, j = number % nx, number // nx
+            middle = (grid["x0"] + (i + 0.5) * cell, grid["z0"] + (j + 0.5) * cell)
+            d = off(line, *middle)
+            # Squares of 2.5 m near the road, of 5 m further, none beyond fifty metres nor in water.
+            if abs(d - 25.0) > 1.0: self.assertEqual(s, 4 if d < 25.0 else 2, f"cell {i}, {j}, {d:.0f} m from the road")
+            self.assertLessEqual(d, 50.0)
+            self.assertNotEqual(cover[number], WATER)
+        # The ground there is the LiDAR's: the village's own, but on the road and beside it.
+        ground = ground_of(route)
+        for x in range(-350, 360, 7):
+            for z in (-40.0, -27.0, 21.0, 33.0, 46.0):
+                at = (x + 0.3, village.road_z(x) + z)
+                if off(line, *at) > 20.0 and abs(at[0] - village.RAVINE_X) > 40:
+                    if int((at[1] - grid["z0"]) / cell) * nx + int((at[0] - grid["x0"]) / cell) in cut:
+                        self.assertAlmostEqual(ground(*at), village.ground(*at), delta=0.3)
+        # No crack: along each side of a cut cell, the ground is the same from both sides.
+        for number, (s, nodes) in cut.items():
+            i, j = number % nx, number // nx
+            for di, dj in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                for t in [k / 8 for k in range(9)]:
+                    # A point of the side, a hair inside this cell and a hair inside the other.
+                    u, v = {(1, 0): (1.0, t), (0, 1): (t, 1.0), (-1, 0): (0.0, t), (0, -1): (t, 0.0)}[(di, dj)]
+                    x, z = grid["x0"] + (i + u) * cell, grid["z0"] + (j + v) * cell
+                    inward, outward = (x - di * 1e-3, z - dj * 1e-3), (x + di * 1e-3, z + dj * 1e-3)
+                    self.assertAlmostEqual(ground(*inward), ground(*outward), delta=0.02,
+                                           msg=f"a crack on side {di}, {dj} of cell {i}, {j}")
+        self.assertRegex(self.log, r"the ground near the road: \d+ cells cut, \d+ in squares of 2.5 m")
+
     def test_tennis_and_football(self):
         self.assertEqual(sorted(p["kind"] for p in self.route["pitches"]), ["football", "tennis"])
 
@@ -460,17 +497,55 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def ground_of(route):
-    """The route's ground, as the game reads it between the nodes of its grid."""
+def triangles(nw, ne, sw, se, tx, tz):
+    """A square's height, on the two triangles it is drawn with (split from its north-west to its south-east)."""
+    return nw + (ne - nw) * tx + (se - ne) * tz if tx >= tz else nw + (sw - nw) * tz + (se - sw) * tx
+
+
+def fine_of(route):
+    """The route's finer ground near the road: {cell number: (squares each way, its nodes' heights row by row)}."""
+    grid, base = route["grid"], route["base"]
+    fine = grid.get("fine")
+    if fine is None: return {}
+    cells = struct.unpack(f"<{len(base64.b64decode(fine['cells'])) // 4}I", base64.b64decode(fine["cells"]))
+    steps = base64.b64decode(fine["steps"])
+    offsets = base64.b64decode(fine["offsets"])
+    offsets = struct.unpack(f"<{len(offsets) // 2}h", offsets)
+    coarse = ground_of(route, fine=False)
+    out, at = {}, 0
+    for cell, s in zip(cells, steps):
+        i, j = cell % grid["nx"], cell // grid["nx"]
+        nodes = []
+        for b in range(s + 1):
+            for a in range(s + 1):
+                x, z = grid["x0"] + (i + a / s) * grid["cell"], grid["z0"] + (j + b / s) * grid["cell"]
+                nodes.append(coarse(x, z) + offsets[at + b * (s + 1) + a] / 100)
+        out[cell] = (s, nodes)
+        at += (s + 1) ** 2
+    assert at == len(offsets)
+    return out
+
+
+def ground_of(route, fine=True):
+    """The route's ground, as the game reads it: on the triangles of its grid's cells, or of the squares of a cell
+    cut finer near the road (the game then keeps it under the road and its strips)."""
     grid, base = route["grid"], route["base"]
     nx, nz, cell = grid["nx"], grid["nz"], grid["cell"]
     heights = struct.unpack(f"<{(nx + 1) * (nz + 1)}h", base64.b64decode(grid["heights"]))
+    cut = fine_of(route) if fine else {}
     def at(x, z):
-        fx, fz = (x - grid["x0"]) / cell, (z - grid["z0"]) / cell
-        i, j = min(max(int(fx), 0), nx - 1), min(max(int(fz), 0), nz - 1)
+        fx = min(max((x - grid["x0"]) / cell, 0.0), nx - 1e-3)
+        fz = min(max((z - grid["z0"]) / cell, 0.0), nz - 1e-3)
+        i, j = int(fx), int(fz)
         tx, tz = fx - i, fz - j
+        if j * nx + i in cut:
+            s, nodes = cut[j * nx + i]
+            u, v = tx * s, tz * s
+            a, b = min(int(u), s - 1), min(int(v), s - 1)
+            node = lambda a, b: nodes[b * (s + 1) + a]
+            return triangles(node(a, b), node(a + 1, b), node(a, b + 1), node(a + 1, b + 1), u - a, v - b)
         node = lambda a, b: heights[(j + b) * (nx + 1) + i + a] / 10 + base
-        return (node(0, 0) * (1 - tx) + node(1, 0) * tx) * (1 - tz) + (node(0, 1) * (1 - tx) + node(1, 1) * tx) * tz
+        return triangles(node(0, 0), node(1, 0), node(0, 1), node(1, 1), tx, tz)
     return at
 
 
@@ -484,7 +559,7 @@ class InASunkenLane(unittest.TestCase):
 
     def test_the_banks_stand_beside_the_road(self):
         line, base = self.route["line"], self.route["base"]
-        ground = ground_of(self.route)
+        ground, coarse = ground_of(self.route), ground_of(self.route, fine=False)
         lane = [k for k, (x, _, _) in enumerate(line) if village.SUNKEN[0] + 5 <= x <= village.SUNKEN[1] - 5]
         self.assertGreater(len(lane), 8)
         for k in lane:
@@ -492,10 +567,13 @@ class InASunkenLane(unittest.TestCase):
             l = math.hypot(b[0] - a[0], b[1] - a[1])
             ux, uz = -(b[1] - a[1]) / l, (b[0] - a[0]) / l
             for side in (1, -1):
-                # Up on either side, beyond the verge; nowhere above the road on it.
-                self.assertGreater(max(ground(x + side * ux * d, z + side * uz * d) for d in (12.0, 14.0, 16.0)) - (y + base), 1.0,
+                # Up on either side, right beyond the verge, as high as the lane is deep; level with the road on
+                # it (the game keeps it under the road).
+                self.assertGreater(ground(x + side * ux * 7.5, z + side * uz * 7.5) - (y + base), village.SUNK - 0.6,
                                    f"no bank at x = {x:.0f}, side {side}")
-                self.assertLess(ground(x + side * ux * 3.6, z + side * uz * 3.6) - (y + base), 0.0)
+                self.assertLess(abs(ground(x + side * ux * 1.5, z + side * uz * 1.5) - (y + base)), 0.3)
+                # The grid's own ground, for games that read nothing finer: up within some ten metres.
+                self.assertGreater(max(coarse(x + side * ux * d, z + side * uz * d) for d in (12.0, 14.0, 16.0)) - (y + base), 1.0)
         self.assertRegex(self.log, r"the road below the ground beside it: 1 stretches, [5-9]\d m; km 0\.\d\d for")
 
     def test_the_rest_is_as_it_was(self):

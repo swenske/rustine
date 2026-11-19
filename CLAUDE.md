@@ -110,11 +110,24 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   flown the trees are as they were; and where the road runs below the
   ground beside it (a sunken lane, a road cut into a hillside: the
   LiDAR's ground, `lidar/mnt-…`, a metre or more above the road a few
-  metres beyond its shoulder, 30 m on at least), that side is not
-  benched: the ground rises from the verge to its own height within
-  some ten metres (the grid's cells allow no closer; the relief's
+  metres beyond its shoulder, 30 m on at least), that side of the grid
+  is not benched: the ground rises from the verge to its own height
+  within some ten metres (the grid's cells allow no closer; the relief's
   pixels of 5 m blurred those banks, and the bench levelled them);
-  `build(sunken=True)` is the village whose single lane is one;
+  `build(sunken=True)` is the village whose single lane is one. Within
+  50 m of the road the ground is finer (`grid.fine`, `crates/world`'s
+  `fine.rs`; a game that does not read it has the grid's): the cells
+  cut in squares of 2.5 m (within 25 m) or 5 m, at the height of the
+  LiDAR's ground, moved near the road by as much as the route's road
+  was against the LiDAR's (1.5 m at most, so that what lay level with
+  the road still does); a node on a side shared with a cell not cut
+  (water, not flown) is the grid's, the middle of one shared by a cell
+  of 2.5 m and one of 5 m lies between its ends, so the ground has no
+  crack (made sure again when it is read, `seal`). Reading a route puts
+  that ground under the road and all beside it (`fine::carve`); what
+  stands on the ground stands on it (`Grid::height`), and `route.rs`
+  draws each square (`fine_cell`), a corner another field takes cut
+  along the same line as in a cell of the grid's;
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
   In France a building's style comes with it (`styles`, a list beside

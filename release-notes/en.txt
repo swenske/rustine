@@ -1,2 +1,1 @@
-Near the road, the ground is the one the LiDAR sees: sunken lanes and roads cut into a hillside have their banks.
-Chimneys smoke from evening to morning, walkers put up umbrellas in the rain and carry torches at night in the country; showers are shorter, ease off gradually and sometimes leave a rainbow.
+Near the road, the ground is drawn far more finely, from the LiDAR: banks right beside the verge, ditches, roads on embankments and hedges on their banks.

@@ -2593,6 +2593,93 @@ print(f"by the road: {sorted((k, sum(1 for p in more if p['kind'] == k)) for k i
 pois = sorted(pois + more, key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
 
+# ---------------------------------------------------------------- the ground near the road, finer
+# The grid's cells of 10 m blur the ground beside the road (a bank, a ditch, a road on a dike), and the bench under
+# the road levels it. Where the LiDAR HD has flown, the cells within FINE_FAR of the road are cut into squares of
+# 5 m, those within FINE_NEAR into squares of 2.5 m, at the height of the LiDAR's ground (the median of nine of its
+# pixels); near the road, that ground moves with the road as the route has it smoothed against the road as the
+# LiDAR saw it (no more than ROAD_MOVED), so that what lay level with the road still does. The nodes on a side
+# shared with a cell that is not cut (water, where the LiDAR has not flown, beyond FINE_FAR) are the grid's, the
+# middles of a side shared by a cell of 2.5 m and one of 5 m lie between its ends: the ground has no cracks. The
+# file says each node as how far it is from the grid's own ground there, as the game reads that (two triangles a
+# cell, split from its north-west to its south-east node, its heights to the decimetre). The game keeps the ground
+# under the road and its strips (`fine.rs` of crates/world).
+FINE_NEAR, FINE_FAR, FINE_EVERY = 25.0, 50.0, 2.5           # metres; the finest squares
+ROAD_MOVED, MOVED_NEAR, MOVED_FAR = 1.5, 10.0, 30.0
+STORED = [int(round((h - BASE) * 10)) / 10 for h in heights]        # as the game reads the grid
+def coarse_game(x, z):
+    fx = min(max((x - X0) / CELL, 0.0), NX - 1e-3)
+    fz = min(max((z - Z0) / CELL, 0.0), NZ - 1e-3)
+    i, j = int(fx), int(fz)
+    tx, tz = fx - i, fz - j
+    k = j * (NX + 1) + i
+    nw, ne, sw, se = STORED[k], STORED[k + 1], STORED[k + NX + 1], STORED[k + NX + 2]
+    return nw + (ne - nw) * tx + (se - ne) * tz if tx >= tz else nw + (sw - nw) * tz + (se - sw) * tx
+def fine_ground():
+    """The cells cut ({cell: squares each way}) and the height of each node of the finest lattice they use, by its
+    indices from the grid's north-west corner, metres above BASE."""
+    if not hasattr(SRC, "lidar_ground"): return {}, {}
+    per = int(round(CELL / FINE_EVERY))
+    # How far the route's road was moved from the LiDAR's, along it.
+    moved = [None] * count_pts
+    for i, (x, z) in enumerate(pts):
+        if bridge_at[i] is not None or i in level_at: continue
+        (a, b) = next(beside(i))
+        dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
+        l = math.hypot(dx, dz) or 1.0
+        real = median_seen([lidar_ground_at(x - dz / l * o, z + dx / l * o) for o in (-1.0, 0.0, 1.0)])
+        if real is not None and abs(ys[i] - real) <= ROAD_MOVED: moved[i] = ys[i] - real
+    moved = [median_seen([moved[wrap(i + o)] for o in range(-3, 4)]) or 0.0 for i in range(count_pts)]
+    seen_at = {}
+    def seen(I, J):
+        """The LiDAR's ground at node (I, J) of the finest lattice, above BASE."""
+        if (I, J) not in seen_at:
+            x, z = X0 + I * FINE_EVERY, Z0 + J * FINE_EVERY
+            v = median_seen([lidar_ground_at(x + a, z + b) for a in (-1.0, 0.0, 1.0) for b in (-1.0, 0.0, 1.0)])
+            seen_at[(I, J)] = None if v is None else v - BASE
+        return seen_at[(I, J)]
+    steps = {}
+    for j, i in close_to_the_route(FINE_FAR + CELL, NX, NZ):
+        if cover[j * NX + i] == WATER: continue
+        d, _ = route_distance(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL, 3)
+        if d > FINE_FAR: continue
+        s = per if d <= FINE_NEAR else per // 2
+        if all(seen(i * per + a * (per // s), j * per + b * (per // s)) is not None for a in range(s + 1) for b in range(s + 1)):
+            steps[j * NX + i] = s
+    lattice = {}
+    def at(I, J):
+        if (I, J) in lattice: return lattice[(I, J)]
+        x, z = X0 + I * FINE_EVERY, Z0 + J * FINE_EVERY
+        touching = [(ci, cj) for ci in ((I // per - 1, I // per) if I % per == 0 else (I // per,))
+                    for cj in ((J // per - 1, J // per) if J % per == 0 else (J // per,))]
+        cut = [steps.get(cj * NX + ci, 0) if 0 <= ci < NX and 0 <= cj < NZ else 0 for ci, cj in touching]
+        if 0 in cut: value = coarse_game(x, z)
+        elif min(cut) < per and (I % 2 or J % 2):
+            # The middle of a side shared with a coarser cell: between its ends.
+            ends = ((I, J - 1), (I, J + 1)) if I % per == 0 else ((I - 1, J), (I + 1, J))
+            value = (at(*ends[0]) + at(*ends[1])) / 2
+        else:
+            value = seen(I, J)
+            if value is None: value = coarse_game(x, z)
+            else:
+                d, k = route_distance(x, z, 2)
+                if k >= 0 and d < MOVED_FAR: value += moved[k] * min(max((MOVED_FAR - d) / (MOVED_FAR - MOVED_NEAR), 0.0), 1.0)
+        lattice[(I, J)] = value
+        return value
+    return steps, at
+fine_steps, fine_at = fine_ground()
+fine_offsets = []
+for cell in sorted(fine_steps):
+    i, j, s = cell % NX, cell // NX, fine_steps[cell]
+    every = int(round(CELL / FINE_EVERY)) // s
+    for b in range(s + 1):
+        for a in range(s + 1):
+            x, z = X0 + i * CELL + a * CELL / s, Z0 + j * CELL + b * CELL / s
+            fine_offsets.append(min(max(int(round((fine_at(i * s * every + a * every, j * s * every + b * every) - coarse_game(x, z)) * 100)), -32768), 32767))
+fine_squares = sum(s * s for s in fine_steps.values())
+print(f"the ground near the road: {len(fine_steps)} cells cut, {sum(1 for s in fine_steps.values() if s == 4)} in squares of "
+      f"{FINE_EVERY} m; {fine_squares} squares, {len(fine_offsets)} nodes")
+
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()
 route = {
@@ -2608,7 +2695,10 @@ route = {
     "geo": geo,
     "grid": {"x0": X0, "z0": Z0, "cell": CELL, "nx": NX, "nz": NZ,
              "heights": b64(struct.pack(f"<{len(heights)}h", *[int(round((h - BASE) * 10)) for h in heights])),
-             "cover": b64(cover), "detail": b64(detail)},
+             "cover": b64(cover), "detail": b64(detail),
+             **({"fine": {"cells": b64(struct.pack(f"<{len(fine_steps)}I", *sorted(fine_steps))),
+                          "steps": b64([fine_steps[c] for c in sorted(fine_steps)]),
+                          "offsets": b64(struct.pack(f"<{len(fine_offsets)}h", *fine_offsets))}} if fine_steps else {})},
     "buildings": buildings,
     "trees": [[round(x, 1), round(z, 1), round(h, 1), k] for x, z, h, k in trees],
     "roads": roads,

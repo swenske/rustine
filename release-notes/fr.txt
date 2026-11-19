@@ -1,2 +1,1 @@
-Près de la route, le sol est celui que voit le LiDAR : les chemins creux et les routes taillées dans la pente ont leurs talus.
-Les cheminées fument du soir au matin, les promeneurs ouvrent leur parapluie sous la pluie et sortent une lampe de poche la nuit dans la campagne ; les averses sont plus courtes, s'arrêtent peu à peu et laissent parfois un arc-en-ciel.
+Près de la route, le sol est dessiné bien plus finement, d'après le LiDAR : talus au ras de l'accotement, fossés, routes sur remblai et haies sur leur talus.

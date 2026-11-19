@@ -12,6 +12,7 @@
 use base64::Engine;
 use serde::Deserialize;
 
+pub mod fine;
 mod junction;
 mod near;
 mod tidy;
@@ -209,6 +210,8 @@ pub struct Grid {
     heights: Vec<f32>,
     cover: Vec<u8>,
     detail: Vec<u8>,
+    /// The ground near the road, finer (`fine.rs`).
+    fine: Option<fine::Fine>,
 }
 
 impl Grid {
@@ -281,13 +284,31 @@ impl Grid {
 
     /// The height of the ground at a point: on the two triangles each cell
     /// is drawn with (split from its north-west to its south-east node),
-    /// so that what stands on the ground touches it. Beyond the grid, the
+    /// or each of its squares where it is cut finer near the road, so
+    /// that what stands on the ground touches it. Beyond the grid, the
     /// height of its edge.
     pub fn height(&self, x: f32, z: f32) -> f32 {
+        let (i, j, tx, tz) = self.within(x, z);
+        self.fine_height(i, j, tx, tz)
+            .unwrap_or_else(|| self.coarse_in(i, j, tx, tz))
+    }
+
+    /// The cell a point is drawn in (the edge's beyond the grid), and
+    /// where in it, 0 to 1 each way.
+    fn within(&self, x: f32, z: f32) -> (usize, usize, f32, f32) {
         let fx = ((x - self.x0) / self.cell).clamp(0.0, self.nx as f32 - 1e-3);
         let fz = ((z - self.z0) / self.cell).clamp(0.0, self.nz as f32 - 1e-3);
         let (i, j) = (fx as usize, fz as usize);
-        let (tx, tz) = (fx - i as f32, fz - j as f32);
+        (i, j, fx - i as f32, fz - j as f32)
+    }
+
+    /// The height of the grid's own ground, not cut finer.
+    pub(crate) fn coarse(&self, x: f32, z: f32) -> f32 {
+        let (i, j, tx, tz) = self.within(x, z);
+        self.coarse_in(i, j, tx, tz)
+    }
+
+    fn coarse_in(&self, i: usize, j: usize, tx: f32, tz: f32) -> f32 {
         let (nw, ne) = (self.node(i, j), self.node(i + 1, j));
         let (sw, se) = (self.node(i, j + 1), self.node(i + 1, j + 1));
         if tx >= tz {
@@ -706,6 +727,8 @@ struct GridFile {
     heights: String,
     cover: String,
     detail: String,
+    #[serde(default)]
+    fine: Option<fine::FineFile>,
 }
 
 #[derive(Deserialize)]
@@ -1223,6 +1246,7 @@ impl Route {
                 heights,
                 cover,
                 detail,
+                fine: None,
             },
             buildings,
             trees: file.trees,
@@ -1269,6 +1293,10 @@ impl Route {
                 .collect(),
             railed: Vec::new(),
         };
+        if let Some(fine) = &g.fine {
+            route.grid.fine = Some(fine::Fine::read(fine, &route.grid)?);
+            fine::carve(&mut route);
+        }
         route.railed = railed(&route);
         junction::tidy(&mut route);
         tidy::trees(&mut route);
@@ -1664,6 +1692,7 @@ mod tests {
             heights: vec![0.0; 9],
             cover: vec![4, 4, 4, 3],
             detail: vec![0; 4],
+            fine: None,
         };
         assert_eq!(pond.cut_corner(1, 1, 0), Some((0, 0)));
         assert_eq!(

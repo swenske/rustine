@@ -640,6 +640,11 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
                     let own = color(i, j);
                     let cuts: [Option<(usize, usize)>; 4] =
                         std::array::from_fn(|corner| g.cut_corner(i, j, corner));
+                    if g.steps(i, j) > 0 {
+                        let theirs = cuts.map(|cut| cut.map(|(oi, oj)| color(oi, oj)));
+                        fine_cell(&mut m, g, i, j, own, theirs);
+                        continue;
+                    }
                     if cuts.iter().all(Option::is_none) {
                         patch(&mut m, i, j, i + 1, j + 1, own);
                         continue;
@@ -677,6 +682,94 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
         }
     }
     m
+}
+
+/// A cell of the ground cut finer near the road (`Grid::steps`): each of
+/// its squares as two triangles, split as `Grid::height` reads them; a
+/// corner that a cell beside it takes (`Grid::cut_corner`, `theirs` its
+/// colour), cut off along the same line as in a cell of the grid's.
+fn fine_cell(
+    m: &mut FlatMesh,
+    g: &Grid,
+    i: usize,
+    j: usize,
+    own: [f32; 4],
+    theirs: [Option<[f32; 4]>; 4],
+) {
+    let s = g.steps(i, j);
+    let node = |a: usize, b: usize| {
+        let (x, z) = g.fine_position(i, j, a, b);
+        Vec3::new(x, g.fine_node(i, j, a, b), z)
+    };
+    let (west, north) = (g.x0 + i as f32 * g.cell, g.z0 + j as f32 * g.cell);
+    // How far a point is out of the triangle a corner gives away: under
+    // 0 inside it.
+    let out_of = |corner: usize, p: Vec3| {
+        let (u, v) = ((p.x - west) / g.cell, (p.z - north) / g.cell);
+        let (du, dv) = match corner {
+            0 => (u, v),
+            1 => (1.0 - u, v),
+            2 => (1.0 - u, 1.0 - v),
+            _ => (u, 1.0 - v),
+        };
+        du + dv - 0.5
+    };
+    for b in 0..s {
+        for a in 0..s {
+            let (nw, ne, se, sw) = (
+                node(a, b),
+                node(a + 1, b),
+                node(a + 1, b + 1),
+                node(a, b + 1),
+            );
+            for (triangle, shade) in [(vec![nw, ne, se], 1.0), (vec![nw, se, sw], 0.985)] {
+                let mut rest = triangle;
+                for (corner, color) in theirs.iter().enumerate() {
+                    let Some(color) = color else {
+                        continue;
+                    };
+                    if rest.iter().all(|p| out_of(corner, *p) >= 0.0) {
+                        continue;
+                    }
+                    let (inside, outside) = split(&rest, |p| out_of(corner, p));
+                    fan(m, &inside, brighten(*color, shade));
+                    rest = outside;
+                }
+                fan(m, &rest, brighten(own, shade));
+            }
+        }
+    }
+}
+
+/// A flat polygon cut in two along where `side` changes sign: what is
+/// under 0, and the rest.
+fn split(polygon: &[Vec3], side: impl Fn(Vec3) -> f32) -> (Vec<Vec3>, Vec<Vec3>) {
+    let (mut under, mut over) = (Vec::new(), Vec::new());
+    for k in 0..polygon.len() {
+        let (p, q) = (polygon[k], polygon[(k + 1) % polygon.len()]);
+        let (sp, sq) = (side(p), side(q));
+        if sp < 0.0 {
+            under.push(p);
+        } else {
+            over.push(p);
+        }
+        if (sp < 0.0) != (sq < 0.0) {
+            let cut = p + (q - p) * (sp / (sp - sq));
+            under.push(cut);
+            over.push(cut);
+        }
+    }
+    (under, over)
+}
+
+/// A flat convex polygon facing up, as triangles from its first corner.
+fn fan(m: &mut FlatMesh, polygon: &[Vec3], color: [f32; 4]) {
+    for k in 1..polygon.len().saturating_sub(1) {
+        let (a, b, c) = (polygon[0], polygon[k], polygon[k + 1]);
+        if (b - a).cross(c - a).length_squared() > 1e-10 {
+            m.tri_facing(a, b, c, Vec3::Y, color);
+        }
+    }
 }
 
 /// A band along a line of points: from `from` to `to` metres to the right
@@ -4961,6 +5054,65 @@ pub mod tests {
             }
         }
         assert!(seen > 250, "{seen}");
+    }
+
+    #[test]
+    fn the_ground_near_the_road_is_drawn_finer_on_the_ground_it_says() {
+        let route = village();
+        let g = &route.grid;
+        let cut: Vec<(usize, usize)> = (0..g.nz)
+            .flat_map(|j| (0..g.nx).map(move |i| (i, j)))
+            .filter(|&(i, j)| g.steps(i, j) > 0)
+            .collect();
+        assert!(cut.len() > 300, "{}", cut.len());
+        let ground = terrain(&route, true);
+        let faces: Vec<_> = ground.faces().collect();
+        for (corners, _) in &faces {
+            for corner in corners {
+                let on = g.height(corner.x, corner.z);
+                assert!(
+                    (corner.y - on).abs() < 2e-3,
+                    "{corner} is not on the ground ({on})"
+                );
+            }
+        }
+        // What is drawn there is what covers it, the corners other fields
+        // take included.
+        let side =
+            |a: Vec3, b: Vec3, x: f32, z: f32| (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x);
+        let holds = |corners: &[Vec3; 3], x: f32, z: f32| {
+            let signs = [0, 1, 2].map(|k| side(corners[k], corners[(k + 1) % 3], x, z));
+            signs.iter().all(|s| *s >= 0.0) || signs.iter().all(|s| *s <= 0.0)
+        };
+        let same = |a: [f32; 4], b: [f32; 4]| (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4);
+        let mut corners_seen = 0;
+        for &(i, j) in cut.iter().step_by(3) {
+            for (u, v) in [
+                (0.13, 0.21),
+                (0.52, 0.47),
+                (0.87, 0.11),
+                (0.31, 0.83),
+                (0.93, 0.92),
+            ] {
+                let (x, z) = (
+                    g.x0 + (i as f32 + u) * g.cell,
+                    g.z0 + (j as f32 + v) * g.cell,
+                );
+                let (si, sj) = g.shown_at(x, z).unwrap();
+                corners_seen += usize::from((si, sj) != (i, j));
+                let (kind, tint, shade) = g.cover(si, sj);
+                let want = ground_color(kind, tint, shade, si, sj, route.climate);
+                let (_, drawn) = faces
+                    .iter()
+                    .find(|(corners, _)| holds(corners, x, z))
+                    .unwrap_or_else(|| panic!("no ground at {x}, {z}"));
+                assert!(
+                    same(*drawn, want) || same(*drawn, brighten(want, 0.985)),
+                    "at {x}, {z}: {kind:?} is not what is drawn"
+                );
+            }
+        }
+        assert!(corners_seen > 0);
     }
 
     #[test]
