@@ -479,8 +479,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   beyond the strips beside the road (its people by day in fair weather,
   but in winter).
   `wall.rs` puts up the walls: where one would stand on the pavement, the
-  verge or where cars park, just beyond them; open where a way goes
-  through, stopped at a railway, in water, in a house and on a bridge.
+  verge or where cars park, just beyond them, and beside another way it
+  runs along (`Ways::intrusion`); open where a way goes through, stopped
+  at a railway, in water, in a house and on a bridge.
   `pitch.rs` draws the courts and the pitches with their lines, a
   court's net and fence, a pitch's goals; a town hall has France's flags
   over its door. `pool.rs` draws the pools, level under their coping. `vines.rs` the

@@ -151,6 +151,42 @@ impl<'a> Ways<'a> {
                 .is_some_and(|reach| to_segment(x, z, way.points[k], way.points[k + 1]).0 < reach)
         })
     }
+
+    /// The way whose reach a point is deepest within: how deep, the way out
+    /// (a unit vector from the way's middle to the point) and the way the
+    /// way runs there (a unit vector). None when the point is within reach
+    /// of none.
+    #[allow(clippy::type_complexity)]
+    pub fn intrusion(
+        &self,
+        x: f32,
+        z: f32,
+        reach: impl Fn(&Way) -> Option<f32>,
+    ) -> Option<(f32, [f32; 2], [f32; 2])> {
+        let mut deepest: Option<(f32, [f32; 2], [f32; 2])> = None;
+        for (n, k) in self.parts.around(x, z) {
+            let way = &self.route.ways[n];
+            let Some(reach) = reach(way) else {
+                continue;
+            };
+            let (a, b) = (way.points[k], way.points[k + 1]);
+            let (d, foot) = to_segment(x, z, a, b);
+            if d >= reach || deepest.is_some_and(|(depth, _, _)| depth >= reach - d) {
+                continue;
+            }
+            let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2))
+                .sqrt()
+                .max(1e-6);
+            let runs = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+            let out = if d > 1e-4 {
+                [(x - foot[0]) / d, (z - foot[1]) / d]
+            } else {
+                [-runs[1], runs[0]]
+            };
+            deepest = Some((reach - d, out, runs));
+        }
+        deepest
+    }
 }
 
 /// The railways of a route, to keep off: what stands or grows stays

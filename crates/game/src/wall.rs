@@ -1,9 +1,9 @@
 //! Walls (`Route::walls`): of stone, with a coping, a couple of metres
 //! high; a wall that holds the ground up is as high as the step it holds
 //! and a little more. Where a wall would stand on the road's pavement, its
-//! verge or the strip where cars park, it stands just beyond them; it
-//! opens where a way goes through it, and stops at a railway, in water, in
-//! a house and on a bridge.
+//! verge or the strip where cars park, it stands just beyond them, and so
+//! beside another way it runs along; it opens where a way goes through
+//! it, and stops at a railway, in water, in a house and on a bridge.
 
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Climate, Cover, Houses, Line, Route, Way, Ways};
@@ -33,7 +33,15 @@ fn spots(
     houses: &Houses,
     points: &[[f32; 2]],
 ) -> Vec<Option<Vec2>> {
-    let mut out = vec![spot(route, line, ways, houses, Vec2::from(points[0]))];
+    let runs = |a: [f32; 2], b: [f32; 2]| (Vec2::from(b) - Vec2::from(a)).normalize_or(Vec2::X);
+    let mut out = vec![spot(
+        route,
+        line,
+        ways,
+        houses,
+        Vec2::from(points[0]),
+        runs(points[0], points[1]),
+    )];
     for pair in points.windows(2) {
         let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
         let steps = a.distance(b).ceil().max(1.0) as usize;
@@ -44,13 +52,21 @@ fn spots(
                 ways,
                 houses,
                 a.lerp(b, s as f32 / steps as f32),
+                runs(pair[0], pair[1]),
             ));
         }
     }
     out
 }
 
-fn spot(route: &Route, line: &Line, ways: &Ways, houses: &Houses, p: Vec2) -> Option<Vec2> {
+fn spot(
+    route: &Route,
+    line: &Line,
+    ways: &Ways,
+    houses: &Houses,
+    p: Vec2,
+    runs: Vec2,
+) -> Option<Vec2> {
     let mut p = p;
     if let Some((d, k, away)) = line.off(p.x, p.y) {
         if route.on_bridge(k) || d < route.half_width_at(k) + 0.3 {
@@ -73,10 +89,18 @@ fn spot(route: &Route, line: &Line, ways: &Ways, houses: &Houses, p: Vec2) -> Op
             p += Vec2::from(away) * (taken - d);
         }
     }
-    let on_a_way = ways.within(p.x, p.y, |way| {
+    // Beside a way it runs along, just beyond it; where a way goes through
+    // it, open.
+    let reach = |way: &Way| {
         (way.kind != Way::STREAM && way.heights.is_none()).then_some(way.width / 2.0 + 0.6)
-    });
-    let blocked = on_a_way
+    };
+    if let Some((depth, out, along)) = ways.intrusion(p.x, p.y, reach) {
+        if runs.dot(Vec2::from(along)).abs() < 0.7 || depth > MOVED_M {
+            return None;
+        }
+        p += Vec2::from(out) * (depth + 0.05);
+    }
+    let blocked = ways.within(p.x, p.y, reach)
         || route.by_a_railway(p.x, p.y)
         || route.grid.cover_at(p.x, p.y) == Some(Cover::Water)
         || houses.within(p.x, p.y, 0.0);
