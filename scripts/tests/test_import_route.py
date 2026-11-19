@@ -26,11 +26,12 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported(motorway=False, spur=False):
+def imported(motorway=False, spur=False, sunken=False):
     """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
-    `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once."""
+    `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once; with
+    `sunken`, the village whose single lane is a sunken lane."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory, motorway, spur)
+        gpx, cache = village.build(directory, motorway, spur, sunken)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -307,6 +308,8 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(len(shapes), len(self.route["buildings"]))
         self.assertEqual([k for k, shape in enumerate(shapes) if shape >= 0], [village.HIPPED_HOUSE])
         self.assertEqual(shapes[village.HIPPED_HOUSE], 3)
+        # Its ground: nowhere does the road run below it.
+        self.assertIn("the road below the ground beside it: 0 stretches, 0 m\n", self.log)
 
     def test_tennis_and_football(self):
         self.assertEqual(sorted(p["kind"] for p in self.route["pitches"]), ["football", "tennis"])
@@ -455,6 +458,53 @@ class TheImporter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def ground_of(route):
+    """The route's ground, as the game reads it between the nodes of its grid."""
+    grid, base = route["grid"], route["base"]
+    nx, nz, cell = grid["nx"], grid["nz"], grid["cell"]
+    heights = struct.unpack(f"<{(nx + 1) * (nz + 1)}h", base64.b64decode(grid["heights"]))
+    def at(x, z):
+        fx, fz = (x - grid["x0"]) / cell, (z - grid["z0"]) / cell
+        i, j = min(max(int(fx), 0), nx - 1), min(max(int(fz), 0), nz - 1)
+        tx, tz = fx - i, fz - j
+        node = lambda a, b: heights[(j + b) * (nx + 1) + i + a] / 10 + base
+        return (node(0, 0) * (1 - tx) + node(1, 0) * tx) * (1 - tz) + (node(0, 1) * (1 - tx) + node(1, 1) * tx) * tz
+    return at
+
+
+class InASunkenLane(unittest.TestCase):
+    """The village whose single lane runs between banks two metres high at its east end, which the relief's
+    pixels of five metres blur and the LiDAR's of a metre see."""
+    @classmethod
+    def setUpClass(cls):
+        written, cls.log = imported(sunken=True)
+        cls.route = json.loads(written)
+
+    def test_the_banks_stand_beside_the_road(self):
+        line, base = self.route["line"], self.route["base"]
+        ground = ground_of(self.route)
+        lane = [k for k, (x, _, _) in enumerate(line) if village.SUNKEN[0] + 5 <= x <= village.SUNKEN[1] - 5]
+        self.assertGreater(len(lane), 8)
+        for k in lane:
+            (x, z, y), (a, b) = line[k], (line[k - 1], line[k + 1])
+            l = math.hypot(b[0] - a[0], b[1] - a[1])
+            ux, uz = -(b[1] - a[1]) / l, (b[0] - a[0]) / l
+            for side in (1, -1):
+                # Up on either side, beyond the verge; nowhere above the road on it.
+                self.assertGreater(max(ground(x + side * ux * d, z + side * uz * d) for d in (12.0, 14.0, 16.0)) - (y + base), 1.0,
+                                   f"no bank at x = {x:.0f}, side {side}")
+                self.assertLess(ground(x + side * ux * 3.6, z + side * uz * 3.6) - (y + base), 0.0)
+        self.assertRegex(self.log, r"the road below the ground beside it: 1 stretches, [5-9]\d m; km 0\.\d\d for")
+
+    def test_the_rest_is_as_it_was(self):
+        # The village's own ground but where the lane is sunken, and where the road's heights go down to it.
+        with open(GOLDEN, encoding="utf-8") as kept: golden = json.load(kept)
+        mine, theirs = ground_of(self.route), ground_of(golden)
+        for x in range(-350, 200, 10):
+            for z in (-30.0, -12.0, 12.0, 30.0):
+                self.assertAlmostEqual(mine(x, village.road_z(x) + z), theirs(x, village.road_z(x) + z), delta=0.05)
 
 
 class UnderAMotorway(unittest.TestCase):

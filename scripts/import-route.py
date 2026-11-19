@@ -322,10 +322,17 @@ class France:
         """The height of what stands on the ground (the LiDAR HD's MNH) over the square of LIDAR_M metres whose
         south-west corner is (e, n), Lambert-93, a metre a pixel from its north-west corner (-9999: not seen),
         fetched once into the cache; None where the LiDAR has not flown over most of it yet."""
+        return self.lidar_square("MNH", f"{e}_{n}", e, n)
+
+    def lidar_ground(self, e, n):
+        """The same square of the LiDAR HD's ground (its MNT): the height of the ground itself, metres."""
+        return self.lidar_square("MNT", f"mnt-{e}_{n}", e, n)
+
+    def lidar_square(self, model, called, e, n):
         os.makedirs(f"{cache}/lidar", exist_ok=True)
-        path, side = f"{cache}/lidar/{e}_{n}.bil", self.LIDAR_M
+        path, side = f"{cache}/lidar/{called}.bil", self.LIDAR_M
         if not os.path.exists(path):
-            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": "IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93",
+            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": f"IGNF_LIDAR-HD_{model}_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93",
                  "STYLES": "", "CRS": "EPSG:2154", "BBOX": f"{e},{n},{e + side},{n + side}", "WIDTH": str(side), "HEIGHT": str(side),
                  "FORMAT": "image/x-bil;bits=32"}
             data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
@@ -1525,6 +1532,58 @@ def close_to_the_route(metres, across, down):
             for ii in range(max(i - reach, 0), min(i + reach + 1, across)): squares.add((jj, ii))
     return sorted(squares)
 
+# ---------------------------------------------------------------- the road below the ground beside it
+# A sunken lane, a road cut into a hillside: the relief's pixels of 5 m blur its banks, and the bench under the road
+# would level them. The LiDAR HD's ground (its MNT, a metre a pixel, in squares of LIDAR_M beside what stands on it)
+# says where the ground a few metres beyond the road's shoulder stands CUT_RISE above the road, CUT_LONG metres on
+# at least: on that side, the ground is the road's only up to its verge (BANK_FLAT), rises to its own height by
+# BANK_BLEND, and is not benched beyond. Where the LiDAR has not flown, the road is benched as ever.
+CUT_RISE, CUT_LONG, CUT_DEEPEST = 1.0, 30.0, 8.0
+BANK_FLAT, BANK_BLEND = ROAD_HALF + SHOULDER + 1.0, ROAD_HALF + 10.0
+ground_tiles = {}
+def lidar_ground_at(x, z):
+    """The LiDAR's ground at local (x, z), metres; None where it has not flown."""
+    side = SRC.LIDAR_M
+    e, n = x + E0, N0 - z
+    key = (int(e // side) * side, int(n // side) * side)
+    if key not in ground_tiles: ground_tiles[key] = SRC.lidar_ground(*key)
+    tile = ground_tiles[key]
+    if tile is None: return None
+    v = tile[(side - 1 - int(n - key[1])) * side + int(e - key[0])]
+    return v if v > -1000 else None
+def median_seen(values):
+    """The median of what was seen, if most of it was."""
+    seen = sorted(v for v in values if v is not None)
+    return seen[len(seen) // 2] if 2 * len(seen) > len(values) else None
+def banks():
+    """Side of the road (1 or -1, as off_the_line says) -> the route's points with a bank on it."""
+    banked = {1: set(), -1: set()}
+    if not hasattr(SRC, "lidar_ground"): return banked
+    rises = {1: [False] * count_pts, -1: [False] * count_pts}
+    for i, (x, z) in enumerate(pts):
+        if bridge_at[i] is not None or i in level_at: continue
+        (a, b) = next(beside(i))
+        dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
+        l = math.hypot(dx, dz) or 1.0
+        ux, uz = -dz / l, dx / l                     # towards side 1
+        road = median_seen([lidar_ground_at(x + ux * o, z + uz * o) for o in (-1.0, 0.0, 1.0)])
+        if road is None: continue
+        for s in (1, -1):
+            bank = median_seen([lidar_ground_at(x + s * ux * o, z + s * uz * o) for o in (ROAD_HALF + SHOULDER + 1.5 * m for m in range(1, 6))])
+            rises[s][i] = bank is not None and CUT_RISE <= bank - road <= CUT_DEEPEST
+    for s in (1, -1):
+        for first, number in stretches([not r for r in rises[s]]):        # a point or two missed does not cut a bank
+            ends_open = not closed and (first == 0 or first + number == count_pts)
+            if number <= 2 and not ends_open:
+                for q in range(number): rises[s][(first + q) % count_pts] = True
+        for first, number in stretches(rises[s]):
+            if number * step >= CUT_LONG: banked[s].update((first + q) % count_pts for q in range(number))
+    found = stretches([i in banked[1] or i in banked[-1] for i in range(count_pts)])
+    print(f"the road below the ground beside it: {len(found)} stretches, {sum(n for _, n in found) * step:.0f} m"
+          + "".join(f"; km {f * step / 1000:.2f} for {n * step:.0f} m" for f, n in found[:6]))
+    return banked
+banked = banks()
+
 # ---------------------------------------------------------------- the terrain: heights at the nodes, a bench under the road
 heights = [0.0] * ((NX + 1) * (NZ + 1))
 for j in range(NZ + 1):
@@ -1534,7 +1593,17 @@ FLAT, BLEND = ROAD_HALF + CELL * 1.45, ROAD_HALF + CELL * 4.0
 benched = 0
 for j, i in close_to_the_route(BLEND, NX + 1, NZ + 1):
     x, z = X0 + i * CELL, Z0 + j * CELL
-    d, k = route_distance(x, z, 2)
+    d, k, _, _, on_side = off_the_line(x, z, 2)
+    if k in banked[on_side] and d < BLEND:
+        # A bank: up from the verge to the ground the LiDAR saw, and nothing further is touched.
+        if d >= BANK_BLEND: continue
+        own = median_seen([lidar_ground_at(x + a, z + b) for a in (-1.5, 0.0, 1.5) for b in (-1.5, 0.0, 1.5)])
+        if own is None: own = heights[j * (NX + 1) + i]
+        t = min(max((d - BANK_FLAT) / (BANK_BLEND - BANK_FLAT), 0.0), 1.0)
+        t = t * t * (3 - 2 * t)
+        heights[j * (NX + 1) + i] = (ys[k] - 0.12) * (1 - t) + max(own, ys[k] - 0.12) * t
+        benched += 1
+        continue
     # Under a motorway, a cutting: a narrow floor, and its sides up to the ground as it was.
     flat, blend = (CUT_FLAT, CUT_BLEND) if k in level_at else (FLAT, BLEND)
     if d < blend and bridge_at[k] is None:

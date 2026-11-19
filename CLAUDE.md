@@ -107,7 +107,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   squares of 250 m in the cache's `lidar/`): a crown each, 4 m up at
   least, never on a roof, a deck, a pylon nor a steeple; hedges keep
   their bushes and orchards their fruit trees, and where it has not
-  flown the trees are as they were;
+  flown the trees are as they were; and where the road runs below the
+  ground beside it (a sunken lane, a road cut into a hillside: the
+  LiDAR's ground, `lidar/mnt-…`, a metre or more above the road a few
+  metres beyond its shoulder, 30 m on at least), that side is not
+  benched: the ground rises from the verge to its own height within
+  some ten metres (the grid's cells allow no closer; the relief's
+  pixels of 5 m blurred those banks, and the bench levelled them);
+  `build(sunken=True)` is the village whose single lane is one;
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
   In France a building's style comes with it (`styles`, a list beside

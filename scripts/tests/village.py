@@ -44,7 +44,8 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
 to south that cross the road that is ridden near its end, "on a bridge" where they cross it, at the height of
 the ground, as the BD TOPO has it where the relief does not show the cutting the road goes through under them.
 `build(directory, spur=True)` is the first village, ridden by somebody who went thirty metres back the way they
-came and on again.
+came and on again. `build(directory, sunken=True)` is the first village, but for its single lane, which runs
+between banks two metres high at the east end, as the LiDAR's metre pixels see it and the relief's five blur it.
 """
 import array, ast, json, math, os, struct
 
@@ -86,6 +87,18 @@ def road_z(x):
 
 
 RAVINE_X, RAVINE_HALF, RAVINE_DEEP = -200.0, 26.0, 9.0       # a ravine from north to south, and its river
+
+
+SUNKEN, SUNK = (305.0, 355.0), 2.2      # where the single lane runs in a sunken lane, x, and how deep
+
+
+def lane(x, z):
+    """How much lower than the land around it the sunken lane is at (x, z): its floor four and a half metres either
+    side of the road, banks two metres wide; it comes up to the land over fifteen metres at each end."""
+    if not SUNKEN[0] - 15 < x < SUNKEN[1] + 15: return 0.0
+    along = min(1.0, (x - SUNKEN[0] + 15) / 15, (SUNKEN[1] + 15 - x) / 15)
+    across = abs(z - road_z(x))
+    return SUNK * along * (1.0 if across <= 4.5 else max(0.0, 1.0 - (across - 4.5) / 2.0))
 
 
 def ground(x, z):
@@ -358,26 +371,27 @@ def orthophoto(e, n):
     return head + struct.pack("<I", 0) + bytes(pixels)
 
 
-def build(directory, motorway=False, spur=False):
+def build(directory, motorway=False, spur=False, sunken=False):
     """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village;
-    with `spur`, the track goes out and back on itself once."""
+    with `spur`, the track goes out and back on itself once; with `sunken`, the single lane runs in a sunken lane."""
     cache = os.path.join(directory, "cache")
     os.makedirs(cache, exist_ok=True)
     w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
     def write(name, data, mode="w"):
         with open(os.path.join(cache, name), mode) as out: out.write(data)
     write("dem.json", json.dumps({"bbox": [E0 - HALF_X, N0 - HALF_Z, E0 + HALF_X, N0 + HALF_Z], "w": w, "h": h, "res": RES}))
+    def land(x, z): return ground(x, z) - (lane(x, z) if sunken else 0.0)
     mnt, mns = array.array("f"), array.array("f")
     for r in range(h):
         z = -HALF_Z + (r + 0.5) * RES
         for c in range(w):
             x = -HALF_X + (c + 0.5) * RES
-            mnt.append(ground(x, z)); mns.append(ground(x, z) + canopy(x, z))
+            mnt.append(land(x, z)); mns.append(land(x, z) + canopy(x, z))
     write("mnt.bil", mnt.tobytes(), "wb")
     write("mns.bil", mns.tobytes(), "wb")
     # The LiDAR's squares of 250 m, a metre a pixel: what the surface model has, from one of its pixels to the
     # next as smoothly as the importer samples it; nothing seen beyond the area, nor on the houses but one, whose
-    # roof is hipped.
+    # roof is hipped; and the ground.
     os.makedirs(os.path.join(cache, "lidar"), exist_ok=True)
     def stands(x, z):
         fx, fz = (x + HALF_X) / RES - 0.5, (z + HALF_Z) / RES - 0.5
@@ -406,6 +420,14 @@ def build(directory, motorway=False, spur=False):
                         hipped = round(tall + 2.5 - 0.7 * max(v, u - (abs(x1 - x0) - abs(z1 - z0)) / 2), 2)
                         heights[row * side + c] = hipped if house == HIPPED_HOUSE else -9999.0
             write(os.path.join("lidar", f"{e}_{n}.bil"), heights.tobytes(), "wb")
+            # And the ground itself, as it is, a metre a pixel.
+            ground_seen = array.array("f")
+            for r in range(side):
+                z = N0 - (n + side - r - 0.5)
+                for c in range(side):
+                    x = e + c + 0.5 - E0
+                    ground_seen.append(round(land(x, z), 2) if abs(x) < HALF_X and abs(z) < HALF_Z else -9999.0)
+            write(os.path.join("lidar", f"mnt-{e}_{n}.bil"), ground_seen.tobytes(), "wb")
     for name, features in layers(motorway).items(): write(f"{name}.json", json.dumps(features))
     os.makedirs(os.path.join(cache, "ortho"), exist_ok=True)
     for e, n in orthophoto_squares():
