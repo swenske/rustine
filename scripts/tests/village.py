@@ -125,6 +125,7 @@ ROADS = [
     ("shallow", "Route à 1 chaussée", [(150, 0), (170, 0), (190, 0), (230, -8), (270, -22), (330, -60), (380, -120)], {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"}),
     ("track", "Chemin", [(-250, -150), (-250, -60), (-250, 0), (-250, 60), (-250, 150)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
     ("path", "Sentier", [(60, 140), (60, 80), (60, 30), (60, 1)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
+    ("stony", "Route empierrée", [(200, 160), (200, 110), (200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
     ("tunnel", "Route à 1 chaussée", [(-360, -150), (-360, -60), (-360, 40)], {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "-1"}),
     ("path to the footbridge", "Sentier", [(-270, 60), (-226, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
     ("footbridge", "Sentier", [(-226, 60), (-213, 60), (-200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet", "position_par_rapport_au_sol": "1"}),

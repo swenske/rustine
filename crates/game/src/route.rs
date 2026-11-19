@@ -859,6 +859,134 @@ pub fn turning_off(route: &Route) -> Vec<bool> {
     off
 }
 
+/// Where an asphalt road crosses the route's track or its stones, or the
+/// route comes onto one from them (or leaves it for them), the road is
+/// not cut by the route's band: its asphalt goes on across it, and from
+/// it up to the route's own asphalt when that is near. A road that only
+/// ends at a track leaves the track whole. For the segments of the
+/// route's line this changes, which of their pieces (a metre or so long
+/// each) are asphalt.
+pub fn paved_across(route: &Route) -> HashMap<usize, Vec<bool>> {
+    // Short of the route's own asphalt by no more than this, the band is
+    // asphalt up to it.
+    const FILL_M: f32 = 12.0;
+    let mut found: HashMap<usize, Vec<bool>> = HashMap::new();
+    let n = route.line.len();
+    let segments = if route.closed { n } else { n.saturating_sub(1) };
+    if segments == 0 || route.surfaces.is_empty() {
+        return found;
+    }
+    let step = route.step().max(0.5);
+    let pieces = step.ceil().max(1.0) as usize;
+    let piece_m = step / pieces as f32;
+    let paved = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)] == Surface::Paved;
+    let reach = (FILL_M / step).ceil() as usize + 1;
+    let asphalt_mouth = |mouth: &Mouth| {
+        let way = &route.ways[mouth.way];
+        way.kind == Way::ROAD && way.surface() == Surface::Paved && way.heights.is_none()
+    };
+    for mouth in route.mouths.iter().filter(|mouth| asphalt_mouth(mouth)) {
+        let (a, b) = mouth.points;
+        if (a.saturating_sub(1)..=(b + 1).min(segments - 1)).all(paved) {
+            continue;
+        }
+        let way = &route.ways[mouth.way];
+        let middle: Vec<Vec2> = way.points.iter().map(|p| Vec2::from(*p)).collect();
+        let half = way.width / 2.0 + 0.3;
+        let under = |p: Vec2| {
+            middle
+                .windows(2)
+                .any(|pair| to_segment(p, pair[0], pair[1]) <= half)
+        };
+        // Each piece of the band around the mouth, in order along the
+        // line: its segment, which piece of it, whether the route is
+        // asphalt there already, and whether the road covers it.
+        let mut marks: Vec<(usize, usize, bool, bool)> = Vec::new();
+        for k in a.saturating_sub(reach)..=(b + reach).min(segments - 1) {
+            let (p, q) = (route.line[k], route.line[(k + 1) % n]);
+            let (p, q) = (Vec2::new(p[0], p[1]), Vec2::new(q[0], q[1]));
+            for piece in 0..pieces {
+                let t = (piece as f32 + 0.5) / pieces as f32;
+                marks.push((k, piece, paved(k), !paved(k) && under(p.lerp(q, t))));
+            }
+        }
+        let mut asphalt: Vec<bool> = marks.iter().map(|mark| mark.3).collect();
+        let (Some(first), Some(last)) = (
+            asphalt.iter().position(|under| *under),
+            asphalt.iter().rposition(|under| *under),
+        ) else {
+            continue;
+        };
+        let mut turning = false;
+        if let Some(next) = (last + 1..marks.len()).find(|i| marks[*i].2)
+            && (next - last - 1) as f32 * piece_m <= FILL_M
+        {
+            asphalt[last + 1..next].fill(true);
+            turning = true;
+        }
+        if let Some(before) = (0..first).rev().find(|i| marks[*i].2)
+            && (first - before - 1) as f32 * piece_m <= FILL_M
+        {
+            asphalt[before + 1..first].fill(true);
+            turning = true;
+        }
+        let crossing = mouth.across.is_some()
+            || route.mouths.iter().any(|other| {
+                other.side == -mouth.side
+                    && asphalt_mouth(other)
+                    && other.points.0 <= b + 1
+                    && a <= other.points.1 + 1
+            });
+        if !turning && !crossing {
+            continue;
+        }
+        for (mark, asphalt) in marks.iter().zip(asphalt) {
+            if asphalt && !mark.2 {
+                found.entry(mark.0).or_insert_with(|| vec![false; pieces])[mark.1] = true;
+            }
+        }
+    }
+    found
+}
+
+/// A band as `band_by` draws it, some of its segments in pieces of their
+/// own colour (`pieces`: for those segments, a flag for each piece, which
+/// `color` is given; `None` for a whole segment).
+fn band_in_pieces(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+    pieces: &HashMap<usize, Vec<bool>>,
+    color: impl Fn(usize, Option<bool>) -> Option<[f32; 4]>,
+) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let edges = band_edges(points, closed, across, lift);
+    let last = if closed { n } else { n - 1 };
+    for k in 0..last {
+        let (a, b) = (edges[k], edges[(k + 1) % n]);
+        let Some(flags) = pieces.get(&k) else {
+            if let Some(color) = color(k, None) {
+                m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+            }
+            continue;
+        };
+        let count = flags.len() as f32;
+        let at = |t: f32| (a.0.lerp(b.0, t), a.1.lerp(b.1, t));
+        for (piece, flag) in flags.iter().enumerate() {
+            let Some(color) = color(k, Some(*flag)) else {
+                continue;
+            };
+            let (p, q) = (at(piece as f32 / count), at((piece + 1) as f32 / count));
+            m.quad_facing(p.0, p.1, q.1, q.0, Vec3::Y, color);
+        }
+    }
+}
+
 /// The road of the route, as wide as what it is and what it is made of.
 /// Asphalt: two lanes between their lines and their shoulders; a single
 /// lane, without a line; a street, between kerbs and pavements. Or
@@ -870,11 +998,10 @@ pub fn road(route: &Route) -> FlatMesh {
         .iter()
         .map(|p| Vec3::new(p[0], p[2], p[1]))
         .collect();
-    let dry = route.climate == Climate::Mediterranean;
-    let (asphalt, stones, earth) = (rgb(ASPHALT), rgb(0xb3a88f), rgb(0xa08a66));
+    let (asphalt, stones, earth) = (rgb(ASPHALT), rgb(STONES), rgb(EARTH));
     let (verge, paint) = (rgb(VERGE), rgb(0xe8e2d2));
     let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
-    let grass = rgb(if dry { 0xa9a763 } else { 0x86a651 });
+    let grass = rgb(grass_of(route.climate));
     let half = |k: usize| route.half_width_at(k);
     let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
     let kind = |k: usize| route.profiles[k.min(route.profiles.len() - 1)];
@@ -884,25 +1011,30 @@ pub fn road(route: &Route) -> FlatMesh {
     let walkway = |k: usize| street(k) || route.on_bridge(k);
     // Where another road opens onto this one, from a point of the line
     // to the next: its mouth takes the place of what lies beside the
-    // road and of the edge line (`ways` draws it).
+    // road and of the edge line (`ways` draws it). So does a track's or
+    // a path's where the route is no asphalt.
     let open = |k: usize, side: f32| {
         route.mouths.iter().any(|mouth| {
-            mouth.side == side
-                && route.ways[mouth.way].kind == Way::ROAD
-                && mouth.points.0 <= k
-                && k < mouth.points.1
+            mouth.side == side && opens(route, mouth) && mouth.points.0 <= k && k < mouth.points.1
         })
+    };
+    // Where an asphalt road crosses the route's track, or the route
+    // turns onto it from a track, its asphalt across the band.
+    let paved_over = paved_across(route);
+    let drawn = |k: usize| match paved_over.get(&k) {
+        Some(pieces) if pieces.iter().filter(|paved| **paved).count() * 2 >= pieces.len() => {
+            Surface::Paved
+        }
+        _ => surface(k),
     };
     // The shoulders: gravel beside asphalt, and grass in it beside a
     // single lane, which is mown less often than it is driven on; beside
     // a track, what the track is made of, a little darker, down to the
     // ground.
     let shoulder = |k: usize| route.shoulder_at(k);
-    let beside = |k: usize| match surface(k) {
+    let beside = |k: usize| match drawn(k) {
         Surface::Paved if kind(k) == Profile::Single => mix(verge, grass, 0.45),
-        Surface::Paved => verge,
-        Surface::Gravel => brighten(stones, 0.88),
-        Surface::Track | Surface::Path => mix(earth, grass, 0.5),
+        surface => verge_of(surface, route.climate),
     };
     for side in [-1.0f32, 1.0] {
         // From so far to so far beyond the edge of the road, on that
@@ -1002,14 +1134,16 @@ pub fn road(route: &Route) -> FlatMesh {
             );
         }
     }
-    band_by(
+    band_in_pieces(
         &mut m,
         &points,
         route.closed,
         |k| (-half(k), half(k)),
         [0.04, 0.04],
-        |k| {
+        &paved_over,
+        |k, paved| {
             let made_of = match surface(k) {
+                _ if paved == Some(true) => asphalt,
                 Surface::Paved => asphalt,
                 Surface::Gravel => stones,
                 Surface::Track | Surface::Path => earth,
@@ -1080,16 +1214,76 @@ pub fn road(route: &Route) -> FlatMesh {
         |k| (lined(k) && two_lanes(k) && k % 3 == 0).then_some(paint),
     );
     // Between the wheels of a track, grass.
-    band(
+    band_in_pieces(
         &mut m,
         &points,
         route.closed,
-        -0.3,
-        0.3,
+        |_| (-0.3, 0.3),
         [0.055, 0.055],
-        |k| (surface(k) == Surface::Track).then_some(brighten(grass, 0.95)),
+        &paved_over,
+        |k, paved| {
+            (surface(k) == Surface::Track && paved != Some(true)).then_some(brighten(grass, 0.95))
+        },
     );
     m
+}
+
+/// Whether the route's road opens what lies beside it to a way that
+/// meets it (`open_mouth` fills the gap): to a road always; to a track or
+/// a path where the route is no asphalt, which they then join with
+/// nothing between.
+pub fn opens(route: &Route, mouth: &Mouth) -> bool {
+    match route.ways[mouth.way].kind {
+        Way::ROAD => true,
+        Way::TRACK | Way::PATH => {
+            route.surfaces[mouth.index.min(route.surfaces.len() - 1)] != Surface::Paved
+        }
+        _ => false,
+    }
+}
+
+/// What lies beside a road made of `surface`: gravel beside asphalt,
+/// its stones a little darker beside stones, earth and grass beside a
+/// track or a path.
+fn verge_of(surface: Surface, climate: Climate) -> [f32; 4] {
+    match surface {
+        Surface::Paved => rgb(VERGE),
+        Surface::Gravel => brighten(rgb(STONES), 0.88),
+        Surface::Track | Surface::Path => mix(rgb(EARTH), rgb(grass_of(climate)), 0.5),
+    }
+}
+
+/// The bank down to the ground of a way that stands above it: as the
+/// route's road's, beside the same.
+pub fn way_bank(way: &Way, climate: Climate) -> [f32; 4] {
+    mix(
+        verge_of(way.surface(), climate),
+        rgb(grass_of(climate)),
+        0.6,
+    )
+}
+
+/// The grass in the middle of a track, and beside a single lane.
+fn grass_of(climate: Climate) -> u32 {
+    if climate == Climate::Mediterranean {
+        0xa9a763
+    } else {
+        0x86a651
+    }
+}
+
+/// What a way is drawn in: what the route's road is drawn in where it is
+/// made of the same, so that where they meet one is the other.
+pub fn way_color(way: &Way) -> [f32; 4] {
+    match way.kind {
+        Way::ROAD | Way::TRACK | Way::PATH => rgb(match way.surface() {
+            Surface::Paved => ASPHALT,
+            Surface::Gravel => STONES,
+            Surface::Track | Surface::Path => EARTH,
+        }),
+        Way::MOTORWAY => rgb(0x6c6b6e),
+        _ => rgb(0x5b90b4),
+    }
 }
 
 /// How high above the ground each kind of way lies. No two alike: where
@@ -1107,6 +1301,9 @@ pub fn lift_of(kind: u8) -> f32 {
 /// The asphalt of the route's road, and the gravel of its shoulders; the
 /// kerbs and the pavements of a street.
 pub const ASPHALT: u32 = 0x6a6661;
+/// The stones of a stony road, and the earth of a track or a path.
+pub const STONES: u32 = 0xb3a88f;
+pub const EARTH: u32 = 0xa08a66;
 pub const VERGE: u32 = 0xa39a7c;
 pub const KERB: u32 = 0xd2ccbe;
 pub const PAVEMENT: u32 = 0xb9b1a2;
@@ -1212,8 +1409,8 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
 /// Over how far a way comes to the height of the road it opens onto.
 const MEETS_M: f32 = 25.0;
 
-/// What the side of a way that stands above the ground is: a bank of
-/// earth and grass down to it.
+/// What the side of a railway's bed that stands above the ground is: a
+/// bank of earth and grass down to it.
 pub(crate) const BANK: u32 = 0x7d8150;
 
 /// The other roads, the tracks, the paths and the streams, laid on the
@@ -1260,19 +1457,14 @@ pub fn ways(route: &Route) -> FlatMesh {
         route.half_width_at(k) + route.shoulder_at(k) + more - d
     };
     let on_ground = |p: Vec2, lift: f32| Vec3::new(p.x, g.height(p.x, p.y) + lift, p.y);
+    let grass = brighten(rgb(grass_of(route.climate)), 0.95);
     // How high each way's ends are drawn, for the patches where they meet.
     let mut ends: HashMap<(usize, bool), f32> = HashMap::new();
     for (n, way) in route.ways.iter().enumerate() {
         let stream = way.kind == Way::STREAM;
         let lift = lift_of(way.kind);
-        let color = match way.kind {
-            // The same asphalt as the route's road: where they join, one road.
-            Way::ROAD => rgb(ASPHALT),
-            Way::MOTORWAY => rgb(0x6c6b6e),
-            Way::TRACK => rgb(0xb8a17b),
-            Way::PATH => rgb(0xa9946f),
-            _ => rgb(0x5b90b4),
-        };
+        // As the route's road made of the same: where they join, one road.
+        let (color, bank) = (way_color(way), way_bank(way, route.climate));
         // Every few metres, at the height it is made at.
         let points = way_line(route, way);
         if let (Some(first), Some(last)) = (points.first(), points.last()) {
@@ -1436,16 +1628,34 @@ pub fn ways(route: &Route) -> FlatMesh {
                         foot(b, outward[k + 1]),
                         foot(a, outward[k]),
                         Vec3::Y,
-                        rgb(BANK),
+                        bank,
                     );
                 }
             }
-            if way.kind != Way::ROAD {
+            // Between the wheels of a track, grass, as on the route's.
+            if way.kind == Way::TRACK && way.surface() == Surface::Track {
+                let strip: Vec<(Vec3, Vec3)> = edges
+                    .iter()
+                    .map(|(l, r)| {
+                        let middle = (*l + *r) / 2.0 + Vec3::Y * 0.015;
+                        let across = (*r - *l).normalize_or_zero() * 0.3;
+                        (middle - across, middle + across)
+                    })
+                    .collect();
+                for pair in strip.windows(2) {
+                    m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, grass);
+                }
+            }
+            if way.kind != Way::ROAD && !path_like {
                 continue;
             }
             // Dashes in the middle of a road that has two lanes and the
             // width for them.
-            if way.lanes.is_some_and(|lanes| lanes >= 2) && way.width >= 5.0 {
+            if way.kind == Way::ROAD
+                && way.surface() == Surface::Paved
+                && way.lanes.is_some_and(|lanes| lanes >= 2)
+                && way.width >= 5.0
+            {
                 for k in (0..count - 1).step_by(3) {
                     let (a, b) = (ground_of(stretch[k]), ground_of(stretch[k + 1]));
                     let (ya, yb) = (stretch[k].y, stretch[k + 1].y);
@@ -1464,7 +1674,8 @@ pub fn ways(route: &Route) -> FlatMesh {
                     );
                 }
             }
-            // Where the road cut another road, its mouth.
+            // Where the road cut another road, its mouth; a track's or a
+            // path's where the route is no asphalt.
             for (end, cut) in [(0, cuts[0]), (count - 1, cuts[1])] {
                 let throat =
                     |mouth: &&Mouth| Vec2::from(mouth.throat).distance(ground_of(stretch[end]));
@@ -1473,7 +1684,9 @@ pub fn ways(route: &Route) -> FlatMesh {
                     .iter()
                     .filter(|mouth| mouth.way == n)
                     .min_by(|a, b| throat(a).total_cmp(&throat(b)));
-                if let Some(mouth) = nearest.filter(|mouth| cut && throat(mouth) < 4.0) {
+                if let Some(mouth) =
+                    nearest.filter(|mouth| cut && throat(mouth) < 4.0 && opens(route, mouth))
+                {
                     open_mouth(&mut m, route, mouth, edges[end], color);
                 }
             }
@@ -1575,12 +1788,7 @@ pub fn patches(m: &mut FlatMesh, route: &Route, ends_at: &HashMap<(usize, bool),
                 continue;
             }
             let (radius, lift) = (way.width / 2.0, lift_of(way.kind));
-            let color = match way.kind {
-                Way::ROAD => rgb(ASPHALT),
-                Way::MOTORWAY => rgb(0x6c6b6e),
-                Way::TRACK => rgb(0xb8a17b),
-                _ => rgb(0xa9946f),
-            };
+            let color = way_color(way);
             let y = ends_at
                 .get(&(n, last))
                 .copied()
@@ -3693,6 +3901,14 @@ pub mod tests {
         let line: Vec<String> = (0..25)
             .map(|k| format!("[{},{},{}]", 10 + k * 4, 40, (10 + k * 4) as f32 * 0.12))
             .collect();
+        // Its ways, unless `more` says others.
+        let roads = if more.contains(r#""roads":"#) {
+            ""
+        } else {
+            r#""roads":[{"kind":2,"width":3,"points":[[5,70],[60,75],[115,60]]},
+                        {"kind":0,"width":5,"points":[[60,5],[60,30]],"heights":[9,10]},
+                        {"kind":4,"width":2,"points":[[0,20],[40,25]]}],"#
+        };
         let json = format!(
             r#"{{"format":1,"name":"Essai",{more}"closed":false,"length":96,"climb":11,"base":50,
                "line":[{}],
@@ -3701,9 +3917,7 @@ pub mod tests {
                             [2,18,[[50,55],[70,55],[70,65],[50,65]]],
                             [1,5,[[80,10],[100,10],[100,14],[86,14],[86,30],[80,30]]]],
                "trees":[[15,60,12,0],[25,62,14,1],[35,64,4,2],[45,66,4,3],[110,70,18,0]],
-               "roads":[{{"kind":2,"width":3,"points":[[5,70],[60,75],[115,60]]}},
-                        {{"kind":0,"width":5,"points":[[60,5],[60,30]],"heights":[9,10]}},
-                        {{"kind":4,"width":2,"points":[[0,20],[40,25]]}}],
+               {roads}
                "landmarks":[{{"kind":"pylon","x":100,"z":60,"height":27}},{{"kind":"water_tower","x":10,"z":10,"height":30}},
                             {{"kind":"steeple","x":48,"z":60,"height":22}},{{"kind":"cross","x":70,"z":36,"height":3}},
                             {{"kind":"chimney","x":90,"z":40,"height":12}},{{"kind":"antenna","x":5,"z":5,"height":20}}],
@@ -4176,6 +4390,7 @@ pub mod tests {
             oneway: 0,
             street: false,
             foot: false,
+            surface: None,
         };
         // A road along z = 62, a path across it; a track that comes onto
         // the route's road (along x, at z = 40) at a slant.
@@ -4191,7 +4406,7 @@ pub mod tests {
                 .flat_map(|(corners, _)| corners)
                 .collect()
         };
-        let path = corners(0xa9946f);
+        let path = corners(EARTH);
         assert!(path.iter().any(|p| p.z < 59.0) && path.iter().any(|p| p.z > 65.0));
         for p in &path {
             assert!((p.z - 62.0).abs() >= 2.7, "the path on the road at {p}");
@@ -4199,7 +4414,7 @@ pub mod tests {
         // Nothing of the track on the route's road or its shoulder: it
         // stops square to their edge.
         let line = Line::of(&route);
-        let track = corners(0xb8a17b);
+        let track = corners(EARTH);
         assert!(!track.is_empty());
         for p in &track {
             let (d, k, _) = line.off(p.x, p.z).unwrap();
@@ -4305,7 +4520,7 @@ pub mod tests {
         // The band is drawn level across, at those heights, with banks
         // where it stands above the ground.
         let drawn = ways(&route);
-        let track_color = rgb(0xb8a17b);
+        let track_color = rgb(EARTH);
         let mut level = 0;
         for (corners, color) in drawn.faces() {
             if same(color, track_color) {
@@ -4318,7 +4533,8 @@ pub mod tests {
             }
         }
         assert!(level > 0);
-        assert!(drawn.faces().any(|(_, color)| same(color, rgb(BANK))));
+        let bank = way_bank(track, route.climate);
+        assert!(drawn.faces().any(|(_, color)| same(color, bank)));
     }
 
     #[test]
@@ -4405,12 +4621,12 @@ pub mod tests {
             let k = at_x(&route, x);
             route.half_width_at(k) + route.shoulder_at(k)
         };
-        let (north, south) = closest(0xa9946f, 60.0);
+        let (north, south) = closest(EARTH, 60.0);
         assert_eq!(north, f32::MAX);
         assert!((south - kept(60.0)).abs() < 0.05, "{south}");
         assert!((kept(60.0) - rustine_world::WALLS_M).abs() < 0.02);
         let bend = route.line[at_x(&route, -250.0)][1];
-        let (north, south) = closest(0xb8a17b, -250.0);
+        let (north, south) = closest(EARTH, -250.0);
         assert!((north + bend - kept(-250.0)).abs() < 0.3, "{north}");
         assert!((south - bend - kept(-250.0)).abs() < 0.3, "{south}");
     }
@@ -4484,6 +4700,102 @@ pub mod tests {
         assert!(mixed.triangle_count() > drawn.triangle_count());
         assert_eq!(route.surface(20.0), Surface::Paved);
         assert_eq!(route.surface(80.0), Surface::Track);
+    }
+
+    #[test]
+    fn an_asphalt_road_is_not_cut_by_a_track() {
+        // The made-up road is of stones all along, and a road of asphalt
+        // crosses it at x = 50: its five metres of the band are asphalt,
+        // and not much more.
+        let asphalt_at = |route: &Route| {
+            let mut at: Vec<f32> = paved_across(route)
+                .into_iter()
+                .flat_map(|(k, pieces)| {
+                    let count = pieces.len() as f32;
+                    pieces
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, paved)| *paved)
+                        .map(move |(piece, _)| {
+                            route.line[k][0] + (piece as f32 + 0.5) / count * route.step()
+                        })
+                })
+                .collect();
+            at.sort_by(f32::total_cmp);
+            at
+        };
+        let crossed = made_up_with(
+            r#""surfaces":[[0,1]],"roads":[{"kind":0,"width":5,"points":[[50,5],[50,75]]}],"#,
+        );
+        assert_eq!(crossed.mouths.len(), 2);
+        assert_eq!(asphalt_at(&crossed), [47.5, 48.5, 49.5, 50.5, 51.5, 52.5]);
+        // One that ends at the stones leaves them whole.
+        let ending = made_up_with(
+            r#""surfaces":[[0,1]],"roads":[{"kind":0,"width":5,"points":[[50,5],[50,40]]}],"#,
+        );
+        assert_eq!(ending.mouths.len(), 1);
+        assert!(asphalt_at(&ending).is_empty());
+        // Unless the route goes on along it: the route's own asphalt
+        // starts eight metres after it, as the data have it, and the band
+        // is asphalt from the road on.
+        let turning = made_up_with(
+            r#""surfaces":[[0,1],[12,0]],"roads":[{"kind":0,"width":5,"points":[[50,5],[50,40]]}],"#,
+        );
+        let at = asphalt_at(&turning);
+        assert_eq!((at.len(), at[0], at[at.len() - 1]), (11, 47.5, 57.5));
+        // And the band is drawn so: asphalt across it, and only there.
+        let asphalt_across = |route: &Route| -> Vec<f32> {
+            road(route)
+                .faces()
+                .filter(|(_, color)| {
+                    (0..3)
+                        .all(|c| (color[c] - rgb(ASPHALT)[c]).abs() < 0.03 * rgb(ASPHALT)[c] + 1e-3)
+                })
+                .map(|(corners, _)| (corners[0].x + corners[1].x + corners[2].x) / 3.0)
+                .collect()
+        };
+        let across = asphalt_across(&crossed);
+        assert!(
+            !across.is_empty() && across.iter().all(|x| (47.0..=53.0).contains(x)),
+            "{across:?}"
+        );
+        assert!(asphalt_across(&made_up_with(r#""surfaces":[[0,1]],"#)).is_empty());
+    }
+
+    #[test]
+    fn a_track_joins_a_route_of_stones_with_nothing_between() {
+        // A track comes down to the made-up road, of stones here, and
+        // ends on its middle at x = 50: no shoulder of the road across its
+        // mouth, and its earth up to the edge of the road's stones.
+        let route = made_up_with(
+            r#""surfaces":[[0,1]],"roads":[{"kind":2,"width":3,"points":[[50,5],[50,40]]}],"#,
+        );
+        let [mouth] = &route.mouths[..] else {
+            panic!("{:?}", route.mouths)
+        };
+        assert!(opens(&route, mouth));
+        let shoulder = brighten(rgb(STONES), 0.88);
+        let middle = |corners: [Vec3; 3]| (corners[0] + corners[1] + corners[2]) / 3.0;
+        let across: Vec<Vec3> = road(&route)
+            .faces()
+            .filter(|(_, color)| same(*color, shoulder))
+            .map(|(corners, _)| middle(corners))
+            .filter(|p| p.z < 40.0 && (p.x - 50.0).abs() < 3.0)
+            .collect();
+        assert!(across.is_empty(), "{across:?}");
+        let edge = route.half_width_at(mouth.index);
+        let nearest = ways(&route)
+            .faces()
+            .filter(|(_, color)| same(*color, rgb(EARTH)))
+            .flat_map(|(corners, _)| corners)
+            .filter(|p| (p.x - 50.0).abs() < 1.0)
+            .map(|p| 40.0 - p.z)
+            .fold(f32::MAX, f32::min);
+        assert!((nearest - edge).abs() < 0.05, "{nearest}");
+        // On asphalt, the shoulder is the road's, and the track stops
+        // beyond it.
+        let paved = made_up_with(r#""roads":[{"kind":2,"width":3,"points":[[50,5],[50,40]]}],"#);
+        assert!(!opens(&paved, &paved.mouths[0]));
     }
 
     #[test]

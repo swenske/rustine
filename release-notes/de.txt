@@ -1,3 +1,2 @@
-Gemeinsam fahren läuft flüssiger: Die anderen fahren ohne Ruckeln, erscheinen im Streckenprofil, und die Flagge ihres Landes steht bei ihrem Namen.
-Der Radfahrer legt sich in die Kurven; größere Karte und Fahrerliste; ein roter Punkt zeigt Neues; das Portal zählt die gefahrenen Runden.
-Mails werden gebündelt, nur eine pro Kudos, in den Farben der Website. Behoben: die Zahl bei Community, die nicht verschwand.
+Kreuzungen sind besser gezeichnet: Wege schließen lückenlos an die Strecke an, und ein Weg aus demselben Belag wie die Strecke sieht aus wie sie, man errät nicht mehr, wo sie abbiegt.
+Behoben: ein Gehweg quer über eine Straße, ein Weg, der eine asphaltierte Straße durchschnitt oder auf sie überlief.

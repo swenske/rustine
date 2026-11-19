@@ -1,3 +1,2 @@
-Riding together is smoother: the others move on without jerks, show on the route's profile, and their country's flag goes with their name.
-The rider leans into bends; bigger map and list of riders; a red dot shows what is new; the gantry counts the laps done.
-Mails are grouped, only one per kudos, in the website's colours. Fixed: the Community count that did not go away.
+Junctions are drawn better: tracks join the route without gaps, and a track made of the same as the route looks like it, so where it turns no longer shows.
+Fixed: a pavement across a street, a track cutting across a tarmac road or spilling onto it.

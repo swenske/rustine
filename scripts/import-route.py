@@ -1756,7 +1756,8 @@ ridden = set(along_road)
 for n, road in enumerate(roads_known):
     kind = road["kind"]
     if kind is None or road["above"] < 0: continue                      # what goes through a tunnel is not seen
-    width = float(road["width"] or {0: 5.0, 1: 8.0, 2: 3.0, 3: 1.2}[kind])
+    # A track of stones as wide as the route's road of stones, one of earth as its track: where they meet, one road.
+    width = float(road["width"] or (2 * HALF[GRAVEL] if kind == 2 and road["surface"] == GRAVEL else {0: 5.0, 1: 8.0, 2: 3.0, 3: 1.2}[kind]))
     own = road["above"] > 0 and all(p[2] is not None for p in road["points"])     # a bridge: its own heights, not the ground's
     # Every four metres, with its height: is the road under the route there?
     dense = [road["points"][0]]
@@ -1801,6 +1802,9 @@ for n, road in enumerate(roads_known):
         if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
         way = {"kind": kind, "width": width, "points": [[round(p[0], 1), round(p[1], 1)] for p in piece]}
         if own_heights: way["heights"] = [round(h - BASE, 2) for h in own_heights]
+        # What it is made of, where that is not what its kind says (a road asphalt, a track earth, a path a path): a
+        # game draws it as the route's road made of the same. Games up to 0.41 draw it by its kind.
+        if road["surface"] != {0: PAVED, 1: PAVED, 2: TRACK, 3: PATH}[kind]: way["surface"] = road["surface"]
         if kind < 2:
             # What is known of a road, and only that: a game takes the rest as it always did.
             if road["lanes"]: way["lanes"] = int(road["lanes"])

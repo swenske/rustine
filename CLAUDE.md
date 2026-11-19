@@ -129,6 +129,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   onto it. A route may say where its railways run (`Railway`: tracks,
   electrified, heights on a bridge; `Rails` keeps trees, fields and
   animals off them, `Route::by_a_railway`) and its cemeteries' outlines.
+  A way says what it is made of where its kind does not (`Way::surface`:
+  a track of stones, as wide as the route's road of stones, a path of
+  asphalt), and is drawn as the route's road made of the same
+  (`route::way_color`, a track's grass in its middle).
   A new thing a file may say is optional, and a
   file that does not say it is read, drawn and ridden exactly as before.
 - `crates/net`: API types and the rules both sides enforce (user names,
@@ -388,7 +392,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a road whose lines go on along another way, or onto one, the lines are
   that road's and the route's own stop at the mouth (`turning_off`). A track or a path stops at the edge of the route's road and of
   the other roads, square to the edge, and goes on beyond them; nothing
-  of it lies on a road. Power lines are cut where they leave the world, hang from
+  of it lies on a road. Where the route is no asphalt, it joins the
+  route's own track or stones with nothing between (`route::opens`: no
+  shoulder across its mouth); a road of asphalt that crosses them, or
+  that the route turns onto from them, is cut by nothing: its asphalt
+  goes on across the route's band (`paved_across`). Power lines are cut where they leave the world, hang from
   pylons whose arms are across the line, sag between them and keep clear
   of the ground; a pylon the data leaves out is never set on a road, and
   one the data has whose legs would stand on the rider's road is moved

@@ -460,6 +460,23 @@ pub struct Way {
     /// A street for people on foot: no cars.
     #[serde(default)]
     pub foot: bool,
+    /// What it is made of, when the file says (`Surface`'s codes, as the
+    /// route's): a track of stones, a path of asphalt. Unsaid, a road is
+    /// asphalt, a track earth and a path a path.
+    #[serde(default)]
+    pub surface: Option<u8>,
+}
+
+impl Way {
+    /// What it is made of.
+    pub fn surface(&self) -> Surface {
+        match (self.surface, self.kind) {
+            (Some(code), _) => Surface::from_code(code),
+            (None, Way::TRACK) => Surface::Track,
+            (None, Way::PATH) => Surface::Path,
+            (None, _) => Surface::Paved,
+        }
+    }
 }
 
 /// A railway: its line, how many tracks it has, whether it is

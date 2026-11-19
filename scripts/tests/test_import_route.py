@@ -179,6 +179,11 @@ class TheImporter(unittest.TestCase):
         for way in self.route["roads"]:
             if way["kind"] >= TRACK: self.assertFalse({"lanes", "oneway", "street", "foot"} & set(way))
             self.assertNotIn("foot", way)
+        # A track of stones says so, and is as wide as the route's road of stones; one of earth and a path say
+        # nothing of what they are made of, nor does a road of asphalt.
+        stony = ways[(200.0, 60.0)]
+        self.assertEqual((stony["kind"], stony["width"], stony.get("surface")), (TRACK, 3.8, 1))
+        self.assertEqual([way for way in self.route["roads"] if "surface" in way], [stony])
 
     def test_side_roads_reach_the_asphalt(self):
         # A way that comes to the road ends on it, not a few metres short of it: the road that leaves at a
