@@ -99,7 +99,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   does not answer, the route goes without and the next import asks
   again. In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
-  the year it was built (the Catastro's). Railways in
+  the year it was built (the Catastro's); its roof's colour is the
+  PNOA's orthophotos', put right as in France. Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain).
   Within 60 m of the road in France, the trees are those the LiDAR HD
   saw (its height of what stands on the ground, a metre a pixel, in

@@ -246,8 +246,9 @@ route:
 
 - in France, the mapping agency's data (IGN: RGE ALTI, LiDAR HD, BD TOPO,
   BD ORTHO, the Registre parcellaire graphique; Licence Ouverte 2.0);
-- in Spain, the relief of the Instituto Geográfico Nacional (MDT05, CC BY
-  4.0 scne.es), the use of every parcel of land (SIGPAC), the buildings and
+- in Spain, the relief and the orthophotos of the Instituto Geográfico
+  Nacional (MDT05, PNOA: the colour of the roofs; CC BY 4.0 scne.es), the
+  use of every parcel of land (SIGPAC), the buildings and
   their parts, floors and years, and the pools (Catastro; not in the Basque
   Country nor in Navarre), and
   OpenStreetMap for roads, streams and names (ODbL: a route made with it is

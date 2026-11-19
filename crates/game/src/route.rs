@@ -2457,11 +2457,18 @@ pub fn building(
                 .or_else(|| roof_of(style.roof, n))
                 .unwrap_or(roof),
         )
-    } else if dated && (1..1940).contains(&style.year) && chance(n, 35) < 0.55 {
-        (
-            pick(&[0xc9a77c, 0xbf9b6f, 0xd2b48a, 0xb89470, 0xc2a580], 36),
-            roof,
-        )
+    } else if south && b.0 == Building::HOUSE {
+        // The colour of its roof as it was seen, and the bare stone of
+        // many an old house.
+        let roof = style.roof_color.map(rgb).unwrap_or(roof);
+        if dated && (1..1940).contains(&style.year) && chance(n, 35) < 0.55 {
+            (
+                pick(&[0xc9a77c, 0xbf9b6f, 0xd2b48a, 0xb89470, 0xc2a580], 36),
+                roof,
+            )
+        } else {
+            (walls, roof)
+        }
     } else {
         (walls, roof)
     };

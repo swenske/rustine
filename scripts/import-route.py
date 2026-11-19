@@ -24,6 +24,7 @@ In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 In Spain (the peninsula and the Balearic Islands):
 - the relief: the MDT05 of the Instituto Geográfico Nacional (CC BY 4.0 scne.es), 5 m; the sea is where it is 0;
 - SIGPAC (FEGA): every parcel of land and what it is used for;
+- the PNOA's orthophotos (CC BY 4.0 scne.es), where there are buildings: the colour of their roofs;
 - the Catastro: buildings, their parts and the floors of each, the year they were built, and the pools (not in
   the Basque Country nor in Navarre, which keep their own);
 - OpenStreetMap (ODbL): roads, tracks and paths, railways, streams, beaches, power lines, cemeteries, the names of
@@ -622,7 +623,7 @@ class Spain:
     """The Instituto Geográfico Nacional, SIGPAC, the Catastro and OpenStreetMap."""
     code, climate, sea = "es", "mediterranean", True
     wood = (5.0, 5.0)
-    sources = ["Obra derivada de MDT05 CC-BY 4.0 scne.es · Catastro · SIGPAC (FEGA) · © OpenStreetMap (ODbL)"]
+    sources = ["Obra derivada de MDT05 y PNOA CC-BY 4.0 scne.es · Catastro · SIGPAC (FEGA) · © OpenStreetMap (ODbL)"]
     ZOOM = 14                # of the SIGPAC tiles: some 1.8 km each
     # What SIGPAC says a parcel is used for, and what covers it. Roads (CA) are left as they are.
     USES = {"TA": (CROP, 0), "TH": (CROP, 4), "IV": (CROP, 9),
@@ -721,7 +722,22 @@ class Spain:
 
     def overpass(self, whats, around): return overpass(whats, around)
 
-    def orthophoto(self, e, n): return None              # the PNOA's, some day
+    ORTHO_M = 1000                                       # an orthophoto tile is a square kilometre, at a metre a pixel
+
+    def orthophoto(self, e, n):
+        """The PNOA's orthophoto of the square kilometre whose south-west corner is (e, n), in the metres of the UTM
+        zone: (width, height, RGB bytes from the north-west corner), fetched once into the cache."""
+        os.makedirs(f"{cache}/ortho", exist_ok=True)
+        path = f"{cache}/ortho/{e}_{n}.tif"
+        if not os.path.exists(path):
+            side = self.ORTHO_M
+            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": "OI.OrthoimageCoverage", "STYLES": "",
+                 "CRS": f"EPSG:{25800 + self.zone}", "BBOX": f"{e},{n},{e + side},{n + side}", "WIDTH": str(side), "HEIGHT": str(side),
+                 "FORMAT": "image/tiff"}
+            data = get("https://www.ign.es/wms-inspire/pnoa-ma?" + urllib.parse.urlencode(q))
+            if data[:4] not in (b"II*\x00", b"MM\x00*"): sys.exit(f"the orthophoto: not the image asked for: {data[:200]!r}")
+            open(path, "wb").write(data)
+        return tiff_rgb(open(path, "rb").read())
 
     def fetch_more(self, bbox, around):
         """What caches made before railways and cemeteries were read lack: they are asked for apart."""
