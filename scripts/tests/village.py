@@ -187,6 +187,17 @@ MOTORWAY = [(f"motorway {x} {k}", "Type autoroutier", piece,
              {"nombre_de_voies": 2, "largeur_de_chaussee": 10.5, "urbain": False, "importance": "1", "sens_de_circulation": "Sens direct",
               "position_par_rapport_au_sol": "1" if piece[0][1] in (-5, 20) and piece[-1][1] in (-5, 20) else "0"})
             for x, south in zip(MOTORWAY_X, (True, False)) for k, piece in enumerate(carriageway(x, south))]
+# A roundabout north of the village's road, in four pieces of ring, and a road from it to the village's (with
+# `roundabout`).
+ROUNDABOUT, ROUNDABOUT_R = (150.0, -70.0), 12.0
+def ring_piece(q):
+    return [(ROUNDABOUT[0] + ROUNDABOUT_R * math.cos((q + t / 6) * math.pi / 2),
+             ROUNDABOUT[1] + ROUNDABOUT_R * math.sin((q + t / 6) * math.pi / 2)) for t in range(7)]
+RING = [(f"ring {q}", "Rond-point", ring_piece(q),
+         {"nombre_de_voies": 2, "largeur_de_chaussee": 7.0, "urbain": False, "importance": "4", "sens_de_circulation": "Sens direct"})
+        for q in range(4)] + [
+       ("to the ring", "Route à 1 chaussée", [(150, -2), (150, -30), (150, -58)],
+        {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"})]
 # The heights the data give a road's points: the ground's, but where they are said here (-1000: not known).
 HEIGHTS = {"tunnel": -1000.0, "bridge": -1000.0, "culvert": -1000.0, "footbridge": -1000.0, "footbridge beyond": -1000.0}
 STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)]
@@ -315,11 +326,11 @@ def looks(n):
             "altitude_minimale_toit": gutter, "altitude_maximale_toit": round(gutter + rise, 1)}
 
 
-def layers(motorway=False):
+def layers(motorway=False, roundabout=False):
     return {
         "route": [feature({"nature": nature, "etat_de_l_objet": "En service", "position_par_rapport_au_sol": "0", **properties},
                           "LineString", [lambert(x, z) + [HEIGHTS.get(name, round(ground(x, z), 2))] for x, z in points])
-                  for name, nature, points, properties in ROADS + (MOTORWAY if motorway else [])],
+                  for name, nature, points, properties in ROADS + (MOTORWAY if motorway else []) + (RING if roundabout else [])],
         "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height, **looks(n)}, ring)
                      for n, (ring, nature, usage, height) in enumerate(BUILDINGS)],
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
@@ -389,10 +400,11 @@ def orthophoto(e, n):
     return head + struct.pack("<I", 0) + bytes(pixels)
 
 
-def build(directory, motorway=False, spur=False, sunken=False, embankment_=False):
+def build(directory, motorway=False, spur=False, sunken=False, embankment_=False, roundabout=False):
     """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village;
     with `spur`, the track goes out and back on itself once; with `sunken`, the single lane runs in a sunken lane;
-    with `embankment_`, the single track runs on an embankment."""
+    with `embankment_`, the single track runs on an embankment; with `roundabout`, a roundabout stands north of the
+    village's road."""
     cache = os.path.join(directory, "cache")
     os.makedirs(cache, exist_ok=True)
     w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
@@ -447,7 +459,7 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
                     x = e + c + 0.5 - E0
                     ground_seen.append(round(land(x, z), 2) if abs(x) < HALF_X and abs(z) < HALF_Z else -9999.0)
             write(os.path.join("lidar", f"mnt-{e}_{n}.bil"), ground_seen.tobytes(), "wb")
-    for name, features in layers(motorway).items(): write(f"{name}.json", json.dumps(features))
+    for name, features in layers(motorway, roundabout).items(): write(f"{name}.json", json.dumps(features))
     os.makedirs(os.path.join(cache, "ortho"), exist_ok=True)
     for e, n in orthophoto_squares():
         with open(os.path.join(cache, "ortho", f"{e}_{n}.tif"), "wb") as out: out.write(orthophoto(e, n))

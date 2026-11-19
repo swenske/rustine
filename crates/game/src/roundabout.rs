@@ -1,0 +1,553 @@
+//! Roundabouts (`rustine_world::Roundabout`): the island in the middle of
+//! their ring, behind a kerb, its apron of setts round a mound of grass;
+//! and where a road comes into the ring, the route's included, the line it
+//! gives way at, across the lanes that come in, and on its right the
+//! signs that say so: a roundabout ahead, give way.
+
+use std::f32::consts::TAU;
+
+use glam::{Quat, Vec2, Vec3};
+use rustine_world::{Cover, Houses, Line, Roundabout, Route, Way, Ways};
+
+use crate::geometry::{FlatMesh, rgb};
+use crate::life::{cover_at, facing};
+use crate::route::{KERB, grass_of, heading, lift_of, way_line};
+
+/// The paint of the lines on the road.
+const PAINT: u32 = 0xe8e2d2;
+/// The setts of an island's apron.
+const SETTS: u32 = 0x8f877b;
+/// How high an island's kerb stands above the ring.
+const KERB_UP_M: f32 = 0.15;
+/// How wide the apron of setts round an island is, where it is large.
+const APRON_M: f32 = 1.2;
+/// The smallest island drawn: a ring tighter than this is painted.
+const SMALLEST_M: f32 = 1.5;
+/// How far from the ring's outer edge the give-way line lies, and how
+/// deep and long its dashes are.
+const LINE_OUT_M: f32 = 0.4;
+const DASH_DEEP_M: f32 = 0.4;
+const DASH_M: f32 = 0.5;
+/// How far before the line the signs stand.
+const SIGN_BACK_M: f32 = 4.0;
+
+/// What the roundabouts of a route are drawn with: their islands, the
+/// lines of their entries and their signs.
+pub fn roundabouts(route: &Route) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    if route.roundabouts.is_empty() {
+        return m;
+    }
+    let (line, ways) = (Line::of(route), Ways::of(route));
+    let houses = Houses::of(&route.buildings);
+    // Where a sign may stand: beyond all that lies beside the route's
+    // road, off the other roads, the houses and the water.
+    let clear = |p: Vec2| {
+        line.off(p.x, p.y).is_none_or(|(d, k, _)| {
+            let beside = route.beside(k);
+            let taken = [
+                beside.edge + route.shoulder_at(k),
+                beside.walk.1,
+                beside.park.map_or(0.0, |park| park.1),
+            ]
+            .into_iter()
+            .fold(0.0, f32::max);
+            d > taken + 0.6
+        }) && !ways.within(p.x, p.y, |way| {
+            (way.kind != Way::STREAM).then_some(way.width / 2.0 + 0.6)
+        }) && !houses.within(p.x, p.y, 0.6)
+            && cover_at(route, p) != Some(Cover::Water)
+    };
+    for roundabout in &route.roundabouts {
+        let inner = island_radius(route, roundabout);
+        if inner >= SMALLEST_M {
+            island(&mut m, route, roundabout, inner);
+        }
+        for entry in entries(route, roundabout) {
+            give_way(&mut m, &entry);
+            if let Some((spot, turn)) = sign_spot(&entry, &clear) {
+                let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
+                signs(&mut m, foot, turn);
+            }
+        }
+    }
+    m
+}
+
+/// How far out from its middle a roundabout's island goes: to the inner
+/// edge of its ring, and short of the route's road where the route goes
+/// round closer.
+pub fn island_radius(route: &Route, roundabout: &Roundabout) -> f32 {
+    let middle = Vec2::from(roundabout.middle);
+    let mut inner = roundabout.radius - roundabout.width / 2.0;
+    let n = route.line.len();
+    let segments = if route.closed { n } else { n - 1 };
+    for k in 0..segments {
+        let (a, b) = (route.line[k], route.line[(k + 1) % n]);
+        let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+        if a.distance(middle) > roundabout.radius + roundabout.width + 10.0 {
+            continue;
+        }
+        let d = crate::route::to_segment(middle, a, b);
+        inner = inner.min(d - route.half_width_at(k).max(route.half_width_at((k + 1) % n)) - 0.4);
+    }
+    inner
+}
+
+/// The island: a kerb all round, an apron of setts inside it where it is
+/// large, and a mound of grass, all on the ground as it slopes.
+fn island(m: &mut FlatMesh, route: &Route, roundabout: &Roundabout, inner: f32) {
+    let middle = Vec2::from(roundabout.middle);
+    let g = &route.grid;
+    let sides = ((inner * 1.5).ceil() as usize).clamp(16, 48);
+    let road = |p: Vec2| g.height(p.x, p.y) + lift_of(Way::ROAD);
+    let around = |r: f32, s: usize| {
+        let a = s as f32 / sides as f32 * TAU;
+        middle + Vec2::new(a.cos(), a.sin()) * r
+    };
+    let mound = if inner > 4.0 { 0.5 } else { 0.15 };
+    let top = |p: Vec2| {
+        let r = (p.distance(middle) / inner).min(1.0);
+        road(p) + KERB_UP_M + mound * (1.0 - r * r)
+    };
+    let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+    let kerb = rgb(KERB);
+    let grass = rgb(grass_of(route.climate));
+    // The kerb, facing out.
+    for s in 0..sides {
+        let (a, b) = (around(inner, s), around(inner, s + 1));
+        let out = ((a + b) / 2.0 - middle).normalize_or(Vec2::X);
+        m.quad_facing(
+            at(a, road(a) - 0.05),
+            at(b, road(b) - 0.05),
+            at(b, top(b)),
+            at(a, top(a)),
+            Vec3::new(out.x, 0.0, out.y),
+            kerb,
+        );
+    }
+    // Rings inwards, then a fan to the middle.
+    let apron = if inner > 4.0 { inner - APRON_M } else { inner };
+    let mut rings = vec![(inner, rgb(SETTS)), (apron, grass)];
+    let more = ((apron / 2.5).ceil() as usize).clamp(1, 6);
+    rings.extend((1..more).map(|i| (apron * (1.0 - i as f32 / more as f32), grass)));
+    for pair in rings.windows(2) {
+        let ((outer, color), (within, _)) = (pair[0], pair[1]);
+        if outer - within < 1e-3 {
+            continue;
+        }
+        for s in 0..sides {
+            let (a, b) = (around(outer, s), around(outer, s + 1));
+            let (c, d) = (around(within, s + 1), around(within, s));
+            m.quad_facing(
+                at(a, top(a)),
+                at(b, top(b)),
+                at(c, top(c)),
+                at(d, top(d)),
+                Vec3::Y,
+                color,
+            );
+        }
+    }
+    let last = rings.last().map_or(apron, |ring| ring.0);
+    for s in 0..sides {
+        let (a, b) = (around(last, s), around(last, s + 1));
+        m.tri_facing(
+            at(middle, top(middle)),
+            at(a, top(a)),
+            at(b, top(b)),
+            Vec3::Y,
+            grass,
+        );
+    }
+}
+
+/// Where a road comes into a ring: the middle of its line there, the way
+/// it comes in (a unit vector), how far its line goes to the right of its
+/// middle and to the left (the lanes that come in), how high the road is
+/// there, and how far beyond its edge on the right its signs may stand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub at: Vec2,
+    pub comes: Vec2,
+    pub right: f32,
+    pub left: f32,
+    pub y: f32,
+    pub edge: f32,
+}
+
+/// Whether a way is a piece of a roundabout's ring: all of it on the ring.
+pub fn on_a_ring(roundabout: &Roundabout, way: &Way) -> bool {
+    let middle = Vec2::from(roundabout.middle);
+    way.points.iter().all(|p| {
+        (Vec2::from(*p).distance(middle) - roundabout.radius).abs() < roundabout.width / 2.0 + 1.5
+    })
+}
+
+/// The entries of a roundabout: the roads that end on its ring (but for
+/// those that go out only), and the route where it comes onto it.
+pub fn entries(route: &Route, roundabout: &Roundabout) -> Vec<Entry> {
+    let middle = Vec2::from(roundabout.middle);
+    let outer = roundabout.radius + roundabout.width / 2.0;
+    let mut found = Vec::new();
+    for way in &route.ways {
+        if way.kind != Way::ROAD || way.heights.is_some() || way.points.len() < 2 {
+            continue;
+        }
+        let points: Vec<Vec2> = way.points.iter().map(|p| Vec2::from(*p)).collect();
+        if on_a_ring(roundabout, way) {
+            continue;
+        }
+        let profile = way_line(route, way);
+        for (end, before, last) in [
+            (points[0], points[1], false),
+            (points[points.len() - 1], points[points.len() - 2], true),
+        ] {
+            let d = end.distance(middle);
+            if d > outer + 2.5 || d < roundabout.radius - roundabout.width {
+                continue;
+            }
+            // Traffic in the order of its points (1), against it (-1), or
+            // both ways.
+            let into_it = if last { 1 } else { -1 };
+            if way.oneway == -into_it {
+                continue;
+            }
+            let at = middle + (end - middle).normalize_or(Vec2::X) * (outer + LINE_OUT_M);
+            let comes = (end - before)
+                .normalize_or(middle - at)
+                .lerp((middle - at).normalize_or(Vec2::X), 0.5);
+            let comes = comes.normalize_or(Vec2::X);
+            let half = way.width / 2.0;
+            let y = profile
+                .iter()
+                .min_by(|a, b| {
+                    let d = |p: &&Vec3| Vec2::new(p.x, p.z).distance(at);
+                    d(a).total_cmp(&d(b))
+                })
+                .map_or(route.grid.height(at.x, at.y), |p| p.y)
+                + lift_of(Way::ROAD)
+                + 0.015;
+            found.push(Entry {
+                at,
+                comes,
+                right: half - 0.2,
+                left: if way.oneway == 0 { -0.15 } else { half - 0.2 },
+                y,
+                edge: half,
+            });
+        }
+    }
+    // The route: where its line crosses into the ring.
+    let n = route.line.len();
+    let segments = if route.closed { n } else { n - 1 };
+    let point = |k: usize| Vec2::new(route.line[k % n][0], route.line[k % n][1]);
+    for k in 0..segments {
+        let (a, b) = (point(k), point(k + 1));
+        let (da, db) = (a.distance(middle), b.distance(middle));
+        let ring = outer + LINE_OUT_M;
+        if !(da >= ring && db < ring) {
+            continue;
+        }
+        let t = (da - ring) / (da - db).max(1e-4);
+        let at = a.lerp(b, t);
+        let y = route.line[k][2] + (route.line[(k + 1) % n][2] - route.line[k][2]) * t + 0.055;
+        let half = route.half_width_at(k);
+        found.push(Entry {
+            at,
+            comes: heading(route, k),
+            right: half - 0.2,
+            left: -0.15,
+            y,
+            edge: half + route.shoulder_at(k),
+        });
+    }
+    found
+}
+
+/// The line an entry gives way at: dashes across the lanes that come in.
+fn give_way(m: &mut FlatMesh, entry: &Entry) {
+    let paint = rgb(PAINT);
+    let across = Vec2::new(-entry.comes.y, entry.comes.x);
+    let width = entry.right + entry.left;
+    if width < DASH_M {
+        return;
+    }
+    let dashes = ((width + DASH_M) / (2.0 * DASH_M)).floor().max(1.0) as usize;
+    let used = dashes as f32 * 2.0 * DASH_M - DASH_M;
+    let from = -entry.left + (width - used) / 2.0;
+    for i in 0..dashes {
+        let a = from + i as f32 * 2.0 * DASH_M;
+        let corner = |along: f32, out: f32| {
+            let p = entry.at + across * out - entry.comes * along;
+            Vec3::new(p.x, entry.y, p.y)
+        };
+        m.quad_facing(
+            corner(0.0, a),
+            corner(0.0, a + DASH_M),
+            corner(DASH_DEEP_M, a + DASH_M),
+            corner(DASH_DEEP_M, a),
+            Vec3::Y,
+            paint,
+        );
+    }
+}
+
+/// Where an entry's signs stand: on its right, a few metres before its
+/// line, beyond its edge and all beside it; turned to who comes. None
+/// where nothing is clear.
+fn sign_spot(entry: &Entry, clear: &dyn Fn(Vec2) -> bool) -> Option<(Vec2, f32)> {
+    let across = Vec2::new(-entry.comes.y, entry.comes.x);
+    for back in [
+        SIGN_BACK_M,
+        SIGN_BACK_M + 3.0,
+        SIGN_BACK_M + 6.0,
+        SIGN_BACK_M - 2.0,
+    ] {
+        for out in [1.0, 1.8, 2.8] {
+            let spot = entry.at - entry.comes * back + across * (entry.edge + out);
+            if clear(spot) && clear(spot + entry.comes * 0.4) && clear(spot - entry.comes * 0.4) {
+                let looks = (-entry.comes - across * 0.3).normalize_or(-entry.comes);
+                return Some((spot, facing(-looks)));
+            }
+        }
+    }
+    None
+}
+
+/// A post with a roundabout's two signs, one above the other: the
+/// triangle of a roundabout ahead (its three arrows going round), and
+/// below it the triangle upside down that says give way. Their faces turn
+/// to local +z, turned by `turn`; the post stands at `foot`, a little into
+/// the ground.
+pub fn signs(m: &mut FlatMesh, foot: Vec3, turn: f32) {
+    let pt = |x: f32, y: f32, z: f32| place(foot, turn, Vec3::new(x, y, z));
+    let out = Quat::from_rotation_y(turn) * Vec3::Z;
+    let (red, white, black, grey) = (rgb(SIGN_RED), rgb(SIGN_WHITE), rgb(0x1d1d1f), rgb(0x8c9196));
+    m.beam(pt(0.0, -0.3, -0.04), pt(0.0, 2.8, -0.04), 0.07, grey);
+    const SIDE: f32 = 0.8;
+    // A border of seven centimetres: the same middle, a smaller side.
+    let inside = SIDE - 0.07 * 6.0 / 3f32.sqrt();
+    for (y, up) in [(1.7, false), (2.4, true)] {
+        let tri = |m: &mut FlatMesh, side: f32, z: f32, toward: Vec3, color: [f32; 4]| {
+            let [a, b, c] = triangle(0.0, y, side, up);
+            m.tri_facing(
+                pt(a.x, a.y, z),
+                pt(b.x, b.y, z),
+                pt(c.x, c.y, z),
+                toward,
+                color,
+            );
+        };
+        tri(m, SIDE, -0.005, -out, grey);
+        tri(m, SIDE, 0.0, out, red);
+        tri(m, inside, 0.006, out, white);
+    }
+    // Three arrows going round, as who faces the sign sees them: the
+    // other way from the clock.
+    let (cx, cy, r) = (0.0, 2.38, 0.09);
+    let on = |a: f32, z: f32| pt(cx + r * a.cos(), cy + r * a.sin(), z);
+    for i in 0..3 {
+        let start = (90.0 + 120.0 * i as f32).to_radians();
+        let steps = 4;
+        let span = 75f32.to_radians();
+        for s in 0..steps {
+            let (a, b) = (
+                start + span * s as f32 / steps as f32,
+                start + span * (s + 1) as f32 / steps as f32,
+            );
+            m.beam(on(a, 0.012), on(b, 0.012), 0.022, black);
+        }
+        // Its head: a little triangle along the circle, where it ends.
+        let end = start + span;
+        let tangent = Vec2::new(-end.sin(), end.cos());
+        let normal = Vec2::new(end.cos(), end.sin());
+        let tip = Vec2::new(cx, cy) + normal * r + tangent * 0.045;
+        let base = Vec2::new(cx, cy) + normal * r;
+        let (l, rr) = (base + normal * 0.03, base - normal * 0.03);
+        m.tri_facing(
+            pt(tip.x, tip.y, 0.012),
+            pt(l.x, l.y, 0.012),
+            pt(rr.x, rr.y, 0.012),
+            out,
+            black,
+        );
+    }
+}
+
+/// The red and the white of a road sign.
+const SIGN_RED: u32 = 0xc2202b;
+const SIGN_WHITE: u32 = 0xf4f2ec;
+
+/// The corners of a triangle `side` metres a side round (x, y), its point
+/// up or down.
+pub fn triangle(x: f32, y: f32, side: f32, up: bool) -> [Vec2; 3] {
+    let h = side * 3f32.sqrt() / 2.0;
+    let (apex, base) = if up {
+        (y + h * 2.0 / 3.0, y - h / 3.0)
+    } else {
+        (y - h * 2.0 / 3.0, y + h / 3.0)
+    };
+    [
+        Vec2::new(x - side / 2.0, base),
+        Vec2::new(x + side / 2.0, base),
+        Vec2::new(x, apex),
+    ]
+}
+
+/// A point of a sign in its own frame (x across, y up, z out of its face),
+/// in the world's.
+fn place(foot: Vec3, turn: f32, p: Vec3) -> Vec3 {
+    foot + Quat::from_rotation_y(turn) * p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::route::{PAVEMENT, road};
+
+    /// A route that comes from the west along a road, goes round a
+    /// roundabout (its middle at (100, 60), twelve metres round, six wide)
+    /// with its island on its left, and leaves it east; a road comes into
+    /// the ring from the south, and the ring's other pieces are ways.
+    fn round_one() -> Route {
+        use base64::Engine;
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let (cx, cz, r) = (100.0f32, 60.0f32, 12.0f32);
+        let mut corners: Vec<Vec2> = vec![Vec2::new(10.0, 60.0), Vec2::new(cx - r - 6.0, 60.0)];
+        for i in 0..=12 {
+            let a = (180.0 + 15.0 * i as f32).to_radians();
+            corners.push(Vec2::new(cx + r * a.cos(), cz + r * a.sin()));
+        }
+        corners.extend([Vec2::new(cx + r + 6.0, 60.0), Vec2::new(190.0, 60.0)]);
+        let mut line = Vec::new();
+        let mut left = 0.0;
+        for pair in corners.windows(2) {
+            let length = pair[0].distance(pair[1]);
+            let mut d = left;
+            while d < length {
+                let p = pair[0].lerp(pair[1], d / length);
+                line.push(format!("[{},{},5]", p.x, p.y));
+                d += 4.0;
+            }
+            left = d - length;
+        }
+        let length = 4.0 * (line.len() - 1) as f32;
+        let ring: Vec<String> = (0..=24)
+            .map(|i| {
+                let a = (15.0 * i as f32).to_radians();
+                format!("[{},{}]", cx + r * a.cos(), cz + r * a.sin())
+            })
+            .collect();
+        let (nx, nz) = (20usize, 12usize);
+        let heights: Vec<u8> = (0..(nx + 1) * (nz + 1))
+            .flat_map(|_| 50i16.to_le_bytes())
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Giratoire","closed":false,"length":{length},"climb":0,"base":5,
+               "line":[{}],
+               "grid":{{"x0":0,"z0":0,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "buildings":[],"trees":[],"landmarks":[],"wires":[],"signs":[],
+               "roads":[{{"kind":0,"width":6,"points":[{}],"lanes":1,"oneway":1}},
+                        {{"kind":0,"width":5,"points":[[100,110],[100,90],[100,72]],"lanes":2}}],
+               "roundabouts":[[{cx},{cz},{r},6]]}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&vec![0u8; nx * nz]),
+            encode(&vec![0u8; nx * nz]),
+            ring.join(","),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    fn same(a: [f32; 4], b: u32) -> bool {
+        let b = rgb(b);
+        (0..3).all(|i| (a[i] - b[i]).abs() < 1e-5)
+    }
+
+    #[test]
+    fn a_roundabout_has_its_island_its_lines_and_its_signs() {
+        let route = round_one();
+        let [roundabout] = route.roundabouts[..] else {
+            panic!("{:?}", route.roundabouts)
+        };
+        let middle = Vec2::from(roundabout.middle);
+        // Its island reaches the ring's inner edge, short of the route.
+        let inner = island_radius(&route, &roundabout);
+        assert!(inner > 7.0 && inner <= 9.0, "{inner}");
+        // Two roads come in: the route from the west, the street from the
+        // south; the route going out east and the ring itself do not.
+        let entries = entries(&route, &roundabout);
+        assert_eq!(entries.len(), 2, "{entries:?}");
+        let west = entries
+            .iter()
+            .find(|e| e.at.x < 90.0)
+            .expect("the route's entry");
+        let south = entries
+            .iter()
+            .find(|e| e.at.y > 70.0)
+            .expect("the street's");
+        assert!(west.comes.x > 0.9 && south.comes.y < -0.9);
+        let drawn = roundabouts(&route);
+        let middle_of = |face: &[Vec3; 3]| {
+            let c = (face[0] + face[1] + face[2]) / 3.0;
+            (Vec2::new(c.x, c.z), c.y)
+        };
+        // Grass on a mound behind a kerb, nothing of it on the road.
+        let line = Line::of(&route);
+        let mut grass = 0;
+        for (face, color) in drawn.faces() {
+            let (p, y) = middle_of(&face);
+            if same(color, grass_of(route.climate)) {
+                grass += 1;
+                assert!(p.distance(middle) < inner + 0.01 && y > 5.2, "{p} {y}");
+            }
+            if same(color, KERB) || same(color, SETTS) || same(color, grass_of(route.climate)) {
+                let (d, k, _) = line.off(p.x, p.y).unwrap();
+                assert!(d > route.half_width_at(k), "{p} on the road");
+            }
+        }
+        assert!(grass > 16);
+        // Each entry's dashes across its lanes that come in, and its signs
+        // on its right, before it.
+        for entry in [west, south] {
+            let right = Vec2::new(-entry.comes.y, entry.comes.x);
+            let dashes = drawn
+                .faces()
+                .filter(|(face, color)| {
+                    same(*color, PAINT) && middle_of(face).0.distance(entry.at) < 3.5
+                })
+                .count();
+            assert!(dashes >= 4, "{entry:?}: {dashes}");
+            let signs = drawn.faces().filter(|(face, color)| {
+                let p = middle_of(face).0;
+                same(*color, SIGN_RED)
+                    && (p - entry.at).dot(right) > entry.edge
+                    && (p - entry.at).dot(entry.comes) < 0.0
+                    && p.distance(entry.at) < 15.0
+            });
+            assert!(signs.count() >= 2, "{entry:?}");
+        }
+        // The route has no dashes in its middle round the ring.
+        let road = road(&route);
+        let painted_round: Vec<Vec2> = road
+            .faces()
+            .filter(|(face, color)| {
+                let p = middle_of(face).0;
+                same(*color, PAINT)
+                    && (p.distance(middle) - roundabout.radius).abs() < 0.5
+                    && !same(*color, PAVEMENT)
+            })
+            .map(|(face, _)| middle_of(&face).0)
+            .collect();
+
+        assert!(painted_round.is_empty(), "{painted_round:?}");
+    }
+
+    #[test]
+    fn a_file_without_roundabouts_draws_none() {
+        let mut route = round_one();
+        route.roundabouts.clear();
+        assert_eq!(roundabouts(&route).triangle_count(), 0);
+    }
+}

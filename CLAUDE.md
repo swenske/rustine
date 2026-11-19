@@ -98,7 +98,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   they would stand on the route's carriageway; no tree stands in either.
   The BD TOPO's tennis courts and football pitches within 300 m
   (`pitches`, `Pitch`), its greenhouses and silos (building kinds 7
-  and 8, which older games draw as houses).
+  and 8, which older games draw as houses). The roundabouts within
+  300 m (`roundabouts`, `Roundabout`: the BD TOPO's `Rond-point`,
+  OpenStreetMap's `junction=roundabout`; pieces of ring that share their
+  ends, going all round a middle): each its middle, the radius of its
+  ring's middle line and its width; the route's line, which smoothing
+  cuts across a ring it goes round, goes round on its middle line and
+  comes onto it gently (`round_the_rings`; `build(roundabout=True)`).
   What OpenStreetMap adds is fetched once (`osm-extras.json`); when it
   does not answer, the route goes without and the next import asks
   again. In Spain a building whose parts have not all as many floors is
@@ -524,6 +530,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden
   (`Lake::shown`).
+  `roundabout.rs` draws a roundabout's island (a kerb, an apron of
+  setts, a mound of grass, short of the route's road where it goes
+  round closer) and, where a road comes into its ring (the route's own
+  way in too, not the ring's pieces nor a road that only goes out), the
+  dashed line it gives way at across the lanes that come in and on its
+  right, a few metres before, a post with the triangles of a roundabout
+  ahead and of give way; no dashes in the middle of a ring, and none
+  across the mouth of a ring's piece where the route goes onto it.
   `poi.rs` draws the points of interest: benches, picnic tables,
   fountains, calvaries, statues, wash houses and war memorials
   (`heritage.rs`) where they stand (off the road, the ways, the houses

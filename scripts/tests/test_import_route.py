@@ -26,12 +26,12 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported(motorway=False, spur=False, sunken=False, embankment=False):
+def imported(motorway=False, spur=False, sunken=False, embankment=False, roundabout=False):
     """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
     `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once; with
-    `sunken`, the village whose single lane is a sunken lane."""
+    `sunken`, the village whose single lane is a sunken lane; with `roundabout`, with a roundabout by it."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory, motorway, spur, sunken, embankment)
+        gpx, cache = village.build(directory, motorway, spur, sunken, embankment, roundabout)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -607,6 +607,24 @@ class UnderARailway(unittest.TestCase):
                     self.assertGreater(h - 1.0 - road[2], 4.0)
         # The rest of the railway is on the ground, and the other village's railway did not move.
         self.assertTrue(any("heights" not in rail and min(x for x, _ in rail["points"]) > 300 for rail in self.route["railways"]))
+
+
+class ByARoundabout(unittest.TestCase):
+    """The village with a roundabout north of its road, in four pieces of ring: the file says where it is, how large
+    and how wide; the village without one says nothing of roundabouts."""
+    @classmethod
+    def setUpClass(cls):
+        written, cls.log = imported(roundabout=True)
+        cls.route = json.loads(written)
+
+    def test_the_roundabout_is_found_whole(self):
+        self.assertIn("roundabouts: 1 near the route", self.log)
+        [(x, z, radius, width)] = self.route["roundabouts"]
+        self.assertAlmostEqual(x, village.ROUNDABOUT[0], delta=0.3)
+        self.assertAlmostEqual(z, village.ROUNDABOUT[1], delta=0.3)
+        self.assertAlmostEqual(radius, village.ROUNDABOUT_R, delta=0.3)
+        self.assertEqual(width, 7.0)
+        with open(GOLDEN) as golden: self.assertNotIn("roundabouts", json.load(golden))
 
 
 class UnderAMotorway(unittest.TestCase):

@@ -380,7 +380,8 @@ class France:
                    "lanes": p.get("nombre_de_voies"), "measured": p.get("largeur_de_chaussee"),
                    "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
                    "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED,
-                   "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre"))}
+                   "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre")),
+                   "ring": p.get("nature") == "Rond-point"}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -795,7 +796,7 @@ class Spain:
                    "lanes": lanes, "measured": measured, "oneway": oneway, "street": street,
                    "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
                    "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED,
-                   "number": tags.get("ref"), "cycle": ()}
+                   "number": tags.get("ref"), "cycle": (), "ring": tags.get("junction") in ("roundabout", "circular")}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -1284,6 +1285,49 @@ snapped, on_bridge, on_way, on_road = (without(v, snapped_cuts) for v in (snappe
 if cuts or snapped_cuts: print(f"track: {len(cuts) + len(snapped_cuts)} out-and-back spurs left out")
 if closed: snapped = snapped[:-1]; on_bridge = on_bridge[:-1]; on_way = on_way[:-1]; on_road = on_road[:-1]
 line = smooth(snapped, 3, closed)
+
+# ---------------------------------------------------------------- roundabouts
+def roundabouts():
+    """The roundabouts in the data (the BD TOPO's `Rond-point`, OpenStreetMap's `junction=roundabout`): the middle of
+    each ring, the radius of its middle line and its width (crates/world, Roundabout). The pieces of a ring share
+    their ends; what does not go round a middle is no ring."""
+    rings = []
+    for road in roads_known:
+        if not road.get("ring") or road["above"] != 0 or len(road["points"]) < 2: continue
+        ring = {"ends": [road["points"][0][:2], road["points"][-1][:2]], "pieces": [road]}
+        for other in [r for r in rings if any(math.dist(e, f) < 1.0 for e in ring["ends"] for f in r["ends"])]:
+            rings.remove(other); ring["ends"] += other["ends"]; ring["pieces"] += other["pieces"]
+        rings.append(ring)
+    found = []
+    for ring in rings:
+        points = [p for road in ring["pieces"] for p in densify([q[:2] for q in road["points"]], 1.0)]
+        cx, cz = sum(x for x, _ in points) / len(points), sum(z for _, z in points) / len(points)
+        radius = sum(math.dist(p, (cx, cz)) for p in points) / len(points)
+        round_it = {int((math.atan2(z - cz, x - cx) + math.pi) / (2 * math.pi) * 12) % 12 for x, z in points}
+        if len(round_it) < 11 or not 3.0 <= radius <= 60.0: continue
+        if max(abs(math.dist(p, (cx, cz)) - radius) for p in points) > max(3.0, radius * 0.4): continue
+        widths = sorted(float(road["width"]) for road in ring["pieces"] if road["width"])
+        found.append((cx, cz, radius, widths[len(widths) // 2] if widths else 6.0))
+    return found
+rings = roundabouts()
+
+def round_the_rings(points):
+    """The line smoothed cuts across the middle of a roundabout it goes round: on the ring, it goes round on the
+    ring's middle line, and comes onto it (and leaves it) gently, over some ten metres."""
+    out = []
+    # Only those it goes round, not one it passes by.
+    gone_round = [(cx, cz, r, w) for cx, cz, r, w in rings
+                  if min(math.hypot(x - cx, z - cz) for x, z in points) < r + w / 4]
+    for x, z in points:
+        for cx, cz, r, w in gone_round:
+            d = math.hypot(x - cx, z - cz)
+            reach = w / 2 + 10.0
+            if d < 0.3 * r or d >= r + reach: continue
+            to = r if d <= r else r + (d - r) ** 2 / reach
+            x, z = cx + (x - cx) / d * to, cz + (z - cz) / d * to
+        out.append((x, z))
+    return out
+line = round_the_rings(line)
 # Resample along the smoothed line, every STEP metres.
 ring = line + [line[0]] if closed else line
 cum = [0.0]
@@ -2722,6 +2766,11 @@ fine_squares = sum(s * s for s in fine_steps.values())
 print(f"the ground near the road: {len(fine_steps)} cells cut, {sum(1 for s in fine_steps.values() if s == 4)} in squares of "
       f"{FINE_EVERY} m; {fine_squares} squares, {len(fine_offsets)} nodes")
 
+# The roundabouts near the route (found with the roads, `rings`), those the file says.
+round_abouts = [[round(x, 2), round(z, 2), round(r, 2), round(w, 1)] for x, z, r, w in rings
+                 if route_distance(x, z, 12)[0] <= 300.0]
+print(f"roundabouts: {len(round_abouts)} near the route")
+
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()
 route = {
@@ -2776,5 +2825,7 @@ if pools: route["pools"] = pools
 if walls: route["walls"] = walls
 # Tennis courts and football pitches: their kind and outline (crates/world, Pitch).
 if pitches: route["pitches"] = pitches
+# Roundabouts: the middle of each ring, the radius of its middle line, its width (crates/world, Roundabout).
+if round_abouts: route["roundabouts"] = round_abouts
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

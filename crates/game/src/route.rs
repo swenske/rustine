@@ -1647,9 +1647,22 @@ pub fn road(route: &Route) -> FlatMesh {
             |k| (street(k) && street(k + 1)).then_some(brighten(asphalt, 0.84)),
         );
         // Across the mouth of a side road, dashes: whoever comes out of
-        // it gives way.
-        let asphalt_at =
-            |k: &usize| surface(*k) == Surface::Paved && open(*k, side) && !unpainted[*k];
+        // it gives way. Not where the route goes onto a roundabout's ring,
+        // whose traffic goes first.
+        let ring_mouth = |k: usize| {
+            route.mouths.iter().any(|mouth| {
+                mouth.side == side
+                    && mouth.points.0 <= k
+                    && k < mouth.points.1
+                    && route
+                        .roundabouts
+                        .iter()
+                        .any(|ring| crate::roundabout::on_a_ring(ring, &route.ways[mouth.way]))
+            })
+        };
+        let asphalt_at = |k: &usize| {
+            surface(*k) == Surface::Paved && open(*k, side) && !unpainted[*k] && !ring_mouth(*k)
+        };
         for k in (0..points.len() - 1).filter(asphalt_at) {
             let dash = [points[k], points[k].lerp(points[k + 1], 0.5)];
             let (from, to) = inside(k, 0.42, 0.30);
@@ -1658,8 +1671,16 @@ pub fn road(route: &Route) -> FlatMesh {
             });
         }
     }
-    // A dash every three points.
-    let two_lanes = |k: usize| half(k) > 2.5 - 0.02 && half(k + 1) > 2.5 - 0.02;
+    // A dash every three points; none round a roundabout, whose ring
+    // goes one way.
+    let ringed = |k: usize| {
+        let p = Vec2::new(route.line[k][0], route.line[k][1]);
+        route.roundabouts.iter().any(|ring| {
+            (p.distance(Vec2::from(ring.middle)) - ring.radius).abs() < ring.width / 2.0 + 1.0
+        })
+    };
+    let two_lanes =
+        |k: usize| half(k) > 2.5 - 0.02 && half(k + 1) > 2.5 - 0.02 && !ringed(k) && !ringed(k + 1);
     band(
         &mut m,
         &points,
@@ -1720,7 +1741,7 @@ pub fn way_bank(way: &Way, climate: Climate) -> [f32; 4] {
 }
 
 /// The grass in the middle of a track, and beside a single lane.
-fn grass_of(climate: Climate) -> u32 {
+pub(crate) fn grass_of(climate: Climate) -> u32 {
     if climate == Climate::Mediterranean {
         0xa9a763
     } else {
@@ -2108,11 +2129,16 @@ pub fn ways(route: &Route) -> FlatMesh {
                 continue;
             }
             // Dashes in the middle of a road that has two lanes and the
-            // width for them.
+            // width for them; not round a roundabout, whose ring goes one
+            // way.
             if way.kind == Way::ROAD
                 && way.surface() == Surface::Paved
                 && way.lanes.is_some_and(|lanes| lanes >= 2)
                 && way.width >= 5.0
+                && !route
+                    .roundabouts
+                    .iter()
+                    .any(|ring| crate::roundabout::on_a_ring(ring, way))
             {
                 for k in (0..count - 1).step_by(3) {
                     let (a, b) = (ground_of(stretch[k]), ground_of(stretch[k + 1]));
@@ -4243,6 +4269,7 @@ impl World {
             ("walls", crate::wall::walls(route)),
             ("pools", crate::pool::pools(route)),
             ("pitches", crate::pitch::pitches(route)),
+            ("roundabouts", crate::roundabout::roundabouts(route)),
             ("vines", crate::vines::vines(route, look)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),

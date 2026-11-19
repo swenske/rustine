@@ -701,6 +701,18 @@ pub struct Pitch {
     pub points: Vec<[f32; 2]>,
 }
 
+/// A roundabout near the road: the middle of its ring, the radius of the
+/// ring's middle line and the ring's width, metres (the BD TOPO's
+/// `Rond-point`, OpenStreetMap's `junction=roundabout`). Its ring is drawn
+/// as its ways are; what stands in its middle and the roads that come into
+/// it give way.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Roundabout {
+    pub middle: [f32; 2],
+    pub radius: f32,
+    pub width: f32,
+}
+
 /// A wall: its line, and whether it holds the ground up (a retaining
 /// wall, as high as the step it holds and a little more).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -804,6 +816,9 @@ struct File {
     walls: Vec<Wall>,
     #[serde(default)]
     pitches: Vec<Pitch>,
+    /// The roundabouts: each its middle, radius and width.
+    #[serde(default)]
+    roundabouts: Vec<[f32; 4]>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -1035,6 +1050,8 @@ pub struct Route {
     pub walls: Vec<Wall>,
     /// The tennis courts and the football pitches (those this build knows).
     pub pitches: Vec<Pitch>,
+    /// The roundabouts near the road.
+    pub roundabouts: Vec<Roundabout>,
     /// Each cell of the terrain, whether a railway on the ground runs
     /// through it or close by: no field, no animal there.
     railed: Vec<bool>,
@@ -1290,6 +1307,18 @@ impl Route {
                 .pitches
                 .into_iter()
                 .filter(|pitch| pitch.kind != PitchKind::Other && pitch.points.len() >= 3)
+                .collect(),
+            roundabouts: file
+                .roundabouts
+                .into_iter()
+                .filter(|[_, _, radius, width]| {
+                    *radius > 1.0 && *width > 0.0 && radius > &(width / 2.0)
+                })
+                .map(|[x, z, radius, width]| Roundabout {
+                    middle: [x, z],
+                    radius,
+                    width,
+                })
                 .collect(),
             railed: Vec::new(),
         };

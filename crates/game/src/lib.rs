@@ -42,6 +42,7 @@ pub mod rainbow;
 pub mod recorder;
 pub mod ride;
 pub mod rider;
+pub mod roundabout;
 pub mod route;
 pub mod screenshot;
 pub mod season;
