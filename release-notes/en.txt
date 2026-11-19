@@ -1,1 +1,2 @@
-Fixed: banks no longer spill onto the road or its verges, no more cars parked over thin air, and the road goes under a railway on an embankment instead of crossing it.
+The sea shines in the sun and stretches to the horizon, with sailing boats, a yacht, a fishing boat and boats at anchor in the coves.
+Settings > Trainer: the Zwift Ride's brakes can be turned off.

@@ -27,6 +27,8 @@ pub struct Drawn {
     lamp: Option<(Gd<StandardMaterial3D>, f32)>,
     /// Where the night's lights go, on a route.
     pub nightscape: Option<Nightscape>,
+    /// What its water is drawn with, which ripples.
+    water: Option<Gd<StandardMaterial3D>>,
     /// The tops of its chimneys, on a route.
     pub chimneys: Vec<Vec3>,
 }
@@ -50,6 +52,7 @@ impl Drawn {
             cloud_layers: Vec::new(),
             lamp: None,
             nightscape: None,
+            water: None,
             chimneys: Vec::new(),
         }
     }
@@ -121,6 +124,13 @@ impl Building {
             root.add_child(&node);
             lamps.push((node, *from));
         }
+        // The water, shining.
+        let water = crate::mesh::water();
+        for tile in &world.water {
+            let mut node = instance(tile, &water);
+            node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            root.add_child(&node);
+        }
         // Lit as the world is, and casting no shadow.
         let mut clouds = instance(&world.clouds, material);
         clouds.set_cast_shadows_setting(ShadowCastingSetting::OFF);
@@ -153,12 +163,21 @@ impl Building {
             cloud_layers,
             lamp: Some((lamp, strongest)),
             nightscape: Some(world.nightscape),
+            water: Some(water),
             chimneys: world.chimneys,
         }
     }
 }
 
 impl Drawn {
+    /// The water's waves, `t` seconds on, and how it shines in this
+    /// darkness (0 by day, 1 at night).
+    pub fn ripple(&mut self, t: f32, night: f32) {
+        if let Some(water) = &mut self.water {
+            crate::mesh::ripple(water, t, night);
+        }
+    }
+
     /// Lights what glows from this darkness (0 by day, 1 at night), as
     /// strong as the Bevy game's `by` the painted colours' dimming, and
     /// shows the clouds this cover of the sky has.

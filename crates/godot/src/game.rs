@@ -753,6 +753,9 @@ impl INode3D for RustineGame {
         let dim = painted_dim(&self.daylight());
         if let Some(course) = &mut self.course {
             course.drawn.show(night, conditions.cover, dim);
+            course
+                .drawn
+                .ripple(self.seconds, self.clock.daylight().night);
             course.sky.carry(pose.position);
             course.smoke.step(
                 &course.drawn.chimneys,

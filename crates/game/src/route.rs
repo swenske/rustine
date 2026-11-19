@@ -536,12 +536,22 @@ pub fn terrain(route: &Route, slabs: bool) -> FlatMesh {
     terrain_in(route, slabs, Look::default())
 }
 
-/// The ground as the season has it (`look`).
+/// The ground as the season has it (`look`), its water in it.
 pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
+    let (mut ground, water) = terrain_parts(route, slabs, look);
+    ground.append(water);
+    ground
+}
+
+/// The ground as the season has it (`look`), and apart its water (lakes,
+/// rivers, the sea), which the game shell draws as water: shining, its
+/// surface rippling.
+pub fn terrain_parts(route: &Route, slabs: bool, look: Look) -> (FlatMesh, FlatMesh) {
     const BLOCK: usize = 4;
     let g = &route.grid;
     let near = Nearness::of(route);
-    let mut m = FlatMesh::new();
+    let (mut m, mut w) = (FlatMesh::new(), FlatMesh::new());
+    let wet = |i: usize, j: usize| g.cover(i, j).0 == Cover::Water;
     // The blocks, and which are drawn as slabs.
     let (across, down) = (g.nx.div_ceil(BLOCK), g.nz.div_ceil(BLOCK));
     let slab: Vec<bool> = (0..across * down)
@@ -587,6 +597,7 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
             if slab[bj / BLOCK * across + bi / BLOCK] {
                 let (ci, cj) = ((bi + ei) / 2, (bj + ej) / 2);
                 let own = color(ci, cj);
+                let m = if wet(ci, cj) { &mut w } else { &mut m };
                 // Its sides, clockwise from the north one: which lie
                 // against cells drawn one by one.
                 let sides = [
@@ -596,7 +607,7 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
                     detailed(bi, bj, -1, 0),
                 ];
                 if sides.iter().all(|side| !side) {
-                    patch(&mut m, bi, bj, ei, ej, own);
+                    patch(m, bi, bj, ei, ej, own);
                     continue;
                 }
                 // A fan from its middle to its rim: every node of the
@@ -641,12 +652,20 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
                     let cuts: [Option<(usize, usize)>; 4] =
                         std::array::from_fn(|corner| g.cut_corner(i, j, corner));
                     if g.steps(i, j) > 0 {
-                        let theirs = cuts.map(|cut| cut.map(|(oi, oj)| color(oi, oj)));
-                        fine_cell(&mut m, g, i, j, own, theirs);
+                        let theirs =
+                            cuts.map(|cut| cut.map(|(oi, oj)| (color(oi, oj), wet(oi, oj))));
+                        fine_cell([&mut m, &mut w], g, i, j, (own, wet(i, j)), theirs);
                         continue;
                     }
                     if cuts.iter().all(Option::is_none) {
-                        patch(&mut m, i, j, i + 1, j + 1, own);
+                        patch(
+                            if wet(i, j) { &mut w } else { &mut m },
+                            i,
+                            j,
+                            i + 1,
+                            j + 1,
+                            own,
+                        );
                         continue;
                     }
                     // The corners, clockwise from the north-west; the
@@ -659,8 +678,9 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
                     let middle = on_ground((corners[0] + corners[2]) / 2.0);
                     for k in 0..4 {
                         let (after, before) = (middles[k], middles[(k + 3) % 4]);
+                        let mine = if wet(i, j) { &mut w } else { &mut m };
                         let Some((oi, oj)) = cuts[k] else {
-                            m.quad_facing(corners[k], after, middle, before, Vec3::Y, own);
+                            mine.quad_facing(corners[k], after, middle, before, Vec3::Y, own);
                             continue;
                         };
                         let theirs = color(oi, oj);
@@ -668,17 +688,142 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
                             // The cell's crease runs through this corner:
                             // both sides of the cut bend on it.
                             let on_crease = on_ground((after + before) / 2.0);
-                            m.tri_facing(corners[k], after, on_crease, Vec3::Y, theirs);
-                            m.tri_facing(corners[k], on_crease, before, Vec3::Y, theirs);
-                            m.tri_facing(after, middle, on_crease, Vec3::Y, own);
-                            m.tri_facing(on_crease, middle, before, Vec3::Y, own);
+                            mine.tri_facing(after, middle, on_crease, Vec3::Y, own);
+                            mine.tri_facing(on_crease, middle, before, Vec3::Y, own);
+                            let other = if wet(oi, oj) { &mut w } else { &mut m };
+                            other.tri_facing(corners[k], after, on_crease, Vec3::Y, theirs);
+                            other.tri_facing(corners[k], on_crease, before, Vec3::Y, theirs);
                         } else {
-                            m.tri_facing(corners[k], after, before, Vec3::Y, theirs);
-                            m.tri_facing(after, middle, before, Vec3::Y, own);
+                            mine.tri_facing(after, middle, before, Vec3::Y, own);
+                            let other = if wet(oi, oj) { &mut w } else { &mut m };
+                            other.tri_facing(corners[k], after, before, Vec3::Y, theirs);
                         }
                     }
                 }
             }
+        }
+    }
+    w.append(sea_beyond(route, look));
+    (m, w)
+}
+
+/// How far beyond the edge of a route's world its sea goes on, metres:
+/// past where the haze hides all.
+pub const SEA_BEYOND_M: f32 = 6_000.0;
+/// How many cells of a side of the world the sea meets, at least, for it
+/// to go on beyond that side.
+const SEA_SIDE_CELLS: usize = 10;
+
+/// The sea beyond the edge of the world: where a cell on its edge is the
+/// sea (water at the sea's level), the sea goes on out to the horizon,
+/// from the nodes of that edge, in its colour.
+pub fn sea_beyond(route: &Route, look: Look) -> FlatMesh {
+    let g = &route.grid;
+    let mut m = FlatMesh::new();
+    if g.nx == 0 || g.nz == 0 {
+        return m;
+    }
+    let sea = |i: usize, j: usize| {
+        g.cover(i, j).0 == Cover::Water
+            && g.node(i, j).min(g.node(i + 1, j + 1)) + route.base <= 1.5
+    };
+    let node = |i: usize, j: usize| {
+        Vec3::new(
+            g.x0 + i as f32 * g.cell,
+            g.node(i, j),
+            g.z0 + j as f32 * g.cell,
+        )
+    };
+    let color = |i: usize, j: usize| {
+        let (cover, tint, shade) = g.cover(i, j);
+        ground_color_in(cover, tint, shade, i, j, route.climate, look)
+    };
+    let far = SEA_BEYOND_M;
+    let (nx, nz) = (g.nx, g.nz);
+    // A side the sea meets along SEA_SIDE_CELLS at least: not a pond nor a
+    // lagoon at its edge.
+    let sides = [
+        (0..nx).filter(|&i| sea(i, 0)).count(),
+        (0..nz).filter(|&j| sea(nx - 1, j)).count(),
+        (0..nx).filter(|&i| sea(i, nz - 1)).count(),
+        (0..nz).filter(|&j| sea(0, j)).count(),
+    ]
+    .map(|n| n >= SEA_SIDE_CELLS);
+    let sea = |i: usize, j: usize| {
+        sea(i, j)
+            && ((j == 0 && sides[0])
+                || (i == nx - 1 && sides[1])
+                || (j == nz - 1 && sides[2])
+                || (i == 0 && sides[3]))
+    };
+    // Each side: the cells along it, the nodes of each's outer side, and
+    // which way is out.
+    let mut out = |a: Vec3, b: Vec3, away: Vec3, color: [f32; 4]| {
+        let (fa, fb) = (a + away * far, b + away * far);
+        m.quad_facing(
+            a,
+            b,
+            Vec3::new(fb.x, b.y, fb.z),
+            Vec3::new(fa.x, a.y, fa.z),
+            Vec3::Y,
+            color,
+        );
+    };
+    for i in 0..nx {
+        if sea(i, 0) {
+            out(node(i, 0), node(i + 1, 0), Vec3::NEG_Z, color(i, 0));
+        }
+        if sea(i, nz - 1) {
+            out(node(i, nz), node(i + 1, nz), Vec3::Z, color(i, nz - 1));
+        }
+    }
+    for j in 0..nz {
+        if sea(0, j) {
+            out(node(0, j), node(0, j + 1), Vec3::NEG_X, color(0, j));
+        }
+        if sea(nx - 1, j) {
+            out(node(nx, j), node(nx, j + 1), Vec3::X, color(nx - 1, j));
+        }
+    }
+    // And its corners, where the sea goes on along both sides.
+    for (i, j, ni, nj, away, both) in [
+        (0, 0, 0, 0, Vec3::new(-1.0, 0.0, -1.0), sides[3] && sides[0]),
+        (
+            nx - 1,
+            0,
+            nx,
+            0,
+            Vec3::new(1.0, 0.0, -1.0),
+            sides[0] && sides[1],
+        ),
+        (
+            nx - 1,
+            nz - 1,
+            nx,
+            nz,
+            Vec3::new(1.0, 0.0, 1.0),
+            sides[1] && sides[2],
+        ),
+        (
+            0,
+            nz - 1,
+            0,
+            nz,
+            Vec3::new(-1.0, 0.0, 1.0),
+            sides[2] && sides[3],
+        ),
+    ] {
+        if both && sea(i, j) {
+            let corner = node(ni, nj);
+            let (x, z) = (Vec3::new(away.x, 0.0, 0.0), Vec3::new(0.0, 0.0, away.z));
+            m.quad_facing(
+                corner,
+                corner + x * far,
+                corner + (x + z) * far,
+                corner + z * far,
+                Vec3::Y,
+                color(i, j),
+            );
         }
     }
     m
@@ -689,12 +834,12 @@ pub fn terrain_in(route: &Route, slabs: bool, look: Look) -> FlatMesh {
 /// corner that a cell beside it takes (`Grid::cut_corner`, `theirs` its
 /// colour), cut off along the same line as in a cell of the grid's.
 fn fine_cell(
-    m: &mut FlatMesh,
+    [ground, water]: [&mut FlatMesh; 2],
     g: &Grid,
     i: usize,
     j: usize,
-    own: [f32; 4],
-    theirs: [Option<[f32; 4]>; 4],
+    (own, own_wet): ([f32; 4], bool),
+    theirs: [Option<([f32; 4], bool)>; 4],
 ) {
     let s = g.steps(i, j);
     let node = |a: usize, b: usize| {
@@ -725,17 +870,19 @@ fn fine_cell(
             for (triangle, shade) in [(vec![nw, ne, se], 1.0), (vec![nw, se, sw], 0.985)] {
                 let mut rest = triangle;
                 for (corner, color) in theirs.iter().enumerate() {
-                    let Some(color) = color else {
+                    let Some((color, wet)) = color else {
                         continue;
                     };
                     if rest.iter().all(|p| out_of(corner, *p) >= 0.0) {
                         continue;
                     }
                     let (inside, outside) = split(&rest, |p| out_of(corner, p));
-                    fan(m, &inside, brighten(*color, shade));
+                    let into = if *wet { &mut *water } else { &mut *ground };
+                    fan(into, &inside, brighten(*color, shade));
                     rest = outside;
                 }
-                fan(m, &rest, brighten(own, shade));
+                let into = if own_wet { &mut *water } else { &mut *ground };
+                fan(into, &rest, brighten(own, shade));
             }
         }
     }
@@ -3714,6 +3861,9 @@ pub struct World {
     /// All that neither moves nor glows, in one mesh for each square of
     /// ground (`TILE_M`): one thing to draw, or to leave out, for each.
     pub tiles: Vec<FlatMesh>,
+    /// Its water (lakes, rivers, the sea and the sea beyond), by squares
+    /// too: drawn as water.
+    pub water: Vec<FlatMesh>,
     /// What glows in the dark, by squares too: the windows lit from the
     /// evening, those lit later, and the street lamps' heads, each with
     /// the darkness it lights up from (`daylight::Lamp`).
@@ -3759,8 +3909,10 @@ impl World {
         for (windows, from) in [(&lit, EVENING), (&late, LATE)] {
             window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
         }
+        let (ground, water) = terrain_parts(route, slabs, look);
+        let water_triangles = water.triangle_count();
         let parts = [
-            ("ground", terrain_in(route, slabs, look)),
+            ("ground", ground),
             ("road", road(route)),
             ("ways", ways(route)),
             ("bridges", crate::bridge::bridges(route)),
@@ -3778,18 +3930,19 @@ impl World {
             ("life", crate::life::still(route)),
             ("points of interest", crate::poi::place(route).still),
         ];
-        let (mut whole, mut shares) = (FlatMesh::new(), Vec::new());
+        let (mut whole, mut shares) = (FlatMesh::new(), vec![("water", water_triangles)]);
         for (name, part) in parts {
             shares.push((name, part.triangle_count()));
             whole.append(part);
         }
-        let triangles = whole.triangle_count();
+        let triangles = whole.triangle_count() + water_triangles;
         let mut glowing = Vec::new();
         for (lights, from) in [(lit, EVENING), (late, LATE), (lamp_heads, EVENING)] {
             glowing.extend(lights.tiles(TILE_M).into_iter().map(|tile| (tile, from)));
         }
         Self {
             tiles: whole.tiles(TILE_M),
+            water: water.tiles(TILE_M),
             glowing,
             nightscape: Nightscape {
                 lamps: lamp_lights,
@@ -4051,9 +4204,20 @@ pub mod tests {
         cell: u32,
         height: &dyn Fn(usize, usize) -> i16,
     ) -> Route {
+        made_up_sized(more, MADE_UP, cover, detail, cell, height)
+    }
+
+    /// And again, on a ground of `cells` (east-west, north-south).
+    pub fn made_up_sized(
+        more: &str,
+        (nx, nz): (usize, usize),
+        cover: &[u8],
+        detail: &[u8],
+        cell: u32,
+        height: &dyn Fn(usize, usize) -> i16,
+    ) -> Route {
         use base64::Engine;
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
-        let (nx, nz) = MADE_UP;
         let mut heights = Vec::new();
         for j in 0..=nz {
             for i in 0..=nx {

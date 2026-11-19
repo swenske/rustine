@@ -5,7 +5,10 @@
 //! a fire on the beach, people around it, one with a guitar. On a wide
 //! river, barges go up and down keeping to their right (turning about in
 //! a wide arc, and between the piers of its bridges), others are moored
-//! at the bank, and in summer motorboats and jet skis go by.
+//! at the bank, and in summer motorboats and jet skis go by. At sea (water
+//! at the sea's level, and wide), no ducks nor swans: sailing yachts out
+//! from the shore, a motor yacht in summer, a fishing boat, and boats at
+//! anchor in a cove, all turned the same way.
 //!
 //! Placed from what a route says of its land, with numbers drawn from
 //! positions ([`dice`]), so the same at every ride; what moves is drawn
@@ -22,7 +25,7 @@ use rustine_world::{Cover, Houses, Line, Route, Way, Ways};
 
 use crate::bridge::{Pier, piers_of};
 use crate::geometry::{FlatMesh, mix, rgb};
-use crate::life::{HAIR, Path, SKIN, cover_at, dice, facing, pen, person, pick, right_of};
+use crate::life::{HAIR, Path, Pen, SKIN, cover_at, dice, facing, pen, person, pick, right_of};
 use crate::season::Season;
 
 /// Up to how far from the road a lake is looked at, and its life placed,
@@ -52,6 +55,12 @@ pub enum Afloat {
     Barge,
     Motorboat,
     JetSki,
+    /// A sailing yacht under sail, at sea.
+    Sailboat,
+    /// A motor yacht, at sea in summer.
+    Yacht,
+    /// A small fishing boat, a llaüt.
+    Fishing,
 }
 
 impl Afloat {
@@ -61,6 +70,114 @@ impl Afloat {
             Self::Ducks => (3 + (dice(seed, 1) * 3.0) as u32, 0.9),
             Self::Swans => (2, 1.6),
             _ => (1, 0.0),
+        }
+    }
+}
+
+/// Life at sea (`water`, whose cells on its shore are `shore`, each cell
+/// so many cells from the road as `seen` says): sailing yachts going round
+/// out from the shore, a motor yacht, a fishing boat, and boats at anchor
+/// in a cove near the road, all turned the same way, as the wind has
+/// them.
+fn at_sea(
+    route: &Route,
+    cells: &Cells,
+    water: &Water,
+    shore: &[usize],
+    seen: &[u16],
+    seed: u32,
+    out: &mut Vec<Lake>,
+) {
+    let g = &route.grid;
+    let level = water.level;
+    let out_cells = (SEA_OUT_M / g.cell) as u16;
+    let from_shore = cells.spread(shore, out_cells * 8, |n| cells.water(n));
+    let mut far_out: Vec<usize> = water
+        .cells
+        .iter()
+        .copied()
+        .filter(|c| seen[*c] != u16::MAX && from_shore[*c] != u16::MAX)
+        .filter(|c| from_shore[*c] >= out_cells)
+        .collect();
+    far_out.sort_by(|a, b| dice(*a as u32, seed ^ 0x5ea).total_cmp(&dice(*b as u32, seed ^ 0x5ea)));
+    let mut going = |what: Afloat, many: usize, radius: (f32, f32), speed: f32| {
+        let mut put = 0;
+        for (n, c) in far_out.iter().enumerate() {
+            if put >= many || n > 80 {
+                break;
+            }
+            let k = *c as u32 ^ (what as u32) << 24;
+            let r = radius.0 + dice(k, 2) * (radius.1 - radius.0);
+            let Some(path) = ring_on_water(
+                route,
+                cells.centre(*c),
+                r,
+                0.4 + dice(k, 3) * 0.5,
+                dice(k, 4) * TAU,
+                level,
+                12.0,
+            ) else {
+                continue;
+            };
+            let way = if dice(k, 5) < 0.5 { 1.0 } else { -1.0 };
+            out.push(Lake::Afloat {
+                what,
+                s: dice(k, 6) * path.length(),
+                path,
+                speed: speed * (0.8 + 0.4 * dice(k, 7)) * way,
+                right: 0.0,
+                seed: k,
+            });
+            put += 1;
+        }
+    };
+    let wide = water.area_m2;
+    going(
+        Afloat::Sailboat,
+        (2.0 + wide / 1.5e6).min(6.0) as usize,
+        (90.0, 260.0),
+        3.0,
+    );
+    going(
+        Afloat::Yacht,
+        1 + (dice(seed, 33) * 2.0) as usize,
+        (120.0, 280.0),
+        6.0,
+    );
+    going(Afloat::Fishing, 1, (50.0, 110.0), 1.8);
+
+    // At anchor in a cove: a few cells out from the shore, near the road.
+    let mut cove: Vec<usize> = water
+        .cells
+        .iter()
+        .copied()
+        .filter(|c| seen[*c] != u16::MAX && seen[*c] as f32 * g.cell <= 600.0)
+        .filter(|c| (2..=6).contains(&from_shore[*c]))
+        .collect();
+    cove.sort_by(|a, b| dice(*a as u32, seed ^ 0xa4c).total_cmp(&dice(*b as u32, seed ^ 0xa4c)));
+    let Some(&first) = cove.first() else {
+        return;
+    };
+    let anchor = cells.centre(first);
+    let wind = dice(seed, 30) * TAU;
+    let most = 3 + (dice(seed, 32) * 6.0) as usize;
+    let mut placed: Vec<Vec2> = Vec::new();
+    for c in &cove {
+        let k = *c as u32;
+        let p = cells.centre(*c) + Vec2::new(dice(k, 34) - 0.5, dice(k, 35) - 0.5) * (g.cell * 0.8);
+        if p.distance(anchor) > 180.0
+            || placed.iter().any(|q| q.distance(p) < 26.0)
+            || !clear_water(route, p, 9.0)
+        {
+            continue;
+        }
+        let mut m = FlatMesh::new();
+        let turn = wind + (dice(k, 31) - 0.5) * 0.35;
+        at_anchor(&mut m, Vec3::new(p.x, level, p.y), turn, k);
+        out.push(Lake::Anchored(Still(m)));
+        placed.push(p);
+        if placed.len() >= most {
+            break;
         }
     }
 }
@@ -92,6 +209,8 @@ pub enum Lake {
     },
     /// A barge moored at a river's bank, where it lies.
     Moored(Still),
+    /// A boat at anchor in a cove, from spring to autumn.
+    Anchored(Still),
     /// A fish that jumps out of the water now and then, around `at`.
     Fish { at: Vec3, seed: u32 },
     /// Somebody fishing from the bank: the angler, the stool and the rod.
@@ -114,14 +233,20 @@ impl Lake {
     pub fn in_season(&self, season: Season) -> bool {
         match self {
             Self::Afloat {
-                what: Afloat::Pedalo | Afloat::Windsurf | Afloat::Motorboat | Afloat::JetSki,
+                what:
+                    Afloat::Pedalo
+                    | Afloat::Windsurf
+                    | Afloat::Motorboat
+                    | Afloat::JetSki
+                    | Afloat::Yacht,
                 ..
             }
             | Self::Beach { .. } => season == Season::Summer,
             Self::Afloat {
-                what: Afloat::Rowboat,
+                what: Afloat::Rowboat | Afloat::Sailboat,
                 ..
             }
+            | Self::Anchored(_)
             | Self::Fish { .. }
             | Self::Fire { .. } => season != Season::Winter,
             _ => true,
@@ -137,7 +262,8 @@ impl Lake {
                 what: Afloat::Ducks | Afloat::Swans,
                 ..
             }
-            | Self::Moored(_) => true,
+            | Self::Moored(_)
+            | Self::Anchored(_) => true,
             // Barges go by day and in the evening.
             Self::Afloat {
                 what: Afloat::Barge,
@@ -232,7 +358,18 @@ struct Water {
     level: f32,
     area_m2: f32,
     flows: bool,
+    /// The sea: wide, at the sea's level.
+    sea: bool,
 }
+
+/// From how large a body of water at the sea's level is the sea, square
+/// metres, and up to how high its level is, metres above the sea's.
+const SEA_M2: f32 = 300_000.0;
+const SEA_LEVEL_M: f32 = 1.5;
+/// Up to how far from the road boats go at sea, and how far out from the
+/// shore one starts looking for them, metres.
+const SEA_SEEN_M: f32 = 900.0;
+const SEA_OUT_M: f32 = 80.0;
 
 /// Whether a point and the ground `margin` metres around it all lie in
 /// water.
@@ -323,11 +460,13 @@ pub fn life(route: &Route) -> Vec<Lake> {
         if area_m2 >= POND_M2 && nearest <= reach {
             let p = cells.centre(body[0]);
             let flowing = body.iter().filter(|c| cells.cover(**c).1 == 1).count();
+            let level = g.height(p.x, p.y) + 0.02;
             waters.push((
                 nearest,
                 Water {
-                    level: g.height(p.x, p.y) + 0.02,
+                    level,
                     flows: flowing * 2 > body.len(),
+                    sea: area_m2 >= SEA_M2 && level + route.base <= SEA_LEVEL_M,
                     cells: body,
                     area_m2,
                 },
@@ -354,6 +493,7 @@ pub fn life(route: &Route) -> Vec<Lake> {
         })
     };
     let placed = (PLACED_M / g.cell).ceil() as u16;
+    let mut far_from_road: Option<Vec<u16>> = None;
 
     let mut out = Vec::new();
     for (_, water) in waters.into_iter().take(LAKES) {
@@ -416,14 +556,17 @@ pub fn life(route: &Route) -> Vec<Lake> {
                     }
                 }
             };
-        afloat(
-            Afloat::Ducks,
-            (1.0 + big / 30_000.0).min(3.0) as usize,
-            1,
-            (4.0, 9.0),
-            0.35,
-        );
-        if big >= 2.0 * POND_M2 {
+        // Ducks and swans, but not at sea.
+        if !water.sea {
+            afloat(
+                Afloat::Ducks,
+                (1.0 + big / 30_000.0).min(3.0) as usize,
+                1,
+                (4.0, 9.0),
+                0.35,
+            );
+        }
+        if big >= 2.0 * POND_M2 && !water.sea {
             afloat(Afloat::Swans, 1, 1, (7.0, 14.0), 0.3);
         }
         if big >= BOATS_M2 {
@@ -453,6 +596,13 @@ pub fn life(route: &Route) -> Vec<Lake> {
                 (30.0, 55.0),
                 4.5,
             );
+        }
+
+        if water.sea {
+            let seen = far_from_road.get_or_insert_with(|| {
+                cells.spread(&road, (SEA_SEEN_M / g.cell).ceil() as u16, |_| true)
+            });
+            at_sea(route, &cells, &water, &shore, seen, seed, &mut out);
         }
 
         // Fish, here and there away from the bank.
@@ -1293,8 +1443,214 @@ pub fn afloat_model(what: Afloat, k: u32) -> FlatMesh {
         Afloat::Barge => barge(&mut m, k),
         Afloat::Motorboat => motorboat(&mut m, k),
         Afloat::JetSki => jet_ski(&mut m, k),
+        Afloat::Sailboat => {
+            let mut p = crate::life::turned(&mut m, Vec3::ZERO, Quat::from_rotation_z(-0.13));
+            sailing_yacht(&mut p, k, true);
+        }
+        Afloat::Yacht => motor_yacht(&mut m, k),
+        Afloat::Fishing => fishing_boat(&mut m, k),
     }
     m
+}
+
+const SAIL: u32 = 0xf4f2ec;
+const MAST: u32 = 0xc9ccd1;
+const WINDOWS: u32 = 0x33414f;
+
+/// A sailing yacht along -Z, 9 to 12 m long by its look: under sail (its
+/// mainsail and its jib out to its right), or at anchor (its sails furled
+/// on the boom, under their cover).
+fn sailing_yacht(p: &mut Pen, k: u32, sailing: bool) {
+    let length = 9.0 + (k % LOOKS) as f32 * 1.5;
+    let half = length / 2.0;
+    let beam = 1.4 + length * 0.07;
+    let hull = rgb(if k.is_multiple_of(4) {
+        0x1f3a5f
+    } else {
+        0xf6f4ee
+    });
+    let stripe = pick(&[0x24406e, 0xb23a3a, 0x2f6b4f, 0x23262b], k, 64);
+    p.block(
+        Vec3::new(0.0, 0.35, half * 0.1),
+        Vec3::new(beam, 0.45, half * 0.8),
+        hull,
+    );
+    p.tilted(
+        Vec3::new(0.0, 0.5, -half * 0.78),
+        Vec3::new(beam * 0.6, 0.35, half * 0.22),
+        Quat::from_rotation_x(0.4),
+        hull,
+    );
+    p.block(
+        Vec3::new(0.0, 0.7, half * 0.1),
+        Vec3::new(beam + 0.01, 0.05, half * 0.8 + 0.01),
+        stripe,
+    );
+    p.block(
+        Vec3::new(0.0, 0.82, half * 0.1),
+        Vec3::new(beam - 0.05, 0.03, half * 0.78),
+        rgb(0xd8ccb0),
+    );
+    p.block(
+        Vec3::new(0.0, 1.05, half * 0.15),
+        Vec3::new(beam * 0.6, 0.22, half * 0.3),
+        rgb(0xf6f4ee),
+    );
+    p.block(
+        Vec3::new(0.0, 1.1, half * 0.15),
+        Vec3::new(beam * 0.61, 0.06, half * 0.26),
+        rgb(WINDOWS),
+    );
+    let mast = -half * 0.15;
+    let top = 0.85 + length * 1.3;
+    p.beam(
+        Vec3::new(0.0, 0.85, mast),
+        Vec3::new(0.0, top, mast),
+        0.14,
+        rgb(MAST),
+    );
+    let out = if sailing { 0.7 } else { 0.0 };
+    let boom_end = Vec3::new(out, 2.1, mast + half * 0.95);
+    p.beam(Vec3::new(0.0, 2.1, mast), boom_end, 0.12, rgb(MAST));
+    if sailing {
+        let white = rgb(SAIL);
+        p.sheet(
+            Vec3::new(0.0, 2.2, mast),
+            Vec3::new(0.0, top - 0.3, mast),
+            boom_end + Vec3::Y * 0.1,
+            white,
+        );
+        p.sheet(
+            Vec3::new(0.0, 0.85 + (top - 0.85) * 0.82, mast),
+            Vec3::new(0.0, 1.0, -half * 0.98),
+            Vec3::new(1.0, 1.4, mast + half * 0.2),
+            white,
+        );
+    } else {
+        p.beam(
+            Vec3::new(0.0, 2.3, mast + 0.3),
+            boom_end + Vec3::Y * 0.2,
+            0.36,
+            stripe,
+        );
+    }
+}
+
+/// A motor yacht along -Z, 14 to 17 m long: white, its windows dark, a
+/// flybridge.
+fn motor_yacht(m: &mut FlatMesh, k: u32) {
+    let length = 14.0 + (k % LOOKS) as f32 * 1.5;
+    let half = length / 2.0;
+    let white = rgb(0xf6f4ee);
+    let mut p = pen(m, Vec3::ZERO, 0.0);
+    p.block(
+        Vec3::new(0.0, 0.55, half * 0.08),
+        Vec3::new(2.1, 0.75, half * 0.84),
+        white,
+    );
+    p.tilted(
+        Vec3::new(0.0, 0.8, -half * 0.8),
+        Vec3::new(1.5, 0.55, half * 0.2),
+        Quat::from_rotation_x(0.45),
+        white,
+    );
+    p.block(
+        Vec3::new(0.0, 0.12, half * 0.08),
+        Vec3::new(2.12, 0.12, half * 0.85),
+        rgb(0x1f2a36),
+    );
+    p.block(
+        Vec3::new(0.0, 1.65, half * 0.2),
+        Vec3::new(1.75, 0.4, half * 0.5),
+        white,
+    );
+    p.block(
+        Vec3::new(0.0, 1.7, half * 0.18),
+        Vec3::new(1.77, 0.15, half * 0.46),
+        rgb(WINDOWS),
+    );
+    p.block(
+        Vec3::new(0.0, 2.3, half * 0.32),
+        Vec3::new(1.4, 0.25, half * 0.3),
+        white,
+    );
+    p.tilted(
+        Vec3::new(0.0, 2.55, half * 0.05),
+        Vec3::new(1.3, 0.2, 0.05),
+        Quat::from_rotation_x(-0.6),
+        rgb(WINDOWS),
+    );
+    p.beam(
+        Vec3::new(-1.1, 2.55, half * 0.55),
+        Vec3::new(0.0, 3.6, half * 0.55),
+        0.12,
+        white,
+    );
+    p.beam(
+        Vec3::new(1.1, 2.55, half * 0.55),
+        Vec3::new(0.0, 3.6, half * 0.55),
+        0.12,
+        white,
+    );
+}
+
+/// A llaüt along -Z: a small fishing boat of the coast, its hull painted,
+/// a wheelhouse, a short mast with its lamp, and its fisherman.
+fn fishing_boat(m: &mut FlatMesh, k: u32) {
+    let length = 7.0 + (k % LOOKS) as f32;
+    let half = length / 2.0;
+    let hull = pick(&[0x2f6fb5, 0x2f6b4f, 0xb23a3a, 0xf6f4ee], k, 65);
+    let mut p = pen(m, Vec3::ZERO, 0.0);
+    p.block(
+        Vec3::new(0.0, 0.35, 0.0),
+        Vec3::new(1.2, 0.45, half * 0.85),
+        hull,
+    );
+    p.tilted(
+        Vec3::new(0.0, 0.55, -half * 0.85),
+        Vec3::new(0.8, 0.35, half * 0.2),
+        Quat::from_rotation_x(0.5),
+        hull,
+    );
+    p.block(
+        Vec3::new(0.0, 0.8, 0.0),
+        Vec3::new(1.22, 0.05, half * 0.85),
+        rgb(0xf6f4ee),
+    );
+    p.block(
+        Vec3::new(0.0, 1.3, half * 0.15),
+        Vec3::new(0.6, 0.5, 0.6),
+        rgb(0xe6dcc8),
+    );
+    p.block(
+        Vec3::new(0.0, 1.45, half * 0.15 - 0.61),
+        Vec3::new(0.45, 0.15, 0.01),
+        rgb(WINDOWS),
+    );
+    p.beam(
+        Vec3::new(0.0, 1.8, half * 0.15),
+        Vec3::new(0.0, 3.8, half * 0.15),
+        0.08,
+        rgb(MAST),
+    );
+    p.ball(Vec3::new(0.0, 3.85, half * 0.15), 0.08, rgb(0xf2ede0));
+    person(m, Vec3::new(0.35, 0.82, half * 0.55), 0.0, k, false);
+}
+
+/// A boat at anchor at `at` (on the water), turned `turn`: a sailing
+/// yacht, its sails furled, or a llaüt.
+fn at_anchor(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    if dice(k, 36) < 0.65 {
+        let mut p = crate::life::turned(m, at, Quat::from_rotation_y(turn));
+        sailing_yacht(&mut p, k, false);
+    } else {
+        let mut boat = FlatMesh::new();
+        fishing_boat(&mut boat, k);
+        let place = Quat::from_rotation_y(turn);
+        for ([a, b, c], color) in boat.faces() {
+            m.tri(at + place * a, at + place * b, at + place * c, color);
+        }
+    }
 }
 
 /// How long a barge of that look is, metres: a Freycinet barge, or a
@@ -1902,6 +2258,70 @@ mod tests {
         let longest = lines.iter().max_by_key(|l| l.len()).unwrap();
         assert_eq!(longest.len(), 4, "{lines:?}");
         assert_eq!(lines.len(), 2);
+    }
+
+    /// A coast: land at 50 m along the road, and from 250 m east of it
+    /// the sea, which goes on beyond the edge of the world.
+    fn coast() -> Route {
+        let (nx, nz) = (100, 50);
+        let cover: Vec<u8> = (0..nx * nz)
+            .map(|k| if k % nx >= 25 { 4 } else { 0 })
+            .collect();
+        crate::route::tests::made_up_sized(
+            "",
+            (nx, nz),
+            &cover,
+            &vec![0u8; nx * nz],
+            10,
+            &|i, _| if i >= 25 { -495 } else { 0 },
+        )
+    }
+
+    #[test]
+    fn at_sea_sails_and_boats_at_anchor_but_no_duck() {
+        let route = coast();
+        let life = life(&route);
+        let afloat = |kind: Afloat| {
+            life.iter()
+                .filter(|l| matches!(l, Lake::Afloat { what, .. } if *what == kind))
+                .count()
+        };
+        assert!(afloat(Afloat::Sailboat) >= 2, "{life:?}");
+        assert_eq!(afloat(Afloat::Ducks) + afloat(Afloat::Swans), 0);
+        let anchored: Vec<&Still> = life
+            .iter()
+            .filter_map(|l| match l {
+                Lake::Anchored(still) => Some(still),
+                _ => None,
+            })
+            .collect();
+        assert!(anchored.len() >= 3, "{} at anchor", anchored.len());
+        // All at sea, clear of the shore.
+        for still in &anchored {
+            for corner in still.0.corners() {
+                assert!(corner.x > 252.0, "a boat at anchor on the shore: {corner}");
+            }
+        }
+        // A sail is out from spring to autumn, at anchor too; a motor yacht
+        // in summer only.
+        let anchor = Lake::Anchored(Still::default());
+        assert!(anchor.in_season(Season::Autumn) && !anchor.in_season(Season::Winter));
+        assert!(anchor.shown(1.0, 1.0));
+        // And the sea goes on to the horizon, east, as level as it is.
+        let beyond = crate::route::sea_beyond(&route, crate::season::Look::default());
+        assert!(beyond.triangle_count() > 0);
+        assert!(
+            beyond
+                .corners()
+                .all(|c| c.x >= 999.0 || c.z <= 0.1 || c.z >= 499.9)
+        );
+        assert!(beyond.corners().any(|c| c.x > 5_000.0));
+        // Not beyond a pond.
+        let pond = crate::route::tests::made_up();
+        assert_eq!(
+            crate::route::sea_beyond(&pond, crate::season::Look::default()).triangle_count(),
+            0
+        );
     }
 
     #[test]

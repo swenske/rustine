@@ -63,6 +63,59 @@ pub fn material() -> Gd<StandardMaterial3D> {
     material
 }
 
+/// Water: its colour in its corners as the ground's, but smooth and
+/// shining, its surface rippled by small waves (a normal map of noise,
+/// laid on it from above in the world's metres, which [`ripple`] moves):
+/// the sun glitters on it, a road of light towards a low sun.
+pub fn water() -> Gd<StandardMaterial3D> {
+    use godot::classes::base_material_3d::{Feature, TextureParam};
+    use godot::classes::{FastNoiseLite, NoiseTexture2D};
+    let mut material = StandardMaterial3D::new_gd();
+    material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material.set_roughness(0.12);
+    material.set_metallic(0.0);
+    material.set_specular(0.7);
+    let mut noise = FastNoiseLite::new_gd();
+    noise.set_frequency(0.035);
+    noise.set_fractal_octaves(3);
+    let mut waves = NoiseTexture2D::new_gd();
+    waves.set_width(512);
+    waves.set_height(512);
+    waves.set_seamless(true);
+    waves.set_as_normal_map(true);
+    waves.set_bump_strength(3.0);
+    waves.set_noise(&noise);
+    material.set_feature(Feature::NORMAL_MAPPING, true);
+    material.set_texture(TextureParam::NORMAL, &waves);
+    material.set_normal_scale(0.7);
+    material.set_flag(Flags::UV1_USE_TRIPLANAR, true);
+    material.set_flag(Flags::UV1_USE_WORLD_TRIPLANAR, true);
+    material.set_uv1_scale(godot::builtin::Vector3::new(
+        WAVES_PER_M,
+        WAVES_PER_M,
+        WAVES_PER_M,
+    ));
+    material
+}
+
+/// How many times the waves' pattern repeats a metre: once every 20 m.
+const WAVES_PER_M: f32 = 0.05;
+
+/// The water's waves `t` seconds on, drifting slowly one way; and how it
+/// shines in this darkness (0 by day, 1 at night): the sun glitters on
+/// it, the night's light (a moon brighter than life) hardly, and at night
+/// it is dark, not the blue of a lit day.
+pub fn ripple(material: &mut Gd<StandardMaterial3D>, t: f32, night: f32) {
+    let drift = t * 0.6 * WAVES_PER_M;
+    material.set_uv1_offset(godot::builtin::Vector3::new(drift, 0.0, drift * 0.6));
+    let night = night.clamp(0.0, 1.0);
+    material.set_specular(0.7 - 0.6 * night);
+    material.set_roughness(0.12 + 0.5 * night);
+    let lit = 1.0 - 0.6 * night;
+    material.set_albedo(godot::builtin::Color::from_rgb(lit, lit, lit));
+}
+
 /// What is painted rather than lit (the sky): its corners' colours as
 /// they are, linear, out of the haze, under no light and casting nothing.
 pub fn painted() -> Gd<StandardMaterial3D> {

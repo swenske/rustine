@@ -493,7 +493,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   cemetery, opens its gate towards the nearest road, puts a cross in its
   middle and graves in rows in those near the route.
   `lake.rs` is life on and by the water near the road (a body of water
-  of 2000 m² at least): ducks and swans, rowing boats, and on still
+  of 2000 m² at least): ducks and swans (not at sea), rowing boats, and on still
   water pedalos and windsurfers on a larger lake, going round rings that
   keep off the bank; a fish that jumps now and then; anglers on a grassy
   bank; on a beach (sand by the water) people on their towels, parasols
@@ -505,7 +505,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   day motorboats and jet skis: each round a ring (`river_round`), up
   one side and down the other, turning about in an arc, moved over
   gently to pass between the piers of a bridge; nothing goes through
-  anything. What a season
+  anything. At sea (water at the sea's level, 30 ha at least): sailing
+  yachts going round out from the shore, a motor yacht in summer, a
+  llaüt fishing, and boats at anchor in a cove near the road, all turned
+  the same way (`at_sea`). The water is drawn apart from the ground
+  (`route::terrain_parts`) and shines (`crates/godot`'s `mesh::water`:
+  smooth, small waves of noise that drift, the sun glittering on them;
+  darker and dull at night); where the sea meets a side of the world, it
+  goes on beyond it to the horizon (`route::sea_beyond`). What a season
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden
   (`Lake::shown`).

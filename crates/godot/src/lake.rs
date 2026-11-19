@@ -17,7 +17,7 @@ use crate::convert::{quaternion, vector};
 use crate::life::part;
 use crate::mesh::{array_mesh, glow_at, glowing, instance};
 
-const AFLOAT: [Afloat; 8] = [
+const AFLOAT: [Afloat; 11] = [
     Afloat::Ducks,
     Afloat::Swans,
     Afloat::Rowboat,
@@ -26,6 +26,9 @@ const AFLOAT: [Afloat; 8] = [
     Afloat::Barge,
     Afloat::Motorboat,
     Afloat::JetSki,
+    Afloat::Sailboat,
+    Afloat::Yacht,
+    Afloat::Fishing,
 ];
 
 /// The meshes of what lives on the water, made once.
@@ -163,6 +166,10 @@ impl Living {
             Lake::Moored(still) => {
                 root.add_child(&instance(&still.0, material));
                 (Lake::Moored(Still::default()), Motion::Still)
+            }
+            Lake::Anchored(still) => {
+                root.add_child(&instance(&still.0, material));
+                (Lake::Anchored(Still::default()), Motion::Still)
             }
             Lake::Beach { people, swimmers } => {
                 root.add_child(&instance(&people.0, material));

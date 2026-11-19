@@ -90,6 +90,14 @@ impl Pen<'_> {
             .cone(self.at + self.turn * base, radius, height, 8, 0.0, color);
     }
 
+    /// A sheet of cloth between three points of the model, seen from both
+    /// sides: a sail.
+    pub(crate) fn sheet(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 4]) {
+        let [a, b, c] = [a, b, c].map(|p| self.at + self.turn * p);
+        self.m.tri(a, b, c, color);
+        self.m.tri(a, c, b, color);
+    }
+
     /// A beam from one point of the model to another.
     pub(crate) fn beam(&mut self, from: Vec3, to: Vec3, thickness: f32, color: [f32; 4]) {
         let (from, to) = (self.at + self.turn * from, self.at + self.turn * to);
@@ -2359,7 +2367,7 @@ pub fn movers(route: &Route) -> Vec<Mover> {
                 "swimmers".into(),
                 swimmers.first().map_or(Vec3::ZERO, |s| s.0),
             ),
-            Lake::Angler(_) | Lake::Moored(_) => continue,
+            Lake::Angler(_) | Lake::Moored(_) | Lake::Anchored(_) => continue,
         };
         if let Some((k, d)) = roadside.nearest(Vec2::new(at.x, at.z)) {
             debug!("by the water: {what} {d:.0} m from km {:.2}", km(k));
