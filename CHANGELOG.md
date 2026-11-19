@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.42.0...v0.43.0) (2026-11-19)
+
+### Features
+
+* a road below the fields beside it runs between its banks, as the LiDAR's ground has it ([e707fa2](https://gitlab.sw-servers.net/swenske/rustine/commit/e707fa23db9abee049fdc5ac78a651468f0dbd7b))
+* umbrellas, torches, smoking chimneys, shorter showers and a rainbow after them ([cc84b90](https://gitlab.sw-servers.net/swenske/rustine/commit/cc84b90d6f6b5e979efae96e9247c8dc565e4f5d))
+
 ## [0.42.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.41.1...v0.42.0) (2026-11-19)
 
 ### Features
