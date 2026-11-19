@@ -2498,6 +2498,8 @@ for road_number, number, x, z in SRC.markers():
     d, i = route_distance(x, z)
     if i < 0 or d > 15.0 or along_road[i] is None: continue
     if (roads_known[along_road[i]]["number"] or "").replace(" ", "") != road_number.replace(" ", ""): continue
+    # The data have a marker on each side of some roads: one is enough.
+    if any(p["kind"] == "marker" and p["name"] == spaced(road_number) and p["number"] == number for p in more): continue
     more.append({"kind": "marker", "x": by_the_road(i)[0], "z": by_the_road(i)[1], "name": spaced(road_number), "number": number})
 cycle = [roads_known[r]["cycle"] if r is not None else () for r in along_road]
 for keep in (False, True):

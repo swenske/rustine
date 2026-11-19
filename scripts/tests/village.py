@@ -235,8 +235,8 @@ WALLS = [("Mur", [(-48, -5), (-30, -5), (-10, -5), (8, -5)]),          # along t
          ("Mur de soutènement", [(-300, 6), (-270, 6.5), (-240, 6)]),  # the country road's verge, the track through it
          ("Mur", [(200, -25), (200, 25)]),                             # across the single lane
          ("Pont", [(-226, -3.5), (-174, -3.5)])]                       # the bridge's parapet
-# road, number, where: a marker of the ridden road by the ravine, one of another road on the track
-MARKERS = [("D914", "3", (-300, 0)), ("D915", "4", (-250, 40))]
+# road, number, where: a marker of the ridden road by the ravine (on each side of it), one of another road on the track
+MARKERS = [("D914", "3", (-300, 0)), ("D914", "3", (-300, 1)), ("D915", "4", (-250, 40))]
 PASS = (330, 20)
 POOL, GARDEN_POOL = box(120, 25, 132, 33), box(-118, -30, -110, -24)
 TENNIS, FOOTBALL = box(140, -60, 158, -24), box(-120, 150, -20, 215)
