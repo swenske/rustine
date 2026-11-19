@@ -315,6 +315,15 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             r.add_child(&said);
             b.add_child(&r);
             muted(b, t("trainer.difficulty_hint"));
+            title(b, t("trainer.brakes_title"));
+            b.add_child(&tick(
+                t("trainer.brakes"),
+                trainer.brakes,
+                true,
+                actions,
+                Change::Brakes,
+            ));
+            muted(b, t("trainer.brakes_hint"));
             title(b, t("trainer.state"));
             b.add_child(&text(
                 &trainer_state(context.devices, trainer.resistance, context.demo),

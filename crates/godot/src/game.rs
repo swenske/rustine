@@ -665,7 +665,10 @@ impl INode3D for RustineGame {
         // inside, right paddle (or Right) up the banking.
         let up_down = 10.0 * (pressed(0) - pressed(1));
         let paddles = self.devices.paddles();
-        let brake = if keys.is_key_pressed(Key::SPACE) {
+        // Unless the player turned the brakes off.
+        let brake = if !self.config.trainer.brakes {
+            0.0
+        } else if keys.is_key_pressed(Key::SPACE) {
             1.0
         } else {
             paddles.push

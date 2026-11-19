@@ -379,7 +379,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on the computer, reached from the bar of an account's pages and the
   foot of the other screens), which the
   window and the picture follow at once (`picture::Picture` says what of
-  them holds, the light mode first), and the trainer's. A new setting is
+  them holds, the light mode first), and the trainer's (its resistance,
+  how much of the grade, and whether the Ride's paddles brake: on at
+  first, `config::Trainer::brakes`). A new setting is
   a field whose default is what a first start has; a file written by an
   older or a newer game never loses the rest of what it says (tests in
   `config.rs`; what 0.26 said of rays and DLSS is read and let go). The

@@ -3,8 +3,8 @@
 //! what goes says where the ride went; it takes an account. "Vidéo": the
 //! window and what the picture is made with (`config::Video`), kept on
 //! this computer and followed at once. "Home-trainer": whether its
-//! resistance follows the road, and how much of the grade it makes felt
-//! (`config::Trainer`). The last two are reached from the foot of every
+//! resistance follows the road, how much of the grade it makes felt, and
+//! whether the paddles brake (`config::Trainer`). The last two are reached from the foot of every
 //! menu, account or not.
 //!
 //! Linking an account happens in the browser: the server is asked for the
@@ -174,6 +174,8 @@ pub enum Change {
     Resistance(bool),
     /// Percent of the road's grade.
     Difficulty(u8),
+    /// Whether the paddles brake.
+    Brakes(bool),
 }
 
 impl Change {
@@ -197,6 +199,7 @@ impl Change {
             Self::Season(choice) => config.ambiance.season = choice,
             Self::Resistance(on) => config.trainer.resistance = on,
             Self::Difficulty(pct) => config.trainer.difficulty_pct = pct.min(100),
+            Self::Brakes(on) => config.trainer.brakes = on,
         }
     }
 
@@ -210,6 +213,7 @@ impl Change {
                 | Self::Season(_)
                 | Self::Resistance(_)
                 | Self::Difficulty(_)
+                | Self::Brakes(_)
         )
     }
 }

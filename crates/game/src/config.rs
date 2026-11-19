@@ -210,6 +210,9 @@ pub struct Trainer {
     /// How much of the road's grade the trainer makes felt, percent: as
     /// in Zwift, half at first.
     pub difficulty_pct: u8,
+    /// Pushing the Zwift Ride's paddles in (or Space) brakes: on at first;
+    /// off, they do nothing.
+    pub brakes: bool,
 }
 
 impl Default for Trainer {
@@ -217,6 +220,7 @@ impl Default for Trainer {
         Self {
             resistance: true,
             difficulty_pct: 50,
+            brakes: true,
         }
     }
 }
@@ -454,6 +458,10 @@ mod tests {
         assert_eq!(config.trainer.difficulty_pct, 50);
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.trainer, config.trainer);
+        // The brakes are on, but where a file says they are not.
+        assert!(config.trainer.brakes);
+        let off: Config = serde_json::from_str(r#"{"trainer":{"brakes":false}}"#).unwrap();
+        assert!(!off.trainer.brakes && off.trainer.resistance);
     }
 
     #[test]
