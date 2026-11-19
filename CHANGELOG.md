@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.42.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.41.1...v0.42.0) (2026-11-19)
+
+### Features
+
+* near the road, the trees and the roofs as the LiDAR saw them ([2e16e2f](https://gitlab.sw-servers.net/swenske/rustine/commit/2e16e2fb6881a4d957779985a268ac1a60bf0823))
+* rows of vines in the vineyards near the road ([4b413d0](https://gitlab.sw-servers.net/swenske/rustine/commit/4b413d015720ac8124507a828afdc0a23dcf2c10))
+* Spanish roofs the colour the orthophotos show ([edb9154](https://gitlab.sw-servers.net/swenske/rustine/commit/edb9154bdfcb7dc57e5fa9dc83d8ca29589d5571))
+* tennis courts, football pitches, greenhouses, silos, transformer towers and town hall flags ([8ba4892](https://gitlab.sw-servers.net/swenske/rustine/commit/8ba4892113b70894123ef16dfbd42b247dfeb1dd))
+* walls, pools, a village's small things and the signs a rider reads ([076ec52](https://gitlab.sw-servers.net/swenske/rustine/commit/076ec5225fdfa5c6ca8c5a3722d7e6e7c1b4fb1e))
+
+### Bug Fixes
+
+* a kilometre marker the data have on each side of the road stands once ([3eff232](https://gitlab.sw-servers.net/swenske/rustine/commit/3eff232421875a1729f426f5db0fdc68a1b7f579))
+* a wall that runs along another way stands beside it, open only where a way goes through ([11351de](https://gitlab.sw-servers.net/swenske/rustine/commit/11351de3181e5312dcb7ac145ce1f9241df4cc56))
+* an orthophoto the PNOA will not give leaves its roofs their kind's colours, and the import goes on ([f7152a1](https://gitlab.sw-servers.net/swenske/rustine/commit/f7152a1ce8d7c1100448d800d7cefeabf5c6a61d))
+* French vineyards are vineyards, and wide streams are as wide as the data say ([dd53a4f](https://gitlab.sw-servers.net/swenske/rustine/commit/dd53a4f3326c4411f591554c44019d960bb8493b))
+* the importer asks the PNOA again when it has its moments ([fe37652](https://gitlab.sw-servers.net/swenske/rustine/commit/fe37652c684cf992c778bcb6555bef262aa917fa))
+
 ## [0.41.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.41.0...v0.41.1) (2026-11-19)
 
 ### Bug Fixes
