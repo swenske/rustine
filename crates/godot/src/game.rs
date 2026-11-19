@@ -21,12 +21,15 @@ use glam::Vec3;
 use godot::classes::base_material_3d::Flags;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::input::MouseMode;
+use godot::classes::os::SystemDir;
+use godot::classes::sub_viewport::UpdateMode;
+use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey,
-    InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D, Os,
-    RenderingServer, StandardMaterial3D,
+    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction,
+    InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D,
+    Os, RenderingServer, StandardMaterial3D, SubViewport,
 };
-use godot::global::{Error, Key};
+use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use rustine_game::args::Args;
 use rustine_game::config::Config;
@@ -44,6 +47,7 @@ use rustine_game::meteors::Meteors;
 use rustine_game::nav::Move;
 use rustine_game::night::Lighting;
 use rustine_game::overview::Overviews;
+use rustine_game::photo::{self, Ask as PhotoAsk, Photo};
 use rustine_game::picture::Picture;
 use rustine_game::prepare::{self, Event, Step};
 use rustine_game::presence::Presence;
@@ -75,6 +79,7 @@ use crate::menus::screens::Context;
 use crate::menus::{Action, Field, MenusView};
 use crate::mesh::{array_mesh, glow_at, material, painted};
 use crate::night::{NightLights, placed};
+use crate::photo::{PhotoView, Scene};
 use crate::rider::{Body, Rig};
 use crate::together::Together;
 use crate::world::Drawn;
@@ -195,6 +200,49 @@ pub struct RustineGame {
     pointer_hidden: bool,
     /// The graphics card, as its driver names it.
     gpu: String,
+    /// The photo mode of a route looked over, while it is on, its panel,
+    /// what was asked of it since the last frame, what it last said, and
+    /// a picture on its way (`photo.rs`).
+    photo: Option<Photo>,
+    photo_view: Option<PhotoView>,
+    photo_asks: Vec<PhotoAsk>,
+    photo_note: Option<String>,
+    shooting: Option<Shooting>,
+    /// The route's world made again in another season, on its way.
+    reseason: Option<Reseason>,
+    /// The weather the photo mode holds.
+    photo_weather: Option<Kind>,
+    /// The right button held: the mouse turns the camera.
+    turning: bool,
+    /// The file of the route ridden, and when its ride began.
+    ride_path: Option<PathBuf>,
+    ride_began: f32,
+    /// The world's own seconds: they stand still with the photo mode's
+    /// world.
+    world_seconds: f32,
+    /// `--photo`: what is asked of the photo mode once the route is there.
+    photo_script: Vec<PhotoAsk>,
+    /// `--press`: events as if from the keys and the mouse, each with the
+    /// frames to wait after it.
+    pressing: Vec<(Gd<InputEvent>, u32)>,
+    press_wait: u32,
+}
+
+/// A picture on its way: rendered off the screen for a few frames, then
+/// saved.
+struct Shooting {
+    viewport: Gd<SubViewport>,
+    frames: u32,
+    path: PathBuf,
+}
+
+/// The route's world made again in another season: made ready on a
+/// thread, then put in behind the one shown.
+struct Reseason {
+    events: Receiver<Event>,
+    placing: Option<Placing>,
+    look: Look,
+    share: f32,
 }
 
 #[godot_api]
@@ -259,6 +307,20 @@ impl INode3D for RustineGame {
             mouse_at: 0.0,
             pointer_hidden: false,
             gpu: String::new(),
+            photo: None,
+            photo_view: None,
+            photo_asks: Vec::new(),
+            photo_note: None,
+            shooting: None,
+            reseason: None,
+            photo_weather: None,
+            turning: false,
+            ride_path: None,
+            ride_began: 0.0,
+            world_seconds: 0.0,
+            photo_script: Vec::new(),
+            pressing: Vec::new(),
+            press_wait: 0,
         }
     }
 
@@ -281,6 +343,18 @@ impl INode3D for RustineGame {
         }
         self.config = Config::load();
         i18n::start(self.config.language.as_deref());
+        if let Some(text) = self.args.press.clone() {
+            match pressed(&text) {
+                Ok(events) => self.pressing = events,
+                Err(why) => warn!("--press: {why}"),
+            }
+        }
+        if let Some(text) = self.args.photo.clone() {
+            match photo::script(&text) {
+                Ok(asks) => self.photo_script = asks,
+                Err(why) => warn!("--photo: {why}"),
+            }
+        }
         let picture = self.make_picture();
         self.shots = Shots::of(&self.args);
 
@@ -472,8 +546,52 @@ impl INode3D for RustineGame {
         }
     }
 
-    /// Escape, or the Ride's B: back.
+    /// Escape, or the Ride's B: back. In the photo mode, the mouse: the
+    /// right button held turns the camera, the wheel brings it nearer
+    /// (with Ctrl, a longer lens).
     fn unhandled_input(&mut self, event: Gd<InputEvent>) {
+        if self.photo.is_some() {
+            let mut handled = false;
+            if let Ok(button) = event.clone().try_cast::<InputEventMouseButton>() {
+                let pressed = button.is_pressed();
+                let ctrl = button.is_ctrl_pressed();
+                match button.get_button_index() {
+                    MouseButton::RIGHT => {
+                        self.turning = pressed;
+                        handled = true;
+                    }
+                    MouseButton::WHEEL_UP if pressed => {
+                        self.photo_asks.push(if ctrl {
+                            PhotoAsk::Lens(1)
+                        } else {
+                            PhotoAsk::Zoom(1.0)
+                        });
+                        handled = true;
+                    }
+                    MouseButton::WHEEL_DOWN if pressed => {
+                        self.photo_asks.push(if ctrl {
+                            PhotoAsk::Lens(-1)
+                        } else {
+                            PhotoAsk::Zoom(-1.0)
+                        });
+                        handled = true;
+                    }
+                    _ => {}
+                }
+            } else if let Ok(motion) = event.clone().try_cast::<InputEventMouseMotion>()
+                && self.turning
+            {
+                let moved = motion.get_relative();
+                self.photo_asks.push(PhotoAsk::Turn(moved.x, moved.y));
+                handled = true;
+            }
+            if handled {
+                if let Some(mut viewport) = self.base().get_viewport() {
+                    viewport.set_input_as_handled();
+                }
+                return;
+            }
+        }
         if event.is_action_pressed("ui_cancel") && !event.is_echo() {
             self.go_back();
             if let Some(mut viewport) = self.base().get_viewport() {
@@ -483,6 +601,43 @@ impl INode3D for RustineGame {
     }
 
     fn unhandled_key_input(&mut self, event: Gd<InputEvent>) {
+        // The photo mode: its own keys; the arrows move the camera, held
+        // (`photo_frame`).
+        if self.photo.is_some()
+            && let Ok(key) = event.clone().try_cast::<InputEventKey>()
+            && key.is_pressed()
+        {
+            let once = !key.is_echo();
+            let ask = match key.get_keycode() {
+                Key::P | Key::ESCAPE if once => Some(PhotoAsk::Toggle),
+                Key::H if once => Some(PhotoAsk::Hud),
+                Key::G if once => Some(PhotoAsk::Grid),
+                Key::C if once => Some(PhotoAsk::Rider),
+                Key::F if once => Some(PhotoAsk::Still),
+                Key::R if once => Some(PhotoAsk::Reset),
+                Key::ENTER | Key::KP_ENTER if once => Some(PhotoAsk::Take),
+                Key::BRACKETLEFT => Some(PhotoAsk::Stop(-1)),
+                Key::BRACKETRIGHT => Some(PhotoAsk::Stop(1)),
+                _ => None,
+            };
+            let held = matches!(
+                key.get_keycode(),
+                Key::LEFT
+                    | Key::RIGHT
+                    | Key::UP
+                    | Key::DOWN
+                    | Key::PAGEUP
+                    | Key::PAGEDOWN
+                    | Key::SPACE
+            );
+            if ask.is_some() || held {
+                self.photo_asks.extend(ask);
+                if let Some(mut viewport) = self.base().get_viewport() {
+                    viewport.set_input_as_handled();
+                }
+                return;
+            }
+        }
         // Looking a route over: its own keys, held ones moving again.
         if self.inspection.is_some()
             && self.menus.screen == Screen::Ride
@@ -495,6 +650,13 @@ impl INode3D for RustineGame {
             } else {
                 STEP_M
             };
+            if key.get_keycode() == Key::P && !key.is_echo() {
+                self.photo_asks.push(PhotoAsk::Toggle);
+                if let Some(mut viewport) = self.base().get_viewport() {
+                    viewport.set_input_as_handled();
+                }
+                return;
+            }
             let ask = match key.get_keycode() {
                 Key::SPACE if !key.is_echo() => Some(Ask::Toggle),
                 Key::RIGHT => Some(Ask::By(step)),
@@ -621,6 +783,28 @@ impl INode3D for RustineGame {
             let _ = self.config.save();
         }
 
+        // `--press`: the next key or move of the mouse, four seconds into
+        // a ride.
+        if !self.pressing.is_empty()
+            && self.menus.screen == Screen::Ride
+            && self.course.is_some()
+            && self.seconds - self.ride_began > 4.0
+        {
+            if self.press_wait > 0 {
+                self.press_wait -= 1;
+            } else {
+                let (event, wait) = self.pressing.remove(0);
+                self.press_wait = wait;
+                Keyboard::singleton().parse_input_event(&event);
+            }
+        }
+        // The photo mode: what was asked of it, the arrows held, a picture
+        // on its way, a season on its way.
+        self.photo_frame(dt, delta as f32);
+        let still = self.photo.as_ref().is_some_and(|photo| photo.still);
+        let world_dt = if still { 0.0 } else { dt };
+        self.world_seconds += world_dt;
+
         let keys = Keyboard::singleton();
         let held = [
             keys.is_key_pressed(Key::UP),
@@ -739,13 +923,17 @@ impl INode3D for RustineGame {
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);
         }
-        let (position, rotation, pose) = self.session.pose(route.as_deref(), riding, self.seconds);
+        let (position, rotation, pose) =
+            self.session
+                .pose(route.as_deref(), riding, self.world_seconds);
         if riding {
             self.recorder.record(&self.session, route.as_deref());
-            let held = weather::held(self.args.weather, self.config.ambiance.weather);
-            self.weather.ride_on(held, dt);
+            let held = self
+                .photo_weather
+                .or_else(|| weather::held(self.args.weather, self.config.ambiance.weather));
+            self.weather.ride_on(held, world_dt);
             let passes = self.config.ambiance.time_passes && !self.args.hold_hour;
-            self.clock.ride_on(passes, dt);
+            self.clock.ride_on(passes, world_dt);
         }
         let conditions = self.weather.conditions;
         // Lamps come on earlier under a grey sky.
@@ -755,7 +943,7 @@ impl INode3D for RustineGame {
             course.drawn.show(night, conditions.cover, dim);
             course
                 .drawn
-                .ripple(self.seconds, self.clock.daylight().night);
+                .ripple(self.world_seconds, self.clock.daylight().night);
             course.sky.carry(pose.position);
             course.smoke.step(
                 &course.drawn.chimneys,
@@ -763,7 +951,7 @@ impl INode3D for RustineGame {
                 self.clock.hour,
                 self.clock.season,
                 dim,
-                dt,
+                world_dt,
             );
         }
         // The light and the sky, the hour's, twice a second.
@@ -809,7 +997,7 @@ impl INode3D for RustineGame {
             } else {
                 Vec::new()
             };
-            course.traffic.drive(&riders, dt);
+            course.traffic.drive(&riders, world_dt);
         }
         if let Some([(head, head_strongest), (rear, rear_strongest)]) = &mut self.car_lamps {
             glow_at(head, *head_strongest, dim);
@@ -843,7 +1031,16 @@ impl INode3D for RustineGame {
         }
 
         let on_road = route.is_some() && riding;
-        let (target, wanted) = if screen == Screen::Locker {
+        let photo_view = match (&self.photo, route.as_ref()) {
+            (Some(photo), Some(route)) if on_road => {
+                Some((photo.pivot, photo.eye_over(|x, z| route.grid.height(x, z))))
+            }
+            _ => None,
+        };
+        let (target, wanted) = if let Some(view) = photo_view {
+            // The photo mode: where it puts the camera.
+            view
+        } else if screen == Screen::Locker {
             // Close, level with the rider and turning around it. The card
             // covers the left of the screen: the camera looks a little to
             // the rider's left, so that the rider stands on the right.
@@ -905,11 +1102,13 @@ impl INode3D for RustineGame {
             CUT
         };
         let eye = match self.eye {
-            Some(eye) if eye.distance(wanted) <= cut => eye.lerp(wanted, 1.0 - (-3.0 * dt).exp()),
+            Some(eye) if eye.distance(wanted) <= cut && photo_view.is_none() => {
+                eye.lerp(wanted, 1.0 - (-3.0 * dt).exp())
+            }
             _ => wanted,
         };
         self.eye = Some(eye);
-        self.fallen = (self.fallen + dt * RAIN_FALLS) % RAIN_BOX.y;
+        self.fallen = (self.fallen + world_dt * RAIN_FALLS) % RAIN_BOX.y;
         if let Some((rain, streaks)) = &mut self.rain {
             let falling = weather::falling(conditions.rain);
             for (layer, node) in rain.iter_mut().enumerate() {
@@ -925,12 +1124,15 @@ impl INode3D for RustineGame {
             }
             streaks.set_albedo(Color::from_rgb(dim, dim, dim));
         }
-        self.flaked = (self.flaked + dt * SNOW_FALLS) % RAIN_BOX.y;
+        self.flaked = (self.flaked + world_dt * SNOW_FALLS) % RAIN_BOX.y;
         if let Some((snow, flakes)) = &mut self.snow {
             let falling = weather::falling(conditions.snow);
             // Drifting a little as it falls.
-            let drift =
-                Vec3::new((self.seconds * 0.4).sin(), 0.0, (self.seconds * 0.3).cos()) * 0.8;
+            let drift = Vec3::new(
+                (self.world_seconds * 0.4).sin(),
+                0.0,
+                (self.world_seconds * 0.3).cos(),
+            ) * 0.8;
             for (layer, node) in snow.iter_mut().enumerate() {
                 let shown = layer < falling;
                 if node.is_visible() != shown {
@@ -945,28 +1147,34 @@ impl INode3D for RustineGame {
             flakes.set_albedo(Color::from_rgb(dim, dim, dim));
         }
         if let Some(light) = &mut self.light {
-            let focus = if riding {
-                pose.position + Vec3::Y * 0.9
-            } else {
-                target
-            };
-            light.focus(eye.distance(focus));
+            match &self.photo {
+                Some(photo) => light.photo(photo.depth(), photo.exposure_factor()),
+                None => {
+                    let focus = if riding {
+                        pose.position + Vec3::Y * 0.9
+                    } else {
+                        target
+                    };
+                    light.focus(eye.distance(focus));
+                }
+            }
         }
         if let Some(together) = &mut self.together {
             // On the route only once it is ridden: not in a warm-up's laps.
             let road = route.as_deref().filter(|_| riding);
             together.step(&mut self.presence, &mut self.session, road, now, dt, eye);
         }
+        let fov = self.photo.as_ref().map_or(FOV_DEG, Photo::fov_deg);
         let looking = Eye {
             at: eye,
             forward: (target - eye).normalize_or(Vec3::NEG_Z),
-            half_fov: (FOV_DEG / 2.0).to_radians(),
+            half_fov: (fov / 2.0).to_radians(),
         };
         if let Some(course) = &mut self.course {
             let stars = self.clock.daylight().weathered(&conditions).stars;
             let streak = self
                 .meteors
-                .step(dt, stars, looking.forward, looking.half_fov);
+                .step(world_dt, stars, looking.forward, looking.half_fov);
             course.sky.meteor(streak, dim);
         }
         let life = match &mut self.course {
@@ -975,8 +1183,8 @@ impl INode3D for RustineGame {
         };
         if let Some(life) = life {
             life.step(
-                self.seconds,
-                dt,
+                self.world_seconds,
+                world_dt,
                 pose.position,
                 &looking,
                 night,
@@ -987,6 +1195,15 @@ impl INode3D for RustineGame {
         if let Some(camera) = &mut self.camera {
             camera.set_position(vector(eye));
             camera.set_quaternion(quaternion(looking_to(target - eye, Vec3::Y)));
+            if (camera.get_fov() - fov).abs() > 1e-3 {
+                camera.set_fov(fov);
+            }
+        }
+        if let Some(body) = &mut self.body {
+            let shown = self.photo.as_ref().is_none_or(|photo| photo.rider);
+            if body.root.is_visible() != shown {
+                body.root.set_visible(shown);
+            }
         }
 
         self.signs
@@ -1036,7 +1253,7 @@ impl INode3D for RustineGame {
             _ => {}
         }
         if let Some(view) = &mut self.hud {
-            let shown = riding && !self.args.clean;
+            let shown = riding && !self.args.clean && self.photo.is_none();
             view.layer.set_visible(shown);
             if shown {
                 view.show(&hud, size);
@@ -1061,6 +1278,7 @@ impl INode3D for RustineGame {
             };
             view.show(&context, size);
         }
+        self.show_photo();
 
         self.capture();
     }
@@ -1253,6 +1471,7 @@ impl RustineGame {
         if let Some(path) = self.chosen.take() {
             self.menus.loading = Default::default();
             self.decide_ride();
+            self.ride_path = Some(path.clone());
             self.preparing = Some(prepare::start(path, self.ride_look));
         }
     }
@@ -1373,6 +1592,7 @@ impl RustineGame {
         self.since_painted = PAINT_EVERY_S;
         self.signs.forget();
         self.eye = None;
+        self.ride_began = self.seconds;
         // A warm-up is not kept, and ridden alone: its route is. A route
         // looked over is not kept either.
         let warming = self.warm_up.is_some() && route.is_none();
@@ -1458,6 +1678,9 @@ impl RustineGame {
     /// The ride is over: its journal closed and sent, the others left,
     /// the route's world gone, the velodrome back.
     fn leave_ride(&mut self) {
+        self.leave_photo();
+        self.reseason = None;
+        self.photo_weather = None;
         self.warm_up = None;
         self.inspection = None;
         self.inspect_asks.clear();
@@ -1490,6 +1713,7 @@ impl RustineGame {
     fn apply(&mut self, action: Action) {
         let m = &mut self.menus;
         match action {
+            Action::Photo(ask) => self.photo_asks.push(ask),
             Action::Typed(field, text) => {
                 let slot = match field {
                     Field::Server => &mut m.server,
@@ -1816,6 +2040,406 @@ impl RustineGame {
         }
     }
 
+    /// A frame of the photo mode, before the world moves on: `--photo`'s
+    /// next ask once the route is there; what was asked by the keys, the
+    /// mouse and the panel; the arrows held; a picture on its way; a
+    /// season on its way. Only while a route is looked over.
+    fn photo_frame(&mut self, dt: f32, delta: f32) {
+        let possible = self.inspection.is_some()
+            && self.menus.screen == Screen::Ride
+            && !self.menus.ending
+            && self.course.is_some();
+        if !possible {
+            self.leave_photo();
+            self.photo_asks.clear();
+            return;
+        }
+        // `--photo`: the mode three seconds into the ride, then an ask a
+        // frame, waiting for a season or a picture on its way.
+        if !self.photo_script.is_empty()
+            && self.seconds - self.ride_began > 3.0
+            && self.reseason.is_none()
+            && self.shooting.is_none()
+        {
+            if self.photo.is_none() {
+                self.enter_photo();
+            } else {
+                let ask = self.photo_script.remove(0);
+                self.photo_asks.push(ask);
+            }
+        }
+        if let Some(view) = &mut self.photo_view {
+            let asks = view.take();
+            self.photo_asks.extend(asks);
+        }
+        let asks = std::mem::take(&mut self.photo_asks);
+        if !asks.is_empty() {
+            // The light again at once: an exposure, an hour.
+            self.since_painted = PAINT_EVERY_S;
+        }
+        for ask in asks {
+            let back = match &mut self.photo {
+                Some(photo) => photo.ask(ask),
+                None => (ask == PhotoAsk::Toggle).then_some(ask),
+            };
+            if let Some(ask) = back {
+                self.shell_ask(ask);
+            }
+        }
+        let keys = Keyboard::singleton();
+        if self.turning && !keys.is_mouse_button_pressed(MouseButton::RIGHT) {
+            self.turning = false;
+        }
+        if let Some(photo) = &mut self.photo {
+            let on = |key: Key| f32::from(u8::from(keys.is_key_pressed(key)));
+            let fast = if keys.is_key_pressed(Key::SHIFT) {
+                4.0
+            } else {
+                1.0
+            };
+            let by = photo.pace() * fast * dt;
+            let (right, ahead, up) = (
+                on(Key::RIGHT) - on(Key::LEFT),
+                on(Key::UP) - on(Key::DOWN),
+                on(Key::PAGEUP) - on(Key::PAGEDOWN),
+            );
+            if right != 0.0 || ahead != 0.0 || up != 0.0 {
+                photo.slide(right * by, ahead * by, up * by * 0.5);
+            }
+        }
+        self.shooting_on();
+        self.reseason_on(delta);
+    }
+
+    /// What the photo mode leaves to the game: in or out of it, the
+    /// picture, its folder, the hour, the weather, the season.
+    fn shell_ask(&mut self, ask: PhotoAsk) {
+        match ask {
+            PhotoAsk::Toggle => {
+                if self.photo.is_some() {
+                    self.leave_photo();
+                } else {
+                    self.enter_photo();
+                }
+            }
+            PhotoAsk::Take => self.take_photo(),
+            PhotoAsk::Folder => {
+                let dir = self.photos_dir();
+                if let Err(why) = std::fs::create_dir_all(&dir) {
+                    warn!("{}: {why}", dir.display());
+                }
+                open_page(&dir.to_string_lossy());
+            }
+            PhotoAsk::Hour(hour) => self.clock.hour = hour.rem_euclid(24.0),
+            PhotoAsk::Weather(kind) => {
+                self.photo_weather = Some(kind);
+                self.weather =
+                    Weather::starting(Some(kind), weather::fresh_seed(), self.clock.season);
+                // Snow lies in winter while it snows: the world again.
+                let look = Look {
+                    season: self.ride_look.season,
+                    snow: self.ride_look.season == Season::Winter && kind == Kind::Snow,
+                };
+                self.reseason_start(look);
+            }
+            PhotoAsk::Season(season) => {
+                let look = Look {
+                    season,
+                    snow: season == Season::Winter && self.weather.kind == Kind::Snow,
+                };
+                self.reseason_start(look);
+            }
+            _ => {}
+        }
+    }
+
+    /// Into the photo mode: the ride paused, the camera where it was,
+    /// turning round the rider.
+    fn enter_photo(&mut self) {
+        if self.photo.is_some() {
+            return;
+        }
+        let Some(route) = self.course.as_ref().map(|course| course.route.clone()) else {
+            return;
+        };
+        if let Some(look) = &mut self.inspection {
+            look.playing = false;
+        }
+        let (_, _, pose) = self.session.pose(Some(&route), true, self.world_seconds);
+        let pivot = pose.position + Vec3::Y;
+        let eye = self
+            .eye
+            .unwrap_or(pivot - pose.forward * 8.0 + Vec3::Y * 3.0);
+        self.photo = Some(Photo::from_view(eye, pivot, FOV_DEG));
+        self.photo_weather = Some(self.weather.kind);
+        self.photo_note = None;
+        let view = PhotoView::new();
+        self.base_mut().add_child(&view.layer);
+        self.photo_view = Some(view);
+        info!("photo mode, at {:.0} m", self.session.road_m());
+    }
+
+    /// Out of the photo mode: the game's camera, lens and light again.
+    fn leave_photo(&mut self) {
+        if self.photo.take().is_none() {
+            return;
+        }
+        if let Some(view) = self.photo_view.take() {
+            let mut layer = view.layer;
+            layer.queue_free();
+        }
+        if let Some(shot) = self.shooting.take() {
+            let mut viewport = shot.viewport;
+            viewport.queue_free();
+        }
+        if let Some(light) = &mut self.light {
+            light.unphoto();
+        }
+        self.turning = false;
+        self.since_painted = PAINT_EVERY_S;
+    }
+
+    /// Where the pictures go: `--photos`, else the pictures' folder of
+    /// this computer, in one of Rustine's own.
+    fn photos_dir(&self) -> PathBuf {
+        if let Some(dir) = &self.args.photos {
+            return dir.clone();
+        }
+        let pictures = Os::singleton()
+            .get_system_dir(SystemDir::PICTURES)
+            .to_string();
+        let base = if pictures.is_empty() {
+            std::env::var_os("USERPROFILE")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join("Pictures")
+        } else {
+            PathBuf::from(pictures)
+        };
+        base.join("Rustine")
+    }
+
+    /// The picture: the world as the camera sees it, rendered apart at
+    /// the size asked (larger than the window), at its finest (every
+    /// edge smoothed eight times, the finest shadows and details) and
+    /// nothing over it; saved a few frames later (`shooting_on`).
+    fn take_photo(&mut self) {
+        if self.shooting.is_some() {
+            return;
+        }
+        let (Some(photo), Some(camera)) = (&self.photo, &self.camera) else {
+            return;
+        };
+        let Some(world) = self
+            .base()
+            .get_viewport()
+            .and_then(|viewport| viewport.find_world_3d())
+        else {
+            return;
+        };
+        let window = self
+            .base()
+            .get_window()
+            .map_or(Vector2i::new(1600, 900), |window| window.get_size());
+        let (width, height) = photo.picture_size((window.x.max(1) as u32, window.y.max(1) as u32));
+        let mut viewport = SubViewport::new_alloc();
+        viewport.set_size(Vector2i::new(width as i32, height as i32));
+        viewport.set_world_3d(&world);
+        // Smoothed by rendering it larger and bringing it down (eight
+        // samples a pixel would leave the lens's blur without the depth it
+        // reads), as large as a texture may be.
+        let larger = (8192.0 / width.max(height) as f32).clamp(1.0, 2.0);
+        viewport.set_scaling_3d_mode(Scaling3DMode::BILINEAR);
+        viewport.set_scaling_3d_scale(larger);
+        viewport.set_msaa_3d(Msaa::DISABLED);
+        viewport.set_screen_space_aa(ScreenSpaceAa::DISABLED);
+        viewport.set_use_taa(false);
+        viewport.set_mesh_lod_threshold(0.0);
+        viewport.set_use_debanding(true);
+        viewport.set_update_mode(UpdateMode::ALWAYS);
+        let mut lens = Camera3D::new_alloc();
+        lens.set_transform(camera.get_global_transform());
+        lens.set_fov(camera.get_fov());
+        lens.set_near(camera.get_near());
+        lens.set_far(camera.get_far());
+        // The lens's blur is so many pixels: as many more as the picture
+        // has, for the same picture.
+        if let Some(light) = &self.light {
+            let screen = window.y.max(1) as f32
+                * self
+                    .base()
+                    .get_viewport()
+                    .map_or(1.0, |viewport| viewport.get_scaling_3d_scale());
+            let more = height as f32 * larger / screen;
+            let attributes = light.lens();
+            let mut copy = attributes.duplicate_resource();
+            copy.set_dof_blur_amount((attributes.get_dof_blur_amount() * more).min(1.0));
+            lens.set_attributes(&copy);
+        }
+        viewport.add_child(&lens);
+        self.base_mut().add_child(&viewport);
+        lens.make_current();
+        RenderingServer::singleton().directional_shadow_atlas_set_size(8192, true);
+        let route = self
+            .course
+            .as_ref()
+            .map(|course| course.route.name.clone())
+            .unwrap_or_default();
+        let path = self
+            .photos_dir()
+            .join(photo::file_name(&route, rustine_game::clock::now()));
+        info!("photo: {width} x {height}, to {}", path.display());
+        self.photo_note = Some(i18n::t("photo.taking").to_string());
+        self.shooting = Some(Shooting {
+            viewport,
+            frames: 6,
+            path,
+        });
+    }
+
+    /// A picture on its way: saved once rendered.
+    fn shooting_on(&mut self) {
+        match &mut self.shooting {
+            Some(shot) if shot.frames > 0 => {
+                shot.frames -= 1;
+                return;
+            }
+            Some(_) => {}
+            None => return,
+        }
+        let Some(shot) = self.shooting.take() else {
+            return;
+        };
+        let mut viewport = shot.viewport;
+        let image = viewport
+            .get_texture()
+            .and_then(|texture| texture.get_image());
+        if let Some(dir) = shot.path.parent()
+            && let Err(why) = std::fs::create_dir_all(dir)
+        {
+            warn!("{}: {why}", dir.display());
+        }
+        let said = match image {
+            Some(image) => match image.save_png(&shot.path.to_string_lossy().to_string()) {
+                Error::OK => tr!("photo.saved", path = shot.path.display().to_string()),
+                error => tr!("photo.failed", why = format!("{error:?}")),
+            },
+            None => tr!("photo.failed", why = "-"),
+        };
+        info!("photo: {said}");
+        self.photo_note = Some(said);
+        viewport.queue_free();
+        let fine = self.make_picture().fine_shadows;
+        RenderingServer::singleton()
+            .directional_shadow_atlas_set_size(if fine { 4096 } else { 2048 }, true);
+    }
+
+    /// The route's world made again in `look` (another season, or snow
+    /// that lies or not), behind the one shown; the hour and the weather
+    /// of that season at once.
+    fn reseason_start(&mut self, look: Look) {
+        self.clock.season = look.season;
+        self.weather.season = look.season;
+        self.since_painted = PAINT_EVERY_S;
+        if look == self.ride_look {
+            self.reseason = None;
+            return;
+        }
+        let Some(path) = self.ride_path.clone() else {
+            return;
+        };
+        info!("photo mode: the route again in {look:?}");
+        self.reseason = Some(Reseason {
+            events: prepare::start(path, look),
+            placing: None,
+            look,
+            share: 0.0,
+        });
+    }
+
+    /// A frame of the world made again: what the thread said, then a
+    /// little of it into Godot; once all of it is in, in place of the one
+    /// shown.
+    fn reseason_on(&mut self, delta: f32) {
+        let Some(re) = &mut self.reseason else {
+            return;
+        };
+        let said: Vec<Event> = re.events.try_iter().collect();
+        let mut failed = None;
+        for event in said {
+            match event {
+                Event::Step(step) => re.share = step.from(),
+                Event::Ready(ready) => re.placing = Some(Placing::new(*ready)),
+                Event::Failed(why) => failed = Some(why),
+                Event::Read { .. } => {}
+            }
+        }
+        if let Some(why) = failed {
+            warn!("photo mode, another season: {why}");
+            self.photo_note = Some(tr!("photo.failed", why = why));
+            self.reseason = None;
+            return;
+        }
+        let (Some(material), Some(re)) = (&self.material, &mut self.reseason) else {
+            return;
+        };
+        let Some(placing) = &mut re.placing else {
+            return;
+        };
+        let until = Instant::now()
+            + Duration::from_secs_f32((delta * 0.3).clamp(0.0, 0.03)).max(WARM_UP_FRAME);
+        if !placing.step(material, until) {
+            re.share = Step::Placing.from() + (1.0 - Step::Placing.from()) * placing.share();
+            return;
+        }
+        let Some(Reseason {
+            placing: Some(placing),
+            look,
+            ..
+        }) = self.reseason.take()
+        else {
+            return;
+        };
+        let (Some(material), Some(models)) = (&self.material, &self.models) else {
+            return;
+        };
+        let course = placing.finish(material, models);
+        self.base_mut().add_child(&course.root);
+        if let Some(old) = self.course.replace(course) {
+            old.free();
+        }
+        self.ride_look = look;
+        self.photo_note = None;
+        self.since_painted = PAINT_EVERY_S;
+        info!("photo mode: the route in {look:?}");
+    }
+
+    /// The photo mode's panel, as the photo and the scene are.
+    fn show_photo(&mut self) {
+        let window = self
+            .base()
+            .get_window()
+            .map_or(Vector2i::new(1600, 900), |window| window.get_size());
+        let note = match &self.reseason {
+            Some(re) => Some(tr!(
+                "photo.preparing",
+                pct = format!("{:.0}", re.share * 100.0)
+            )),
+            None => self.photo_note.clone(),
+        };
+        let scene = Scene {
+            hour: self.clock.hour,
+            weather: self.weather.kind,
+            season: self.clock.season,
+            window: (window.x.max(1) as u32, window.y.max(1) as u32),
+            note,
+        };
+        if let (Some(photo), Some(view)) = (&self.photo, &mut self.photo_view) {
+            view.show(photo, &scene);
+        }
+    }
+
     fn quit(&mut self) {
         self.base().get_tree().quit();
     }
@@ -1828,6 +2452,99 @@ fn screen_size() -> Option<(u32, u32)> {
 }
 
 /// Opens a page of the server's website in the browser.
+/// The events `--press` says (`Args::press`), each with the frames to
+/// wait after it.
+fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
+    // Over the picture, right of the photo mode's panel.
+    let at = Vector2::new(1200.0, 450.0);
+    let key = |code: Key, down: bool| {
+        let mut event = InputEventKey::new_gd();
+        event.set_keycode(code);
+        event.set_physical_keycode(code);
+        event.set_pressed(down);
+        event.upcast::<InputEvent>()
+    };
+    let button = |index: MouseButton, down: bool, ctrl: bool| {
+        let mut event = InputEventMouseButton::new_gd();
+        event.set_button_index(index);
+        event.set_pressed(down);
+        event.set_ctrl_pressed(ctrl);
+        event.set_position(at);
+        event.set_global_position(at);
+        event.upcast::<InputEvent>()
+    };
+    let mut events = Vec::new();
+    for token in text
+        .split(',')
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+    {
+        if let Some(drag) = token.strip_prefix("drag:") {
+            let (across, down) = drag
+                .split_once(':')
+                .and_then(|(a, d)| Some((a.parse::<f32>().ok()?, d.parse::<f32>().ok()?)))
+                .ok_or_else(|| format!("drag:across:down: {token}"))?;
+            events.push((button(MouseButton::RIGHT, true, false), 1));
+            let mut motion = InputEventMouseMotion::new_gd();
+            motion.set_relative(Vector2::new(across, down));
+            motion.set_position(at + Vector2::new(across, down));
+            motion.set_global_position(at + Vector2::new(across, down));
+            motion.set_button_mask(MouseButtonMask::RIGHT);
+            events.push((motion.upcast(), 1));
+            events.push((button(MouseButton::RIGHT, false, false), 6));
+            continue;
+        }
+        let (wheel, ctrl) = if let Some(rest) = token.strip_prefix("ctrlwheel") {
+            (Some(rest), true)
+        } else {
+            (token.strip_prefix("wheel"), false)
+        };
+        if let Some(rest) = wheel {
+            let notches: i32 = rest.parse().map_err(|_| format!("wheel+N: {token}"))?;
+            let index = if notches > 0 {
+                MouseButton::WHEEL_UP
+            } else {
+                MouseButton::WHEEL_DOWN
+            };
+            for _ in 0..notches.abs() {
+                events.push((button(index, true, ctrl), 1));
+                events.push((button(index, false, ctrl), 1));
+            }
+            continue;
+        }
+        let (name, held) = match token.split_once('*') {
+            Some((name, held)) => (
+                name,
+                held.parse::<u32>().map_err(|_| format!("key*N: {token}"))?,
+            ),
+            None => (token, 1),
+        };
+        let code = match name {
+            "enter" => Key::ENTER,
+            "escape" => Key::ESCAPE,
+            "space" => Key::SPACE,
+            "left" => Key::LEFT,
+            "right" => Key::RIGHT,
+            "up" => Key::UP,
+            "down" => Key::DOWN,
+            "pageup" => Key::PAGEUP,
+            "pagedown" => Key::PAGEDOWN,
+            "[" => Key::BRACKETLEFT,
+            "]" => Key::BRACKETRIGHT,
+            "p" => Key::P,
+            "h" => Key::H,
+            "g" => Key::G,
+            "c" => Key::C,
+            "f" => Key::F,
+            "r" => Key::R,
+            _ => return Err(format!("no such key: {name}")),
+        };
+        events.push((key(code, true), held));
+        events.push((key(code, false), 6));
+    }
+    Ok(events)
+}
+
 fn open_page(url: &str) {
     if Os::singleton().shell_open(url) != Error::OK {
         warn!("cannot open {url}");

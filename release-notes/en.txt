@@ -1,1 +1,2 @@
+A photo mode when looking a route over (P key): free camera, focal length, aperture and focus, any hour, weather and season, PNG photos up to three times the screen's size.
 Fixed: the Route des Crêtes, and any loop that starts on a two-lane road, loads again.

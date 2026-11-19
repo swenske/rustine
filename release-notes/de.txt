@@ -1,1 +1,2 @@
+Ein Fotomodus beim Ansehen einer Strecke (Taste P): freie Kamera, Brennweite, Blende und Schärfe, Uhrzeit, Wetter und Jahreszeit nach Wahl, PNG-Fotos bis zur dreifachen Bildschirmgröße.
 Behoben: Die Route des Crêtes und jede Runde, die auf einer zweispurigen Straße beginnt, lädt wieder.

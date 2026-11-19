@@ -332,7 +332,21 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   or a hundred metres by the arrows or to any place by a click on the
   HUD's profile, the distance in metres; nothing kept, nobody met, the
   trainer left alone as in a demo. `--demo --route F --inspect` shows
-  it.
+  it. P opens its photo mode, paused (`photo.rs`, `crates/godot`'s
+  `photo.rs`): no HUD but its panel (H hides it, G draws the thirds),
+  the camera free round a point (the right button held turns it, the
+  wheel brings it nearer, with Ctrl a longer lens; the arrows and Page
+  up and down move the point, Shift faster; none of the panel takes a
+  key), a lens of a chosen focal length and aperture focused on that
+  point or as far as said, blurring as a thin lens would, the exposure,
+  the hour, the weather and the season (the route's world made again
+  behind, in that season), the rider or not, the world standing still or
+  not; Enter takes the picture: rendered apart at one to three times the
+  window, supersampled (never multisampled: the lens's blur reads the
+  depth, and its blur, so many pixels, is scaled to the picture), nothing
+  over it, saved as a PNG in the pictures' folder (`Rustine/`).
+  `--photo "…"` asks it things (`photo::script`) and `--press "…"`
+  presses keys and moves the mouse, without anyone at them.
   `lap_board.rs` says the laps a rider has done (none until the first
   is over): on a loop, a gantry over
   the road a few metres after the start, its posts beyond what lies

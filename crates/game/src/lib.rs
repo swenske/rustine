@@ -31,6 +31,7 @@ pub mod nav;
 pub mod news;
 pub mod night;
 pub mod overview;
+pub mod photo;
 pub mod picture;
 pub mod pitch;
 pub mod poi;

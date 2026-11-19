@@ -23,6 +23,7 @@ mod log;
 mod menus;
 mod mesh;
 mod night;
+mod photo;
 mod rider;
 mod sky;
 mod smoke;

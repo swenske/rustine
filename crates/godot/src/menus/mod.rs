@@ -45,6 +45,8 @@ pub enum Field {
 #[derive(Debug, Clone)]
 pub enum Action {
     Typed(Field, String),
+    /// What is asked of the photo mode, on its panel.
+    Photo(rustine_game::photo::Ask),
     /// A tab of the bar.
     Go(Screen),
     /// Asks the server typed who it is.

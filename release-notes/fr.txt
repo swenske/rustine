@@ -1,1 +1,2 @@
+Un mode photo pour inspecter un parcours (touche P) : caméra libre, focale, ouverture et mise au point, heure, météo et saison au choix, photos PNG jusqu'à trois fois la taille de l'écran.
 Corrigé : la Route des Crêtes, et toute boucle qui part d'une route à deux voies, se charge de nouveau.

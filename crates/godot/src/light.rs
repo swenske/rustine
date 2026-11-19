@@ -17,12 +17,14 @@ use glam::Vec3;
 use godot::classes::directional_light_3d::ShadowMode;
 use godot::classes::environment::{AmbientSource, BgMode, FogMode, ToneMapper};
 use godot::classes::light_3d::Param;
+use godot::classes::rendering_server::{DofBlurQuality, DofBokehShape};
 use godot::classes::{
     CameraAttributesPractical, DirectionalLight3D, Environment, ProceduralSkyMaterial,
-    RenderingServer, Sky, WorldEnvironment,
+    ProjectSettings, RenderingServer, Sky, WorldEnvironment,
 };
-use godot::obj::{Gd, NewAlloc, NewGd, Singleton};
+use godot::obj::{EngineEnum, Gd, NewAlloc, NewGd, Singleton};
 use rustine_game::daylight::{Daylight, EV100_BLENDER};
+use rustine_game::photo::Depth;
 use rustine_game::picture::Picture;
 
 use crate::convert::{quaternion, srgb};
@@ -72,6 +74,8 @@ pub struct Light {
     shafts: bool,
     /// What is out of focus blurs as through a lens.
     bokeh: bool,
+    /// So much more light than the hour's: the photo mode's exposure.
+    more_light: f32,
 }
 
 impl Light {
@@ -117,6 +121,7 @@ impl Light {
             exposure,
             shafts: false,
             bokeh: false,
+            more_light: 1.0,
         }
     }
 
@@ -149,6 +154,63 @@ impl Light {
         self.exposure.set_dof_blur_amount(BLUR);
     }
 
+    /// The photo mode's lens (`rustine_game::photo`): sharp from so near
+    /// to so far, blurring as its aperture does (none: all sharp), at
+    /// its finest; and so much more light (the light is set again by
+    /// `set`).
+    pub fn photo(&mut self, depth: Option<Depth>, more_light: f32) {
+        self.more_light = more_light;
+        let near = depth.is_some();
+        let far = depth.is_some_and(|depth| depth.far.is_some());
+        self.exposure.set_dof_blur_near_enabled(near);
+        self.exposure.set_dof_blur_far_enabled(far);
+        if let Some(depth) = depth {
+            self.exposure.set_dof_blur_near_distance(depth.near);
+            self.exposure.set_dof_blur_near_transition(depth.near_fade);
+            if let Some(far) = depth.far {
+                self.exposure.set_dof_blur_far_distance(far);
+                self.exposure.set_dof_blur_far_transition(depth.far_fade);
+            }
+            self.exposure.set_dof_blur_amount(depth.amount);
+        }
+        RenderingServer::singleton()
+            .camera_attributes_set_dof_blur_quality(DofBlurQuality::HIGH, false);
+        RenderingServer::singleton()
+            .camera_attributes_set_dof_blur_bokeh_shape(DofBokehShape::CIRCLE);
+    }
+
+    /// The lens as it is now (the photo mode's copies it for a picture
+    /// rendered apart).
+    pub fn lens(&self) -> Gd<CameraAttributesPractical> {
+        self.exposure.clone()
+    }
+
+    /// Out of the photo mode: the game's lens and light again.
+    pub fn unphoto(&mut self) {
+        self.more_light = 1.0;
+        self.exposure.set_dof_blur_near_enabled(self.bokeh);
+        self.exposure.set_dof_blur_far_enabled(self.bokeh);
+        let settings = ProjectSettings::singleton();
+        let quality = settings
+            .get_setting("rendering/camera/depth_of_field/depth_of_field_bokeh_quality")
+            .try_to::<i64>()
+            .unwrap_or(1);
+        let shape = settings
+            .get_setting("rendering/camera/depth_of_field/depth_of_field_bokeh_shape")
+            .try_to::<i64>()
+            .unwrap_or(1);
+        let use_jitter = settings
+            .get_setting("rendering/camera/depth_of_field/depth_of_field_use_jitter")
+            .try_to::<bool>()
+            .unwrap_or(false);
+        let mut server = RenderingServer::singleton();
+        server.camera_attributes_set_dof_blur_quality(
+            DofBlurQuality::from_ord(quality as i32),
+            use_jitter,
+        );
+        server.camera_attributes_set_dof_blur_bokeh_shape(DofBokehShape::from_ord(shape as i32));
+    }
+
     /// The light of `daylight` (weathered), with the haze from `haze.0`
     /// metres to all at `haze.1`.
     pub fn set(&mut self, daylight: &Daylight, haze: (f32, f32)) {
@@ -166,7 +228,8 @@ impl Light {
             .set_ambient_light_color(srgb(daylight.ambient_color));
         self.environment
             .set_ambient_light_energy(daylight.ambient * day());
-        self.exposure.set_exposure_multiplier(opens(daylight));
+        self.exposure
+            .set_exposure_multiplier(opens(daylight) * self.more_light);
         // Painted, not lit: as bright whatever the camera does.
         let dim = painted_dim(daylight);
         let horizon = srgb(daylight.horizon);
