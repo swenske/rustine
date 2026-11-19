@@ -727,7 +727,9 @@ class Spain:
 
     def orthophoto(self, e, n):
         """The PNOA's orthophoto of the square kilometre whose south-west corner is (e, n), in the metres of the UTM
-        zone: (width, height, RGB bytes from the north-west corner), fetched once into the cache."""
+        zone: (width, height, RGB bytes from the north-west corner), fetched once into the cache; None when the
+        server will not give it (it has its moments): the roofs there have the colours of their kind, and the next
+        import asks again."""
         os.makedirs(f"{cache}/ortho", exist_ok=True)
         path = f"{cache}/ortho/{e}_{n}.tif"
         if not os.path.exists(path):
@@ -735,7 +737,10 @@ class Spain:
             q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": "OI.OrthoimageCoverage", "STYLES": "",
                  "CRS": f"EPSG:{25800 + self.zone}", "BBOX": f"{e},{n},{e + side},{n + side}", "WIDTH": str(side), "HEIGHT": str(side),
                  "FORMAT": "image/tiff"}
-            data = get("https://www.ign.es/wms-inspire/pnoa-ma?" + urllib.parse.urlencode(q), timeout=180, tries=8)      # a server that has its moments
+            try: data = get("https://www.ign.es/wms-inspire/pnoa-ma?" + urllib.parse.urlencode(q), timeout=180, tries=5)
+            except Exception as error:
+                print(f"the orthophoto of {e}, {n}: the PNOA does not give it ({error}): its roofs keep the colours of their kind")
+                return None
             if data[:4] not in (b"II*\x00", b"MM\x00*"): sys.exit(f"the orthophoto: not the image asked for: {data[:200]!r}")
             open(path, "wb").write(data)
         return tiff_rgb(open(path, "rb").read())
