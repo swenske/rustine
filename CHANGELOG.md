@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.41.0...v0.41.1) (2026-11-19)
+
+### Bug Fixes
+
+* the ways that meet at a corner of the route open onto it ([bb33c02](https://gitlab.sw-servers.net/swenske/rustine/commit/bb33c02424b211e14200ed824a61dbffd1e74da2))
+* tracks join the route as one road, and a tarmac road is not cut by a track ([4167d49](https://gitlab.sw-servers.net/swenske/rustine/commit/4167d4953d50acac35683fa4584516cd130c2b37))
+
 ## [0.41.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.40.0...v0.41.0) (2026-11-18)
 
 ### Features
