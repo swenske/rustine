@@ -69,18 +69,19 @@ HALF = {PAVED: ROAD_HALF, GRAVEL: 1.9, TRACK: 1.5, PATH: 0.75}
 LINED, SINGLE, STREET = range(3)
 
 # ---------------------------------------------------------------- what every source needs
-def get(url, data=None, timeout=120, missing=False):
-    """What a URL answers; None for a page that does not exist, when that is allowed."""
-    for attempt in range(3):
+def get(url, data=None, timeout=120, missing=False, tries=3):
+    """What a URL answers; None for a page that does not exist, when that is allowed. Asked `tries` times, waiting
+    longer each time."""
+    for attempt in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers={"User-Agent": "rustine-import-route"}), timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             if missing and e.code == 404: return None
-            if attempt == 2: raise
+            if attempt == tries - 1: raise
         except Exception:
-            if attempt == 2: raise
-        time.sleep(3)
+            if attempt == tries - 1: raise
+        time.sleep(3 * 2 ** min(attempt, 4))
 
 def l93(lat, lon):
     """Lambert-93, France's projection."""
@@ -734,7 +735,7 @@ class Spain:
             q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": "OI.OrthoimageCoverage", "STYLES": "",
                  "CRS": f"EPSG:{25800 + self.zone}", "BBOX": f"{e},{n},{e + side},{n + side}", "WIDTH": str(side), "HEIGHT": str(side),
                  "FORMAT": "image/tiff"}
-            data = get("https://www.ign.es/wms-inspire/pnoa-ma?" + urllib.parse.urlencode(q))
+            data = get("https://www.ign.es/wms-inspire/pnoa-ma?" + urllib.parse.urlencode(q), timeout=180, tries=8)      # a server that has its moments
             if data[:4] not in (b"II*\x00", b"MM\x00*"): sys.exit(f"the orthophoto: not the image asked for: {data[:200]!r}")
             open(path, "wb").write(data)
         return tiff_rgb(open(path, "rb").read())
