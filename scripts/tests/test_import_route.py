@@ -20,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN = os.path.join(HERE, "village.route.json")
 ROAD, MOTORWAY, TRACK, PATH, STREAM = range(5)
 GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD = range(7)
+VINEYARD = 11
 SAND = 14
 BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
@@ -104,7 +105,7 @@ class TheImporter(unittest.TestCase):
         grid = route["grid"]
         cover = base64.b64decode(grid["cover"])
         self.assertEqual(len(cover), grid["nx"] * grid["nz"])
-        for kind in (GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD):
+        for kind in (GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD, VINEYARD):
             self.assertIn(kind, cover, f"no cell of cover {kind}")
         trees = {tree[3] for tree in route["trees"]}
         self.assertEqual(trees, {BROADLEAF, CONIFER, HEDGE, FRUIT_TREE})

@@ -22,7 +22,7 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   along the road and across the path, a second wood (conifers) the track goes through, an orchard;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
-  line; two fields; the village's name; the orthophotos of the square kilometres its houses stand in, the
+  line; two fields and two vineyards; the village's name; the orthophotos of the square kilometres its houses stand in, the
   roofs dull as photos have them (a slate roof greyish blue, the roof terrace grey, the rest tiles);
 - OpenStreetMap's points of interest: a café, a bakery, a hairdresser and a restaurant in houses on the street, a
   bench by the road, a picnic table in the meadow, drinking water by the church, a bench too far away, a post box;
@@ -166,6 +166,7 @@ BATHING_POINT = box(-277.5, 82.5, -272.5, 87.5)      # and one by its east shore
 HEDGES = [[(-380, 85), (-300, 85)],          # into the pond
           [(0, 4.2), (120, 4.2)]]            # along the road, a step from its shoulder, and across the path
 WHEAT, MEADOW = box(-200, 120, 180, 280), box(-190, 20, -130, 110)
+VINES, VINES_FIELD = box(380, 160, 440, 220), box(380, 230, 440, 290)       # a vineyard the BD TOPO has, one the RPG has
 VILLAGE = box(-150, -130, 100, 60)
 # outline, nature, usage, height
 BUILDINGS = [
@@ -286,7 +287,7 @@ def layers(motorway=False):
         "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height, **looks(n)}, ring)
                      for n, (ring, nature, usage, height) in enumerate(BUILDINGS)],
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
-                       polygon({"nature": "Verger"}, ORCHARD)],
+                       polygon({"nature": "Verger"}, ORCHARD), polygon({"nature": "Vigne"}, VINES)],
         "haie": [line({}, points) for points in HEDGES],
         "eau": [polygon({"nature": "Plan d'eau"}, POND), polygon({"nature": "Cours d'eau"}, box(RAVINE_X - 6, -300, RAVINE_X + 6, 300))],
         "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM),
@@ -309,7 +310,7 @@ def layers(motorway=False):
         "zone": [polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING),
                  polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING_POINT),
                  polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130))],
-        "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW)],
+        "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW), polygon({"code_cultu": "VRC"}, VINES_FIELD)],
     }
 
 

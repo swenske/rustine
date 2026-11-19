@@ -269,6 +269,7 @@ class France:
              "PHI": 7, "PPR": 7, "FVL": 7, "POI": 7, "FEV": 7,                                             # peas and beans
              "LUZ": 8}                                                                                      # alfalfa
     MEADOWS = {"PPH", "PRL", "PTR", "SPH", "SPL", "BOR", "MLG"}
+    VINES = {"VRC", "VRT", "VRN", "RVI"}                  # vines for wine and for the table, young ones, replanted
     BEACHES = {"Baignade surveillée", "Plage"}           # zones d'activité ou d'intérêt that are beaches
     BEACH_M = 22.0                                        # how far a beach marked by a point reaches
     FLOWING = {"Cours d'eau", "Ecoulement naturel", "Ecoulement canalisé", "Canal"}
@@ -360,13 +361,15 @@ class France:
             crop = (f["properties"].get("code_cultu") or "").upper()
             if crop in self.MEADOWS: kind, tint = MEADOW, 0
             elif crop.startswith("J"): kind, tint = FALLOW, 0
-            elif crop in ("VRC", "VRG", "PVP"): kind, tint = ORCHARD, 0
+            elif crop in self.VINES: kind, tint = VINEYARD, 0
+            elif crop in ("VRG", "PVP"): kind, tint = ORCHARD, 0
             else: kind, tint = CROP, self.CROPS.get(crop, 9)
             yield kind, tint, True, self.rings_of(f)
         for f in self.load("vegetation"):
             nature = f["properties"].get("nature") or ""
             if nature == "Haie": continue
             if nature == "Verger": kind, tint = ORCHARD, 0
+            elif nature == "Vigne": kind, tint = VINEYARD, 0
             elif "conif" in nature.lower(): kind, tint = FOREST, 2
             elif "mixte" in nature.lower(): kind, tint = FOREST, 1
             elif nature in ("Bois", "Peupleraie") or nature.startswith("Forêt"): kind, tint = FOREST, 0
@@ -412,7 +415,9 @@ class France:
         for f in self.load("cours"):
             p = f["properties"]
             if p.get("nature") != "Ecoulement naturel" or p.get("position_par_rapport_au_sol") not in (None, "0"): continue
-            yield [self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]], 2.2 if p.get("persistance") == "Permanent" else 1.0
+            # As wide as the data's class says: a few metres, or more (then often in water the BD TOPO draws too).
+            wide = p.get("classe_de_largeur") in ("Entre 5 et 15 m", "Entre 15 et 50 m", "Plus de 50 m")
+            yield [self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]], 6.0 if wide else 2.2 if p.get("persistance") == "Permanent" else 1.0
 
     def landmarks(self, canopy):
         out = []
