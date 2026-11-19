@@ -14,19 +14,23 @@ In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
 - the orthophotos (BD ORTHO), 1 m, where there are buildings: the colour of their roofs;
 - BD TOPO: buildings, their heights and what the land registry says of them (walls, roof, floors, year), woods,
-  hedges, roads, railways, streams and ponds, bathing places (a beach), pylons and power
-  lines, water towers, steeples and crosses, cemeteries, the names of the places;
+  hedges, roads (their numbers, the cycle routes along them), railways, streams and ponds, bathing places (a
+  beach), pylons and power lines, water towers, steeples and crosses, calvaries and statues, wash houses and
+  fountains, walls, outdoor pools, mountain passes, the roads' kilometre markers, cemeteries, the names of the
+  places;
 - the Registre parcellaire graphique: every field, with what grows in it.
 
 In Spain (the peninsula and the Balearic Islands):
 - the relief: the MDT05 of the Instituto Geográfico Nacional (CC BY 4.0 scne.es), 5 m; the sea is where it is 0;
 - SIGPAC (FEGA): every parcel of land and what it is used for;
-- the Catastro: buildings and their floors (not in the Basque Country nor in Navarre, which keep their own);
+- the Catastro: buildings, their parts and the floors of each, the year they were built, and the pools (not in
+  the Basque Country nor in Navarre, which keep their own);
 - OpenStreetMap (ODbL): roads, tracks and paths, railways, streams, beaches, power lines, cemeteries, the names of
   the places.
 
 In both, from OpenStreetMap (ODbL): the points of interest by the road (benches, picnic tables, drinking water,
-cafés, restaurants, bars, bakeries and shops, with their names), which no mapping agency publishes one by one.
+cafés, restaurants, bars, bakeries and shops, with their names), which no mapping agency publishes one by one;
+war memorials, wash houses and mountain passes; in France the pools of gardens, in Spain the walls.
 A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
@@ -177,9 +181,10 @@ def middle_of(ring): return sum(x for x, _ in ring[:-1]) / (len(ring) - 1), sum(
 
 OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
 
-def overpass(whats, around, out="tags geom"):
+def overpass(whats, around, out="tags geom", must=True):
     """What OpenStreetMap has of these selections within `around` (west, south, east, north, in degrees): the
-    answer of one of its Overpass servers, as it comes."""
+    answer of one of its Overpass servers, as it comes. When none answers, the import stops; or, when it is not
+    a `must`, the last error is raised."""
     box = f"({around[1]:.5f},{around[0]:.5f},{around[3]:.5f},{around[2]:.5f})"
     query = "[out:json][timeout:240];(" + "".join(f"{what}{box};" for what in whats) + f");out {out};"
     for attempt, server in enumerate(OVERPASS * 2):
@@ -188,7 +193,9 @@ def overpass(whats, around, out="tags geom"):
             json.loads(data)["elements"]
             return data
         except Exception as e:
-            if attempt == 2 * len(OVERPASS) - 1: sys.exit(f"OpenStreetMap does not answer: {e}")
+            if attempt == 2 * len(OVERPASS) - 1:
+                if not must: raise
+                sys.exit(f"OpenStreetMap does not answer: {e}")
             time.sleep(10)
 
 def tiff_rgb(data):
@@ -210,6 +217,12 @@ def tiff_rgb(data):
     if values(259)[0] != 1 or values(277)[0] != 3: sys.exit("the orthophoto: not an uncompressed RGB image")
     pixels = b"".join(data[o:o + c] for o, c in zip(values(273), values(279)))
     return width, height, pixels
+
+def cycle_codes(names):
+    """The numbers of the cycle routes (EuroVelo's, France's véloroutes) among the names of the routes a road is
+    part of, as the BD TOPO lists them ("V16 : Avenue Verte London - Paris/M1 - PR du Vexin Français"): the
+    walks and the routes without a number are left out."""
+    return tuple(sorted({m.group(1) + m.group(2) for m in (re.match(r"\s*(EV|V)\s?([0-9]{1,3})\b", name) for name in (names or "").split("/")) if m}))
 
 def style_of(p):
     """What the BD TOPO knows of a building's looks (from the land registry's files, for about half of them):
@@ -238,7 +251,9 @@ class France:
               "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
               "reservoir": "BDTOPO_V3:reservoir", "habitation": "BDTOPO_V3:zone_d_habitation", "cimetiere": "BDTOPO_V3:cimetiere",
               "sport": "BDTOPO_V3:terrain_de_sport", "voie_ferree": "BDTOPO_V3:troncon_de_voie_ferree",
-              "zone": "BDTOPO_V3:zone_d_activite_ou_d_interet",
+              "zone": "BDTOPO_V3:zone_d_activite_ou_d_interet", "lineaire": "BDTOPO_V3:construction_lineaire",
+              "hydro_detail": "BDTOPO_V3:detail_hydrographique", "oro_detail": "BDTOPO_V3:detail_orographique",
+              "repere": "BDTOPO_V3:point_de_repere",
               "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
@@ -335,7 +350,8 @@ class France:
                    "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED),
                    "lanes": p.get("nombre_de_voies"), "measured": p.get("largeur_de_chaussee"),
                    "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
-                   "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED}
+                   "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED,
+                   "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre"))}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -409,7 +425,7 @@ class France:
             out.append({"kind": "water_tower", "x": round(x, 1), "z": round(z, 1), "height": float(f["properties"].get("hauteur") or 30.0)})
         for f in self.load("ponctuel"):
             kind = {"Croix": "cross", "Clocher": "steeple", "Cheminée": "chimney", "Antenne": "antenna"}.get(f["properties"].get("nature"))
-            if not kind: continue
+            if not kind or f["properties"].get("nature_detaillee") in self.STATUES: continue          # a statue: `heritage`
             x, z = self.local(*f["geometry"]["coordinates"][:2])
             h = f["properties"].get("hauteur") or {"cross": 3.0, "steeple": max(18.0, min(canopy(x, z), 45.0)), "chimney": max(12.0, min(canopy(x, z), 40.0)), "antenna": max(15.0, min(canopy(x, z), 45.0))}[kind]
             out.append({"kind": kind, "x": round(x, 1), "z": round(z, 1), "height": round(float(h), 1)})
@@ -417,6 +433,52 @@ class France:
 
     def wires(self):
         return [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("ligne")]
+
+    STATUES = {"Vierge", "Statue"}                        # the BD TOPO files them as crosses
+
+    def spots(self, name):
+        """The points of a layer: (feature, x, z)."""
+        for f in self.load(name):
+            g = f["geometry"] or {}
+            for c in ([g["coordinates"]] if g.get("type") == "Point" else g.get("coordinates") or [] if g.get("type") == "MultiPoint" else []):
+                yield (f, *self.local(c[0], c[1]))
+
+    def walls(self):
+        """Walls, as lines: (points, whether it holds the ground up)."""
+        for f in self.load("lineaire"):
+            nature, g = f["properties"].get("nature"), f["geometry"] or {}
+            if nature not in ("Mur", "Mur de soutènement") or f["properties"].get("etat_de_l_objet") not in (None, "En service"): continue
+            for line in (g.get("coordinates") or [] if g.get("type") == "MultiLineString" else [g.get("coordinates") or []]):
+                if len(line) > 1: yield [self.local(c[0], c[1]) for c in line], nature == "Mur de soutènement"
+
+    def heritage(self):
+        """The small things a village is known by: (kind, x, z) of calvaries, statues, wash houses and fountains."""
+        for f, x, z in self.spots("ponctuel"):
+            p = f["properties"]
+            if p.get("nature") == "Calvaire": yield "calvary", x, z
+            elif p.get("nature_detaillee") in self.STATUES: yield "statue", x, z
+        for f, x, z in self.spots("hydro_detail"):
+            kind = {"Lavoir": "lavoir", "Fontaine": "water"}.get(f["properties"].get("nature"))
+            if kind: yield kind, x, z
+
+    def passes(self):
+        """The mountain passes: (name, x, z, altitude or None)."""
+        for f, x, z in self.spots("oro_detail"):
+            if f["properties"].get("nature") == "Col" and f["properties"].get("toponyme"): yield f["properties"]["toponyme"], x, z, None
+
+    def markers(self):
+        """The kilometre markers of the roads (their points de repère): (road number, the marker's number, x, z)."""
+        for f, x, z in self.spots("repere"):
+            p = f["properties"]
+            if p.get("type_de_pr") not in ("PR", "PR0") or p.get("statut") not in (None, "PR valide") or not p.get("route"): continue
+            try: yield p["route"], int(p.get("numero")), x, z
+            except (TypeError, ValueError): pass
+
+    def pools(self):
+        """The outlines of the outdoor pools the BD TOPO has: public ones (gardens' come from OpenStreetMap)."""
+        for f in self.load("sport"):
+            if (f["properties"].get("nature") or "") == "Bassin de natation":
+                for poly in self.rings_of(f): yield poly[0]
 
     def railways(self):
         for f in self.load("voie_ferree"):
@@ -666,7 +728,8 @@ class Spain:
                    "through": highway == "motorway",
                    "lanes": lanes, "measured": measured, "oneway": oneway, "street": street,
                    "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
-                   "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED}
+                   "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED,
+                   "number": tags.get("ref"), "cycle": ()}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -695,42 +758,85 @@ class Spain:
 
     def hedges(self): return []
 
+    def catastro(self):
+        """The Catastro's files of the municipalities, those in the route's UTM zone: (name, archive)."""
+        for name in sorted(os.listdir(f"{cache}/catastro")):
+            if not os.path.getsize(f"{cache}/catastro/{name}"): continue
+            yield name, zipfile.ZipFile(f"{cache}/catastro/{name}")
+
+    def in_zone(self, name, text):
+        zone = re.search(r'srsName="[^"]*EPSG::258([0-9]{2})"', text)
+        if zone and int(zone.group(1)) == self.zone: return True
+        print(f"{name}: not in UTM zone {self.zone}, left out")
+        return False
+
+    def outlines(self, body):
+        """The outer rings of a feature of the Catastro, in the route's metres."""
+        for ring in re.findall(r"<gml:exterior>.*?<gml:posList[^>]*>([^<]+)</gml:posList>", body, re.S):
+            numbers = [float(v) for v in ring.split()]
+            outline = [self.local(e, n) for e, n in zip(numbers[::2], numbers[1::2])]
+            if len(outline) >= 4: yield outline
+
     def buildings(self):
+        """A building as the Catastro has it, or, when its parts do not all have as many floors (a house of two
+        floors, its garage of one, a yard of none), each part with floors as a building of its own. Its style
+        says its floors and the year it was built ([0, 0, floors, year, -1]: nothing of its materials)."""
         if hasattr(self, "built"): return self.built
         worship = [self.spot(n) for n in self.osm("node") if n["tags"].get("amenity") == "place_of_worship"]
         for way in self.osm("way"):
             points = self.line(way)
             if way["tags"].get("amenity") == "place_of_worship" and len(points) > 2: worship.append(middle_of(points + [points[0]]))
         self.built = []
-        for name in sorted(os.listdir(f"{cache}/catastro")):
-            if not os.path.getsize(f"{cache}/catastro/{name}"): continue
-            archive = zipfile.ZipFile(f"{cache}/catastro/{name}")
-            floors = {}
+        for name, archive in self.catastro():
+            parts = {}
             for member in archive.namelist():
                 if member.endswith(".buildingpart.gml"):
                     for part, body in re.findall(r'<bu-ext2d:BuildingPart gml:id="([^"]+?)_part[0-9]+">(.*?)</bu-ext2d:BuildingPart>', archive.read(member).decode("utf-8", "replace"), re.S):
                         count = re.search(r"numberOfFloorsAboveGround>([0-9]+)<", body)
-                        if count: floors[part] = max(floors.get(part, 0), int(count.group(1)))
+                        if count: parts.setdefault(part, []).append((int(count.group(1)), list(self.outlines(body))))
             for member in archive.namelist():
                 if not member.endswith(".building.gml"): continue
                 text = archive.read(member).decode("utf-8", "replace")
-                zone = re.search(r'srsName="[^"]*EPSG::258([0-9]{2})"', text)
-                if not zone or int(zone.group(1)) != self.zone:
-                    print(f"buildings of {name}: not in UTM zone {self.zone}, left out"); continue
+                if not self.in_zone(f"buildings of {name}", text): continue
                 for ident, body in re.findall(r'<bu-ext2d:Building gml:id="([^"]+)">(.*?)</bu-ext2d:Building>', text, re.S):
-                    if floors.get(ident, 1) == 0 or ">ruin<" in body: continue      # a yard, a pool; what has fallen down
+                    own = parts.get(ident, [])
+                    floors = max((f for f, _ in own), default=None)
+                    if floors == 0 or ">ruin<" in body: continue      # a yard, a pool; what has fallen down
                     use = re.search(r"currentUse>([^<]*)<", body)
                     kind = 1 if use and use.group(1)[:1] in "23" else 0
-                    height = 2.8 * floors[ident] + 0.4 if ident in floors else None
-                    for ring in re.findall(r"<gml:exterior>.*?<gml:posList[^>]*>([^<]+)</gml:posList>", body, re.S):
-                        numbers = [float(v) for v in ring.split()]
-                        outline = [self.local(e, n) for e, n in zip(numbers[::2], numbers[1::2])]
-                        if len(outline) < 4: continue
+                    built = re.search(r"<bu-core2d:beginning>([0-9]{4})-", body)
+                    year = int(built.group(1)) if built and 1000 <= int(built.group(1)) <= 2100 else 0
+                    def style(f): return [0, 0, min(f or 0, 30), year, -1] if f or year else None
+                    whole = []
+                    for outline in self.outlines(body):
                         cx, cz = middle_of(outline)
                         if not self.on_the_grid(cx, cz): continue
                         if any(inside([outline], x, z) for x, z in worship): kind = 2
-                        self.built.append((outline, kind, height, None))
+                        whole.append(outline)
+                    if not whole: continue
+                    if kind != 2 and len({f for f, _ in own}) > 1:
+                        for f, rings in own:
+                            if f == 0: continue
+                            for outline in rings: self.built.append((outline, kind, 2.8 * f + 0.4, style(f)))
+                    else:
+                        for outline in whole: self.built.append((outline, kind, 2.8 * floors + 0.4 if floors else None, style(floors)))
         return self.built
+
+    def pools(self):
+        """The Catastro's open-air pools."""
+        for name, archive in self.catastro():
+            for member in archive.namelist():
+                if not member.endswith(".otherconstruction.gml"): continue
+                text = archive.read(member).decode("utf-8", "replace")
+                if not self.in_zone(f"pools of {name}", text): continue
+                for body in re.findall(r"<bu-ext2d:OtherConstruction .*?</bu-ext2d:OtherConstruction>", text, re.S):
+                    if ">openAirPool<" in body: yield from self.outlines(body)
+
+    # What the BD TOPO gives France and Spain gets from OpenStreetMap (`osm_extras`), or not at all.
+    def walls(self): return []
+    def heritage(self): return []
+    def passes(self): return []
+    def markers(self): return []
 
     def streams(self):
         for way in self.osm("way"):
@@ -1862,6 +1968,88 @@ print(f"railways: {len(railways)} pieces, {sum(math.dist(a, b) for r in railways
       f"({sum(1 for r in railways if 'heights' in r)} on a bridge, from {rail_decks} with a deck)")
 print(f"roads: {sum(1 for r in roads if r['kind'] < 4)} drawn ({sum(1 for r in roads if 'heights' in r)} on a bridge, from {side_decks} pieces with a deck), {dropped} cut where the route runs, {sum(1 for r in roads if r['kind'] == 4)} streams ({streams_moved} moved off the road)")
 
+# ---------------------------------------------------------------- what OpenStreetMap adds to the mapping agencies
+# War memorials, wash houses and mountain passes in both countries; in France the pools of gardens, which the BD
+# TOPO does not have, and in Spain the walls. Fetched once into the cache, for the track's surroundings. When
+# OpenStreetMap does not answer, the route goes without them, and the next import asks again.
+EXTRAS_PATH = f"{cache}/osm-extras.json"
+def osm_extras():
+    if not os.path.exists(EXTRAS_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        whats = ['nwr["historic"="memorial"]', 'nwr["amenity"="lavoir"]', 'node["mountain_pass"="yes"]', 'node["natural"="saddle"]["name"]',
+                 'way["leisure"="swimming_pool"]' if SRC.code == "fr" else 'way["barrier"~"^(wall|retaining_wall)$"]']
+        try: data = overpass(whats, around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no memorials, wash houses, passes, pools nor walls from it this time")
+            return None
+        open(EXTRAS_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's memorials, wash houses, passes, pools and walls: {len(json.loads(data)['elements'])} elements")
+    return json.load(open(EXTRAS_PATH))["elements"]
+extras = osm_extras() or []
+osm_used = False                                        # whether the route has something of these
+def element_line(e): return [local(*SRC.project(p["lat"], p["lon"])) for p in e.get("geometry") or ()]
+def element_at(e):
+    """Where an element of OpenStreetMap is, in the route's metres: a node, or the middle of a way."""
+    if "lat" in e: return local(*SRC.project(e["lat"], e["lon"]))
+    points = element_line(e)
+    return (sum(x for x, _ in points) / len(points), sum(z for _, z in points) / len(points)) if points else None
+
+# ---------------------------------------------------------------- pools
+# Outdoor pools (the Catastro's, the BD TOPO's public ones, OpenStreetMap's in French gardens) near the route,
+# moved back from the road as a house is; one the agency and OpenStreetMap both have is kept once.
+POOLS_NEAR = 400.0
+pools = []
+osm_pools = [element_line(e) for e in extras if e["type"] == "way" and e.get("tags", {}).get("leisure") == "swimming_pool"
+             and e["tags"].get("indoor") != "yes" and e["tags"].get("covered") != "yes" and e["tags"].get("location") not in ("indoor", "roof", "rooftop")]
+for outline in [(p, False) for p in SRC.pools()] + [(p, True) for p in osm_pools]:
+    outline, from_osm = outline
+    if len(outline) < 3: continue
+    if outline[0] != outline[-1]: outline = outline + [outline[0]]
+    if not 6 <= area_of(outline) <= 2500: continue
+    cx, cz = middle_of(outline)
+    if not SRC.on_the_grid(cx, cz) or off_the_line(cx, cz, 17)[0] > POOLS_NEAR: continue
+    outline, _ = off_the_road(outline)
+    if outline is None or any(math.dist(middle_of(outline), middle_of(p + [p[0]])) < 3.0 for p in pools): continue
+    pools.append([[round(x, 1), round(z, 1)] for x, z in outline[:-1]])
+    osm_used |= from_osm
+print(f"pools: {len(pools)} near the route")
+
+# ---------------------------------------------------------------- walls
+# Walls near the route (the BD TOPO's in France, OpenStreetMap's in Spain), and those that hold the ground up.
+# Never across the route's road: a wall is cut where it would stand on its carriageway (the game keeps it off the
+# pavements and the verges, and off the other ways).
+WALLS_NEAR = 400.0
+walls = []
+osm_walls = [(element_line(e), e["tags"]["barrier"] == "retaining_wall") for e in extras
+             if e["type"] == "way" and e.get("tags", {}).get("barrier") in ("wall", "retaining_wall")]
+def on_carriageway(x, z):
+    d, k = route_distance(x, z)
+    return k >= 0 and d < HALF[surface[k]] + 0.3
+def straightened(points):
+    """The points a line needs: those where it turns."""
+    kept = [points[0]]
+    for i in range(1, len(points) - 1):
+        if to_segment(points[i][0], points[i][1], kept[-1], points[i + 1])[0] > 0.05: kept.append(points[i])
+    return kept + [points[-1]]
+for points, retaining, from_osm in [(p, r, False) for p, r in SRC.walls()] + [(p, r, True) for p, r in osm_walls]:
+    if len(points) < 2: continue
+    dense = densify(points, 2.0)
+    if not any(SRC.on_the_grid(x, z) and route_distance(x, z, 17)[0] < WALLS_NEAR for x, z in dense[::10] + dense[-1:]): continue
+    piece = []
+    for spot in dense + [None]:
+        if spot is not None and SRC.on_the_grid(*spot) and not on_carriageway(*spot):
+            piece.append(spot); continue
+        if len(piece) > 1 and math.dist(piece[0], piece[-1]) >= 2.0:
+            wall = {"points": [[round(x, 1), round(z, 1)] for x, z in straightened(piece)]}
+            if retaining: wall["retaining"] = True
+            walls.append(wall)
+            osm_used |= from_osm
+        piece = []
+print(f"walls: {len(walls)} pieces, {sum(math.dist(a, b) for w in walls for a, b in zip(w['points'], w['points'][1:])) / 1000:.1f} km, "
+      f"{sum(1 for w in walls if w.get('retaining'))} holding the ground up")
+
 # ---------------------------------------------------------------- trees keep off the ways, the streams, the water and the houses
 # Decided on what the file says (positions to the decimetre, the ways and the houses as they are written), so that
 # the game, which checks the same when it reads a route, finds nothing left to take out. A wood knows nothing of
@@ -1896,6 +2084,19 @@ def in_a_house(x, z, margin):
         ring = buildings[n][2] + [buildings[n][2][0]]
         if inside([ring], x, z) or any(to_segment(x, z, a, b)[0] < margin for a, b in zip(ring, ring[1:])): return True
     return False
+pool_parts = Hash(25.0)
+for n, outline in enumerate(pools):
+    for x, z in densify(outline + [outline[0]], 10.0): pool_parts.add(x, z, n)
+wall_parts = Hash(25.0)
+for wall in walls:
+    for a, b in zip(wall["points"], wall["points"][1:]):
+        for x, z in densify([a, b], 12.0): wall_parts.add(x, z, (a, b))
+def in_a_pool_or_a_wall(x, z, margin):
+    """In a pool or within `margin` of its edge; or within `margin` of a wall."""
+    for n in set(pool_parts.near(x, z)):
+        ring = pools[n] + [pools[n][0]]
+        if inside([ring], x, z) or any(to_segment(x, z, a, b)[0] < margin for a, b in zip(ring, ring[1:])): return True
+    return any(to_segment(x, z, a, b)[0] < margin + 0.25 for a, b in wall_parts.near(x, z))
 def in_water(x, z):
     """Water at a point, as the game draws the ground (crates/world, Grid::cut_corner): the cell's cover, but for
     a corner of it that its three neighbours, alike and unlike it, take. On the cut itself, either."""
@@ -1910,7 +2111,7 @@ def in_water(x, z):
         if corner < 0.49: return cover[aj * NX + ai] == WATER
         if corner < 0.51: return WATER in (cover[j * NX + i], cover[aj * NX + ai])
     return cover[j * NX + i] == WATER
-standing, moved_back, on_ways, in_the_water, in_houses = [], 0, 0, 0, 0
+standing, moved_back, on_ways, in_the_water, in_houses, by_pools = [], 0, 0, 0, 0, 0
 for x, z, h, kind in trees:
     x, z, h = round(x, 1), round(z, 1), round(h, 1)
     d, k, ux, uz, _ = off_the_line(x, z)
@@ -1925,9 +2126,10 @@ for x, z, h, kind in trees:
     if on_a_way(x, z): on_ways += 1
     elif in_water(x, z): in_the_water += 1
     elif in_a_house(x, z, foot(h, kind) + 0.05): in_houses += 1
+    elif in_a_pool_or_a_wall(x, z, foot(h, kind) + 0.05): by_pools += 1
     else: standing.append((x, z, h, kind))
 print(f"trees: {moved_back} moved back from the road, {on_ways} left out on a way or in a stream, {in_the_water} in the water, "
-      f"{in_houses} in a house; {len(standing)} stand")
+      f"{in_houses} in a house, {by_pools} in a pool or a wall; {len(standing)} stand")
 trees = standing
 
 landmarks = SRC.landmarks(canopy)
@@ -2052,7 +2254,72 @@ for element in json.load(open(pois_path))["elements"]:
     pois.append(poi)
 pois.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 print(f"points of interest: {len(pois)} by the road, {sorted((k, sum(1 for p in pois if p['kind'] == k)) for k in set(p['kind'] for p in pois))}")
-sources = SRC.sources if not pois or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
+osm_used |= bool(pois)
+
+# The small things a village is known by, near the road: calvaries, statues, wash houses and fountains (the BD
+# TOPO's), war memorials and wash houses (OpenStreetMap's); one both have is kept once.
+HERITAGE_NEAR = {"calvary": 150, "statue": 150, "lavoir": 150, "memorial": 150, "water": POI_NEAR["water"]}
+MEMORIALS = {"war_memorial": "memorial", "obelisk": "memorial", "stele": "memorial", "statue": "statue"}
+found = [(kind, x, z, False) for kind, x, z in SRC.heritage()]
+for e in extras:
+    tags = e.get("tags", {})
+    kind = "lavoir" if tags.get("amenity") == "lavoir" else MEMORIALS.get(tags.get("memorial")) if tags.get("historic") == "memorial" else None
+    spot = element_at(e) if kind else None
+    if spot: found.append((kind, *spot, True))
+more = []
+for kind, x, z, from_osm in found:
+    if not SRC.on_the_grid(x, z) or route_distance(x, z, 7)[0] > HERITAGE_NEAR[kind]: continue
+    if any(p["kind"] == kind and math.hypot(p["x"] - x, p["z"] - z) < 25.0 for p in pois + more): continue
+    more.append({"kind": kind, "x": round(x, 1), "z": round(z, 1)})
+    osm_used |= from_osm
+# What a rider reads by the road: where it goes over a pass, its name and its height; the kilometre markers of the
+# road it is on (its number, and theirs); the signs of a cycle route it follows. Each at the right of the road, a
+# little off it (the game sets it on the verge).
+def by_the_road(i):
+    a, b = pts[wrap(i - 1)], pts[wrap(i + 1)]
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dz) or 1.0
+    reach = HALF[surface[i]] + 2.0
+    return round(pts[i][0] - dz / length * reach, 1), round(pts[i][1] + dx / length * reach, 1)
+passes = [(name, x, z, altitude, False) for name, x, z, altitude in SRC.passes()]
+for e in extras:
+    tags = e.get("tags", {})
+    if e["type"] == "node" and tags.get("name") and (tags.get("mountain_pass") == "yes" or tags.get("natural") == "saddle"):
+        try: altitude = float(tags["ele"].replace(",", ".").split()[0])
+        except (KeyError, ValueError, IndexError): altitude = None
+        passes.append((tags["name"], *element_at(e), altitude, True))
+for called, x, z, altitude, from_osm in passes:
+    called = " ".join(called.split())[:40]
+    d, i = route_distance(x, z, 3)
+    if i < 0 or d > 60.0 or not SRC.on_the_grid(x, z): continue
+    if any(p["kind"] == "col" and p["name"] == called for p in more): continue
+    more.append({"kind": "col", "x": by_the_road(i)[0], "z": by_the_road(i)[1], "name": called,
+                 "number": int(round(altitude if altitude is not None else sample(MNT, x, z)))})
+    osm_used |= from_osm
+def spaced(number):
+    """A road's number as its markers write it: "D 14"."""
+    return re.sub(r"^([A-Za-z]+)\s*(?=[0-9])", r"\1 ", number.strip())
+for road_number, number, x, z in SRC.markers():
+    d, i = route_distance(x, z)
+    if i < 0 or d > 15.0 or along_road[i] is None: continue
+    if (roads_known[along_road[i]]["number"] or "").replace(" ", "") != road_number.replace(" ", ""): continue
+    more.append({"kind": "marker", "x": by_the_road(i)[0], "z": by_the_road(i)[1], "name": spaced(road_number), "number": number})
+cycle = [roads_known[r]["cycle"] if r is not None else () for r in along_road]
+for keep in (False, True):
+    # A stretch shorter than some forty metres is not a change: a junction crossed, a few metres snapped beside.
+    i = 0
+    while i < len(cycle):
+        j = i
+        while j < len(cycle) and cycle[j] == cycle[i]: j += 1
+        if not keep and j - i < 10 and i > 0: cycle[i:j] = [cycle[i - 1]] * (j - i)
+        elif keep and cycle[i] and (j - i) * step >= 200:
+            for at in range(i + int(30 / step), j - int(100 / step), int(2000 / step)):
+                more.append({"kind": "cycle_route", "x": by_the_road(at)[0], "z": by_the_road(at)[1], "name": " ".join(cycle[i])})
+        i = j
+more.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
+print(f"by the road: {sorted((k, sum(1 for p in more if p['kind'] == k)) for k in set(p['kind'] for p in more))}")
+pois = sorted(pois + more, key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
+sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
 
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()
@@ -2096,5 +2363,9 @@ if any(roof >= 0 for roof in roofs): route["roofs"] = roofs
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
 # Points of interest (crates/world, Poi): a kind, where, and the name of a café, a restaurant, a bar or a shop.
 if pois: route["pois"] = pois
+# Outdoor pools: their outlines (crates/world, `pools`).
+if pools: route["pools"] = pools
+# Walls: their lines, and whether they hold the ground up (crates/world, Wall).
+if walls: route["walls"] = walls
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

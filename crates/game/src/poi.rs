@@ -1,11 +1,15 @@
-//! The points of interest by the road (OpenStreetMap's, `rustine_world::Poi`):
-//! benches, picnic tables and fountains where they stand, off the road,
-//! the ways, the houses and the water; a café, a restaurant, a bar, a
-//! bakery or a shop on the route's street has its front: an awning, its
-//! name on a board above it (written by the game shell, [`Lettering`]),
-//! and for those that serve, a terrace where the pavement leaves room
-//! (tables, chairs, parasols, and people at the tables by day in fair
-//! weather, but in winter).
+//! The points of interest by the road (OpenStreetMap's and the mapping
+//! agencies', `rustine_world::Poi`): benches, picnic tables, fountains,
+//! calvaries, statues, wash houses and war memorials where they stand
+//! (`heritage.rs` draws the last four), off the road, the ways, the houses
+//! and the water, as much room around them as they take; a café, a
+//! restaurant, a bar, a bakery or a shop on the route's street has its
+//! front: an awning, its name on a board above it (written by the game
+//! shell, [`Lettering`]), and for those that serve, a terrace where the
+//! pavement leaves room (tables, chairs, parasols, and people at the tables
+//! by day in fair weather, but in winter). The signs a rider reads (a
+//! pass's, a kilometre marker, a cycle route's) stand on the verge, just
+//! beyond what lies beside the road, turned to whoever comes.
 //!
 //! Placed the same at every ride, with numbers drawn from positions
 //! ([`dice`]).
@@ -16,6 +20,7 @@ use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Cover, Houses, Line, Poi, PoiKind, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
+use crate::heritage;
 use crate::lake::Still;
 use crate::life::{cover_at, dice, facing, pen, person, pick};
 
@@ -31,16 +36,21 @@ const BOARD_AT_M: f32 = 3.45;
 /// How wide a letter of a name is, for each metre it is high.
 const LETTER_WIDE: f32 = 0.7;
 
-/// A name on a board over a shop front, for the game shell to write: its
-/// middle, the way it looks (the angle a text facing +z is turned by),
-/// how high a letter is, metres, and the text.
+/// A name on a board over a shop front or on a sign, for the game shell to
+/// write: its middle, the way it looks (the angle a text facing +z is
+/// turned by), how high a letter is, metres, the text, and its colour
+/// (0xRRGGBB).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lettering {
     pub at: Vec3,
     pub turn: f32,
     pub letter_m: f32,
     pub text: String,
+    pub ink: u32,
 }
+
+/// The colour of the names over the shop fronts.
+pub const CREAM: u32 = 0xf2ede0;
 
 /// What the points of interest of a route come to.
 #[derive(Default)]
@@ -218,6 +228,7 @@ fn shop_front(route: &Route, poi: &Poi, front: &Front, placed: &mut Placed) {
             turn,
             letter_m,
             text: text.to_string(),
+            ink: CREAM,
         });
     }
     if !poi.serves() {
@@ -359,6 +370,99 @@ fn fountain(m: &mut FlatMesh, at: Vec3, turn: f32) {
     );
 }
 
+/// How far around its middle a point of interest takes room, metres.
+fn room_of(kind: PoiKind) -> f32 {
+    match kind {
+        PoiKind::Lavoir => 3.4,
+        PoiKind::Memorial => 1.9,
+        PoiKind::Calvary => 1.2,
+        PoiKind::Statue => 0.65,
+        _ => 0.0,
+    }
+}
+
+/// A sign by the road, where a point of interest says it is: on the verge
+/// beyond all that lies beside the road there (a little along it where a
+/// way, a house or water is in the way; never on a bridge), turned to the
+/// rider who comes, a little towards the road.
+fn road_sign(
+    route: &Route,
+    line: &Line,
+    clear: &dyn Fn(Vec2) -> bool,
+    poi: &Poi,
+    placed: &mut Placed,
+) -> bool {
+    // Half the width of the sign: the whole of it stands beyond the road's
+    // strips.
+    let half = match poi.kind {
+        PoiKind::Col => 1.05,
+        PoiKind::CycleRoute => 0.35,
+        _ => 0.25,
+    };
+    let Some((_, k, away)) = line.off(poi.x, poi.z) else {
+        return false;
+    };
+    let n = route.line.len();
+    let index = |k: isize| {
+        if route.closed {
+            k.rem_euclid(n as isize) as usize
+        } else {
+            k.clamp(0, n as isize - 1) as usize
+        }
+    };
+    let point = |k: usize| Vec2::new(route.line[k][0], route.line[k][1]);
+    let ahead = (point(index(k as isize + 1)) - point(index(k as isize - 1))).normalize_or(Vec2::X);
+    let away = Vec2::from(away);
+    let step = route.step().max(0.5);
+    for shift in [0.0f32, 3.0, -3.0, 6.0, -6.0, 10.0, -10.0, 15.0, -15.0] {
+        let at = index(k as isize + (shift / step).round() as isize);
+        if (-8..=8).any(|j| route.on_bridge(index(at as isize + j))) {
+            continue;
+        }
+        let beside = route.beside(at);
+        let taken = [
+            beside.edge + route.shoulder_at(at),
+            beside.walk.1,
+            beside.park.map_or(0.0, |park| park.1),
+        ]
+        .into_iter()
+        .fold(0.0, f32::max);
+        let comes = -ahead;
+        let looks = (comes - away * 0.45).normalize_or(comes);
+        let across = looks.perp() * half;
+        let spot = point(at) + away * (taken + 0.9 + across.dot(away).abs());
+        if !(clear(spot) && clear(spot + across) && clear(spot - across)) {
+            continue;
+        }
+        let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
+        let turn = facing(-looks);
+        let m = &mut placed.still;
+        let words = match poi.kind {
+            PoiKind::Col => heritage::pass_sign(
+                m,
+                foot,
+                turn,
+                poi.name.as_deref().unwrap_or_default(),
+                poi.number,
+            ),
+            PoiKind::Marker => heritage::marker(
+                m,
+                foot,
+                turn,
+                poi.name.as_deref().unwrap_or_default(),
+                poi.number,
+            ),
+            PoiKind::CycleRoute => {
+                heritage::cycle_sign(m, foot, turn, poi.name.as_deref().unwrap_or_default())
+            }
+            _ => return false,
+        };
+        placed.letterings.extend(words);
+        return true;
+    }
+    false
+}
+
 /// Where the points of interest of a route go, and what they look like.
 pub fn place(route: &Route) -> Placed {
     let mut placed = Placed::default();
@@ -386,6 +490,15 @@ pub fn place(route: &Route) -> Placed {
             && !houses.within(p.x, p.y, 0.8)
             && cover_at(route, p) != Some(Cover::Water)
     };
+    // Clear there and all around, `room` metres.
+    let free = |p: Vec2, room: f32| {
+        clear(p)
+            && (room < 0.3
+                || (0..8).all(|n| {
+                    let a = n as f32 / 8.0 * std::f32::consts::TAU;
+                    clear(p + Vec2::new(a.cos(), a.sin()) * room)
+                }))
+    };
     for poi in &route.pois {
         let p = Vec2::new(poi.x, poi.z);
         let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
@@ -396,15 +509,23 @@ pub fn place(route: &Route) -> Placed {
             }
             continue;
         }
-        // Where it stands, a step aside if the data put it on a way.
+        if poi.by_the_road() {
+            if road_sign(route, &line, &clear, poi, &mut placed) {
+                placed.counts[0] += 1;
+            }
+            continue;
+        }
+        // Where it stands, a step aside if the data put it on a way (a few
+        // steps for what takes room).
+        let room = room_of(poi.kind);
         let Some(spot) = std::iter::once(p)
-            .chain((1..=3).flat_map(|r| {
+            .chain((1..=3 + room.ceil() as i32 * 2).flat_map(|r| {
                 (0..8).map(move |n| {
                     let a = n as f32 / 8.0 * std::f32::consts::TAU;
                     p + Vec2::new(a.cos(), a.sin()) * r as f32
                 })
             }))
-            .find(|q| clear(*q))
+            .find(|q| free(*q, room))
         else {
             continue;
         };
@@ -418,6 +539,11 @@ pub fn place(route: &Route) -> Placed {
             PoiKind::Bench => bench(&mut placed.still, at, turn, k),
             PoiKind::Picnic => picnic_table(&mut placed.still, at, turn + PI / 2.0, k),
             PoiKind::Water => fountain(&mut placed.still, at, turn),
+            // Their front is +z, a bench's -z: turned about to face the road.
+            PoiKind::Calvary => heritage::calvary(&mut placed.still, at, turn + PI, k),
+            PoiKind::Statue => heritage::statue(&mut placed.still, at, turn + PI, k),
+            PoiKind::Lavoir => heritage::lavoir(&mut placed.still, at, turn + PI, k),
+            PoiKind::Memorial => heritage::memorial(&mut placed.still, at, turn + PI, k),
             _ => continue,
         }
         placed.counts[0] += 1;
@@ -438,12 +564,19 @@ mod tests {
     fn the_village_has_its_bench_its_shop_fronts_and_their_names() {
         let route = village();
         let placed = place(&route);
-        // The bench, the picnic table and the fountain.
-        assert_eq!(placed.counts[0], 3);
+        // The bench, the picnic table and the fountain; the calvary, the
+        // statue, the wash house and the war memorial; the pass's sign, the
+        // kilometre marker and the cycle route's sign.
+        assert_eq!(placed.counts[0], 10);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street.
         assert_eq!(placed.counts[1], 4);
-        let mut names: Vec<&str> = placed.letterings.iter().map(|l| l.text.as_str()).collect();
+        let fronts: Vec<&Lettering> = placed
+            .letterings
+            .iter()
+            .filter(|l| l.ink == CREAM)
+            .collect();
+        let mut names: Vec<&str> = fronts.iter().map(|l| l.text.as_str()).collect();
         names.sort();
         assert_eq!(
             names,
@@ -451,7 +584,7 @@ mod tests {
         );
         // A board faces the street: its text is turned towards the road.
         let line = Line::of(&route);
-        for lettering in &placed.letterings {
+        for lettering in fronts {
             let (d, _, away) = line.off(lettering.at.x, lettering.at.z).unwrap();
             let looks = Quat::from_rotation_y(lettering.turn) * Vec3::Z;
             assert!(
@@ -459,6 +592,38 @@ mod tests {
                 "{lettering:?}"
             );
             assert!(d < FRONT_M);
+        }
+    }
+
+    #[test]
+    fn the_signs_by_the_road_say_their_words_to_whoever_comes() {
+        let route = village();
+        let placed = place(&route);
+        let mut said: Vec<&str> = placed
+            .letterings
+            .iter()
+            .filter(|l| l.ink != CREAM)
+            .map(|l| l.text.as_str())
+            .collect();
+        said.sort();
+        assert_eq!(
+            said,
+            ["3", "Altitude 48 m", "Col des Essais", "D 914", "V16"]
+        );
+        // Turned to the rider who rides east, and beyond the road's strips.
+        let line = Line::of(&route);
+        for lettering in placed.letterings.iter().filter(|l| l.ink != CREAM) {
+            let looks = Quat::from_rotation_y(lettering.turn) * Vec3::Z;
+            assert!(looks.x < -0.6, "{lettering:?} looks {looks}");
+            let (d, k, _) = line.off(lettering.at.x, lettering.at.z).unwrap();
+            assert!(
+                d > route
+                    .beside(k)
+                    .walk
+                    .1
+                    .max(route.half_width_at(k) + route.shoulder_at(k)),
+                "{lettering:?}"
+            );
         }
     }
 

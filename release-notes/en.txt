@@ -1,2 +1,3 @@
-Junctions are drawn better: tracks join the route without gaps, and a track made of the same as the route looks like it, so where it turns no longer shows.
+More lifelike villages: stone walls, pools, wash houses, wayside crosses, statues and war memorials; by the road, mountain pass signs, kilometre markers and cycle route signs. In Spain, houses show their age and their heights.
+Junctions are drawn better: tracks join the route without gaps, and a track made of the same as the route looks like it.
 Fixed: a pavement across a street, a track cutting across a tarmac road or spilling onto it.

@@ -26,6 +26,14 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   roofs dull as photos have them (a slate roof greyish blue, the roof terrace grey, the rest tiles);
 - OpenStreetMap's points of interest: a café, a bakery, a hairdresser and a restaurant in houses on the street, a
   bench by the road, a picnic table in the meadow, drinking water by the church, a bench too far away, a post box;
+- the road that is ridden is the D 914 and, up to the single lane, the V16 cycle route; a kilometre marker of it by
+  the ravine, and one of another road on the track; a pass, the Col des Essais, by the single lane;
+- a garden wall along the street that the side street goes through, a wall that holds up the ground of the country
+  road's verge and that the track goes through, a wall across the single lane (as the data sometimes have one),
+  and a bridge's parapet (which is not a wall: the bridge has its own);
+- a calvary at the village's west end, a statue of the Virgin at its east end, a wash house by the stream (which
+  OpenStreetMap has too), a fountain by the drinking water (the same, twice), a war memorial in front of the
+  church, a public pool and a pool in a garden;
 - a main railway of two electrified tracks from west to east, through the wood, over the ravine on a bridge
   the data give no heights to; a single track that crosses it, the road that is ridden and the road that leaves
   at a shallow angle, on the level; a line that is no longer used.
@@ -110,16 +118,20 @@ def along_the_road(x0, x1, step=10):
     xs = list(range(x0, x1, step)) + [x1]
     return [(x, road_z(x)) for x in xs]
 
+# The ridden road's number, and the cycle route it is part of up to the single lane (with a walk, which is not one).
+D914 = {"cpx_numero": "D914"}
+V16 = {"cpx_toponyme_itineraire_autre": "V16 : Avenue Verte London - Paris/M1 - PR du Vexin Français",
+       "cpx_nature_itineraire_autre": "Itinéraire cyclable/Itinéraire de randonnée pédestre"}
 # name: nature, points, properties
 ROADS = [
-    ("country", "Route à 1 chaussée", along_the_road(-400, -226), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
-    ("bridge", "Route à 1 chaussée", along_the_road(-226, -174), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1"}),
-    ("country beyond", "Route à 1 chaussée", along_the_road(-174, -150), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
-    ("piece", "Route à 1 chaussée", along_the_road(-150, -135, 5), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens"}),
-    ("village", "Route à 1 chaussée", along_the_road(-135, 100), {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": True, "importance": "3", "sens_de_circulation": "Double sens"}),
-    ("single", "Route à 1 chaussée", along_the_road(100, 266), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
-    ("culvert", "Route à 1 chaussée", along_the_road(266, 294), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1"}),
-    ("single beyond", "Route à 1 chaussée", along_the_road(294, 400), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("country", "Route à 1 chaussée", along_the_road(-400, -226), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
+    ("bridge", "Route à 1 chaussée", along_the_road(-226, -174), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1", **D914, **V16}),
+    ("country beyond", "Route à 1 chaussée", along_the_road(-174, -150), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
+    ("piece", "Route à 1 chaussée", along_the_road(-150, -135, 5), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
+    ("village", "Route à 1 chaussée", along_the_road(-135, 100), {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": True, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
+    ("single", "Route à 1 chaussée", along_the_road(100, 266), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", **D914}),
+    ("culvert", "Route à 1 chaussée", along_the_road(266, 294), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1", **D914}),
+    ("single beyond", "Route à 1 chaussée", along_the_road(294, 400), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", **D914}),
     ("side street", "Route à 1 chaussée", [(-40, -120), (-40, -80), (-40, -40), (-40, 0)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens"}),
     ("one way", "Route à 1 chaussée", [(-100, -110), (-70, -110), (-40, -110)], {"nombre_de_voies": 1, "largeur_de_chaussee": 3.0, "urbain": True, "importance": "5", "sens_de_circulation": "Sens direct"}),
     ("shallow", "Route à 1 chaussée", [(150, 0), (170, 0), (190, 0), (230, -8), (270, -22), (330, -60), (380, -120)], {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"}),
@@ -213,6 +225,16 @@ RAILWAYS = [
 ]
 CROSS, PYLON = (-160, -6), (350, 150)
 WIRE = [(-450, 180), (350, 150), (480, 140)]
+CALVARY, VIRGIN, WASH_HOUSE, FOUNTAIN, MEMORIAL = (-138, 9), (102, -11), (287, -62), (6, -21), (-15, -22)
+# nature, points
+WALLS = [("Mur", [(-48, -5), (-30, -5), (-10, -5), (8, -5)]),          # along the street, at the edge of its pavement
+         ("Mur de soutènement", [(-300, 6), (-270, 6.5), (-240, 6)]),  # the country road's verge, the track through it
+         ("Mur", [(200, -25), (200, 25)]),                             # across the single lane
+         ("Pont", [(-226, -3.5), (-174, -3.5)])]                       # the bridge's parapet
+# road, number, where: a marker of the ridden road by the ravine, one of another road on the track
+MARKERS = [("D914", "3", (-300, 0)), ("D915", "4", (-250, 40))]
+PASS = (330, 20)
+POOL, GARDEN_POOL = box(120, 25, 132, 33), box(-118, -30, -110, -24)
 
 
 def canopy(x, z):
@@ -269,7 +291,13 @@ def layers(motorway=False):
         "eau": [polygon({"nature": "Plan d'eau"}, POND), polygon({"nature": "Cours d'eau"}, box(RAVINE_X - 6, -300, RAVINE_X + 6, 300))],
         "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM),
                   line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, RIVER)],
-        "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS)],
+        "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS), point({"nature": "Calvaire", "hauteur": None}, CALVARY),
+                     point({"nature": "Croix", "nature_detaillee": "Vierge", "hauteur": None}, VIRGIN)],
+        "lineaire": [line({"nature": nature, "etat_de_l_objet": "En service"}, points) for nature, points in WALLS],
+        "hydro_detail": [point({"nature": "Lavoir", "toponyme": None}, WASH_HOUSE), point({"nature": "Fontaine", "toponyme": None}, FOUNTAIN),
+                         point({"nature": "Source", "toponyme": None}, (300, -200))],
+        "oro_detail": [point({"nature": "Col", "toponyme": "Col des Essais"}, PASS), point({"nature": "Vallée", "toponyme": "Vallée du Ru"}, (300, -100))],
+        "repere": [point({"route": road, "numero": number, "type_de_pr": "PR", "statut": "PR valide", "cote": "U"}, at) for road, number, at in MARKERS],
         "pylone": [point({"hauteur": 30.0}, PYLON)],
         "ligne": [line({}, WIRE)],
         "reservoir": [],
@@ -277,7 +305,7 @@ def layers(motorway=False):
         "cimetiere": [polygon({"nature": "Civil", "toponyme": None}, CEMETERY)],
         "voie_ferree": [feature(properties, "LineString", [lambert(x, z) + [round(ground(x, z), 2) if fixed is None else fixed] for x, z in points])
                         for _, points, properties, fixed in RAILWAYS],
-        "sport": [],
+        "sport": [polygon({"nature": "Bassin de natation"}, POOL)],
         "zone": [polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING),
                  polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING_POINT),
                  polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130))],
@@ -349,6 +377,17 @@ def build(directory, motorway=False, spur=False):
         where = {"lat": round(lat, 7), "lon": round(lon, 7)}
         elements.append({"type": kind, "id": n + 1, **(where if kind == "node" else {"center": where}), "tags": tags})
     write("osm-pois.json", json.dumps({"elements": elements}))
+    # What else OpenStreetMap has (`out tags geom`): the war memorial, the wash house again, the pool of a garden.
+    def node(n, at, tags):
+        lat, lon = unproject(l93, *lambert(*at))
+        return {"type": "node", "id": n, "lat": round(lat, 7), "lon": round(lon, 7), "tags": tags}
+    def way(n, ring, tags):
+        geometry = [dict(zip(("lat", "lon"), (round(v, 7) for v in unproject(l93, *lambert(x, z))))) for x, z in ring]
+        return {"type": "way", "id": n, "geometry": geometry, "tags": tags}
+    write("osm-extras.json", json.dumps({"elements": [
+        node(101, MEMORIAL, {"historic": "memorial", "memorial": "war_memorial"}),
+        node(102, (WASH_HOUSE[0] + 3, WASH_HOUSE[1] - 2), {"amenity": "lavoir"}),
+        way(103, GARDEN_POOL, {"leisure": "swimming_pool"})]}))
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')

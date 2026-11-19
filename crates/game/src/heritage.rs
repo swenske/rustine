@@ -1,0 +1,346 @@
+//! What a village is known by and what a rider reads by the road, as
+//! `poi.rs` places them: a calvary, a statue of the Virgin, a wash house, a
+//! war memorial; the sign of a mountain pass, a road's kilometre marker,
+//! the sign of a cycle route. Each is drawn in its own frame, its front
+//! towards +z, at the foot `at` and turned by `turn` (`life::pen`); what
+//! it says is a [`Lettering`] for the game shell to write.
+
+use std::f32::consts::{PI, TAU};
+
+use glam::{Quat, Vec3};
+
+use crate::geometry::{FlatMesh, rgb};
+use crate::life::{dice, pen, pick};
+use crate::poi::Lettering;
+use crate::tr;
+
+/// How wide a letter is, for each metre it is high (as `poi.rs` has it).
+const LETTER_WIDE: f32 = 0.7;
+const STONE: [u32; 4] = [0xc9c2b2, 0xd3ccbc, 0xbdb6a6, 0xd8d0bd];
+const WHITE: u32 = 0xf4f2ec;
+const DARK: u32 = 0x1e2124;
+const POST: u32 = 0x9aa0a6;
+
+/// Where a point of the model is, in the world.
+fn place(at: Vec3, turn: f32, p: Vec3) -> Vec3 {
+    at + Quat::from_rotation_y(turn) * p
+}
+
+/// A calvary: a cross of stone (or of iron) on three steps.
+pub fn calvary(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let stone = pick(&STONE, k, 21);
+    let mut p = pen(m, at, turn);
+    // Three steps, the lowest going into the ground wherever it slopes.
+    for (bottom, top, half) in [(-0.4, 0.25, 1.1f32), (0.25, 0.5, 0.85), (0.5, 0.75, 0.6)] {
+        p.block(
+            Vec3::new(0.0, (bottom + top) / 2.0, 0.0),
+            Vec3::new(half, (top - bottom) / 2.0, half),
+            stone,
+        );
+    }
+    p.block(
+        Vec3::new(0.0, 1.2, 0.0),
+        Vec3::new(0.32, 0.45, 0.32),
+        crate::geometry::mix(stone, rgb(0x8f8a80), 0.2),
+    );
+    if dice(k, 22) < 0.5 {
+        // Of stone all through.
+        p.block(Vec3::new(0.0, 2.85, 0.0), Vec3::new(0.13, 1.2, 0.13), stone);
+        p.block(
+            Vec3::new(0.0, 3.45, 0.0),
+            Vec3::new(0.65, 0.12, 0.12),
+            stone,
+        );
+    } else {
+        // An iron cross on a stone shaft.
+        let iron = rgb(0x2b2c2e);
+        p.block(Vec3::new(0.0, 2.3, 0.0), Vec3::new(0.15, 0.65, 0.15), stone);
+        p.block(Vec3::new(0.0, 3.55, 0.0), Vec3::new(0.04, 0.6, 0.04), iron);
+        p.block(
+            Vec3::new(0.0, 3.75, 0.0),
+            Vec3::new(0.42, 0.035, 0.035),
+            iron,
+        );
+    }
+}
+
+/// A statue on its pedestal: the Virgin, in white or in a blue mantle.
+pub fn statue(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let stone = pick(&STONE, k, 23);
+    let robe = pick(&[WHITE, 0xe9e4d8, 0xbcd0e6], k, 24);
+    {
+        let mut p = pen(m, at, turn);
+        p.block(Vec3::new(0.0, 0.1, 0.0), Vec3::new(0.6, 0.35, 0.6), stone);
+        p.block(Vec3::new(0.0, 1.05, 0.0), Vec3::new(0.38, 0.6, 0.38), stone);
+        p.block(Vec3::new(0.0, 1.7, 0.0), Vec3::new(0.46, 0.05, 0.46), stone);
+        p.ball(Vec3::new(0.0, 3.08, 0.02), 0.13, rgb(0xefe9dc));
+    }
+    m.cone(at + Vec3::Y * 1.75, 0.3, 1.3, 8, turn, robe);
+    // Her hands joined in front.
+    let hands = place(at, turn, Vec3::new(0.0, 2.55, 0.2));
+    m.cuboid(
+        hands,
+        Vec3::new(0.05, 0.08, 0.05),
+        Quat::from_rotation_y(turn),
+        robe,
+    );
+}
+
+/// A wash house: a basin of water under a roof of tiles that slopes to
+/// the front, on posts, against a wall of stone at the back.
+pub fn lavoir(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let stone = pick(&STONE, k, 25);
+    let tiles = pick(&[0xa95e41, 0x9b5239, 0x8b5a45, 0x5d6470], k, 26);
+    let wood = rgb(0x6e4a2e);
+    let mut p = pen(m, at, turn);
+    // The floor of stones, and the basin in it.
+    p.block(
+        Vec3::new(0.0, -0.25, 0.0),
+        Vec3::new(3.0, 0.35, 2.2),
+        crate::geometry::mix(stone, rgb(0x8f8a80), 0.25),
+    );
+    for (x, z, hx, hz) in [
+        (0.0, 1.35, 2.25, 0.15),
+        (0.0, -1.35, 2.25, 0.15),
+        (2.1, 0.0, 0.15, 1.2),
+        (-2.1, 0.0, 0.15, 1.2),
+    ] {
+        p.block(Vec3::new(x, 0.25, z), Vec3::new(hx, 0.25, hz), stone);
+    }
+    p.block(
+        Vec3::new(0.0, 0.32, 0.0),
+        Vec3::new(1.95, 0.02, 1.2),
+        rgb(0x4f6f78),
+    );
+    // The wall at the back, its two ends, the posts at the front.
+    p.block(Vec3::new(0.0, 1.5, -2.0), Vec3::new(3.0, 1.6, 0.2), stone);
+    for x in [-2.85, 2.85] {
+        p.block(Vec3::new(x, 0.6, -0.9), Vec3::new(0.15, 0.7, 1.1), stone);
+    }
+    for x in [-2.8, 0.0, 2.8] {
+        p.block(Vec3::new(x, 1.2, 2.0), Vec3::new(0.11, 1.2, 0.11), wood);
+    }
+    p.block(Vec3::new(0.0, 2.42, 2.0), Vec3::new(3.0, 0.1, 0.12), wood);
+    // The roof: from the top of the wall down past the posts.
+    let (back, front) = (Vec3::new(0.0, 3.15, -2.3), Vec3::new(0.0, 2.45, 2.55));
+    let slope = (front - back).normalize();
+    let middle = (back + front) / 2.0;
+    p.tilted(
+        middle,
+        Vec3::new(3.3, 0.08, (front - back).length() / 2.0),
+        Quat::from_rotation_x(-slope.y.atan2(slope.z)),
+        tiles,
+    );
+}
+
+/// A war memorial: an obelisk on its plinth, on a step, behind four
+/// posts and their chains.
+pub fn memorial(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let stone = pick(&[0xd6d0c4, 0xcfc9bc, 0xbab4a8], k, 27);
+    let iron = rgb(0x2b2c2e);
+    {
+        let mut p = pen(m, at, turn);
+        p.block(Vec3::new(0.0, -0.1, 0.0), Vec3::new(1.25, 0.3, 1.25), stone);
+        p.block(
+            Vec3::new(0.0, 0.85, 0.0),
+            Vec3::new(0.62, 0.65, 0.62),
+            stone,
+        );
+        p.block(
+            Vec3::new(0.0, 1.55, 0.0),
+            Vec3::new(0.7, 0.06, 0.7),
+            crate::geometry::mix(stone, rgb(0x8f8a80), 0.2),
+        );
+        p.block(Vec3::new(0.0, 2.6, 0.0), Vec3::new(0.36, 1.0, 0.36), stone);
+        for x in [-1.75f32, 1.75] {
+            for z in [-1.75f32, 1.75] {
+                p.block(Vec3::new(x, 0.25, z), Vec3::new(0.08, 0.45, 0.08), iron);
+            }
+        }
+    }
+    m.cone(
+        place(at, turn, Vec3::new(0.0, 3.6, 0.0)),
+        0.5,
+        0.55,
+        4,
+        turn + PI / 4.0,
+        stone,
+    );
+    // The chains, from post to post.
+    let corners = [(-1.75, -1.75), (1.75, -1.75), (1.75, 1.75), (-1.75, 1.75)];
+    for n in 0..4 {
+        let (a, b) = (corners[n], corners[(n + 1) % 4]);
+        m.beam(
+            place(at, turn, Vec3::new(a.0, 0.55, a.1)),
+            place(at, turn, Vec3::new(b.0, 0.55, b.1)),
+            0.035,
+            iron,
+        );
+    }
+}
+
+/// A board on two posts, `wide` by `high`, its middle `up` above the
+/// ground: a back of metal, a white border and its colour in front.
+fn board(m: &mut FlatMesh, at: Vec3, turn: f32, wide: f32, high: f32, up: f32, face: u32) {
+    let mut p = pen(m, at, turn);
+    let (bottom, top) = (-0.3, up + high / 2.0 - 0.05);
+    for x in [-wide * 0.38, wide * 0.38] {
+        p.block(
+            Vec3::new(x, (bottom + top) / 2.0, -0.04),
+            Vec3::new(0.035, (top - bottom) / 2.0, 0.035),
+            rgb(POST),
+        );
+    }
+    p.block(
+        Vec3::new(0.0, up, 0.0),
+        Vec3::new(wide / 2.0 + 0.04, high / 2.0 + 0.04, 0.012),
+        rgb(0x8c9196),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.016),
+        Vec3::new(wide / 2.0 + 0.035, high / 2.0 + 0.035, 0.004),
+        rgb(WHITE),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.022),
+        Vec3::new(wide / 2.0, high / 2.0, 0.004),
+        rgb(face),
+    );
+}
+
+/// Words on a board: in the middle, `up` above the ground, as high as fits
+/// `wide` up to `letter_m`.
+fn words(
+    at: Vec3,
+    turn: f32,
+    text: String,
+    up: f32,
+    wide: f32,
+    letter_m: f32,
+    ink: u32,
+) -> Lettering {
+    let chars = text.chars().count().max(1) as f32;
+    Lettering {
+        at: place(at, turn, Vec3::new(0.0, up, 0.03)),
+        turn,
+        letter_m: letter_m.min(wide / (chars * LETTER_WIDE)),
+        text,
+        ink,
+    }
+}
+
+/// The sign at the top of a pass: its name and its height, in white on
+/// brown.
+pub fn pass_sign(
+    m: &mut FlatMesh,
+    at: Vec3,
+    turn: f32,
+    name: &str,
+    altitude: Option<u32>,
+) -> Vec<Lettering> {
+    let (wide, high, up) = (2.0, 0.95, 2.0);
+    board(m, at, turn, wide, high, up, 0x5a3a22);
+    let mut out = vec![words(
+        at,
+        turn,
+        name.to_string(),
+        up + if altitude.is_some() { 0.17 } else { 0.0 },
+        wide - 0.25,
+        0.24,
+        WHITE,
+    )];
+    if let Some(m) = altitude {
+        out.push(words(
+            at,
+            turn,
+            tr!("hud.pass_altitude", m = m),
+            up - 0.22,
+            wide - 0.5,
+            0.15,
+            WHITE,
+        ));
+    }
+    out
+}
+
+/// A kilometre marker: a white stone with a cap the colour of its road
+/// (yellow for a département's, red for a national road), its number on
+/// the cap and the marker's below.
+pub fn marker(
+    m: &mut FlatMesh,
+    at: Vec3,
+    turn: f32,
+    road: &str,
+    number: Option<u32>,
+) -> Vec<Lettering> {
+    let cap = match road.chars().next() {
+        Some('N') => 0xc8262c,
+        Some('D') => 0xf0c419,
+        _ => WHITE,
+    };
+    let mut p = pen(m, at, turn);
+    p.block(
+        Vec3::new(0.0, 0.2, 0.0),
+        Vec3::new(0.23, 0.45, 0.13),
+        rgb(WHITE),
+    );
+    p.block(
+        Vec3::new(0.0, 0.76, 0.0),
+        Vec3::new(0.23, 0.12, 0.135),
+        rgb(cap),
+    );
+    p.block(
+        Vec3::new(0.0, 0.9, 0.0),
+        Vec3::new(0.16, 0.04, 0.135),
+        rgb(cap),
+    );
+    let mut out = vec![words(at, turn, road.to_string(), 0.77, 0.4, 0.1, DARK)];
+    out[0].at = place(at, turn, Vec3::new(0.0, 0.77, 0.14));
+    if let Some(n) = number {
+        let mut said = words(at, turn, n.to_string(), 0.42, 0.36, 0.14, DARK);
+        said.at = place(at, turn, Vec3::new(0.0, 0.42, 0.135));
+        out.push(said);
+    }
+    out
+}
+
+/// The sign of a cycle route: its number and a bicycle, in white on green.
+pub fn cycle_sign(m: &mut FlatMesh, at: Vec3, turn: f32, number: &str) -> Vec<Lettering> {
+    let (wide, high, up) = (0.62, 0.62, 2.0);
+    board(m, at, turn, wide, high, up, 0x2e8b3d);
+    // The bicycle: two wheels of eight bars, a frame.
+    let white = rgb(WHITE);
+    let pt = |x: f32, y: f32| place(at, turn, Vec3::new(x, up + y, 0.03));
+    for cx in [-0.13f32, 0.13] {
+        for n in 0..8 {
+            let (a, b) = (n as f32 / 8.0 * TAU, (n + 1) as f32 / 8.0 * TAU);
+            let r = 0.085;
+            m.beam(
+                pt(cx + r * a.cos(), -0.12 + r * a.sin()),
+                pt(cx + r * b.cos(), -0.12 + r * b.sin()),
+                0.018,
+                white,
+            );
+        }
+    }
+    for (a, b) in [
+        ((-0.13, -0.12), (-0.02, -0.03)),
+        ((-0.02, -0.03), (0.1, -0.03)),
+        ((0.1, -0.03), (0.13, -0.12)),
+        ((-0.13, -0.12), (0.0, -0.12)),
+        ((0.0, -0.12), (-0.02, -0.03)),
+        ((0.0, -0.12), (0.1, -0.03)),
+        ((0.1, -0.03), (0.08, 0.02)),
+    ] {
+        m.beam(pt(a.0, a.1), pt(b.0, b.1), 0.018, white);
+    }
+    vec![words(
+        at,
+        turn,
+        number.to_string(),
+        up + 0.14,
+        wide - 0.1,
+        0.16,
+        WHITE,
+    )]
+}

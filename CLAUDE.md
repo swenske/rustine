@@ -78,7 +78,24 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   countries (`pois`: benches, picnic tables, drinking water within 120 m,
   cafés, restaurants, bars, bakeries and shops within 70 m, with their
   names; `rustine_world::Poi`, a kind a game does not know is let go),
-  and a route that has some credits it in its `sources`. Railways in
+  and a route that has some credits it in its `sources`. So do the small
+  things of a village within 150 m (the BD TOPO's calvaries, statues
+  of the Virgin, which it files as crosses, wash houses and fountains;
+  OpenStreetMap's war memorials and wash houses: one both have is kept
+  once) and what a rider reads by the road, on its right (a pass's sign,
+  its name and height; the road's kilometre markers, the BD TOPO's
+  points de repère of the road the route is on; a cycle route's sign
+  where the route follows one, its number from the BD TOPO's
+  itineraries, every 2 km). The outdoor pools near the route
+  (`pools`: the Catastro's, the BD TOPO's public ones, OpenStreetMap's
+  in French gardens) and the walls (`walls`, `Wall`: the BD TOPO's, in
+  Spain OpenStreetMap's; `retaining` holds the ground up), cut where
+  they would stand on the route's carriageway; no tree stands in either.
+  What OpenStreetMap adds is fetched once (`osm-extras.json`); when it
+  does not answer, the route goes without and the next import asks
+  again. In Spain a building whose parts have not all as many floors is
+  one building per part with floors, and its style says its floors and
+  the year it was built (the Catastro's). Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
@@ -434,15 +451,25 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden
   (`Lake::shown`).
-  `poi.rs` draws the points of interest: benches, picnic tables and
-  fountains where they stand (off the road, the ways, the houses and the
-  water, facing the road when it is near); a café, a restaurant, a bar,
+  `poi.rs` draws the points of interest: benches, picnic tables,
+  fountains, calvaries, statues, wash houses and war memorials
+  (`heritage.rs`) where they stand (off the road, the ways, the houses
+  and the water, as much room around them as they take, facing the road
+  when it is near); the signs a rider reads stand on the verge beyond
+  all that lies beside the road, never on a bridge, turned to the rider
+  who comes, their words `Lettering`s in their colour; a café, a restaurant, a bar,
   a bakery or a shop on the route's street has its front on the wall of
   its house that faces the road (an awning over the pavement, never over
   the road; its name on a board, `Lettering`, written by the game
   shell), and one that serves a terrace where the pavement leaves room
   beyond the strips beside the road (its people by day in fair weather,
   but in winter).
+  `wall.rs` puts up the walls: where one would stand on the pavement, the
+  verge or where cars park, just beyond them; open where a way goes
+  through, stopped at a railway, in water, in a house and on a bridge.
+  `pool.rs` draws the pools, level under their coping. In the south a
+  house the Catastro dates has the windows of its floors and, old, often
+  bare stone.
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
   windows, a fire on a beach and cars as the rider goes, and the bike's

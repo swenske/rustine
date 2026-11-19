@@ -178,8 +178,8 @@ pub fn part(
     node
 }
 
-/// A name on a board over a shop front, written on it: lit as the
-/// world is, seen up to some way off.
+/// A name on a board over a shop front or on a sign, written on it in its
+/// colour: lit as the world is, seen up to some way off.
 fn written(lettering: &Lettering) -> Gd<Label3D> {
     const FONT_PX: i32 = 64;
     let mut label = Label3D::new_alloc();
@@ -187,7 +187,8 @@ fn written(lettering: &Lettering) -> Gd<Label3D> {
     label.set_font_size(FONT_PX);
     // A capital is some seven tenths of the font's size.
     label.set_pixel_size(lettering.letter_m / (FONT_PX as f32 * 0.72));
-    label.set_modulate(Color::from_rgb(0.95, 0.93, 0.88));
+    let [_, r, g, b] = lettering.ink.to_be_bytes();
+    label.set_modulate(Color::from_rgba8(r, g, b, 255));
     label.set_draw_flag(DrawFlags::DOUBLE_SIDED, false);
     label.set_draw_flag(DrawFlags::SHADED, true);
     label.set_visibility_range_end(120.0);

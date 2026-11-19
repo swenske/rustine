@@ -258,7 +258,8 @@ class TheImporter(unittest.TestCase):
 
     def test_points_of_interest_by_the_road_with_their_names(self):
         pois = self.route["pois"]
-        self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "cafe", "picnic", "restaurant", "shop", "water"])
+        self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "cafe", "calvary", "col", "cycle_route", "lavoir", "marker",
+                                                                 "memorial", "picnic", "restaurant", "shop", "statue", "water"])
         # The bench out in the fields is too far to be seen; a post box is nothing to draw.
         self.assertEqual(sum(1 for poi in pois if poi["kind"] == "bench"), 1)
         names = {poi["kind"]: poi.get("name") for poi in pois}
@@ -267,6 +268,49 @@ class TheImporter(unittest.TestCase):
         self.assertIsNone(names["shop"])
         self.assertIsNone(names["bench"])
         self.assertTrue(any("OpenStreetMap" in source for source in self.route["sources"]))
+
+    def test_the_small_things_of_a_village_once_each(self):
+        pois = self.route["pois"]
+        kinds = [poi["kind"] for poi in pois]
+        # The wash house the BD TOPO and OpenStreetMap both have, the fountain by the drinking water: once each.
+        for kind in ("calvary", "statue", "lavoir", "memorial", "water"):
+            self.assertEqual(kinds.count(kind), 1, kind)
+        at = {poi["kind"]: (poi["x"], poi["z"]) for poi in pois}
+        self.assertEqual(at["calvary"], village.CALVARY)
+        self.assertEqual(at["lavoir"], village.WASH_HOUSE)
+        # The Virgin the BD TOPO files as a cross is a statue, not a cross.
+        self.assertEqual(at["statue"], village.VIRGIN)
+        self.assertEqual(sum(1 for mark in self.route["landmarks"] if mark["kind"] == "cross"), 1)
+
+    def test_what_a_rider_reads_by_the_road(self):
+        pois, line = self.route["pois"], [p[:2] for p in self.route["line"]]
+        signs = {poi["kind"]: poi for poi in pois if poi["kind"] in ("col", "marker", "cycle_route")}
+        # The pass, with its height; the marker of the road ridden, not the other road's; the cycle route's sign
+        # where the road is part of it, once on these few hundred metres.
+        self.assertEqual(signs["col"]["name"], "Col des Essais")
+        self.assertAlmostEqual(signs["col"]["number"], village.ground(*village.PASS), delta=1.0)
+        self.assertEqual((signs["marker"]["name"], signs["marker"]["number"]), ("D 914", 3))
+        self.assertEqual(sum(1 for poi in pois if poi["kind"] == "marker"), 1)
+        self.assertEqual(signs["cycle_route"]["name"], "V16")
+        self.assertEqual(sum(1 for poi in pois if poi["kind"] == "cycle_route"), 1)
+        self.assertLess(signs["cycle_route"]["x"], 100)
+        # Each a few metres off the road, on the rider's right (the road goes east: south, +z).
+        for sign in signs.values():
+            self.assertLess(off(line, sign["x"], sign["z"]), 6.0)
+            self.assertGreater(off(line, sign["x"], sign["z"]), ROAD_HALF)
+
+    def test_pools_and_walls(self):
+        self.assertEqual(len(self.route["pools"]), 2)
+        walls = self.route["walls"]
+        # The bridge's parapet is not a wall; the wall across the single lane is cut where the road is.
+        self.assertEqual(len(walls), 4)
+        self.assertEqual(sum(1 for wall in walls if wall.get("retaining")), 1)
+        line = [p[:2] for p in self.route["line"]]
+        for wall in walls:
+            for a, b in zip(wall["points"], wall["points"][1:]):
+                for t in (0.0, 0.25, 0.5, 0.75, 1.0):
+                    x, z = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+                    self.assertGreater(off(line, x, z), 1.75, f"a wall at {x}, {z} is on the road")
 
     def test_water_stays_under_a_bridge(self):
         # Neither levelled for the road nor turned to grass beside it, and no tree stands on the deck.

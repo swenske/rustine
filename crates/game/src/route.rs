@@ -2437,6 +2437,9 @@ pub fn building(
     let style = b.3;
     let styled =
         style.known() && matches!(b.0, Building::HOUSE | Building::BARN | Building::SHED) && !south;
+    // In the south, the land registry says how many floors a house has and
+    // when it was built: its windows, and the bare stone of many an old one.
+    let dated = style.known() && b.0 == Building::HOUSE && south;
     let (walls, roof) = if styled {
         (
             material_of(style.walls[0], 31, n).unwrap_or(walls),
@@ -2446,6 +2449,11 @@ pub fn building(
                 .map(rgb)
                 .or_else(|| roof_of(style.roof, n))
                 .unwrap_or(roof),
+        )
+    } else if dated && (1..1940).contains(&style.year) && chance(n, 35) < 0.55 {
+        (
+            pick(&[0xc9a77c, 0xbf9b6f, 0xd2b48a, 0xb89470, 0xc2a580], 36),
+            roof,
         )
     } else {
         (walls, roof)
@@ -2499,7 +2507,7 @@ pub fn building(
         _ if b.0 == Building::HOUSE => (hs * pitch).min(4.2),
         _ => hs * pitch,
     };
-    let facade = Facade::of(style, styled, dressing);
+    let facade = Facade::of(style, styled || dated, dressing);
     // A box under two slopes stands for a house whose outline is one, or
     // nearly, as long as the box keeps off the road. Any other house has
     // its walls where they really are.
@@ -3609,6 +3617,8 @@ impl World {
             ("bridges", crate::bridge::bridges(route)),
             ("railways", crate::railway::railways(route)),
             ("cemeteries", crate::cemetery::cemeteries(route)),
+            ("walls", crate::wall::walls(route)),
+            ("pools", crate::pool::pools(route)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),
             ("fallen leaves", fallen_leaves(route, look)),

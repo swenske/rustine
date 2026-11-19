@@ -555,11 +555,11 @@ pub struct Landmark {
     pub height: f32,
 }
 
-/// What a point of interest by the road is (OpenStreetMap's): what a
-/// newer file says that this build does not know is `Other`, and drawn as
-/// nothing.
+/// What a point of interest by the road is (OpenStreetMap's, and what the
+/// mapping agencies have of a village and of the road): what a newer file
+/// says that this build does not know is `Other`, and drawn as nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum PoiKind {
     Bench,
     /// A picnic table.
@@ -571,12 +571,27 @@ pub enum PoiKind {
     Bar,
     Bakery,
     Shop,
+    /// A calvary: a cross of stone on steps.
+    Calvary,
+    /// A statue on its pedestal (of the Virgin, most often).
+    Statue,
+    /// A wash house.
+    Lavoir,
+    /// A war memorial.
+    Memorial,
+    /// The sign of a mountain pass: its name, its height (`number`).
+    Col,
+    /// A kilometre marker: the road's number (`name`), its own (`number`).
+    Marker,
+    /// The sign of a cycle route: its number (`name`, "V16").
+    CycleRoute,
     #[serde(other)]
     Other,
 }
 
 /// A point of interest by the road: what it is, where, and the name of a
-/// café, a restaurant, a bar or a shop.
+/// café, a restaurant, a bar or a shop, of a pass, a road or a cycle
+/// route; and a pass's height or a marker's number.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Poi {
     pub kind: PoiKind,
@@ -584,6 +599,8 @@ pub struct Poi {
     pub z: f32,
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub number: Option<u32>,
 }
 
 impl Poi {
@@ -599,6 +616,23 @@ impl Poi {
     pub fn indoors(&self) -> bool {
         self.serves() || matches!(self.kind, PoiKind::Bakery | PoiKind::Shop)
     }
+
+    /// Whether it is a sign for whoever rides the road, set on its verge.
+    pub fn by_the_road(&self) -> bool {
+        matches!(
+            self.kind,
+            PoiKind::Col | PoiKind::Marker | PoiKind::CycleRoute
+        )
+    }
+}
+
+/// A wall: its line, and whether it holds the ground up (a retaining
+/// wall, as high as the step it holds and a little more).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Wall {
+    pub points: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub retaining: bool,
 }
 
 /// A place the route enters: its name, and where along the route.
@@ -682,6 +716,11 @@ struct File {
     /// The points of interest by the road.
     #[serde(default)]
     pois: Vec<Poi>,
+    /// The outlines of the outdoor pools.
+    #[serde(default)]
+    pools: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    walls: Vec<Wall>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -908,6 +947,9 @@ pub struct Route {
     pub cemeteries: Vec<Vec<[f32; 2]>>,
     /// The points of interest by the road (those this build knows).
     pub pois: Vec<Poi>,
+    /// The outlines of the outdoor pools.
+    pub pools: Vec<Vec<[f32; 2]>>,
+    pub walls: Vec<Wall>,
     /// Each cell of the terrain, whether a railway on the ground runs
     /// through it or close by: no field, no animal there.
     railed: Vec<bool>,
@@ -1142,6 +1184,16 @@ impl Route {
                 .pois
                 .into_iter()
                 .filter(|poi| poi.kind != PoiKind::Other)
+                .collect(),
+            pools: file
+                .pools
+                .into_iter()
+                .filter(|ring| ring.len() >= 3)
+                .collect(),
+            walls: file
+                .walls
+                .into_iter()
+                .filter(|wall| wall.points.len() >= 2)
                 .collect(),
             railed: Vec::new(),
         };
@@ -1924,6 +1976,37 @@ mod tests {
             (PoiKind::Bench, None)
         );
         assert!(square().pois.is_empty());
+    }
+
+    #[test]
+    fn the_small_things_and_the_signs_by_the_road_are_read() {
+        let route = square_with(
+            r#""pois":[{"kind":"lavoir","x":10,"z":20},
+                       {"kind":"col","x":30,"z":40,"name":"Col des Essais","number":812},
+                       {"kind":"marker","x":30,"z":40,"name":"D 14","number":3},
+                       {"kind":"cycle_route","x":50,"z":50,"name":"V16"}],
+               "pools":[[[0,0],[8,0],[8,4],[0,4]],[[1,1],[2,2]]],
+               "walls":[{"points":[[0,10],[20,10]]},{"points":[[0,30],[20,30]],"retaining":true},{"points":[[5,5]]}],"#,
+            "[]",
+        );
+        let kinds: Vec<PoiKind> = route.pois.iter().map(|poi| poi.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                PoiKind::Lavoir,
+                PoiKind::Col,
+                PoiKind::Marker,
+                PoiKind::CycleRoute
+            ]
+        );
+        assert_eq!(route.pois[1].number, Some(812));
+        assert!(route.pois[3].by_the_road() && !route.pois[0].by_the_road());
+        // An outline of two points is no pool, a line of one point no wall.
+        assert_eq!(route.pools.len(), 1);
+        assert_eq!(route.walls.len(), 2);
+        assert!(!route.walls[0].retaining && route.walls[1].retaining);
+        let plain = square();
+        assert!(plain.pools.is_empty() && plain.walls.is_empty());
     }
 
     #[test]
