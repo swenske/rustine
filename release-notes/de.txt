@@ -1,1 +1,1 @@
-Nahe der Straße ist der Boden viel feiner gezeichnet: in Frankreich nach dem LiDAR (Böschungen direkt am Bankett, Gräben, Straßen auf Dämmen, Hecken auf ihren Wällen), in Spanien mit den echten Hängen an Bergstraßen.
+Behoben: Böschungen ragen nicht mehr auf die Straße oder ihre Bankette, keine geparkten Autos mehr über dem Abgrund, und die Straße führt unter einer Bahn auf einem Damm hindurch, statt sie zu kreuzen.

@@ -1,1 +1,1 @@
-Near the road, the ground is drawn far more finely: in France from the LiDAR (banks right beside the verge, ditches, roads on embankments, hedges on their banks), in Spain with the real slopes beside mountain roads.
+Fixed: banks no longer spill onto the road or its verges, no more cars parked over thin air, and the road goes under a railway on an embankment instead of crossing it.

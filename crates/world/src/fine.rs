@@ -293,13 +293,44 @@ fn road_at(route: &Route, k: usize, x: f32, z: f32) -> f32 {
 }
 
 /// How far from the middle of the road at point `k` all that lies beside
-/// it reaches: its edge and shoulder, where people walk, where cars park.
-pub fn taken(route: &Route, k: usize) -> f32 {
+/// it reaches: its edge and shoulder, where people walk, and where cars
+/// park if any may there (`parks`).
+pub fn taken(route: &Route, k: usize, parks: bool) -> f32 {
     let beside = route.beside(k);
+    let park = beside.park.filter(|_| parks).map_or(0.0, |park| park.1);
     (beside.edge + route.shoulder_at(k))
         .max(beside.pass)
         .max(beside.walk.1)
-        .max(beside.park.map_or(0.0, |park| park.1))
+        .max(park)
+}
+
+/// Where cars may be parked beside the road: in front of a house within
+/// 30 m of it (as the game parks them), a few points either way. Out in
+/// the country, a bank may rise from the verge.
+fn parking(route: &Route, line: &Line) -> Vec<bool> {
+    let mut parks = vec![false; route.line.len()];
+    for building in route
+        .buildings
+        .iter()
+        .filter(|b| b.0 == crate::Building::HOUSE)
+    {
+        let ring = &building.2;
+        if ring.is_empty() {
+            continue;
+        }
+        let (x, z) = ring
+            .iter()
+            .fold((0.0, 0.0), |(x, z), p| (x + p[0], z + p[1]));
+        let n = ring.len() as f32;
+        if let Some((d, k, _)) = line.off(x / n, z / n)
+            && d <= 30.0
+        {
+            for at in k.saturating_sub(3)..=(k + 3).min(parks.len() - 1) {
+                parks[at] = true;
+            }
+        }
+    }
+    parks
 }
 
 /// How far under the road its ground stays.
@@ -315,6 +346,8 @@ pub(crate) fn carve(route: &mut Route) {
     {
         let grid = &route.grid;
         let line = Line::of(route);
+        let parks = parking(route, &line);
+        let taken = |k: usize| taken(route, k, parks[k]);
         let half = grid.cell * std::f32::consts::FRAC_1_SQRT_2;
         for cell in 0..fine.at.len() {
             let n = fine.slot[cell];
@@ -329,7 +362,7 @@ pub(crate) fn carve(route: &mut Route) {
             );
             // Quickly: a cell far from the road keeps its ground.
             match line.off(middle.0, middle.1) {
-                Some((d, k, _)) if d <= taken(route, k) + half + 4.0 => {}
+                Some((d, k, _)) if d <= taken(k) + half + 4.0 => {}
                 _ => continue,
             }
             for b in 0..=s {
@@ -341,7 +374,7 @@ pub(crate) fn carve(route: &mut Route) {
                     let Some((d, k, _)) = line.off(x, z) else {
                         continue;
                     };
-                    if d > taken(route, k) + 0.3 || route.on_bridge(k) {
+                    if d > taken(k) + 0.3 || route.on_bridge(k) {
                         continue;
                     }
                     let top = road_at(route, k, x, z) - UNDER_ROAD_M;
@@ -350,8 +383,198 @@ pub(crate) fn carve(route: &mut Route) {
                 }
             }
         }
+        seal_the_band(route, grid, &line, &parks, &mut fine);
     }
     route.grid.fine = Some(fine);
+}
+
+/// How low each node near the road may come, by its place on the finest
+/// lattice: its floor, and whether it is under the road; None where it
+/// may not move.
+type Floors = std::collections::HashMap<(usize, usize, usize), Option<(f32, bool)>>;
+
+/// How deep under the road's asphalt and shoulder a node may sink, metres,
+/// for a bank beside to rise without crossing them.
+const SUNK_M: f32 = 1.0;
+/// How far apart the ground is looked at along the road and across it.
+const LOOKED_ALONG_M: f32 = 0.5;
+const LOOKED_ACROSS_M: f32 = 0.6;
+
+/// Every copy of node `(a, b)` of cell `(i, j)` (cut in `s` squares) in
+/// the cells it is in: its place in the heights.
+fn copies(
+    grid: &Grid,
+    fine: &Fine,
+    i: usize,
+    j: usize,
+    s: usize,
+    a: usize,
+    b: usize,
+) -> Vec<usize> {
+    let around = |n: usize, at: usize| -> Vec<(isize, usize)> {
+        if at == 0 {
+            vec![(n as isize, 0), (n as isize - 1, s)]
+        } else if at == s {
+            vec![(n as isize, s), (n as isize + 1, 0)]
+        } else {
+            vec![(n as isize, at)]
+        }
+    };
+    let mut out = Vec::new();
+    for (ci, ca) in around(i, a) {
+        for (cj, cb) in around(j, b) {
+            if ci < 0 || cj < 0 || fine.steps(grid, ci as usize, cj as usize) != s {
+                continue;
+            }
+            let cell = cj as usize * grid.nx + ci as usize;
+            out.push(fine.at[cell] as usize + cb * (s + 1) + ca);
+        }
+    }
+    out
+}
+
+/// Between its nodes, the ground under the road and its strips stays under
+/// them too: a square's triangle from a node under the road to one up a
+/// bank beside it would rise across them. Along the road every half metre,
+/// across all it takes, where the ground stands above the road the nodes
+/// of the triangle there come down: those under the asphalt and the
+/// shoulder first, no deeper than `SUNK_M` (the road hides them), then
+/// those beyond, no lower than the road (the foot of the bank goes back).
+/// A node shared with a cell cut otherwise, or not cut, stays.
+fn seal_the_band(route: &Route, grid: &Grid, line: &Line, parks: &[bool], fine: &mut Fine) {
+    let points = &route.line;
+    let segments = if route.closed {
+        points.len()
+    } else {
+        points.len() - 1
+    };
+    // How low each node may come: (floor, under the road or not); None
+    // where it may not move.
+    let mut floors: Floors = std::collections::HashMap::new();
+    for _ in 0..8 {
+        let mut lowered = false;
+        for k in 0..segments {
+            if route.on_bridge(k) {
+                continue;
+            }
+            let (p, q) = (points[k], points[(k + 1) % points.len()]);
+            let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
+            let length = dx.hypot(dz);
+            if length < 1e-3 {
+                continue;
+            }
+            let (ux, uz) = (-dz / length, dx / length);
+            let taken = taken(route, k, parks[k]);
+            let across = (taken / LOOKED_ACROSS_M).ceil() as i32;
+            let along = (length / LOOKED_ALONG_M).ceil() as usize;
+            for step in 0..along {
+                let t = step as f32 / along as f32;
+                let (fx, fz, road) = (p[0] + dx * t, p[1] + dz * t, p[2] + (q[2] - p[2]) * t);
+                let top = road - UNDER_ROAD_M;
+                for o in -across..=across {
+                    let o = (o as f32 * LOOKED_ACROSS_M).clamp(-taken, taken);
+                    let (x, z) = (fx + ux * o, fz + uz * o);
+                    lowered |= lower_under(route, grid, line, fine, &mut floors, x, z, top);
+                }
+            }
+        }
+        if !lowered {
+            break;
+        }
+    }
+}
+
+/// Brings the ground at `(x, z)` down to `top` if it stands above it, by
+/// the nodes of the triangle it is on; whether any came down.
+#[allow(clippy::too_many_arguments)]
+fn lower_under(
+    route: &Route,
+    grid: &Grid,
+    line: &Line,
+    fine: &mut Fine,
+    floors: &mut Floors,
+    x: f32,
+    z: f32,
+    top: f32,
+) -> bool {
+    let (i, j, tx, tz) = grid.within(x, z);
+    let s = fine.steps(grid, i, j);
+    if s == 0 {
+        return false;
+    }
+    let (u, v) = (tx * s as f32, tz * s as f32);
+    let (a, b) = ((u as usize).min(s - 1), (v as usize).min(s - 1));
+    let (tu, tv) = (u - a as f32, v - b as f32);
+    // The triangle's nodes and their weights, as `Grid::height` reads it.
+    let nodes = if tu >= tv {
+        [
+            ((a, b), 1.0 - tu),
+            ((a + 1, b), tu - tv),
+            ((a + 1, b + 1), tv),
+        ]
+    } else {
+        [
+            ((a, b), 1.0 - tv),
+            ((a, b + 1), tv - tu),
+            ((a + 1, b + 1), tu),
+        ]
+    };
+    let height = |fine: &Fine| {
+        nodes
+            .iter()
+            .map(|((na, nb), w)| fine.node(grid, i, j, s, *na, *nb) * w)
+            .sum::<f32>()
+    };
+    let mut excess = height(fine) - top;
+    if excess <= 0.005 {
+        return false;
+    }
+    let mut floor_of = |na: usize, nb: usize| {
+        *floors
+            .entry((i * s + na, j * s + nb, s))
+            .or_insert_with(|| {
+                if !free(grid, fine, i, j, s, na, nb) {
+                    return None;
+                }
+                let (nx, nz) = position(grid, i, j, s, na, nb);
+                let (d, k, _) = line.off(nx, nz)?;
+                let top = road_at(route, k, nx, nz) - UNDER_ROAD_M;
+                let ribbon = route.half_width_at(k) + route.shoulder_at(k);
+                Some(if d <= ribbon {
+                    (top - SUNK_M, true)
+                } else {
+                    (top, false)
+                })
+            })
+    };
+    let floors_here: Vec<Option<(f32, bool)>> = nodes
+        .iter()
+        .map(|((na, nb), _)| floor_of(*na, *nb))
+        .collect();
+    let mut lowered = false;
+    for under in [true, false] {
+        let movable: Vec<usize> = (0..3)
+            .filter(|&n| nodes[n].1 > 1e-4 && floors_here[n].is_some_and(|(_, u)| u == under))
+            .collect();
+        let weight: f32 = movable.iter().map(|&n| nodes[n].1).sum();
+        if weight <= 1e-4 || excess <= 0.005 {
+            continue;
+        }
+        for &n in &movable {
+            let ((na, nb), _) = nodes[n];
+            let (floor, _) = floors_here[n].unwrap_or((f32::MIN, false));
+            let now = fine.node(grid, i, j, s, na, nb);
+            let down = (excess / weight).min(now - floor).max(0.0);
+            if down > 0.0 {
+                for at in copies(grid, fine, i, j, s, na, nb) {
+                    fine.heights[at] = now - down;
+                }
+                lowered = true;
+            }
+        }
+        excess = height(fine) - top;
+    }
+    lowered
 }
 
 #[cfg(test)]
@@ -422,6 +645,72 @@ mod tests {
         assert!(g.height(15.0, 12.5) <= 0.5 - UNDER_ROAD_M + 1e-4);
         // The road beside it: the cell keeps its own ground.
         assert_eq!(cut(1.0, 2.0, None).unwrap().grid.height(15.0, 15.0), 1.0);
+    }
+
+    /// Three cells by three, all cut in squares of 5 m, flat at 0 but for
+    /// a bank `high` metres high from z = 20 on; the road along z = 15.
+    fn banked(high: f32) -> Route {
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let heights: Vec<u8> = (0..16).flat_map(|_| 0i16.to_le_bytes()).collect();
+        let (mut cells, mut offsets) = (Vec::new(), Vec::new());
+        for cell in 0..9u32 {
+            cells.extend(cell.to_le_bytes());
+            let j = cell / 3;
+            for b in 0..3 {
+                let z = j as f32 * 10.0 + b as f32 * 5.0;
+                let up = if z >= 20.0 { (high * 100.0) as i16 } else { 0 };
+                for _a in 0..3 {
+                    offsets.extend(up.to_le_bytes());
+                }
+            }
+        }
+        let line: Vec<String> = (0..=15)
+            .map(|k| format!("[{},15,0.5]", k as f32 * 2.0))
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Talus","closed":false,"length":30,"base":100,
+               "line":[{}],
+               "grid":{{"x0":0,"z0":0,"cell":10,"nx":3,"nz":3,"heights":"{}","cover":"{}","detail":"{}",
+                        "fine":{{"cells":"{}","steps":"{}","offsets":"{}"}}}}}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&[0u8; 9]),
+            encode(&[0u8; 9]),
+            encode(&cells),
+            encode(&[2u8; 9]),
+            encode(&offsets),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_bank_beside_the_road_does_not_cross_it() {
+        let route = banked(3.0);
+        let g = &route.grid;
+        let taken = taken(&route, 7, false);
+        // Nowhere on the road nor beside it, between the nodes too.
+        for x in (1..29).map(|x| x as f32 + 0.37) {
+            for across in -20..=20 {
+                let d = across as f32 / 20.0 * taken;
+                let h = g.height(x, 15.0 + d);
+                assert!(
+                    h <= 0.5 - UNDER_ROAD_M + 0.01,
+                    "{h} at {x}, {d} from the road"
+                );
+            }
+        }
+        // The bank is still there, its foot gone back a little.
+        assert_eq!(g.height(12.0, 25.0), 3.0);
+        assert!(g.height(12.0, 22.5) > 1.5);
+        assert!(g.height(12.0, 20.0) < 1.0);
+        // And what sank under the road sank no deeper than it may.
+        assert!(g.height(12.0, 15.0) >= 0.5 - UNDER_ROAD_M - SUNK_M - 1e-3);
+        // No crack where the cells meet.
+        for x in [10.0f32, 20.0] {
+            for z in [12.5f32, 17.5, 20.0] {
+                assert!((g.height(x - 1e-3, z) - g.height(x + 1e-3, z)).abs() < 0.01);
+            }
+        }
     }
 
     #[test]

@@ -68,7 +68,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   4.5 m under a deck of 1 m (the deck as high as the surface model sees
   it where the data say it is a bridge), and the motorway keeps its level
   on a deck over the cutting, whose piers the game never sets on the
-  route's road (`scripts/tests`' other village, `build(motorway=True)`). Every
+  route's road (`scripts/tests`' other village, `build(motorway=True)`).
+  Nor does a railway on an embankment the data put on the ground (the
+  ground along it 2 m or more above the road where it crosses it; in
+  Spain the street goes through a tunnel under it): the route goes under
+  it the same way, the railway on a deck (`build(embankment_=True)`). Every
   cell of water lies level, the bank sloping down to it; water that flows
   (a river, a canal) has the tint 1, a lake, a pond or the sea 0. A
   bathing place (the BD TOPO's `Baignade surveillée`, often a square of
@@ -125,7 +129,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (water, not flown) is the grid's, the middle of one shared by a cell
   of 2.5 m and one of 5 m lies between its ends, so the ground has no
   crack (made sure again when it is read, `seal`). Reading a route puts
-  that ground under the road and all beside it (`fine::carve`); what
+  that ground under the road and all beside it (`fine::carve`), between
+  its nodes too: where a square's triangle would rise across them, its
+  nodes come down, those under the asphalt and the shoulder by a metre
+  at most, then the foot of the bank beside, never under the road (the
+  strip where cars park counts only in front of houses, where they
+  park); what
   stands on the ground stands on it (`Grid::height`), and `route.rs`
   draws each square (`fine_cell`), a corner another field takes cut
   along the same line as in a cell of the grid's;
@@ -444,7 +453,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   then in the woods by the road (`Watcher`: an owl's up a tree, a fox's,
   a boar's or a deer's lower), drawn larger further away to stay a few
   pixels across. A car parked on a slope leans as the road and the verge
-  do.
+  do; none is parked where the ground under it falls away or rises into
+  it.
   The other roads, tracks and paths (`route::ways`) are drawn as roads
   are made, on a profile of their own (`way_line`: level across, the
   ground's height smoothed along, never under the ground, and brought to

@@ -1703,8 +1703,13 @@ impl Parked {
     }
 }
 
+/// How far the ground under a parked car may be from where it stands,
+/// metres: further, and it would hang over the void or sink into a bank.
+const PARKED_OVER_M: f32 = 0.35;
+
 /// The cars parked beside the road, in front of some of the houses: on
-/// the strip that is theirs, beyond the one people walk on.
+/// the strip that is theirs, beyond the one people walk on, where the
+/// ground is about level with them.
 pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Parked> {
     let (line, ways) = (Line::of(route), Ways::of(route));
     // Trees, and how far from each a car stands: a trunk, or a bush.
@@ -1765,10 +1770,17 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
         let in_a_tree = trees
             .around(at.x, at.y)
             .any(|(tree, keep)| tree.distance(at) < keep);
+        // Nor where the ground under it falls away, or rises into it: on
+        // a steep verge nobody parks.
+        let off_the_ground = outline.iter().any(|p| {
+            let under = route.grid.height(p.x, p.y);
+            y - under > PARKED_OVER_M || under - y > PARKED_OVER_M
+        });
         if !on_its_strip
             || in_a_wall
             || on_a_way
             || in_a_tree
+            || off_the_ground
             || cover_at(route, at) == Some(Cover::Water)
         {
             continue;
@@ -2729,12 +2741,19 @@ mod tests {
                 s += 0.5;
             }
         }
-        // And no car has a wheel where people walk, let alone on the road.
+        // And no car has a wheel where people walk, let alone on the road,
+        // nor hangs over the void.
         for car in &cars {
             for corner in car.outline() {
                 let (d, k, _) = line.off(corner.x, corner.y).unwrap();
                 assert!(d >= route.beside(k).walk.1 - 1e-3, "{d} at {corner}");
                 assert!(!built.within(corner, 0.3));
+                let under = route.grid.height(corner.x, corner.y);
+                assert!(
+                    (car.y - under).abs() <= PARKED_OVER_M,
+                    "{} over {under} at {corner}",
+                    car.y
+                );
             }
         }
     }
