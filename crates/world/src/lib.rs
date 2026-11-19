@@ -1657,6 +1657,40 @@ mod tests {
     }
 
     #[test]
+    fn the_ways_that_meet_at_a_corner_of_the_route_open_onto_it() {
+        // The route goes east and turns south at (100, 0). The data turn
+        // at (104, -4), where the street that goes on east and a track
+        // that goes north both start: the route's line cuts the corner
+        // nearly six metres from them, and nothing else joins them to the
+        // road. Both are carried to it, and open onto it.
+        let route = crossroads(
+            r#"{"kind":0,"width":5,"points":[[104,-4],[140,-4]]},{"kind":2,"width":3,"points":[[104,-4],[108,-40]]}"#,
+        );
+        for way in &route.ways {
+            let first = way.points[0];
+            assert!(first[0] <= 101.0 && first[1] >= -1.0, "{first:?}");
+            assert_eq!(way.points[1], [104.0, -4.0]);
+        }
+        let mut opening: Vec<usize> = route.mouths.iter().map(|mouth| mouth.way).collect();
+        opening.sort();
+        assert_eq!(opening, [0, 1], "{:?}", route.mouths);
+        // Two pieces of a way that runs beside the road and meet there are
+        // left alone, and so is a track that starts where a street that
+        // reaches the road by itself ends.
+        let beside = crossroads(
+            r#"{"kind":0,"width":5,"points":[[20,-7],[50,-7]]},{"kind":0,"width":5,"points":[[50,-7],[80,-7]]}"#,
+        );
+        assert_eq!(beside.ways[0].points, [[20.0, -7.0], [50.0, -7.0]]);
+        assert_eq!(beside.ways[1].points, [[50.0, -7.0], [80.0, -7.0]]);
+        assert!(beside.mouths.is_empty());
+        let reached = crossroads(
+            r#"{"kind":0,"width":5,"points":[[44,0],[50,-7]]},{"kind":2,"width":3,"points":[[50,-7],[30,-40]]}"#,
+        );
+        assert_eq!(reached.ways[1].points, [[50.0, -7.0], [30.0, -40.0]]);
+        assert_eq!(reached.mouths.len(), 1);
+    }
+
+    #[test]
     fn the_street_the_route_turns_off_opens_onto_it() {
         // The route goes east and turns south at (100, 0); the street it
         // came along goes on east, three metres off the middle of the road

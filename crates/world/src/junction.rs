@@ -11,6 +11,9 @@
 //! Files made before the importer did it itself are put right on the
 //! way: a stretch of the road's own that was written as another road is
 //! dropped, and a side road that stops short is carried on to the road.
+//! So are the ways that meet at a corner of the route a few metres off
+//! its line (which cuts the corner the data turn sharply): they all
+//! start there, and nothing joins them to the road.
 
 use crate::near::{Line, Near};
 use crate::{Route, Way};
@@ -84,14 +87,14 @@ pub(crate) fn tidy(route: &mut Route) {
     let line = Line::of(route);
     let off = |p: [f32; 2]| line.off(p[0], p[1]);
     // The ends of every way, to tell an end that joins another way from
-    // one that stops in the middle of nowhere.
-    let mut ends: Near<(usize, [f32; 2])> = Near::new();
+    // one that stops in the middle of nowhere: which way, whether it is
+    // its last point, and where.
+    let mut ends: Near<(usize, bool, [f32; 2])> = Near::new();
     for (n, way) in route.ways.iter().enumerate() {
-        for end in [way.points.first(), way.points.last()]
-            .into_iter()
-            .flatten()
-        {
-            ends.add(end[0], end[1], (n, *end));
+        for (last, end) in [(false, way.points.first()), (true, way.points.last())] {
+            if let Some(end) = end {
+                ends.add(end[0], end[1], (n, last, *end));
+            }
         }
     }
     let mut kept = Vec::with_capacity(route.ways.len());
@@ -132,18 +135,32 @@ pub(crate) fn tidy(route: &mut Route) {
             // crossing is a step off the middle of its road, as the route
             // has it).
             let heading_in = -(ahead[0] * away[0] + ahead[1] * away[1]);
-            let joined = ends
+            let others: Vec<(usize, bool)> = ends
                 .around(end[0], end[1])
-                .any(|(other, at)| other != n && length([at[0] - end[0], at[1] - end[1]]) < 3.0);
+                .filter(|(other, _, at)| {
+                    *other != n && length([at[0] - end[0], at[1] - end[1]]) < 3.0
+                })
+                .map(|(other, last, _)| (other, last))
+                .collect();
+            let joined = !others.is_empty();
             let on_the_side = d <= edge + route.shoulder_at(k) + 0.5;
-            if d <= edge || d >= SHORT_M || (!on_the_side && (heading_in < 0.25 || joined)) {
+            // A corner of the route: every way that ends here goes away
+            // from the road, and none of them reaches it.
+            let corner = joined
+                && d < NEAR_M
+                && goes(route, &line, &way.points, last, d) == Goes::Away
+                && others.iter().all(|(other, last)| {
+                    goes(route, &line, &route.ways[*other].points, *last, d) == Goes::Away
+                });
+            let shortest = on_the_side || corner;
+            if d <= edge || d >= SHORT_M || (!shortest && (heading_in < 0.25 || joined)) {
                 continue;
             }
             // Straight on, until it is well on the asphalt; else, near
             // enough, the shortest way to the middle of the road.
             let mut more = Vec::new();
             let mut reached = false;
-            for step in 1..=if on_the_side { 0 } else { 15 } {
+            for step in 1..=if shortest { 0 } else { 15 } {
                 let p = [
                     end[0] + ahead[0] * 2.0 * step as f32,
                     end[1] + ahead[1] * 2.0 * step as f32,
@@ -172,6 +189,43 @@ pub(crate) fn tidy(route: &mut Route) {
     }
     drop(line);
     route.ways = kept;
+}
+
+/// How a way goes on from one of its ends, `d` metres from the middle of
+/// the road, over its next twenty metres.
+#[derive(Debug, PartialEq)]
+enum Goes {
+    /// Further from the road, and never nearer.
+    Away,
+    /// Onto the road.
+    Onto,
+    /// Neither: beside it, or back towards it.
+    Along,
+}
+
+fn goes(route: &Route, line: &Line, points: &[[f32; 2]], from_last: bool, d: f32) -> Goes {
+    let mut points = points.to_vec();
+    if from_last {
+        points.reverse();
+    }
+    let (mut nearest, mut reached) = (f32::MAX, d);
+    for p in densely(&points, 2.0).iter().skip(1).take(10) {
+        let Some((off, k, _)) = line.off(p[0], p[1]) else {
+            // Far from any road.
+            reached = f32::MAX;
+            break;
+        };
+        if off < route.half_width_at(k) {
+            return Goes::Onto;
+        }
+        nearest = nearest.min(off);
+        reached = off;
+    }
+    if nearest >= d - 1.0 && reached >= d + 3.0 {
+        Goes::Away
+    } else {
+        Goes::Along
+    }
 }
 
 /// The points of a line and as many between them as it takes for none to

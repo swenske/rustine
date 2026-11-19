@@ -115,7 +115,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   stop short of the road, `junction.rs`: carried on to it straight, or
   the shortest way when straight on runs beside it; one that ends on its
   shoulder or its pavement whatever it joins, which is where two streets
-  meet the route's: none is left without its mouth, and no pavement runs
+  meet the route's; the ways that all start a few metres off the
+  route's line, where it cuts a corner the data turn sharply, the
+  shortest way: none is left without its mouth, and no pavement runs
   across a street), and works out what everything
   placed along the road goes by: what kind of road it is and how wide
   (`Profile`, said by the file or two lanes), where another way opens
