@@ -26,12 +26,12 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported(motorway=False, spur=False, sunken=False):
+def imported(motorway=False, spur=False, sunken=False, embankment=False):
     """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
     `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once; with
     `sunken`, the village whose single lane is a sunken lane."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory, motorway, spur, sunken)
+        gpx, cache = village.build(directory, motorway, spur, sunken, embankment)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -583,6 +583,30 @@ class InASunkenLane(unittest.TestCase):
         for x in range(-350, 200, 10):
             for z in (-30.0, -12.0, 12.0, 30.0):
                 self.assertAlmostEqual(mine(x, village.road_z(x) + z), theirs(x, village.road_z(x) + z), delta=0.05)
+
+
+class UnderARailway(unittest.TestCase):
+    """The village whose single track runs on an embankment, which the data put on the ground: the road goes under
+    it, as under a motorway, and it crosses the road on a deck."""
+    @classmethod
+    def setUpClass(cls):
+        written, cls.log = imported(embankment=True)
+        cls.route = json.loads(written)
+
+    def test_the_road_goes_under_the_railway(self):
+        line, base = self.route["line"], self.route["base"]
+        self.assertRegex(self.log, r"under a railway at km 0\.\d\d: the route \d\.\d m down, 4\.\d m under its deck")
+        decks = [rail for rail in self.route["railways"] if "heights" in rail and min(x for x, _ in rail["points"]) > 300]
+        self.assertTrue(decks, "the branch has no deck over the road")
+        for rail in decks:
+            for (x, z), h in zip(rail["points"], rail["heights"]):
+                road = min(line, key=lambda p: math.dist(p[:2], (x, z)))
+                if off([p[:2] for p in line], x, z) < 3.0:
+                    # Over the road, at the embankment's level, the road well under it.
+                    self.assertAlmostEqual(h + base, village.ground(x, z) + village.EMBANKMENT, delta=0.6)
+                    self.assertGreater(h - 1.0 - road[2], 4.0)
+        # The rest of the railway is on the ground, and the other village's railway did not move.
+        self.assertTrue(any("heights" not in rail and min(x for x, _ in rail["points"]) > 300 for rail in self.route["railways"]))
 
 
 class UnderAMotorway(unittest.TestCase):

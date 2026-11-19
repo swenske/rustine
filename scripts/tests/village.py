@@ -46,6 +46,8 @@ the ground, as the BD TOPO has it where the relief does not show the cutting the
 `build(directory, spur=True)` is the first village, ridden by somebody who went thirty metres back the way they
 came and on again. `build(directory, sunken=True)` is the first village, but for its single lane, which runs
 between banks two metres high at the east end, as the LiDAR's metre pixels see it and the relief's five blur it.
+`build(directory, embankment=True)` is the first village with its single track on an embankment three and a half
+metres high, which the road goes under (the relief has the embankment over it, the data the railway on the ground).
 """
 import array, ast, json, math, os, struct
 
@@ -99,6 +101,22 @@ def lane(x, z):
     along = min(1.0, (x - SUNKEN[0] + 15) / 15, (SUNKEN[1] + 15 - x) / 15)
     across = abs(z - road_z(x))
     return SUNK * along * (1.0 if across <= 4.5 else max(0.0, 1.0 - (across - 4.5) / 2.0))
+
+
+EMBANKMENT = 3.5                    # how high the single track's embankment is, in the fourth village
+
+
+def embankment(x, z):
+    """How high the single track's embankment stands at (x, z): its top eight metres wide, its sides six."""
+    points = next(points for name, points, *_ in RAILWAYS if name == "branch")
+    d = min(segment(x, z, a, b) for a, b in zip(points, points[1:]))
+    return EMBANKMENT * min(max(1.0 - (d - 4.0) / 6.0, 0.0), 1.0)
+
+
+def segment(x, z, a, b):
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)))
+    return math.hypot(x - a[0] - dx * t, z - a[1] - dz * t)
 
 
 def ground(x, z):
@@ -371,16 +389,17 @@ def orthophoto(e, n):
     return head + struct.pack("<I", 0) + bytes(pixels)
 
 
-def build(directory, motorway=False, spur=False, sunken=False):
+def build(directory, motorway=False, spur=False, sunken=False, embankment_=False):
     """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village;
-    with `spur`, the track goes out and back on itself once; with `sunken`, the single lane runs in a sunken lane."""
+    with `spur`, the track goes out and back on itself once; with `sunken`, the single lane runs in a sunken lane;
+    with `embankment_`, the single track runs on an embankment."""
     cache = os.path.join(directory, "cache")
     os.makedirs(cache, exist_ok=True)
     w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
     def write(name, data, mode="w"):
         with open(os.path.join(cache, name), mode) as out: out.write(data)
     write("dem.json", json.dumps({"bbox": [E0 - HALF_X, N0 - HALF_Z, E0 + HALF_X, N0 + HALF_Z], "w": w, "h": h, "res": RES}))
-    def land(x, z): return ground(x, z) - (lane(x, z) if sunken else 0.0)
+    def land(x, z): return ground(x, z) - (lane(x, z) if sunken else 0.0) + (embankment(x, z) if embankment_ else 0.0)
     mnt, mns = array.array("f"), array.array("f")
     for r in range(h):
         z = -HALF_Z + (r + 0.5) * RES

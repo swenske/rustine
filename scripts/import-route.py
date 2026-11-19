@@ -1472,6 +1472,32 @@ for n, road in enumerate(roads_known):
             reach = (float(road["width"] or 9.0) / 2 + 3.0) / max(sine, 0.4)
             crossings.append((k, level, math.ceil(reach / step)))
         before = (d, side)
+# Nor does a railway on an embankment: one the data put on the ground (in Spain, the street goes through a tunnel under
+# it) that crosses the route with the ground along it RAIL_OVER above the road or more is crossed as a motorway is, the
+# route under it and the railway on a deck at its level. Lower than that, it crosses on the level.
+RAIL_OVER = 2.0
+under_rails, rails_over = [], set()                  # route points where a railway passes over, and which
+for n, rail in enumerate(railways_known):
+    if rail["above"] > 0 and all(p[2] is not None for p in rail["points"]): continue
+    along = densify([p[:2] for p in rail["points"]], 2.0)
+    before = None
+    for q, (x, z) in enumerate(along):
+        d, k, _, _, side = off_the_line(x, z)
+        if k < 0 or d > 8.0:
+            before = None; continue
+        if before is not None and before[1] != side and min(before[0], d) < 3.0 and bridge_at[k] is None and not decked[k]:
+            ground_by = [sample(MNT, *p) for p in along if 10.0 <= math.dist(p, (x, z)) <= 40.0]
+            if ground_by:
+                level = sorted(ground_by)[len(ground_by) // 2]
+                if level - ys[k] >= RAIL_OVER:
+                    (a, b), (c, e) = along[max(q - 1, 0)], pts[wrap(k + 1)]
+                    ux, uz = x - a, z - b
+                    vx, vz = c - pts[k][0], e - pts[k][1]
+                    sine = abs(ux * vz - uz * vx) / ((math.hypot(ux, uz) * math.hypot(vx, vz)) or 1.0)
+                    reach = (1.7 + (rail["tracks"] - 1) * 2.0 + 3.0) / max(sine, 0.4)
+                    crossings.append((k, level, math.ceil(reach / step)))
+                    under_rails.append(k); rails_over.add(n)
+        before = (d, side)
 underpasses = []                                     # (first, last point under it, its level)
 for k, level, reach in sorted(crossings):
     # The two carriageways of one motorway are one passage under it.
@@ -1514,7 +1540,8 @@ for lo, hi, level in underpasses:
     middle = wrap((lo + hi) // 2)
     near = [wrap(lo + j) for j in range(-30, hi - lo + 30)]
     steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
-    print(f"under a motorway at km {middle * step / 1000:.2f}: the route {natural_ys[middle] - ys[middle]:.1f} m down, "
+    what = "a railway" if any(lo <= k <= hi for k in under_rails) else "a motorway"
+    print(f"under {what} at km {middle * step / 1000:.2f}: the route {natural_ys[middle] - ys[middle]:.1f} m down, "
           f"{level - UNDER_DECK - ys[middle]:.1f} m under its deck; {steepest * 100:.1f} % at most within 120 m")
 climb = sum(max(0.0, ys[(i + 1) % len(ys)] - ys[i]) for i in range(len(ys) - (0 if closed else 1)))
 grades = [(ys[(i + 1) % len(ys)] - ys[i - 1]) / (2 * step) for i in (range(len(ys)) if closed else range(1, len(ys) - 1))]
@@ -2211,13 +2238,23 @@ for points, width in SRC.streams():
 # ---------------------------------------------------------------- the railways
 def bed_half(tracks): return 1.7 + (tracks - 1) * 2.0          # half the width of a railway's ballast (crates/world)
 railways = []
-for rail in railways_known:
+for n, rail in enumerate(railways_known):
     if not any(SRC.on_the_grid(p[0], p[1]) for p in rail["points"]): continue
     piece = {"points": [[round(p[0], 1), round(p[1], 1)] for p in rail["points"]]}
     if rail["tracks"] > 1: piece["tracks"] = rail["tracks"]
     if rail["electric"]: piece["electric"] = True
     if rail["narrow"]: piece["narrow"] = True
     if rail["above"] > 0 and all(p[2] is not None for p in rail["points"]): piece["heights"] = [round(p[2] - BASE, 2) for p in rail["points"]]
+    elif n in rails_over:
+        # Over the route on a deck where the route goes under it, on the ground on either side.
+        parts = over_the_cutting(rail["points"])
+        if len(parts) > 1 or parts[0][1] is not None:
+            for points, deck in parts:
+                if len(points) < 2: continue
+                part = {**piece, "points": [[round(p[0], 1), round(p[1], 1)] for p in points]}
+                if deck: part["heights"] = [round(h - BASE, 2) for h in deck]
+                railways.append(part)
+            continue
     railways.append(piece)
 print(f"railways: {len(railways)} pieces, {sum(math.dist(a, b) for r in railways for a, b in zip(r['points'], r['points'][1:])) / 1000:.1f} km "
       f"({sum(1 for r in railways if 'heights' in r)} on a bridge, from {rail_decks} with a deck)")
