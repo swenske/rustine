@@ -1227,6 +1227,200 @@ fn band_in_pieces(
     }
 }
 
+/// How far apart along the route's line two of its points are at least
+/// for one to be on another stretch of its road, where the road comes by
+/// again: back along the same street, onto it from another, across it.
+const APART_M: f32 = 25.0;
+
+/// The route's road where it comes by again. What lies beside one
+/// stretch of it keeps off the carriageway of another: no kerb, pavement,
+/// verge, bank nor line of one runs across the other's asphalt.
+pub struct Again<'a> {
+    route: &'a Route,
+    points: Near<usize>,
+    apart: usize,
+    /// For each point of the line, whether another stretch passes near.
+    near: Vec<bool>,
+}
+
+impl<'a> Again<'a> {
+    pub fn of(route: &'a Route) -> Self {
+        let mut points = Near::new();
+        for (k, p) in route.line.iter().enumerate() {
+            points.add(p[0], p[1], k);
+        }
+        let apart = (APART_M / route.step().max(0.5)).ceil() as usize;
+        let mut again = Self {
+            route,
+            points,
+            apart,
+            near: Vec::new(),
+        };
+        again.near = (0..route.line.len())
+            .map(|k| {
+                let p = route.line[k];
+                again.points.around(p[0], p[1]).any(|j| {
+                    let q = route.line[j];
+                    again.gap(k, j) > apart && (q[0] - p[0]).hypot(q[1] - p[1]) < 24.0
+                })
+            })
+            .collect();
+        again
+    }
+
+    /// How far apart two points of the line are, in points, the short way
+    /// round a loop.
+    fn gap(&self, k: usize, j: usize) -> usize {
+        let d = k.abs_diff(j);
+        if self.route.closed {
+            d.min(self.route.line.len() - d)
+        } else {
+            d
+        }
+    }
+
+    /// How far `p`, beside the road at point `k` of its line, is out of
+    /// the carriageway of every other stretch of it about as high:
+    /// negative within one.
+    pub fn clear(&self, k: usize, p: Vec3) -> f32 {
+        self.out_of(k, p, false)
+    }
+
+    /// The same for what lies on the road at point `k` (its lines): a
+    /// stretch that runs along this one there is the same road, not
+    /// another.
+    pub fn clear_across(&self, k: usize, p: Vec3) -> f32 {
+        self.out_of(k, p, true)
+    }
+
+    fn out_of(&self, k: usize, p: Vec3, across: bool) -> f32 {
+        if !self.near.get(k).copied().unwrap_or(false) {
+            return f32::INFINITY;
+        }
+        let route = self.route;
+        let n = route.line.len();
+        let mut clear = f32::INFINITY;
+        for j in self.points.around(p.x, p.z) {
+            let l = if j + 1 < n {
+                j + 1
+            } else if route.closed {
+                0
+            } else {
+                continue;
+            };
+            if self.gap(k, j) <= self.apart || self.gap(k, l) <= self.apart {
+                continue;
+            }
+            let (a, b) = (route.line[j], route.line[l]);
+            let along = Vec2::new(b[0] - a[0], b[1] - a[1]);
+            if across {
+                let here = Vec2::new(route.line[k][0], route.line[k][1]);
+                let (a, b) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
+                let runs = along.normalize_or_zero().dot(heading(route, k)).abs();
+                if runs > 0.95 && to_segment(here, a, b) < 1.0 {
+                    continue;
+                }
+            }
+            let from_a = Vec2::new(p.x - a[0], p.z - a[1]);
+            let t = (from_a.dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0);
+            // Not where one passes over the other.
+            if (p.y - (a[2] + (b[2] - a[2]) * t)).abs() > 2.0 {
+                continue;
+            }
+            let (from, to) = (route.half_width_at(j), route.half_width_at(l));
+            clear = clear.min(from_a.distance(along * t) - (from + (to - from) * t));
+        }
+        clear
+    }
+}
+
+/// A flat polygon facing up, but for what of it `clear` says lies where
+/// it may not (negative there): that is cut away, and where `face` says
+/// so, a face goes down from the cut by so much, in its colour.
+fn fan_clear(
+    m: &mut FlatMesh,
+    polygon: &[Vec3],
+    clear: &dyn Fn(Vec3) -> f32,
+    color: [f32; 4],
+    face: Option<(f32, [f32; 4])>,
+) {
+    let sides: Vec<f32> = polygon.iter().map(|p| clear(*p)).collect();
+    if sides.iter().all(|side| *side >= 0.0) {
+        fan(m, polygon, color);
+        return;
+    }
+    let (mut kept, mut cuts, mut gone) = (Vec::new(), Vec::new(), Vec::new());
+    for k in 0..polygon.len() {
+        let l = (k + 1) % polygon.len();
+        let (p, q, sp, sq) = (polygon[k], polygon[l], sides[k], sides[l]);
+        if sp >= 0.0 {
+            kept.push(p);
+        } else {
+            gone.push(p);
+        }
+        if (sp < 0.0) != (sq < 0.0) {
+            let cut = p + (q - p) * (sp / (sp - sq));
+            kept.push(cut);
+            cuts.push(cut);
+        }
+    }
+    if kept.len() < 3 {
+        return;
+    }
+    fan(m, &kept, color);
+    if let (Some((down, color)), [a, b]) = (face, cuts.as_slice()) {
+        let away = gone.iter().copied().sum::<Vec3>() / gone.len().max(1) as f32 - (*a + *b) / 2.0;
+        let down = Vec3::Y * down;
+        m.quad_facing(*a, *b, *b - down, *a - down, away.with_y(0.0), color);
+    }
+}
+
+/// A band as `band_by` draws it, but for what of it lies on another
+/// stretch of the route's road (`clear` at a point of the line and a
+/// point of the band, `Again`), cut away along its edge; where
+/// the band stands above the road (`face`: by how much, and its colour),
+/// a face goes down from the cut.
+#[allow(clippy::too_many_arguments)]
+fn band_clear(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+    clear: impl Fn(usize, Vec3) -> f32,
+    face: Option<(f32, [f32; 4])>,
+    color: impl Fn(usize) -> Option<[f32; 4]>,
+) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let edges = band_edges(points, closed, across, lift);
+    let last = if closed { n } else { n - 1 };
+    // Pieces of a segment cut along the line, where it is cut at all.
+    const PIECES: usize = 4;
+    for k in 0..last {
+        let Some(color) = color(k) else {
+            continue;
+        };
+        let (a, b) = (edges[k], edges[(k + 1) % n]);
+        let corners = [a.0, a.1, b.1, b.0];
+        let clear = |p: Vec3| clear(k, p);
+        if corners.iter().all(|c| clear(*c) > 0.5) {
+            m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+            continue;
+        }
+        let at = |t: f32| (a.0.lerp(b.0, t), a.1.lerp(b.1, t));
+        for piece in 0..PIECES {
+            let (p, q) = (
+                at(piece as f32 / PIECES as f32),
+                at((piece + 1) as f32 / PIECES as f32),
+            );
+            fan_clear(m, &[p.0, p.1, q.1, q.0], &clear, color, face);
+        }
+    }
+}
+
 /// The road of the route, as wide as what it is and what it is made of.
 /// Asphalt: two lanes between their lines and their shoulders; a single
 /// lane, without a line; a street, between kerbs and pavements. Or
@@ -1254,8 +1448,14 @@ pub fn road(route: &Route) -> FlatMesh {
     // road and of the edge line (`ways` draws it). So does a track's or
     // a path's where the route is no asphalt.
     let open = |k: usize, side: f32| {
+        // On a loop, a mouth up to its last point opens the way back to
+        // its first.
+        let last = points.len() - 1;
         route.mouths.iter().any(|mouth| {
-            mouth.side == side && opens(route, mouth) && mouth.points.0 <= k && k < mouth.points.1
+            mouth.side == side
+                && opens(route, mouth)
+                && mouth.points.0 <= k
+                && (k < mouth.points.1 || (route.closed && k == last && mouth.points.1 == last))
         })
     };
     // Where an asphalt road crosses the route's track, or the route
@@ -1276,6 +1476,9 @@ pub fn road(route: &Route) -> FlatMesh {
         Surface::Paved if kind(k) == Profile::Single => mix(verge, grass, 0.45),
         surface => verge_of(surface, route.climate),
     };
+    // Where the road comes by again, what lies beside one stretch of it
+    // stops at the other's asphalt.
+    let again = Again::of(route);
     for side in [-1.0f32, 1.0] {
         // From so far to so far beyond the edge of the road, on that
         // side, and as high at the near end and at the far one.
@@ -1287,40 +1490,50 @@ pub fn road(route: &Route) -> FlatMesh {
             }
         };
         let lifts = |near: f32, far: f32| if side > 0.0 { [near, far] } else { [far, near] };
-        band_by(
+        band_clear(
             &mut m,
             &points,
             route.closed,
             |k| beyond(k, 0.0, shoulder(k)),
             lifts(0.03, -0.1),
+            |k, p| again.clear(k, p),
+            None,
             |k| (!walkway(k) && !open(k, side)).then(|| beside(k)),
         );
         // A street: its kerb, its pavement up to where the houses may
         // stand, and the side of it, down to the ground. A bridge: its kerb
         // and its footway.
         let here = |k: usize| walkway(k) && !open(k, side);
-        band_by(
+        band_clear(
             &mut m,
             &points,
             route.closed,
             |k| beyond(k, 0.0, KERB_M),
             lifts(0.04, PAVEMENT_UP_M),
+            |k, p| again.clear(k, p),
+            None,
             |k| here(k).then_some(kerb),
         );
-        band_by(
+        // Cut where another stretch of the road comes by, a pavement
+        // ends in a kerb down to its asphalt.
+        band_clear(
             &mut m,
             &points,
             route.closed,
             |k| beyond(k, KERB_M, shoulder(k)),
             lifts(PAVEMENT_UP_M, PAVEMENT_UP_M),
+            |k, p| again.clear(k, p),
+            Some((PAVEMENT_UP_M, kerb)),
             |k| here(k).then_some(pavement),
         );
-        band_by(
+        band_clear(
             &mut m,
             &points,
             route.closed,
             |k| beyond(k, shoulder(k), shoulder(k) + 0.1),
             lifts(PAVEMENT_UP_M, -0.1),
+            |k, p| again.clear(k, p),
+            None,
             |k| (here(k) && !route.on_bridge(k)).then_some(brighten(pavement, 0.9)),
         );
     }
@@ -1364,13 +1577,12 @@ pub fn road(route: &Route) -> FlatMesh {
                 let at = top + out * (0.3 + up.max(0.0) * 1.5).min(6.0);
                 at.with_y(route.grid.height(at.x, at.z) - 0.05)
             };
-            m.quad_facing(
-                a,
-                b,
-                foot(b, out_b, up_b),
-                foot(a, out_a, up_a),
-                Vec3::Y,
+            fan_clear(
+                &mut m,
+                &[a, b, foot(b, out_b, up_b), foot(a, out_a, up_a)],
+                &|p| again.clear(k, p),
                 mix(beside(k), grass, 0.6),
+                None,
             );
         }
     }
@@ -1414,20 +1626,24 @@ pub fn road(route: &Route) -> FlatMesh {
                 (-half(k) + near, -half(k) + far)
             }
         };
-        band_by(
+        band_clear(
             &mut m,
             &points,
             route.closed,
             |k| inside(k, 0.42, 0.30),
             [0.055, 0.055],
+            |k, p| again.clear_across(k, p),
+            None,
             |k| (lined(k) && !open(k, side)).then_some(paint),
         );
-        band_by(
+        band_clear(
             &mut m,
             &points,
             route.closed,
             |k| inside(k, 0.3, 0.0),
             [0.045, 0.045],
+            |k, p| again.clear_across(k, p),
+            None,
             |k| (street(k) && street(k + 1)).then_some(brighten(asphalt, 0.84)),
         );
         // Across the mouth of a side road, dashes: whoever comes out of
@@ -1806,7 +2022,9 @@ pub fn ways(route: &Route) -> FlatMesh {
             // A track or a path stops at the road's edge, square to the
             // edge rather than to itself: each side of it goes on, or back,
             // to where the road begins, and nothing of it lies on the road.
-            if path_like && count >= 2 {
+            // So does a road where its mouth begins, which then fills what
+            // lies between, whatever way it comes in.
+            if (path_like || way.kind == Way::ROAD) && count >= 2 {
                 let to_the_edge = |from: Vec3, to: Vec3| {
                     let along = to - from;
                     let flat_of = |p: Vec3| Vec2::new(p.x, p.z);
@@ -1948,7 +2166,36 @@ pub fn open_mouth(
     end: (Vec3, Vec3),
     own: [f32; 4],
 ) {
-    let (from, to) = mouth.points;
+    // The points of the edge it opens: on a loop, on from the line's last
+    // to its first where the mouth goes on beyond them.
+    let last_point = route.line.len() - 1;
+    let goes_on = |at: usize| {
+        route.mouths.iter().find(|other| {
+            route.closed
+                && other.way == mouth.way
+                && other.side == mouth.side
+                && !std::ptr::eq(*other, mouth)
+                && if at == 0 {
+                    other.points.1 == last_point
+                } else {
+                    other.points.0 == 0
+                }
+        })
+    };
+    let mut points: Vec<usize> = (mouth.points.0..=mouth.points.1).collect();
+    if mouth.points.0 == 0
+        && let Some(other) = goes_on(0)
+    {
+        points.splice(0..0, other.points.0..=last_point);
+    }
+    if mouth.points.1 == last_point
+        && let Some(other) = goes_on(last_point)
+    {
+        points.extend(0..=other.points.1);
+    }
+    let (Some(&from), Some(&to)) = (points.first(), points.last()) else {
+        return;
+    };
     // A point of the road's edge, or `out` metres beyond it.
     let edge = |k: usize, out: f32, lift: f32| {
         let p = route.line[k];
@@ -1959,13 +2206,14 @@ pub fn open_mouth(
     };
     let paved = route.surfaces[mouth.index.min(route.surfaces.len() - 1)] == Surface::Paved;
     let color = if paved { rgb(ASPHALT) } else { own };
-    let edges: Vec<Vec3> = (from..=to).map(|k| edge(k, 0.0, 0.04)).collect();
+    let edges: Vec<Vec3> = points.iter().map(|k| edge(*k, 0.0, 0.04)).collect();
     let (Some(first), Some(last)) = (edges.first().copied(), edges.last().copied()) else {
         return;
     };
     // The two corners of the band's end: the one by the first point of
-    // the stretch, and the other.
-    let (near, far) = if end.0.distance(first) <= end.1.distance(first) {
+    // the stretch (the one further back along the road), and the other.
+    let along = heading(route, mouth.index);
+    let (near, far) = if Vec2::new(end.0.x - end.1.x, end.0.z - end.1.z).dot(along) <= 0.0 {
         end
     } else {
         (end.1, end.0)
@@ -1977,8 +2225,57 @@ pub fn open_mouth(
     m.tri_facing(middle, near, first, Vec3::Y, color);
     m.tri_facing(middle, last, far, Vec3::Y, color);
     if paved {
-        // The end of the shoulder, or of the pavement, on each side.
-        let ends = [(first, from, near), (last, to, far)];
+        // The end of the shoulder, or of the pavement, on each side;
+        // not where another mouth opens the edge on beyond it (two ways
+        // that come in together).
+        // Of two that end at the same point, the end is the one's that
+        // leans that way; on a loop, the edge goes on from its last point
+        // to its first.
+        let last_point = route.line.len() - 1;
+        let open_on = |k: usize, after: bool| {
+            route.mouths.iter().any(|other| {
+                !std::ptr::eq(other, mouth)
+                    && other.side == mouth.side
+                    && opens(route, other)
+                    && if after {
+                        (other.points.0 <= k && k < other.points.1)
+                            || (other.points.1 == k && leans(route, other) > leans(route, mouth))
+                            || (route.closed && k == last_point && other.points.0 == 0)
+                    } else {
+                        (other.points.0 < k && k <= other.points.1)
+                            || (other.points.0 == k && leans(route, other) < leans(route, mouth))
+                            || (route.closed && k == 0 && other.points.1 == last_point)
+                    }
+            })
+        };
+        let ends = [(first, from, near), (last, to, far)]
+            .into_iter()
+            .filter(|(_, k, _)| !open_on(*k, *k == to));
+        // Nor on the road, nor on a road that comes in there, its own
+        // included.
+        let line = Line::of(route);
+        let others: Vec<&Way> = route
+            .mouths
+            .iter()
+            .filter(|other| {
+                other.side == mouth.side
+                    && route.ways[other.way].kind == Way::ROAD
+                    && other.points.0 <= to
+                    && from <= other.points.1
+            })
+            .map(|other| &route.ways[other.way])
+            .collect();
+        let clear = |p: Vec3| {
+            let road = line
+                .off(p.x, p.z)
+                .map_or(f32::INFINITY, |(d, k, _)| d - route.half_width_at(k));
+            others.iter().fold(road, |clear, way| {
+                way.points.windows(2).fold(clear, |clear, pair| {
+                    let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+                    clear.min(to_segment(Vec2::new(p.x, p.z), a, b) - way.width / 2.0)
+                })
+            })
+        };
         for (corner, k, band) in ends {
             let (lift, color) = if route.street_at(k) {
                 (PAVEMENT_UP_M, rgb(PAVEMENT))
@@ -1986,9 +2283,34 @@ pub fn open_mouth(
                 (-0.1, rgb(VERGE))
             };
             let outer = edge(k, route.shoulder_at(k), lift);
-            m.tri_facing(corner, outer, band, Vec3::Y, color);
+            fan_clear(m, &[corner, outer, band], &clear, color, None);
         }
     }
+}
+
+/// How far a side road leans along the route's road, forwards (up to 1)
+/// or back, as it goes off: towards where it is some eight metres out,
+/// whatever its last metres do (carried to the road the shortest way).
+fn leans(route: &Route, mouth: &Mouth) -> f32 {
+    let at = Vec2::from(mouth.at);
+    let along = heading(route, mouth.index);
+    let middle = route.line[mouth.index];
+    let right = Vec2::new(-along.y, along.x) * mouth.side;
+    let out = route.ways[mouth.way]
+        .points
+        .iter()
+        .map(|p| Vec2::from(*p))
+        .filter(|p| {
+            (4.0..=15.0).contains(&p.distance(at))
+                && (*p - Vec2::new(middle[0], middle[1])).dot(right) > 0.0
+        })
+        .min_by(|a, b| {
+            (a.distance(at) - 8.0)
+                .abs()
+                .total_cmp(&(b.distance(at) - 8.0).abs())
+        });
+    out.map_or(Vec2::from(mouth.away), |p| (p - at).normalize_or_zero())
+        .dot(along)
 }
 
 /// Where ways end together, a patch of ground fills the corner their
@@ -4454,6 +4776,147 @@ pub mod tests {
         assert_eq!(within(VERGE, true) + within(VERGE, false), 0);
         assert!(within(0xe8e2d2, true) >= 4);
         assert_eq!(within(0xe8e2d2, false), 0);
+    }
+
+    /// A street the route rides twice, east then back west: it comes
+    /// onto it from the north-west at x = 40, leaves it north-east at
+    /// x = 120, goes round a block and comes back onto it from the
+    /// south-east, rides it back and leaves it south-west. Both forks have
+    /// an island between their arms. With these ways too.
+    fn ridden_twice(roads: &str) -> Route {
+        use base64::Engine;
+        let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
+        let corners: [(f32, f32); 12] = [
+            (10.0, 20.0),
+            (40.0, 60.0),
+            (120.0, 60.0),
+            (150.0, 20.0),
+            (182.0, 20.0),
+            (190.0, 28.0),
+            (190.0, 92.0),
+            (182.0, 100.0),
+            (150.0, 100.0),
+            (120.0, 60.0),
+            (40.0, 60.0),
+            (10.0, 100.0),
+        ];
+        let mut line = Vec::new();
+        let mut left = 0.0;
+        for pair in corners.windows(2) {
+            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+            let length = a.distance(b);
+            let mut d = left;
+            while d < length {
+                let p = a.lerp(b, d / length);
+                line.push(format!("[{},{},5]", p.x, p.y));
+                d += 4.0;
+            }
+            left = d - length;
+        }
+        let length = 4.0 * (line.len() - 1) as f32;
+        let (nx, nz) = (20usize, 12usize);
+        let heights: Vec<u8> = (0..(nx + 1) * (nz + 1))
+            .flat_map(|_| 50i16.to_le_bytes())
+            .collect();
+        let json = format!(
+            r#"{{"format":1,"name":"Deux fois","closed":false,"length":{length},"climb":0,"base":5,
+               "line":[{}],
+               "grid":{{"x0":0,"z0":0,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "buildings":[],"trees":[],"roads":[{roads}],"landmarks":[],"wires":[],"signs":[],
+               "profiles":[[0,2]]}}"#,
+            line.join(","),
+            encode(&heights),
+            encode(&vec![0u8; nx * nz]),
+            encode(&vec![0u8; nx * nz]),
+        );
+        Route::parse(&json).unwrap()
+    }
+
+    /// The faces of the route's road and its mouths of these colours
+    /// whose middle lies on the carriageway of a stretch of it (what lies
+    /// beside one stretch is never on its own), or within `reach` of the
+    /// middle of a way, beside the road.
+    fn beside_on_a_road(route: &Route, colors: &[u32], way: Option<(usize, f32)>) -> Vec<Vec3> {
+        let mut drawn = road(route);
+        drawn.append(ways(route));
+        drawn
+            .faces()
+            .filter(|(_, face)| colors.iter().any(|color| same(*face, rgb(*color))))
+            .map(|(corners, _)| (corners[0] + corners[1] + corners[2]) / 3.0)
+            .filter(|middle| {
+                let p = Vec2::new(middle.x, middle.z);
+                let line = |k: usize| Vec2::new(route.line[k][0], route.line[k][1]);
+                let on_the_road = (0..route.line.len() - 1)
+                    .any(|j| to_segment(p, line(j), line(j + 1)) < route.half_width_at(j) - 0.3);
+                let on_the_way = way.is_some_and(|(n, reach)| {
+                    let points = &route.ways[n].points;
+                    points.windows(2).any(|pair| {
+                        let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+                        to_segment(p, a, b) < reach
+                            && Line::of(route)
+                                .off(p.x, p.y)
+                                .is_some_and(|(d, k, _)| d > route.half_width_at(k))
+                    })
+                });
+                on_the_road || on_the_way
+            })
+            .collect()
+    }
+
+    #[test]
+    fn where_the_route_comes_by_again_nothing_beside_it_crosses_its_road() {
+        // At each fork the arms' kerbs, pavements and gutters stop at the
+        // other's asphalt, which goes on: none lies on the carriageway of
+        // the other stretch. Where the two run together, each has its
+        // pavements, on each other.
+        let route = ridden_twice("");
+        let crossing = beside_on_a_road(&route, &[KERB, PAVEMENT, VERGE], None);
+        assert!(crossing.is_empty(), "{crossing:?}");
+        let drawn = road(&route);
+        let pavement_at = |x: f32, z: f32| {
+            drawn.faces().any(|(corners, face)| {
+                same(face, rgb(PAVEMENT))
+                    && corners
+                        .iter()
+                        .all(|c| (c.x - x).abs() < 3.0 && (c.z - z).abs() < 4.0)
+            })
+        };
+        let out = route.half_width_at(30) + 1.0;
+        assert!(pavement_at(80.0, 60.0 - out) && pavement_at(80.0, 60.0 + out));
+    }
+
+    #[test]
+    fn a_street_off_one_the_route_rides_twice_opens_onto_both() {
+        // A street comes down from the north to the middle of the one the
+        // route rides twice, at x = 80: it opens onto both rides of it,
+        // on the north side of each, and no kerb nor pavement of either
+        // lies across it.
+        let route = ridden_twice(r#"{"kind":0,"width":5,"points":[[80,20],[80,60]]}"#);
+        let line = Line::of(&route);
+        let n = route.line.len();
+        let nearest = |ks: std::ops::Range<usize>| {
+            ks.min_by(|a, b| {
+                let d = |k: &usize| Vec2::new(route.line[*k][0] - 80.0, route.line[*k][1] - 60.0);
+                d(a).length().total_cmp(&d(b).length())
+            })
+            .unwrap()
+        };
+        let rides = [nearest(0..n / 2), nearest(n / 2..n)];
+        for k in rides {
+            let north = Vec2::new(80.0, 50.0);
+            let side = if line.off(north.x, north.y).is_some()
+                && (north - Vec2::new(route.line[k][0], route.line[k][1]))
+                    .perp_dot(heading(&route, k))
+                    < 0.0
+            {
+                1.0
+            } else {
+                -1.0
+            };
+            assert!(route.in_mouth(k, side), "{k} {:?}", route.mouths);
+        }
+        let across = beside_on_a_road(&route, &[KERB, PAVEMENT], Some((0, 2.2)));
+        assert!(across.is_empty(), "{across:?}");
     }
 
     #[test]

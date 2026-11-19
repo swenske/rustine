@@ -1811,6 +1811,36 @@ mod tests {
     }
 
     #[test]
+    fn a_way_that_comes_in_aslant_opens_all_the_edge_its_band_takes() {
+        // A road five metres wide comes down aslant from the north-west
+        // to a junction three and a half metres off the middle of the
+        // square's first side, at x = 48, from where it is carried to the
+        // road the shortest way. Between the road's edge and where its own
+        // band stops, its band takes far more of the edge than the last
+        // metres say, and all of it is open (no pavement nor shoulder
+        // across it).
+        let route = crossroads(r#"{"kind":0,"width":5,"points":[[10,-12],[48,-3.5]]}"#);
+        let [mouth] = &route.mouths[..] else {
+            panic!("{:?}", route.mouths)
+        };
+        let (from, to) = (mouth.points.0 as f32 * 4.0, mouth.points.1 as f32 * 4.0);
+        let beyond = ROAD_HALF_WIDTH + route.shoulder_at(mouth.index) + 0.6;
+        let (a, b) = ([10.0f32, -12.0f32], [48.0f32, -3.5f32]);
+        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let across = [-(b[1] - a[1]) / length * 2.5, (b[0] - a[0]) / length * 2.5];
+        for t in 0..=200 {
+            let t = t as f32 / 200.0;
+            let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            for side in [-1.0, 1.0] {
+                let (x, z) = (p[0] + across[0] * side, p[1] + across[1] * side);
+                if z < -ROAD_HALF_WIDTH && z > -beyond {
+                    assert!(from <= x && x <= to, "{x} {z}: {from}..{to}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_stub_that_stops_short_is_carried_to_the_road() {
         // Cut by an import eight metres from the middle of the road, and
         // heading for it: it is carried on, and opens onto the road.

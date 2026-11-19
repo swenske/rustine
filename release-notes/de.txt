@@ -1,2 +1,3 @@
 Das Meer glitzert in der Sonne und reicht bis zum Horizont, mit Segelbooten, einer Jacht, einem Fischerboot und Booten vor Anker in den Buchten.
 Einstellungen > Rollentrainer: Die Bremsen der Zwift Ride lassen sich ausschalten.
+Behoben: Gehwege schnitten die Fahrbahn, wo eine Straße schräg einmündet und wo die Strecke dieselbe Straße noch einmal fährt.

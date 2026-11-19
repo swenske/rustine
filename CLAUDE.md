@@ -182,9 +182,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   across a street), and works out what everything
   placed along the road goes by: what kind of road it is and how wide
   (`Profile`, said by the file or two lanes), where another way opens
-  onto it (`Mouth`), and the strips beside it (`Route::beside`: one for a
+  onto it (`Mouth`: as much of the edge as its band takes beside the
+  road, more than its middle says where it comes in aslant; on each
+  stretch of a street the route rides twice; across the start of a
+  loop), and the strips beside it (`Route::beside`: one for a
   car to pull over on a single lane, one for people, one for parked cars,
-  which share no ground). On a bridge (`Route::bridges`, `on_bridge`) the
+  which share no ground). Where the route comes by again (back along the
+  same street, onto it from another), what lies beside one stretch of its
+  road (verge, kerb, pavement, bank, lines) stops at the other's asphalt,
+  a pavement in a kerb down to it (`route::Again`); and the corners of
+  pavement a mouth leaves lie on neither the road nor a way that comes in
+  there. On a bridge (`Route::bridges`, `on_bridge`) the
   road has a kerb and a footway up to a parapet (`deck_half_width_at`),
   nowhere to park nor to pull over, no tree near it, and nothing opens
   onto it. A route may say where its railways run (`Railway`: tracks,

@@ -50,7 +50,9 @@ const UNDER_M: f32 = 6.5;
 /// A side way that ends within this of the road, heading for it, was
 /// meant to reach it.
 const SHORT_M: f32 = 12.0;
-/// No mouth opens more of the road's edge than this, metres.
+/// No mouth opens more of the road's edge than this, metres, on each
+/// side of the way's middle where its band lies aslant across what lies
+/// beside the road, half as much where it comes in square.
 const WIDEST_M: f32 = 24.0;
 /// A side way that ends within this of the road's middle, heading for it
 /// but not straight at it, joins it the shortest way.
@@ -263,7 +265,7 @@ pub(crate) fn mouths(route: &Route) -> Vec<Mouth> {
         line.off(p[0], p[1])
             .map_or(-1e3, |(d, k, _)| route.half_width_at(k) - d)
     };
-    let mut found: Vec<Mouth> = Vec::new();
+    let mut found: Vec<(Mouth, Vec<[f32; 2]>)> = Vec::new();
     for (n, way) in route.ways.iter().enumerate() {
         if !joins(way) {
             continue;
@@ -282,36 +284,29 @@ pub(crate) fn mouths(route: &Route) -> Vec<Mouth> {
             while j + 1 < dense.len() && within[j + 1] {
                 j += 1;
             }
-            let mut pair = Vec::new();
+            // Each mouth, and the way from the road outwards there.
+            let mut pair: Vec<(Mouth, Vec<[f32; 2]>)> = Vec::new();
             if i > 0 {
-                pair.extend(mouth(
-                    route,
-                    &line,
-                    &heading,
-                    &inside,
-                    n,
-                    dense[i],
-                    dense[i - 1],
-                ));
+                let outwards: Vec<[f32; 2]> = dense[..=i].iter().rev().copied().collect();
+                pair.extend(
+                    mouth(route, &line, &heading, &inside, n, dense[i], dense[i - 1])
+                        .map(|mouth| (mouth, outwards)),
+                );
             }
             if j + 1 < dense.len() {
-                pair.extend(mouth(
-                    route,
-                    &line,
-                    &heading,
-                    &inside,
-                    n,
-                    dense[j],
-                    dense[j + 1],
-                ));
+                let outwards = dense[j..].to_vec();
+                pair.extend(
+                    mouth(route, &line, &heading, &inside, n, dense[j], dense[j + 1])
+                        .map(|mouth| (mouth, outwards)),
+                );
             }
             match pair.len() {
                 // On and off on the same side: it only brushes the road.
-                2 if pair[0].side == pair[1].side => {}
+                2 if pair[0].0.side == pair[1].0.side => {}
                 2 => {
                     let first = found.len();
-                    pair[0].across = Some(first + 1);
-                    pair[1].across = Some(first);
+                    pair[0].0.across = Some(first + 1);
+                    pair[1].0.across = Some(first);
                     found.extend(pair);
                 }
                 _ => found.extend(pair),
@@ -319,8 +314,11 @@ pub(crate) fn mouths(route: &Route) -> Vec<Mouth> {
             i = j + 1;
         }
     }
-    // The stretch of edge each opens, in points of the line.
-    for mouth in &mut found {
+    // The stretch of edge each opens, in points of the line; on a loop,
+    // what it opens beyond its start (or its end) is another mouth, at
+    // the other end of the line.
+    let mut beyond_the_start = Vec::new();
+    for (mouth, outwards) in &mut found {
         let way = &route.ways[mouth.way];
         let along = heading(mouth.index);
         let sine = (mouth.away[0] * along[1] - mouth.away[1] * along[0])
@@ -331,9 +329,67 @@ pub(crate) fn mouths(route: &Route) -> Vec<Mouth> {
         let at = route.line[mouth.index];
         let offset = (mouth.at[0] - at[0]) * along[0] + (mouth.at[1] - at[1]) * along[1];
         let middle = mouth.index as f32 * step + offset;
-        let from = ((middle - reach) / step).floor().max(0.0) as usize;
-        let to = (((middle + reach) / step).ceil() as usize).min(last);
+        // And all its band takes of what lies beside the road, out to
+        // where its own stops: more than its middle says where it comes in
+        // aslant, or where its last metres were carried to the road.
+        let (mut least, mut most) = (middle - reach, middle + reach);
+        let beside = |k: usize| route.half_width_at(k) + route.shoulder_at(k) + 1.0;
+        for pair in outwards.windows(2) {
+            let Some(runs) = unit([pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]]) else {
+                continue;
+            };
+            let across = [-runs[1] * mouth.half, runs[0] * mouth.half];
+            let mut beyond = true;
+            for p in pair {
+                for c in [
+                    *p,
+                    [p[0] + across[0], p[1] + across[1]],
+                    [p[0] - across[0], p[1] - across[1]],
+                ] {
+                    let Some((d, k, _)) = line.off(c[0], c[1]) else {
+                        continue;
+                    };
+                    if d > beside(k) || k.abs_diff(mouth.index) as f32 * step > WIDEST_M {
+                        continue;
+                    }
+                    beyond = false;
+                    let runs_along = heading(k);
+                    let point = route.line[k];
+                    let a = k as f32 * step
+                        + (c[0] - point[0]) * runs_along[0]
+                        + (c[1] - point[1]) * runs_along[1];
+                    least = least.min(a - flare(way));
+                    most = most.max(a + flare(way));
+                }
+            }
+            if beyond {
+                break;
+            }
+        }
+        let least = least.max(middle - WIDEST_M);
+        let most = most.min(middle + WIDEST_M);
+        let from = (least / step).floor().max(0.0) as usize;
+        let to = ((most / step).ceil() as usize).min(last);
         mouth.points = (from.min(mouth.index), to.max(mouth.index));
+        let length = route.line.len() as f32 * step;
+        if route.closed && least < 0.0 {
+            let from = (((least + length) / step).floor() as usize).min(last);
+            beyond_the_start.push(Mouth {
+                index: last,
+                points: (from, last),
+                across: None,
+                ..mouth.clone()
+            });
+        }
+        if route.closed && most > length {
+            let to = (((most - length) / step).ceil() as usize).min(last);
+            beyond_the_start.push(Mouth {
+                index: 0,
+                points: (0, to),
+                across: None,
+                ..mouth.clone()
+            });
+        }
         // Its own band stops beyond the shoulder, a step further for a
         // road, whose mouth is made of the road's asphalt.
         let beyond = route.shoulder_at(mouth.index) + if way.kind == Way::ROAD { 0.6 } else { 0.0 };
@@ -343,7 +399,95 @@ pub(crate) fn mouths(route: &Route) -> Vec<Mouth> {
             mouth.at[1] + mouth.away[1] * out,
         ];
     }
+    let mut found: Vec<Mouth> = found.into_iter().map(|(mouth, _)| mouth).collect();
+    found.extend(twins(route, &found, &heading));
+    found.extend(beyond_the_start);
     found
+}
+
+/// Along the route's line, how far apart two of its points are at least
+/// for one to be on another stretch of its road.
+const APART_M: f32 = 25.0;
+
+/// Where the route comes by again along the same street, the mouths of
+/// the ways that open onto it, on each other stretch of it: the same
+/// mouth, at its point of that stretch, on its side.
+fn twins(route: &Route, mouths: &[Mouth], heading: &dyn Fn(usize) -> [f32; 2]) -> Vec<Mouth> {
+    let n = route.line.len();
+    let last = n - 1;
+    let step = route.step().max(0.5);
+    let apart = (APART_M / step).ceil() as usize;
+    let gap = |a: usize, b: usize| {
+        let d = a.abs_diff(b);
+        if route.closed { d.min(n - d) } else { d }
+    };
+    let mut points = Near::new();
+    for (k, p) in route.line.iter().enumerate() {
+        points.add(p[0], p[1], k);
+    }
+    let mut twins = Vec::new();
+    for mouth in mouths {
+        let at = mouth.at;
+        let runs = heading(mouth.index);
+        // How far from the middle of another stretch's road, and on which
+        // side, the way comes in.
+        let off = |j: usize| {
+            let (a, b) = (
+                route.line[j.saturating_sub(1)],
+                route.line[(j + 1).min(last)],
+            );
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let t = (((at[0] - a[0]) * dx + (at[1] - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6))
+                .clamp(0.0, 1.0);
+            (at[0] - a[0] - dx * t).hypot(at[1] - a[1] - dz * t)
+        };
+        // The nearest point of each other stretch that runs along, whose
+        // edge the way reaches too.
+        let mut nearest: Vec<(usize, f32)> = Vec::new();
+        for j in points.around(at[0], at[1]) {
+            let there = route.line[j];
+            let d = (there[0] - at[0]).hypot(there[1] - at[1]);
+            let along = heading(j);
+            if gap(j, mouth.index) <= apart
+                || d > step + route.half_width_at(j) + route.shoulder_at(j)
+                || (along[0] * runs[0] + along[1] * runs[1]).abs() < 0.7
+                || off(j) > route.half_width_at(j) + route.shoulder_at(j)
+            {
+                continue;
+            }
+            match nearest.iter_mut().find(|(k, _)| gap(*k, j) <= apart) {
+                Some(seen) if seen.1 <= d => {}
+                Some(seen) => *seen = (j, d),
+                None => nearest.push((j, d)),
+            }
+        }
+        for (j, _) in nearest {
+            let along = heading(j);
+            let same = along[0] * runs[0] + along[1] * runs[1] > 0.0;
+            let (before, after) = (mouth.index - mouth.points.0, mouth.points.1 - mouth.index);
+            let (before, after) = if same {
+                (before, after)
+            } else {
+                (after, before)
+            };
+            // On the side of it the way goes off to.
+            let there = route.line[j];
+            let out = [mouth.throat[0] - there[0], mouth.throat[1] - there[1]];
+            let side = if out[0] * -along[1] + out[1] * along[0] >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            twins.push(Mouth {
+                index: j,
+                side,
+                points: (j.saturating_sub(before), (j + after).min(last)),
+                across: None,
+                ..mouth.clone()
+            });
+        }
+    }
+    twins
 }
 
 /// The mouth of way `n` between a point of it that is on the road and the

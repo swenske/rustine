@@ -1,2 +1,3 @@
 The sea shines in the sun and stretches to the horizon, with sailing boats, a yacht, a fishing boat and boats at anchor in the coves.
 Settings > Trainer: the Zwift Ride's brakes can be turned off.
+Fixed: pavements cut across the road where a street comes in at a slant and where the route comes back along the same street.
