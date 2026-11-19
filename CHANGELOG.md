@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.43.0...v0.44.0) (2026-11-19)
+
+### Features
+
+* Spanish routes have the finer ground near the road too, from the relief ([e39a222](https://gitlab.sw-servers.net/swenske/rustine/commit/e39a222e871ad89eed3e625668dc9d65e0f5ed6e))
+* the ground within 50 m of the road as fine as the LiDAR sees it ([58b0a30](https://gitlab.sw-servers.net/swenske/rustine/commit/58b0a30713e9306ba2a4222319a76f0e1e36649a))
+
 ## [0.43.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.42.0...v0.43.0) (2026-11-19)
 
 ### Features
