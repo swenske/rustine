@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.44.0...v0.44.1) (2026-11-19)
+
+### Bug Fixes
+
+* no bank across the road between the fine ground's nodes, no car parked over the void ([f1505b6](https://gitlab.sw-servers.net/swenske/rustine/commit/f1505b6cbdbed5c6ef16420832cecdd4b96f8e96))
+* the route goes under a railway on an embankment instead of across it ([b15c58e](https://gitlab.sw-servers.net/swenske/rustine/commit/b15c58e3d6e9a42ef8a2f34ba0e847f228d5a8ba))
+
 ## [0.44.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.43.0...v0.44.0) (2026-11-19)
 
 ### Features
