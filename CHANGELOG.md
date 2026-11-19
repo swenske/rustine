@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.45.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.45.0...v0.45.1) (2026-11-19)
+
+### Bug Fixes
+
+* the brakes option carries the red dot of what is new ([749ed94](https://gitlab.sw-servers.net/swenske/rustine/commit/749ed940ef39106ebdd1b985f31503e9cdd9eb1a))
+
 ## [0.45.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.44.1...v0.45.0) (2026-11-19)
 
 ### Features
