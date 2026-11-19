@@ -1,3 +1,1 @@
-The sea shines in the sun and stretches to the horizon, with sailing boats, a yacht, a fishing boat and boats at anchor in the coves.
-Roundabouts have their island, their lines and their give-way signs, and the route goes round them; the Zwift Ride's brakes can be turned off (Settings > Trainer).
-Fixed: pavements cut across the road where a street comes in at a slant and where the route comes back along the same street.
+Fixed: the new brakes option (Settings > Trainer) carries the red dot of what is new.

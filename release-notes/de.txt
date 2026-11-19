@@ -1,3 +1,1 @@
-Das Meer glitzert in der Sonne und reicht bis zum Horizont, mit Segelbooten, einer Jacht, einem Fischerboot und Booten vor Anker in den Buchten.
-Kreisverkehre haben ihre Mittelinsel, ihre Markierungen und ihre Vorfahrt-gewähren-Schilder, und die Strecke fährt um sie herum; die Bremsen der Zwift Ride lassen sich ausschalten (Einstellungen > Rollentrainer).
-Behoben: Gehwege schnitten die Fahrbahn, wo eine Straße schräg einmündet und wo die Strecke dieselbe Straße noch einmal fährt.
+Behoben: Die neue Bremsen-Option (Einstellungen > Rollentrainer) trägt den roten Punkt für Neues.

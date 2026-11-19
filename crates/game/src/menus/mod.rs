@@ -195,8 +195,9 @@ pub struct Menus {
     pub settings: settings::Settings,
     /// The riders of the server, as far as it said.
     pub people: people::People,
-    /// The screen up at the last frame: leaving one sees its news.
-    last_screen: Screen,
+    /// The screen up at the last frame, and the page of the settings:
+    /// leaving one sees its news.
+    last_screen: (Screen, Option<settings::Tab>),
     /// The call the screen waits for: one at a time.
     pending: Option<Mutex<mpsc::Receiver<Reply>>>,
     /// Calls nothing waits for: their answers change what a screen shows
@@ -423,8 +424,12 @@ impl Menus {
     /// Every frame: the screen left has its news seen (`news.rs`). Whether
     /// that changed the configuration, to be saved.
     pub fn look_after_news(&mut self, config: &mut Config) -> bool {
-        let left = std::mem::replace(&mut self.last_screen, self.screen);
-        left != self.screen && crate::news::seen_on(config, left)
+        let here = (
+            self.screen,
+            (self.screen == Screen::Settings).then(|| self.settings_tab()),
+        );
+        let left = std::mem::replace(&mut self.last_screen, here);
+        left != here && crate::news::seen_on(config, left.0, left.1)
     }
 
     /// What the menus knew of a session is not the next one's.

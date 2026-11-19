@@ -1,32 +1,44 @@
 //! What is new to a player: an option a release brought, marked "new"
-//! where it is ([`NEWS`]) until the player has left the screen it is on.
+//! where it is ([`NEWS`]) until the player has left the screen it is on
+//! (the page of it, for one on a page of the settings).
 //! A first start has nothing new (everything is); a configuration written
 //! by an older game has what came since.
 
 use crate::config::Config;
 use crate::menus::Screen;
+use crate::menus::settings::Tab;
 
-/// Something new: its name in the configuration, and the screen it is on.
+/// Something new: its name in the configuration, the screen it is on,
+/// and the page of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct New {
     pub key: &'static str,
     pub screen: Screen,
+    pub tab: Option<Tab>,
 }
 
 /// The country a rider says they are from, in the locker (0.37).
 pub const COUNTRY: New = New {
     key: "country",
     screen: Screen::Locker,
+    tab: None,
 };
 /// The Community tab (0.37).
 pub const COMMUNITY: New = New {
     key: "community",
     screen: Screen::People,
+    tab: None,
+};
+/// Whether the Ride's paddles brake, on the trainer's page (0.45).
+pub const BRAKES: New = New {
+    key: "brakes",
+    screen: Screen::Settings,
+    tab: Some(Tab::Trainer),
 };
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 2] = [COUNTRY, COMMUNITY];
+pub const NEWS: [New; 3] = [COUNTRY, COMMUNITY, BRAKES];
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {
@@ -39,11 +51,20 @@ pub fn on(config: &Config, screen: Screen) -> bool {
         .any(|new| new.screen == screen && is_new(config, *new))
 }
 
-/// The player leaves `screen`: what is new there is seen. Whether that
-/// changed the configuration.
-pub fn seen_on(config: &mut Config, screen: Screen) -> bool {
+/// Whether a page of the settings does.
+pub fn on_page(config: &Config, tab: Tab) -> bool {
+    NEWS.iter()
+        .any(|new| new.tab == Some(tab) && is_new(config, *new))
+}
+
+/// The player leaves `screen` (on that page of the settings): what is new
+/// there is seen. Whether that changed the configuration.
+pub fn seen_on(config: &mut Config, screen: Screen, tab: Option<Tab>) -> bool {
     let mut changed = false;
-    for new in NEWS.iter().filter(|new| new.screen == screen) {
+    for new in NEWS
+        .iter()
+        .filter(|new| new.screen == screen && (new.tab.is_none() || new.tab == tab))
+    {
         if is_new(config, *new) {
             config.seen_news.push(new.key.to_string());
             changed = true;
@@ -68,9 +89,17 @@ mod tests {
         assert!(is_new(&config, COUNTRY) && on(&config, Screen::Locker));
         assert!(on(&config, Screen::People) && !on(&config, Screen::Menu));
         // The locker is left: its news are seen, the others still new.
-        assert!(seen_on(&mut config, Screen::Locker));
+        assert!(seen_on(&mut config, Screen::Locker, None));
         assert!(!is_new(&config, COUNTRY) && is_new(&config, COMMUNITY));
-        assert!(!seen_on(&mut config, Screen::Locker));
+        assert!(!seen_on(&mut config, Screen::Locker, None));
+        // The brakes are new on the settings and their trainer's page;
+        // leaving another page leaves them new, leaving that one sees them.
+        assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Trainer));
+        assert!(!on_page(&config, Tab::Video));
+        assert!(!seen_on(&mut config, Screen::Settings, Some(Tab::Video)));
+        assert!(is_new(&config, BRAKES));
+        assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Trainer)));
+        assert!(!on(&config, Screen::Settings) && !on_page(&config, Tab::Trainer));
         // Kept with the rest.
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert!(!is_new(&again, COUNTRY));

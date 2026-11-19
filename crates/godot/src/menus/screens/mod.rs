@@ -33,8 +33,8 @@ use rustine_game::tr;
 use rustine_game::update::{Stage, Updater};
 
 use super::ui::{
-    Actions, ERROR, Frame, LINE, Panel, SOFT, TEXT, button, link, rgb, row, strong, style, text,
-    word,
+    Actions, ERROR, Frame, LINE, Panel, SOFT, TEXT, button, link, pin_badge, rgb, row, strong,
+    style, text, word,
 };
 use super::{Action, Field};
 
@@ -191,7 +191,12 @@ impl Context<'_> {
             i18n::language().code(),
             m.requests,
         );
-        s += &format!("|{}|{}", m.ending, self.devices.controllers.is_empty());
+        s += &format!(
+            "|{}|{}|{}",
+            m.ending,
+            self.devices.controllers.is_empty(),
+            self.config.seen_news.len()
+        );
         if m.screen == Screen::Loading {
             let l = &m.loading;
             s += &format!("|{:?}", l.route);
@@ -567,6 +572,10 @@ fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_b
             Action::Settings(Tab::Trainer),
         );
         l.set_tooltip_text(t("footer.trainer_hint"));
+        // Something new there, until it is seen.
+        if rustine_game::news::on_page(context.config, Tab::Trainer) {
+            pin_badge(&mut l, None);
+        }
         f.add_child(&l);
     }
     // The languages, each under its own name.

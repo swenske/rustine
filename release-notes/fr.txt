@@ -1,3 +1,1 @@
-La mer brille au soleil et s'étend jusqu'à l'horizon, avec ses voiliers, un yacht, une barque de pêche et des bateaux au mouillage dans les criques.
-Les ronds-points ont leur îlot, leurs lignes et leurs panneaux « cédez le passage », et le parcours en fait le tour ; les freins des Zwift Ride peuvent être désactivés (Paramètres > Home-trainer).
-Corrigé : des trottoirs coupaient la chaussée là où une rue arrive en biais et là où le parcours repasse par la même rue.
+Corrigé : la nouvelle option des freins (Paramètres > Home-trainer) porte la pastille rouge des nouveautés.

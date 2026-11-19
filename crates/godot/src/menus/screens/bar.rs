@@ -144,6 +144,10 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
         Action::Settings(tab),
     );
     settings.add_theme_font_size_override("font_size", 16);
+    // A red dot: something new in the settings, until it is seen.
+    if news::on(context.config, Screen::Settings) {
+        pin_badge(&mut settings, None);
+    }
     bar.add_child(&settings);
     let (_, role) = m.greeting(context.config);
     if !role.is_empty() {

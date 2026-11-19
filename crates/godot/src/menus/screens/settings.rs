@@ -3,7 +3,7 @@
 
 use godot::builtin::Vector2;
 use godot::classes::control::SizeFlags;
-use godot::classes::{CheckBox, HSlider, OptionButton, VBoxContainer};
+use godot::classes::{CenterContainer, CheckBox, HSlider, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{AntiAliasing, SeasonChoice, WeatherChoice};
 use rustine_game::i18n::t;
@@ -11,12 +11,12 @@ use rustine_game::menus::settings::{
     Change, START_HOURS, Tab, anti_aliasing_name, hour_name, season_name, trainer_state,
     weather_name,
 };
-use rustine_game::tr;
+use rustine_game::{news, tr};
 
 use super::super::Action;
 use super::super::ui::{
-    Actions, INK, PAPER, Panel, SOFT, Shell, TEXT, button, check, keyed, link, paint, primary, rgb,
-    row, strong, text, word,
+    Actions, INK, PAPER, Panel, SOFT, Shell, TEXT, badge, button, check, keyed, link, paint,
+    pin_badge, primary, rgb, row, strong, text, word,
 };
 use super::{Context, card, error, heading, muted, spinner};
 
@@ -111,6 +111,10 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         let mut b = button(name, true, actions, Action::Tab(page));
         if page == tab {
             paint(&mut b, PAPER, PAPER, rgb(INK));
+        }
+        // Something new on that page, until it is left.
+        if news::on_page(config, page) {
+            pin_badge(&mut b, None);
         }
         tabs.add_child(&b);
     }
@@ -316,13 +320,20 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             b.add_child(&r);
             muted(b, t("trainer.difficulty_hint"));
             title(b, t("trainer.brakes_title"));
-            b.add_child(&tick(
+            let mut r = row();
+            r.add_child(&tick(
                 t("trainer.brakes"),
                 trainer.brakes,
                 true,
                 actions,
                 Change::Brakes,
             ));
+            if news::is_new(config, news::BRAKES) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             muted(b, t("trainer.brakes_hint"));
             title(b, t("trainer.state"));
             b.add_child(&text(

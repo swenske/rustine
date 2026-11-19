@@ -382,11 +382,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   they are told by mail; asked for when the tab comes up and now and
   then.
   `news.rs` is what is new to a player: an option a release brings that
-  a player should hear of is listed there (its key, its screen), and its
-  tab and the option itself carry a red dot (`ui::badge`) until the
-  player has left its screen (`config.seen_news`; a first start has seen
-  everything, a file of an older game nothing). One leaves the list a
-  release or two after it came.
+  a player should hear of is listed there (its key, its screen, the
+  page of the settings it is on), and its tab (the settings' button,
+  the page's tab and its link at the foot) and the option itself carry
+  a red dot (`ui::badge`) until the player has left its screen, or that
+  page (`config.seen_news`; a first start has seen everything, a file
+  of an older game nothing). One leaves the list a release or two after
+  it came.
   `menus/settings.rs` is where a player links Strava: the game opens the
   address the server gives only when it is Strava's own, and never sees
   a token. Its other pages are the video settings (`config::Video`, kept
