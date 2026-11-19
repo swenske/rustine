@@ -2376,6 +2376,10 @@ pub fn building(
     if outline.len() < 3 {
         return;
     }
+    if b.0 == Building::SILO {
+        silo(m, g, &outline, b.1);
+        return;
+    }
     let count = outline.len();
     let (mut axis, mut longest, mut area) = (Vec2::X, 0.0f32, 0.0f32);
     for k in 0..count {
@@ -2415,6 +2419,9 @@ pub fn building(
         Building::CHURCH | Building::CHAPEL => (rgb(0xdccfb0), rgb(0x5f6672), 1.15),
         Building::CASTLE => (rgb(0xe8dcc0), rgb(0x596070), 0.9),
         Building::TOWER => (rgb(0xd5c8a8), rgb(0x6b5a4c), 1.4),
+        // Glass that the sky shows in, under a roof of glass that slopes
+        // little.
+        Building::GREENHOUSE => (rgb(0xdbe6e1), rgb(0xc6d5cf), 0.35),
         Building::BARN => (
             pick(&[0xcfc7b2, 0xb9b3a4, 0xa58a68, 0xd8cdb4], 1),
             pick(&[0x8e9499, 0x6f8a6c, 0x9a6b4c, 0x7d8388], 2),
@@ -2472,7 +2479,7 @@ pub fn building(
     } else {
         b.1
     };
-    let windows = close && !matches!(b.0, Building::BARN | Building::SHED);
+    let windows = close && !matches!(b.0, Building::BARN | Building::SHED | Building::GREENHOUSE);
     let ground = outline
         .iter()
         .map(|c| g.height(c.x, c.y))
@@ -2712,6 +2719,30 @@ pub fn building(
             stack,
         );
     }
+}
+
+/// A silo: a cylinder of concrete as wide as its outline, under a cone.
+fn silo(m: &mut FlatMesh, g: &Grid, outline: &[Vec2], height: f32) {
+    let middle = middle_of(outline);
+    let radius = (outline.iter().map(|p| p.distance(middle)).sum::<f32>() / outline.len() as f32)
+        .clamp(1.5, 8.0);
+    let ground = outline
+        .iter()
+        .map(|p| g.height(p.x, p.y))
+        .fold(f32::MAX, f32::min)
+        - 0.3;
+    let concrete = rgb(0xcfcac0);
+    let foot = Vec3::new(middle.x, ground, middle.y);
+    let tall = height.max(8.0) + 0.3;
+    column(m, foot, [radius, radius], tall, 12, concrete);
+    m.cone(
+        foot + Vec3::Y * tall,
+        radius * 1.04,
+        radius * 0.45,
+        12,
+        0.0,
+        brighten(concrete, 0.85),
+    );
 }
 
 /// The colour of a wall of this material (`Style`), one of a few, picked
@@ -3626,6 +3657,7 @@ impl World {
             ("cemeteries", crate::cemetery::cemeteries(route)),
             ("walls", crate::wall::walls(route)),
             ("pools", crate::pool::pools(route)),
+            ("pitches", crate::pitch::pitches(route)),
             ("vines", crate::vines::vines(route, look)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),

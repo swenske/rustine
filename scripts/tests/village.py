@@ -34,7 +34,8 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   and a bridge's parapet (which is not a wall: the bridge has its own);
 - a calvary at the village's west end, a statue of the Virgin at its east end, a wash house by the stream (which
   OpenStreetMap has too), a fountain by the drinking water (the same, twice), a war memorial in front of the
-  church, a public pool and a pool in a garden;
+  church, a public pool and a pool in a garden, the tower of a transformer, the town hall (a house on the
+  street), a tennis court, a football pitch and a rugby pitch (which is not drawn);
 - a main railway of two electrified tracks from west to east, through the wood, over the ravine on a bridge
   the data give no heights to; a single track that crosses it, the road that is ridden and the road that leaves
   at a shallow angle, on the level; a line that is no longer used.
@@ -238,6 +239,8 @@ WALLS = [("Mur", [(-48, -5), (-30, -5), (-10, -5), (8, -5)]),          # along t
 MARKERS = [("D914", "3", (-300, 0)), ("D915", "4", (-250, 40))]
 PASS = (330, 20)
 POOL, GARDEN_POOL = box(120, 25, 132, 33), box(-118, -30, -110, -24)
+TENNIS, FOOTBALL = box(140, -60, 158, -24), box(-120, 150, -20, 215)
+TRANSFORMER, TOWN_HALL = (-100, -30), box(-60, -16, -50, -7)          # a tower by the side street; the house that is the town hall
 
 
 def canopy(x, z):
@@ -295,6 +298,7 @@ def layers(motorway=False):
         "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM),
                   line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, RIVER)],
         "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS), point({"nature": "Calvaire", "hauteur": None}, CALVARY),
+                     point({"nature": "Transformateur", "hauteur": None}, TRANSFORMER),
                      point({"nature": "Croix", "nature_detaillee": "Vierge", "hauteur": None}, VIRGIN)],
         "lineaire": [line({"nature": nature, "etat_de_l_objet": "En service"}, points) for nature, points in WALLS],
         "hydro_detail": [point({"nature": "Lavoir", "toponyme": None}, WASH_HOUSE), point({"nature": "Fontaine", "toponyme": None}, FOUNTAIN),
@@ -308,10 +312,13 @@ def layers(motorway=False):
         "cimetiere": [polygon({"nature": "Civil", "toponyme": None}, CEMETERY)],
         "voie_ferree": [feature(properties, "LineString", [lambert(x, z) + [round(ground(x, z), 2) if fixed is None else fixed] for x, z in points])
                         for _, points, properties, fixed in RAILWAYS],
-        "sport": [polygon({"nature": "Bassin de natation"}, POOL)],
+        "sport": [polygon({"nature": "Bassin de natation"}, POOL), polygon({"nature": "Terrain de tennis"}, TENNIS),
+                  polygon({"nature": "Grand terrain de sport", "nature_detaillee": "Terrain de football"}, FOOTBALL),
+                  polygon({"nature": "Grand terrain de sport", "nature_detaillee": "Terrain de rugby"}, box(-190, 160, -130, 220))],
         "zone": [polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING),
                  polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING_POINT),
-                 polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130))],
+                 polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130)),
+                 polygon({"categorie": "Administratif ou militaire", "nature": "Mairie", "toponyme": "Mairie"}, TOWN_HALL)],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW), polygon({"code_cultu": "VRC"}, VINES_FIELD)],
     }
 

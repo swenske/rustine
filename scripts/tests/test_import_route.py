@@ -260,7 +260,8 @@ class TheImporter(unittest.TestCase):
     def test_points_of_interest_by_the_road_with_their_names(self):
         pois = self.route["pois"]
         self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "cafe", "calvary", "col", "cycle_route", "lavoir", "marker",
-                                                                 "memorial", "picnic", "restaurant", "shop", "statue", "water"])
+                                                                 "memorial", "picnic", "restaurant", "shop", "statue", "townhall",
+                                                                 "transformer", "water"])
         # The bench out in the fields is too far to be seen; a post box is nothing to draw.
         self.assertEqual(sum(1 for poi in pois if poi["kind"] == "bench"), 1)
         names = {poi["kind"]: poi.get("name") for poi in pois}
@@ -274,7 +275,7 @@ class TheImporter(unittest.TestCase):
         pois = self.route["pois"]
         kinds = [poi["kind"] for poi in pois]
         # The wash house the BD TOPO and OpenStreetMap both have, the fountain by the drinking water: once each.
-        for kind in ("calvary", "statue", "lavoir", "memorial", "water"):
+        for kind in ("calvary", "statue", "lavoir", "memorial", "water", "transformer", "townhall"):
             self.assertEqual(kinds.count(kind), 1, kind)
         at = {poi["kind"]: (poi["x"], poi["z"]) for poi in pois}
         self.assertEqual(at["calvary"], village.CALVARY)
@@ -306,6 +307,9 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(len(shapes), len(self.route["buildings"]))
         self.assertEqual([k for k, shape in enumerate(shapes) if shape >= 0], [village.HIPPED_HOUSE])
         self.assertEqual(shapes[village.HIPPED_HOUSE], 3)
+
+    def test_tennis_and_football(self):
+        self.assertEqual(sorted(p["kind"] for p in self.route["pitches"]), ["football", "tennis"])
 
     def test_pools_and_walls(self):
         self.assertEqual(len(self.route["pools"]), 2)

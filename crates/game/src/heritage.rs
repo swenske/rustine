@@ -344,3 +344,65 @@ pub fn cycle_sign(m: &mut FlatMesh, at: Vec3, turn: f32, number: &str) -> Vec<Le
         WHITE,
     )]
 }
+
+/// The old tower of a transformer: a square tower of brick or render, its
+/// door, its little roof, and the insulators where the wires came in.
+pub fn transformer(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let walls = pick(&[0xa6563c, 0x9a4e37, 0xe2d8c3, 0xd8ccb0], k, 28);
+    let roof = pick(&[0x8b5a45, 0x5d6470, 0xa95e41], k, 29);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 3.6, 0.0), Vec3::new(1.3, 4.0, 1.3), walls);
+    p.block(
+        Vec3::new(0.0, 7.65, 0.0),
+        Vec3::new(1.45, 0.08, 1.45),
+        crate::geometry::mix(walls, rgb(0x6b6258), 0.3),
+    );
+    p.block(
+        Vec3::new(0.0, 1.05, 1.31),
+        Vec3::new(0.5, 1.05, 0.02),
+        rgb(0x3f5a4a),
+    );
+    for x in [-0.6f32, 0.0, 0.6] {
+        p.block(
+            Vec3::new(x, 6.9, 1.42),
+            Vec3::new(0.06, 0.12, 0.12),
+            rgb(0x8a6a4a),
+        );
+    }
+    m.cone(
+        place(at, turn, Vec3::new(0.0, 7.73, 0.0)),
+        1.95,
+        1.1,
+        4,
+        turn + PI / 4.0,
+        roof,
+    );
+}
+
+/// The flags over a town hall's door: France's, out from the wall on two
+/// poles, `out` the way out of the wall, `along` along it, reaching no
+/// further out than `reach`.
+pub fn flags(m: &mut FlatMesh, door: Vec3, out: Vec3, along: Vec3, reach: f32) {
+    let pole = rgb(0xd8d5cf);
+    for (side, colours) in [
+        (-1.0f32, [0x2b4a9a, 0xf4f2ec, 0xd2302c]),
+        (1.0, [0x2b4a9a, 0xf4f2ec, 0xd2302c]),
+    ] {
+        let foot = door + along * (side * 0.45) + Vec3::Y * 0.2;
+        let tip = foot
+            + (out * 1.6 + along * (side * 0.5) + Vec3::Y * 1.1).normalize()
+                * (2.2 * reach / 1.6).min(2.2);
+        m.beam(foot, tip, 0.05, pole);
+        // The cloth hangs from the pole: three bands from the pole out.
+        let reach = tip - foot;
+        let hang = Vec3::NEG_Y * 0.75;
+        for (n, colour) in colours.into_iter().enumerate() {
+            let (a, b) = (
+                foot + reach * (0.35 + 0.2 * n as f32),
+                foot + reach * (0.55 + 0.2 * n as f32),
+            );
+            let face = reach.cross(Vec3::Y).normalize_or(Vec3::X);
+            m.quad_both(a, b, b + hang, a + hang, face, rgb(colour));
+        }
+    }
+}

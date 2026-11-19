@@ -451,6 +451,8 @@ impl Building {
     pub const CASTLE: u8 = 4;
     pub const TOWER: u8 = 5;
     pub const SHED: u8 = 6;
+    pub const GREENHOUSE: u8 = 7;
+    pub const SILO: u8 = 8;
 }
 
 /// A tree: where, how tall, and which kind.
@@ -615,6 +617,10 @@ pub enum PoiKind {
     Marker,
     /// The sign of a cycle route: its number (`name`, "V16").
     CycleRoute,
+    /// The old tower of a transformer.
+    Transformer,
+    /// A town hall: its flags over its door.
+    Townhall,
     #[serde(other)]
     Other,
 }
@@ -654,6 +660,24 @@ impl Poi {
             PoiKind::Col | PoiKind::Marker | PoiKind::CycleRoute
         )
     }
+}
+
+/// What a pitch is for: what a newer file says that this build does not
+/// know is `Other`, and drawn as nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PitchKind {
+    Tennis,
+    Football,
+    #[serde(other)]
+    Other,
+}
+
+/// A tennis court or a football pitch: its outline.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Pitch {
+    pub kind: PitchKind,
+    pub points: Vec<[f32; 2]>,
 }
 
 /// A wall: its line, and whether it holds the ground up (a retaining
@@ -755,6 +779,8 @@ struct File {
     pools: Vec<Vec<[f32; 2]>>,
     #[serde(default)]
     walls: Vec<Wall>,
+    #[serde(default)]
+    pitches: Vec<Pitch>,
 }
 
 /// What a list of routes shows of one: read without the terrain, the trees
@@ -984,6 +1010,8 @@ pub struct Route {
     /// The outlines of the outdoor pools.
     pub pools: Vec<Vec<[f32; 2]>>,
     pub walls: Vec<Wall>,
+    /// The tennis courts and the football pitches (those this build knows).
+    pub pitches: Vec<Pitch>,
     /// Each cell of the terrain, whether a railway on the ground runs
     /// through it or close by: no field, no animal there.
     railed: Vec<bool>,
@@ -1233,6 +1261,11 @@ impl Route {
                 .walls
                 .into_iter()
                 .filter(|wall| wall.points.len() >= 2)
+                .collect(),
+            pitches: file
+                .pitches
+                .into_iter()
+                .filter(|pitch| pitch.kind != PitchKind::Other && pitch.points.len() >= 3)
                 .collect(),
             railed: Vec::new(),
         };
@@ -2030,7 +2063,8 @@ mod tests {
                        {"kind":"marker","x":30,"z":40,"name":"D 14","number":3},
                        {"kind":"cycle_route","x":50,"z":50,"name":"V16"}],
                "pools":[[[0,0],[8,0],[8,4],[0,4]],[[1,1],[2,2]]],
-               "walls":[{"points":[[0,10],[20,10]]},{"points":[[0,30],[20,30]],"retaining":true},{"points":[[5,5]]}],"#,
+               "walls":[{"points":[[0,10],[20,10]]},{"points":[[0,30],[20,30]],"retaining":true},{"points":[[5,5]]}],
+               "pitches":[{"kind":"tennis","points":[[0,0],[36,0],[36,18],[0,18]]},{"kind":"curling","points":[[0,0],[9,0],[9,9]]}],"#,
             "[]",
         );
         let kinds: Vec<PoiKind> = route.pois.iter().map(|poi| poi.kind).collect();
@@ -2049,6 +2083,9 @@ mod tests {
         assert_eq!(route.pools.len(), 1);
         assert_eq!(route.walls.len(), 2);
         assert!(!route.walls[0].retaining && route.walls[1].retaining);
+        // A pitch a newer file knows and this build does not is let go.
+        assert_eq!(route.pitches.len(), 1);
+        assert_eq!(route.pitches[0].kind, PitchKind::Tennis);
         let plain = square();
         assert!(plain.pools.is_empty() && plain.walls.is_empty());
     }

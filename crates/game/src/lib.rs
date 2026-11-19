@@ -32,6 +32,7 @@ pub mod news;
 pub mod night;
 pub mod overview;
 pub mod picture;
+pub mod pitch;
 pub mod poi;
 pub mod pool;
 pub mod prepare;

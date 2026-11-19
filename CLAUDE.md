@@ -80,7 +80,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   names; `rustine_world::Poi`, a kind a game does not know is let go),
   and a route that has some credits it in its `sources`. So do the small
   things of a village within 150 m (the BD TOPO's calvaries, statues
-  of the Virgin, which it files as crosses, wash houses and fountains;
+  of the Virgin, which it files as crosses, wash houses and fountains,
+  the towers of transformers, the town halls;
   OpenStreetMap's war memorials and wash houses: one both have is kept
   once) and what a rider reads by the road, on its right (a pass's sign,
   its name and height; the road's kilometre markers, the BD TOPO's
@@ -91,6 +92,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   in French gardens) and the walls (`walls`, `Wall`: the BD TOPO's, in
   Spain OpenStreetMap's; `retaining` holds the ground up), cut where
   they would stand on the route's carriageway; no tree stands in either.
+  The BD TOPO's tennis courts and football pitches within 300 m
+  (`pitches`, `Pitch`), its greenhouses and silos (building kinds 7
+  and 8, which older games draw as houses).
   What OpenStreetMap adds is fetched once (`osm-extras.json`); when it
   does not answer, the route goes without and the next import asks
   again. In Spain a building whose parts have not all as many floors is
@@ -476,7 +480,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `wall.rs` puts up the walls: where one would stand on the pavement, the
   verge or where cars park, just beyond them; open where a way goes
   through, stopped at a railway, in water, in a house and on a bridge.
-  `pool.rs` draws the pools, level under their coping. `vines.rs` the
+  `pitch.rs` draws the courts and the pitches with their lines, a
+  court's net and fence, a pitch's goals; a town hall has France's flags
+  over its door. `pool.rs` draws the pools, level under their coping. `vines.rs` the
   rows of the vineyards within 100 m of the road, each parcel's turned
   its own way (by its shade), as the season has them, off the roads and
   the ways. In the south a

@@ -259,7 +259,7 @@ class France:
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
     SURFACES = {"Route empierrée": GRAVEL, "Chemin": TRACK, "Sentier": PATH, "Escalier": PATH}
-    KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5}
+    KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5, "Serre": 7, "Silo": 8}
     CROPS = {"BTH": 0, "BTA": 0, "BTP": 0, "BDH": 0, "AVP": 0, "AVH": 0, "TTH": 0, "SGH": 0, "EPE": 0,     # wheat and the like
              "ORH": 1, "ORP": 1,                                                                           # barley
              "CZH": 2, "CZP": 2,                                                                           # rapeseed
@@ -480,7 +480,10 @@ class France:
         for f, x, z in self.spots("ponctuel"):
             p = f["properties"]
             if p.get("nature") == "Calvaire": yield "calvary", x, z
+            elif p.get("nature") == "Transformateur": yield "transformer", x, z
             elif p.get("nature_detaillee") in self.STATUES: yield "statue", x, z
+        for f in self.load("zone"):
+            if f["properties"].get("nature") == "Mairie": yield ("townhall", *self.centre(f))
         for f, x, z in self.spots("hydro_detail"):
             kind = {"Lavoir": "lavoir", "Fontaine": "water"}.get(f["properties"].get("nature"))
             if kind: yield kind, x, z
@@ -497,6 +500,16 @@ class France:
             if p.get("type_de_pr") not in ("PR", "PR0") or p.get("statut") not in (None, "PR valide") or not p.get("route"): continue
             try: yield p["route"], int(p.get("numero")), x, z
             except (TypeError, ValueError): pass
+
+    def pitches(self):
+        """Tennis courts and football pitches: (kind, outline)."""
+        for f in self.load("sport"):
+            p = f["properties"]
+            nature, detail = p.get("nature") or "", p.get("nature_detaillee")
+            if nature == "Terrain de tennis": kind = "tennis"
+            elif nature == "Grand terrain de sport" and detail in (None, "Terrain de football"): kind = "football"
+            else: continue
+            for poly in self.rings_of(f): yield kind, poly[0]
 
     def pools(self):
         """The outlines of the outdoor pools the BD TOPO has: public ones (gardens' come from OpenStreetMap)."""
@@ -857,6 +870,7 @@ class Spain:
                     if ">openAirPool<" in body: yield from self.outlines(body)
 
     # What the BD TOPO gives France and Spain gets from OpenStreetMap (`osm_extras`), or not at all.
+    def pitches(self): return []
     def walls(self): return []
     def heritage(self): return []
     def passes(self): return []
@@ -2166,6 +2180,7 @@ for outline in [(p, False) for p in SRC.pools()] + [(p, True) for p in osm_pools
     osm_used |= from_osm
 print(f"pools: {len(pools)} near the route")
 
+
 # ---------------------------------------------------------------- walls
 # Walls near the route (the BD TOPO's in France, OpenStreetMap's in Spain), and those that hold the ground up.
 # Never across the route's road: a wall is cut where it would stand on its carriageway (the game keeps it off the
@@ -2199,6 +2214,19 @@ for points, retaining, from_osm in [(p, r, False) for p, r in SRC.walls()] + [(p
         piece = []
 print(f"walls: {len(walls)} pieces, {sum(math.dist(a, b) for w in walls for a, b in zip(w['points'], w['points'][1:])) / 1000:.1f} km, "
       f"{sum(1 for w in walls if w.get('retaining'))} holding the ground up")
+
+# ---------------------------------------------------------------- tennis courts and football pitches
+# Those near the route (the BD TOPO's), as their outlines; none the route's road runs through.
+PITCHES_NEAR = 300.0
+pitches = []
+for kind, outline in SRC.pitches():
+    if outline[0] != outline[-1]: outline = outline + [outline[0]]
+    if not 150 <= area_of(outline) <= 15000: continue
+    cx, cz = middle_of(outline)
+    if not SRC.on_the_grid(cx, cz) or off_the_line(cx, cz, 13)[0] > PITCHES_NEAR: continue
+    if any(on_carriageway(x, z) for x, z in densify(outline, 2.0)): continue
+    pitches.append({"kind": kind, "points": [[round(x, 1), round(z, 1)] for x, z in outline[:-1]]})
+print(f"pitches: {sorted((k, sum(1 for p in pitches if p['kind'] == k)) for k in set(p['kind'] for p in pitches))}")
 
 # ---------------------------------------------------------------- trees keep off the ways, the streams, the water and the houses
 # Decided on what the file says (positions to the decimetre, the ways and the houses as they are written), so that
@@ -2406,9 +2434,10 @@ pois.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 print(f"points of interest: {len(pois)} by the road, {sorted((k, sum(1 for p in pois if p['kind'] == k)) for k in set(p['kind'] for p in pois))}")
 osm_used |= bool(pois)
 
-# The small things a village is known by, near the road: calvaries, statues, wash houses and fountains (the BD
-# TOPO's), war memorials and wash houses (OpenStreetMap's); one both have is kept once.
-HERITAGE_NEAR = {"calvary": 150, "statue": 150, "lavoir": 150, "memorial": 150, "water": POI_NEAR["water"]}
+# The small things a village is known by, near the road: calvaries, statues, wash houses and fountains, the old
+# towers of the transformers, the town halls (the BD TOPO's), war memorials and wash houses (OpenStreetMap's);
+# one both have is kept once.
+HERITAGE_NEAR = {"calvary": 150, "statue": 150, "lavoir": 150, "memorial": 150, "transformer": 150, "townhall": 150, "water": POI_NEAR["water"]}
 MEMORIALS = {"war_memorial": "memorial", "obelisk": "memorial", "stele": "memorial", "statue": "statue"}
 found = [(kind, x, z, False) for kind, x, z in SRC.heritage()]
 for e in extras:
@@ -2520,5 +2549,7 @@ if pois: route["pois"] = pois
 if pools: route["pools"] = pools
 # Walls: their lines, and whether they hold the ground up (crates/world, Wall).
 if walls: route["walls"] = walls
+# Tennis courts and football pitches: their kind and outline (crates/world, Pitch).
+if pitches: route["pitches"] = pitches
 json.dump(route, open(out_path, "w"), ensure_ascii=False, separators=(",", ":"))
 print(f"wrote {out_path}: {os.path.getsize(out_path) / 1e6:.1f} MB; grid {NX}x{NZ} cells of {CELL:.0f} m, base {BASE} m, {benched} nodes benched under the road, {carved} lowered again")

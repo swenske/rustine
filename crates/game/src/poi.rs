@@ -377,6 +377,7 @@ fn room_of(kind: PoiKind) -> f32 {
         PoiKind::Memorial => 1.9,
         PoiKind::Calvary => 1.2,
         PoiKind::Statue => 0.65,
+        PoiKind::Transformer => 1.8,
         _ => 0.0,
     }
 }
@@ -502,6 +503,30 @@ pub fn place(route: &Route) -> Placed {
     for poi in &route.pois {
         let p = Vec2::new(poi.x, poi.z);
         let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
+        if poi.kind == PoiKind::Townhall {
+            // Its flags over its door, on the wall that faces the road.
+            if let Some(front) = front_of(route, &line, p) {
+                let middle = (front.a + front.b) / 2.0;
+                let door = Vec3::new(
+                    middle.x,
+                    route.grid.height(middle.x, middle.y) + 3.3,
+                    middle.y,
+                ) + Vec3::new(front.out.x, 0.0, front.out.y) * 0.05;
+                let reach = (front.d - route.half_width_at(front.k) - 0.4).min(1.6);
+                if reach > 0.4 {
+                    let along = (front.b - front.a).normalize_or(Vec2::X);
+                    heritage::flags(
+                        &mut placed.still,
+                        door,
+                        Vec3::new(front.out.x, 0.0, front.out.y),
+                        Vec3::new(along.x, 0.0, along.y),
+                        reach,
+                    );
+                    placed.counts[1] += 1;
+                }
+            }
+            continue;
+        }
         if poi.indoors() {
             if let Some(front) = front_of(route, &line, p) {
                 shop_front(route, poi, &front, &mut placed);
@@ -544,6 +569,7 @@ pub fn place(route: &Route) -> Placed {
             PoiKind::Statue => heritage::statue(&mut placed.still, at, turn + PI, k),
             PoiKind::Lavoir => heritage::lavoir(&mut placed.still, at, turn + PI, k),
             PoiKind::Memorial => heritage::memorial(&mut placed.still, at, turn + PI, k),
+            PoiKind::Transformer => heritage::transformer(&mut placed.still, at, turn + PI, k),
             _ => continue,
         }
         placed.counts[0] += 1;
@@ -565,12 +591,13 @@ mod tests {
         let route = village();
         let placed = place(&route);
         // The bench, the picnic table and the fountain; the calvary, the
-        // statue, the wash house and the war memorial; the pass's sign, the
-        // kilometre marker and the cycle route's sign.
-        assert_eq!(placed.counts[0], 10);
+        // statue, the wash house, the war memorial and the transformer's
+        // tower; the pass's sign, the kilometre marker and the cycle
+        // route's sign.
+        assert_eq!(placed.counts[0], 11);
         // The café, the bakery, the hairdresser and the restaurant face
-        // the street.
-        assert_eq!(placed.counts[1], 4);
+        // the street, and the town hall has its flags.
+        assert_eq!(placed.counts[1], 5);
         let fronts: Vec<&Lettering> = placed
             .letterings
             .iter()
