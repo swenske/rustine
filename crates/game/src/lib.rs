@@ -48,6 +48,7 @@ pub mod traffic;
 pub mod trainer;
 pub mod update;
 pub mod velodrome;
+pub mod vines;
 pub mod wall;
 pub mod warm_up;
 pub mod weather;

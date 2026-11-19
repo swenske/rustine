@@ -467,7 +467,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `wall.rs` puts up the walls: where one would stand on the pavement, the
   verge or where cars park, just beyond them; open where a way goes
   through, stopped at a railway, in water, in a house and on a bridge.
-  `pool.rs` draws the pools, level under their coping. In the south a
+  `pool.rs` draws the pools, level under their coping. `vines.rs` the
+  rows of the vineyards within 100 m of the road, each parcel's turned
+  its own way (by its shade), as the season has them, off the roads and
+  the ways. In the south a
   house the Catastro dates has the windows of its floors and, old, often
   bare stone.
   `night.rs` says where the night's light comes from: a handful of

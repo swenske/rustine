@@ -168,7 +168,7 @@ pub fn brighten(color: [f32; 4], by: f32) -> [f32; 4] {
 pub struct Nearness(Vec<Vec2>);
 
 impl Nearness {
-    fn of(route: &Route) -> Self {
+    pub(crate) fn of(route: &Route) -> Self {
         Self(
             route
                 .line
@@ -179,7 +179,7 @@ impl Nearness {
         )
     }
 
-    fn within(&self, x: f32, z: f32, metres: f32) -> bool {
+    pub(crate) fn within(&self, x: f32, z: f32, metres: f32) -> bool {
         let here = Vec2::new(x, z);
         self.0
             .iter()
@@ -3619,6 +3619,7 @@ impl World {
             ("cemeteries", crate::cemetery::cemeteries(route)),
             ("walls", crate::wall::walls(route)),
             ("pools", crate::pool::pools(route)),
+            ("vines", crate::vines::vines(route, look)),
             ("buildings", houses),
             ("trees", trees_in(route, look)),
             ("fallen leaves", fallen_leaves(route, look)),
