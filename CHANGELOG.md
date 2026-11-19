@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.45.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.44.1...v0.45.0) (2026-11-19)
+
+### Features
+
+* roundabouts have their island, their give-way lines and signs, and the route goes round them ([4d79c88](https://gitlab.sw-servers.net/swenske/rustine/commit/4d79c88ccdff1ee481ce79eb968a13efe0d48732))
+* the brakes can be turned off, in Settings > Trainer ([d14aaff](https://gitlab.sw-servers.net/swenske/rustine/commit/d14aaff8fbb7ff140c96f30f3e7cc465e45eca4e))
+* the sea shines and goes on to the horizon, with sails, a yacht, a fishing boat and boats at anchor ([869d83a](https://gitlab.sw-servers.net/swenske/rustine/commit/869d83a6453cf36159f8c782fc7facb0231b75e4))
+* the website shows the Montgó Climb, and the Vallée de la Viosne ends at Chars ([0f3bc02](https://gitlab.sw-servers.net/swenske/rustine/commit/0f3bc02242e160b21c2a4c481f40709f1ddf6f5f))
+
+### Bug Fixes
+
+* no pavement runs across the road where a street comes in aslant or the route comes back ([c3bde6f](https://gitlab.sw-servers.net/swenske/rustine/commit/c3bde6f0a00cb8fe54009c7fcc4987d9c01c2613))
+
 ## [0.44.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.44.0...v0.44.1) (2026-11-19)
 
 ### Bug Fixes
