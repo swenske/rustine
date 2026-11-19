@@ -1,7 +1,8 @@
 """A village that does not exist, as France's public data would describe it: what import-route.py is tried on.
 
 `build(directory)` writes a track (GPX) and the cache the importer would have fetched for it (the terrain and
-surface rasters, and one file of features per layer of the BD TOPO and of the Registre parcellaire graphique),
+surface rasters, the LiDAR's heights of what stands on the ground, and one file of features per layer of the BD TOPO
+and of the Registre parcellaire graphique),
 and returns their paths. Nothing is drawn at random: the same village every time, on every machine.
 
 Everything is laid out in the route's own metres (x east, z south, the middle of the area at 0, 0), then moved to
@@ -208,6 +209,7 @@ LOOKS = {
     6: ("50", "10", 1, "1995-01-01Z", 2.5),          # blocks under tiles
     10: ("40", "10", 2, "1930-01-01Z", 3.2),         # brick under tiles
 }
+HIPPED_HOUSE = 6                             # the LiDAR sees the roof of this house, and it is hipped
 # The colours the orthophotos show the roofs in: tiles but for the slate of house 2 and the terrace of house 4.
 ROOFS = {2: (70, 76, 94), 4: (142, 140, 136)}
 TILES_SEEN, FIELDS_SEEN = (112, 80, 70), (104, 118, 78)
@@ -366,6 +368,37 @@ def build(directory, motorway=False, spur=False):
             mnt.append(ground(x, z)); mns.append(ground(x, z) + canopy(x, z))
     write("mnt.bil", mnt.tobytes(), "wb")
     write("mns.bil", mns.tobytes(), "wb")
+    # The LiDAR's squares of 250 m, a metre a pixel: what the surface model has, from one of its pixels to the
+    # next as smoothly as the importer samples it; nothing seen beyond the area, nor on the houses but one, whose
+    # roof is hipped.
+    os.makedirs(os.path.join(cache, "lidar"), exist_ok=True)
+    def stands(x, z):
+        fx, fz = (x + HALF_X) / RES - 0.5, (z + HALF_Z) / RES - 0.5
+        c, r = int(math.floor(fx)), int(math.floor(fz))
+        tx, tz = fx - c, fz - r
+        at = lambda c, r: mns[min(max(r, 0), h - 1) * w + min(max(c, 0), w - 1)] - mnt[min(max(r, 0), h - 1) * w + min(max(c, 0), w - 1)]
+        return (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - tz) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * tz
+    side = 250
+    for e in range(E0 - HALF_X, E0 + HALF_X, side):
+        for n in range(N0 - 500, N0 + 500, side):
+            heights = array.array("f")
+            for r in range(side):
+                z = N0 - (n + side - r - 0.5)
+                for c in range(side):
+                    x = e + c + 0.5 - E0
+                    heights.append(round(stands(x, z), 2) if abs(x) < HALF_X and abs(z) < HALF_Z else -9999.0)
+            for house, (ring, _, _, tall) in enumerate(BUILDINGS):
+                (x0, z0), (x1, z1) = ring[0], ring[2]
+                for r in range(max(int(N0 - z1 - n), 0), min(int(N0 - z0 - n) + 1, side)):
+                    z = N0 - (n + side - (side - 1 - r) - 0.5)
+                    row = side - 1 - r
+                    for c in range(max(int(E0 + x0 - e), 0), min(int(E0 + x1 - e) + 1, side)):
+                        x = e + c + 0.5 - E0
+                        if not within(ring, x, z): continue
+                        u, v = abs(x - (x0 + x1) / 2), abs(z - (z0 + z1) / 2)
+                        hipped = round(tall + 2.5 - 0.7 * max(v, u - (abs(x1 - x0) - abs(z1 - z0)) / 2), 2)
+                        heights[row * side + c] = hipped if house == HIPPED_HOUSE else -9999.0
+            write(os.path.join("lidar", f"{e}_{n}.bil"), heights.tobytes(), "wb")
     for name, features in layers(motorway).items(): write(f"{name}.json", json.dumps(features))
     os.makedirs(os.path.join(cache, "ortho"), exist_ok=True)
     for e, n in orthophoto_squares():

@@ -16,7 +16,7 @@ use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
     Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
-    ROAD_HALF_WIDTH, Rails, Route, SHOULDER_M, Style, Surface, Tree, Way, Ways,
+    ROAD_HALF_WIDTH, Rails, RoofShape, Route, SHOULDER_M, Style, Surface, Tree, Way, Ways,
 };
 use tracing::{info, warn};
 
@@ -2481,8 +2481,9 @@ pub fn building(
     let eaves = ground + 0.4 + tall;
     let filled = area / (4.0 * hu * hv);
     let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
-    // The ridge runs the long way.
-    let (along, side, ha, hs) = if hu >= hv {
+    // The ridge runs the long way, or across where the LiDAR saw it so.
+    let across_ridge = style.shape == Some(RoofShape::Across);
+    let (along, side, ha, hs) = if (hu >= hv) != across_ridge {
         (axis, across, hu, hv)
     } else {
         (across, axis, hv, hu)
@@ -2494,6 +2495,8 @@ pub fn building(
         centre - along * ha + side * hs,
     ];
     let rise = match style.rise {
+        // Flat where the LiDAR saw it flat.
+        _ if style.shape == Some(RoofShape::Flat) => 0.0,
         // As high as it is, within reason; a roof that rises less than
         // half a metre is flat, and a roof terrace is.
         Some(rise) if styled => {
@@ -2671,7 +2674,11 @@ pub fn building(
     }
     // A hipped roof on many a house built since the fifties: its ridge
     // stops short of the ends, which slope too.
-    let hipped = styled && b.0 == Building::HOUSE && style.year >= 1950 && chance(n, 21) < 0.5;
+    // Or as the LiDAR saw it.
+    let hipped = match style.shape {
+        Some(shape) => shape == RoofShape::Hipped,
+        None => styled && b.0 == Building::HOUSE && style.year >= 1950 && chance(n, 21) < 0.5,
+    };
     let reach = if hipped { (ha - hs).max(0.0) } else { ha };
     let ridge = [
         flat(centre - along * reach, eaves + rise),

@@ -365,6 +365,35 @@ pub struct Style {
     /// The colour of its roof as the orthophotos show it, put right:
     /// 0xRRGGBB.
     pub roof_color: Option<u32>,
+    /// The shape of its roof as the LiDAR saw it.
+    pub shape: Option<RoofShape>,
+}
+
+/// The shape of a roof, in the frame a house is built in: its longest
+/// wall gives the way of its walls, and the long way is the longer of the
+/// two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoofShape {
+    Flat,
+    /// Two slopes, the ridge the long way.
+    Along,
+    /// Two slopes, the ridge across.
+    Across,
+    /// Four slopes.
+    Hipped,
+}
+
+impl RoofShape {
+    /// As the file's `roof_shapes` says it: 0 to 3, anything else unknown.
+    fn of(said: i32) -> Option<Self> {
+        match said {
+            0 => Some(Self::Flat),
+            1 => Some(Self::Along),
+            2 => Some(Self::Across),
+            3 => Some(Self::Hipped),
+            _ => None,
+        }
+    }
 }
 
 impl Style {
@@ -404,6 +433,7 @@ impl Style {
             year: at(3, 0).clamp(0, 2100) as u16,
             rise: (at(4, -1) >= 0).then(|| at(4, -1) as f32 / 10.0),
             roof_color: None,
+            shape: None,
         }
     }
 
@@ -713,6 +743,10 @@ struct File {
     /// 0xRRGGBB (-1: not seen), building by building.
     #[serde(default)]
     roofs: Vec<i32>,
+    /// The shape of each building's roof as the LiDAR saw it
+    /// (`RoofShape::of`), building by building.
+    #[serde(default)]
+    roof_shapes: Vec<i32>,
     /// The points of interest by the road.
     #[serde(default)]
     pois: Vec<Poi>,
@@ -1128,6 +1162,11 @@ impl Route {
         if file.roofs.len() == buildings.len() {
             for (building, roof) in buildings.iter_mut().zip(&file.roofs) {
                 building.3.roof_color = (0..=0xff_ffff).contains(roof).then_some(*roof as u32);
+            }
+        }
+        if file.roof_shapes.len() == buildings.len() {
+            for (building, shape) in buildings.iter_mut().zip(&file.roof_shapes) {
+                building.3.shape = RoofShape::of(*shape);
             }
         }
         let mut route = Self {
@@ -1924,6 +1963,11 @@ mod tests {
         assert_eq!(Style::of(&[10]).walls, [Style::STONE, 0]);
         // The colour of its roof, from a list of its own: a roof seen is
         // known even where the registry says nothing.
+        let shaped = square_with(r#""roof_shapes":[3],"#, "[]");
+        assert_eq!(shaped.buildings[0].3.shape, Some(RoofShape::Hipped));
+        assert!(shaped.buildings[0].3.known());
+        let unshaped = square_with(r#""roof_shapes":[-1],"#, "[]");
+        assert_eq!(unshaped.buildings[0].3.shape, None);
         let seen = square_with(r#""roofs":[9067076],"#, "[]");
         assert_eq!(seen.buildings[0].3.roof_color, Some(0x8a5a44));
         assert!(seen.buildings[0].3.known());

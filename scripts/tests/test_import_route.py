@@ -300,6 +300,13 @@ class TheImporter(unittest.TestCase):
             self.assertLess(off(line, sign["x"], sign["z"]), 6.0)
             self.assertGreater(off(line, sign["x"], sign["z"]), ROAD_HALF)
 
+    def test_the_lidar_sees_the_trees_and_a_roof(self):
+        self.assertRegex(self.log, r"trees: \d+ near the road in place of [1-9]\d* the LiDAR saw \(8 squares of 8 flown\)")
+        shapes = self.route["roof_shapes"]
+        self.assertEqual(len(shapes), len(self.route["buildings"]))
+        self.assertEqual([k for k, shape in enumerate(shapes) if shape >= 0], [village.HIPPED_HOUSE])
+        self.assertEqual(shapes[village.HIPPED_HOUSE], 3)
+
     def test_pools_and_walls(self):
         self.assertEqual(len(self.route["pools"]), 2)
         walls = self.route["walls"]

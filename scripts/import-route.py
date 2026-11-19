@@ -13,6 +13,7 @@ track's surroundings: a rectangle around the track, 800 m wider and rounded to 1
 In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
 - the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
 - the orthophotos (BD ORTHO), 1 m, where there are buildings: the colour of their roofs;
+- the LiDAR HD's height of what stands on the ground (MNH), 1 m, along the road: each tree near it;
 - BD TOPO: buildings, their heights and what the land registry says of them (walls, roof, floors, year), woods,
   hedges, roads (their numbers, the cycle routes along them), railways, streams and ponds, bathing places (a
   beach), pylons and power lines, water towers, steeples and crosses, calvaries and statues, wash houses and
@@ -245,7 +246,7 @@ class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
     code, climate, sea = "fr", "temperate", False
     wood = (9.0, 8.0)        # a tree the surface model says nothing of: at least so tall, and up to so much more
-    sources = ["IGN: RGE ALTI, BD TOPO, Registre parcellaire graphique (Licence Ouverte 2.0)"]
+    sources = ["IGN: RGE ALTI, LiDAR HD, BD TOPO, Registre parcellaire graphique (Licence Ouverte 2.0)"]
     LAYERS = {"batiment": "BDTOPO_V3:batiment", "vegetation": "BDTOPO_V3:zone_de_vegetation", "haie": "BDTOPO_V3:haie",
               "route": "BDTOPO_V3:troncon_de_route", "eau": "BDTOPO_V3:surface_hydrographique", "cours": "BDTOPO_V3:troncon_hydrographique",
               "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
@@ -312,6 +313,24 @@ class France:
             if data[:4] not in (b"II*\x00", b"MM\x00*"): sys.exit(f"the orthophoto: not the image asked for: {data[:200]!r}")
             open(path, "wb").write(data)
         return tiff_rgb(open(path, "rb").read())
+
+    LIDAR_M = 250                                        # a square of the LiDAR HD, at a metre a pixel
+
+    def lidar(self, e, n):
+        """The height of what stands on the ground (the LiDAR HD's MNH) over the square of LIDAR_M metres whose
+        south-west corner is (e, n), Lambert-93, a metre a pixel from its north-west corner (-9999: not seen),
+        fetched once into the cache; None where the LiDAR has not flown over most of it yet."""
+        os.makedirs(f"{cache}/lidar", exist_ok=True)
+        path, side = f"{cache}/lidar/{e}_{n}.bil", self.LIDAR_M
+        if not os.path.exists(path):
+            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": "IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93",
+                 "STYLES": "", "CRS": "EPSG:2154", "BBOX": f"{e},{n},{e + side},{n + side}", "WIDTH": str(side), "HEIGHT": str(side),
+                 "FORMAT": "image/x-bil;bits=32"}
+            data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
+            if len(data) != side * side * 4: sys.exit(f"the LiDAR: not the heights asked for: {data[:200]!r}")
+            open(path, "wb").write(data)
+        heights = array.array("f"); heights.frombytes(open(path, "rb").read())
+        return heights if sum(1 for v in heights if v > -1000) > len(heights) // 2 else None
 
     def fetch_layers(self, box):
         for name, layer in self.LAYERS.items():
@@ -1793,6 +1812,132 @@ for r in range(2, H - 2, 2) if SURFACE else ():
         if d > 600 or (d > 250 and random.random() < 0.6): continue
         if route_distance(x, z)[0] < ROAD_HALF + 1.5: continue
         trees.append((x + random.uniform(-1.5, 1.5), z + random.uniform(-1.5, 1.5), min(best, 28.0), BROADLEAF)); lone += 1
+# Near the road, the trees as the LiDAR saw them (in France, the LiDAR HD's height of what stands on the ground,
+# a metre a pixel): each crown where it is and as tall as it is, in place of what the woods and the surface model
+# at 5 m put there. A crown is the highest point around, 4 m up at least (lower, a bush, a lorry, a shelter: who
+# knows), wide enough not to be a pole, none closer
+# to a higher one than a quarter of its height; never on a roof, a deck, a pylon nor a steeple. Hedges keep their
+# bushes, orchards their fruit trees; where the LiDAR has not flown yet, the trees stay as they were.
+LIDAR_NEAR = 60.0
+seen_trees, covered, mnh_tiles = [], set(), {}
+if hasattr(SRC, "LIDAR_M"):
+    side = SRC.LIDAR_M
+    squares = set()
+    for x, z in pts[::3]:
+        for dx in (-LIDAR_NEAR, 0.0, LIDAR_NEAR):
+            for dz in (-LIDAR_NEAR, 0.0, LIDAR_NEAR):
+                e, n = x + dx + E0, N0 - (z + dz)
+                squares.add((int(e // side) * side, int(n // side) * side))
+    tall_things = [(m["x"], m["z"]) for m in SRC.landmarks(canopy)]
+    accepted = Hash(10.0)
+    for e, n in sorted(squares):
+        mnh = SRC.lidar(e, n)
+        if mnh is None: continue
+        covered.add((e, n)); mnh_tiles[(e, n)] = mnh
+        west, north = e - E0, N0 - (n + side)                            # its north-west corner, in local metres
+        houses_here = bytearray(side * side)
+        def mark(k): houses_here[k] = 1
+        for _, _, outline in buildings:
+            xs, zs = [p[0] for p in outline], [p[1] for p in outline]
+            if max(xs) < west - 2 or min(xs) > west + side + 2 or max(zs) < north - 2 or min(zs) > north + side + 2: continue
+            fill([[(x, z) for x, z in outline] + [tuple(outline[0])]], 1.0, west, north, side, side, mark)
+        peaks = []
+        for r in range(1, side - 1):
+            row = r * side
+            for c in range(1, side - 1):
+                k = row + c
+                v = mnh[k]
+                if v < 4.0 or houses_here[k]: continue
+                around = (mnh[k - side - 1], mnh[k - side], mnh[k - side + 1], mnh[k - 1],
+                          mnh[k + 1], mnh[k + side - 1], mnh[k + side], mnh[k + side + 1])
+                if max(around) > v or sum(1 for a in around if a > 0.5 * v) < 6: continue
+                if any(houses_here[k + d] for d in (-side, side, -1, 1)): continue
+                peaks.append((v, west + c + 0.5, north + r + 0.5))
+        for v, x, z in sorted(peaks, reverse=True):
+            if route_distance(x, z, 3)[0] > LIDAR_NEAR: continue
+            reach = min(max(0.25 * v, 1.5), 5.0)
+            if any(math.hypot(ax - x, az - z) < max(reach, areach) for ax, az, areach in accepted.near(x, z)): continue
+            c5, r5 = int((x - X0) / RES), int((z - Z0) / RES)
+            if 0 <= c5 < W and 0 <= r5 < H and roof_mask[r5 * W + c5]: continue
+            if any(math.hypot(tx - x, tz - z) < 8.0 for tx, tz in tall_things): continue
+            accepted.add(x, z, (x, z, reach))
+            i, j = min(max(int((x - X0) / CELL), 0), NX - 1), min(max(int((z - Z0) / CELL), 0), NZ - 1)
+            tint = detail[j * NX + i] & 15
+            if cover[j * NX + i] == ORCHARD: kind = FRUIT_TREE
+            elif cover[j * NX + i] == FOREST and (tint == 2 or tint == 1 and (int(x * 10) * 7919 + int(z * 10)) % 100 < 45): kind = CONIFER
+            else: kind = BROADLEAF
+            seen_trees.append((x, z, min(v, 30.0), kind))
+    def seen_by_the_lidar(x, z):
+        e, n = x + E0, N0 - z
+        return (int(e // side) * side, int(n // side) * side) in covered and route_distance(x, z, 3)[0] <= LIDAR_NEAR
+    kept = [t for t in trees if t[3] in (HEDGE, FRUIT_TREE) or not seen_by_the_lidar(t[0], t[1])]
+    print(f"trees: {len(trees) - len(kept)} near the road in place of {len(seen_trees)} the LiDAR saw ({len(covered)} squares of {len(squares)} flown)")
+    trees = kept + seen_trees
+
+# ---------------------------------------------------------------- the shapes of the roofs near the road
+# What the LiDAR saw of each roof near the road, in the frame the game builds a house in (its longest wall gives the
+# way of its walls; the ridge runs the longer of the two ways): flat, two slopes with the ridge the long way or
+# across, or hipped. The heights inside its outline (half a metre from its walls) are fitted by each shape in turn;
+# the one that fits best, clearly, is kept. Nothing where the LiDAR has not flown or too little was seen, nor for a
+# roof of one slope (a lean-to), which the game has no shape for.
+FLAT_ROOF, ALONG, ACROSS, HIPPED = range(4)
+def lidar_at(x, z):
+    e, n = x + E0, N0 - z
+    side = SRC.LIDAR_M
+    tile = mnh_tiles.get((int(e // side) * side, int(n // side) * side))
+    if tile is None: return None
+    c, r = int(e % side), side - 1 - int(n % side)
+    v = tile[r * side + c]
+    return v if v > -1000 else None
+def roof_shape(outline):
+    ring = [(p[0], p[1]) for p in outline]
+    longest, axis = 0.0, (1.0, 0.0)
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        d = math.dist(a, b)
+        if d > longest: longest, axis = d, ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
+    across = (-axis[1], axis[0])
+    us, vs = [p[0] * axis[0] + p[1] * axis[1] for p in ring], [p[0] * across[0] + p[1] * across[1] for p in ring]
+    hu, hv = (max(us) - min(us)) / 2, (max(vs) - min(vs)) / 2
+    cu, cv = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
+    if hu < hv: axis, across, hu, hv, cu, cv = across, axis, hv, hu, cv, cu             # u: the way the ridge runs
+    if hv < 2.0: return None
+    closed = ring + [ring[0]]
+    xs, zs = [p[0] for p in ring], [p[1] for p in ring]
+    samples = []
+    for gx in range(int(min(xs)), int(max(xs)) + 1):
+        for gz in range(int(min(zs)), int(max(zs)) + 1):
+            x, z = gx + 0.5, gz + 0.5
+            if not inside([closed], x, z) or min(to_segment(x, z, a, b)[0] for a, b in zip(closed, closed[1:])) < 0.5: continue
+            h = lidar_at(x, z)
+            if h is None: return None
+            samples.append((x * axis[0] + z * axis[1] - cu, x * across[0] + z * across[1] - cv, h))
+    if len(samples) < 25: return None
+    def misfit(feature):
+        """How far the heights are from falling evenly with `feature` (from the ridge): RMS, and the slope."""
+        fs, hs = [feature(u, v) for u, v, _ in samples], [h for _, _, h in samples]
+        mf, mh = sum(fs) / len(fs), sum(hs) / len(hs)
+        sff = sum((f - mf) ** 2 for f in fs)
+        slope = sum((f - mf) * (h - mh) for f, h in zip(fs, hs)) / sff if sff > 1e-6 else 0.0
+        return math.sqrt(sum((h - mh - slope * (f - mf)) ** 2 for f, h in zip(fs, hs)) / len(fs)), -slope
+    heights = sorted(h for _, _, h in samples)
+    if heights[len(heights) * 9 // 10] - heights[len(heights) // 10] < 0.7: return FLAT_ROOF
+    fits = {ALONG: misfit(lambda u, v: abs(v)), ACROSS: misfit(lambda u, v: abs(u)),
+            HIPPED: misfit(lambda u, v: max(abs(v), abs(u) - (hu - hv)))}
+    best = min(fits, key=lambda k: fits[k][0])
+    # One slope, from one wall to the other: a lean-to.
+    if min(misfit(lambda u, v: v)[0], misfit(lambda u, v: u)[0]) < 0.8 * fits[best][0]: return None
+    if best == ACROSS and fits[ACROSS][0] > 0.8 * fits[ALONG][0]: best = ALONG
+    if best == HIPPED and fits[HIPPED][0] > 0.85 * fits[ALONG][0]: best = ALONG
+    return best if fits[best][1] > 0.2 else None
+shapes = [-1] * len(buildings)
+if mnh_tiles:
+    for n, (_, _, outline) in enumerate(buildings):
+        cx, cz = sum(p[0] for p in outline) / len(outline), sum(p[1] for p in outline) / len(outline)
+        if route_distance(cx, cz, 3)[0] > LIDAR_NEAR: continue
+        shape = roof_shape(outline)
+        if shape is not None: shapes[n] = shape
+    print(f"roofs: {sum(1 for s in shapes if s >= 0)} shaped by the LiDAR near the road "
+          f"({', '.join(f'{sum(1 for s in shapes if s == k)} {name}' for k, name in ((FLAT_ROOF, 'flat'), (ALONG, 'the long way'), (ACROSS, 'across'), (HIPPED, 'hipped')))})")
 # None on the road itself; they stand closer to a path than to a road.
 def clear_of_trees(x, z):
     d, k = route_distance(x, z)
@@ -2365,6 +2510,9 @@ if railways: route["railways"] = railways
 if any(style != [0, 0, 0, 0, -1] for style in styles): route["styles"] = styles
 # The colour of each building's roof as the orthophotos show it, put right: 0xRRGGBB, -1 unknown.
 if any(roof >= 0 for roof in roofs): route["roofs"] = roofs
+# The shape of each building's roof as the LiDAR saw it: 0 flat, 1 two slopes the long way, 2 across, 3 hipped, -1
+# unknown (crates/world, Style::shape).
+if any(shape >= 0 for shape in shapes): route["roof_shapes"] = shapes
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
 # Points of interest (crates/world, Poi): a kind, where, and the name of a café, a restaurant, a bar or a shop.
 if pois: route["pois"] = pois

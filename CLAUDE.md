@@ -96,14 +96,23 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   again. In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's). Railways in
-  service and cemeteries come from the BD TOPO (OpenStreetMap in Spain);
+  service and cemeteries come from the BD TOPO (OpenStreetMap in Spain).
+  Within 60 m of the road in France, the trees are those the LiDAR HD
+  saw (its height of what stands on the ground, a metre a pixel, in
+  squares of 250 m in the cache's `lidar/`): a crown each, 4 m up at
+  least, never on a roof, a deck, a pylon nor a steeple; hedges keep
+  their bushes and orchards their fruit trees, and where it has not
+  flown the trees are as they were;
   what a cache made before a source knew of something lacks is fetched
   apart (`fetch_more`);
   In France a building's style comes with it (`styles`, a list beside
   `buildings`: walls and roof materials, floors, year, how high its
   roof rises: five numbers, which games 0.30 read and no more; and in
   `roofs`, a list of its own, the colour of its roof as the IGN's
-  orthophotos show it, put right; `Style` in `crates/world`); the game colours
+  orthophotos show it, put right; and in `roof_shapes`, near the road,
+  its shape as the LiDAR HD saw it, in the frame the game builds the
+  house in: flat, two slopes the long way or across, hipped, a lean-to
+  left unknown; `Style` in `crates/world`); the game colours
   its walls by what they are made of and its roof as it was seen (else
   by its material), gives it its real roof (flat, two
   slopes, or hipped on a recent house; one with wings whose roof slopes

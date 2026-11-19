@@ -244,8 +244,8 @@ with `--country fr` or `--country es`). It asks public servers for a
 rectangle around the track, and keeps what it gets in a cache next to the
 route:
 
-- in France, the mapping agency's data (IGN: RGE ALTI, BD TOPO, the
-  Registre parcellaire graphique; Licence Ouverte 2.0);
+- in France, the mapping agency's data (IGN: RGE ALTI, LiDAR HD, BD TOPO,
+  BD ORTHO, the Registre parcellaire graphique; Licence Ouverte 2.0);
 - in Spain, the relief of the Instituto Geográfico Nacional (MDT05, CC BY
   4.0 scne.es), the use of every parcel of land (SIGPAC), the buildings and
   their parts, floors and years, and the pools (Catastro; not in the Basque
