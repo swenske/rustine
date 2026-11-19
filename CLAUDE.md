@@ -392,13 +392,24 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`fallen_leaves`). Summer without snow is the world as it always was
   (tested).
   `weather.rs` is the weather: drawn at a ride's start, turning now and
-  then over a minute (a shower lasts five to ten minutes, the rest a
-  quarter to half an hour), held by the settings or `--weather`; it dims the
+  then over a minute (the rest holds a quarter to half an hour; a shower
+  falls five minutes at most from its first drops to its last, thinning
+  out over its last minute and a half: fewer of its layers of streaks
+  shown, `weather::falling`), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
   shows the rain around the camera (in winter, snow), all blended,
-  through `daylight.rs`.
+  through `daylight.rs`. When a shower gives way to the sun, a rainbow
+  stands opposite it for a couple of minutes, with its second bow, if the
+  sun is low enough (`rainbow.rs`, added to the sky by `sky.rs`).
+  `smoke.rs` is the chimneys' smoke (`route::building` gives the top of
+  an old house's): from the evening to the morning, from the houses whose
+  fire is lit (most in winter, some in spring and autumn, none in
+  summer), the nearest ten drawn as plumes that drift with the ride's
+  wind (`crates/godot`'s `smoke.rs`, Godot's particles).
   `life.rs` puts life around the road and the track (people, some
-  running, dogs, cows, sheep, horses, roe deer, cars, tractors, birds and
+  running, under an umbrella when it rains, out on the paths and tracks
+  at night with a torch, a runner a lamp on its forehead, which light the
+  ground as the night's lights do; dogs, cows, sheep, horses, roe deer, cars, tractors, birds and
   birds of prey, squirrels, rabbits, other cyclists on the tracks, an
   airliner that crosses the sky the camera shows): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so
@@ -499,7 +510,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   bare stone.
   `night.rs` says where the night's light comes from: a handful of
   lights, none casting a shadow, moved to the nearest street lamps, lit
-  windows, a fire on a beach and cars as the rider goes, and the bike's
+  windows, a fire on a beach, cars and walkers' torches as the rider
+  goes, and the bike's
   own lamps (the rear one brighter under the brakes). A light is never a
   new material: lamps are shown or hidden.
   `traffic.rs` drives the cars: the other roads are a network (ends that

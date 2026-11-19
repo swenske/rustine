@@ -1,8 +1,9 @@
 //! The sky of a route, as the Bevy game paints it: a dome around the
 //! rider in the hour's colours, its stars, and the moon (`daylight::dome`,
-//! `Dome::colors`, `moon_disc`), painted again twice a second; and the
+//! `Dome::colors`, `moon_disc`), painted again twice a second; the
 //! streak of a shooting star (`rustine_game::meteors`), every frame one
-//! falls.
+//! falls; and after a shower, a rainbow (`rustine_game::rainbow`), added
+//! to the sky behind it.
 
 use glam::Vec3;
 use godot::classes::base_material_3d::{BlendMode, CullMode, Flags, ShadingMode};
@@ -12,6 +13,7 @@ use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::daylight::{Daylight, Dome, SKY_M, dome, moon_disc};
 use rustine_game::geometry::{FlatMesh, mix, rgb};
 use rustine_game::meteors::Streak;
+use rustine_game::rainbow;
 use rustine_game::ride::looking_to;
 
 use crate::convert::{quaternion, vector};
@@ -27,6 +29,8 @@ pub struct Sky {
     moon: Gd<MeshInstance3D>,
     /// A shooting star's streak, added to the sky behind it.
     meteor: Gd<MeshInstance3D>,
+    /// A rainbow's bows, added the same way.
+    bow: Gd<MeshInstance3D>,
 }
 
 /// How wide a shooting star's head is, as a share of how far it is.
@@ -58,6 +62,11 @@ impl Sky {
         meteor.set_cast_shadows_setting(ShadowCastingSetting::OFF);
         meteor.set_visible(false);
         root.add_child(&meteor);
+        let mut bow = MeshInstance3D::new_alloc();
+        bow.set_material_override(&streaking);
+        bow.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        bow.set_visible(false);
+        root.add_child(&bow);
         Self {
             root,
             shape,
@@ -66,7 +75,29 @@ impl Sky {
             moon_shape: moon_disc(),
             moon,
             meteor,
+            bow,
         }
+    }
+
+    /// The rainbow, as much of it as the weather has (`strength`,
+    /// `Weather::rainbow`) and the sun towards `sun` allows, its colours
+    /// brought down by `by` as the sky's; painted again with the sky.
+    pub fn rainbow(&mut self, strength: f32, sun: Vec3, by: f32) {
+        let strength = strength * rainbow::seen(sun);
+        let shown = strength > 0.01;
+        if self.bow.is_visible() != shown {
+            self.bow.set_visible(shown);
+        }
+        if !shown {
+            return;
+        }
+        let (m, colors) = rainbow::bows(sun, SKY_M * 0.85);
+        let lit = strength * by;
+        let colors: Vec<[f32; 4]> = colors
+            .into_iter()
+            .map(|c| [c[0] * lit, c[1] * lit, c[2] * lit, 1.0])
+            .collect();
+        self.bow.set_mesh(&repainted(&m, &colors));
     }
 
     /// Paints the dome and the moon in the colours of `daylight`, brought

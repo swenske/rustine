@@ -1,6 +1,7 @@
 //! What lights the night: the handful of lights `rustine_game::night`
 //! moves from lamp to lamp as the rider goes (street lamps, lit windows,
-//! cars' headlights, the bike's own lamps), none casting a shadow.
+//! cars' headlights, walkers' torches, the bike's own lamps), none
+//! casting a shadow.
 //!
 //! The Bevy game's lights are in lumens: here each has the energy that
 //! lights a face as that one did, brought down as the sun is
@@ -13,7 +14,7 @@ use godot::builtin::Color;
 use godot::classes::light_3d::Param;
 use godot::classes::{Light3D, Node3D, OmniLight3D, SpotLight3D};
 use godot::obj::{Gd, NewAlloc};
-use rustine_game::night::{CARS, LAMPS, Lighting, Shines, WINDOWS};
+use rustine_game::night::{CARS, LAMPS, Lighting, Shines, TORCHES, WINDOWS};
 use rustine_game::ride::looking_to;
 
 use crate::convert::{quaternion, vector};
@@ -49,6 +50,12 @@ impl NightLights {
         add(Shines::Fire, omni(Color::from_rgb(1.0, 0.5, 0.16), 14.0));
         for n in 0..CARS {
             add(Shines::Headlights(n), spot(halogen, 0.5));
+        }
+        for n in 0..TORCHES {
+            add(
+                Shines::Torch(n),
+                spot(Color::from_rgb(1.0, 0.96, 0.88), 0.36),
+            );
         }
         add(
             Shines::BikeFront,

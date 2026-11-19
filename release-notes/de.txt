@@ -1,3 +1,2 @@
-Lebendigere Dörfer: Steinmauern, Schwimmbecken, Waschhäuser, Wegkreuze, Kriegerdenkmäler, beflaggte Rathäuser, Tennisplätze, Fußballfelder und Rebzeilen; nahe der Straße sind Bäume, Dächer und die Böschungen der Hohlwege die echten.
-Am Straßenrand Passschilder, Kilometersteine und Radroutenschilder. In Spanien zeigen die Häuser ihr Alter und ihre Höhen.
-Behoben: Weinberge, die als Obstgärten gezeichnet waren.
+Nahe der Straße ist der Boden der, den der LiDAR sieht: Hohlwege und in den Hang geschnittene Straßen haben ihre Böschungen.
+Schornsteine rauchen vom Abend bis zum Morgen, Spaziergänger spannen bei Regen den Schirm auf und tragen nachts auf dem Land eine Taschenlampe; Schauer sind kürzer, lassen allmählich nach und hinterlassen manchmal einen Regenbogen.

@@ -1,6 +1,6 @@
 //! What lights the night where the picture is made without rays: which of
-//! a route's street lamps and lit windows, and which cars, have one of
-//! the handful of lights, where each light is, which way it looks and
+//! a route's street lamps and lit windows, and which cars and walkers'
+//! torches, have one of the handful of lights, where each light is, which way it looks and
 //! how strong it is. The game shell makes the lights once and puts them
 //! where [`Lighting::wanted`] says, every frame.
 //!
@@ -26,6 +26,7 @@ pub struct Nightscape {
 pub const LAMPS: usize = 14;
 pub const WINDOWS: usize = 10;
 pub const CARS: usize = 6;
+pub const TORCHES: usize = 3;
 
 /// What a light made once is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub enum Shines {
     /// The nearest fire on a beach, lit at night in dry weather.
     Fire,
     Headlights(usize),
+    /// A walker's torch, out in the country.
+    Torch(usize),
     BikeFront,
     BikeRear,
 }
@@ -63,6 +66,7 @@ const STREET_LAMP_LM: f32 = 900_000.0;
 const WINDOW_LM: f32 = 30_000.0;
 const FIRE_LM: f32 = 60_000.0;
 const HEADLIGHTS_LM: f32 = 2_000_000.0;
+const TORCH_LM: f32 = 160_000.0;
 const BIKE_FRONT_LM: f32 = 600_000.0;
 const BIKE_REAR_LM: f32 = 1_500.0;
 const BRAKING_LM: f32 = 6_000.0;
@@ -77,6 +81,8 @@ pub struct Lighting {
     /// The cars that have a light: where it comes from, and where they
     /// look.
     cars: Vec<(Vec3, Vec3)>,
+    /// The same, of the torches that have one.
+    torches: Vec<(Vec3, Vec3)>,
     bike: Affine3A,
     braking: bool,
 }
@@ -90,7 +96,8 @@ impl Lighting {
     /// At this `hour`, under a sky this `grey` (`weather::Conditions`),
     /// on a route that has its `nightscape` (none on the track), for a
     /// bike placed `bike` that brakes or not, among `cars` (where each
-    /// is, and whether it is to be seen).
+    /// is, and whether it is to be seen) and the `torches` lit (where
+    /// each shines from, its walker's way).
     pub fn now(
         daylight: &Daylight,
         grey: f32,
@@ -98,6 +105,7 @@ impl Lighting {
         bike: Affine3A,
         braking: bool,
         cars: &[(Affine3A, bool)],
+        torches: &[Affine3A],
     ) -> Self {
         // As the lamps come on (`daylight::light_up`), and growing stronger
         // as it gets dark.
@@ -142,12 +150,28 @@ impl Lighting {
         } else {
             Vec::new()
         };
+        let torches = if strength > 0.0 {
+            let near = nearest(
+                torches.iter().map(|at| Vec3::from(at.translation)),
+                ahead,
+                120.0,
+                TORCHES,
+            );
+            torches
+                .iter()
+                .filter(|at| near.contains(&Vec3::from(at.translation)))
+                .map(|at| (Vec3::from(at.translation), forward(at)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             strength,
             lamps,
             windows,
             fire,
             cars,
+            torches,
             bike,
             braking,
         }
@@ -175,6 +199,10 @@ impl Lighting {
                 .cars
                 .get(n)
                 .map(|(at, look)| (*at, down(*look, 0.1), HEADLIGHTS_LM)),
+            Shines::Torch(n) => self
+                .torches
+                .get(n)
+                .map(|(at, look)| (*at, down(*look, 0.4), TORCH_LM)),
             Shines::BikeFront => Some((
                 bike.transform_point3(Vec3::new(0.0, 0.86, -0.56)),
                 down(forward(bike), 0.12),
@@ -212,5 +240,22 @@ mod tests {
         );
         // None too far, however few there are.
         assert_eq!(nearest(spots.into_iter(), Vec3::ZERO, 100.0, 9).len(), 3);
+    }
+
+    #[test]
+    fn a_torch_shines_ahead_of_its_walker_at_night() {
+        let walker = Affine3A::from_rotation_translation(
+            glam::Quat::from_rotation_y(0.5),
+            Vec3::new(10.0, 1.0, -20.0),
+        );
+        let bike = Affine3A::IDENTITY;
+        let lit = Lighting::now(&Daylight::at(1.0), 0.0, None, bike, false, &[], &[walker]);
+        let (at, look, lumens) = lit.wanted(Shines::Torch(0)).unwrap();
+        assert_eq!(at, Vec3::new(10.0, 1.0, -20.0));
+        assert!(look.y < 0.0 && lumens > 0.0);
+        assert!(look.dot(forward(&walker)) > 0.8);
+        assert!(lit.wanted(Shines::Torch(1)).is_none());
+        let day = Lighting::now(&Daylight::at(13.0), 0.0, None, bike, false, &[], &[walker]);
+        assert!(day.wanted(Shines::Torch(0)).is_none());
     }
 }

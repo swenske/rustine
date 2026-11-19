@@ -1,3 +1,2 @@
-More lifelike villages: stone walls, pools, wash houses, wayside crosses, war memorials, town halls with their flags, tennis courts, football pitches and rows of vines; near the road, the trees, the roofs and the banks of sunken lanes are the real ones.
-By the road, mountain pass signs, kilometre markers and cycle route signs. In Spain, houses show their age and their heights.
-Fixed: vineyards drawn as orchards.
+Near the road, the ground is the one the LiDAR sees: sunken lanes and roads cut into a hillside have their banks.
+Chimneys smoke from evening to morning, walkers put up umbrellas in the rain and carry torches at night in the country; showers are shorter, ease off gradually and sometimes leave a rainbow.

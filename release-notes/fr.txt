@@ -1,3 +1,2 @@
-Des villages plus vrais : murs de pierre, piscines, lavoirs, calvaires, monuments aux morts, mairies pavoisées, courts de tennis, terrains de foot et rangs de vigne ; près de la route, les arbres, les toits et les talus des chemins creux sont ceux de la réalité.
-Au bord de la route, les panneaux de col, les bornes kilométriques et ceux des véloroutes. En Espagne, les maisons ont leur âge et leurs hauteurs.
-Corrigé : des vignes dessinées en vergers.
+Près de la route, le sol est celui que voit le LiDAR : les chemins creux et les routes taillées dans la pente ont leurs talus.
+Les cheminées fument du soir au matin, les promeneurs ouvrent leur parapluie sous la pluie et sortent une lampe de poche la nuit dans la campagne ; les averses sont plus courtes, s'arrêtent peu à peu et laissent parfois un arc-en-ciel.

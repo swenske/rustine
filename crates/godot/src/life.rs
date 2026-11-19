@@ -1,5 +1,6 @@
 //! What lives around the road or the track and moves: people out for a
-//! walk or a run, their dogs, the country's cyclists, tractors, flights
+//! walk or a run (under an umbrella when it rains, with a torch out in
+//! the country at night), their dogs, the country's cyclists, tractors, flights
 //! of birds and a bird of prey, rabbits and squirrels that cross, and
 //! what flies across the sky. Where each is is `rustine_game::life`'s to
 //! say, how it moves `rustine_game::motion`'s; here they are drawn from a
@@ -7,7 +8,7 @@
 
 use std::sync::Arc;
 
-use glam::{Quat, Vec3};
+use glam::{Affine3A, Quat, Vec3};
 use godot::builtin::Color;
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
@@ -16,9 +17,10 @@ use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMateria
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
-    Craft, DOG_AHEAD, Dasher, Mover, PAINT, Pen, TRACTORS, WALKER_HALF_M, Watcher, airliner,
-    bird_body, burrow, car, dog_body, dog_legs, eye, eyes_shine, headlamps, leg, light_aircraft,
-    pen, rabbit, rear_lamps, rider_colors, squirrel, strobe, torso, tractor, trail, wing,
+    Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, PAINT, Pen, TORCH_LENS, TRACTORS,
+    WALKER_HALF_M, Watcher, airliner, bird_body, burrow, car, dog_body, dog_legs, eye, eyes_shine,
+    headlamps, holding, leg, light_aircraft, pen, rabbit, rear_lamps, rider_colors, squirrel,
+    strobe, tractor, trail, wing,
 };
 use rustine_game::motion::{
     self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
@@ -31,7 +33,9 @@ use crate::rider::{Body, Rig};
 
 /// The meshes living things are drawn from, made once.
 pub struct Models {
-    walkers: Vec<(Gd<ArrayMesh>, Gd<ArrayMesh>)>,
+    /// Each look's body, holding each of what it may hold
+    /// ([`Holds::ALL`]), and its leg.
+    walkers: Vec<([Gd<ArrayMesh>; 3], Gd<ArrayMesh>)>,
     dogs: Vec<(Gd<ArrayMesh>, Gd<ArrayMesh>)>,
     pub cars: Vec<Gd<ArrayMesh>>,
     pub headlamps: Gd<ArrayMesh>,
@@ -78,7 +82,12 @@ fn solid(draw: &dyn Fn(&mut FlatMesh)) -> Gd<ArrayMesh> {
 impl Models {
     pub fn new(material: &Gd<StandardMaterial3D>) -> Self {
         let walkers = (0..WALKER_LOOKS)
-            .map(|k| (drawn(&|p| torso(p, k)), drawn(&|p| leg(p, k))))
+            .map(|k| {
+                (
+                    Holds::ALL.map(|holds| drawn(&|p| holding(p, k, holds))),
+                    drawn(&|p| leg(p, k)),
+                )
+            })
             .collect();
         // The hand that holds the lead, from where the dog trots.
         let hand = Vec3::new(WALKER_HALF_M - 0.055, 0.85, 0.0) - DOG_AHEAD;
@@ -203,6 +212,16 @@ enum Living {
         root: Gd<Node3D>,
         traveller: Traveller,
         legs: Vec<(Gd<MeshInstance3D>, Swing)>,
+        /// Its body, which of its bodies it is, and all of them.
+        body: Gd<MeshInstance3D>,
+        holds: Holds,
+        bodies: [Gd<ArrayMesh>; 3],
+        afield: bool,
+        runs: bool,
+        /// Its torch's light (a runner's on the forehead), and where it
+        /// shines from while it is lit.
+        lens: Gd<MeshInstance3D>,
+        lit: Option<Affine3A>,
     },
     Cyclist {
         body: Box<Body>,
@@ -247,6 +266,14 @@ enum Living {
 /// further, larger, to stay a few pixels across.
 const EYES_TRUE_M: f32 = 12.0;
 
+/// How large a torch's light is drawn, as a share of the eye's mesh (an
+/// icosahedron 1.9 across its points).
+const LENS: f32 = 0.018;
+/// How dark it is when walkers out in the country light their torches,
+/// and how hard it rains when they put up their umbrellas.
+const TORCHES_FROM_NIGHT: f32 = 0.55;
+const UMBRELLAS_FROM_RAIN: f32 = 0.3;
+
 /// What a ride brought to life.
 pub struct Life {
     pub root: Gd<Node3D>,
@@ -268,6 +295,17 @@ pub struct Eye {
 }
 
 impl Life {
+    /// Where the torches lit shine from, each turned its walker's way.
+    pub fn torches(&self) -> Vec<Affine3A> {
+        self.living
+            .iter()
+            .filter_map(|living| match living {
+                Living::Walker { lit, .. } => *lit,
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What lives along a route (`movers` placed it), and what crosses
     /// its sky (`seed`: the route's own).
     pub fn of(movers: Vec<Mover>, seed: u32, models: &Models) -> Self {
@@ -315,11 +353,13 @@ impl Life {
                 self.root.add_child(&node);
                 self.living.push(Living::ByDay { node, shown: true });
             }
-            Mover::Walker { seed, path } => {
+            Mover::Walker { seed, path, afield } => {
                 let walker = Walker::new(seed, Arc::new(path));
                 let mut root = Node3D::new_alloc();
-                let (body, leg) = &models.walkers[walker.look as usize % models.walkers.len()];
-                part(&mut root, body, material, true);
+                let (bodies, leg) = &models.walkers[walker.look as usize % models.walkers.len()];
+                let body = part(&mut root, &bodies[0], material, true);
+                let mut lens = part(&mut root, &models.eye, &models.lamp.0, false);
+                lens.set_visible(false);
                 let mut legs = Vec::new();
                 for (at, swing) in walker.legs {
                     let mut node = part(&mut root, leg, material, true);
@@ -343,6 +383,13 @@ impl Life {
                     root,
                     traveller: walker.traveller,
                     legs,
+                    body,
+                    holds: Holds::Nothing,
+                    bodies: bodies.clone(),
+                    afield,
+                    runs: walker.runs,
+                    lens,
+                    lit: None,
                 });
             }
             Mover::Cyclist {
@@ -538,12 +585,51 @@ impl Life {
                     root,
                     traveller,
                     legs,
+                    body,
+                    holds,
+                    bodies,
+                    afield,
+                    runs,
+                    lens,
+                    lit,
                 } => {
                     let (at, turn) = traveller.step(dt);
                     root.set_position(vector(at));
                     root.set_quaternion(quaternion(turn));
-                    for (leg, swing) in legs {
+                    for (leg, swing) in legs.iter_mut() {
                         leg.set_quaternion(quaternion(swing.at(t)));
+                    }
+                    // An umbrella when it rains; out in the country at
+                    // night, a torch, and a runner's lamp on its forehead.
+                    let dark = *afield && night >= TORCHES_FROM_NIGHT;
+                    let wanted = if *runs {
+                        Holds::Nothing
+                    } else if rain >= UMBRELLAS_FROM_RAIN {
+                        Holds::Umbrella
+                    } else if dark {
+                        Holds::Torch
+                    } else {
+                        Holds::Nothing
+                    };
+                    if wanted != *holds {
+                        *holds = wanted;
+                        body.set_mesh(&bodies[wanted as usize]);
+                    }
+                    let from = match (dark, *runs, wanted) {
+                        (true, true, _) => Some(HEADLAMP),
+                        (true, false, Holds::Torch) => Some(TORCH_LENS),
+                        _ => None,
+                    };
+                    *lit = from
+                        .map(|from| Affine3A::from_rotation_translation(turn, at + turn * from));
+                    if let Some(from) = from {
+                        // A few pixels across however far, as eyes are.
+                        let far = (eye.at.distance(at) / EYES_TRUE_M).max(1.0);
+                        lens.set_position(vector(from));
+                        lens.set_scale(vector(Vec3::splat(LENS * far)));
+                    }
+                    if lens.is_visible() != from.is_some() {
+                        lens.set_visible(from.is_some());
                     }
                 }
                 Living::Cyclist {

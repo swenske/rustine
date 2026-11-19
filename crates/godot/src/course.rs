@@ -18,6 +18,7 @@ use tracing::info;
 use crate::lap_board::BoardView;
 use crate::life::{Life, Models};
 use crate::sky::Sky;
+use crate::smoke::Smoke;
 use crate::traffic::Traffic;
 use crate::world::{Building, Drawn};
 
@@ -28,6 +29,8 @@ pub struct Course {
     pub life: Life,
     pub traffic: Traffic,
     pub sky: Sky,
+    /// The smoke from its chimneys.
+    pub smoke: Smoke,
     /// The board that says the lap, on a loop.
     pub board: Option<BoardView>,
 }
@@ -89,11 +92,13 @@ impl Placing {
         let life = Life::of(self.movers, self.route.line.len() as u32, models);
         let traffic = Traffic::of(self.network, self.cars, models);
         let sky = Sky::new();
+        let smoke = Smoke::new(self.route.line.len() as u32);
         let mut root = Node3D::new_alloc();
         root.add_child(&drawn.root);
         root.add_child(&life.root);
         root.add_child(&traffic.root);
         root.add_child(&sky.root);
+        root.add_child(&smoke.root);
         let board = LapBoard::of_route(&self.route).map(|board| {
             info!("a lap board: {:?}, at {:.0}", board.kind, board.foot);
             BoardView::new(&board, material)
@@ -108,6 +113,7 @@ impl Placing {
             life,
             traffic,
             sky,
+            smoke,
             board,
         }
     }

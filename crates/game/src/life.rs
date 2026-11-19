@@ -46,6 +46,7 @@ pub const PAINT: [u32; 7] = [
     0xf2f0ea, 0xb9bcc2, 0x4a4e57, 0xb23a3a, 0x3d5f8f, 0x23262b, 0xd9c9a3,
 ];
 pub const TRACTORS: [u32; 3] = [0x3f7d3a, 0xc23b2e, 0x2f5f9e];
+pub const UMBRELLAS: [u32; 6] = [0x1f2126, 0x24365a, 0xb3262b, 0x2f6b3a, 0xe0b422, 0x6a3d7a];
 pub const TYRE: u32 = 0x24262a;
 pub const GLASS: u32 = 0x33414f;
 
@@ -81,6 +82,18 @@ impl Pen<'_> {
     pub(crate) fn tilted(&mut self, center: Vec3, half: Vec3, tilt: Quat, color: [f32; 4]) {
         self.m
             .cuboid(self.at + self.turn * center, half, self.turn * tilt, color);
+    }
+
+    /// A cone standing on `base`, `sides` faces around.
+    pub(crate) fn cone(&mut self, base: Vec3, radius: f32, height: f32, color: [f32; 4]) {
+        self.m
+            .cone(self.at + self.turn * base, radius, height, 8, 0.0, color);
+    }
+
+    /// A beam from one point of the model to another.
+    pub(crate) fn beam(&mut self, from: Vec3, to: Vec3, thickness: f32, color: [f32; 4]) {
+        let (from, to) = (self.at + self.turn * from, self.at + self.turn * to);
+        self.m.beam(from, to, thickness, color);
     }
 
     pub(crate) fn ball(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
@@ -128,14 +141,70 @@ pub const HIP: f32 = 0.82;
 
 /// A person without legs: they come apart, to walk.
 pub fn torso(p: &mut Pen, k: u32) {
+    holding(p, k, Holds::Nothing);
+}
+
+/// What a walker holds up in the left hand (the right one holds the
+/// dog's lead): an umbrella when it rains, a torch out in the country at
+/// night.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    Nothing,
+    Umbrella,
+    Torch,
+}
+
+impl Holds {
+    pub const ALL: [Self; 3] = [Self::Nothing, Self::Umbrella, Self::Torch];
+}
+
+/// Where a walker's torch shines from, and a runner's lamp on the
+/// forehead, in the walker's frame.
+pub const TORCH_LENS: Vec3 = Vec3::new(-0.235, 0.985, -0.455);
+pub const HEADLAMP: Vec3 = Vec3::new(0.0, 1.62, -0.118);
+
+/// A walker's body, holding up what it `holds`.
+pub fn holding(p: &mut Pen, k: u32, holds: Holds) {
     let (coat, skin) = (pick(&COATS, k, 1), pick(&SKIN, k, 2));
     p.block(Vec3::new(0.0, 1.12, 0.0), Vec3::new(0.19, 0.30, 0.11), coat);
     for side in [-1.0, 1.0] {
+        if side < 0.0 && holds != Holds::Nothing {
+            continue;
+        }
         p.block(
             Vec3::new(side * 0.245, 1.10, 0.0),
             Vec3::new(0.05, 0.28, 0.06),
             coat,
         );
+    }
+    if holds != Holds::Nothing {
+        // The upper arm down to the elbow, the forearm up or forward.
+        p.block(
+            Vec3::new(-0.245, 1.25, 0.0),
+            Vec3::new(0.05, 0.14, 0.06),
+            coat,
+        );
+        let elbow = Vec3::new(-0.245, 1.13, 0.0);
+        let hand = if holds == Holds::Umbrella {
+            Vec3::new(-0.2, 1.28, -0.27)
+        } else {
+            Vec3::new(-0.235, 1.02, -0.3)
+        };
+        p.beam(elbow, hand, 0.1, coat);
+        p.ball(hand, 0.05, skin);
+        let dark = rgb(0x2a2a2e);
+        if holds == Holds::Umbrella {
+            let top = Vec3::new(-0.06, 2.14, -0.08);
+            p.beam(hand - Vec3::Y * 0.08, top, 0.025, dark);
+            p.cone(top - Vec3::Y * 0.2, 0.56, 0.22, pick(&UMBRELLAS, k, 5));
+        } else {
+            p.beam(
+                hand + Vec3::new(0.0, 0.0, 0.04),
+                TORCH_LENS + Vec3::new(0.0, 0.005, 0.015),
+                0.05,
+                dark,
+            );
+        }
     }
     p.ball(Vec3::new(0.0, 1.57, 0.0), 0.115, skin);
     // Hair, or a cap.
@@ -1877,8 +1946,9 @@ pub fn rider_colors(k: u32) -> crate::rider::Colors {
 /// its meshes and moves it.
 #[derive(Debug, Clone)]
 pub enum Mover {
-    /// Someone out for a walk, up and down a path, from a number of theirs.
-    Walker { seed: u32, path: Path },
+    /// Someone out for a walk, up and down a path, from a number of theirs;
+    /// `afield`, out in the country (with a torch at night).
+    Walker { seed: u32, path: Path, afield: bool },
     /// A cyclist on a track: how far along it starts, metres, and how fast
     /// it rides, m/s, negative the other way.
     Cyclist {
@@ -2057,11 +2127,20 @@ pub fn movers(route: &Route) -> Vec<Mover> {
     // Where the first of each kind is, kilometres along: to go and look.
     let km = |k: usize| k as f32 * step / 1000.0;
     let (mut first_stroll, mut first_tractor, mut first_squirrel) = (None, None, None);
-    let (mut first_rabbit, mut first_eyes) = (None, None);
+    let (mut first_rabbit, mut first_eyes, mut first_ramble) = (None, None, None);
 
     // People on the paths and the tracks.
+    let line = Line::of(route);
     for (seed, path) in rambles(route, &roadside) {
-        out.push(Mover::Walker { seed, path });
+        let (start, _) = path.sample(0.0);
+        if let Some((_, k, _)) = line.off(start.x, start.z) {
+            first_ramble = Some(first_ramble.map_or(km(k), |first: f32| first.min(km(k))));
+        }
+        out.push(Mover::Walker {
+            seed,
+            path,
+            afield: true,
+        });
         walkers += 1;
     }
 
@@ -2080,7 +2159,11 @@ pub fn movers(route: &Route) -> Vec<Mover> {
 
     // And on the verge where there are houses: a village.
     for (k, seed, path) in strolls(route, &roadside, &built, 34 - walkers) {
-        out.push(Mover::Walker { seed, path });
+        out.push(Mover::Walker {
+            seed,
+            path,
+            afield: false,
+        });
         walkers += 1;
         first_stroll.get_or_insert(km(k));
     }
@@ -2290,7 +2373,8 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         route.name
     );
     info!(
-        "life on {}: {walkers} walkers (in a village from km {first_stroll:.1?}), \
+        "life on {}: {walkers} walkers (on the paths from km {first_ramble:.1?}, in a village \
+         from km {first_stroll:.1?}), \
          {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \
          squirrels (km {first_squirrel:.1?}), {cyclists} cyclists, {raptors} birds of prey, \
          {rabbits} rabbits (km {first_rabbit:.1?}), {eyes} pairs of eyes in the woods (km \

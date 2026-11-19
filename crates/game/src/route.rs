@@ -2362,7 +2362,8 @@ fn ground_of<'a>(g: &'a Grid, road: &'a Corridor) -> impl Fn(f32, f32) -> f32 + 
 /// A building. One whose outline is close to a rectangle is a house of
 /// cards: a box turned like its longest wall, under a roof with two
 /// slopes. One with wings or a yard keeps its outline, under a flat roof.
-/// Close to the road, walls have their windows.
+/// Close to the road, walls have their windows. Returns the top of its
+/// chimney, if it has one (`smoke.rs`).
 pub fn building(
     m: &mut FlatMesh,
     g: &Grid,
@@ -2371,14 +2372,14 @@ pub fn building(
     n: u32,
     close: bool,
     climate: Climate,
-) {
+) -> Option<Vec3> {
     let outline: Vec<Vec2> = b.2.iter().map(|p| Vec2::from(*p)).collect();
     if outline.len() < 3 {
-        return;
+        return None;
     }
     if b.0 == Building::SILO {
         silo(m, g, &outline, b.1);
-        return;
+        return None;
     }
     let count = outline.len();
     let (mut axis, mut longest, mut area) = (Vec2::X, 0.0f32, 0.0f32);
@@ -2400,7 +2401,7 @@ pub fn building(
     }
     let (hu, hv) = ((u[1] - u[0]) / 2.0, (v[1] - v[0]) / 2.0);
     if hu < 0.8 || hv < 0.8 {
-        return;
+        return None;
     }
     let flat = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
     let pick = |colors: &[u32], salt: u32| {
@@ -2640,7 +2641,7 @@ pub fn building(
                 );
             }
         }
-        return;
+        return None;
     }
     let inside = flat(centre, ground + tall / 2.0);
     let low: Vec<Vec3> = corners.iter().map(|c| flat(*c, ground)).collect();
@@ -2684,7 +2685,7 @@ pub fn building(
         }
         let lid: Vec<Vec3> = high.iter().map(|p| *p + Vec3::Y * 0.15).collect();
         m.quad_facing(lid[0], lid[1], lid[2], lid[3], Vec3::Y, roof);
-        return;
+        return None;
     }
     // A hipped roof on many a house built since the fifties: its ridge
     // stops short of the ends, which slope too.
@@ -2725,7 +2726,9 @@ pub fn building(
             Quat::from_rotation_y((-along.y).atan2(along.x)),
             stack,
         );
+        return Some(flat(at, eaves + rise + 1.0));
     }
+    None
 }
 
 /// A silo: a cylinder of concrete as wide as its outline, under a cone.
@@ -2834,12 +2837,18 @@ impl Facade {
 }
 
 pub fn buildings(route: &Route) -> FlatMesh {
+    houses(route).0
+}
+
+/// The buildings, and the tops of their chimneys.
+pub fn houses(route: &Route) -> (FlatMesh, Vec<Vec3>) {
     let near = Nearness::of(route);
     let road = Corridor::of(route);
     let mut m = FlatMesh::new();
+    let mut chimneys = Vec::new();
     for (n, b) in route.buildings.iter().enumerate() {
         let close = b.2.first().is_some_and(|p| near.within(p[0], p[1], 130.0));
-        building(
+        chimneys.extend(building(
             &mut m,
             &route.grid,
             &road,
@@ -2847,9 +2856,9 @@ pub fn buildings(route: &Route) -> FlatMesh {
             n as u32 * 7,
             close,
             route.climate,
-        );
+        ));
     }
-    m
+    (m, chimneys)
 }
 
 /// A lump with twelve faces: the crown of a tree seen from afar.
@@ -3618,6 +3627,8 @@ pub struct World {
     pub glowing: Vec<(FlatMesh, f32)>,
     /// Where the night's lights go (`night.rs`).
     pub nightscape: Nightscape,
+    /// The tops of the chimneys, which smoke now and then (`smoke.rs`).
+    pub chimneys: Vec<Vec3>,
     /// The clouds of every day; brighter than a palette goes, and casting
     /// no shadow.
     pub clouds: FlatMesh,
@@ -3638,7 +3649,7 @@ impl World {
 
     /// The same, as the season has it (`look`).
     pub fn build_in(route: &Route, slabs: bool, look: Look) -> Self {
-        let houses = buildings(route);
+        let (houses, chimneys) = houses(route);
         // Behind a window in five a lamp is lit from the evening, behind
         // one more in three at night: which, by where it is.
         let behind = |corner: Vec3| {
@@ -3692,6 +3703,7 @@ impl World {
                 windows: window_lights,
                 fires: Vec::new(),
             },
+            chimneys,
             clouds: clouds(route),
             more_clouds: [(Layer::More, 0.3), (Layer::Sheet, 0.7)]
                 .into_iter()

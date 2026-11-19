@@ -1,6 +1,7 @@
 //! What is ridden, drawn: the velodrome, or a route's world as
 //! `rustine_game::route::World` makes it.
 
+use glam::Vec3;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
@@ -26,6 +27,8 @@ pub struct Drawn {
     lamp: Option<(Gd<StandardMaterial3D>, f32)>,
     /// Where the night's lights go, on a route.
     pub nightscape: Option<Nightscape>,
+    /// The tops of its chimneys, on a route.
+    pub chimneys: Vec<Vec3>,
 }
 
 impl Drawn {
@@ -47,6 +50,7 @@ impl Drawn {
             cloud_layers: Vec::new(),
             lamp: None,
             nightscape: None,
+            chimneys: Vec::new(),
         }
     }
 }
@@ -149,6 +153,7 @@ impl Building {
             cloud_layers,
             lamp: Some((lamp, strongest)),
             nightscape: Some(world.nightscape),
+            chimneys: world.chimneys,
         }
     }
 }

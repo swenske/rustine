@@ -112,6 +112,8 @@ pub struct Walker {
     /// Each leg: where it hangs from, and how it swings.
     pub legs: [(Vec3, Swing); 2],
     pub dog: Option<Dog>,
+    /// Out for a run: nothing in hand.
+    pub runs: bool,
 }
 
 /// A walker's dog.
@@ -179,6 +181,7 @@ impl Walker {
             traveller,
             legs,
             dog,
+            runs,
         }
     }
 }
@@ -344,6 +347,7 @@ pub fn around_the_velodrome() -> Vec<Mover> {
             movers.push(Mover::Walker {
                 seed: walker + 300,
                 path: path.clone(),
+                afield: false,
             });
         }
     }

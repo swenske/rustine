@@ -155,9 +155,9 @@ pub struct RustineGame {
     together: Option<Together>,
     signs: Signs,
     /// The rain around the camera, and how far it has fallen.
-    rain: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
+    rain: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
     /// The snow, the same way.
-    snow: Option<(Gd<MeshInstance3D>, Gd<StandardMaterial3D>)>,
+    snow: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
     flaked: f32,
     /// What the next ride is in: its weather as it starts and how its
     /// world looks, decided before it loads (snow lies or not).
@@ -293,25 +293,36 @@ impl INode3D for RustineGame {
         self.velodrome = Some((drawn, life));
         self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
         // The rain: streaks in a box around the camera, two boxes high,
-        // which fall through it; painted, in the haze.
+        // which fall through it; painted, in the haze; in layers, fewer
+        // shown as it rains less.
         let mut streaks = painted();
         streaks.set_flag(Flags::DISABLE_FOG, false);
-        let mut rain = MeshInstance3D::new_alloc();
-        rain.set_mesh(&array_mesh(&weather::rain()));
-        rain.set_material_override(&streaks);
-        rain.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-        rain.set_visible(false);
-        self.base_mut().add_child(&rain);
+        let rain: Vec<Gd<MeshInstance3D>> = (0..weather::LAYERS)
+            .map(|layer| {
+                let mut node = MeshInstance3D::new_alloc();
+                node.set_mesh(&array_mesh(&weather::rain(layer)));
+                node.set_material_override(&streaks);
+                node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+                node.set_visible(false);
+                self.base_mut().add_child(&node);
+                node
+            })
+            .collect();
         self.rain = Some((rain, streaks));
         // And in winter the snow: flakes, the same way, falling slowly.
         let mut flakes = painted();
         flakes.set_flag(Flags::DISABLE_FOG, false);
-        let mut snow = MeshInstance3D::new_alloc();
-        snow.set_mesh(&array_mesh(&weather::snow()));
-        snow.set_material_override(&flakes);
-        snow.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-        snow.set_visible(false);
-        self.base_mut().add_child(&snow);
+        let snow: Vec<Gd<MeshInstance3D>> = (0..weather::LAYERS)
+            .map(|layer| {
+                let mut node = MeshInstance3D::new_alloc();
+                node.set_mesh(&array_mesh(&weather::snow(layer)));
+                node.set_material_override(&flakes);
+                node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+                node.set_visible(false);
+                self.base_mut().add_child(&node);
+                node
+            })
+            .collect();
         self.snow = Some((snow, flakes));
         let look = self.config.appearance.unwrap_or_default();
         let body = Body::new(&Colors::from(&look), &material);
@@ -740,6 +751,14 @@ impl INode3D for RustineGame {
         if let Some(course) = &mut self.course {
             course.drawn.show(night, conditions.cover, dim);
             course.sky.carry(pose.position);
+            course.smoke.step(
+                &course.drawn.chimneys,
+                pose.position,
+                self.clock.hour,
+                self.clock.season,
+                dim,
+                dt,
+            );
         }
         // The light and the sky, the hour's, twice a second.
         self.since_painted += dt;
@@ -751,6 +770,9 @@ impl INode3D for RustineGame {
             }
             if let Some(course) = &mut self.course {
                 course.sky.paint(&daylight, painted_dim(&daylight));
+                course
+                    .sky
+                    .rainbow(self.weather.rainbow(), daylight.sun, painted_dim(&daylight));
             }
         }
         let rig = Rig {
@@ -795,6 +817,11 @@ impl INode3D for RustineGame {
                 .as_ref()
                 .map(|course| course.traffic.placed())
                 .unwrap_or_default();
+            let torches = self
+                .course
+                .as_ref()
+                .map(|course| course.life.torches())
+                .unwrap_or_default();
             let lighting = Lighting::now(
                 &self.clock.daylight(),
                 conditions.grey,
@@ -804,6 +831,7 @@ impl INode3D for RustineGame {
                 placed(position, rotation),
                 braking,
                 &cars,
+                &torches,
             );
             lights.place(&lighting);
         }
@@ -877,27 +905,37 @@ impl INode3D for RustineGame {
         self.eye = Some(eye);
         self.fallen = (self.fallen + dt * RAIN_FALLS) % RAIN_BOX.y;
         if let Some((rain, streaks)) = &mut self.rain {
-            let shown = conditions.rain > 0.4;
-            if rain.is_visible() != shown {
-                rain.set_visible(shown);
+            let falling = weather::falling(conditions.rain);
+            for (layer, node) in rain.iter_mut().enumerate() {
+                let shown = layer < falling;
+                if node.is_visible() != shown {
+                    node.set_visible(shown);
+                }
+                // Two boxes high, the lower one around the camera, falling
+                // by one box and again.
+                if shown {
+                    node.set_position(vector(eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.fallen)));
+                }
             }
-            // Two boxes high, the lower one around the camera, falling by
-            // one box and again.
-            rain.set_position(vector(eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.fallen)));
             streaks.set_albedo(Color::from_rgb(dim, dim, dim));
         }
         self.flaked = (self.flaked + dt * SNOW_FALLS) % RAIN_BOX.y;
         if let Some((snow, flakes)) = &mut self.snow {
-            let shown = conditions.snow > 0.4;
-            if snow.is_visible() != shown {
-                snow.set_visible(shown);
-            }
+            let falling = weather::falling(conditions.snow);
             // Drifting a little as it falls.
             let drift =
                 Vec3::new((self.seconds * 0.4).sin(), 0.0, (self.seconds * 0.3).cos()) * 0.8;
-            snow.set_position(vector(
-                eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.flaked) + drift,
-            ));
+            for (layer, node) in snow.iter_mut().enumerate() {
+                let shown = layer < falling;
+                if node.is_visible() != shown {
+                    node.set_visible(shown);
+                }
+                if shown {
+                    node.set_position(vector(
+                        eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.flaked) + drift,
+                    ));
+                }
+            }
             flakes.set_albedo(Color::from_rgb(dim, dim, dim));
         }
         if let Some(light) = &mut self.light {

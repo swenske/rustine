@@ -1,15 +1,19 @@
 //! The weather: fine, hazy, overcast, foggy, rainy, or in winter snowy.
 //!
 //! A ride's weather is drawn when it starts, then changes now and then
-//! (every fifteen to thirty minutes of riding; a shower lasts five to
-//! ten), going from one to the next over a minute; the settings can hold
-//! it to one. Elsewhere (the menus)
-//! it is fine.
+//! (every fifteen to thirty minutes of riding), going from one to the
+//! next over a minute; the settings can hold it to one. A shower is
+//! shorter: five minutes at most from its first drops to its last, the
+//! rain thinning out over its last minute and a half; when the sun comes
+//! out after it, a rainbow stands opposite the sun for a while
+//! ([`Weather::rainbow`], `rainbow.rs`). Elsewhere (the menus) it is
+//! fine.
 //!
 //! What it changes, blended: how much of the sun gets through, how grey
 //! the sky is, how many clouds there are (more layers of them shown), how
 //! far one sees through the haze, the light around, and the rain, a
-//! curtain of streaks around the camera. `daylight.rs` puts it together
+//! curtain of streaks around the camera, as many of its layers shown as
+//! it rains hard ([`falling`]). `daylight.rs` puts it together
 //! with the hour.
 //!
 //! As with the hour, nothing here changes a material: where rays are
@@ -79,14 +83,16 @@ impl Kind {
     }
 
     /// Where the weather may go from here: fine weather does not turn to
-    /// rain at once, nor fog to fine.
+    /// rain at once, nor fog to fine; after a shower the sky clears, or
+    /// stays grey.
     pub fn next(self, roll: f32) -> Self {
         let choices: &[Self] = match self {
             Self::Fine => &[Self::Hazy, Self::Hazy, Self::Fog],
             Self::Hazy => &[Self::Fine, Self::Overcast, Self::Fine],
             Self::Overcast => &[Self::Rain, Self::Hazy, Self::Rain],
             Self::Fog => &[Self::Hazy, Self::Overcast, Self::Hazy],
-            Self::Rain | Self::Snow => &[Self::Overcast, Self::Overcast, Self::Hazy],
+            Self::Rain => &[Self::Overcast, Self::Hazy, Self::Fine],
+            Self::Snow => &[Self::Overcast, Self::Overcast, Self::Hazy],
         };
         choices[((roll * choices.len() as f32) as usize).min(choices.len() - 1)]
     }
@@ -103,12 +109,28 @@ impl Kind {
     }
 
     /// How long it holds, seconds of riding, at least and at most: a
-    /// shower is shorter than the rest.
+    /// shower is shorter than the rest (with the minute it comes in and the
+    /// minute and a half it goes out over, it falls five minutes at most).
     pub fn holds(self) -> (f32, f32) {
         match self {
-            Self::Rain | Self::Snow => (5.0 * 60.0, 10.0 * 60.0),
+            Self::Rain | Self::Snow => (90.0, 150.0),
             _ => (15.0 * 60.0, 30.0 * 60.0),
         }
+    }
+
+    /// How long it takes to turn from this weather to the next, seconds:
+    /// what falls thins out more slowly.
+    pub fn turns_s(self) -> f32 {
+        match self {
+            Self::Rain | Self::Snow => 90.0,
+            _ => TURNS_S,
+        }
+    }
+
+    /// Whether the sun gets through it, after a shower: what a rainbow
+    /// needs.
+    fn sunny(self) -> bool {
+        matches!(self, Self::Fine | Self::Hazy)
     }
 
     pub fn from_choice(choice: WeatherChoice) -> Option<Self> {
@@ -182,8 +204,23 @@ impl Conditions {
     }
 }
 
-/// How long the weather takes to turn, seconds.
+/// How long the weather takes to turn, seconds, but from a shower.
 const TURNS_S: f32 = 60.0;
+
+/// How long a rainbow stays once the shower is over, seconds: whole, then
+/// fading out.
+const RAINBOW_STAYS_S: (f32, f32) = (60.0, 120.0);
+
+/// How many layers the rain's (and the snow's) streaks are drawn in: as
+/// it rains less, fewer are shown.
+pub const LAYERS: usize = 5;
+
+/// How many of the `LAYERS` show for rain (or snow) this hard, 0 to 1.
+pub fn falling(amount: f32) -> usize {
+    (0..LAYERS)
+        .filter(|&n| amount > 0.04 + 0.19 * n as f32)
+        .count()
+}
 
 /// The weather now.
 #[derive(Debug, Clone, Copy)]
@@ -198,6 +235,8 @@ pub struct Weather {
     pub conditions: Conditions,
     /// What falls is snow in winter.
     pub season: Season,
+    /// Seconds since a shower gave way to the sun, for a while after.
+    pub cleared_s: Option<f32>,
 }
 
 impl Default for Weather {
@@ -215,6 +254,7 @@ impl Weather {
             roll,
             conditions: kind.conditions(),
             season: Season::Summer,
+            cleared_s: None,
         }
     }
 
@@ -247,10 +287,17 @@ impl Weather {
     /// Moves the weather on by `dt` seconds of riding: it holds, then
     /// turns to the next.
     pub fn tick(&mut self, dt: f32) {
+        self.cleared_s = self
+            .cleared_s
+            .map(|s| s + dt)
+            .filter(|s| *s < RAINBOW_STAYS_S.1);
         match self.turning {
             Some((to, t)) => {
-                let t = t + dt / TURNS_S;
+                let t = t + dt / self.kind.turns_s();
                 if t >= 1.0 {
+                    if self.kind == Kind::Rain && to.sunny() {
+                        self.cleared_s = Some(0.0);
+                    }
                     self.kind = to;
                     self.turning = None;
                     self.roll = self.roll.wrapping_add(1);
@@ -271,6 +318,23 @@ impl Weather {
             Some((to, t)) => self.kind.conditions().blend(to.conditions(), t),
             None => self.kind.conditions(),
         };
+    }
+
+    /// How much of a rainbow there is, 0 to 1, as far as the weather goes
+    /// (`rainbow::seen` says how much the sun allows): as a shower gives
+    /// way to the sun, the rain thinning out, and for a while after.
+    pub fn rainbow(&self) -> f32 {
+        let ease = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        match (self.turning, self.cleared_s) {
+            (Some((to, t)), _) if self.kind == Kind::Rain && to.sunny() => ease((t - 0.4) / 0.35),
+            (None, Some(s)) => {
+                1.0 - ease((s - RAINBOW_STAYS_S.0) / (RAINBOW_STAYS_S.1 - RAINBOW_STAYS_S.0))
+            }
+            _ => 0.0,
+        }
     }
 }
 
@@ -305,11 +369,12 @@ pub const RAIN_FALLS: f32 = 9.0;
 pub const SNOW_FLAKES: u32 = 2200;
 pub const SNOW_FALLS: f32 = 1.1;
 
-/// Flakes of snow: small white squares, every way, in the rain's box.
-pub fn snow() -> FlatMesh {
+/// Flakes of snow: small white squares, every way, in the rain's box; one
+/// of the `LAYERS` of them.
+pub fn snow(layer: usize) -> FlatMesh {
     let mut m = FlatMesh::new();
     let color = rgb(0xf4f6f8);
-    for n in 0..SNOW_FLAKES {
+    for n in (0..SNOW_FLAKES).filter(|n| *n as usize % LAYERS == layer) {
         let at = Vec3::new(
             (dice(n, 111) - 0.5) * RAIN_BOX.x,
             dice(n, 112) * RAIN_BOX.y * 2.0,
@@ -330,10 +395,11 @@ pub fn snow() -> FlatMesh {
     m
 }
 
-pub fn rain() -> FlatMesh {
+/// The rain's streaks, one of the `LAYERS` of them.
+pub fn rain(layer: usize) -> FlatMesh {
     let mut m = FlatMesh::new();
     let color = rgb(0xb9c3cf);
-    for n in 0..RAIN_STREAKS {
+    for n in (0..RAIN_STREAKS).filter(|n| *n as usize % LAYERS == layer) {
         let at = Vec3::new(
             (dice(n, 101) - 0.5) * RAIN_BOX.x,
             dice(n, 102) * RAIN_BOX.y * 2.0,
@@ -396,21 +462,83 @@ mod tests {
         assert!(weather.turning.is_none());
     }
 
+    /// From grey weather into a shower and out of it, a second at a time:
+    /// the weather each second for twelve minutes, before any other
+    /// weather turns.
+    fn a_shower(roll: u32) -> Vec<Weather> {
+        let mut weather = Weather::of(Kind::Overcast, roll);
+        weather.turning = Some((Kind::Rain, 0.0));
+        (0..12 * 60)
+            .map(|_| {
+                weather.tick(1.0);
+                weather
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_shower_lasts_five_to_ten_minutes() {
-        for roll in 0..200 {
-            let shower = Weather::of(Kind::Rain, roll).left_s;
-            assert!((300.0..=600.0).contains(&shower), "{shower}");
-        }
-        // And when the weather turns to rain, it is as short.
-        let mut weather = Weather::of(Kind::Overcast, 1);
-        while weather.kind != Kind::Rain {
-            weather.tick(30.0);
-            if weather.turning.is_some_and(|(to, _)| to != Kind::Rain) {
-                weather = Weather::of(Kind::Overcast, weather.roll.wrapping_add(7));
+    fn a_shower_falls_five_minutes_at_most_and_thins_out() {
+        for roll in 0..60 {
+            let seconds = a_shower(roll);
+            let wet: Vec<usize> = (0..seconds.len())
+                .filter(|&s| falling(seconds[s].conditions.rain) > 0)
+                .collect();
+            let (first, last) = (wet[0], *wet.last().unwrap());
+            // Once, from the first drops to the last.
+            assert_eq!(wet.len(), last - first + 1);
+            assert!((200..=300).contains(&(last - first)), "{}", last - first);
+            // Hard, then less and less: every layer goes, one after the
+            // other, never back.
+            let going: Vec<usize> = seconds[first..=last + 1]
+                .iter()
+                .map(|w| falling(w.conditions.rain))
+                .skip_while(|n| *n < LAYERS)
+                .collect();
+            assert!(going.windows(2).all(|pair| pair[1] <= pair[0]));
+            for n in 0..LAYERS {
+                assert!(going.contains(&n), "{n} layers never shown");
             }
         }
-        assert!(weather.left_s <= 600.0, "{}", weather.left_s);
+        assert_eq!(falling(0.0), 0);
+        assert_eq!(falling(1.0), LAYERS);
+        let shown: usize = (0..LAYERS).map(|n| rain(n).triangle_count()).sum();
+        // Every streak in one of them: two quads, both faces.
+        assert_eq!(shown, RAIN_STREAKS as usize * 8);
+    }
+
+    #[test]
+    fn a_rainbow_when_the_sun_comes_out_after_a_shower() {
+        let mut seen_one = false;
+        for roll in 0..40 {
+            let seconds = a_shower(roll);
+            // What the shower gave way to.
+            let rained = seconds.iter().position(|w| w.kind == Kind::Rain).unwrap();
+            let after = seconds[rained..]
+                .iter()
+                .find(|w| w.kind != Kind::Rain)
+                .map(|w| w.kind);
+            let bows: Vec<f32> = seconds.iter().map(Weather::rainbow).collect();
+            let most = bows.iter().copied().fold(0.0, f32::max);
+            match after {
+                Some(Kind::Fine | Kind::Hazy) => {
+                    seen_one = true;
+                    assert!(most > 0.99);
+                    // It shows while the last drops fall, and is gone two
+                    // minutes after.
+                    let from = bows.iter().position(|b| *b > 0.0).unwrap();
+                    assert!(falling(seconds[from].conditions.rain) > 0);
+                    let to = bows.iter().rposition(|b| *b > 0.0).unwrap();
+                    let dry = seconds
+                        .iter()
+                        .rposition(|w| falling(w.conditions.rain) > 0)
+                        .unwrap();
+                    assert!((60..=150).contains(&(to - dry)), "{}", to - dry);
+                }
+                _ => assert_eq!(most, 0.0),
+            }
+        }
+        assert!(seen_one);
+        assert_eq!(Weather::of(Kind::Fine, 3).rainbow(), 0.0);
     }
 
     #[test]
@@ -430,9 +558,9 @@ mod tests {
             Weather::starting(Some(Kind::Snow), 3, Season::Summer).kind,
             Kind::Snow
         );
-        assert!(Weather::of(Kind::Snow, 5).left_s <= 600.0);
+        assert!(Weather::of(Kind::Snow, 5).left_s <= 150.0);
         assert!(Kind::Snow.conditions().snow > 0.9 && Kind::Snow.conditions().rain == 0.0);
-        assert!(snow().triangle_count() > 1000);
+        assert!(snow(0).triangle_count() > 300);
     }
 
     #[test]
