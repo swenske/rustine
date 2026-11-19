@@ -1,1 +1,1 @@
-Near the road, the ground is drawn far more finely, from the LiDAR: banks right beside the verge, ditches, roads on embankments and hedges on their banks.
+Near the road, the ground is drawn far more finely: in France from the LiDAR (banks right beside the verge, ditches, roads on embankments, hedges on their banks), in Spain with the real slopes beside mountain roads.

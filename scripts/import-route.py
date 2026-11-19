@@ -2597,7 +2597,8 @@ sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.s
 # The grid's cells of 10 m blur the ground beside the road (a bank, a ditch, a road on a dike), and the bench under
 # the road levels it. Where the LiDAR HD has flown, the cells within FINE_FAR of the road are cut into squares of
 # 5 m, those within FINE_NEAR into squares of 2.5 m, at the height of the LiDAR's ground (the median of nine of its
-# pixels); near the road, that ground moves with the road as the route has it smoothed against the road as the
+# pixels). Where no LiDAR's ground is served (Spain), all of them into squares of 5 m at the relief's height, which
+# says no finer: no bench beside a mountain road, its slopes up and down as they are. Near the road, that ground moves with the road as the route has it smoothed against the road as the
 # LiDAR saw it (no more than ROAD_MOVED), so that what lay level with the road still does. The nodes on a side
 # shared with a cell that is not cut (water, where the LiDAR has not flown, beyond FINE_FAR) are the grid's, the
 # middles of a side shared by a cell of 2.5 m and one of 5 m lie between its ends: the ground has no cracks. The
@@ -2618,24 +2619,28 @@ def coarse_game(x, z):
 def fine_ground():
     """The cells cut ({cell: squares each way}) and the height of each node of the finest lattice they use, by its
     indices from the grid's north-west corner, metres above BASE."""
-    if not hasattr(SRC, "lidar_ground"): return {}, {}
+    lidar = hasattr(SRC, "lidar_ground")
     per = int(round(CELL / FINE_EVERY))
-    # How far the route's road was moved from the LiDAR's, along it.
+    near = per if lidar else per // 2                # the relief's pixels of 5 m say no finer
+    def point(x, z):
+        """The ground at (x, z), metres: the LiDAR's, else the relief's."""
+        return lidar_ground_at(x, z) if lidar else sample(MNT, x, z)
+    # How far the route's road was moved from the one the ground has, along it.
     moved = [None] * count_pts
     for i, (x, z) in enumerate(pts):
         if bridge_at[i] is not None or i in level_at: continue
         (a, b) = next(beside(i))
         dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
         l = math.hypot(dx, dz) or 1.0
-        real = median_seen([lidar_ground_at(x - dz / l * o, z + dx / l * o) for o in (-1.0, 0.0, 1.0)])
+        real = median_seen([point(x - dz / l * o, z + dx / l * o) for o in (-1.0, 0.0, 1.0)])
         if real is not None and abs(ys[i] - real) <= ROAD_MOVED: moved[i] = ys[i] - real
     moved = [median_seen([moved[wrap(i + o)] for o in range(-3, 4)]) or 0.0 for i in range(count_pts)]
     seen_at = {}
     def seen(I, J):
-        """The LiDAR's ground at node (I, J) of the finest lattice, above BASE."""
+        """The ground at node (I, J) of the finest lattice, above BASE."""
         if (I, J) not in seen_at:
             x, z = X0 + I * FINE_EVERY, Z0 + J * FINE_EVERY
-            v = median_seen([lidar_ground_at(x + a, z + b) for a in (-1.0, 0.0, 1.0) for b in (-1.0, 0.0, 1.0)])
+            v = median_seen([point(x + a, z + b) for a in (-1.0, 0.0, 1.0) for b in (-1.0, 0.0, 1.0)]) if lidar else point(x, z)
             seen_at[(I, J)] = None if v is None else v - BASE
         return seen_at[(I, J)]
     steps = {}
@@ -2643,7 +2648,7 @@ def fine_ground():
         if cover[j * NX + i] == WATER: continue
         d, _ = route_distance(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL, 3)
         if d > FINE_FAR: continue
-        s = per if d <= FINE_NEAR else per // 2
+        s = near if d <= FINE_NEAR else per // 2
         if all(seen(i * per + a * (per // s), j * per + b * (per // s)) is not None for a in range(s + 1) for b in range(s + 1)):
             steps[j * NX + i] = s
     lattice = {}

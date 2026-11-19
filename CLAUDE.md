@@ -118,7 +118,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   50 m of the road the ground is finer (`grid.fine`, `crates/world`'s
   `fine.rs`; a game that does not read it has the grid's): the cells
   cut in squares of 2.5 m (within 25 m) or 5 m, at the height of the
-  LiDAR's ground, moved near the road by as much as the route's road
+  LiDAR's ground (in Spain, where none is served, all in squares of 5 m
+  at the relief's: no bench beside a mountain road), moved near the road by as much as the route's road
   was against the LiDAR's (1.5 m at most, so that what lay level with
   the road still does); a node on a side shared with a cell not cut
   (water, not flown) is the grid's, the middle of one shared by a cell

@@ -1,1 +1,1 @@
-Près de la route, le sol est dessiné bien plus finement, d'après le LiDAR : talus au ras de l'accotement, fossés, routes sur remblai et haies sur leur talus.
+Près de la route, le sol est dessiné bien plus finement : en France d'après le LiDAR (talus au ras de l'accotement, fossés, routes sur remblai, haies sur leur talus), en Espagne avec les vraies pentes au bord des routes de montagne.

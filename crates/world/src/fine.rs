@@ -1,7 +1,8 @@
 //! The ground near the road, finer than the grid (the file's `grid.fine`):
 //! the cells of the grid within some fifty metres of the road, each cut
 //! into squares of 2.5 m (within some twenty-five) or of 5 m, at the
-//! heights the LiDAR's ground has there. A cell that is not cut is the
+//! heights the LiDAR's ground has there (where there is none, as in
+//! Spain, in squares of 5 m at the relief's). A cell that is not cut is the
 //! grid's, and the nodes on its sides are the grid's in the cells beside
 //! it too (as are the middles of a side shared by a cell cut in squares
 //! of 2.5 m and one cut in squares of 5 m): the ground has no cracks.
