@@ -1,1 +1,1 @@
-Behoben: Die neue Bremsen-Option (Einstellungen > Rollentrainer) trägt den roten Punkt für Neues.
+Behoben: Die Route des Crêtes und jede Runde, die auf einer zweispurigen Straße beginnt, lädt wieder.

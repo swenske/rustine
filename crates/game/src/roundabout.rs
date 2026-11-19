@@ -545,6 +545,17 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_whose_road_has_two_lanes_where_it_starts_is_drawn() {
+        // The point after a loop's last is its first: none beyond (0.45.0
+        // read one there, and the Route des Crêtes did not load).
+        let mut route = round_one();
+        route.closed = true;
+        assert!(road(&route).triangle_count() > 0);
+        route.roundabouts.clear();
+        assert!(road(&route).triangle_count() > 0);
+    }
+
+    #[test]
     fn a_file_without_roundabouts_draws_none() {
         let mut route = round_one();
         route.roundabouts.clear();

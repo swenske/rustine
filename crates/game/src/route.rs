@@ -1674,7 +1674,9 @@ pub fn road(route: &Route) -> FlatMesh {
     // A dash every three points; none round a roundabout, whose ring
     // goes one way.
     let ringed = |k: usize| {
-        let p = Vec2::new(route.line[k][0], route.line[k][1]);
+        // Round a loop, its last point's next is its first.
+        let p = route.line[k % route.line.len()];
+        let p = Vec2::new(p[0], p[1]);
         route.roundabouts.iter().any(|ring| {
             (p.distance(Vec2::from(ring.middle)) - ring.radius).abs() < ring.width / 2.0 + 1.0
         })

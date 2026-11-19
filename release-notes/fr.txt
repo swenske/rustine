@@ -1,1 +1,1 @@
-Corrigé : la nouvelle option des freins (Paramètres > Home-trainer) porte la pastille rouge des nouveautés.
+Corrigé : la Route des Crêtes, et toute boucle qui part d'une route à deux voies, se charge de nouveau.

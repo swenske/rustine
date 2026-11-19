@@ -1,1 +1,1 @@
-Fixed: the new brakes option (Settings > Trainer) carries the red dot of what is new.
+Fixed: the Route des Crêtes, and any loop that starts on a two-lane road, loads again.
