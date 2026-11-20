@@ -10,8 +10,8 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use rustine_net::api::{
-    AccountState, AccountStatus, ErrorCode, ForgotRequest, RegisterRequest, Registration,
-    ResendRequest, ResetRequest, TokenRequest,
+    AccountState, AccountStatus, ErrorCode, ForgotRequest, MAX_NAME_CHARS, RegisterRequest,
+    Registration, ResendRequest, ResetRequest, TokenRequest, short_name,
 };
 use rustine_net::rules;
 
@@ -56,7 +56,23 @@ pub async fn register(
     let username = username(&req.username)?;
     password(&req.password)?;
     let address = email(&req.email)?;
-    let display_name = display_name(req.display_name.as_deref(), &username);
+    // Names said: the name others see is made of them, unless one is
+    // given; a game before 0.50 says none.
+    let names = match (req.first_name.as_deref(), req.last_name.as_deref()) {
+        (None, None) => None,
+        (first, last) => Some(
+            clean(first, MAX_NAME_CHARS)
+                .zip(clean(last, MAX_NAME_CHARS))
+                .ok_or_else(|| {
+                    ApiError::bad_request(ErrorCode::InvalidProfile, "a first and a last name")
+                })?,
+        ),
+    };
+    let display_name = match (&names, clean(req.display_name.as_deref(), MAX_NAME_CHARS)) {
+        (_, Some(given)) => given,
+        (Some((first, last)), None) => short_name(first, last),
+        (None, None) => display_name(None, &username),
+    };
     let message = clean(req.message.as_deref(), rules::MESSAGE_MAX_CHARS);
 
     // Hashed whatever comes next, so that every answer takes as long.
@@ -98,6 +114,9 @@ pub async fn register(
                     lang,
                 },
             )?;
+            if let Some((first, last)) = &names {
+                db::set_names(&conn, user.id, first, last)?;
+            }
             // What the player lets their game tell, from the start.
             if let Some(consent) = req.telemetry.filter(|consent| consent.any()) {
                 db::set_consent(&conn, user.id, consent)?;

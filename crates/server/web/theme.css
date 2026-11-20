@@ -497,3 +497,12 @@ label.tick input {
   width: auto;
   margin: 0;
 }
+
+/* A member's picture, on the admin page. */
+img.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 10px;
+}

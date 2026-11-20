@@ -105,6 +105,9 @@ impl ApiError {
                     t("error.missing_permission").to_string()
                 }
                 (Some(ErrorCode::NotLinked), _) => t("error.not_linked").to_string(),
+                (Some(ErrorCode::InvalidProfile), _) => t("error.invalid_profile").to_string(),
+                (Some(ErrorCode::TooSoon), _) => t("error.too_soon").to_string(),
+                (Some(ErrorCode::InvalidAvatar), _) => t("error.invalid_avatar").to_string(),
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
                 _ => tr!("error.refused", message = message),
             },
@@ -301,6 +304,65 @@ impl Client {
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
+    }
+
+    /// The player's picture, a PNG the game made: who they are now.
+    pub fn put_avatar(&self, token: &str, png: Vec<u8>) -> Result<UserInfo, ApiError> {
+        let resp = self
+            .agent
+            .put(&self.url("/me/avatar"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "image/png")
+            .header("Accept-Language", language().code())
+            .send(&png[..])
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// The player no longer has a picture.
+    pub fn delete_avatar(&self, token: &str) -> Result<UserInfo, ApiError> {
+        let resp = self
+            .agent
+            .delete(&self.url("/me/avatar"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept-Language", language().code())
+            .call()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// A rider's picture: none when they have none.
+    pub fn avatar(&self, token: &str, username: &str) -> Result<Option<Vec<u8>>, ApiError> {
+        let mut resp = self
+            .agent
+            .get(&self.url(&format!("/riders/{username}/avatar")))
+            .header("Authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        match resp.status().as_u16() {
+            404 => Ok(None),
+            status if (200..300).contains(&status) => resp
+                .body_mut()
+                .with_config()
+                .limit(rustine_net::api::MAX_AVATAR_BYTES as u64)
+                .read_to_vec()
+                .map(Some)
+                .map_err(|e| ApiError::Network(e.to_string())),
+            status => Err(ApiError::Refused {
+                status,
+                code: None,
+                message: String::new(),
+            }),
+        }
+    }
+
+    /// A rider as members see them on their card.
+    pub fn rider_card(
+        &self,
+        token: &str,
+        username: &str,
+    ) -> Result<rustine_net::social::RiderCard, ApiError> {
+        self.get(&format!("/riders/{username}"), Some(token))
     }
 
     /// The instances this server's directory lists, if it keeps one.

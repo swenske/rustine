@@ -274,6 +274,30 @@ pub fn register(context: &Context, actions: &Actions) -> Panel {
         t("register.username_hint"),
         None,
     );
+    // The person's names, where the server keeps profiles: the name
+    // others see is made of them unless one is given.
+    if m.names_asked() {
+        let mut names = super::super::ui::row();
+        names.add_theme_constant_override("separation", 12);
+        for (field, label, value) in [
+            (
+                Field::FirstName,
+                t("profile.first_name"),
+                &m.profile.first_name,
+            ),
+            (
+                Field::LastName,
+                t("profile.last_name"),
+                &m.profile.last_name,
+            ),
+        ] {
+            let mut half = super::super::ui::column(4);
+            half.set_h_size_flags(godot::classes::control::SizeFlags::EXPAND_FILL);
+            input(&mut half, actions, field, label, value, false, "", None);
+            names.add_child(&half);
+        }
+        b.add_child(&names);
+    }
     input(
         b,
         actions,
@@ -281,7 +305,11 @@ pub fn register(context: &Context, actions: &Actions) -> Panel {
         t("common.display_name_optional"),
         &m.display_name,
         false,
-        t("register.display_name_hint"),
+        if m.names_asked() {
+            t("register.display_name_from_names")
+        } else {
+            t("register.display_name_hint")
+        },
         None,
     );
     input(

@@ -45,6 +45,12 @@ pub enum Field {
     Feedback,
     /// The name of a route proposed.
     ProposalName,
+    /// The profile's (the names also on the form to ask for an account).
+    FirstName,
+    LastName,
+    ProfileName,
+    Region,
+    StravaUrl,
 }
 
 /// What the player did on a card.
@@ -119,6 +125,17 @@ pub enum Action {
     MailNews(bool),
     SaveLocker,
     BackToMenu,
+    /// The profile: the page, keep it, a picture to choose (the window,
+    /// then the file chosen) or none.
+    OpenProfile,
+    SaveProfile,
+    ChooseAvatar,
+    AvatarFile(PathBuf),
+    RemoveAvatar,
+    /// A rider's card, over the page; closed; their page at Strava.
+    Card(String),
+    CloseCard,
+    OpenStrava(String),
     /// The settings: a page, a change, Strava, back.
     Tab(Tab),
     Change(Change),

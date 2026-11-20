@@ -72,6 +72,11 @@ pub fn number(value: f64, decimals: usize) -> String {
     language().number(value, decimals)
 }
 
+/// A whole number in the player's language, its thousands apart.
+pub fn whole(value: f64) -> String {
+    language().whole(value)
+}
+
 /// The name of a country, from its code (`FR`): none for a code the
 /// game does not know.
 pub fn country(code: &str) -> Option<&'static str> {

@@ -160,7 +160,38 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
     // the rest (the space before the administration and the settings
     // stays the one that gives way).
     let who = m.who(context.config);
-    if !who.is_empty() {
+    if !who.is_empty() && m.takes_profiles() {
+        // Their picture and name: the way to their profile, with a red
+        // dot while their names are not said.
+        if let Some(user) = &m.user {
+            bar.add_child(&super::avatar::avatar(
+                context,
+                &user.username,
+                &user.display_name,
+                30.0,
+            ));
+        }
+        // Their name, short: the bar has room for little.
+        let name = m
+            .user
+            .as_ref()
+            .map_or(who.clone(), |user| user.display_name.clone());
+        let mut b = tab_like(
+            &short(&name, NAME_CHARS),
+            m.screen == Screen::Profile,
+            actions,
+            Action::OpenProfile,
+        );
+        b.set_tooltip_text(&if m.profile_missing() {
+            format!("{who}\n{}", t("profile.missing"))
+        } else {
+            who.clone()
+        });
+        if m.profile_missing() || news::on(context.config, Screen::Profile) {
+            pin_badge(&mut b, None);
+        }
+        bar.add_child(&b);
+    } else if !who.is_empty() {
         let mut label = word(&short(&who, WHO_CHARS), 15, SOFT);
         label.set_tooltip_text(&who);
         label.set_mouse_filter(MouseFilter::PASS);
@@ -177,6 +208,8 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
 
 /// As many letters of who is logged in as the bar shows.
 const WHO_CHARS: usize = 26;
+/// As many of their name, where it is the way to their profile.
+const NAME_CHARS: usize = 18;
 
 /// `words`, cut to `most` letters, an ellipsis where they were cut.
 fn short(words: &str, most: usize) -> String {

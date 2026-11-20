@@ -12,6 +12,7 @@ pub mod feedback;
 pub mod locker;
 pub mod people;
 pub mod privacy;
+pub mod profile;
 pub mod proposals;
 pub mod rides;
 pub mod routes;
@@ -76,8 +77,11 @@ pub enum Screen {
     /// The riders of the server: who the player follows, who follows
     /// them, and the latest rides of those followed.
     People,
-    /// The Vestiaire: the rider's colours and the cyclist's weight.
+    /// The Vestiaire: the rider's colours.
     Locker,
+    /// Who the rider is: their names, picture, country, weight
+    /// (`profile.rs`).
+    Profile,
     /// One of the rider's rides, looked at closely.
     Activity,
     /// Where rides go on to: Strava, and what they say.
@@ -145,6 +149,10 @@ pub enum Reply {
     Board(String, Result<rustine_net::routes::Board, ApiError>),
     /// What all the members rode.
     Stats(Result<rustine_net::api::ServerStats, ApiError>),
+    /// A rider's picture, by their user name: none when they have none.
+    Avatar(String, Result<Option<Vec<u8>>, ApiError>),
+    /// A rider's card, by their user name.
+    Card(String, Result<rustine_net::social::RiderCard, ApiError>),
     /// What a route's riders think of it, once the player gave stars.
     Rated(String, Result<rustine_net::routes::Rating, ApiError>),
     /// A GPX file chosen to propose, read.
@@ -226,6 +234,12 @@ pub struct Menus {
     pub proposals: proposals::Proposals,
     /// What the player lets the game tell.
     pub privacy: privacy::Privacy,
+    /// What is typed on the profile page.
+    pub profile: profile::Form,
+    /// The riders' pictures, as far as the server said.
+    pub avatars: profile::Avatars,
+    /// Another rider's card, over the page.
+    pub card: Option<profile::Card>,
     /// What all the server's members rode, once asked for (`want_stats`).
     pub stats: Option<rustine_net::api::ServerStats>,
     stats_asked: bool,
@@ -489,6 +503,8 @@ impl Menus {
         self.boards = boards::Boards::default();
         self.proposals = proposals::Proposals::default();
         (self.stats, self.stats_asked) = (None, false);
+        self.avatars = profile::Avatars::default();
+        self.card = None;
         self.privacy = privacy::Privacy {
             asked: self.privacy.asked,
             ..Default::default()
@@ -650,11 +666,7 @@ impl Menus {
                 self.error = Some(e.message());
                 self.screen = Screen::Connect;
             }
-            Reply::Profile(Ok(user)) => {
-                self.country = user.country.clone();
-                self.user = Some(user);
-                self.notice = Some(t("locker.saved").to_string());
-            }
+            Reply::Profile(Ok(user)) => self.profile_saved(user),
             Reply::Profile(Err(e)) => self.error = Some(e.message()),
             Reply::Directory(Ok(instances)) => {
                 self.directory = usable(instances);
@@ -806,6 +818,8 @@ impl Menus {
             Reply::Reported(sent) => self.reported(sent),
             Reply::Board(room, answer) => self.board_came(room, answer),
             Reply::Stats(Ok(stats)) => self.stats = Some(stats),
+            Reply::Avatar(username, answer) => self.avatar_came(username, answer),
+            Reply::Card(username, answer) => self.card_came(username, answer),
             Reply::Stats(Err(e)) => warn!("stats: {}", e.message()),
             Reply::Rated(room, answer) => self.rated(room, answer),
             Reply::TrackRead(read) => self.track_read(read),
@@ -920,9 +934,17 @@ impl Menus {
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true,"social":true,"feedback":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true,"social":true,"feedback":true,"stats":true,"profiles":true}"#,
                 )
                 .ok();
+                // What all the members rode.
+                self.stats = Some(rustine_net::api::ServerStats {
+                    members: 14,
+                    rides: 362,
+                    distance_m: 12_845_300.0,
+                    climb_m: 98_740.0,
+                    moving_s: 1_652_400,
+                });
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = match screen {
                     "home" | "rides" => Screen::Menu,
@@ -931,18 +953,46 @@ impl Menus {
                     _ => Screen::Settings,
                 };
             }
-            "people" => {
+            "people" | "card" => {
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"profiles":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
                 self.people = people::preview();
                 self.screen = Screen::People;
+                if screen == "card" {
+                    self.card = serde_json::from_str(
+                        r#"{"rider":{"username":"ines","display_name":"Inès","country":"ES"},
+                            "region":"Empordà","strava_url":"https://www.strava.com/athletes/42"}"#,
+                    )
+                    .ok()
+                    .map(|card| profile::Card::Got(Box::new(card)));
+                    // Her picture: the game's icon will do.
+                    self.avatars
+                        .preview("ines", include_bytes!("../../../../godot/icon.png"));
+                }
+            }
+            "profile" => {
+                // Who said who they are, and chose their name a few days
+                // ago.
+                let user = format!(
+                    r#"{{"username":"lea","display_name":"Léa du Vexin","is_admin":false,"country":"FR",
+                        "first_name":"Léa","last_name":"Martin","region":"Vexin",
+                        "strava_url":"https://www.strava.com/athletes/42","rename_from":{}}}"#,
+                    crate::clock::now() + 24 * 86_400
+                );
+                self.user = serde_json::from_str(&user).ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"profiles":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.open_profile();
             }
             "board" | "rate" => {
                 let mut routes = preview_routes();
@@ -1068,7 +1118,7 @@ impl Menus {
             }
             "register" | "unverified" | "pending" => {
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"registration":"approval","telemetry":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"registration":"approval","telemetry":true,"profiles":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();

@@ -7,7 +7,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{Button, HBoxContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::i18n::t;
-use rustine_game::menus::people::{bravo_count, feed_brief, named, notice_line};
+use rustine_game::menus::people::{bravo_count, feed_brief, notice_line};
 use rustine_game::{tr, trn};
 use rustine_net::social::{FeedRide, Relation, Rider};
 
@@ -19,16 +19,20 @@ use super::super::ui::{
 
 /// As many of what the player is told of as the page shows.
 const NEWS_SHOWN: usize = 6;
+use super::avatar::rider_button;
 use super::{Context, Field, card, error, heading, input, muted, rule, spinner};
 
 /// A rider in a line, a few words about them, and what can be done
 /// about them.
-fn person(rider: &Rider, notes: &[&str], deeds: Vec<Gd<Button>>) -> Gd<HBoxContainer> {
+fn person(
+    context: &Context,
+    rider: &Rider,
+    notes: &[&str],
+    deeds: Vec<Gd<Button>>,
+    actions: &Actions,
+) -> Gd<HBoxContainer> {
     let mut r = row();
-    let mut name = strong(&named(rider), 17, TEXT);
-    name.set_clip_text(true);
-    name.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    r.add_child(&name);
+    r.add_child(&rider_button(context, rider, 17, TEXT, actions));
     for note in notes {
         r.add_child(&word(note, 14, SOFT));
     }
@@ -39,13 +43,13 @@ fn person(rider: &Rider, notes: &[&str], deeds: Vec<Gd<Button>>) -> Gd<HBoxConta
 }
 
 /// The rides of those followed, with their bravos.
-fn ride(one: &FeedRide, actions: &Actions) -> Gd<HBoxContainer> {
+fn ride(context: &Context, one: &FeedRide, actions: &Actions) -> Gd<HBoxContainer> {
     let mut r = row();
     r.add_theme_constant_override("separation", 14);
     let mut words = VBoxContainer::new_alloc();
     words.add_theme_constant_override("separation", 2);
     words.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    words.add_child(&word(&named(&one.rider), 14, SOFT));
+    words.add_child(&rider_button(context, &one.rider, 14, SOFT, actions));
     let mut title = strong(&one.title, 18, TEXT);
     title.set_clip_text(true);
     words.add_child(&title);
@@ -107,7 +111,7 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
                 if k > 0 {
                     inside.add_child(&rule());
                 }
-                inside.add_child(&ride(one, actions));
+                inside.add_child(&ride(context, one, actions));
             }
         }
         None if p.feed_failed => muted(&mut inside, t("people.failed")),
@@ -187,6 +191,7 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
         heading(b, t("people.requests"));
         for rider in &circle.requests {
             b.add_child(&person(
+                context,
                 rider,
                 &[],
                 vec![
@@ -203,6 +208,7 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
                         &format!("refuse {}", rider.username),
                     ),
                 ],
+                actions,
             ));
         }
         muted(b, t("people.requests_note"));
@@ -262,7 +268,7 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
             if one.relation == Relation::Asked {
                 notes.push(t("people.asked"));
             }
-            b.add_child(&person(&one.rider, &notes, deeds));
+            b.add_child(&person(context, &one.rider, &notes, deeds, actions));
         }
     }
 
@@ -301,10 +307,7 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
                         Action::LetFollow(rider.username.clone(), false)
                     };
                     let mut r = row();
-                    let mut name = word(&named(rider), 16, TEXT);
-                    name.set_clip_text(true);
-                    name.set_h_size_flags(SizeFlags::EXPAND_FILL);
-                    r.add_child(&name);
+                    r.add_child(&rider_button(context, rider, 16, TEXT, actions));
                     let key = format!("{action:?}");
                     r.add_child(&keyed(link(undo, 14, actions, action), &key));
                     b.add_child(&r);

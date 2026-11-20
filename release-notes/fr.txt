@@ -1,1 +1,3 @@
-Les meilleurs temps des parcours du serveur comptent aussi les sorties faites avant la version précédente.
+Nouveau : ton profil, en cliquant sur ton nom (photo, nom et prénom, région, pays, poids, lien Strava) ; les membres voient ta fiche depuis la Communauté et les meilleurs temps. L'accueil montre ce que tous les membres ont roulé.
+Les meilleurs temps comptent aussi tes sorties d'avant, le home-trainer suivant la pente à 50 % au moins ; tu es prévenu quand on te prend la première place, et chaque lundi un mail dit ce qui est nouveau.
+Corrigé : Administration et Paramètres de retour à droite de la barre, le graphique d'une sortie sur toute la largeur, des profils de parcours lisses.

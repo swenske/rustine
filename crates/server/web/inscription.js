@@ -21,6 +21,8 @@ onSubmit(document.getElementById("ask"), async (form) => {
       username: form.get("username").trim().toLowerCase(),
       password: form.get("password"),
       email: form.get("email").trim(),
+      first_name: form.get("first_name").trim(),
+      last_name: form.get("last_name").trim(),
       display_name: optional("display_name"),
       message: optional("message"),
       telemetry: {

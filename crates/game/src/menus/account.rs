@@ -41,10 +41,21 @@ impl Menus {
 
     /// Whether the form can be sent.
     pub fn register_ready(&self) -> bool {
-        username_problem(self.username.trim()).is_none()
+        // A server that keeps profiles is told the person's names.
+        let named = !self.names_asked()
+            || (!self.profile.first_name.trim().is_empty()
+                && !self.profile.last_name.trim().is_empty());
+        named
+            && username_problem(self.username.trim()).is_none()
             && email_problem(self.email.trim()).is_none()
             && password_problem(&self.password).is_none()
             && self.password == self.password_again
+    }
+
+    /// Whether the form asks for the person's names: on a server that
+    /// keeps profiles.
+    pub fn names_asked(&self) -> bool {
+        self.server_info.as_ref().is_some_and(|i| i.profiles)
     }
 
     /// Asks for an account with what was typed.
@@ -56,6 +67,8 @@ impl Menus {
             password: self.password.clone(),
             email: self.email.trim().to_string(),
             display_name: optional(&self.display_name),
+            first_name: optional(&self.profile.first_name).filter(|_| self.names_asked()),
+            last_name: optional(&self.profile.last_name).filter(|_| self.names_asked()),
             message: optional(&self.message),
             // What the player lets the game tell, where the server takes
             // it.

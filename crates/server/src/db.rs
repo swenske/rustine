@@ -15,7 +15,7 @@ use rustine_net::feedback::{NewReport, Report, ReportKind};
 use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
-    Relation, Rider,
+    Relation, Rider, RiderCard,
 };
 use rustine_net::telemetry::{Consent, Device, Kept, System, Usage};
 
@@ -340,6 +340,23 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX firsts_lost_user ON firsts_lost(user_id, id DESC);
 ",
+    // A rider's profile: their names (for them and the administrators;
+    // the name others see is made of them at first), when they last
+    // chose the name others see (once a month), where they ride and
+    // their page at Strava (members see both), their picture (a PNG of
+    // `AVATAR_PX` square, its chunks of text left out).
+    r"
+    ALTER TABLE users ADD COLUMN first_name TEXT;
+    ALTER TABLE users ADD COLUMN last_name TEXT;
+    ALTER TABLE users ADD COLUMN named_at INTEGER;
+    ALTER TABLE users ADD COLUMN region TEXT;
+    ALTER TABLE users ADD COLUMN strava_url TEXT;
+    CREATE TABLE avatars (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        png     BLOB NOT NULL,
+        at      INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -358,6 +375,14 @@ pub struct User {
     pub lang: Option<Lang>,
     /// The country they say they are from, once they said.
     pub country: Option<String>,
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+    /// When they last chose the name others see.
+    pub named_at: Option<i64>,
+    pub region: Option<String>,
+    pub strava_url: Option<String>,
+    /// When their picture was last changed, if they have one.
+    pub avatar: Option<i64>,
 }
 
 impl User {
@@ -370,7 +395,20 @@ impl User {
             email: self.email.clone(),
             appearance: self.appearance,
             country: self.country.clone(),
+            first_name: self.first_name.clone(),
+            last_name: self.last_name.clone(),
+            region: self.region.clone(),
+            strava_url: self.strava_url.clone(),
+            avatar: self.avatar,
+            lang: self.lang.map(|lang| lang.code().to_string()),
+            rename_from: self.rename_from(now()),
         }
+    }
+
+    /// When they may choose another display name, if not at `now`.
+    pub fn rename_from(&self, now: i64) -> Option<i64> {
+        let from = self.named_at? + rustine_net::api::RENAME_DAYS * 86_400;
+        (from > now).then_some(from)
     }
 }
 
@@ -426,9 +464,10 @@ fn parse_state(text: &str) -> AccountState {
 }
 
 /// How many columns `USER_COLUMNS` names: where what a query adds starts.
-const USER_COLUMN_COUNT: usize = 9;
+const USER_COLUMN_COUNT: usize = 15;
 const USER_COLUMNS: &str = "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, \
-     u.appearance, u.lang, u.country";
+     u.appearance, u.lang, u.country, u.first_name, u.last_name, u.named_at, u.region, \
+     u.strava_url, (SELECT at FROM avatars WHERE user_id = u.id)";
 
 fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
@@ -444,6 +483,12 @@ fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
             .and_then(|json| serde_json::from_str(&json).ok()),
         lang: lang_from(row.get(7)?),
         country: row.get(8)?,
+        first_name: row.get(9)?,
+        last_name: row.get(10)?,
+        named_at: row.get(11)?,
+        region: row.get(12)?,
+        strava_url: row.get(13)?,
+        avatar: row.get(14)?,
     })
 }
 
@@ -573,6 +618,12 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
         appearance: None,
         lang: new.lang,
         country: None,
+        first_name: None,
+        last_name: None,
+        named_at: None,
+        region: None,
+        strava_url: None,
+        avatar: None,
     })
 }
 
@@ -639,6 +690,90 @@ pub fn set_display_name(conn: &Connection, id: i64, display_name: &str) -> Resul
         params![id, display_name],
     )?;
     Ok(())
+}
+
+/// The name others see, chosen by the user at `now`: not again before
+/// `RENAME_DAYS`.
+pub fn rename(conn: &Connection, id: i64, display_name: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET display_name = ?2, named_at = ?3 WHERE id = ?1",
+        params![id, display_name, now],
+    )?;
+    Ok(())
+}
+
+/// A user's first and last names.
+pub fn set_names(conn: &Connection, id: i64, first: &str, last: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET first_name = ?2, last_name = ?3 WHERE id = ?1",
+        params![id, first, last],
+    )?;
+    Ok(())
+}
+
+/// Where a user rides; none, they no longer say.
+pub fn set_region(conn: &Connection, id: i64, region: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET region = ?2 WHERE id = ?1",
+        params![id, region],
+    )?;
+    Ok(())
+}
+
+/// A user's page at Strava; none, they no longer say.
+pub fn set_strava_url(conn: &Connection, id: i64, url: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET strava_url = ?2 WHERE id = ?1",
+        params![id, url],
+    )?;
+    Ok(())
+}
+
+/// A user's picture, from `now`.
+pub fn put_avatar(conn: &Connection, id: i64, png: &[u8], now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO avatars (user_id, png, at) VALUES (?1, ?2, ?3) \
+         ON CONFLICT(user_id) DO UPDATE SET png = excluded.png, at = excluded.at",
+        params![id, png, now],
+    )?;
+    Ok(())
+}
+
+/// Takes a user's picture away: whether there was one.
+pub fn delete_avatar(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.execute("DELETE FROM avatars WHERE user_id = ?1", [id])? > 0)
+}
+
+/// An active rider's picture, by their user name.
+pub fn avatar_of(conn: &Connection, username: &str) -> Result<Option<Vec<u8>>> {
+    Ok(conn
+        .query_row(
+            "SELECT a.png FROM avatars a JOIN users u ON u.id = a.user_id \
+             WHERE u.username = ?1 AND u.state = 'active'",
+            [username],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// An active rider as members see them on their card.
+pub fn rider_card(conn: &Connection, username: &str) -> Result<Option<RiderCard>> {
+    Ok(conn
+        .query_row(
+            "SELECT u.username, u.display_name, u.country, u.region, u.strava_url, \
+                 (SELECT at FROM avatars WHERE user_id = u.id) \
+             FROM users u WHERE u.username = ?1 AND u.state = 'active'",
+            [username],
+            |r| {
+                Ok(RiderCard {
+                    rider: rider_from(r, 0)?,
+                    region: r.get(3)?,
+                    strava_url: r.get(4)?,
+                    avatar: r.get(5)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 /// The country a user says they are from; none, they no longer say.
@@ -1851,8 +1986,8 @@ pub fn export_of(conn: &Connection, activity_id: i64) -> Result<Option<Export>> 
         .flatten())
 }
 
-const ADMIN_COLUMNS: &str =
-    "id, username, display_name, email, state, is_admin, created_at, signup_message";
+const ADMIN_COLUMNS: &str = "id, username, display_name, email, state, is_admin, created_at, \
+     signup_message, first_name, last_name, (SELECT at FROM avatars WHERE user_id = users.id)";
 
 fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
     Ok(AdminUser {
@@ -1864,6 +1999,9 @@ fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
         is_admin: row.get(5)?,
         created_at: row.get(6)?,
         message: row.get(7)?,
+        first_name: row.get(8)?,
+        last_name: row.get(9)?,
+        avatar: row.get(10)?,
     })
 }
 

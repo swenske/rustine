@@ -105,6 +105,30 @@ impl Lang {
             Self::Fr | Self::De => text.replace('.', ","),
         }
     }
+
+    /// A whole number as this language writes it, its thousands apart:
+    /// `12 845` in French (a no-break space), `12,845` in English,
+    /// `12.845` in German.
+    pub fn whole(self, value: f64) -> String {
+        let n = value.round() as i64;
+        let digits = n.unsigned_abs().to_string();
+        let apart = match self {
+            Self::Fr => '\u{a0}',
+            Self::En => ',',
+            Self::De => '.',
+        };
+        let mut text = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+        if n < 0 {
+            text.push('-');
+        }
+        for (k, digit) in digits.chars().enumerate() {
+            if k > 0 && (digits.len() - k).is_multiple_of(3) {
+                text.push(apart);
+            }
+            text.push(digit);
+        }
+        text
+    }
 }
 
 /// A value to put in a text: its name there, and what to write.
@@ -471,6 +495,10 @@ mod tests {
     #[test]
     fn numbers_are_written_as_the_language_does() {
         assert_eq!(Lang::Fr.number(17.64, 1), "17,6");
+        assert_eq!(Lang::Fr.whole(12_845_300.4), "12\u{a0}845\u{a0}300");
+        assert_eq!(Lang::En.whole(98_740.0), "98,740");
+        assert_eq!(Lang::De.whole(459.0), "459");
+        assert_eq!(Lang::De.whole(-1234.0), "-1.234");
         assert_eq!(Lang::De.number(0.5, 2), "0,50");
         assert_eq!(Lang::En.number(17.64, 1), "17.6");
         assert_eq!(Lang::Fr.number(250.0, 0), "250");

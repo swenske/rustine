@@ -1,1 +1,3 @@
-The best times of the server's routes now count rides from before the previous version too.
+New: your profile, by clicking your name (picture, first and last name, region, country, weight, Strava link); members see your card from the Community and the best times. The home page shows what all the members rode.
+Best times now count your earlier rides too, with the trainer following at least 50 % of the grade; you're told when someone takes your first place, and every Monday a mail says what's new.
+Fixed: Administration and Settings back on the right of the bar, a ride's chart across the whole width, smooth route profiles.

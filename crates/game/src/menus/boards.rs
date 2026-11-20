@@ -33,6 +33,16 @@ pub struct Boards {
     pub ever: bool,
 }
 
+impl Boards {
+    /// The boards the server gave.
+    pub fn got(&self) -> impl Iterator<Item = &Board> {
+        self.of.values().filter_map(|known| match known {
+            Known::Got(board) => Some(board.as_ref()),
+            _ => None,
+        })
+    }
+}
+
 /// The room of a route of the list: what its board is under.
 pub fn room_of(route: &Found) -> String {
     route_room(&route.name, route.length_m)

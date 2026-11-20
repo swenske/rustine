@@ -132,6 +132,19 @@ pub async fn enable(
     Ok(Json(user))
 }
 
+/// Takes a member's picture away, for an administrator.
+pub async fn delete_avatar(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    if !db::delete_avatar(&state.db(), id)? {
+        return Err(ApiError::not_found());
+    }
+    tracing::info!(id, by = %admin.username, "picture taken away");
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn delete(
     State(state): State<AppState>,
     Admin(admin): Admin,

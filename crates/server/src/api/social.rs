@@ -9,10 +9,12 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use rustine_net::api::ErrorCode;
 use rustine_net::social::{
-    Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices, SEARCH_MIN_CHARS,
+    Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices, RiderCard,
+    SEARCH_MIN_CHARS,
 };
 use serde::Deserialize;
 
@@ -39,6 +41,37 @@ fn other(state: &AppState, auth: &Auth, username: &str) -> ApiResult<i64> {
 
 fn circle_of(state: &AppState, auth: &Auth) -> ApiResult<Json<Circle>> {
     Ok(Json(db::circle(&state.db(), auth.user.id)?))
+}
+
+/// A rider as members see them on their card; one not active is a 404.
+pub async fn card(
+    State(state): State<AppState>,
+    _auth: Auth,
+    Path(username): Path<String>,
+) -> ApiResult<Json<RiderCard>> {
+    let card = db::rider_card(&state.db(), &username)?.ok_or_else(ApiError::not_found)?;
+    Ok(Json(card))
+}
+
+/// A rider's picture, for a member; none, or a rider not active, is a
+/// 404.
+pub async fn avatar(
+    State(state): State<AppState>,
+    _auth: Auth,
+    Path(username): Path<String>,
+) -> ApiResult<Response> {
+    let png = db::avatar_of(&state.db(), &username)?.ok_or_else(ApiError::not_found)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, max-age=3600"),
+            ),
+        ],
+        png,
+    )
+        .into_response())
 }
 
 pub async fn circle(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Circle>> {

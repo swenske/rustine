@@ -359,6 +359,12 @@ mod tests {
             appearance: None,
             lang: None,
             country: None,
+            first_name: None,
+            last_name: None,
+            named_at: None,
+            region: None,
+            strava_url: None,
+            avatar: None,
         }
     }
 

@@ -52,6 +52,21 @@ pub struct Rider {
     pub country: Option<String>,
 }
 
+/// A rider as members see them on their card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RiderCard {
+    pub rider: Rider,
+    /// Where they ride, in their own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// Their page at Strava (`crate::api::strava_athlete`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strava_url: Option<String>,
+    /// When their picture was last changed, if they have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
+}
+
 /// Who a rider follows and who follows them, and what waits for a yes,
 /// each list by name.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

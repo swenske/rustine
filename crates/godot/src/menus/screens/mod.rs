@@ -4,6 +4,7 @@
 //! share.
 
 mod account;
+mod avatar;
 mod bar;
 mod feedback;
 mod ground;
@@ -12,6 +13,7 @@ mod locker;
 pub mod map;
 mod people;
 mod profile;
+mod rider_profile;
 mod rides;
 mod routes;
 mod settings;
@@ -286,6 +288,22 @@ impl Context<'_> {
         if m.screen == Screen::Menu {
             s += &format!("|{:?}", m.stats);
         }
+        // The profile, the pictures come, a card.
+        s += &format!(
+            "|{:?}|{}|{:?}",
+            m.user.as_ref().map(|u| (
+                &u.first_name,
+                &u.region,
+                &u.strava_url,
+                u.avatar,
+                u.rename_from
+            )),
+            m.avatars.came,
+            m.card,
+        );
+        if m.screen == Screen::Profile {
+            s += &format!("|{:?}|{:?}", m.country, self.config.weight_kg);
+        }
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {
                 Some(list) => {
@@ -309,6 +327,7 @@ impl Context<'_> {
             | Screen::Rides
             | Screen::People
             | Screen::Locker
+            | Screen::Profile
             | Screen::Activity
             | Screen::Settings => m.with_account(self.demo),
             _ => false,
@@ -647,6 +666,14 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         footer(&mut frame, context, actions, false);
         return frame;
     }
+    // A rider's card, over any page but a ride's.
+    if context.menus.screen != Screen::Ride
+        && let Some(panel) = rider_profile::rider_card(context, actions)
+    {
+        let mut frame = Frame::Panel(panel);
+        footer(&mut frame, context, actions, false);
+        return frame;
+    }
     let m = context.menus;
     if context.in_shell() {
         let account = m.with_account(context.demo);
@@ -657,6 +684,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
             Screen::People => people::people(context, actions),
             Screen::Activity => rides::activity(context, actions),
             Screen::Locker => locker::locker(context, actions),
+            Screen::Profile => rider_profile::profile(context, actions),
             _ => settings::settings_shell(context, actions),
         };
         bar::fill(&mut shell, context, actions);

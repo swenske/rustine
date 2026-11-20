@@ -1,5 +1,5 @@
-//! The Vestiaire: the colours of the rider, tried on at once, and the
-//! cyclist's weight.
+//! The Vestiaire: the colours of the rider, tried on at once (the
+//! weight and the country are the profile's, `profile.rs`).
 
 use rustine_net::api::Profile;
 use rustine_net::appearance::{Appearance, Rgb};
@@ -86,18 +86,16 @@ impl Menus {
         self.country = code.filter(|c| is_country(c)).map(str::to_string);
     }
 
-    /// Keeps the locker's choices: on this computer, and the colours and
-    /// the country with the account (the weight stays here).
+    /// Keeps the locker's choices: on this computer, and the colours with
+    /// the account.
     pub fn save_locker(&mut self, config: &Config) {
         let _ = config.save();
         match config.token.clone() {
             Some(token) => {
                 let server = self.server.clone();
                 let profile = Profile {
-                    display_name: None,
                     appearance: Some(config.appearance.unwrap_or_default()),
-                    // Empty: none.
-                    country: Some(self.country.clone().unwrap_or_default()),
+                    ..Profile::default()
                 };
                 self.run(move || {
                     Reply::Profile(Client::new(&server).update_profile(&token, &profile))

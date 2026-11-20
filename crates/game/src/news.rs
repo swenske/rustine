@@ -17,10 +17,11 @@ pub struct New {
     pub tab: Option<Tab>,
 }
 
-/// The country a rider says they are from, in the locker (0.37).
+/// The country a rider says they are from (0.37), on the profile since
+/// 0.50.
 pub const COUNTRY: New = New {
     key: "country",
-    screen: Screen::Locker,
+    screen: Screen::Profile,
     tab: None,
 };
 /// The Community tab (0.37).
@@ -112,12 +113,12 @@ mod tests {
     fn what_came_since_is_new_until_its_screen_is_left() {
         // A configuration of an older game: everything listed is new.
         let mut config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
-        assert!(is_new(&config, COUNTRY) && on(&config, Screen::Locker));
+        assert!(is_new(&config, COUNTRY) && on(&config, Screen::Profile));
         assert!(on(&config, Screen::People) && !on(&config, Screen::Menu));
-        // The locker is left: its news are seen, the others still new.
-        assert!(seen_on(&mut config, Screen::Locker, None));
+        // The profile is left: its news are seen, the others still new.
+        assert!(seen_on(&mut config, Screen::Profile, None));
         assert!(!is_new(&config, COUNTRY) && is_new(&config, COMMUNITY));
-        assert!(!seen_on(&mut config, Screen::Locker, None));
+        assert!(!seen_on(&mut config, Screen::Profile, None));
         // The brakes are new on the settings and their trainer's page;
         // leaving another page leaves them new, leaving that one sees them.
         assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Trainer));

@@ -353,6 +353,9 @@ function person(user) {
   title.append(element("strong", null, user.display_name), ` (${user.username})`);
   if (user.is_admin) title.append(t("admin.administrator"));
   item.append(title);
+  // Their names, which only they and the administrators read.
+  const names = [user.first_name, user.last_name].filter(Boolean).join(" ");
+  if (names) item.append(element("p", "meta", names));
   const details = [user.email || t("admin.no_email"), t("admin.asked_on", { date: when(user.created_at) })];
   item.append(element("p", "meta", details.join(" · ")));
   if (user.message) item.append(element("p", "message", user.message));
@@ -401,6 +404,16 @@ async function lists() {
     }
     if (user.state === "disabled" || user.state === "rejected") {
       row.push(action(t("admin.enable"), "button quiet", user, "POST", "/enable"));
+    }
+    // A picture members should not see.
+    if (user.avatar) {
+      const picture = element("img", "avatar");
+      picture.alt = "";
+      picture.width = 40;
+      picture.height = 40;
+      picture.src = `/api/v1/riders/${encodeURIComponent(user.username)}/avatar?v=${user.avatar}`;
+      item.querySelector(".who").prepend(picture);
+      row.push(action(t("admin.remove_avatar"), "button quiet", user, "DELETE", "/avatar", t("admin.confirm_remove_avatar", { name: user.username })));
     }
     row.push(
       action(t("admin.delete"), "button quiet", user, "DELETE", "", t("admin.confirm_delete", { name: user.username })),

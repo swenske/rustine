@@ -12,6 +12,8 @@ mod feedback;
 mod feedback_flows;
 #[cfg(test)]
 mod flows;
+#[cfg(test)]
+mod profile_flows;
 mod proposals;
 #[cfg(test)]
 mod proposals_flows;
@@ -65,6 +67,16 @@ pub fn router() -> Router<AppState> {
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
+        .route(
+            "/me/avatar",
+            put(account::put_avatar)
+                .layer(DefaultBodyLimit::max(
+                    rustine_net::api::MAX_AVATAR_BYTES + 1024,
+                ))
+                .delete(account::delete_avatar),
+        )
+        .route("/riders/{username}", get(social::card))
+        .route("/riders/{username}/avatar", get(social::avatar))
         .route(
             "/me/telemetry",
             get(telemetry::consent).put(telemetry::set_consent),
@@ -147,6 +159,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))
+        .route("/admin/users/{id}/avatar", delete(admin::delete_avatar))
         .route("/admin/users/{id}/reject", post(admin::reject))
         .route("/admin/users/{id}/disable", post(admin::disable))
         .route("/admin/users/{id}/enable", post(admin::enable))

@@ -744,6 +744,7 @@ impl INode3D for RustineGame {
         );
         self.menus.want_proposals(self.config.token.as_deref());
         self.menus.want_stats(self.config.token.as_deref());
+        self.menus.want_avatars(self.config.token.as_deref());
 
         // `--preview ride`: from the menu straight to the track, or to
         // the route `--route` names, as if picked there.
@@ -1803,6 +1804,11 @@ impl RustineGame {
                     Field::RiderSearch => &mut m.people.query,
                     Field::Feedback => &mut m.feedback.text,
                     Field::ProposalName => &mut m.feedback.title,
+                    Field::FirstName => &mut m.profile.first_name,
+                    Field::LastName => &mut m.profile.last_name,
+                    Field::ProfileName => &mut m.profile.display_name,
+                    Field::Region => &mut m.profile.region,
+                    Field::StravaUrl => &mut m.profile.strava_url,
                 };
                 *slot = text;
             }
@@ -2011,6 +2017,36 @@ impl RustineGame {
                 }
             }
             Action::SaveLocker => self.menus.save_locker(&self.config),
+            Action::OpenProfile => self.menus.open_profile(),
+            Action::SaveProfile => self.menus.save_profile(&self.config),
+            Action::ChooseAvatar => self.choose_picture(),
+            Action::AvatarFile(path) => match avatar_png(&path) {
+                Ok(png) => {
+                    if let Some(token) = self.config.token.clone() {
+                        self.menus.set_avatar(token, png);
+                    }
+                }
+                Err(why) => {
+                    warn!("avatar {}: {why}", path.display());
+                    self.menus.error = Some(i18n::t("profile.avatar_failed").to_string());
+                }
+            },
+            Action::RemoveAvatar => {
+                if let Some(token) = self.config.token.clone() {
+                    self.menus.remove_avatar(token);
+                }
+            }
+            Action::Card(username) => {
+                let token = self.config.token.clone();
+                self.menus.open_card(username, token);
+            }
+            Action::CloseCard => self.menus.close_card(),
+            // Only a page of Strava's own.
+            Action::OpenStrava(page) => {
+                if rustine_net::api::strava_athlete(&page).as_deref() == Some(page.as_str()) {
+                    let _ = Os::singleton().shell_open(&page);
+                }
+            }
             Action::Tab(tab) => {
                 m.settings.tab = tab;
                 // Opened on another page: the server was not asked yet.
@@ -2589,6 +2625,44 @@ impl RustineGame {
 
     /// The system's own window to choose a GPX file (Godot's, where the
     /// system has none): the file chosen is proposed for a route.
+    /// The system's own window to choose a picture for the profile.
+    fn choose_picture(&mut self) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let mut dialog = FileDialog::new_alloc();
+        dialog.set_file_mode(FileMode::OPEN_FILE);
+        dialog.set_access(Access::FILESYSTEM);
+        dialog.set_use_native_dialog(true);
+        dialog.set_title(i18n::t("profile.choose_title"));
+        dialog
+            .add_filter_ex("*.png, *.jpg, *.jpeg")
+            .description(i18n::t("profile.filter"))
+            .done();
+        let pictures = Os::singleton().get_system_dir(SystemDir::PICTURES);
+        if !pictures.is_empty() {
+            dialog.set_current_dir(&pictures);
+        }
+        let actions = view.actions.clone();
+        let mut chosen = dialog.clone();
+        dialog
+            .signals()
+            .file_selected()
+            .connect(move |path: GString| {
+                actions
+                    .borrow_mut()
+                    .push(Action::AvatarFile(PathBuf::from(path.to_string())));
+                chosen.queue_free();
+            });
+        let mut left = dialog.clone();
+        dialog
+            .signals()
+            .canceled()
+            .connect(move || left.queue_free());
+        self.base_mut().add_child(&dialog);
+        dialog.popup_file_dialog();
+    }
+
     fn choose_track(&mut self) {
         let Some(view) = &self.view else {
             return;
@@ -2626,6 +2700,50 @@ impl RustineGame {
         self.base_mut().add_child(&dialog);
         dialog.popup_file_dialog();
     }
+}
+
+/// A picture chosen for the rider's profile, as the server takes it: a
+/// square from its middle, `AVATAR_PX` across, a PNG (whatever the photo
+/// said of itself, where it was taken, stays here).
+fn avatar_png(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use godot::builtin::{PackedByteArray, Rect2i, Vector2i};
+    use godot::classes::Image;
+    use godot::classes::image::{Format, Interpolation};
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    if bytes.len() > 64 << 20 {
+        return Err("too large a file".to_string());
+    }
+    let buffer = PackedByteArray::from(bytes.as_slice());
+    let mut image = Image::new_gd();
+    let read = if bytes.starts_with(b"\x89PNG") {
+        image.load_png_from_buffer(&buffer)
+    } else {
+        image.load_jpg_from_buffer(&buffer)
+    };
+    if read != godot::global::Error::OK {
+        return Err(format!("not a picture ({read:?})"));
+    }
+    let (width, height) = (image.get_width(), image.get_height());
+    let side = width.min(height);
+    if side < 32 {
+        return Err("too small a picture".to_string());
+    }
+    let mut square = image
+        .get_region(Rect2i::new(
+            Vector2i::new((width - side) / 2, (height - side) / 2),
+            Vector2i::new(side, side),
+        ))
+        .ok_or("no square in it")?;
+    let px = rustine_net::api::AVATAR_PX as i32;
+    if side > px {
+        square
+            .resize_ex(px, px)
+            .interpolation(Interpolation::LANCZOS)
+            .done();
+    }
+    square.convert(Format::RGB8);
+    let png = square.save_png_to_buffer();
+    Ok(png.to_vec())
 }
 
 /// The screen's size, once it is known.

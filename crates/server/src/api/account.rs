@@ -1,9 +1,14 @@
 //! What a logged-in user does with their own account.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
-use rustine_net::api::{DeleteAccount, EmailChange, ErrorCode, PasswordChange, Profile, UserInfo};
+use rustine_i18n::Lang;
+use rustine_net::api::{
+    AVATAR_PX, DeleteAccount, EmailChange, ErrorCode, MAX_AVATAR_BYTES, MAX_NAME_CHARS,
+    PasswordChange, Profile, UserInfo, short_name, strava_athlete,
+};
 use rustine_net::countries::is_country;
 
 use super::register::VERIFY_SECONDS;
@@ -18,13 +23,55 @@ pub async fn me(auth: Auth) -> Json<UserInfo> {
     Json(auth.user.info())
 }
 
-/// Changes how others see the player: their name, their rider's colours,
-/// their country (an empty one: they no longer say).
+fn invalid_profile(what: &str) -> ApiError {
+    ApiError::bad_request(ErrorCode::InvalidProfile, what)
+}
+
+/// Changes how others see the player: their name (once a month), their
+/// rider's colours, their country, where they ride and their page at
+/// Strava (an empty one: they no longer say); and what only they and the
+/// administrators read: their names, the language of their mails. All
+/// of it is checked before any of it is kept.
 pub async fn update_profile(
     State(state): State<AppState>,
     auth: Auth,
     Json(req): Json<Profile>,
 ) -> ApiResult<Json<UserInfo>> {
+    let names = match (req.first_name.as_deref(), req.last_name.as_deref()) {
+        (None, None) => None,
+        (first, last) => Some((
+            clean(first, MAX_NAME_CHARS).ok_or_else(|| invalid_profile("a first name"))?,
+            clean(last, MAX_NAME_CHARS).ok_or_else(|| invalid_profile("a last name"))?,
+        )),
+    };
+    let region = req
+        .region
+        .as_deref()
+        .map(|region| clean(Some(region), MAX_NAME_CHARS));
+    let strava = match req.strava_url.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(pasted) => {
+            Some(Some(strava_athlete(pasted).ok_or_else(|| {
+                invalid_profile("not the page of an athlete at Strava")
+            })?))
+        }
+    };
+    let lang = req
+        .lang
+        .as_deref()
+        .map(|code| Lang::from_tag(code).ok_or_else(|| invalid_profile("not a language")))
+        .transpose()?;
+    let now = db::now();
+    let renamed = clean(req.display_name.as_deref(), MAX_NAME_CHARS)
+        .filter(|name| *name != auth.user.display_name);
+    if renamed.is_some() && auth.user.rename_from(now).is_some() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::TooSoon,
+            "the display name was chosen less than a month ago",
+        ));
+    }
     let country = match req.country.as_deref().map(str::trim) {
         None => None,
         Some("") => Some(None),
@@ -40,14 +87,106 @@ pub async fn update_profile(
     if let Some(country) = country {
         db::set_country(&conn, auth.user.id, country)?;
     }
-    if let Some(name) = clean(req.display_name.as_deref(), 64) {
-        db::set_display_name(&conn, auth.user.id, &name)?;
+    let id = auth.user.id;
+    if let Some((first, last)) = &names {
+        db::set_names(&conn, id, first, last)?;
+        // An account whose name was its user name takes one made of
+        // them, which does not count as choosing one.
+        let unnamed = auth.user.first_name.is_none()
+            && auth.user.named_at.is_none()
+            && auth.user.display_name == auth.user.username;
+        if unnamed && renamed.is_none() {
+            db::set_display_name(&conn, id, &short_name(first, last))?;
+        }
+    }
+    if let Some(name) = &renamed {
+        db::rename(&conn, id, name, now)?;
+    }
+    if let Some(region) = &region {
+        db::set_region(&conn, id, region.as_deref())?;
+    }
+    if let Some(url) = &strava {
+        db::set_strava_url(&conn, id, url.as_deref())?;
+    }
+    if let Some(lang) = lang {
+        db::set_lang(&conn, id, lang)?;
     }
     if let Some(appearance) = &req.appearance {
-        db::set_appearance(&conn, auth.user.id, appearance)?;
+        db::set_appearance(&conn, id, appearance)?;
     }
     let user = db::user_by_id(&conn, auth.user.id)?.ok_or_else(ApiError::not_logged_in)?;
     Ok(Json(user.info()))
+}
+
+/// The player's picture: a PNG of `AVATAR_PX` square at most, which the
+/// game made of theirs (`crates/godot`), kept without its chunks of text.
+pub async fn put_avatar(
+    State(state): State<AppState>,
+    auth: Auth,
+    body: Bytes,
+) -> ApiResult<Json<UserInfo>> {
+    state.limit("avatar", &auth.user.username, 20, 3600)?;
+    let png =
+        picture(&body).map_err(|what| ApiError::bad_request(ErrorCode::InvalidAvatar, what))?;
+    let conn = state.db();
+    db::put_avatar(&conn, auth.user.id, &png, db::now())?;
+    let user = db::user_by_id(&conn, auth.user.id)?.ok_or_else(ApiError::not_logged_in)?;
+    Ok(Json(user.info()))
+}
+
+/// The player no longer has a picture.
+pub async fn delete_avatar(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<UserInfo>> {
+    let conn = state.db();
+    db::delete_avatar(&conn, auth.user.id)?;
+    let user = db::user_by_id(&conn, auth.user.id)?.ok_or_else(ApiError::not_logged_in)?;
+    Ok(Json(user.info()))
+}
+
+/// A picture as it is to be kept: a PNG, square, of `AVATAR_PX` at most
+/// and a little at least, with only what draws it (its header, palette,
+/// transparency and pixels), its other chunks (text, dates, places) left
+/// out.
+pub fn picture(body: &[u8]) -> Result<Vec<u8>, &'static str> {
+    const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    const KEPT: [&[u8; 4]; 5] = [b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"];
+    if body.len() > MAX_AVATAR_BYTES {
+        return Err("too large a picture");
+    }
+    let mut rest = body.strip_prefix(SIGNATURE).ok_or("not a PNG")?;
+    let mut kept = SIGNATURE.to_vec();
+    let mut first = true;
+    loop {
+        if rest.len() < 12 {
+            return Err("a PNG cut short");
+        }
+        let length = u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+        let kind: [u8; 4] = [rest[4], rest[5], rest[6], rest[7]];
+        let whole = length.checked_add(12).ok_or("a PNG cut short")?;
+        if rest.len() < whole {
+            return Err("a PNG cut short");
+        }
+        let (chunk, after) = rest.split_at(whole);
+        if first {
+            if &kind != b"IHDR" || length != 13 {
+                return Err("a PNG without its header");
+            }
+            let size = |at: usize| {
+                u32::from_be_bytes([chunk[at], chunk[at + 1], chunk[at + 2], chunk[at + 3]])
+            };
+            let (width, height) = (size(8), size(12));
+            if width != height || !(32..=AVATAR_PX).contains(&width) {
+                return Err("not a square picture of the size a rider's is");
+            }
+            first = false;
+        }
+        if KEPT.contains(&&kind) {
+            kept.extend_from_slice(chunk);
+        }
+        rest = after;
+        if &kind == b"IEND" {
+            return Ok(kept);
+        }
+    }
 }
 
 pub async fn change_password(

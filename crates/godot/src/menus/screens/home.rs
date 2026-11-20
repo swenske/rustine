@@ -6,7 +6,7 @@ use godot::classes::control::{LayoutPreset, MouseFilter, SizeFlags};
 use godot::classes::{Button, GridContainer, HBoxContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::clock;
-use rustine_game::i18n::{number, t};
+use rustine_game::i18n::{number, t, whole};
 use rustine_game::menus::Screen;
 use rustine_game::menus::rides::{Latest, brief, waiting, week};
 use rustine_game::menus::routes::Pick;
@@ -180,20 +180,20 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
         grid.add_theme_constant_override("v_separation", 12);
         figure(
             &mut grid,
-            &number(f64::from(all.members), 0),
+            &whole(f64::from(all.members)),
             "",
             &trn!("home.members", u64::from(all.members)),
         );
         figure(
             &mut grid,
-            &number(all.distance_m / 1000.0, 0),
+            &whole(all.distance_m / 1000.0),
             "km",
             t("activity.distance"),
         );
-        figure(&mut grid, &number(all.climb_m, 0), "m", t("activity.climb"));
+        figure(&mut grid, &whole(all.climb_m), "m", t("activity.climb"));
         figure(
             &mut grid,
-            &number(all.moving_s as f64 / 3600.0, 0),
+            &whole(all.moving_s as f64 / 3600.0),
             "h",
             t("home.riding_time"),
         );

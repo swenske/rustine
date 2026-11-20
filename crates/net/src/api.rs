@@ -110,6 +110,10 @@ pub struct ServerInfo {
     /// Whether it says what all its members rode ([`ServerStats`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stats: bool,
+    /// Whether it keeps riders' profiles: names, picture, region, page at
+    /// Strava, their card ([`UserInfo`], `crate::social::RiderCard`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub profiles: bool,
 }
 
 /// What all the members of a server rode, added up.
@@ -162,6 +166,13 @@ pub struct RegisterRequest {
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+    /// The person's first and last names, which only they and the
+    /// administrators read; the name others see is made of them unless
+    /// one is given ([`short_name`]). None from games before 0.50.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
     /// A few words for the administrator who will approve the account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -233,6 +244,13 @@ pub struct AdminUser {
     pub created_at: i64,
     /// What the person wrote when asking for the account.
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    /// When their picture was last changed, if they have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
 }
 
 /// Creates the administrator account on a fresh server.
@@ -270,6 +288,67 @@ pub struct UserInfo {
     /// ([`crate::countries`]), once they said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    /// Their first and last names, once said (for them and the
+    /// administrators only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    /// Where they ride, in their own words; members see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// Their page at Strava ([`strava_athlete`]); members see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strava_url: Option<String>,
+    /// When their picture was last changed, if they have one: what a
+    /// game asks for it by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<i64>,
+    /// The language their mails are written in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    /// When they may choose another display name, if not now (once in
+    /// [`RENAME_DAYS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rename_from: Option<i64>,
+}
+
+/// A rider may choose another display name once in so many days.
+pub const RENAME_DAYS: i64 = 30;
+/// A rider's picture: a PNG this many pixels square, no larger than this.
+pub const AVATAR_PX: u32 = 256;
+pub const MAX_AVATAR_BYTES: usize = 512 << 10;
+/// The longest a name, a region, may be, in characters.
+pub const MAX_NAME_CHARS: usize = 64;
+
+/// The name others see, made of a person's names: `Léa M.`.
+pub fn short_name(first: &str, last: &str) -> String {
+    let first = first.trim();
+    match last.trim().chars().next() {
+        Some(initial) => format!("{first} {}.", initial.to_uppercase()),
+        None => first.to_string(),
+    }
+}
+
+/// A rider's page at Strava as it is to be kept and shown,
+/// `https://www.strava.com/athletes/<number>`, from what they pasted
+/// (with or without the scheme, `www.`, a slash at the end, a query);
+/// none when it is not one.
+pub fn strava_athlete(pasted: &str) -> Option<String> {
+    let rest = pasted.trim();
+    let rest = rest
+        .strip_prefix("https://")
+        .or_else(|| rest.strip_prefix("http://"))
+        .unwrap_or(rest);
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    let rest = rest.strip_prefix("strava.com/athletes/")?;
+    let number = rest
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('/');
+    (!number.is_empty() && number.len() <= 20 && number.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("https://www.strava.com/athletes/{number}"))
 }
 
 /// What a player changes of how others see them; what is absent stays as
@@ -284,6 +363,19 @@ pub struct Profile {
     /// says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_name: Option<String>,
+    /// Empty: they no longer say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// Empty: they no longer say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strava_url: Option<String>,
+    /// The language their mails are to be written in (`fr`, `en`, `de`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
 }
 
 /// Answer to a successful setup or login.
@@ -366,6 +458,13 @@ pub enum ErrorCode {
     TooManyProposals,
     /// A proposal already decided.
     AlreadyDecided,
+    /// A name, a region or a Strava page that is not one.
+    InvalidProfile,
+    /// The display name was chosen less than [`RENAME_DAYS`] ago.
+    TooSoon,
+    /// Not a picture a rider may have: a PNG of [`AVATAR_PX`] square at
+    /// most.
+    InvalidAvatar,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,
@@ -382,6 +481,32 @@ pub struct ErrorBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_name_and_a_strava_page() {
+        assert_eq!(short_name(" Léa ", "martin"), "Léa M.");
+        assert_eq!(short_name("Éric", "élan"), "Éric É.");
+        assert_eq!(short_name("Tom", ""), "Tom");
+        let page = Some("https://www.strava.com/athletes/12345".to_string());
+        for pasted in [
+            "https://www.strava.com/athletes/12345",
+            "strava.com/athletes/12345/",
+            "http://strava.com/athletes/12345?ref=x",
+            " www.strava.com/athletes/12345 ",
+        ] {
+            assert_eq!(strava_athlete(pasted), page, "{pasted}");
+        }
+        for wrong in [
+            "",
+            "https://www.strava.com/athletes/",
+            "https://www.strava.com/clubs/12",
+            "https://evil.example/strava.com/athletes/1",
+            "https://www.strava.com/athletes/12a",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(strava_athlete(wrong), None, "{wrong}");
+        }
+    }
 
     #[test]
     fn setup_request_without_display_name() {

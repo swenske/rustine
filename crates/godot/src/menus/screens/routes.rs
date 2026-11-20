@@ -4,8 +4,7 @@
 
 use godot::builtin::{Color, Side, Vector2};
 use godot::classes::control::SizeFlags;
-use godot::classes::texture_rect::{ExpandMode, StretchMode};
-use godot::classes::{Button, GridContainer, HBoxContainer, TextureRect, VBoxContainer};
+use godot::classes::{Button, GridContainer, VBoxContainer};
 use godot::global::HorizontalAlignment;
 use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc, Singleton};
@@ -196,27 +195,6 @@ fn stars_of(context: &Context, route: &Found) -> Option<String> {
     }
 }
 
-/// A rider of a board, small: their country's flag, their name.
-fn rider_cell(rider: &rustine_net::social::Rider, colour: u32) -> Gd<HBoxContainer> {
-    let mut cell = row();
-    cell.add_theme_constant_override("separation", 6);
-    cell.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    if let Some(flag) = rider.country.as_deref().and_then(crate::flags::flag) {
-        let mut picture = TextureRect::new_alloc();
-        picture.set_texture(&flag);
-        picture.set_expand_mode(ExpandMode::IGNORE_SIZE);
-        picture.set_stretch_mode(StretchMode::KEEP_ASPECT_CENTERED);
-        picture.set_custom_minimum_size(Vector2::new(21.0, 14.0));
-        cell.add_child(&picture);
-    }
-    let mut name = word(&rider.display_name, 15, colour);
-    name.set_clip_text(true);
-    name.set_text_overrun_behavior(godot::classes::text_server::OverrunBehavior::TRIM_ELLIPSIS);
-    name.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    cell.add_child(&name);
-    cell
-}
-
 /// A route's best times, as far as the server said: each rider's best
 /// over the last 90 days or since the beginning, the fastest first, and
 /// the player's own under them when it is not among them.
@@ -273,7 +251,13 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
             TEXT
         };
         grid.add_child(&word(&format!("{}.", time.rank), 15, SOFT));
-        grid.add_child(&rider_cell(&time.rider, colour));
+        grid.add_child(&super::avatar::rider_button(
+            context,
+            &time.rider,
+            15,
+            colour,
+            actions,
+        ));
         grid.add_child(&strong(&clock::span(time.time_s), 15, colour));
         grid.add_child(&word(&day_of(time.at, None), 13, SOFT));
     }

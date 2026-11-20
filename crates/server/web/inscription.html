@@ -23,8 +23,15 @@
         <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false"
                minlength="3" maxlength="32" placeholder="{{common.username_hint}}" required>
       </label>
+      <label>{{register.first_name}}
+        <input name="first_name" autocomplete="given-name" maxlength="64" required>
+      </label>
+      <label>{{register.last_name}}
+        <input name="last_name" autocomplete="family-name" maxlength="64" required>
+      </label>
       <label>{{register.display_name}}
-        <input name="display_name" autocomplete="nickname" maxlength="64">
+        <input name="display_name" autocomplete="nickname" maxlength="64"
+               placeholder="{{register.display_name_hint}}">
       </label>
       <label>{{common.email}}
         <input name="email" type="email" autocomplete="email" maxlength="254" required>

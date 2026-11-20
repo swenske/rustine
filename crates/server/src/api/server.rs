@@ -35,6 +35,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         proposals: settings.routes_dir.is_some(),
         telemetry: true,
         stats: true,
+        profiles: true,
     }))
 }
 

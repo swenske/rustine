@@ -262,6 +262,19 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   is consented to, per computer (a number the game drew), and what is
   taken back is erased at once. Only the administrators read it, on the
   admin page.
+  A rider's profile (`PUT /me/profile`, `rustine_net::api::Profile`):
+  their first and last names, asked for with the account (on the
+  website's form, and the game's where the server says `profiles`), which
+  only they and the administrators read; the name others see, made of
+  them at first (`short_name`: "Léa M."), then chosen again once in
+  `RENAME_DAYS`; where they ride and their page at Strava
+  (`strava_athlete`: only `https://www.strava.com/athletes/<number>`),
+  which members see on their card (`/riders/{name}`); their picture
+  (`/me/avatar`): a PNG the game made, square, `AVATAR_PX` at most, kept
+  with only its header, palette, transparency and pixels (never what a
+  photo says of itself), shown to members (`/riders/{name}/avatar`) and
+  taken away by an administrator if need be. Everything is checked
+  before anything is kept.
   `directory.rs` is the directory of instances (`--directory`): read by
   anyone, proposed to by this server's players, decided by its
   administrators. It never fetches an address it is given.
@@ -377,6 +390,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   played and the settings, the computer (the shell says what it is); told
   when a session starts and at the end of each ride, only what the
   player ticked.
+  `menus/profile.rs` is the rider's profile (`Screen::Profile`, from
+  their name on the bar, a red dot until their names are said): their
+  picture (chosen in the system's own window, a square from its middle
+  made a PNG by `crates/godot`, so that nothing else of the photo leaves
+  the computer), names, the name others see, where they ride, their
+  Strava page, the language, the country and the weight (kept here; the
+  Vestiaire keeps the colours); and another rider's card, over the page,
+  from their name in the Community and the best times. The pictures of
+  the riders a page shows are asked for once a session each, drawn round
+  (else their initial on a colour of their own, `screens/avatar.rs`).
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes
