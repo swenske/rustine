@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/theme.css">
   <script src="/texts-{{lang}}.js" defer></script>
   <script src="/site.js" defer></script>
+  <script src="/index.js" defer></script>
 </head>
 <body>
 {{>nav}}
@@ -66,7 +67,20 @@
         <img src="/img/parcours-lac.webp" width="960" height="540" loading="lazy" alt="{{home.lac_alt}}">
         <figcaption><strong>Le tour du Lac</strong>{{home.lac}}</figcaption>
       </figure></li>
+      <li><figure>
+        <img src="/img/parcours-escala.webp" width="960" height="540" loading="lazy" alt="{{home.escala_alt}}">
+        <figcaption><strong>L'Escala – Sant Pere Pescador</strong>{{home.escala}}</figcaption>
+      </figure></li>
+      <li><figure>
+        <img src="/img/parcours-roche-guyon.webp" width="960" height="540" loading="lazy" alt="{{home.roche_guyon_alt}}">
+        <figcaption><strong>La Roche-Guyon – Les Andelys</strong>{{home.roche_guyon}}</figcaption>
+      </figure></li>
+      <li><figure>
+        <img src="/img/parcours-ouistreham.webp" width="960" height="540" loading="lazy" alt="{{home.ouistreham_alt}}">
+        <figcaption><strong>Ouistreham – Trouville</strong>{{home.ouistreham}}</figcaption>
+      </figure></li>
     </ul>
+    <p class="more" id="all-routes" hidden><button class="link" type="button">{{home.all_routes}}</button></p>
 
     <h2>{{home.state}}</h2>
     <ul class="features">

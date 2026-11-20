@@ -423,6 +423,16 @@ ul.note {
   box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
 }
 
+/* Nine routes of the gallery, drawn at random (index.js); the others
+   a click away. */
+.gallery.some > li:nth-child(n + 10) {
+  display: none;
+}
+
+p.more {
+  margin: 4px 0 16px;
+}
+
 .gallery figcaption {
   margin-top: 8px;
   font-size: 15px;
