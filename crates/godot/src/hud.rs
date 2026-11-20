@@ -752,12 +752,14 @@ impl HudView {
             let mut fill = Polygon2D::new_alloc();
             fill.set_polygon(&ground);
             fill.set_color(Color::from_rgba8(0x55, 0x58, 0x7a, 150));
+            fill.set_antialiased(true);
             holder.add_child(&fill);
             self.profile_area.add_child(&holder);
             self.profile_lines.push(holder.clone());
             for (points, paved) in &profile.pieces {
                 let mut line = Line2D::new_alloc();
                 line.set_width(2.0);
+                line.set_antialiased(true);
                 line.set_default_color(if *paved { rgb(0xf4efe6) } else { rgb(0xe9b85c) });
                 let mut drawn = PackedVector2Array::new();
                 for p in points {

@@ -217,26 +217,27 @@ pub fn activity(context: &Context, actions: &Actions) -> Shell {
     shell
 }
 
-/// The ride from its first second to its last: the ground it went over,
-/// and over it the power and the heart, each to its own scale.
-fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples) {
-    const SIZE: Vector2 = Vector2::new(960.0, 170.0);
+/// The colours of the chart: the ground, the power.
+const GROUND: u32 = 0x55587a;
+const POWER: u32 = 0xf4efe6;
+
+/// Draws `chart` across `area`, as big as it is now.
+fn draw_chart(area: &mut Gd<godot::classes::Control>, chart: &Chart) {
     const INNER: f32 = 10.0;
-    let (ground_colour, power_colour) = (0x55587a, 0xf4efe6);
-    let mut frame = PanelContainer::new_alloc();
-    frame.add_theme_stylebox_override("panel", &style(rgb(DEEP), 10, 0.0));
-    frame.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
-    let mut area = godot::classes::Control::new_alloc();
-    area.set_custom_minimum_size(SIZE);
-    let (width, height) = (SIZE.x - 2.0 * INNER, SIZE.y - 2.0 * INNER);
-    // A point every two pixels: finer than that shows nothing more.
-    let points = (width / 2.0).max(1.0) as usize;
-    let chart = Chart::of(samples, points);
+    for mut child in area.get_children().iter_shared() {
+        area.remove_child(&child);
+        child.queue_free();
+    }
+    let size = area.get_size();
+    let (width, height) = (size.x - 2.0 * INNER, size.y - 2.0 * INNER);
+    if width <= 0.0 || height <= 0.0 {
+        return;
+    }
     if !chart.ground.is_empty() {
         let bar = width / chart.ground.len() as f32;
         for (k, top) in chart.ground.iter().enumerate() {
             let mut rect = godot::classes::ColorRect::new_alloc();
-            rect.set_color(rgb(ground_colour));
+            rect.set_color(rgb(GROUND));
             let y = INNER + height * (1.0 - top);
             rect.set_position(Vector2::new(INNER + bar * k as f32, y));
             rect.set_size(Vector2::new(bar + 0.5, INNER + height - y));
@@ -247,6 +248,7 @@ fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples)
         let step = width / values.len().max(1) as f32;
         let mut line = godot::classes::Line2D::new_alloc();
         line.set_width(1.5);
+        line.set_antialiased(true);
         line.set_default_color(rgb(colour));
         let mut drawn = godot::builtin::PackedVector2Array::new();
         for (k, value) in values.iter().enumerate() {
@@ -261,7 +263,30 @@ fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples)
     if let Some(heart) = &chart.heart {
         curve(heart, ACCENT);
     }
-    curve(&chart.power, power_colour);
+    curve(&chart.power, POWER);
+}
+
+/// The ride from its first second to its last: the ground it went over,
+/// and over it the power and the heart, each to its own scale; as wide as
+/// the page, drawn again whenever its width changes.
+fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples) {
+    /// A point every two pixels of the widest page: finer shows nothing
+    /// more.
+    const POINTS: usize = 720;
+    const HEIGHT: f32 = 190.0;
+    let (ground_colour, power_colour) = (GROUND, POWER);
+    let mut frame = PanelContainer::new_alloc();
+    frame.add_theme_stylebox_override("panel", &style(rgb(DEEP), 10, 0.0));
+    frame.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let mut area = godot::classes::Control::new_alloc();
+    area.set_custom_minimum_size(Vector2::new(0.0, HEIGHT));
+    area.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let chart = std::rc::Rc::new(Chart::of(samples, POINTS));
+    let has_heart = chart.heart.is_some();
+    let mut drawn = area.clone();
+    area.signals()
+        .resized()
+        .connect(move || draw_chart(&mut drawn, &chart));
     frame.add_child(&area);
     body.add_child(&frame);
     let mut keys = row();
@@ -270,7 +295,7 @@ fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples)
         keys.add_child(&word(name, 14, SOFT));
     };
     key(power_colour, t("activity.legend_power"));
-    if chart.heart.is_some() {
+    if has_heart {
         key(ACCENT, t("activity.legend_heart"));
     }
     if !samples.altitude_dm.is_empty() {

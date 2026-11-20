@@ -3,6 +3,7 @@
 
 use godot::builtin::{Color, PackedVector2Array, Vector2};
 use godot::classes::control::MouseFilter;
+use godot::classes::line_2d::LineJointMode;
 use godot::classes::{Control, Line2D, Polygon2D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_world::{Overview, Surface};
@@ -44,6 +45,8 @@ pub fn profile(overview: &Overview, size: Vector2, flat: f32) -> Gd<Control> {
     let mut fill = Polygon2D::new_alloc();
     fill.set_polygon(&ground);
     fill.set_color(Color::from_rgba8(0x55, 0x58, 0x7a, 150));
+    // Smooth edges: drawn small, a slope is otherwise a staircase.
+    fill.set_antialiased(true);
     area.add_child(&fill);
     // The line, a piece for each stretch of one kind of surface.
     let mut from = 0;
@@ -55,6 +58,8 @@ pub fn profile(overview: &Overview, size: Vector2, flat: f32) -> Gd<Control> {
         }
         let mut line = Line2D::new_alloc();
         line.set_width(2.0);
+        line.set_antialiased(true);
+        line.set_joint_mode(LineJointMode::ROUND);
         line.set_default_color(rgb(if paved { PAVED } else { UNPAVED }));
         let mut drawn = PackedVector2Array::new();
         for p in &points[from..=to] {
