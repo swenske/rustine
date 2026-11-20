@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.49.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.48.0...v0.49.0) (2026-11-20)
+
+### Features
+
+* every route has its best times and its stars ([716d163](https://gitlab.sw-servers.net/swenske/rustine/commit/716d163df2e3c9edf8e52eb3c5834efbac8d4564))
+* members propose GPX tracks, published as community routes ([d528dfb](https://gitlab.sw-servers.net/swenske/rustine/commit/d528dfb3419c6f258259c921f2381ee193d1ead3))
+* players choose what their game tells the administrators ([5073d2e](https://gitlab.sw-servers.net/swenske/rustine/commit/5073d2e0bda1726ba004ea653865c58ef025c4a2))
+* players tell their server's administrators of a problem, or a comment ([f8ad391](https://gitlab.sw-servers.net/swenske/rustine/commit/f8ad391bd78850581eacdf321f40f88751730e68))
+* the website shows nine routes drawn at random, and three more ([db71cbd](https://gitlab.sw-servers.net/swenske/rustine/commit/db71cbdd4691c57c622ebab776247c0e6827b1d6))
+
+### Bug Fixes
+
+* a problem that comes back every frame is kept once a run ([1fc2ba2](https://gitlab.sw-servers.net/swenske/rustine/commit/1fc2ba27f12d6cdd9453fd4009d2ef257f8bb403))
+* a route made ready is ridden, not taken for one whose thread failed ([35abfe8](https://gitlab.sw-servers.net/swenske/rustine/commit/35abfe83e397f027c330e8f0a014b7d67b5d5c54))
+* the importer asks for a large route's relief in pieces ([6ccf5b7](https://gitlab.sw-servers.net/swenske/rustine/commit/6ccf5b7c24b5ce7bb83fb79e2f0c48577011b0c8))
+* the importer draws the sea along a French coast ([8f782ab](https://gitlab.sw-servers.net/swenske/rustine/commit/8f782abb4bc28846334011318478fe79c60d2ab9))
+
+### Performance Improvements
+
+* the menus no longer write out a problem's log every frame ([45beef1](https://gitlab.sw-servers.net/swenske/rustine/commit/45beef1b0e60fb22a4d25937257368dc07a660cb))
+
 ## [0.48.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.47.0...v0.48.0) (2026-11-20)
 
 ### Features
