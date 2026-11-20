@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.48.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.47.0...v0.48.0) (2026-11-20)
+
+### Features
+
+* the photo mode turns the rider on the spot ([3c9ea4a](https://gitlab.sw-servers.net/swenske/rustine/commit/3c9ea4ae408ed94c4e0b7ec8276bc525ead4a957))
+
 ## [0.47.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.46.0...v0.47.0) (2026-11-20)
 
 ### Features
