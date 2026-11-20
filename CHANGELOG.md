@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.50.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.49.0...v0.50.0) (2026-11-20)
+
+### Features
+
+* a best time counts only where the trainer followed half the grade ([fbbd153](https://gitlab.sw-servers.net/swenske/rustine/commit/fbbd15372211e2537fe88683f610a0f3c1cc532c))
+* a rider's profile, their card and their picture ([3f5d07f](https://gitlab.sw-servers.net/swenske/rustine/commit/3f5d07fd46cb2c91805bf2aff19aa717742a46bc))
+* first places lost, what is new each Monday, and what all rode ([c9b4e3c](https://gitlab.sw-servers.net/swenske/rustine/commit/c9b4e3c56ba19f4de9692a32a99e34b40679b7de))
+* rides kept before 0.49 count on the boards of the server's routes ([b025984](https://gitlab.sw-servers.net/swenske/rustine/commit/b025984bcef4d34f4e29482fa924cbd1b3556345))
+
+### Bug Fixes
+
+* the bar keeps its buttons on the right, a ride's chart its page's width ([893596e](https://gitlab.sw-servers.net/swenske/rustine/commit/893596ef35eef60e647d5660c60960f18470f312))
+
 ## [0.49.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.48.0...v0.49.0) (2026-11-20)
 
 ### Features
