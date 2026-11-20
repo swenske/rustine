@@ -345,7 +345,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   in a posture chosen (`photo::Posture`: a foot down, seated, out of the
   saddle, standing beside the bike, holding it overhead; `rider.rs`'s
   `Stance` and `posed`, where every part of a rider and its bike goes),
-  the world standing still or not; Enter takes the picture: rendered apart at one to three times the
+  turned on the spot as asked (`Photo::facing_deg`, added to the ride's
+  `heading`: the bike stays on the slope of the road), the world
+  standing still or not; Enter takes the picture: rendered apart at one to three times the
   window, supersampled (never multisampled: the lens's blur reads the
   depth, and its blur, so many pixels, is scaled to the picture), nothing
   over it, saved as a PNG in the pictures' folder (`Rustine/`).

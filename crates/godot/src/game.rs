@@ -222,9 +222,10 @@ pub struct RustineGame {
     world_seconds: f32,
     /// `--photo`: what is asked of the photo mode once the route is there.
     photo_script: Vec<PhotoAsk>,
-    /// How far the rider's foot was down, and how far it leaned into the
-    /// bend, when the photo mode began: its rider stays so, as it was.
-    rider_was: (f32, f32),
+    /// How far the rider's foot was down, how far it leaned into the
+    /// bend and which way it faced on the road, when the photo mode began:
+    /// its rider stays so, as it was, unless turned.
+    rider_was: (f32, f32, f32),
     /// `--press`: events as if from the keys and the mouse, each with the
     /// frames to wait after it.
     pressing: Vec<(Gd<InputEvent>, u32)>,
@@ -322,7 +323,7 @@ impl INode3D for RustineGame {
             ride_began: 0.0,
             world_seconds: 0.0,
             photo_script: Vec::new(),
-            rider_was: (0.0, 0.0),
+            rider_was: (0.0, 0.0, 0.0),
             pressing: Vec::new(),
             press_wait: 0,
         }
@@ -934,8 +935,10 @@ impl INode3D for RustineGame {
         // The photo mode's rider: as it was, or as the player chose.
         let mut stance = Stance::Seated;
         if let Some(photo) = &self.photo {
-            let (stand, lean) = self.rider_was;
+            let (stand, lean, heading) = self.rider_was;
             (stance, self.session.stand, self.session.lean) = photo.posture.rider(stand, lean);
+            // Turned on the spot, as the road slopes under it.
+            self.session.heading = heading + photo.facing_deg.to_radians();
         }
         let (position, rotation, pose) =
             self.session
@@ -2180,7 +2183,7 @@ impl RustineGame {
         if let Some(look) = &mut self.inspection {
             look.playing = false;
         }
-        self.rider_was = (self.session.stand, self.session.lean);
+        self.rider_was = (self.session.stand, self.session.lean, self.session.heading);
         let (_, _, pose) = self.session.pose(Some(&route), true, self.world_seconds);
         let pivot = pose.position + Vec3::Y;
         let eye = self
@@ -2211,7 +2214,7 @@ impl RustineGame {
         if let Some(light) = &mut self.light {
             light.unphoto();
         }
-        (self.session.stand, self.session.lean) = self.rider_was;
+        (self.session.stand, self.session.lean, self.session.heading) = self.rider_was;
         self.turning = false;
         self.since_painted = PAINT_EVERY_S;
     }

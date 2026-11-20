@@ -1,1 +1,1 @@
-Photo mode: the rider stays as they were (still riding if they were), or takes the position chosen: foot down, seated, out of the saddle, standing holding the bike, or holding it overhead.
+Photo mode: the rider can also be turned on the spot, in every position.

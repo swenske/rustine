@@ -1,6 +1,6 @@
 //! The photo mode's panel (`rustine_game::photo`): the lens, the light,
-//! the hour, the weather and the season of the picture, what is in it,
-//! its size, and the buttons that take it and open its folder; and the
+//! the hour, the weather and the season of the picture, what is in it
+//! (the rider, how it stands and which way it faces), its size, and the buttons that take it and open its folder; and the
 //! grid of thirds over the picture. Built once when the mode starts; what
 //! it shows follows the photo as it changes, without building it again
 //! (a slider would be let go of as it moves).
@@ -78,6 +78,8 @@ pub struct PhotoView {
     season: Gd<OptionButton>,
     rider: Gd<CheckBox>,
     posture: Gd<OptionButton>,
+    facing: Gd<HSlider>,
+    facing_said: Gd<Label>,
     grid_box: Gd<CheckBox>,
     still: Gd<CheckBox>,
     size: Gd<OptionButton>,
@@ -123,6 +125,17 @@ fn slider(
     let mut said = word("", 16, TEXT);
     said.set_custom_minimum_size(Vector2::new(78.0, 0.0));
     (slider, said)
+}
+
+/// A row: what it is, then a slider and what it says.
+fn slid(b: &mut Gd<VBoxContainer>, name: &str, slider: &Gd<HSlider>, said: &Gd<Label>) {
+    let mut r = row();
+    let mut name = word(name, 16, SOFT);
+    name.set_custom_minimum_size(Vector2::new(130.0, 0.0));
+    r.add_child(&name);
+    r.add_child(slider);
+    r.add_child(said);
+    b.add_child(&r);
 }
 
 /// What a posture is called.
@@ -265,21 +278,9 @@ impl PhotoView {
             &actions,
             |v| Ask::Exposure(v as f32),
         );
-        let mut r = row();
-        let mut said = word(t("photo.exposure"), 16, SOFT);
-        said.set_custom_minimum_size(Vector2::new(130.0, 0.0));
-        r.add_child(&said);
-        r.add_child(&exposure);
-        r.add_child(&exposure_said);
-        b.add_child(&r);
+        slid(&mut b, t("photo.exposure"), &exposure, &exposure_said);
         let (hour, hour_said) = slider(0.0, 24.0, 0.25, &actions, |v| Ask::Hour(v as f32));
-        let mut r = row();
-        let mut said = word(t("photo.hour"), 16, SOFT);
-        said.set_custom_minimum_size(Vector2::new(130.0, 0.0));
-        r.add_child(&said);
-        r.add_child(&hour);
-        r.add_child(&hour_said);
-        b.add_child(&r);
+        slid(&mut b, t("photo.hour"), &hour, &hour_said);
         let weathers: Vec<String> = WEATHERS
             .iter()
             .map(|kind| weather_name(weather_choice(*kind)).to_string())
@@ -302,6 +303,8 @@ impl PhotoView {
             .collect();
         let posture = choice(&postures, &actions, |k| Ask::Posture(POSTURES[k]));
         labelled(&mut b, t("photo.posture"), &posture);
+        let (facing, facing_said) = slider(-180.0, 180.0, 5.0, &actions, |v| Ask::Face(v as f32));
+        slid(&mut b, t("photo.facing"), &facing, &facing_said);
         let grid_box = check(t("photo.grid"), false, &actions, |_| {
             Action::Photo(Ask::Grid)
         });
@@ -328,7 +331,7 @@ impl PhotoView {
         b.add_child(&r);
         // The keys are the camera's: nothing of the panel takes them (an
         // arrow would move a slider, Enter press a button).
-        let controls: [Gd<Control>; 16] = [
+        let controls: [Gd<Control>; 17] = [
             aperture.clone().upcast(),
             focal.clone().upcast(),
             focus_auto.clone().upcast(),
@@ -339,6 +342,7 @@ impl PhotoView {
             season.clone().upcast(),
             rider.clone().upcast(),
             posture.clone().upcast(),
+            facing.clone().upcast(),
             grid_box.clone().upcast(),
             still.clone().upcast(),
             size.clone().upcast(),
@@ -380,6 +384,8 @@ impl PhotoView {
             season,
             rider,
             posture,
+            facing,
+            facing_said,
             grid_box,
             still,
             size,
@@ -468,6 +474,19 @@ impl PhotoView {
         {
             pick(&mut self.posture, k);
         }
+        // -180° and 180° are the same way: the slider stays at its end.
+        let facing = self.facing.get_value() as f32;
+        if (180.0 - (180.0 - (facing - photo.facing_deg)).rem_euclid(360.0)).abs() > 0.5 {
+            self.facing.set_value_no_signal(f64::from(photo.facing_deg));
+        }
+        let deg = photo.facing_deg.round();
+        let said = format!("{:.0}", deg.abs());
+        let said = match deg {
+            0.0 | 180.0 => tr!("photo.facing_value", deg = said),
+            _ if deg > 0.0 => tr!("photo.facing_right", deg = said),
+            _ => tr!("photo.facing_left", deg = said),
+        };
+        say(&mut self.facing_said, &said);
         for (check, on) in [
             (&mut self.rider, photo.rider),
             (&mut self.grid_box, photo.grid),

@@ -5,7 +5,8 @@
 //! chosen focal length and aperture, which focuses on that point (or as
 //! far as it is told) and blurs what is nearer and further as a lens of
 //! that aperture would; the hour, the weather and the season of the
-//! picture, and how the rider stands in it (`Posture`); and the picture
+//! picture, how the rider stands in it (`Posture`) and which way it
+//! faces; and the picture
 //! taken, as large as the screen or larger, with
 //! nothing over it. The game shell (`crates/godot`'s `photo.rs`) draws its
 //! panel, moves the camera and takes the picture.
@@ -63,6 +64,9 @@ pub enum Ask {
     Rider,
     /// How the rider stands in it.
     Posture(Posture),
+    /// Which way the rider faces: turned so many degrees on the spot, to
+    /// its right, from the way it faced.
+    Face(f32),
     /// The world standing still, or going on.
     Still,
     /// The camera back where it started.
@@ -141,6 +145,15 @@ impl Posture {
     }
 }
 
+/// An angle the rider is turned by, degrees, from -180 to 180.
+fn facing(deg: f32) -> f32 {
+    if deg.is_finite() {
+        180.0 - (180.0 - deg).rem_euclid(360.0)
+    } else {
+        0.0
+    }
+}
+
 /// How a lens of that aperture blurs: sharp from `near` to `far` metres
 /// (always sharp beyond, when `far` is none), blurring fully over `near_fade`
 /// metres nearer and `far_fade` further, as much as `amount` (Godot's
@@ -176,6 +189,9 @@ pub struct Photo {
     pub grid: bool,
     pub rider: bool,
     pub posture: Posture,
+    /// How far the rider is turned on the spot, degrees (-180 to 180),
+    /// to its right from the way it faced when the mode began.
+    pub facing_deg: f32,
     /// The world stands still: no time passes, nothing moves.
     pub still: bool,
     /// One of `SIZES`.
@@ -203,6 +219,7 @@ impl Photo {
             grid: false,
             rider: true,
             posture: Posture::AsItWas,
+            facing_deg: 0.0,
             still: true,
             size: FIRST_SIZE,
             start: (pivot, yaw, pitch, distance, focal_mm),
@@ -297,6 +314,7 @@ impl Photo {
             Ask::Grid => self.grid = !self.grid,
             Ask::Rider => self.rider = !self.rider,
             Ask::Posture(posture) => self.posture = posture,
+            Ask::Face(deg) => self.facing_deg = facing(deg),
             Ask::Still => self.still = !self.still,
             Ask::Reset => self.reset(),
             Ask::Aperture(at) => self.aperture = at.filter(|at| *at < APERTURES.len()),
@@ -433,7 +451,8 @@ pub fn file_name(route: &str, unix: i64) -> String {
 /// `none`, `focus=m` or `auto`, `exposure=ev`, `size=times`, `hour=h`,
 /// `weather=fine|hazy|overcast|fog|rain|snow`,
 /// `season=spring|summer|autumn|winter`,
-/// `posture=now|foot|seated|dancing|beside|overhead`, and `hud`, `grid`,
+/// `posture=now|foot|seated|dancing|beside|overhead`, `face=degrees`
+/// (to the rider's right), and `hud`, `grid`,
 /// `rider`,
 /// `still`, `reset`, `take`: a picture made without a person at the
 /// keys.
@@ -524,6 +543,7 @@ pub fn script(text: &str) -> Result<Vec<Ask>, String> {
                 "overhead" => Posture::Overhead,
                 _ => return Err(format!("no such posture: {value}")),
             }),
+            "face" => Ask::Face(one(value)?),
             "hud" => Ask::Hud,
             "grid" => Ask::Grid,
             "rider" => Ask::Rider,
@@ -553,6 +573,8 @@ mod tests {
         assert_eq!(photo.exposure, EXPOSURE_EV);
         assert_eq!(photo.ask(Ask::Posture(Posture::Overhead)), None);
         assert_eq!(photo.posture, Posture::Overhead);
+        assert_eq!(photo.ask(Ask::Face(90.0)), None);
+        assert_eq!(photo.facing_deg, 90.0);
         for back in [
             Ask::Take,
             Ask::Toggle,
@@ -571,6 +593,7 @@ mod tests {
             [Ask::Posture(Posture::Dancing)]
         );
         assert!(script("posture=lying").is_err());
+        assert_eq!(script("face=-45").unwrap(), [Ask::Face(-45.0)]);
         assert!(script("turn=1").is_err());
     }
 
@@ -599,6 +622,33 @@ mod tests {
         assert_eq!(Posture::AsItWas.rider(1.0, 0.0), (Stance::Seated, 1.0, 0.0));
         assert_eq!(Posture::Seated.rider(1.0, 0.0), (Stance::Seated, 0.0, 0.0));
         assert_eq!(POSTURES.len(), 6);
+    }
+
+    #[test]
+    fn the_rider_turns_on_the_spot_either_way_half_round_at_most() {
+        let mut photo = Photo::from_view(Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 50.0);
+        assert_eq!(photo.facing_deg, 0.0);
+        for (asked, turned) in [
+            (30.0, 30.0),
+            (-120.0, -120.0),
+            (180.0, 180.0),
+            (270.0, -90.0),
+            (-200.0, 160.0),
+            (720.0, 0.0),
+            (f32::NAN, 0.0),
+        ] {
+            photo.ask(Ask::Face(asked));
+            assert!(
+                (photo.facing_deg - turned).abs() < 1e-3,
+                "{asked} -> {}",
+                photo.facing_deg
+            );
+        }
+        // Turning it leaves the camera where it was.
+        photo.ask(Ask::Face(90.0));
+        assert!(photo.eye().distance(Vec3::new(0.0, 0.0, 10.0)) < 1e-3);
+        photo.ask(Ask::Reset);
+        assert_eq!(photo.facing_deg, 90.0);
     }
 
     #[test]
