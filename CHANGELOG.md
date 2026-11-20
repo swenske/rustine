@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.46.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.45.1...v0.46.0) (2026-11-20)
+
+### Features
+
+* a photo mode when looking a route over ([48eb0d9](https://gitlab.sw-servers.net/swenske/rustine/commit/48eb0d9746f819039ef9a3f13a33a50e4679ab62))
+
+### Bug Fixes
+
+* a loop whose road has two lanes where it starts loads again ([c5e402c](https://gitlab.sw-servers.net/swenske/rustine/commit/c5e402c9ec62eb0c0015b26220e2fb595e583e34))
+
 ## [0.45.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.45.0...v0.45.1) (2026-11-19)
 
 ### Bug Fixes
