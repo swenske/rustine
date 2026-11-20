@@ -1285,6 +1285,7 @@ pub(super) fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
         route: Some("Le tour".to_string()),
         country: Some("FR".to_string()),
         source: Source::Trainer,
+        route_length_m: None,
         samples: Samples {
             distance_dm: (1..=seconds).map(|k| k * 90).collect(),
             speed_cms: vec![900; count],

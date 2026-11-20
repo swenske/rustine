@@ -267,7 +267,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   stored compressed beside what they add up to; a rider's rides are shown
   to nobody else, administrators included (somebody else's is a 404),
   but to the followers they accepted, and to them only what each adds up
-  to. `api/social.rs` is who follows whom (`rustine_net::social`, whole
+  to; and their fastest whole lap of a route on a trainer, which the
+  server works out from the samples (`Samples::best_lap_s`, the route's
+  length said by the game), goes on that route's board with their name,
+  for every member to see (`api/routes.rs`' `board`: each active rider's
+  best over 90 days and since the beginning, and the stars riders gave
+  it, shown only as their average; a route is its room there, the
+  digest riding together names it by, shared or not, whole journeys in
+  `api/boards_flows.rs`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
   journeys in `api/social_flows.rs`): to follow is to ask, and nothing of
   a rider shows before they said yes; a follower sees a ride's summary
   (`FeedRide`: never its seconds, its file nor where it went) and may
@@ -392,7 +399,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`rides/<id>.rec` in the data directory), locked while it is written,
   sent when the ride ends or at the next login, and deleted once the
   server has it; a journal is only ever sent to the server and the
-  account it was ridden for.
+  account it was ridden for. A route ridden whole and kept (a lap of a
+  loop, a road to its end) asks for its stars when the ride ends
+  (`menus/boards.rs`, on a server that says `boards`), and a route's
+  details show its best times (under the list) and its stars.
   `shared_routes.rs` brings the server's routes when a session starts:
   kept per server in the data directory (`routes/<server>/`), a file
   renamed into place only once it is byte for byte the one listed, and

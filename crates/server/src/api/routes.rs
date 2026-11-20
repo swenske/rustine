@@ -6,6 +6,10 @@
 //! in the data directory (`routes/<id>.route.json.gz`), out of the
 //! database and of its daily copies; the list is in the database. A
 //! route added under the name of one already shared replaces it.
+//!
+//! Any route a game rides, shared or not, has its board: the best times
+//! of its riders and their stars, under its room, which says nothing of
+//! which route it is.
 
 #[cfg(test)]
 use std::io::Read;
@@ -14,7 +18,7 @@ use std::path::PathBuf;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use flate2::Compression;
@@ -22,8 +26,10 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use rustine_net::api::ErrorCode;
-use rustine_net::routes::SharedRoute;
+use rustine_net::ride::valid_room;
+use rustine_net::routes::{Board, Rating, RatingChange, SharedRoute};
 use rustine_world::Route;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::db;
@@ -91,6 +97,56 @@ fn hex(bytes: &[u8]) -> String {
 pub async fn list(State(state): State<AppState>, _auth: Auth) -> ApiResult<Json<Vec<SharedRoute>>> {
     dir(&state)?;
     Ok(Json(db::routes(&state.db())?))
+}
+
+#[derive(Deserialize)]
+pub struct BoardOf {
+    route: String,
+}
+
+fn no_room() -> ApiError {
+    ApiError::bad_request(
+        ErrorCode::InvalidRating,
+        "a route is named by its room, as riding together names it",
+    )
+}
+
+/// A route's best times and stars, for a member.
+pub async fn board(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(of): Query<BoardOf>,
+) -> ApiResult<Json<Board>> {
+    if !valid_room(&of.route) {
+        return Err(no_room());
+    }
+    Ok(Json(db::board(
+        &state.db(),
+        &of.route,
+        auth.user.id,
+        db::now(),
+    )?))
+}
+
+/// The stars a member gives a route: what its riders think of it now.
+pub async fn rate(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(change): Json<RatingChange>,
+) -> ApiResult<Json<Rating>> {
+    state.limit("rating", &auth.user.username, 60, 3600)?;
+    if !valid_room(&change.route) {
+        return Err(no_room());
+    }
+    if !(1..=5).contains(&change.stars) {
+        return Err(ApiError::bad_request(
+            ErrorCode::InvalidRating,
+            "a route has 1 to 5 stars",
+        ));
+    }
+    let conn = state.db();
+    db::rate(&conn, auth.user.id, &change.route, change.stars, db::now())?;
+    Ok(Json(db::rating(&conn, &change.route, auth.user.id)?))
 }
 
 /// A route's file, gzipped, for a member.

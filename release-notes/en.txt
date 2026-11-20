@@ -1,2 +1,3 @@
-New: “Send a comment” in the menu bar, to write to your server's administrators. When the game meets a problem (a route that will not load…), it offers to send them a report.
+New: “Send a comment” in the menu bar, and when the game meets a problem (a route that will not load…), it offers to send a report to the administrators.
+Every route has its best times, over 90 days and all time, and its stars, which you give it once you have ridden it all the way.
 Fixed: a route that will not load says so, instead of leaving the loading screen stuck.

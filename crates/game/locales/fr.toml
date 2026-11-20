@@ -59,6 +59,11 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} m D+"
 settings = "Paramètres"
 
 [routes]
+best_times = "Meilleurs temps · {route}"
+recent = "90 jours"
+ever = "Depuis toujours"
+no_times = "Pas encore de temps : un tour entier sur home-trainer en fait un."
+rating = { one = "★ {stars} ({n} avis)", other = "★ {stars} ({n} avis)" }
 warm_up = "Échauffement au vélodrome"
 warm_up_laps = { one = "{n} tour", other = "{n} tours" }
 column_name = "NOM"
@@ -440,6 +445,12 @@ demo = "{name} : démo, la puissance est simulée et le home-trainer seulement l
 taking = "{name} : prise en main…"
 read = "{name} : seulement lu."
 gears_hint = "Pour changer de vitesse : les boutons de vitesse des Zwift Ride, à gauche plus facile, à droite plus dur ; ou + et − au clavier."
+
+[rating]
+title = "Ton avis"
+whole = "Tu as fait « {route} » en entier. Combien d'étoiles lui donnes-tu ?"
+hint = "De 1 à 5 étoiles. Les autres joueurs n'en voient que la moyenne."
+later = "Plus tard"
 
 [feedback]
 empty = "Écris d'abord quelques mots."

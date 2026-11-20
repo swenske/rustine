@@ -1,0 +1,219 @@
+//! A route's board as its riders meet it: the times their rides make,
+//! the best of each rider over 90 days and since the beginning, and the
+//! stars they give it.
+
+use axum::http::StatusCode;
+use rustine_net::activity::{NewActivity, Samples, Source};
+use rustine_net::api::{ErrorCode, ServerInfo, Session};
+use rustine_net::ride::route_room;
+use rustine_net::routes::{Board, Rating};
+use serde_json::json;
+
+use super::flows::{code, open_server};
+use crate::db;
+use crate::testutil::{TestServer, parse};
+
+const ROUTE: &str = "Tour du lac";
+const LENGTH_M: u32 = 2000;
+
+/// A ride round the route at `dm_per_s` decimetres a second, from
+/// `started_at`, for `seconds`, its power from `source`.
+fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source) -> NewActivity {
+    let count = seconds as usize;
+    NewActivity {
+        id: format!("{id:032x}"),
+        started_at,
+        utc_offset_s: None,
+        title: ROUTE.to_string(),
+        route: Some(ROUTE.to_string()),
+        country: Some("FR".to_string()),
+        source,
+        route_length_m: Some(LENGTH_M),
+        samples: Samples {
+            distance_dm: (0..seconds).map(|k| k * dm_per_s).collect(),
+            speed_cms: vec![(dm_per_s * 10) as u16; count],
+            power_w: vec![220; count],
+            cadence_rpm: vec![90; count],
+            ..Samples::default()
+        },
+    }
+}
+
+impl TestServer {
+    async fn keep_lapping(&self, rider: &Session, ride: NewActivity) {
+        let (status, _) = self
+            .call(
+                "POST",
+                "/activities",
+                Some(&rider.token),
+                Some(serde_json::to_value(ride).unwrap()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+
+    async fn board(&self, rider: &Session) -> Board {
+        let room = route_room(ROUTE, LENGTH_M as f32);
+        let (status, board) = self
+            .call(
+                "GET",
+                &format!("/routes/board?route={room}"),
+                Some(&rider.token),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        parse(board)
+    }
+
+    async fn rate(&self, rider: &Session, stars: u8) -> (StatusCode, serde_json::Value) {
+        let room = route_room(ROUTE, LENGTH_M as f32);
+        self.call(
+            "PUT",
+            "/routes/rating",
+            Some(&rider.token),
+            Some(json!({ "route": room, "stars": stars })),
+        )
+        .await
+    }
+}
+
+fn names(times: &[rustine_net::routes::Time]) -> Vec<(&str, u32)> {
+    times
+        .iter()
+        .map(|t| (t.rider.username.as_str(), t.time_s))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_best_of_each_rider_over_90_days_and_ever() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let ana = server.player(&admin, "ana").await;
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).boards);
+
+    let now = db::now();
+    let day = 86_400;
+    // Léa: 10 m/s a week ago (laps of 200 s), and 15 m/s a hundred days
+    // ago (133 s), which counts since the beginning only.
+    server
+        .keep_lapping(&lea, lapping(1, now - 7 * day, 100, 700, Source::Trainer))
+        .await;
+    server
+        .keep_lapping(&lea, lapping(2, now - 100 * day, 150, 700, Source::Trainer))
+        .await;
+    // Tom: 8 m/s (250 s), twice: his best is shown once.
+    server
+        .keep_lapping(&tom, lapping(3, now - 2 * day, 80, 600, Source::Trainer))
+        .await;
+    server
+        .keep_lapping(&tom, lapping(4, now - day, 80, 600, Source::Trainer))
+        .await;
+    // Ana: faster than both, but on the keys; then a ride that stops
+    // short of a lap.
+    server
+        .keep_lapping(&ana, lapping(5, now - day, 300, 300, Source::Keyboard))
+        .await;
+    server
+        .keep_lapping(&ana, lapping(6, now - day, 100, 150, Source::Trainer))
+        .await;
+
+    let board = server.board(&tom).await;
+    assert_eq!(names(&board.recent), [("lea", 200), ("tom", 250)]);
+    assert_eq!(names(&board.ever), [("lea", 133), ("tom", 250)]);
+    assert_eq!(board.recent[1].rank, 2);
+    assert_eq!(board.ever[0].at, now - 100 * day, "when it was ridden");
+    assert_eq!(board.recent[0].rider.display_name, "lea");
+    let mine = board.mine_recent.unwrap();
+    assert_eq!((mine.rank, mine.time_s), (2, 250));
+    // Who has no time has none of their own.
+    let board = server.board(&ana).await;
+    assert_eq!((board.mine_recent, board.mine_ever), (None, None));
+
+    // Another route, or the same name at another length, has a board of
+    // its own; a room that is not one is refused.
+    let other = route_room(ROUTE, 2500.0);
+    let (_, empty) = server
+        .call(
+            "GET",
+            &format!("/routes/board?route={other}"),
+            Some(&lea.token),
+            None,
+        )
+        .await;
+    assert!(parse::<Board>(empty).ever.is_empty());
+    let (status, err) = server
+        .call("GET", "/routes/board?route=Tour", Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidRating));
+    let (status, _) = server
+        .call("GET", &format!("/routes/board?route={other}"), None, None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A disabled rider's times are not shown.
+    let id = server.id_of(&admin, "lea").await;
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/admin/users/{id}/disable"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let board = server.board(&tom).await;
+    assert_eq!(names(&board.ever), [("tom", 250)]);
+    assert_eq!(board.mine_ever.unwrap().rank, 1);
+}
+
+#[tokio::test]
+async fn stars_are_counted_once_per_rider_and_shown_as_their_average() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+
+    let (status, rating) = server.rate(&lea, 5).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        parse::<Rating>(rating),
+        Rating {
+            count: 1,
+            average: 5.0,
+            mine: Some(5)
+        }
+    );
+    server.rate(&tom, 3).await;
+    // Léa thinks again: her last word counts.
+    server.rate(&lea, 4).await;
+    let rating = server.board(&tom).await.rating;
+    assert_eq!(
+        (rating.count, rating.average, rating.mine),
+        (2, 3.5, Some(3))
+    );
+    for wrong in [0, 6] {
+        let (status, err) = server.rate(&lea, wrong).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(code(err), Some(ErrorCode::InvalidRating));
+    }
+    // An account that goes takes its stars along.
+    let id = server.id_of(&admin, "tom").await;
+    server
+        .call(
+            "DELETE",
+            &format!("/admin/users/{id}"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    let rating = server.board(&lea).await.rating;
+    assert_eq!(
+        (rating.count, rating.average, rating.mine),
+        (1, 4.0, Some(4))
+    );
+}

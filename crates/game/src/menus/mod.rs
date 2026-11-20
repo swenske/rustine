@@ -7,6 +7,7 @@
 //! waits for ([`Menus::run_quietly`]), which go with the session.
 
 pub mod account;
+pub mod boards;
 pub mod feedback;
 pub mod locker;
 pub mod people;
@@ -138,6 +139,10 @@ pub enum Reply {
     Mails(Result<social::MailSettings, ApiError>),
     /// What the player told the administrators went, or not.
     Reported(Result<(), ApiError>),
+    /// A route's board, by its room.
+    Board(String, Result<rustine_net::routes::Board, ApiError>),
+    /// What a route's riders think of it, once the player gave stars.
+    Rated(String, Result<rustine_net::routes::Rating, ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -200,6 +205,8 @@ pub struct Menus {
     pub people: people::People,
     /// What the player tells the administrators: a comment, a problem.
     pub feedback: feedback::Feedback,
+    /// The routes' best times and stars, as far as the server said.
+    pub boards: boards::Boards,
     /// The screen up at the last frame, and the page of the settings:
     /// leaving one sees its news.
     last_screen: (Screen, Option<settings::Tab>),
@@ -442,6 +449,7 @@ impl Menus {
         self.quiet.clear();
         self.settings = settings::Settings::default();
         self.people = people::People::default();
+        self.boards = boards::Boards::default();
         self.rides = rides::Rides {
             sent_seen: self.rides.sent_seen,
             ..Default::default()
@@ -524,6 +532,8 @@ impl Menus {
         let sent = recorder.sent.load(Ordering::SeqCst);
         if sent != self.rides.sent_seen {
             self.rides.sent_seen = sent;
+            // Nor the routes' best times.
+            self.boards.forget();
             if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
                 self.fetch_rides(token);
             }
@@ -746,6 +756,8 @@ impl Menus {
                 }
             }
             Reply::Reported(sent) => self.reported(sent),
+            Reply::Board(room, answer) => self.board_came(room, answer),
+            Reply::Rated(room, answer) => self.rated(room, answer),
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
             Reply::Unlinked(Ok(())) => {
                 if let Some(connections) = &mut self.settings.connections {
@@ -788,7 +800,7 @@ impl Menus {
 /// `rides-list`, `activity`, `settings`, `settings-new`,
 /// `settings-video`, `directory`, `register`, `unverified`, `pending`,
 /// `feedback` (a comment written), `report` (a problem offered, what goes
-/// shown).
+/// shown), `board` (a route's best times), `rate` (the stars asked for).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -873,6 +885,29 @@ impl Menus {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.people = people::preview();
                 self.screen = Screen::People;
+            }
+            "board" | "rate" => {
+                let mut routes = preview_routes();
+                // La corniche first: the country looked at first.
+                routes.sort_by_key(|route| route.name != "La corniche");
+                self.boards = boards::preview(&routes);
+                *found = routes;
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"boards":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                if screen == "board" {
+                    self.screen = Screen::Routes;
+                } else {
+                    self.rides = rides::preview();
+                    self.screen = Screen::Menu;
+                    self.ask_rating("La corniche", 43_800.0);
+                }
             }
             "feedback" | "report" => {
                 *found = preview_routes();

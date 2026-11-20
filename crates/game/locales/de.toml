@@ -58,6 +58,11 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} Hm"
 settings = "Einstellungen"
 
 [routes]
+best_times = "Bestzeiten · {route}"
+recent = "90 Tage"
+ever = "Insgesamt"
+no_times = "Noch keine Zeit: Eine ganze Runde auf dem Rollentrainer ergibt eine."
+rating = { one = "★ {stars} ({n} Bewertung)", other = "★ {stars} ({n} Bewertungen)" }
 warm_up = "Aufwärmen im Velodrom"
 warm_up_laps = { one = "{n} Runde", other = "{n} Runden" }
 column_name = "NAME"
@@ -439,6 +444,12 @@ demo = "{name}: Demo, die Leistung wird simuliert und der Rollentrainer nur gele
 taking = "{name}: Steuerung wird übernommen…"
 read = "{name}: wird nur gelesen."
 gears_hint = "Zum Schalten: die Schalttasten der Zwift Ride, links leichter, rechts schwerer; oder + und − auf der Tastatur."
+
+[rating]
+title = "Deine Meinung"
+whole = "Du bist „{route}“ ganz gefahren. Wie viele Sterne gibst du ihr?"
+hint = "1 bis 5 Sterne. Die anderen Spieler sehen nur ihren Durchschnitt."
+later = "Später"
 
 [feedback]
 empty = "Schreib zuerst ein paar Worte."

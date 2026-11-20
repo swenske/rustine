@@ -263,6 +263,20 @@ impl Context<'_> {
                 self.config.warm_up
             );
         }
+        // The best times of the route whose details show.
+        if m.screen == Screen::Routes {
+            let sort = self.config.routes_sort.unwrap_or_default();
+            let picked = m.picked(self.found, sort, |key| t(key).to_string());
+            let board = match &picked {
+                rustine_game::menus::routes::Pick::Route(path) => self
+                    .found
+                    .iter()
+                    .find(|f| &f.path == path)
+                    .and_then(|route| m.boards.of(route)),
+                rustine_game::menus::routes::Pick::Velodrome => None,
+            };
+            s += &format!("|{}|{board:?}", m.boards.ever);
+        }
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {
                 Some(list) => {

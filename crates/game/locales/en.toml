@@ -58,6 +58,11 @@ ride_detail_climb = "{day} · {km} km · {time} · {climb} m climbed"
 settings = "Settings"
 
 [routes]
+best_times = "Best times · {route}"
+recent = "90 days"
+ever = "All time"
+no_times = "No time yet: a whole lap on a trainer makes one."
+rating = { one = "★ {stars} ({n} rating)", other = "★ {stars} ({n} ratings)" }
 warm_up = "Warm up on the velodrome"
 warm_up_laps = { one = "{n} lap", other = "{n} laps" }
 column_name = "NAME"
@@ -439,6 +444,12 @@ demo = "{name}: demo, the power is simulated and the trainer only read."
 taking = "{name}: taking control…"
 read = "{name}: only read."
 gears_hint = "To change gear: the Zwift Ride's shifters, left for easier, right for harder; or + and − on the keyboard."
+
+[rating]
+title = "Your opinion"
+whole = "You rode “{route}” all the way. How many stars do you give it?"
+hint = "From 1 to 5 stars. The other players only see their average."
+later = "Later"
 
 [feedback]
 empty = "Write a few words first."

@@ -4,7 +4,8 @@
 //! A rider's rides are their own: nobody else, administrators included,
 //! reads them here, and somebody else's ride is not found. The followers
 //! they accepted see what each adds up to, and nothing more
-//! (`social.rs`).
+//! (`social.rs`); every member sees, with their name, their fastest lap
+//! of a route on its board (`routes.rs`), and nothing else of the ride.
 
 use std::io::{Read, Write};
 
@@ -19,6 +20,7 @@ use rustine_net::activity::{
     ActivityDetail, ActivitySummary, MAX_SAMPLES, NewActivity, Samples, Source, fit, valid_id,
 };
 use rustine_net::api::ErrorCode;
+use rustine_net::ride::route_room;
 use serde::Deserialize;
 
 use super::clean;
@@ -60,6 +62,23 @@ fn expand(format: i64, data: &[u8]) -> anyhow::Result<Samples> {
     Ok(serde_json::from_slice(&json)?)
 }
 
+/// What a ride is on its route's board: its route's room, from its name
+/// and length, and its fastest whole lap, on a trainer only (the keys,
+/// or power the game made up, make no time).
+fn lapped(ride: &NewActivity) -> db::Lapped {
+    let room = ride
+        .route
+        .as_deref()
+        .zip(ride.route_length_m)
+        .map(|(name, length)| route_room(name, length as f32));
+    let best_s = room
+        .as_ref()
+        .filter(|_| ride.source == Source::Trainer)
+        .and(ride.route_length_m)
+        .and_then(|length| ride.samples.best_lap_s(length));
+    db::Lapped { room, best_s }
+}
+
 /// Keeps a ride. Sent again under the same name, it is the same ride.
 pub async fn create(
     State(state): State<AppState>,
@@ -99,9 +118,10 @@ pub async fn create(
     }
     // Adding up and compressing a long ride takes a moment: not on a
     // thread that serves others, and not while holding the database.
-    let (ride, totals, data) = tokio::task::spawn_blocking(move || {
+    let (ride, totals, lapped, data) = tokio::task::spawn_blocking(move || {
         let totals = ride.samples.totals();
-        compress(&ride.samples).map(|data| (ride, totals, data))
+        let lapped = lapped(&ride);
+        compress(&ride.samples).map(|data| (ride, totals, lapped, data))
     })
     .await
     .map_err(anyhow::Error::from)??;
@@ -110,7 +130,7 @@ pub async fn create(
     if let Some(known) = db::activity_sent(&conn, auth.user.id, &ride.id.to_lowercase())? {
         return Ok((StatusCode::OK, Json(known)));
     }
-    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &data)?;
+    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &data)?;
     tracing::info!(
         user = %auth.user.username,
         id = kept.id,

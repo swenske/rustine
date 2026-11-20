@@ -10,7 +10,7 @@ use rustine_net::api::{
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::NewReport;
-use rustine_net::routes::SharedRoute;
+use rustine_net::routes::{Board, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -353,6 +353,26 @@ impl Client {
         } else {
             Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
         }
+    }
+
+    /// A route's best times and stars, by its room.
+    pub fn board(&self, token: &str, room: &str) -> Result<Board, ApiError> {
+        self.get(&format!("/routes/board?route={room}"), Some(token))
+    }
+
+    /// The stars the player gives a route: what its riders think of it
+    /// now.
+    pub fn rate(&self, token: &str, change: &RatingChange) -> Result<Rating, ApiError> {
+        let json = serde_json::to_string(change).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/routes/rating"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
     }
 
     /// The rider's latest rides, the most recent first.

@@ -717,11 +717,17 @@ impl INode3D for RustineGame {
             &mut self.found,
         );
         self.shared.follow(&mut self.found, &mut self.fetching);
-        // The routes' profiles, where the menus show them.
+        // The routes' profiles, where the menus show them, and the best
+        // times of the one whose details show.
         if matches!(self.menus.screen, Screen::Menu | Screen::Routes) {
             self.overviews.want(&self.found);
         }
         self.overviews.receive();
+        self.menus.want_board(
+            &self.found,
+            self.config.routes_sort.unwrap_or_default(),
+            self.config.token.as_deref(),
+        );
 
         // `--preview ride`: from the menu straight to the track, or to
         // the route `--route` names, as if picked there.
@@ -1713,6 +1719,22 @@ impl RustineGame {
     /// the route's world gone, the velodrome back.
     fn leave_ride(&mut self) {
         reports::on_route(None);
+        // A route ridden whole, and kept: its stars are asked for. A loop
+        // once round; a road to its end, which sent the rider back to its
+        // start.
+        if let Some(course) = &self.course
+            && self.recorder.keeping()
+        {
+            let route = &course.route;
+            let whole = if route.closed {
+                laps_done(self.session.road_m(), route.length) >= 1
+            } else {
+                self.session.pass_from_m > 0.0
+            };
+            if whole {
+                self.menus.ask_rating(&route.name, route.length);
+            }
+        }
         self.leave_photo();
         self.reseason = None;
         self.photo_weather = None;
@@ -1873,6 +1895,12 @@ impl RustineGame {
                 }
             }
             Action::CloseFeedback => m.close_feedback(),
+            Action::Rate(stars) => {
+                if !m.busy() {
+                    m.rate(self.config.token.clone(), stars);
+                }
+            }
+            Action::BoardEver(ever) => m.boards.ever = ever,
             Action::OpenRide(id) => {
                 let ride = m
                     .rides

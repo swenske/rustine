@@ -25,6 +25,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         social: true,
         riding_routes: true,
         feedback: true,
+        boards: true,
     }))
 }
 

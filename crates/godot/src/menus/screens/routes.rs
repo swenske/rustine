@@ -4,14 +4,18 @@
 
 use godot::builtin::{Color, Side, Vector2};
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, GridContainer, VBoxContainer};
+use godot::classes::texture_rect::{ExpandMode, StretchMode};
+use godot::classes::{Button, GridContainer, HBoxContainer, TextureRect, VBoxContainer};
 use godot::global::HorizontalAlignment;
 use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc, Singleton};
+use rustine_game::clock;
 use rustine_game::config::WarmUp;
 use rustine_game::config::{RouteSort, SortBy};
 use rustine_game::i18n::{number, t};
 use rustine_game::map::Plan;
+use rustine_game::menus::boards::Known as Board;
+use rustine_game::menus::rides::day_of;
 use rustine_game::menus::routes::{HOME, Pick, duration, groups};
 use rustine_game::overview::{ESTIMATE_W_PER_KG, Ground, Known, estimate_s};
 use rustine_game::route::Found;
@@ -178,6 +182,101 @@ fn road_row(cells: &[Cell], picked: &Pick, pick: Pick, actions: &Actions) -> Gd<
     b
 }
 
+/// What the riders of a route think of it: its stars on average, and how
+/// many gave some.
+fn stars_of(context: &Context, route: &Found) -> Option<String> {
+    match context.menus.boards.of(route) {
+        Some(Board::Got(board)) if board.rating.count > 0 => Some(trn!(
+            "routes.rating",
+            board.rating.count,
+            stars = number(f64::from(board.rating.average), 1)
+        )),
+        _ => None,
+    }
+}
+
+/// A rider of a board, small: their country's flag, their name.
+fn rider_cell(rider: &rustine_net::social::Rider, colour: u32) -> Gd<HBoxContainer> {
+    let mut cell = row();
+    cell.add_theme_constant_override("separation", 6);
+    cell.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    if let Some(flag) = rider.country.as_deref().and_then(crate::flags::flag) {
+        let mut picture = TextureRect::new_alloc();
+        picture.set_texture(&flag);
+        picture.set_expand_mode(ExpandMode::IGNORE_SIZE);
+        picture.set_stretch_mode(StretchMode::KEEP_ASPECT_CENTERED);
+        picture.set_custom_minimum_size(Vector2::new(21.0, 14.0));
+        cell.add_child(&picture);
+    }
+    let mut name = word(&rider.display_name, 15, colour);
+    name.set_clip_text(true);
+    name.set_text_overrun_behavior(godot::classes::text_server::OverrunBehavior::TRIM_ELLIPSIS);
+    name.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    cell.add_child(&name);
+    cell
+}
+
+/// A route's best times, as far as the server said: each rider's best
+/// over the last 90 days or since the beginning, the fastest first, and
+/// the player's own under them when it is not among them.
+fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actions: &Actions) {
+    let m = context.menus;
+    let Some(Board::Got(board)) = m.boards.of(route) else {
+        return;
+    };
+    let ever = m.boards.ever;
+    d.add_child(&rule());
+    let mut head = row();
+    head.add_child(&strong(
+        &tr!("routes.best_times", route = route.name).to_uppercase(),
+        13,
+        SOFT,
+    ));
+    head.add_child(&spring());
+    for (caption, which) in [(t("routes.recent"), false), (t("routes.ever"), true)] {
+        if which == ever {
+            head.add_child(&word(caption, 14, TEXT));
+        } else {
+            head.add_child(&link(caption, 14, actions, Action::BoardEver(which)));
+        }
+    }
+    d.add_child(&head);
+    let (times, mine) = if ever {
+        (&board.ever, &board.mine_ever)
+    } else {
+        (&board.recent, &board.mine_recent)
+    };
+    if times.is_empty() {
+        muted(d, t("routes.no_times"));
+        return;
+    }
+    let mut grid = GridContainer::new_alloc();
+    grid.set_columns(4);
+    grid.add_theme_constant_override("h_separation", 24);
+    grid.add_theme_constant_override("v_separation", 3);
+    let me = m.user.as_ref().map(|u| u.username.as_str());
+    let mine = mine.as_ref().filter(|mine| {
+        !times
+            .iter()
+            .any(|t| t.rider.username == mine.rider.username)
+    });
+    for time in times.iter().chain(mine) {
+        let colour = if Some(time.rider.username.as_str()) == me {
+            ACCENT
+        } else {
+            TEXT
+        };
+        grid.add_child(&word(&format!("{}.", time.rank), 15, SOFT));
+        grid.add_child(&rider_cell(&time.rider, colour));
+        grid.add_child(&strong(&clock::span(time.time_s), 15, colour));
+        grid.add_child(&word(&day_of(time.at, None), 13, SOFT));
+    }
+    d.add_child(&grid);
+    let mut gap = godot::classes::Control::new_alloc();
+    gap.set_custom_minimum_size(Vector2::new(0.0, 8.0));
+    d.add_child(&gap);
+}
+
 pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let m = context.menus;
     let found = context.found;
@@ -306,6 +405,12 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
         }
     }
     inside.add_child(&scrolled(&rows));
+    // The best times of the road picked, under the list.
+    if let Pick::Route(path) = &picked
+        && let Some(route) = found.iter().find(|f| &f.path == path)
+    {
+        best_times(&mut inside, context, route, actions);
+    }
     let mut foot = row();
     let mut subtitle = text(page.subtitle, 14, SOFT);
     subtitle.set_h_size_flags(SizeFlags::EXPAND_FILL);
@@ -349,10 +454,14 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                 if let Some(ground) = ground {
                     kind.add_child(&picto(Some(ground)));
                 }
-                let said = match ground {
+                let mut said = match ground {
                     Some(ground) => format!("{}  ·  {}", ground::word(ground), t(country)),
                     None => t(country).to_string(),
                 };
+                // What its riders think of it.
+                if let Some(stars) = stars_of(context, route) {
+                    said = format!("{said}  ·  {stars}");
+                }
                 kind.add_child(&word(&said, 16, SOFT));
                 d.add_child(&kind);
                 let mut grid = GridContainer::new_alloc();

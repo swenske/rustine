@@ -1,16 +1,20 @@
 //! What the player tells the administrators of their server
 //! (`rustine_game::menus::feedback`): a comment written from the bar, a
 //! problem the game met offered to send, with what would go shown on
-//! demand, and the thanks once it went. It has the screen, in a panel,
-//! until it is sent or put aside; never in a ride.
+//! demand, and the thanks once it went; and the stars of a route ridden
+//! whole. It has the screen, in a panel, until it is sent or put aside;
+//! never in a ride.
 
+use godot::classes::control::SizeFlags;
 use rustine_game::i18n::t;
 use rustine_game::menus::Screen;
 use rustine_game::menus::feedback::Form;
 use rustine_game::tr;
 use rustine_net::feedback::ReportKind;
 
-use super::super::ui::{Actions, Panel, TEXT, button, check, link, primary, text, text_area};
+use super::super::ui::{
+    Actions, Panel, TEXT, button, check, end_stops, link, primary, row, text, text_area,
+};
 use super::super::{Action, Field};
 use super::{Context, error, muted, spinner};
 
@@ -126,6 +130,38 @@ pub fn feedback(context: &Context, actions: &Actions) -> Option<Panel> {
             ));
             b.add_child(&button(
                 t("feedback.dont_send"),
+                !busy,
+                actions,
+                Action::CloseFeedback,
+            ));
+            panel
+        }
+        Form::Rate { name, .. } => {
+            let mut panel = Panel::new(t("rating.title"), &tr!("rating.whole", route = name));
+            let b = &mut panel.body;
+            // One star to five, side by side: the pad goes along them.
+            let mut stars = row();
+            stars.add_theme_constant_override("separation", 10);
+            for count in 1..=5u8 {
+                let mut star = button(
+                    &"★".repeat(usize::from(count)),
+                    !busy,
+                    actions,
+                    Action::Rate(count),
+                );
+                star.add_theme_font_size_override("font_size", 22);
+                star.set_h_size_flags(SizeFlags::EXPAND_FILL);
+                stars.add_child(&star);
+            }
+            end_stops(&stars);
+            b.add_child(&stars);
+            muted(b, t("rating.hint"));
+            error(b, &m.error);
+            if busy {
+                spinner(b, t("feedback.sending"));
+            }
+            b.add_child(&button(
+                t("rating.later"),
                 !busy,
                 actions,
                 Action::CloseFeedback,

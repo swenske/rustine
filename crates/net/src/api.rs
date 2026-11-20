@@ -95,6 +95,10 @@ pub struct ServerInfo {
     /// send them a comment (`rustine_net::feedback`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub feedback: bool,
+    /// Whether it keeps the best times on routes and their riders' stars
+    /// (`rustine_net::routes::Board`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub boards: bool,
 }
 
 /// How a server takes new players.
@@ -325,6 +329,9 @@ pub enum ErrorCode {
     /// Not a report a server keeps: nothing said, or a kind it does not
     /// know ([`crate::feedback`]).
     InvalidReport,
+    /// Not stars a route can have: 1 to 5, for a route named as a game
+    /// names it.
+    InvalidRating,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

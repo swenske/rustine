@@ -18,7 +18,9 @@
 //! The game gives each ride an identifier of its own before sending it, so
 //! that a ride sent twice (the answer got lost) is kept once. What a ride
 //! adds up to is worked out by whoever holds the samples, never taken from
-//! the other side: [`Samples::totals`].
+//! the other side: [`Samples::totals`], and the fastest whole lap of its
+//! route ([`Samples::best_lap_s`]), which the route's best times are made
+//! of ([`crate::routes::Board`]).
 
 use crate::connections::Export;
 use rustine_proto::fit;
@@ -31,6 +33,8 @@ pub const MIN_SECONDS: usize = 60;
 pub const MIN_METRES: f32 = 200.0;
 /// Slower than this, a rider is not moving, cm/s.
 const MOVING_CMS: u16 = 50;
+/// A route shorter than this has no laps that count.
+pub const MIN_LAP_M: u32 = 200;
 
 /// Where the power of a ride came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +211,46 @@ impl Samples {
         }
     }
 
+    /// The fastest whole lap of a route `length_m` long, in seconds: from
+    /// the moment the distance ridden passed a whole number of laps to the
+    /// moment it passed the next, each found between the two seconds
+    /// around it. A ride starts on the route's start line; a road that is
+    /// not a loop sends its rider back there at its end, so that a ride
+    /// along it is laps of it too. None before a lap is whole.
+    pub fn best_lap_s(&self, length_m: u32) -> Option<u32> {
+        if length_m < MIN_LAP_M {
+            return None;
+        }
+        let lap_dm = f64::from(length_m) * 10.0;
+        let ridden = f64::from(*self.distance_dm.last()?);
+        let laps = (ridden / lap_dm).floor() as usize;
+        // When the distance reached each lap's line, seconds.
+        let mut lines = Vec::with_capacity(laps + 1);
+        lines.push(0.0);
+        let mut k = 0;
+        for lap in 1..=laps {
+            let line = lap as f64 * lap_dm;
+            while f64::from(self.distance_dm[k]) < line {
+                k += 1;
+            }
+            let after = f64::from(self.distance_dm[k]);
+            let before = k
+                .checked_sub(1)
+                .map_or(0.0, |b| f64::from(self.distance_dm[b]));
+            let share = if after > before {
+                (line - before) / (after - before)
+            } else {
+                1.0
+            };
+            lines.push(k as f64 - 1.0 + share);
+        }
+        lines
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .min_by(f64::total_cmp)
+            .map(|best| best.round().max(1.0) as u32)
+    }
+
     /// Whether the ride is long enough to keep.
     pub fn worth_keeping(&self) -> bool {
         self.len() >= MIN_SECONDS
@@ -237,6 +281,11 @@ pub struct NewActivity {
     pub country: Option<String>,
     #[serde(default)]
     pub source: Source,
+    /// The route's length, whole metres: with its name, which route it is
+    /// ([`crate::ride::route_room`]), and how long a lap of it is. None on
+    /// the velodrome, and from games before 0.49.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_length_m: Option<u32>,
     pub samples: Samples,
 }
 
@@ -395,6 +444,37 @@ mod tests {
     }
 
     #[test]
+    fn the_best_lap_is_found_between_seconds() {
+        // 10 m/s for 1000 s: a lap of 2 km every 200 s, the first from a
+        // standing start.
+        let mut steady = ride();
+        steady.distance_dm = (0..1000u32).map(|k| k * 100).collect();
+        assert_eq!(steady.best_lap_s(2000), Some(200));
+        // A faster third lap: from 4 km to 6 km at 20 m/s.
+        let mut faster = Vec::new();
+        let mut at = 0u32;
+        for _ in 0..1000 {
+            faster.push(at);
+            at += if (40_000..60_000).contains(&at) {
+                200
+            } else {
+                100
+            };
+        }
+        steady.distance_dm = faster;
+        assert_eq!(steady.best_lap_s(2000), Some(100));
+        // A line passed between two seconds counts the share of a second.
+        steady.distance_dm = vec![0, 70, 140, 210, 280, 350];
+        assert_eq!(steady.best_lap_s(1000), None, "not a whole lap");
+        steady.distance_dm = (0..40u32).map(|k| k * 70).collect();
+        // 200 m at 7 m/s: 28.6 s.
+        assert_eq!(steady.best_lap_s(200), Some(29));
+        // Too short a route has no laps.
+        assert_eq!(steady.best_lap_s(MIN_LAP_M - 1), None);
+        assert_eq!(Samples::default().best_lap_s(2000), None);
+    }
+
+    #[test]
     fn what_is_not_a_ride_is_refused() {
         assert!(Samples::default().check().is_err());
         let mut short = ride();
@@ -433,6 +513,7 @@ mod tests {
             route: None,
             country: None,
             source: Source::Trainer,
+            route_length_m: None,
             samples: Samples {
                 heart_bpm: Vec::new(),
                 ..ride()

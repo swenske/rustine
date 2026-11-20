@@ -4,6 +4,8 @@
 mod account;
 mod activities;
 mod admin;
+#[cfg(test)]
+mod boards_flows;
 mod connections;
 mod feedback;
 #[cfg(test)]
@@ -100,6 +102,8 @@ pub fn router() -> Router<AppState> {
         // Routes are shared as files of several megabytes: only adding
         // one takes more than the server's small bodies.
         .route("/routes", get(routes::list))
+        .route("/routes/board", get(routes::board))
+        .route("/routes/rating", put(routes::rate))
         .route("/routes/{id}", get(routes::file))
         .route(
             "/admin/routes",

@@ -20,6 +20,9 @@ pub enum Form {
     Problem(Pending),
     /// What was sent went: thanks.
     Sent(ReportKind),
+    /// The stars of a route ridden whole (`boards.rs`): its name, and its
+    /// room.
+    Rate { name: String, room: String },
 }
 
 /// The form, and what the player typed and ticked in it.

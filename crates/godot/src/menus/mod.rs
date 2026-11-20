@@ -144,6 +144,10 @@ pub enum Action {
     FeedbackDetails(bool),
     SendFeedback,
     CloseFeedback,
+    /// The stars given to the route ridden whole.
+    Rate(u8),
+    /// A route's best times since the beginning, or of the last 90 days.
+    BoardEver(bool),
     /// The update: install it (again), later, start the new game, or
     /// offer again the one put off.
     Install,

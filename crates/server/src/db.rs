@@ -12,6 +12,7 @@ use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, Report, ReportKind};
+use rustine_net::routes::{BOARD_SIZE, Board, RECENT_DAYS, Rating, Time};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
     Relation, Rider,
@@ -250,6 +251,23 @@ const MIGRATIONS: &[&str] = &[
         done       INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX reports_time ON reports(created_at DESC);
+",
+    // The best times on routes and their riders' stars
+    // (`rustine_net::routes::Board`): a ride's route as its room (the
+    // digest of its name and length, as riding together names it) and
+    // its fastest whole lap on a trainer, worked out when it is kept; the
+    // stars each rider gives a route.
+    r"
+    ALTER TABLE activities ADD COLUMN room TEXT;
+    ALTER TABLE activities ADD COLUMN best_s INTEGER;
+    CREATE INDEX activities_room ON activities(room, best_s) WHERE best_s IS NOT NULL;
+    CREATE TABLE ratings (
+        room     TEXT NOT NULL,
+        user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        stars    INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+        rated_at INTEGER NOT NULL,
+        PRIMARY KEY (room, user_id)
+    );
 ",
 ];
 
@@ -1149,21 +1167,32 @@ pub fn count_activities(conn: &Connection, user_id: i64) -> Result<i64> {
     )?)
 }
 
-/// Keeps a ride: what it adds up to, and its samples as `data`.
+/// What a ride is on a route's board: the route's room, and the
+/// fastest whole lap of it, seconds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lapped {
+    pub room: Option<String>,
+    pub best_s: Option<u32>,
+}
+
+/// Keeps a ride: what it adds up to, its route's room and its best lap,
+/// and its samples as `data`.
 pub fn keep_activity(
     conn: &Connection,
     user_id: i64,
     ride: &NewActivity,
     totals: &Totals,
+    lapped: &Lapped,
     data: &[u8],
 ) -> Result<ActivitySummary> {
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
-         avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at) \
+         avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
+         room, best_s) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20)",
+         ?18, ?19, ?20, ?21, ?22)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -1185,6 +1214,8 @@ pub fn keep_activity(
             totals.energy_kj,
             ride.samples.has_position(),
             now(),
+            lapped.room,
+            lapped.best_s,
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -1901,6 +1932,111 @@ pub fn put_route(
 /// Stops sharing a route: whether there was one.
 pub fn delete_route(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.execute("DELETE FROM routes WHERE id = ?1", [id])? > 0)
+}
+
+/// Each active rider's best time on a route since `since`, the fastest
+/// first, `limit` of them.
+fn best_times(conn: &Connection, room: &str, since: i64, limit: i64) -> Result<Vec<Time>> {
+    // The ride's start is the one of the row its rider's best was in.
+    let mut query = conn.prepare(
+        "SELECT u.username, u.display_name, u.country, MIN(a.best_s), a.started_at \
+         FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+         WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
+         GROUP BY a.user_id ORDER BY MIN(a.best_s), a.started_at, u.username LIMIT ?3",
+    )?;
+    let rows = query.query_map(params![room, since, limit], |r| {
+        Ok((rider_from(r, 0)?, r.get::<_, u32>(3)?, r.get::<_, i64>(4)?))
+    })?;
+    let mut times = Vec::new();
+    for (k, row) in rows.enumerate() {
+        let (rider, time_s, at) = row?;
+        times.push(Time {
+            rank: k as u32 + 1,
+            rider,
+            time_s,
+            at,
+        });
+    }
+    Ok(times)
+}
+
+/// A rider's own best time on a route since `since`, and where it stands
+/// among every active rider's.
+fn own_time(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<Option<Time>> {
+    let best = conn
+        .query_row(
+            "SELECT u.username, u.display_name, u.country, MIN(a.best_s), a.started_at \
+             FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+             WHERE a.room = ?1 AND a.user_id = ?2 AND a.best_s IS NOT NULL \
+             AND a.started_at >= ?3 GROUP BY a.user_id",
+            params![room, user_id, since],
+            |r| Ok((rider_from(r, 0)?, r.get::<_, u32>(3)?, r.get::<_, i64>(4)?)),
+        )
+        .optional()?;
+    let Some((rider, time_s, at)) = best else {
+        return Ok(None);
+    };
+    let faster: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM (SELECT MIN(a.best_s) AS best FROM activities a \
+         JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+         WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
+         AND a.user_id <> ?3 GROUP BY a.user_id) WHERE best < ?4",
+        params![room, since, user_id, time_s],
+        |r| r.get(0),
+    )?;
+    Ok(Some(Time {
+        rank: faster + 1,
+        rider,
+        time_s,
+        at,
+    }))
+}
+
+/// What a route's riders think of it: their stars, counted and averaged
+/// (active riders only), and `user_id`'s own.
+pub fn rating(conn: &Connection, room: &str, user_id: i64) -> Result<Rating> {
+    let (count, average): (u32, Option<f64>) = conn.query_row(
+        "SELECT COUNT(*), AVG(r.stars) FROM ratings r \
+         JOIN users u ON u.id = r.user_id AND u.state = 'active' WHERE r.room = ?1",
+        [room],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let mine = conn
+        .query_row(
+            "SELECT stars FROM ratings WHERE room = ?1 AND user_id = ?2",
+            params![room, user_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Rating {
+        count,
+        average: average.unwrap_or(0.0) as f32,
+        mine,
+    })
+}
+
+/// A route's board, as `user_id` sees it at `now`.
+pub fn board(conn: &Connection, room: &str, user_id: i64, now: i64) -> Result<Board> {
+    let recent = now - RECENT_DAYS * 86_400;
+    let size = BOARD_SIZE as i64;
+    Ok(Board {
+        recent: best_times(conn, room, recent, size)?,
+        ever: best_times(conn, room, i64::MIN, size)?,
+        mine_recent: own_time(conn, room, user_id, recent)?,
+        mine_ever: own_time(conn, room, user_id, i64::MIN)?,
+        rating: rating(conn, room, user_id)?,
+    })
+}
+
+/// The stars `user_id` gives a route: their last word counts.
+pub fn rate(conn: &Connection, user_id: i64, room: &str, stars: u8, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ratings (room, user_id, stars, rated_at) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT(room, user_id) DO UPDATE SET stars = excluded.stars, \
+         rated_at = excluded.rated_at",
+        params![room, user_id, stars, now],
+    )?;
+    Ok(())
 }
 
 const REPORT_COLUMNS: &str = "r.id, r.kind, u.username, u.display_name, u.country, \

@@ -48,6 +48,9 @@ struct Head {
     route: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     country: Option<String>,
+    /// The route's length, whole metres: which route, and its laps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route_length_m: Option<u32>,
 }
 
 /// One second of a ride, as a journal's line holds it.
@@ -227,6 +230,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         route: head.route.clone(),
         country: head.country.clone(),
         source,
+        route_length_m: head.route_length_m,
         samples,
     };
     Some((head, ride))
@@ -446,6 +450,7 @@ impl Recorder {
                 country: route.map_or(Some(rustine_world::LISTENBOURG.to_string()), |r| {
                     r.country.clone()
                 }),
+                route_length_m: route.map(|r| r.length.round().max(0.0) as u32),
             },
             journal: None,
             path: dir.join(format!("{id}.rec")),
@@ -525,6 +530,11 @@ impl Recorder {
         ride.written += 1;
     }
 
+    /// Whether the ride going on is kept.
+    pub fn keeping(&self) -> bool {
+        self.ride.is_some()
+    }
+
     /// The ride is over: its journal is closed, and sent.
     pub fn finish(&mut self, server: Option<&str>, token: Option<&str>, username: Option<&str>) {
         let Some(ride) = self.ride.take() else {
@@ -556,6 +566,7 @@ mod tests {
             title: "Le tour".to_string(),
             route: Some("Le tour".to_string()),
             country: Some("FR".to_string()),
+            route_length_m: Some(12_000),
         }
     }
 
@@ -645,6 +656,7 @@ mod tests {
         assert_eq!(ride.samples.len(), 120);
         assert_eq!(ride.samples.check(), Ok(()));
         assert_eq!(ride.title, "Le tour");
+        assert_eq!(ride.route_length_m, Some(12_000));
         assert_eq!(ride.utc_offset_s, Some(3600));
         // Ten seconds on the keys, the rest on the trainer: a trainer ride.
         assert_eq!(ride.source, Source::Trainer);

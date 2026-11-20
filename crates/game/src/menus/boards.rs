@@ -1,0 +1,273 @@
+//! A route's board (`rustine_net::routes::Board`): its best times, each
+//! rider's best over 90 days or since the beginning, and the stars its
+//! riders gave it, asked of the server for the route whose details show,
+//! once a session (again once a ride reached the server). And the stars a
+//! rider is asked to give a route they rode whole, at the end of the
+//! ride.
+
+use std::collections::HashMap;
+
+use rustine_net::ride::route_room;
+use rustine_net::routes::{Board, Rating, RatingChange};
+
+use super::feedback::Form;
+use super::{Menus, Reply, Screen};
+use crate::api::Client;
+use crate::config::RouteSort;
+use crate::i18n::t;
+use crate::route::Found;
+
+/// What is known of a route's board.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Known {
+    Asking,
+    Got(Box<Board>),
+    Failed,
+}
+
+/// The boards asked for this session, by room, and the times shown.
+#[derive(Debug, Default)]
+pub struct Boards {
+    of: HashMap<String, Known>,
+    /// The times since the beginning, rather than the last 90 days.
+    pub ever: bool,
+}
+
+/// The room of a route of the list: what its board is under.
+pub fn room_of(route: &Found) -> String {
+    route_room(&route.name, route.length_m)
+}
+
+impl Boards {
+    /// What is known of a route's board.
+    pub fn of(&self, route: &Found) -> Option<&Known> {
+        self.of.get(&room_of(route))
+    }
+
+    /// Asked for again, when next shown: a ride may have changed them.
+    pub fn forget(&mut self) {
+        self.of.clear();
+    }
+}
+
+/// Boards that are nobody's, for the first of `found` (`--preview`).
+#[cfg(debug_assertions)]
+pub fn preview(found: &[Found]) -> Boards {
+    use rustine_net::routes::Time;
+    use rustine_net::social::Rider;
+    let rider = |username: &str, name: &str, country: &str| Rider {
+        username: username.to_string(),
+        display_name: name.to_string(),
+        country: Some(country.to_string()),
+    };
+    let time = |rank, rider, time_s, days_ago: i64| Time {
+        rank,
+        rider,
+        time_s,
+        at: 1_794_400_000 - days_ago * 86_400,
+    };
+    let recent = vec![
+        time(1, rider("tom", "Tom", "FR"), 5_412, 3),
+        time(2, rider("ana", "Ana", "ES"), 5_530, 12),
+        time(3, rider("jules", "Jules", "BE"), 5_901, 40),
+        time(4, rider("mia", "Mia", "DE"), 6_010, 2),
+        time(5, rider("yann", "Yann", "FR"), 6_244, 61),
+    ];
+    let mut ever = recent.clone();
+    ever.insert(0, time(1, rider("seb", "Séb", "FR"), 5_200, 200));
+    ever.truncate(5);
+    for (k, time) in ever.iter_mut().enumerate() {
+        time.rank = k as u32 + 1;
+    }
+    let mut boards = Boards::default();
+    if let Some(route) = found.first() {
+        boards.of.insert(
+            room_of(route),
+            Known::Got(Box::new(Board {
+                recent,
+                ever,
+                mine_recent: Some(time(8, rider("lea", "Léa", "FR"), 6_731, 1)),
+                mine_ever: Some(time(9, rider("lea", "Léa", "FR"), 6_731, 1)),
+                rating: Rating {
+                    count: 12,
+                    average: 4.3,
+                    mine: Some(5),
+                },
+            })),
+        );
+    }
+    boards
+}
+
+impl Menus {
+    /// Whether this server keeps the routes' times and stars, for a player
+    /// logged in.
+    pub fn takes_boards(&self) -> bool {
+        self.user.is_some() && self.server_info.as_ref().is_some_and(|i| i.boards)
+    }
+
+    /// Every frame: the board of the route whose details show is asked
+    /// for, once.
+    pub fn want_board(&mut self, found: &[Found], sort: RouteSort, token: Option<&str>) {
+        if self.screen != Screen::Routes || !self.takes_boards() {
+            return;
+        }
+        let super::routes::Pick::Route(path) = self.picked(found, sort, |key| t(key).to_string())
+        else {
+            return;
+        };
+        let (Some(route), Some(token)) = (found.iter().find(|f| f.path == path), token) else {
+            return;
+        };
+        let room = room_of(route);
+        if self.boards.of.contains_key(&room) {
+            return;
+        }
+        self.boards.of.insert(room.clone(), Known::Asking);
+        let (server, token) = (self.server.clone(), token.to_string());
+        self.run_quietly(move || {
+            let answer = Client::new(&server).board(&token, &room);
+            Reply::Board(room, answer)
+        });
+    }
+
+    /// What the server said of a board.
+    pub(super) fn board_came(&mut self, room: String, answer: Result<Board, crate::api::ApiError>) {
+        let known = match answer {
+            Ok(board) => Known::Got(Box::new(board)),
+            Err(e) => {
+                tracing::warn!("board: {}", e.message());
+                Known::Failed
+            }
+        };
+        self.boards.of.insert(room, known);
+    }
+
+    /// A route was ridden whole (a lap of a loop, a road to its end), and
+    /// the ride kept: its stars are asked for, on a server that keeps
+    /// them.
+    pub fn ask_rating(&mut self, name: &str, length_m: f32) {
+        if !self.takes_boards() {
+            return;
+        }
+        self.feedback.form = Some(Form::Rate {
+            name: name.to_string(),
+            room: route_room(name, length_m),
+        });
+        self.error = None;
+    }
+
+    /// The stars the player gives the route asked about.
+    pub fn rate(&mut self, token: Option<String>, stars: u8) {
+        let (Some(Form::Rate { room, .. }), Some(token)) = (&self.feedback.form, token) else {
+            return;
+        };
+        let change = RatingChange {
+            route: room.clone(),
+            stars,
+        };
+        let server = self.server.clone();
+        self.run(move || {
+            let answer = Client::new(&server).rate(&token, &change);
+            Reply::Rated(change.route, answer)
+        });
+    }
+
+    /// What the server said of the stars given.
+    pub(super) fn rated(&mut self, room: String, answer: Result<Rating, crate::api::ApiError>) {
+        match answer {
+            Ok(rating) => {
+                if let Some(Known::Got(board)) = self.boards.of.get_mut(&room) {
+                    board.rating = rating;
+                }
+                if matches!(&self.feedback.form, Some(Form::Rate { room: asked, .. }) if *asked == room)
+                {
+                    self.feedback.form = None;
+                }
+            }
+            Err(e) => self.error = Some(e.message()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustine_net::api::{ServerInfo, UserInfo};
+
+    use super::*;
+
+    fn menus(boards: bool) -> Menus {
+        let user: UserInfo =
+            serde_json::from_str(r#"{"username":"lea","display_name":"Léa","is_admin":false}"#)
+                .unwrap();
+        let info: ServerInfo = serde_json::from_str(&format!(
+            r#"{{"name":"R","version":"0","initialized":true,"boards":{boards}}}"#
+        ))
+        .unwrap();
+        Menus {
+            user: Some(user),
+            server_info: Some(info),
+            screen: Screen::Menu,
+            ..Menus::default()
+        }
+    }
+
+    #[test]
+    fn a_route_ridden_whole_asks_for_stars_on_a_server_that_keeps_them() {
+        let mut elsewhere = menus(false);
+        elsewhere.ask_rating("Tour du lac", 12_000.4);
+        assert_eq!(elsewhere.feedback.form, None);
+        let mut m = menus(true);
+        m.ask_rating("Tour du lac", 12_000.4);
+        let room = route_room("Tour du lac", 12_000.0);
+        assert_eq!(
+            m.feedback.form,
+            Some(Form::Rate {
+                name: "Tour du lac".to_string(),
+                room: room.clone()
+            })
+        );
+        // Given: the question goes, the board shown has them.
+        m.boards.of.insert(room.clone(), Known::Got(Box::default()));
+        let rating = Rating {
+            count: 3,
+            average: 4.3,
+            mine: Some(5),
+        };
+        m.rated(room.clone(), Ok(rating.clone()));
+        assert_eq!(m.feedback.form, None);
+        assert_eq!(
+            m.boards.of.get(&room),
+            Some(&Known::Got(Box::new(Board {
+                rating,
+                ..Board::default()
+            })))
+        );
+    }
+
+    #[test]
+    fn a_board_is_asked_for_once_for_the_route_whose_details_show() {
+        let found = vec![Found {
+            path: "lac.json".into(),
+            name: "Tour du lac".to_string(),
+            length_m: 12_000.0,
+            climb_m: 90.0,
+            country: Some("FR".to_string()),
+            unpaved: None,
+        }];
+        let mut m = menus(true);
+        // Not on the home page, nor without a session.
+        m.want_board(&found, RouteSort::default(), Some("token"));
+        assert!(m.boards.of.is_empty());
+        m.screen = Screen::Routes;
+        m.want_board(&found, RouteSort::default(), None);
+        assert!(m.boards.of.is_empty());
+        m.want_board(&found, RouteSort::default(), Some("token"));
+        assert_eq!(m.boards.of(&found[0]), Some(&Known::Asking));
+        assert_eq!(m.quiet.len(), 1);
+        m.want_board(&found, RouteSort::default(), Some("token"));
+        assert_eq!(m.quiet.len(), 1, "once");
+        m.boards.forget();
+        assert_eq!(m.boards.of(&found[0]), None);
+    }
+}
