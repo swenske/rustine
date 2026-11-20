@@ -91,6 +91,10 @@ pub struct ServerInfo {
     /// (`rustine_net::ride`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub riding_routes: bool,
+    /// Whether its players can tell its administrators of a problem, or
+    /// send them a comment (`rustine_net::feedback`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub feedback: bool,
 }
 
 /// How a server takes new players.
@@ -318,6 +322,9 @@ pub enum ErrorCode {
     InvalidCountry,
     /// This account follows as many riders as a server lets it.
     TooManyFollowed,
+    /// Not a report a server keeps: nothing said, or a kind it does not
+    /// know ([`crate::feedback`]).
+    InvalidReport,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

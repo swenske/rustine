@@ -7,6 +7,7 @@
 //! waits for ([`Menus::run_quietly`]), which go with the session.
 
 pub mod account;
+pub mod feedback;
 pub mod locker;
 pub mod people;
 pub mod rides;
@@ -135,6 +136,8 @@ pub enum Reply {
     Notices(u64, Result<social::Notices, ApiError>),
     /// Of what they are told by mail.
     Mails(Result<social::MailSettings, ApiError>),
+    /// What the player told the administrators went, or not.
+    Reported(Result<(), ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -195,6 +198,8 @@ pub struct Menus {
     pub settings: settings::Settings,
     /// The riders of the server, as far as it said.
     pub people: people::People,
+    /// What the player tells the administrators: a comment, a problem.
+    pub feedback: feedback::Feedback,
     /// The screen up at the last frame, and the page of the settings:
     /// leaving one sees its news.
     last_screen: (Screen, Option<settings::Tab>),
@@ -453,24 +458,24 @@ impl Menus {
         )
     }
 
-    /// The menu's title and its second line: who is logged in, as
-    /// name@instance, and whether they run it.
-    pub fn greeting(&self, config: &Config) -> (String, String) {
+    /// The home page's title: a word of welcome.
+    pub fn greeting(&self) -> String {
         let display = self
             .user
             .as_ref()
             .map(|u| u.display_name.clone())
             .unwrap_or_default();
+        tr!("menu.hello", name = display)
+    }
+
+    /// Who is logged in, as name@instance (the bar says whether they run
+    /// it, with the way to the administration); nobody, nothing.
+    pub fn who(&self, config: &Config) -> String {
         // Riders are name@instance: its handle when it has one.
         let home = config.handle.clone().unwrap_or_else(|| host(&self.server));
-        let role = match &self.user {
-            Some(u) if u.is_admin => {
-                tr!("menu.administrator", who = format!("{}@{home}", u.username))
-            }
-            Some(u) => format!("{}@{home}", u.username),
-            None => String::new(),
-        };
-        (tr!("menu.hello", name = display), role)
+        self.user
+            .as_ref()
+            .map_or_else(String::new, |u| format!("{}@{home}", u.username))
     }
 
     /// The way into a ride without an account, from this screen: straight
@@ -513,6 +518,7 @@ impl Menus {
         for reply in replies {
             self.answer(reply, config, recorder, updater);
         }
+        self.offer_problems();
         // A ride reached the server: the list on the menu is no longer
         // the latest.
         let sent = recorder.sent.load(Ordering::SeqCst);
@@ -739,6 +745,7 @@ impl Menus {
                     self.error = Some(e.message());
                 }
             }
+            Reply::Reported(sent) => self.reported(sent),
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
             Reply::Unlinked(Ok(())) => {
                 if let Some(connections) = &mut self.settings.connections {
@@ -779,7 +786,9 @@ impl Menus {
 /// state to reach, to look at them (`--preview`, development builds):
 /// `locker`, `people`, `routes`, `video`, `trainer`, `home` (or `rides`), `ride-end`,
 /// `rides-list`, `activity`, `settings`, `settings-new`,
-/// `settings-video`, `directory`, `register`, `unverified`, `pending`.
+/// `settings-video`, `directory`, `register`, `unverified`, `pending`,
+/// `feedback` (a comment written), `report` (a problem offered, what goes
+/// shown).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -841,7 +850,7 @@ impl Menus {
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true,"social":true,"feedback":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
@@ -864,6 +873,43 @@ impl Menus {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.people = people::preview();
                 self.screen = Screen::People;
+            }
+            "feedback" | "report" => {
+                *found = preview_routes();
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"feedback":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.rides = rides::preview();
+                self.screen = Screen::Menu;
+                if screen == "feedback" {
+                    self.open_comment();
+                    self.feedback.text =
+                        "Le pont de Conflans est trop étroit pour les camions.".to_string();
+                    self.feedback.with_log = true;
+                } else {
+                    self.feedback.form = Some(feedback::Form::Problem(crate::reports::Pending {
+                        id: "0-preview".to_string(),
+                        what: "index out of bounds: the len is 3 but the index is 3\n\
+                               crates/game/src/roundabout.rs:120:5, thread “route”"
+                            .to_string(),
+                        stack: Some("   0: rustine_game::roundabout::ringed".to_string()),
+                        route: Some("Route des Crêtes".to_string()),
+                        version: env!("CARGO_PKG_VERSION").to_string(),
+                        at: 0,
+                        times: 1,
+                        log: "INFO route ~/.config/rustine/routes/cretes.route.json\n\
+                              INFO loading: ground"
+                            .to_string(),
+                        panic: true,
+                    }));
+                    self.feedback.details = true;
+                }
             }
             "directory" => {
                 let instance = |handle: &str, name: &str, description: &str| Instance {

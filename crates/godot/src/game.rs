@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
@@ -64,7 +64,7 @@ use rustine_game::update::{Stage, Updater};
 use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
-use rustine_game::{i18n, logfile, tr, velodrome};
+use rustine_game::{i18n, logfile, reports, tr, velodrome};
 use rustine_net::social::MailChange;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
@@ -1490,6 +1490,8 @@ impl RustineGame {
             self.menus.loading = Default::default();
             self.decide_ride();
             self.ride_path = Some(path.clone());
+            // What a problem on the way is said to have happened on.
+            reports::on_route(path.file_name().and_then(|name| name.to_str()));
             self.preparing = Some(prepare::start(path, self.ride_look));
         }
     }
@@ -1505,6 +1507,7 @@ impl RustineGame {
     /// The player does not wait: back to where the ride was asked, or out
     /// of a demo that went straight to it.
     fn give_up_loading(&mut self) {
+        reports::on_route(None);
         if self.menus.ride_from == Screen::Ride {
             self.quit();
         } else {
@@ -1524,18 +1527,31 @@ impl RustineGame {
             Duration::from_secs_f32((delta * 0.75).clamp(0.0, 0.25)).max(LOADING_FRAME)
         };
         let until = Instant::now() + budget;
-        let said: Vec<Event> = self
-            .preparing
-            .as_ref()
-            .map(|events| events.try_iter().collect())
-            .unwrap_or_default();
+        let mut said: Vec<Event> = Vec::new();
+        if let Some(events) = &self.preparing {
+            loop {
+                match events.try_recv() {
+                    Ok(event) => said.push(event),
+                    Err(TryRecvError::Empty) => break,
+                    // The thread is gone without a word: it will say
+                    // nothing more.
+                    Err(TryRecvError::Disconnected) => {
+                        said.push(Event::Failed(i18n::t("loading.broke").to_string()));
+                        break;
+                    }
+                }
+            }
+        }
         for event in said {
             match event {
                 Event::Read {
                     name,
                     length_m,
                     climb_m,
-                } => self.menus.loading.route = Some((name, length_m, climb_m)),
+                } => {
+                    reports::on_route(Some(&name));
+                    self.menus.loading.route = Some((name, length_m, climb_m));
+                }
                 Event::Step(step) => {
                     self.menus.loading.step = Some(step);
                     self.menus.loading.share = step.from();
@@ -1696,6 +1712,7 @@ impl RustineGame {
     /// The ride is over: its journal closed and sent, the others left,
     /// the route's world gone, the velodrome back.
     fn leave_ride(&mut self) {
+        reports::on_route(None);
         self.leave_photo();
         self.reseason = None;
         self.photo_weather = None;
@@ -1743,6 +1760,7 @@ impl RustineGame {
                     Field::PasswordAgain => &mut m.password_again,
                     Field::Message => &mut m.message,
                     Field::RiderSearch => &mut m.people.query,
+                    Field::Feedback => &mut m.feedback.text,
                 };
                 *slot = text;
             }
@@ -1845,6 +1863,16 @@ impl RustineGame {
             }
             Action::Quit => self.quit(),
             Action::LogOut => m.logout(self.config.token.clone()),
+            Action::Comment => m.open_comment(),
+            Action::FeedbackLog(on) => m.feedback.with_log = on,
+            Action::FeedbackDetails(on) => m.feedback.details = on,
+            Action::SendFeedback => {
+                if !m.busy() {
+                    let system = system(&self.gpu, self.args.low || self.config.low_graphics);
+                    m.send_feedback(self.config.token.clone(), system);
+                }
+            }
+            Action::CloseFeedback => m.close_feedback(),
             Action::OpenRide(id) => {
                 let ride = m
                     .rides
@@ -2563,6 +2591,14 @@ fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
         events.push((key(code, false), 6));
     }
     Ok(events)
+}
+
+/// What the game runs on, for a report: the system and its version, the
+/// graphics card, the full picture or the light mode.
+fn system(gpu: &str, low: bool) -> String {
+    let os = Os::singleton();
+    let mode = if low { "light mode" } else { "full picture" };
+    format!("{} {} · {gpu} · {mode}", os.get_name(), os.get_version())
 }
 
 fn open_page(url: &str) {

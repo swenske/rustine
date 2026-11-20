@@ -75,6 +75,24 @@ fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let trace = std::backtrace::Backtrace::force_capture();
+        // Kept for the player to send, with the log as it was until now.
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".to_string());
+        let place = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_default();
+        let thread = std::thread::current();
+        crate::reports::panicked(
+            &message,
+            &place,
+            thread.name().unwrap_or("?"),
+            &trace.to_string(),
+        );
         let _ = writeln!(LogWriter, "PANIC: {info}\n{trace}");
         let _ = LogWriter.flush();
         if let Some(dir) = dir() {
@@ -85,6 +103,26 @@ fn install_panic_hook() {
         }
         previous(info);
     }));
+}
+
+/// The last `lines` lines of this run's log, from its last `bytes` at
+/// most; none without a log.
+pub fn tail(lines: usize, bytes: u64) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = File::open(dir()?.join(CURRENT)).ok()?;
+    let length = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(length.saturating_sub(bytes)))
+        .ok()?;
+    let mut end = Vec::new();
+    file.take(bytes).read_to_end(&mut end).ok()?;
+    let text = String::from_utf8_lossy(&end);
+    let all: Vec<&str> = text.lines().collect();
+    // The first line read may be cut: left out when there is more.
+    let from = all
+        .len()
+        .saturating_sub(lines)
+        .max(usize::from(length > bytes));
+    Some(all.get(from..).unwrap_or_default().join("\n"))
 }
 
 /// Shows the log directory in the system's file manager.

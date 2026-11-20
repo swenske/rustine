@@ -5,6 +5,7 @@
 
 mod account;
 mod bar;
+mod feedback;
 mod ground;
 mod home;
 mod locker;
@@ -192,10 +193,13 @@ impl Context<'_> {
             m.requests,
         );
         s += &format!(
-            "|{}|{}|{}",
+            "|{}|{}|{}|{:?}|{}|{}",
             m.ending,
             self.devices.controllers.is_empty(),
-            self.config.seen_news.len()
+            self.config.seen_news.len(),
+            m.feedback.form,
+            m.feedback.details,
+            m.feedback.with_log,
         );
         if m.screen == Screen::Loading {
             let l = &m.loading;
@@ -609,6 +613,13 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
     // An update has the screen until it is done or declined, but never
     // during a ride.
     if let Some(panel) = update::update(context, actions) {
+        let mut frame = Frame::Panel(panel);
+        footer(&mut frame, context, actions, false);
+        return frame;
+    }
+    // What the player tells the administrators, over any page but a
+    // ride's.
+    if let Some(panel) = feedback::feedback(context, actions) {
         let mut frame = Frame::Panel(panel);
         footer(&mut frame, context, actions, false);
         return frame;

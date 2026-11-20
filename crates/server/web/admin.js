@@ -1,6 +1,7 @@
 // The administrators' page: the accounts asked for, to approve or refuse,
-// and the others, to switch off, on, or remove; the routes shared with the
-// members, to add, replace or remove.
+// and the others, to switch off, on, or remove; what the players told
+// the administrators; the routes shared with the members, to add, replace
+// or remove.
 //
 // Everything a person typed (names, messages) is put in the page as text,
 // never as HTML.
@@ -45,6 +46,64 @@ const action = (label, className, user, method, path, confirmation) =>
 const listingAction = (label, className, listing, method, path, confirmation) =>
   button(label, className, `@${listing.handle}`, () => directory(method, `/admin/instances/${listing.id}${path}`), confirmation);
 
+
+// When something happened: its day and its hour.
+function moment(seconds) {
+  return new Date(seconds * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+}
+
+// What the players told the administrators: the problems their games met
+// and their comments, the latest first; a problem's stack and the game's
+// log are fetched when asked for.
+async function feedback() {
+  const answer = await api("GET", "/admin/feedback");
+  const list = document.getElementById("reports");
+  list.replaceChildren();
+  if (answer.status !== 200) return;
+  for (const report of answer.body) {
+    const item = element("li", report.done ? "done" : null);
+    const title = element("p", "who");
+    title.append(
+      element("strong", null, report.from.display_name),
+      ` (${report.from.username}) · ${named("admin.report.", report.kind)}`,
+    );
+    if (report.done) title.append(` · ${t("admin.report_done")}`);
+    item.append(title);
+    const facts = [moment(report.created_at), t("admin.report_version", { version: report.version })];
+    if (report.system) facts.push(report.system);
+    if (report.route) facts.push(t("admin.report_route", { name: report.route }));
+    item.append(element("p", "meta", facts.join(" · ")));
+    if (report.text) item.append(element("p", "message", report.text));
+    if (report.problem || report.has_log) {
+      const details = element("details");
+      details.append(element("summary", null, t("admin.report_details")));
+      if (report.problem) details.append(element("pre", null, report.problem));
+      if (report.has_log) {
+        const log = element("pre", null, "…");
+        details.append(element("p", "meta", t("admin.report_log")), log);
+        let fetched = false;
+        details.addEventListener("toggle", async () => {
+          if (!details.open || fetched) return;
+          fetched = true;
+          const one = await api("GET", `/admin/feedback/${report.id}`);
+          log.textContent = one.status === 200 ? one.body.log || "" : refusal(one);
+        });
+      }
+      item.append(details);
+    }
+    const name = report.from.username;
+    const row = [];
+    if (!report.done) {
+      row.push(button(t("admin.report_mark_done"), "button quiet", name,
+        () => api("POST", `/admin/feedback/${report.id}/done`)));
+    }
+    row.push(button(t("admin.delete"), "button quiet", name,
+      () => api("DELETE", `/admin/feedback/${report.id}`), t("admin.confirm_report_delete")));
+    item.append(buttons(...row));
+    list.append(item);
+  }
+  document.getElementById("no-feedback").hidden = list.children.length > 0;
+}
 
 // The routes shared with the members, when this server shares some.
 async function routes() {
@@ -214,6 +273,7 @@ async function lists() {
     item.append(buttons(...row));
     accounts.append(item);
   }
+  await feedback();
   await routes();
   await instances();
 }
@@ -227,6 +287,8 @@ async function start() {
   document.getElementById("who").textContent = me.body.username;
   show("panel");
   await lists();
+  // A mail's link to the reports: there once they are listed.
+  if (location.hash === "#feedback") document.getElementById("feedback").scrollIntoView();
 }
 
 onSubmit(document.getElementById("login"), async (form) => {

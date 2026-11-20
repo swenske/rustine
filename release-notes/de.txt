@@ -1,1 +1,2 @@
-Fotomodus: Der Radfahrer lässt sich jetzt auch auf der Stelle drehen, in jeder Haltung.
+Neu: „Kommentar senden“ in der Menüleiste, um den Administratoren deines Servers zu schreiben. Stößt das Spiel auf ein Problem (eine Strecke, die nicht lädt …), bietet es an, ihnen einen Bericht zu senden.
+Behoben: Eine Strecke, die nicht lädt, sagt es jetzt, statt den Ladebildschirm hängen zu lassen.

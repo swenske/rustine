@@ -11,6 +11,7 @@ use rustine_net::api::{AccountState, AdminUser, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
+use rustine_net::feedback::{NewReport, Report, ReportKind};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
     Relation, Rider,
@@ -230,6 +231,25 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE notices ADD COLUMN mailed INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE notices ADD COLUMN gone INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX notices_to_mail ON notices(user_id) WHERE mailed = 0 AND gone = 0;
+",
+    // What players tell the administrators (`rustine_net::feedback`): a
+    // problem their game met, or a comment; the end of the game's log
+    // that may come with it, compressed (zlib).
+    r"
+    CREATE TABLE reports (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        system     TEXT NOT NULL,
+        route      TEXT,
+        problem    TEXT,
+        log        BLOB,
+        created_at INTEGER NOT NULL,
+        done       INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX reports_time ON reports(created_at DESC);
 ",
 ];
 
@@ -1881,6 +1901,90 @@ pub fn put_route(
 /// Stops sharing a route: whether there was one.
 pub fn delete_route(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.execute("DELETE FROM routes WHERE id = ?1", [id])? > 0)
+}
+
+const REPORT_COLUMNS: &str = "r.id, r.kind, u.username, u.display_name, u.country, \
+     r.created_at, r.text, r.version, r.system, r.route, r.problem, r.log IS NOT NULL, r.done";
+
+fn report_from(row: &Row<'_>) -> rusqlite::Result<Report> {
+    Ok(Report {
+        id: row.get(0)?,
+        kind: ReportKind::from_text(&row.get::<_, String>(1)?),
+        from: rider_from(row, 2)?,
+        created_at: row.get(5)?,
+        text: row.get(6)?,
+        version: row.get(7)?,
+        system: row.get(8)?,
+        route: row.get(9)?,
+        problem: row.get(10)?,
+        has_log: row.get(11)?,
+        log: None,
+        done: row.get(12)?,
+    })
+}
+
+/// Keeps what a player tells the administrators, with the end of their
+/// game's log as `log`, compressed: its number.
+pub fn keep_report(
+    conn: &Connection,
+    user_id: i64,
+    report: &NewReport,
+    log: Option<&[u8]>,
+    now: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO reports (user_id, kind, text, version, system, route, problem, log, \
+         created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            user_id,
+            report.kind.as_str(),
+            report.text,
+            report.version,
+            report.system,
+            report.route,
+            report.problem,
+            log,
+            now
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// The reports, the latest first, without their logs.
+pub fn reports(conn: &Connection, limit: i64) -> Result<Vec<Report>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {REPORT_COLUMNS} FROM reports r JOIN users u ON u.id = r.user_id \
+         ORDER BY r.created_at DESC, r.id DESC LIMIT ?1"
+    ))?;
+    let rows = query.query_map([limit], report_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// One report, and its log as it is kept.
+pub fn report(conn: &Connection, id: i64) -> Result<Option<(Report, Option<Vec<u8>>)>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {REPORT_COLUMNS}, r.log FROM reports r \
+                 JOIN users u ON u.id = r.user_id WHERE r.id = ?1"
+            ),
+            [id],
+            |row| Ok((report_from(row)?, row.get(13)?)),
+        )
+        .optional()?)
+}
+
+/// Marks a report dealt with, or not: whether there is one.
+pub fn set_report_done(conn: &Connection, id: i64, done: bool) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE reports SET done = ?2 WHERE id = ?1",
+        params![id, done],
+    )? > 0)
+}
+
+/// Forgets a report: whether there was one.
+pub fn delete_report(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.execute("DELETE FROM reports WHERE id = ?1", [id])? > 0)
 }
 #[cfg(test)]
 mod tests {

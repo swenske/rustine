@@ -1,1 +1,2 @@
-Photo mode: the rider can also be turned on the spot, in every position.
+New: “Send a comment” in the menu bar, to write to your server's administrators. When the game meets a problem (a route that will not load…), it offers to send them a report.
+Fixed: a route that will not load says so, instead of leaving the loading screen stuck.

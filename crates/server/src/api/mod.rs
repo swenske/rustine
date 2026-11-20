@@ -5,6 +5,9 @@ mod account;
 mod activities;
 mod admin;
 mod connections;
+mod feedback;
+#[cfg(test)]
+mod feedback_flows;
 #[cfg(test)]
 mod flows;
 mod register;
@@ -103,6 +106,17 @@ pub fn router() -> Router<AppState> {
             post(routes::add).layer(DefaultBodyLimit::max(routes::MAX_BODY_BYTES)),
         )
         .route("/admin/routes/{id}", delete(routes::remove))
+        // A report may come with the end of the game's log.
+        .route(
+            "/feedback",
+            post(feedback::send).layer(DefaultBodyLimit::max(feedback::MAX_BODY_BYTES)),
+        )
+        .route("/admin/feedback", get(feedback::list))
+        .route(
+            "/admin/feedback/{id}",
+            get(feedback::one).delete(feedback::remove),
+        )
+        .route("/admin/feedback/{id}/done", post(feedback::done))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))

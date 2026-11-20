@@ -189,6 +189,8 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let groups = groups(found, sort, name_of);
     let mut shell = Shell::new(false, false);
     let b = &mut shell.body;
+    // A route that would not load says why here, where it was asked.
+    super::error(b, &m.error);
 
     // A tab for each country with roads.
     let mut tabs = row();

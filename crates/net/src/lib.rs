@@ -7,6 +7,7 @@ pub mod appearance;
 pub mod connections;
 pub mod countries;
 pub mod directory;
+pub mod feedback;
 pub mod ride;
 pub mod routes;
 pub mod rules;

@@ -1,1 +1,2 @@
-Mode photo : le cycliste peut aussi tourner sur lui-même, dans toutes ses positions.
+Nouveau : « Envoyer un commentaire » dans la barre du menu, pour écrire aux administrateurs de ton serveur. Quand le jeu rencontre un problème (un parcours qui ne se charge pas…), il propose de leur envoyer un rapport.
+Corrigé : un parcours qui ne se charge pas le dit, au lieu de laisser l'écran de chargement figé.

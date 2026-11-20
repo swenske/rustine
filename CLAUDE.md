@@ -250,6 +250,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `scripts/make-icons.sh`), what people typed escaped; each has its own
   `Message-ID`. Web pages put what people typed in the page
   as text (`textContent`), never as HTML.
+  `api/feedback.rs` is what players tell the administrators
+  (`rustine_net::feedback`): a problem their game met, or a comment,
+  kept with the end of the game's log when it came with it; each mailed
+  to the administrators, who alone read them, on the admin page.
   `directory.rs` is the directory of instances (`--directory`): read by
   anyone, proposed to by this server's players, decided by its
   administrators. It never fetches an address it is given.
@@ -316,7 +320,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Its threads pass plain data; the game shell (`crates/godot`) calls its
   steps every frame and draws what they say. `prepare.rs` makes a route
   ready for a ride on a thread of its own (read, world, life, traffic),
-  saying how far it is.
+  saying how far it is; a panic on the way is a failure it says, never a
+  loading screen that waits for ever.
+  `reports.rs` keeps the problems the game met (a panic, from the log's
+  hook; a route file that would not be read) as files of the data
+  directory, the same one counted once, until the player says whether
+  the administrators are to hear of them: `menus/feedback.rs` offers
+  each on an account's pages (on a server that says `feedback`), what
+  would go shown on demand, the log without the player's folder; it is
+  also the comment written from the bar ("Envoyer un commentaire", left
+  of "Se déconnecter"). Nothing is sent without the player's word.
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes

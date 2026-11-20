@@ -13,7 +13,9 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
 use godot::builtin::Vector2;
-use godot::classes::{CanvasLayer, ColorRect, Control, Label, LineEdit, Node, ProgressBar};
+use godot::classes::{
+    CanvasLayer, ColorRect, Control, Label, LineEdit, Node, ProgressBar, TextEdit,
+};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::SortBy;
 use rustine_game::i18n::Lang;
@@ -39,6 +41,8 @@ pub enum Field {
     Message,
     /// What is typed to look for a rider.
     RiderSearch,
+    /// What the player tells the administrators.
+    Feedback,
 }
 
 /// What the player did on a card.
@@ -132,6 +136,14 @@ pub enum Action {
     /// opened.
     ToGarmin,
     Open(&'static str),
+    /// What the player tells the administrators: the comment's form, the
+    /// log with it or not, what a problem's report holds shown or not,
+    /// sent, not sent (or closed).
+    Comment,
+    FeedbackLog(bool),
+    FeedbackDetails(bool),
+    SendFeedback,
+    CloseFeedback,
     /// The update: install it (again), later, start the new game, or
     /// offer again the one put off.
     Install,
@@ -318,9 +330,20 @@ impl MenusView {
             && let Some(mut control) = find(root.upcast(), &key)
         {
             control.grab_focus();
-            if let Ok(mut edit) = control.try_cast::<LineEdit>() {
-                let end = edit.get_text().len() as i32;
-                edit.set_caret_column(end);
+            match control.try_cast::<LineEdit>() {
+                Ok(mut edit) => {
+                    let end = edit.get_text().len() as i32;
+                    edit.set_caret_column(end);
+                }
+                // Several lines: the caret at the end of the last.
+                Err(control) => {
+                    if let Ok(mut edit) = control.try_cast::<TextEdit>() {
+                        let last = (edit.get_line_count() - 1).max(0);
+                        edit.set_caret_line(last);
+                        let end = edit.get_line(last).len() as i32;
+                        edit.set_caret_column(end);
+                    }
+                }
             }
         }
     }

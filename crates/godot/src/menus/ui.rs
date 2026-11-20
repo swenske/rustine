@@ -11,11 +11,13 @@ use std::rc::Rc;
 
 use godot::builtin::{Color, GString, PackedByteArray, Side, Vector2};
 use godot::classes::control::{FocusMode, LayoutPreset, MouseFilter, SizeFlags};
+use godot::classes::text_edit::LineWrappingMode;
 use godot::classes::text_server::AutowrapMode;
 use godot::classes::{
     Button, CenterContainer, CheckBox, ColorRect, Control, Font, FontFile, FontVariation,
     HBoxContainer, Label, LineEdit, LinkButton, MarginContainer, Node, PanelContainer,
-    ScrollContainer, Shader, ShaderMaterial, StyleBoxEmpty, StyleBoxFlat, Theme, VBoxContainer,
+    ScrollContainer, Shader, ShaderMaterial, StyleBoxEmpty, StyleBoxFlat, TextEdit, Theme,
+    VBoxContainer,
 };
 use godot::meta::ToGodot;
 use godot::obj::{Gd, Inherits, NewAlloc, NewGd};
@@ -184,11 +186,17 @@ pub fn theme() -> Gd<Theme> {
         style.set_border_color(rgb(border));
         style
     };
-    theme.set_stylebox("normal", "LineEdit", &field(LINE));
-    theme.set_stylebox("focus", "LineEdit", &field(ACCENT));
-    theme.set_color("caret_color", "LineEdit", rgb(TEXT));
-    theme.set_color("font_placeholder_color", "LineEdit", rgb(0x7d7a8c));
-    theme.set_color("selection_color", "LineEdit", rgba(ACCENT, 140));
+    // A field of several lines looks like one of a line.
+    for class in ["LineEdit", "TextEdit"] {
+        theme.set_stylebox("normal", class, &field(LINE));
+        theme.set_stylebox("focus", class, &field(ACCENT));
+        theme.set_stylebox("read_only", class, &field(LINE));
+        theme.set_color("font_color", class, rgb(TEXT));
+        theme.set_color("font_readonly_color", class, rgb(SOFT));
+        theme.set_color("caret_color", class, rgb(TEXT));
+        theme.set_color("font_placeholder_color", class, rgb(0x7d7a8c));
+        theme.set_color("selection_color", class, rgba(ACCENT, 140));
+    }
     theme.set_stylebox("panel", "PopupMenu", &style(rgb(DEEP), 8, 6.0));
     theme.set_color("font_hover_color", "PopupMenu", rgb(PAPER));
     theme.set_stylebox("hover", "PopupMenu", &style(rgb(QUIET), 6, 4.0));
@@ -402,6 +410,49 @@ pub fn field(
         edit.signals()
             .text_submitted()
             .connect(move |_: GString| enters.borrow_mut().push(submit.clone()));
+    }
+    let edit = keyed(edit, key);
+    parent.add_child(&edit);
+    edit
+}
+
+/// A field of several lines to write in (`height` pixels high), with its
+/// label above: each change queues `typed(text)`. Read only (no
+/// `typed`), it shows a long text that scrolls.
+#[allow(clippy::too_many_arguments)]
+pub fn text_area(
+    parent: &mut Gd<VBoxContainer>,
+    label: &str,
+    value: &str,
+    hint: &str,
+    key: &str,
+    height: f32,
+    actions: &Actions,
+    typed: Option<Box<dyn Fn(String) -> Action>>,
+) -> Gd<TextEdit> {
+    if !label.is_empty() {
+        parent.add_child(&text(label, 14, SOFT));
+    }
+    let mut edit = TextEdit::new_alloc();
+    edit.set_text(value);
+    edit.set_placeholder(hint);
+    edit.set_line_wrapping_mode(LineWrappingMode::BOUNDARY);
+    edit.set_custom_minimum_size(Vector2::new(0.0, height));
+    edit.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    match typed {
+        Some(typed) => {
+            let changes = actions.clone();
+            let read = edit.clone();
+            edit.signals().text_changed().connect(move || {
+                changes
+                    .borrow_mut()
+                    .push(typed(read.get_text().to_string()))
+            });
+        }
+        None => {
+            edit.set_editable(false);
+            edit.add_theme_font_size_override("font_size", 13);
+        }
     }
     let edit = keyed(edit, key);
     parent.add_child(&edit);

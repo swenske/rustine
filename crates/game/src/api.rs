@@ -9,6 +9,7 @@ use rustine_net::api::{
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
+use rustine_net::feedback::NewReport;
 use rustine_net::routes::SharedRoute;
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use serde::Serialize;
@@ -333,6 +334,25 @@ impl Client {
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
+    }
+
+    /// Tells the administrators of the server what the player says, or a
+    /// problem the game met.
+    pub fn report(&self, token: &str, report: &NewReport) -> Result<(), ApiError> {
+        let json = serde_json::to_string(report).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/feedback"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
+        }
     }
 
     /// The rider's latest rides, the most recent first.

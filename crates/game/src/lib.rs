@@ -41,6 +41,7 @@ pub mod presence;
 pub mod railway;
 pub mod rainbow;
 pub mod recorder;
+pub mod reports;
 pub mod ride;
 pub mod rider;
 pub mod roundabout;

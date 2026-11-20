@@ -5,6 +5,9 @@
 
 use godot::builtin::{Color, Side};
 use godot::classes::Button;
+use godot::classes::control::{MouseFilter, SizeFlags};
+use godot::classes::text_server::OverrunBehavior;
+use godot::global::HorizontalAlignment;
 use godot::obj::Gd;
 use rustine_game::i18n::t;
 use rustine_game::menus::Screen;
@@ -149,9 +152,24 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
         pin_badge(&mut settings, None);
     }
     bar.add_child(&settings);
-    let (_, role) = m.greeting(context.config);
-    if !role.is_empty() {
-        bar.add_child(&word(&role, 15, SOFT));
+    // Who is logged in, cut short where the bar has no room for all of
+    // it.
+    let who = m.who(context.config);
+    if !who.is_empty() {
+        let mut label = word(&who, 15, SOFT);
+        label.set_clip_text(true);
+        label.set_text_overrun_behavior(OverrunBehavior::TRIM_ELLIPSIS);
+        label.set_horizontal_alignment(HorizontalAlignment::RIGHT);
+        label.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        // The room left goes to it rather than to the space before.
+        label.set_stretch_ratio(20.0);
+        label.set_tooltip_text(&who);
+        label.set_mouse_filter(MouseFilter::PASS);
+        bar.add_child(&label);
+    }
+    // A word for the administrators, where the server takes one.
+    if m.takes_feedback() {
+        bar.add_child(&flat(t("menu.comment"), actions, Action::Comment));
     }
     bar.add_child(&flat(t("menu.log_out"), actions, Action::LogOut));
     bar.add_child(&flat(t("menu.quit"), actions, Action::Quit));

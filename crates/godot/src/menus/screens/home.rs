@@ -92,6 +92,8 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
     let m = context.menus;
     let mut shell = Shell::new(true, false);
     let b = &mut shell.body;
+    // A route that would not load says why here, where it was asked.
+    super::error(b, &m.error);
 
     let mut top = row();
     top.add_theme_constant_override("separation", 18);
@@ -100,8 +102,7 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
     let mut hero = hero;
     hero.set_h_size_flags(SizeFlags::EXPAND_FILL);
     hero.set_stretch_ratio(1.6);
-    let (title, _) = m.greeting(context.config);
-    inside.add_child(&strong(&title, 34, TEXT));
+    inside.add_child(&strong(&m.greeting(), 34, TEXT));
     // Back to the last route, or to the choice of one.
     let last = m.last_route(context.found);
     let (hint, go) = match last {

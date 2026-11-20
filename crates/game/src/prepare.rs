@@ -77,14 +77,21 @@ pub enum Event {
 
 /// Makes the route of `path` ready on a thread of its own, as the season
 /// has it (`look`); what it says comes on the channel. Dropping the
-/// channel lets it finish for nothing.
+/// channel lets it finish for nothing. A file that is not read, or a
+/// panic on the way, is kept for the player to report (`reports.rs`, the
+/// panic by the log's hook) and said as a failure.
 pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
     let (tx, rx) = mpsc::channel();
+    let said = tx.clone();
     let work = move || {
         let route = match roads::read(&path) {
             Ok(route) => Arc::new(route),
             Err(why) => {
                 tracing::warn!("route {}: {why}", path.display());
+                let file = path
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                crate::reports::route_failed(&file, &why);
                 let _ = tx.send(Event::Failed(why));
                 return;
             }
@@ -120,7 +127,15 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
             cars,
         })));
     };
-    if let Err(e) = std::thread::Builder::new().name("route".into()).spawn(work) {
+    let guarded = move || {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_err() {
+            let _ = said.send(Event::Failed(t("loading.broke").to_string()));
+        }
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("route".into())
+        .spawn(guarded)
+    {
         tracing::warn!("no thread to make a route ready: {e}");
     }
     rx

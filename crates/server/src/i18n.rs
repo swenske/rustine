@@ -234,7 +234,12 @@ mod tests {
         assert!(asked > 150, "only {asked} keys found");
         // Texts chosen by a code or a state the server sends are asked for
         // by their start.
-        let by_start = ["js.refusal.", "js.admin.state.", "js.admin.listing."];
+        let by_start = [
+            "js.refusal.",
+            "js.admin.state.",
+            "js.admin.listing.",
+            "js.admin.report.",
+        ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
             let used = if let Some(page_key) = key.strip_prefix("web.") {
                 pages.contains(&format!("{{{{{page_key}}}}}"))

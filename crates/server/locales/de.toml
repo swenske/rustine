@@ -148,6 +148,9 @@ routes_intro = "Die Strecken, die allen Mitgliedern angeboten werden: Ihr Spiel 
 no_routes = "Keine geteilte Strecke."
 route_file = "Streckendateien (.route.json, eine oder mehrere)"
 route_send = "Hinzufügen oder ersetzen"
+feedback = "Rückmeldungen der Spieler"
+feedback_intro = "Die Probleme, auf die das Spiel der Spieler gestoßen ist, mit ihrer Zustimmung gesendet, und ihre Kommentare. Du wirst über jede per E-Mail informiert."
+no_feedback = "Noch keine Rückmeldung."
 
 [web.reset]
 title = "Passwort"
@@ -208,12 +211,15 @@ rides_who = "Sie werden nur dir gezeigt, und denen, die du als Follower annimmst
 rides_followers = "Ein anderes Mitglied kann dich über deinen Namen finden und anfragen, dir zu folgen; solange du nicht annimmst, sieht es nichts von deinen Fahrten. Wen du annimmst, der sieht von jeder Fahrt Titel, Strecke, Datum, Distanz, Dauer, Höhenmeter und Durchschnittsleistung, nie die Einzelheiten Sekunde für Sekunde noch, wo sie entlangführte, und kann ihr Kudos geben: Du siehst, wer. Der Server speichert, wer wem folgt, offene Anfragen und Kudos; du kannst jederzeit einen Follower entfernen oder jemandem nicht mehr folgen. Er speichert auch, worüber du benachrichtigt wirst (wer dir folgen möchte, wer deine Anfrage angenommen hat, wer einer deiner Fahrten Kudos gegeben hat), und auch, was danach zurückgenommen wurde, ohne es weiter zu zeigen, damit es nie zweimal geschrieben wird; er schreibt es dir per Mail, alles zusammen ein paar Minuten später, außer was du im Spiel schon gesehen hast und außer du hast es im Spiel abgeschaltet, eine Art nach der anderen."
 rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung, und unter ihrem Titel eine Zeile, die sagt, dass sie mit Rustine gefahren wurden, mit der Adresse dieser Website. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
 rides_routes = "Die Strecken, die die Administratoren hinzufügen, werden allen Mitgliedern angeboten, deren Spiel sie herunterlädt. Eine Strecke aus der Aufzeichnung einer Person zeigt allen, wo sie entlangführt: Ein Administrator fügt eine solche nur mit dem Einverständnis dieser Person hinzu."
+feedback = "Was du meldest"
+feedback_what = "Wenn dein Spiel auf ein Problem stößt, bietet es an, den Administratoren dieses Servers einen Bericht zu senden, und sendet ihn nur, wenn du es sagst: was schiefging, die Version des Spiels, dein System und was das Bild zeichnet, die Strecke, auf der du warst, und das Ende des Spielprotokolls (was es getan hat, ohne den Namen deines persönlichen Ordners). Du siehst all das, bevor du es sendest. Ein Kommentar aus dem Menü geht mit der Version des Spiels und deinem System, und das Protokoll nur, wenn du das Kästchen ankreuzt."
+feedback_who = "Nur die Administratoren lesen sie. Sie bleiben, bis ein Administrator sie löscht oder bis du dein Konto löschst."
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
 how_long_backups = "Die täglichen Sicherungskopien der Datenbank werden 14 Tage aufbewahrt: Ein gelöschtes Konto oder eine gelöschte Fahrt verschwindet daraus innerhalb dieser Frist."
 erase = "Löschen"
-erase_text = '''Unter <a href="{base}/compte">Mein Konto</a> löscht „Mein Konto löschen“ dein Konto, seine Anmeldungen und seine Fahrten sofort. Dort kannst du auch deine Adresse und dein Passwort ändern.'''
+erase_text = '''Unter <a href="{base}/compte">Mein Konto</a> löscht „Mein Konto löschen“ dein Konto, seine Anmeldungen, seine Fahrten und was du gemeldet hast sofort. Dort kannst du auch deine Adresse und dein Passwort ändern.'''
 who = "Wer dafür verantwortlich ist"
 who_text = '''Die Person, die diesen Server betreibt: siehe <a href="{base}/mentions-legales">Impressum</a>.'''
 
@@ -287,6 +293,17 @@ route_sent = "{name}: geteilt."
 route_refused = "{name}: {problem}"
 routes_refused = { one = "{n} Datei von {count} wurde nicht geteilt: Die Liste oben sagt, warum.", other = "{n} Dateien von {count} wurden nicht geteilt: Die Liste oben sagt, warum." }
 confirm_route_remove = "„{name}“ den Mitgliedern nicht mehr anbieten?"
+report_done = "erledigt"
+report_version = "Version {version}"
+report_route = "Strecke „{name}“"
+report_details = "Was passiert ist"
+report_log = "Ende des Spielprotokolls:"
+report_mark_done = "Als erledigt markieren"
+confirm_report_delete = "Diese Rückmeldung löschen?"
+
+[js.admin.report]
+problem = "Problem"
+comment = "Kommentar"
 
 [js.admin.state]
 unverified = "Adresse zu bestätigen"
@@ -441,6 +458,29 @@ body = """
 Hallo,
 
 dies ist ein Test: Wenn du diese Nachricht liest, kann der Server E-Mails senden."""
+
+[mail.report]
+subject = "{instance}: {username} meldet ein Problem"
+body = """
+Hallo,
+
+Das Spiel von „{username}“ (Version {version}) ist auf ein Problem gestoßen:
+
+{problem}{note}
+
+Zum Lesen des Berichts und des Spielprotokolls: {link}"""
+note = "Die Nachricht dazu: {text}"
+
+[mail.comment]
+subject = "{instance}: ein Kommentar von {username}"
+body = """
+Hallo,
+
+„{username}“ (Version {version}) schreibt:
+
+{text}
+
+Zum Lesen aller Rückmeldungen: {link}"""
 
 [strava]
 description = "Gefahren mit Rustine, dem freien Indoor-Radspiel für Linux und Windows: {site}"

@@ -24,6 +24,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         routes: settings.routes_dir.is_some(),
         social: true,
         riding_routes: true,
+        feedback: true,
     }))
 }
 

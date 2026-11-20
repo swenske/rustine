@@ -491,6 +491,53 @@ impl Texts<'_> {
         self.mail(to, "test", &[])
     }
 
+    /// To an administrator: `username`'s game met a problem (`problem`, as
+    /// it said it), and they sent it, with a word of theirs (`text`) or
+    /// not.
+    pub fn problem_reported(
+        &self,
+        to: &str,
+        username: &str,
+        version: &str,
+        problem: &str,
+        text: &str,
+    ) -> Mail {
+        let note = Some(text.trim())
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                let line = i18n::format(self.lang, "mail.report.note", &[value("text", &text)]);
+                format!("\n\n{line}")
+            })
+            .unwrap_or_default();
+        let link = format!("{}#feedback", self.page("/admin"));
+        self.mail(
+            to,
+            "report",
+            &[
+                value("username", &username),
+                value("version", &version),
+                value("problem", &problem),
+                value("note", &note),
+                value("link", &link),
+            ],
+        )
+    }
+
+    /// To an administrator: `username` sent a comment.
+    pub fn comment(&self, to: &str, username: &str, version: &str, text: &str) -> Mail {
+        let link = format!("{}#feedback", self.page("/admin"));
+        self.mail(
+            to,
+            "comment",
+            &[
+                value("username", &username),
+                value("version", &version),
+                value("text", &text),
+                value("link", &link),
+            ],
+        )
+    }
+
     /// To a rider (`name`): what others did, in one mail; none when there
     /// is nothing to tell. One thing alone has a mail of its own.
     pub fn notices(&self, to: &str, name: &str, told: &[Notice<'_>]) -> Option<Mail> {
@@ -628,6 +675,9 @@ mod tests {
                 texts.new_address(to, "Léa", "T"),
                 texts.instance_proposed(to, "copains", "https://velo.example.net", "lea"),
                 texts.test(to),
+                texts.problem_reported(to, "lea", "0.49.0", "le parcours ne se lit pas", ""),
+                texts.problem_reported(to, "lea", "0.49.0", "panic", "C'était au départ."),
+                texts.comment(to, "lea", "0.49.0", "Bravo pour le jeu !"),
                 texts.follow_asked(to, "Léa", "Tom", "tom"),
                 texts.follow_accepted(to, "Léa", "Tom"),
                 texts.bravo(to, "Léa", "Tom", "Tour du lac"),

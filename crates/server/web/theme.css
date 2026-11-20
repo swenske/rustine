@@ -300,6 +300,33 @@ button.link {
   padding-left: 10px;
   border-left: 3px solid var(--muted);
   overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* A report dealt with steps back; its stack and log scroll. */
+.people .done {
+  opacity: 0.6;
+}
+
+.people details {
+  margin: 0 0 6px;
+}
+
+.people summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.people pre {
+  max-height: 24em;
+  margin: 6px 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  border-radius: 6px;
 }
 
 .actions {

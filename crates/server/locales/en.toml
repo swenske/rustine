@@ -148,6 +148,9 @@ routes_intro = "The routes offered to every member: their game downloads them an
 no_routes = "No shared route."
 route_file = "Route files (.route.json, one or more)"
 route_send = "Add or replace"
+feedback = "Players' feedback"
+feedback_intro = "The problems the players' games met, sent with their consent, and their comments. You are told of each by mail."
+no_feedback = "No feedback yet."
 
 [web.reset]
 title = "Password"
@@ -208,12 +211,15 @@ rides_who = "They are shown to you, and to those you accept as followers, as far
 rides_followers = "Another member can find you by your name and ask to follow you; until you accept, they see nothing of your rides. Those you accept see each ride's title, route, date, distance, time, climb and average power, never its second-by-second detail nor where it went, and can give it kudos: you see who did. The server keeps who follows whom, the requests waiting and the kudos; you can remove a follower, or stop following someone, at any time. It also keeps what you are told of (who asks to follow you, who accepted your request, who gave one of your rides kudos), and what was taken back afterwards, no longer shown, so as never to mail it twice; it mails it to you, all together a few minutes later, except what you already saw in the game and unless you turned that off in the game, a kind at a time."
 rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
 rides_routes = "The routes the administrators add are offered to every member, whose game downloads them. A route made from someone's track shows everyone where it goes: an administrator adds one only with that person's consent."
+feedback = "What you report"
+feedback_what = "When your game meets a problem, it offers to send a report to this server's administrators, and sends it only if you tell it to: what went wrong, the game's version, your system and what draws the picture, the route you were on, and the end of the game's log (what it did, without the name of your personal folder). You see all of it before sending it. A comment sent from the menu goes with the game's version and your system, and the log only if you tick the box."
+feedback_who = "Only the administrators read them. They are kept until an administrator deletes them, or until you delete your account."
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
 how_long_backups = "The daily backup copies of the database are kept 14 days: a deleted account or ride is gone from them within that time."
 erase = "Erasing"
-erase_text = '''On <a href="{base}/compte">My account</a>, “Delete my account” erases your account, its connections and its rides at once. You can also change your address and your password there.'''
+erase_text = '''On <a href="{base}/compte">My account</a>, “Delete my account” erases your account, its connections, its rides and what you reported at once. You can also change your address and your password there.'''
 who = "Who answers for it"
 who_text = '''The person who runs this server: see the <a href="{base}/mentions-legales">legal notice</a>.'''
 
@@ -287,6 +293,17 @@ route_sent = "{name}: shared."
 route_refused = "{name}: {problem}"
 routes_refused = { one = "{n} file of {count} was not shared: the list above says why.", other = "{n} files of {count} were not shared: the list above says why." }
 confirm_route_remove = "Stop offering “{name}” to the members?"
+report_done = "dealt with"
+report_version = "version {version}"
+report_route = "route “{name}”"
+report_details = "What happened"
+report_log = "End of the game's log:"
+report_mark_done = "Mark as dealt with"
+confirm_report_delete = "Delete this feedback?"
+
+[js.admin.report]
+problem = "problem"
+comment = "comment"
 
 [js.admin.state]
 unverified = "address to confirm"
@@ -441,6 +458,29 @@ body = """
 Hello,
 
 This is a test: if you read this message, the server can send e-mails."""
+
+[mail.report]
+subject = "{instance}: {username} reports a problem"
+body = """
+Hello,
+
+The game of “{username}” (version {version}) met a problem:
+
+{problem}{note}
+
+To read the report and the game's log: {link}"""
+note = "Their words: {text}"
+
+[mail.comment]
+subject = "{instance}: a comment from {username}"
+body = """
+Hello,
+
+“{username}” (version {version}) writes:
+
+{text}
+
+To read all the feedback: {link}"""
 
 [strava]
 description = "Ridden with Rustine, the free and open-source indoor cycling game for Linux and Windows: {site}"

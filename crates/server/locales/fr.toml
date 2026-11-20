@@ -154,6 +154,9 @@ routes_intro = "Les parcours proposés à tous les membres : leur jeu les télé
 no_routes = "Aucun parcours partagé."
 route_file = "Fichiers de parcours (.route.json, un ou plusieurs)"
 route_send = "Ajouter ou remplacer"
+feedback = "Retours des joueurs"
+feedback_intro = "Les problèmes que le jeu des joueurs a rencontrés, envoyés avec leur accord, et leurs commentaires. Tu es prévenu de chacun par mail."
+no_feedback = "Aucun retour pour l'instant."
 
 [web.reset]
 title = "Mot de passe"
@@ -214,12 +217,15 @@ rides_who = "Elles ne sont montrées qu'à toi, et à ceux que tu acceptes comme
 rides_followers = "Un autre membre peut te trouver par ton nom et demander à te suivre ; tant que tu n'as pas accepté, il ne voit rien de tes sorties. Ceux que tu acceptes voient de chacune son titre, son parcours, sa date, sa distance, sa durée, son dénivelé et sa puissance moyenne, jamais le détail seconde par seconde ni par où elle est passée, et peuvent lui donner un bravo : tu vois qui. Le serveur garde qui suit qui, les demandes en attente et les bravos ; tu peux retirer un abonné, ou cesser de suivre quelqu'un, à tout moment. Il garde aussi ce qui t'est signalé (qui demande à te suivre, qui a accepté ta demande, qui a donné un bravo à une de tes sorties), et ce qui a été retiré ensuite, sans plus le montrer, pour ne jamais l'écrire deux fois ; il te l'écrit par mail, tout ensemble quelques minutes plus tard, sauf ce que tu as déjà vu dans le jeu et si tu l'as coupé dans le jeu, une catégorie à la fois."
 rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage, et sous leur titre une ligne qui dit qu'elles ont été faites avec Rustine, avec l'adresse de ce site. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
 rides_routes = "Les parcours que les administrateurs ajoutent sont proposés à tous les membres, dont le jeu les télécharge. Un parcours fait de la trace de quelqu'un montre à tous par où elle passe : un administrateur n'en ajoute un qu'avec l'accord de cette personne."
+feedback = "Ce que tu signales"
+feedback_what = "Quand ton jeu rencontre un problème, il propose d'envoyer un rapport aux administrateurs de ce serveur, et ne l'envoie que si tu le lui dis : ce qui s'est mal passé, la version du jeu, ton système et ce qui dessine l'image, le parcours où tu étais, et la fin du journal du jeu (ce qu'il a fait, sans le nom de ton dossier personnel). Tu vois tout cela avant de l'envoyer. Un commentaire envoyé du menu part avec la version du jeu et ton système, et le journal seulement si tu coches la case."
+feedback_who = "Seuls les administrateurs les lisent. Ils sont gardés jusqu'à ce qu'un administrateur les supprime, ou que tu supprimes ton compte."
 how_long = "Combien de temps"
 how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
 how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
 how_long_backups = "Les copies de sauvegarde quotidiennes de la base sont gardées 14 jours : un compte ou une sortie supprimés y disparaissent dans ce délai."
 erase = "Effacer"
-erase_text = '''Sur <a href="{base}/compte">Mon compte</a>, « Supprimer mon compte » efface ton compte, ses connexions et ses sorties tout de suite. Tu peux aussi y changer ton adresse et ton mot de passe.'''
+erase_text = '''Sur <a href="{base}/compte">Mon compte</a>, « Supprimer mon compte » efface ton compte, ses connexions, ses sorties et ce que tu as signalé tout de suite. Tu peux aussi y changer ton adresse et ton mot de passe.'''
 who = "Qui en répond"
 who_text = '''La personne qui exploite ce serveur : voir les <a href="{base}/mentions-legales">mentions légales</a>.'''
 
@@ -293,6 +299,17 @@ route_sent = "{name} : partagé."
 route_refused = "{name} : {problem}"
 routes_refused = { one = "{n} fichier sur {count} n'a pas été partagé : la liste ci-dessus dit pourquoi.", other = "{n} fichiers sur {count} n'ont pas été partagés : la liste ci-dessus dit pourquoi." }
 confirm_route_remove = "Ne plus proposer « {name} » aux membres ?"
+report_done = "traité"
+report_version = "version {version}"
+report_route = "parcours « {name} »"
+report_details = "Ce qui s'est passé"
+report_log = "Fin du journal du jeu :"
+report_mark_done = "Marquer comme traité"
+confirm_report_delete = "Supprimer ce retour ?"
+
+[js.admin.report]
+problem = "problème"
+comment = "commentaire"
 
 [js.admin.state]
 unverified = "adresse à confirmer"
@@ -447,6 +464,29 @@ body = """
 Bonjour,
 
 Ceci est un essai : si tu lis ce message, le serveur sait envoyer des e-mails."""
+
+[mail.report]
+subject = "{instance} : {username} signale un problème"
+body = """
+Bonjour,
+
+Le jeu de « {username} » (version {version}) a rencontré un problème :
+
+{problem}{note}
+
+Pour lire le rapport et le journal du jeu : {link}"""
+note = "Son mot : {text}"
+
+[mail.comment]
+subject = "{instance} : un commentaire de {username}"
+body = """
+Bonjour,
+
+« {username} » (version {version}) écrit :
+
+{text}
+
+Pour lire tous les retours : {link}"""
 
 [strava]
 description = "Roulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : {site}"
