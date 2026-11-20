@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.47.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.46.0...v0.47.0) (2026-11-20)
+
+### Features
+
+* the photo mode holds the rider as it was, or in a posture chosen ([53b5f37](https://gitlab.sw-servers.net/swenske/rustine/commit/53b5f37e9da09a8323614eb80f4238a94684d56a))
+
 ## [0.46.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.45.1...v0.46.0) (2026-11-20)
 
 ### Features
