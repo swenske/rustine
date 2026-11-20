@@ -11,7 +11,7 @@ Everything comes from public data, fetched once into CACHE_DIR (default: OUT.jso
 track's surroundings: a rectangle around the track, 800 m wider and rounded to 100 m.
 
 In France, from the mapping agency's Géoplateforme (IGN, Licence Ouverte 2.0):
-- the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m;
+- the relief: RGE ALTI, terrain and surface (with trees and roofs), 5 m; the sea is where it has no height, or 0;
 - the orthophotos (BD ORTHO), 1 m, where there are buildings: the colour of their roofs;
 - the LiDAR HD's height of what stands on the ground (MNH), 1 m, along the road: each tree near it;
 - BD TOPO: buildings, their heights and what the land registry says of them (walls, roof, floors, year), woods,
@@ -255,7 +255,7 @@ def style_of(p):
 
 class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
-    code, climate, sea = "fr", "temperate", False
+    code, climate, sea = "fr", "temperate", True
     wood = (9.0, 8.0)        # a tree the surface model says nothing of: at least so tall, and up to so much more
     sources = ["IGN: RGE ALTI, LiDAR HD, BD TOPO, Registre parcellaire graphique (Licence Ouverte 2.0)"]
     LAYERS = {"batiment": "BDTOPO_V3:batiment", "vegetation": "BDTOPO_V3:zone_de_vegetation", "haie": "BDTOPO_V3:haie",
@@ -1044,6 +1044,10 @@ def local(e, n): return e - E0, N0 - n
 SRC.local, SRC.around = local, dem.get("around")
 SRC.on_the_grid = lambda x, z: X0 <= x <= -X0 and Z0 <= z <= -Z0
 MNT = array.array("f"); MNT.frombytes(open(f"{cache}/mnt.bil", "rb").read())
+if min(MNT) <= -1000:
+    # Where the terrain model has no height, beyond the coast: the sea, at its level; and its pixels along the
+    # coast, which the service blends with that nothing, as low.
+    MNT = array.array("f", (v if v > 0.0 else 0.0 for v in MNT))
 SURFACE = os.path.exists(f"{cache}/mns.bil")          # the surface model: with trees and roofs
 MNS = array.array("f")
 if SURFACE: MNS.frombytes(open(f"{cache}/mns.bil", "rb").read())
