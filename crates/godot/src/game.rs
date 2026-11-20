@@ -13,7 +13,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use clap::{CommandFactory, FromArgMatches, Parser};
@@ -1548,21 +1548,12 @@ impl RustineGame {
             Duration::from_secs_f32((delta * 0.75).clamp(0.0, 0.25)).max(LOADING_FRAME)
         };
         let until = Instant::now() + budget;
-        let mut said: Vec<Event> = Vec::new();
-        if let Some(events) = &self.preparing {
-            loop {
-                match events.try_recv() {
-                    Ok(event) => said.push(event),
-                    Err(TryRecvError::Empty) => break,
-                    // The thread is gone without a word: it will say
-                    // nothing more.
-                    Err(TryRecvError::Disconnected) => {
-                        said.push(Event::Failed(i18n::t("loading.broke").to_string()));
-                        break;
-                    }
-                }
-            }
-        }
+        // A thread gone without a word (a panic) is said to have failed.
+        let said: Vec<Event> = self
+            .preparing
+            .as_ref()
+            .map(prepare::drain)
+            .unwrap_or_default();
         for event in said {
             match event {
                 Event::Read {

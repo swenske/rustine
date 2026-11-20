@@ -141,6 +141,29 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
     rx
 }
 
+/// What the thread said since the last look. A thread that is gone
+/// without saying it was ready, or that it failed (it panicked), is said
+/// to have failed: the loading screen never waits for it.
+pub fn drain(events: &Receiver<Event>) -> Vec<Event> {
+    let mut said = Vec::new();
+    loop {
+        match events.try_recv() {
+            Ok(event) => said.push(event),
+            Err(mpsc::TryRecvError::Empty) => break,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let ended = said
+                    .iter()
+                    .any(|event| matches!(event, Event::Ready(_) | Event::Failed(_)));
+                if !ended {
+                    said.push(Event::Failed(t("loading.broke").to_string()));
+                }
+                break;
+            }
+        }
+    }
+    said
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +197,46 @@ mod tests {
         .map(Step::from)
         .to_vec();
         assert!(shares.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn a_route_made_ready_is_not_a_failure_once_its_thread_is_gone() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts/tests/village.route.json");
+        let events = start(path, Look::default());
+        // Looked at as the game does, until the route is ready: its thread
+        // is gone by the last look (or about to be), which is no failure.
+        let mut said = Vec::new();
+        while !said
+            .iter()
+            .any(|event| matches!(event, Event::Ready(_) | Event::Failed(_)))
+        {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            said.extend(drain(&events));
+        }
+        assert!(matches!(said.last(), Some(Event::Ready(_))));
+        assert!(!said.iter().any(|event| matches!(event, Event::Failed(_))));
+    }
+
+    #[test]
+    fn a_failure_said_is_said_once() {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Event::Failed("not a route".to_string()));
+        drop(tx);
+        assert!(matches!(drain(&rx).as_slice(), [Event::Failed(why)] if why == "not a route"));
+    }
+
+    #[test]
+    fn a_thread_gone_without_a_word_has_failed() {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Event::Step(Step::Ground));
+        drop(tx);
+        let said = drain(&rx);
+        assert!(matches!(
+            said.as_slice(),
+            [Event::Step(_), Event::Failed(_)]
+        ));
+        assert!(drain(&rx).iter().all(|e| matches!(e, Event::Failed(_))));
     }
 
     #[test]
