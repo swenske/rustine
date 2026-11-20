@@ -16,10 +16,31 @@
 //! A time is a rider's fastest whole lap of a ride on a trainer
 //! ([`crate::activity::Samples::best_lap_s`]), shown to every member with
 //! their name; stars only ever as their average.
+//!
+//! A member may propose a track for a route ([`NewProposal`], a GPX file);
+//! an administrator makes the route of it, out of the server, and
+//! publishes it, the route then saying whose it is ([`SharedRoute::author`],
+//! "community routes"), or declines it:
+//!
+//! | Method | Path                                | Body            | Answer                        |
+//! |--------|-------------------------------------|-----------------|-------------------------------|
+//! | POST   | `/routes/proposals`                 | [`NewProposal`] | 201 [`Proposal`]              |
+//! | GET    | `/routes/proposals/mine`            | –               | `[`[`Proposal`]`]`            |
+//! | GET    | `/admin/proposals`                  | –               | `[`[`Proposal`]`]`, with who  |
+//! | GET    | `/admin/proposals/{id}/gpx`         | –               | the GPX file                  |
+//! | POST   | `/admin/proposals/{id}/decline`     | [`Decline`]     | [`Proposal`]                  |
+//! | POST   | `/admin/routes?proposal={id}`       | the route file  | 201 [`SharedRoute`]           |
+//!
+//! A proposal's track is kept until it is decided, then let go.
 
 use serde::{Deserialize, Serialize};
 
 use crate::social::Rider;
+
+/// The largest GPX file a member may propose.
+pub const MAX_GPX_BYTES: usize = 16 << 20;
+/// As many proposals as a member may have waiting at once.
+pub const MAX_WAITING: i64 = 5;
 
 /// As many riders as a board names.
 pub const BOARD_SIZE: usize = 5;
@@ -43,6 +64,94 @@ pub struct SharedRoute {
     pub size: u64,
     /// When it was added or last replaced, Unix seconds.
     pub updated_at: i64,
+    /// The member whose track it was made of, as others see their name:
+    /// a community route. None for the administrators' own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+}
+
+/// A track a member proposes for a route.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewProposal {
+    /// What to call the route, 1 to 120 characters.
+    pub name: String,
+    /// A word for the administrators.
+    #[serde(default)]
+    pub note: String,
+    /// The GPX file, as it is.
+    pub gpx: String,
+}
+
+/// Where a proposal stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalState {
+    /// An administrator has not decided yet.
+    Waiting,
+    /// A route was made of it.
+    Published,
+    Declined,
+    /// What a newer server knows.
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl ProposalState {
+    /// As it goes in a database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Published => "published",
+            Self::Declined => "declined",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_text(text: &str) -> Self {
+        match text {
+            "waiting" => Self::Waiting,
+            "published" => Self::Published,
+            "declined" => Self::Declined,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// A proposal, as its member sees it, and as an administrator does (with
+/// who proposed it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub id: i64,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// How many points its track has, and how long it is, metres.
+    pub points: u32,
+    pub length_m: f32,
+    /// Unix seconds.
+    pub created_at: i64,
+    #[serde(default)]
+    pub state: ProposalState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_at: Option<i64>,
+    /// The name of the route made of it, once published.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// What an administrator said when declining it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+    /// Who proposed it: for administrators.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<Rider>,
+}
+
+/// An administrator declines a proposal, with a word for its member or
+/// not.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Decline {
+    #[serde(default)]
+    pub answer: String,
 }
 
 /// A rider's best time on a route.

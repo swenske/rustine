@@ -523,6 +523,83 @@ impl Texts<'_> {
         )
     }
 
+    /// To an administrator: `username` proposes a track for a route.
+    pub fn proposal(
+        &self,
+        to: &str,
+        username: &str,
+        name: &str,
+        length_m: f64,
+        note: &str,
+    ) -> Mail {
+        let note = Some(note.trim())
+            .filter(|note| !note.is_empty())
+            .map(|note| {
+                let line = i18n::format(self.lang, "mail.proposal.note", &[value("text", &note)]);
+                format!("\n\n{line}")
+            })
+            .unwrap_or_default();
+        let km = format!("{:.1}", length_m / 1000.0);
+        let link = format!("{}#proposals", self.page("/admin"));
+        self.mail(
+            to,
+            "proposal",
+            &[
+                value("username", &username),
+                value("name", &name),
+                value("km", &km),
+                value("note", &note),
+                value("link", &link),
+            ],
+        )
+    }
+
+    /// To a member (`who`): the route `route` was made of their track
+    /// `proposal`.
+    pub fn proposal_published(&self, to: &str, who: &str, proposal: &str, route: &str) -> Mail {
+        self.mail(
+            to,
+            "proposal_published",
+            &[
+                value("name", &who),
+                value("proposal", &proposal),
+                value("route", &route),
+            ],
+        )
+    }
+
+    /// To a member (`who`): their track `proposal` was declined, with the
+    /// administrators' word or not.
+    pub fn proposal_declined(
+        &self,
+        to: &str,
+        who: &str,
+        proposal: &str,
+        answer: Option<&str>,
+    ) -> Mail {
+        let answer = answer
+            .map(str::trim)
+            .filter(|answer| !answer.is_empty())
+            .map(|answer| {
+                let line = i18n::format(
+                    self.lang,
+                    "mail.proposal_declined.answer",
+                    &[value("text", &answer)],
+                );
+                format!("\n\n{line}")
+            })
+            .unwrap_or_default();
+        self.mail(
+            to,
+            "proposal_declined",
+            &[
+                value("name", &who),
+                value("proposal", &proposal),
+                value("answer", &answer),
+            ],
+        )
+    }
+
     /// To an administrator: `username` sent a comment.
     pub fn comment(&self, to: &str, username: &str, version: &str, text: &str) -> Mail {
         let link = format!("{}#feedback", self.page("/admin"));
@@ -678,6 +755,11 @@ mod tests {
                 texts.problem_reported(to, "lea", "0.49.0", "le parcours ne se lit pas", ""),
                 texts.problem_reported(to, "lea", "0.49.0", "panic", "C'était au départ."),
                 texts.comment(to, "lea", "0.49.0", "Bravo pour le jeu !"),
+                texts.proposal(to, "lea", "Tour du lac", 24_600.0, ""),
+                texts.proposal(to, "lea", "Tour du lac", 24_600.0, "Ma boucle du dimanche."),
+                texts.proposal_published(to, "Léa", "Lac", "Tour du lac"),
+                texts.proposal_declined(to, "Léa", "Lac", None),
+                texts.proposal_declined(to, "Léa", "Lac", Some("Trop de nationales.")),
                 texts.follow_asked(to, "Léa", "Tom", "tom"),
                 texts.follow_accepted(to, "Léa", "Tom"),
                 texts.bravo(to, "Léa", "Tom", "Tour du lac"),

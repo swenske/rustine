@@ -43,6 +43,8 @@ pub enum Field {
     RiderSearch,
     /// What the player tells the administrators.
     Feedback,
+    /// The name of a route proposed.
+    ProposalName,
 }
 
 /// What the player did on a card.
@@ -148,6 +150,10 @@ pub enum Action {
     Rate(u8),
     /// A route's best times since the beginning, or of the last 90 days.
     BoardEver(bool),
+    /// A track to propose for a route: the window to choose it, then the
+    /// file chosen.
+    Propose,
+    ProposeFile(PathBuf),
     /// The update: install it (again), later, start the new game, or
     /// offer again the one put off.
     Install,

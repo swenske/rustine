@@ -1,3 +1,3 @@
-New: “Send a comment” in the menu bar, and when the game meets a problem (a route that will not load…), it offers to send a report to the administrators.
-Every route has its best times, over 90 days and all time, and its stars, which you give it once you have ridden it all the way.
+New: “Send a comment” in the menu bar; when the game meets a problem (a route that will not load…), it offers to send a report to the administrators.
+Every route has its best times (90 days and all time) and its stars, which you give it once you have ridden it all the way. Propose your GPX track, from the game or the website: published, it joins the community routes, with your name.
 Fixed: a route that will not load says so, instead of leaving the loading screen stuck.

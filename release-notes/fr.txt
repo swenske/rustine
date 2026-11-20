@@ -1,3 +1,3 @@
-Nouveau : « Envoyer un commentaire » dans la barre du menu, et quand le jeu rencontre un problème (un parcours qui ne se charge pas…), il propose d'en envoyer le rapport aux administrateurs.
-Chaque parcours a ses meilleurs temps, sur 90 jours et depuis toujours, et ses étoiles, que tu lui donnes après l'avoir fait en entier.
+Nouveau : « Envoyer un commentaire » dans la barre du menu ; quand le jeu rencontre un problème (un parcours qui ne se charge pas…), il propose d'en envoyer le rapport aux administrateurs.
+Chaque parcours a ses meilleurs temps (90 jours et depuis toujours) et ses étoiles, que tu lui donnes après l'avoir fait en entier. Propose ta trace GPX, du jeu ou du site : publiée, elle rejoint les parcours communautaires, avec ton nom.
 Corrigé : un parcours qui ne se charge pas le dit, au lieu de laisser l'écran de chargement figé.

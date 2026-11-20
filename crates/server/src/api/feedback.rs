@@ -16,7 +16,7 @@ use rustine_net::feedback::{
     MAX_LOG_BYTES, MAX_PROBLEM_BYTES, MAX_TEXT_CHARS, NewReport, Report, ReportKind, cut,
 };
 
-use super::clean;
+use super::{clean, written};
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Admin, Auth};
@@ -33,18 +33,6 @@ const QUOTED_CHARS: usize = 400;
 
 fn invalid(what: &str) -> ApiError {
     ApiError::bad_request(ErrorCode::InvalidReport, what)
-}
-
-/// Text from outside of several lines: no control characters but the
-/// line breaks and tabs, no more than `max` characters; nothing when
-/// nothing is left.
-fn written(input: &str, max: usize) -> Option<String> {
-    let text: String = input
-        .chars()
-        .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
-        .collect();
-    let text: String = text.trim().chars().take(max).collect();
-    (!text.is_empty()).then_some(text)
 }
 
 fn compress(text: &str) -> anyhow::Result<Vec<u8>> {
@@ -175,16 +163,6 @@ pub async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn written_text_keeps_its_lines() {
-        assert_eq!(
-            written(" Ligne 1\r\nLigne\t2\u{0007} \n", 100).as_deref(),
-            Some("Ligne 1\nLigne\t2")
-        );
-        assert_eq!(written(" \n ", 100), None);
-        assert_eq!(written("abcdef", 3).as_deref(), Some("abc"));
-    }
 
     #[test]
     fn a_log_goes_in_and_comes_back() {

@@ -99,6 +99,10 @@ pub struct ServerInfo {
     /// (`rustine_net::routes::Board`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boards: bool,
+    /// Whether its members may propose tracks for routes
+    /// (`rustine_net::routes::NewProposal`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proposals: bool,
 }
 
 /// How a server takes new players.
@@ -332,6 +336,13 @@ pub enum ErrorCode {
     /// Not stars a route can have: 1 to 5, for a route named as a game
     /// names it.
     InvalidRating,
+    /// Not a track a route can be made of: not a GPX file, no points, a
+    /// name that is not one ([`crate::routes::NewProposal`]).
+    InvalidTrack,
+    /// This member has as many proposals waiting as a server lets them.
+    TooManyProposals,
+    /// A proposal already decided.
+    AlreadyDecided,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

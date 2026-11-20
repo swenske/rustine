@@ -275,7 +275,12 @@ impl Context<'_> {
                     .and_then(|route| m.boards.of(route)),
                 rustine_game::menus::routes::Pick::Velodrome => None,
             };
-            s += &format!("|{}|{board:?}", m.boards.ever);
+            s += &format!(
+                "|{}|{board:?}|{}|{:?}",
+                m.boards.ever,
+                m.takes_proposals(),
+                m.proposals.mine
+            );
         }
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {

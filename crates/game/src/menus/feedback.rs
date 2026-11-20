@@ -23,6 +23,15 @@ pub enum Form {
     /// The stars of a route ridden whole (`boards.rs`): its name, and its
     /// room.
     Rate { name: String, room: String },
+    /// A track to propose for a route (`proposals.rs`): its file's name,
+    /// how many points it has and how long it is, metres.
+    Propose {
+        file: String,
+        points: usize,
+        length_m: f64,
+    },
+    /// The track went: thanks.
+    Proposed,
 }
 
 /// The form, and what the player typed and ticked in it.
@@ -30,6 +39,8 @@ pub enum Form {
 pub struct Feedback {
     pub form: Option<Form>,
     pub text: String,
+    /// The name of a route proposed.
+    pub title: String,
     /// The end of the game's log goes with a comment.
     pub with_log: bool,
     /// What a problem's report holds is shown.
@@ -76,6 +87,7 @@ impl Menus {
         if let Some(Form::Problem(pending)) = self.feedback.form.take() {
             reports::forget(&pending.id);
         }
+        self.forget_track();
         self.feedback.text.clear();
         self.feedback.with_log = false;
         self.feedback.details = false;
@@ -97,6 +109,7 @@ impl Menus {
         match &self.feedback.form {
             Some(Form::Comment) => !self.feedback.text.trim().is_empty(),
             Some(Form::Problem(_)) => true,
+            Some(Form::Propose { .. }) => !self.feedback.title.trim().is_empty(),
             _ => false,
         }
     }
@@ -107,6 +120,14 @@ impl Menus {
         let Some(token) = token else {
             return;
         };
+        if let Some(Form::Propose { .. }) = self.feedback.form {
+            if self.feedback_ready() {
+                self.propose(token);
+            } else {
+                self.error = Some(t("proposal.no_name").to_string());
+            }
+            return;
+        }
         if !self.feedback_ready() {
             self.error = Some(t("feedback.empty").to_string());
             return;

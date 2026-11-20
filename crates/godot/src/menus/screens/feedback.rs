@@ -1,12 +1,12 @@
 //! What the player tells the administrators of their server
 //! (`rustine_game::menus::feedback`): a comment written from the bar, a
 //! problem the game met offered to send, with what would go shown on
-//! demand, and the thanks once it went; and the stars of a route ridden
-//! whole. It has the screen, in a panel, until it is sent or put aside;
-//! never in a ride.
+//! demand, and the thanks once it went; the stars of a route ridden
+//! whole; a track proposed for a route. It has the screen, in a panel,
+//! until it is sent or put aside; never in a ride.
 
 use godot::classes::control::SizeFlags;
-use rustine_game::i18n::t;
+use rustine_game::i18n::{number, t};
 use rustine_game::menus::Screen;
 use rustine_game::menus::feedback::Form;
 use rustine_game::tr;
@@ -16,7 +16,7 @@ use super::super::ui::{
     Actions, Panel, TEXT, button, check, end_stops, link, primary, row, text, text_area,
 };
 use super::super::{Action, Field};
-use super::{Context, error, muted, spinner};
+use super::{Context, error, input, muted, spinner};
 
 /// The panel of the form up, if one is.
 pub fn feedback(context: &Context, actions: &Actions) -> Option<Panel> {
@@ -163,6 +163,73 @@ pub fn feedback(context: &Context, actions: &Actions) -> Option<Panel> {
             b.add_child(&button(
                 t("rating.later"),
                 !busy,
+                actions,
+                Action::CloseFeedback,
+            ));
+            panel
+        }
+        Form::Propose {
+            file,
+            points,
+            length_m,
+        } => {
+            let mut panel = Panel::new(
+                t("proposal.title"),
+                &tr!(
+                    "proposal.file",
+                    file = file,
+                    km = number(length_m / 1000.0, 1),
+                    points = points
+                ),
+            );
+            let b = &mut panel.body;
+            input(
+                b,
+                actions,
+                Field::ProposalName,
+                t("proposal.name"),
+                &m.feedback.title,
+                false,
+                "",
+                None,
+            );
+            text_area(
+                b,
+                t("proposal.note"),
+                &m.feedback.text,
+                t("proposal.note_hint"),
+                "feedback",
+                100.0,
+                actions,
+                typed(),
+            );
+            muted(b, &tr!("proposal.warning", instance = instance));
+            error(b, &m.error);
+            if busy {
+                spinner(b, t("feedback.sending"));
+            }
+            b.add_child(&primary(
+                t("proposal.send"),
+                !busy,
+                actions,
+                Action::SendFeedback,
+            ));
+            b.add_child(&button(
+                t("common.cancel"),
+                !busy,
+                actions,
+                Action::CloseFeedback,
+            ));
+            panel
+        }
+        Form::Proposed => {
+            let mut panel = Panel::new(
+                t("feedback.thanks_title"),
+                &tr!("proposal.thanks", instance = instance),
+            );
+            panel.body.add_child(&primary(
+                t("feedback.close"),
+                true,
                 actions,
                 Action::CloseFeedback,
             ));

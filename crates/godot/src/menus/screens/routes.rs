@@ -16,11 +16,12 @@ use rustine_game::i18n::{number, t};
 use rustine_game::map::Plan;
 use rustine_game::menus::boards::Known as Board;
 use rustine_game::menus::rides::day_of;
-use rustine_game::menus::routes::{HOME, Pick, duration, groups};
+use rustine_game::menus::routes::{COMMUNITY, HOME, Pick, country_key, duration, groups};
 use rustine_game::overview::{ESTIMATE_W_PER_KG, Ground, Known, estimate_s};
 use rustine_game::route::Found;
 use rustine_game::velodrome::LAP_M;
 use rustine_game::{tr, trn};
+use rustine_net::routes::ProposalState;
 
 use super::super::Action;
 use super::super::ui::{
@@ -277,6 +278,44 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
     d.add_child(&gap);
 }
 
+/// The community's tab: the tracks the player proposed and where each
+/// stands, and (`button_too`) the way to propose another, where the
+/// panel beside shows a road rather than its own way to.
+fn proposals(d: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions, button_too: bool) {
+    let m = context.menus;
+    let mine = m.proposals.mine.as_deref().unwrap_or_default();
+    if !mine.is_empty() || button_too {
+        d.add_child(&rule());
+    }
+    if !mine.is_empty() {
+        d.add_child(&strong(&t("routes.my_proposals").to_uppercase(), 13, SOFT));
+        for proposal in mine.iter().take(4) {
+            let state = match proposal.state {
+                ProposalState::Waiting => t("routes.proposal_waiting"),
+                ProposalState::Published => t("routes.proposal_published"),
+                ProposalState::Declined => t("routes.proposal_declined"),
+                ProposalState::Unknown => "…",
+            };
+            d.add_child(&word(
+                &tr!("routes.proposal_line", name = proposal.name, state = state),
+                15,
+                TEXT,
+            ));
+        }
+    }
+    if button_too {
+        let mut r = row();
+        r.add_child(&button(
+            t("routes.propose"),
+            !m.busy(),
+            actions,
+            Action::Propose,
+        ));
+        r.add_child(&spring());
+        d.add_child(&r);
+    }
+}
+
 pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let m = context.menus;
     let found = context.found;
@@ -305,6 +344,17 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                 Action::Country(group.key),
             ));
         }
+    }
+    // The community's, to propose a track, before any route is made of
+    // one.
+    if m.takes_proposals() && !groups.iter().any(|group| group.key == COMMUNITY) {
+        tabs.add_child(&country_tab(
+            t(COMMUNITY),
+            0,
+            country == COMMUNITY,
+            actions,
+            Action::Country(COMMUNITY),
+        ));
     }
     end_stops(&tabs);
     tabs.add_child(&spring());
@@ -389,9 +439,13 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     if let Some(group) = groups.iter().find(|group| group.key == country) {
         for route in &group.routes {
             let pick = Pick::Route(route.path.clone());
+            let name = match &route.author {
+                Some(author) => tr!("routes.named_by", name = route.name, author = author),
+                None => route.name.clone(),
+            };
             rows.add_child(&road_row(
                 &cells(
-                    &route.name,
+                    &name,
                     context.overviews.ground(route),
                     km(route.length_m),
                     format!("{:.0} m", route.climb_m),
@@ -404,12 +458,24 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
             rows.add_child(&rule());
         }
     }
+    let empty_community = country == COMMUNITY
+        && !groups
+            .iter()
+            .any(|group| group.key == COMMUNITY && !group.routes.is_empty());
+    if empty_community {
+        muted(&mut rows, t("routes.community_none"));
+    }
     inside.add_child(&scrolled(&rows));
     // The best times of the road picked, under the list.
     if let Pick::Route(path) = &picked
         && let Some(route) = found.iter().find(|f| &f.path == path)
+        && !empty_community
     {
         best_times(&mut inside, context, route, actions);
+    }
+    // The community's: the player's proposals, and the way to another.
+    if country == COMMUNITY && m.takes_proposals() {
+        proposals(&mut inside, context, actions, !empty_community);
     }
     let mut foot = row();
     let mut subtitle = text(page.subtitle, 14, SOFT);
@@ -431,125 +497,141 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     let (mut details, mut inside) = card(12);
     details.set_custom_minimum_size(Vector2::new(DETAILS, 0.0));
     let d = &mut inside;
-    let ride = match &picked {
-        Pick::Velodrome => {
-            d.add_child(&strong(t("routes.velodrome"), 26, TEXT));
-            d.add_child(&word(t(HOME), 16, SOFT));
-            d.add_child(&text(
-                &tr!("routes.velodrome_detail", lap = format!("{LAP_M:.0}")),
-                17,
-                TEXT,
-            ));
-            Action::Ride(None)
-        }
-        Pick::Route(path) => {
-            let route = found.iter().find(|f| &f.path == path);
-            if let Some(route) = route {
-                let mut name = text(&route.name, 26, TEXT);
-                name.set_theme_type_variation(super::super::ui::STRONG);
-                d.add_child(&name);
-                // What it is ridden on, and where.
-                let mut kind = row();
-                let ground = context.overviews.ground(route);
-                if let Some(ground) = ground {
-                    kind.add_child(&picto(Some(ground)));
-                }
-                let mut said = match ground {
-                    Some(ground) => format!("{}  ·  {}", ground::word(ground), t(country)),
-                    None => t(country).to_string(),
-                };
-                // What its riders think of it.
-                if let Some(stars) = stars_of(context, route) {
-                    said = format!("{said}  ·  {stars}");
-                }
-                kind.add_child(&word(&said, 16, SOFT));
-                d.add_child(&kind);
-                let mut grid = GridContainer::new_alloc();
-                grid.set_columns(2);
-                grid.add_theme_constant_override("h_separation", 24);
-                grid.add_theme_constant_override("v_separation", 10);
-                figure(
-                    &mut grid,
-                    &number(f64::from(route.length_m) / 1000.0, 1),
-                    "km",
-                    t("activity.distance"),
-                );
-                figure(
-                    &mut grid,
-                    &format!("{:.0}", route.climb_m),
-                    "m",
-                    t("activity.climb"),
-                );
-                // The road seen from above beside its figures.
-                let mut figures = row();
-                figures.add_theme_constant_override("separation", 18);
-                match context.overviews.of(route) {
-                    Known::Read(overview) => {
-                        d.add_child(&profile(overview, Vector2::new(INSIDE, 96.0), 40.0));
-                        if let Some(seen) = Plan::of_overview(overview) {
-                            figures.add_child(&plan(&seen, Vector2::new(MAP, MAP), 3.0, true));
-                        }
-                        figure(
-                            &mut grid,
-                            &number(f64::from(overview.max_grade) * 100.0, 1),
-                            "%",
-                            t("routes.max_grade"),
-                        );
-                        figure(
-                            &mut grid,
-                            &duration(estimate_s(overview, context.config.weight_kg)),
-                            "",
-                            &tr!(
-                                "routes.estimate",
-                                wkg = number(f64::from(ESTIMATE_W_PER_KG), 1)
-                            ),
-                        );
-                        if overview.unpaved_m >= 50.0 {
+    let ride = if empty_community {
+        d.add_child(&strong(t(COMMUNITY), 26, TEXT));
+        d.add_child(&text(
+            &tr!("routes.community_intro", instance = m.server_name()),
+            17,
+            TEXT,
+        ));
+        None
+    } else {
+        Some(match &picked {
+            Pick::Velodrome => {
+                d.add_child(&strong(t("routes.velodrome"), 26, TEXT));
+                d.add_child(&word(t(HOME), 16, SOFT));
+                d.add_child(&text(
+                    &tr!("routes.velodrome_detail", lap = format!("{LAP_M:.0}")),
+                    17,
+                    TEXT,
+                ));
+                Action::Ride(None)
+            }
+            Pick::Route(path) => {
+                let route = found.iter().find(|f| &f.path == path);
+                if let Some(route) = route {
+                    let mut name = text(&route.name, 26, TEXT);
+                    name.set_theme_type_variation(super::super::ui::STRONG);
+                    d.add_child(&name);
+                    // What it is ridden on, and where.
+                    let mut kind = row();
+                    let ground = context.overviews.ground(route);
+                    if let Some(ground) = ground {
+                        kind.add_child(&picto(Some(ground)));
+                    }
+                    // Its own country, in the community's tab too.
+                    let filed = country_key(route.country.as_deref());
+                    let mut said = match ground {
+                        Some(ground) => format!("{}  ·  {}", ground::word(ground), t(filed)),
+                        None => t(filed).to_string(),
+                    };
+                    // Whose track it was made of.
+                    if let Some(author) = &route.author {
+                        said = format!("{said}  ·  {}", tr!("routes.by", author = author));
+                    }
+                    // What its riders think of it.
+                    if let Some(stars) = stars_of(context, route) {
+                        said = format!("{said}  ·  {stars}");
+                    }
+                    kind.add_child(&word(&said, 16, SOFT));
+                    d.add_child(&kind);
+                    let mut grid = GridContainer::new_alloc();
+                    grid.set_columns(2);
+                    grid.add_theme_constant_override("h_separation", 24);
+                    grid.add_theme_constant_override("v_separation", 10);
+                    figure(
+                        &mut grid,
+                        &number(f64::from(route.length_m) / 1000.0, 1),
+                        "km",
+                        t("activity.distance"),
+                    );
+                    figure(
+                        &mut grid,
+                        &format!("{:.0}", route.climb_m),
+                        "m",
+                        t("activity.climb"),
+                    );
+                    // The road seen from above beside its figures.
+                    let mut figures = row();
+                    figures.add_theme_constant_override("separation", 18);
+                    match context.overviews.of(route) {
+                        Known::Read(overview) => {
+                            d.add_child(&profile(overview, Vector2::new(INSIDE, 96.0), 40.0));
+                            if let Some(seen) = Plan::of_overview(overview) {
+                                figures.add_child(&plan(&seen, Vector2::new(MAP, MAP), 3.0, true));
+                            }
                             figure(
                                 &mut grid,
-                                &number(f64::from(overview.unpaved_m) / 1000.0, 1),
-                                "km",
-                                t("routes.unpaved"),
+                                &number(f64::from(overview.max_grade) * 100.0, 1),
+                                "%",
+                                t("routes.max_grade"),
                             );
+                            figure(
+                                &mut grid,
+                                &duration(estimate_s(overview, context.config.weight_kg)),
+                                "",
+                                &tr!(
+                                    "routes.estimate",
+                                    wkg = number(f64::from(ESTIMATE_W_PER_KG), 1)
+                                ),
+                            );
+                            if overview.unpaved_m >= 50.0 {
+                                figure(
+                                    &mut grid,
+                                    &number(f64::from(overview.unpaved_m) / 1000.0, 1),
+                                    "km",
+                                    t("routes.unpaved"),
+                                );
+                            }
                         }
+                        Known::Reading => spinner(d, t("routes.reading")),
+                        Known::Failed => muted(d, t("routes.unreadable")),
                     }
-                    Known::Reading => spinner(d, t("routes.reading")),
-                    Known::Failed => muted(d, t("routes.unreadable")),
-                }
-                grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
-                grid.set_v_size_flags(SizeFlags::SHRINK_CENTER);
-                figures.add_child(&grid);
-                d.add_child(&figures);
-                // A few laps of the track first, while it gets ready.
-                let warm_up = context.config.warm_up;
-                let laps = warm_up.laps();
-                let mut warm = row();
-                warm.add_child(&check(
-                    t("routes.warm_up"),
-                    warm_up.on,
-                    actions,
-                    Action::WarmUp,
-                ));
-                warm.add_child(&spring());
-                if warm_up.on {
-                    warm.add_child(&button(
-                        "−",
-                        laps > WarmUp::LAPS.0,
+                    grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
+                    grid.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+                    figures.add_child(&grid);
+                    d.add_child(&figures);
+                    // A few laps of the track first, while it gets ready.
+                    let warm_up = context.config.warm_up;
+                    let laps = warm_up.laps();
+                    let mut warm = row();
+                    warm.add_child(&check(
+                        t("routes.warm_up"),
+                        warm_up.on,
                         actions,
-                        Action::WarmUpLaps(-1),
+                        Action::WarmUp,
                     ));
-                    warm.add_child(&word(&trn!("routes.warm_up_laps", laps), 16, TEXT));
-                    warm.add_child(&button(
-                        "+",
-                        laps < WarmUp::LAPS.1,
-                        actions,
-                        Action::WarmUpLaps(1),
-                    ));
+                    warm.add_child(&spring());
+                    if warm_up.on {
+                        warm.add_child(&button(
+                            "−",
+                            laps > WarmUp::LAPS.0,
+                            actions,
+                            Action::WarmUpLaps(-1),
+                        ));
+                        warm.add_child(&word(&trn!("routes.warm_up_laps", laps), 16, TEXT));
+                        warm.add_child(&button(
+                            "+",
+                            laps < WarmUp::LAPS.1,
+                            actions,
+                            Action::WarmUpLaps(1),
+                        ));
+                    }
+                    d.add_child(&warm);
                 }
-                d.add_child(&warm);
+                Action::Ride(route.map(|r| r.path.clone()))
             }
-            Action::Ride(route.map(|r| r.path.clone()))
-        }
+        })
     };
     let mut gap = spring();
     gap.set_v_size_flags(SizeFlags::EXPAND_FILL);
@@ -560,6 +642,17 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
     slot.set_mouse_filter(godot::classes::control::MouseFilter::IGNORE);
     slot.set_meta(DEVICES_SLOT, &true.to_variant());
     d.add_child(&slot);
+    let Some(ride) = ride else {
+        d.add_child(&primary(
+            t("routes.propose"),
+            !m.busy(),
+            actions,
+            Action::Propose,
+        ));
+        split.add_child(&details);
+        b.add_child(&split);
+        return shell;
+    };
     let looked_over = match &ride {
         Action::Ride(Some(path)) => Some(path.clone()),
         _ => None,

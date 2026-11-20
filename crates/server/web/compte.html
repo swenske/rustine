@@ -70,6 +70,28 @@
         <p><button class="button quiet" type="submit">{{account.change_email}}</button></p>
       </form>
 
+      <div id="proposals" hidden>
+        <form id="proposal">
+          <h2>{{account.propose_heading}}</h2>
+          <p>{{account.propose_intro}}</p>
+          <label>{{account.propose_file}}
+            <input name="file" type="file" accept=".gpx,application/gpx+xml" required>
+          </label>
+          <label>{{account.propose_name}}
+            <input name="name" maxlength="120" required>
+          </label>
+          <label>{{account.propose_note}}
+            <textarea name="note" rows="3" maxlength="2000"></textarea>
+          </label>
+          <p class="note">{{account.propose_warning}}</p>
+          <p class="error" hidden></p>
+          <p class="note good" hidden>{{account.proposed}}</p>
+          <p><button class="button quiet" type="submit">{{account.propose}}</button></p>
+        </form>
+        <h3 id="my-proposals-heading" hidden>{{account.my_proposals}}</h3>
+        <ul class="people" id="my-proposals"></ul>
+      </div>
+
       <form id="delete">
         <h2>{{account.delete_heading}}</h2>
         <p>{{account.delete_text}}</p>

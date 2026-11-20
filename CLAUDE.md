@@ -296,7 +296,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`rustine_world`) and keeps it gzipped in the data directory
   (`routes/`, out of the database and its daily copies); a file of the
   same name replaces the route. Members list them and download them,
-  nobody else.
+  nobody else. A member may propose a track for a route
+  (`api/proposals.rs`, `rustine_net::routes::NewProposal`, from the
+  website's account page or the game): a GPX file, read by
+  `rustine_world::gpx` to know what it is (a kilometre at least), kept
+  gzipped in the database until an administrator decides, the
+  administrators mailed; one downloads it from the admin page, makes its
+  route with the importer, out of the server, and publishes that file
+  from the proposal (`POST /admin/routes?proposal=`): the route then says
+  whose track it was (`SharedRoute::author`, the member's name while
+  they are active; replaced later, it still does), a community route.
+  Declined, or published, the track is let go and its member told by
+  mail; a deleted account takes its proposals along, not its routes.
   What a server stores about people is said on its privacy page
   (`web.privacy` in the catalogues): a change to one is a change to the
   other.
@@ -407,7 +418,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   kept per server in the data directory (`routes/<server>/`), a file
   renamed into place only once it is byte for byte the one listed, and
   listed with this computer's routes (one of the same name and length
-  is this computer's), offline too.
+  is this computer's, and says whose track it was if the server's
+  does), offline too. A community route (made of a member's track) is
+  filed in a tab of its own, "Parcours communautaires", whatever its
+  country, its author's name with it; on a server that takes proposals
+  that tab is there without any, with the way to propose a track
+  (`menus/proposals.rs`: the system's own window to choose a GPX file,
+  read, named, sent with a word) and where the player's proposals stand.
   The menus make two kinds of calls (`menus/mod.rs`): the one a screen
   waits for (`Menus::run`, one at a time, with a spinner) and those
   nothing waits for (`Menus::run_quietly`), which go with the session.

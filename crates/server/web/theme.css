@@ -216,7 +216,8 @@ label {
   font-size: 14px;
 }
 
-input {
+input,
+textarea {
   display: block;
   width: 100%;
   margin-top: 4px;
@@ -229,6 +230,7 @@ input {
 }
 
 input:focus-visible,
+textarea:focus-visible,
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
@@ -448,4 +450,13 @@ ul.note {
   display: block;
   margin-bottom: 4px;
   font-weight: 500;
+}
+
+/* A file chosen to send: the browser's own button, in the page's font. */
+input[type="file"] {
+  padding: 7px 8px;
+}
+
+textarea {
+  resize: vertical;
 }

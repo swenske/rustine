@@ -145,17 +145,24 @@ pub fn list(found: &mut Vec<Found>, dir: &Path) {
         country: route.country,
         // Its file may be there, or not yet: its overview will say.
         unpaved: None,
+        author: route.author,
     });
     merge(found, shared);
 }
 
 /// Adds a server's routes to this computer's: one of the same name and
-/// length is already there.
+/// length is already there, and says whose track it was if the server's
+/// does.
 pub fn merge(found: &mut Vec<Found>, shared: impl IntoIterator<Item = Found>) {
     for route in shared {
         let same = |f: &Found| f.name == route.name && (f.length_m - route.length_m).abs() < 10.0;
-        if !found.iter().any(same) {
-            found.push(route);
+        match found.iter_mut().find(|f| same(f)) {
+            Some(twin) => {
+                if twin.author.is_none() {
+                    twin.author = route.author;
+                }
+            }
+            None => found.push(route),
         }
     }
 }
@@ -351,6 +358,7 @@ mod tests {
             sha256: sha256.into(),
             size: 10,
             updated_at: 1_770_000_000,
+            author: None,
         }
     }
 
@@ -392,12 +400,18 @@ mod tests {
             climb_m: 100.0,
             country: None,
             unpaved: None,
+            author: None,
         };
         let mut list = vec![found("mine/a.json", "Col", 8000.0)];
+        // The server's says whose track it was: this computer's twin too.
+        let community = Found {
+            author: Some("Léa".to_string()),
+            ..found("server/1.route.json", "Col", 8004.0)
+        };
         merge(
             &mut list,
             [
-                found("server/1.route.json", "Col", 8004.0),
+                community,
                 found("server/2.route.json", "Col", 9500.0),
                 found("server/3.route.json", "Vallée", 20_000.0),
             ],
@@ -407,6 +421,7 @@ mod tests {
             paths,
             ["mine/a.json", "server/2.route.json", "server/3.route.json"]
         );
+        assert_eq!(list[0].author.as_deref(), Some("Léa"));
     }
 
     #[test]

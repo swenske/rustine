@@ -12,6 +12,9 @@ mod feedback;
 mod feedback_flows;
 #[cfg(test)]
 mod flows;
+mod proposals;
+#[cfg(test)]
+mod proposals_flows;
 mod register;
 mod routes;
 #[cfg(test)]
@@ -104,6 +107,15 @@ pub fn router() -> Router<AppState> {
         .route("/routes", get(routes::list))
         .route("/routes/board", get(routes::board))
         .route("/routes/rating", put(routes::rate))
+        // A proposal is a GPX file, of a few megabytes.
+        .route(
+            "/routes/proposals",
+            post(proposals::propose).layer(DefaultBodyLimit::max(proposals::MAX_BODY_BYTES)),
+        )
+        .route("/routes/proposals/mine", get(proposals::mine))
+        .route("/admin/proposals", get(proposals::list))
+        .route("/admin/proposals/{id}/gpx", get(proposals::gpx))
+        .route("/admin/proposals/{id}/decline", post(proposals::decline))
         .route("/routes/{id}", get(routes::file))
         .route(
             "/admin/routes",
@@ -164,6 +176,18 @@ pub(crate) fn clean(input: Option<&str>, max: usize) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Text from outside of several lines: no control characters but the
+/// line breaks and tabs, no more than `max` characters; nothing when
+/// nothing is left.
+pub(crate) fn written(input: &str, max: usize) -> Option<String> {
+    let text: String = input
+        .chars()
+        .filter(|c| matches!(c, '\n' | '\t') || !c.is_control())
+        .collect();
+    let text: String = text.trim().chars().take(max).collect();
+    (!text.is_empty()).then_some(text)
+}
+
 /// The name shown to other players: what was asked for, cleaned and cut to
 /// 64 characters, or else the user name.
 fn display_name(requested: Option<&str>, username: &str) -> String {
@@ -207,5 +231,12 @@ mod tests {
         assert_eq!(clean(Some("a\r\nb\u{0000}c"), 10).as_deref(), Some("abc"));
         assert_eq!(clean(Some(" \n "), 10), None);
         assert_eq!(clean(None, 10), None);
+        // Several lines keep theirs.
+        assert_eq!(
+            written(" Ligne 1\r\nLigne\t2\u{0007} \n", 100).as_deref(),
+            Some("Ligne 1\nLigne\t2")
+        );
+        assert_eq!(written(" \n ", 100), None);
+        assert_eq!(written("abcdef", 3).as_deref(), Some("abc"));
     }
 }

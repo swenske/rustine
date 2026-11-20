@@ -11,6 +11,7 @@ pub mod boards;
 pub mod feedback;
 pub mod locker;
 pub mod people;
+pub mod proposals;
 pub mod rides;
 pub mod routes;
 pub mod settings;
@@ -143,6 +144,12 @@ pub enum Reply {
     Board(String, Result<rustine_net::routes::Board, ApiError>),
     /// What a route's riders think of it, once the player gave stars.
     Rated(String, Result<rustine_net::routes::Rating, ApiError>),
+    /// A GPX file chosen to propose, read.
+    TrackRead(proposals::TrackRead),
+    /// The player's proposals.
+    Proposals(Result<Vec<rustine_net::routes::Proposal>, ApiError>),
+    /// A track proposed went, or not.
+    Proposed(Result<rustine_net::routes::Proposal, ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -207,6 +214,8 @@ pub struct Menus {
     pub feedback: feedback::Feedback,
     /// The routes' best times and stars, as far as the server said.
     pub boards: boards::Boards,
+    /// The tracks the player proposed, and the one on its way.
+    pub proposals: proposals::Proposals,
     /// The screen up at the last frame, and the page of the settings:
     /// leaving one sees its news.
     last_screen: (Screen, Option<settings::Tab>),
@@ -450,6 +459,7 @@ impl Menus {
         self.settings = settings::Settings::default();
         self.people = people::People::default();
         self.boards = boards::Boards::default();
+        self.proposals = proposals::Proposals::default();
         self.rides = rides::Rides {
             sent_seen: self.rides.sent_seen,
             ..Default::default()
@@ -758,6 +768,9 @@ impl Menus {
             Reply::Reported(sent) => self.reported(sent),
             Reply::Board(room, answer) => self.board_came(room, answer),
             Reply::Rated(room, answer) => self.rated(room, answer),
+            Reply::TrackRead(read) => self.track_read(read),
+            Reply::Proposals(answer) => self.proposals_came(answer),
+            Reply::Proposed(answer) => self.proposed(answer),
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
             Reply::Unlinked(Ok(())) => {
                 if let Some(connections) = &mut self.settings.connections {
@@ -800,7 +813,9 @@ impl Menus {
 /// `rides-list`, `activity`, `settings`, `settings-new`,
 /// `settings-video`, `directory`, `register`, `unverified`, `pending`,
 /// `feedback` (a comment written), `report` (a problem offered, what goes
-/// shown), `board` (a route's best times), `rate` (the stars asked for).
+/// shown), `board` (a route's best times), `rate` (the stars asked for),
+/// `community` (a community route), `community-empty`, `propose` (a track
+/// to propose).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -909,6 +924,37 @@ impl Menus {
                     self.ask_rating("La corniche", 43_800.0);
                 }
             }
+            "community" | "community-empty" | "propose" => {
+                let mut routes = preview_routes();
+                if screen == "community" {
+                    routes[0].author = Some("Tom".to_string());
+                }
+                *found = routes;
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"routes":true,"boards":true,"proposals":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.proposals.mine = serde_json::from_str(
+                    r#"[{"id":2,"name":"Le col des Aravis","points":812,"length_m":38200,"created_at":1794400000,"state":"waiting"},
+                        {"id":1,"name":"Tour du lac","points":402,"length_m":24600,"created_at":1794000000,"state":"published","route":"Tour du lac"}]"#,
+                )
+                .ok();
+                self.choice.country = Some(routes::COMMUNITY);
+                self.screen = Screen::Routes;
+                if screen == "propose" {
+                    self.feedback.form = Some(feedback::Form::Propose {
+                        file: "aravis.gpx".to_string(),
+                        points: 812,
+                        length_m: 38_214.0,
+                    });
+                    self.feedback.title = "Le col des Aravis".to_string();
+                }
+            }
             "feedback" | "report" => {
                 *found = preview_routes();
                 self.user = serde_json::from_str(
@@ -990,6 +1036,7 @@ fn preview_routes() -> Vec<Found> {
         climb_m: climb,
         country: country.map(str::to_string),
         unpaved: None,
+        author: None,
     };
     vec![
         route("Tour du lac", Some("FR"), 24.6, 180.0),

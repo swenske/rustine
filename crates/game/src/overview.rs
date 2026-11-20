@@ -326,6 +326,7 @@ mod tests {
             length_m: summary.length,
             climb_m: summary.climb,
             country: summary.country,
+            author: None,
         };
         let mut overviews = Overviews::default();
         overviews.want(std::slice::from_ref(&found));

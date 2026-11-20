@@ -117,6 +117,15 @@ delete_heading = "Delete my account"
 delete_text = "Your account and everything attached to it are erased at once. This cannot be undone."
 delete = "Delete my account"
 deleted = "Your account is deleted. Ride safe!"
+propose_heading = "Propose a route"
+propose_intro = "Send the GPX track of a ride you like: the administrators make a route of the game of it, or not, and you are told by mail."
+propose_file = "GPX track"
+propose_name = "Name of the route"
+propose_note = "A word for the administrators (optional)"
+propose_warning = "Published, the route is offered to every member, with your name, and shows where your track goes: do not send a track that starts from your home."
+proposed = "Track sent: the administrators will look at it."
+propose = "Send the track"
+my_proposals = "My proposals"
 
 [web.directory]
 title = "Directory"
@@ -151,6 +160,9 @@ route_send = "Add or replace"
 feedback = "Players' feedback"
 feedback_intro = "The problems the players' games met, sent with their consent, and their comments. You are told of each by mail."
 no_feedback = "No feedback yet."
+proposals = "Proposed routes"
+proposals_intro = "The GPX tracks members propose. Download one, make its route with the importer, then publish that file here: the route will say whose track it is. Or decline it, with a word if you like. The member is told by mail, and the track is let go."
+no_proposals = "No proposal."
 
 [web.reset]
 title = "Password"
@@ -212,6 +224,7 @@ rides_boards = "Your best lap of a route, on a trainer, is among that route's be
 rides_followers = "Another member can find you by your name and ask to follow you; until you accept, they see nothing of your rides. Those you accept see each ride's title, route, date, distance, time, climb and average power, never its second-by-second detail nor where it went, and can give it kudos: you see who did. The server keeps who follows whom, the requests waiting and the kudos; you can remove a follower, or stop following someone, at any time. It also keeps what you are told of (who asks to follow you, who accepted your request, who gave one of your rides kudos), and what was taken back afterwards, no longer shown, so as never to mail it twice; it mails it to you, all together a few minutes later, except what you already saw in the game and unless you turned that off in the game, a kind at a time."
 rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
 rides_routes = "The routes the administrators add are offered to every member, whose game downloads them. A route made from someone's track shows everyone where it goes: an administrator adds one only with that person's consent."
+rides_proposals = "If you propose a track for a route, the server keeps its file (where it goes, with its times if it has any) until an administrator decides, then lets it go. Published, the route made of it is offered to every member with your name; deleting your account takes your name off it, not the route: ask the administrators to remove it."
 feedback = "What you report"
 feedback_what = "When your game meets a problem, it offers to send a report to this server's administrators, and sends it only if you tell it to: what went wrong, the game's version, your system and what draws the picture, the route you were on, and the end of the game's log (what it did, without the name of your personal folder). You see all of it before sending it. A comment sent from the menu goes with the game's version and your system, and the log only if you tick the box."
 feedback_who = "Only the administrators read them. They are kept until an administrator deletes them, or until you delete your account."
@@ -256,6 +269,9 @@ missing_permission = "At Strava, the box that lets activities be added must stay
 strava_unavailable = "This server has no application at Strava."
 not_linked = "This account is not linked with Strava."
 invalid_route = "This file is not a route the game can read."
+invalid_track = "This file is not a GPX track a route can be made of (1 km at least)."
+too_many_proposals = "You already have five proposals waiting: wait for an administrator to look at them."
+already_decided = "This proposal was already dealt with: reload the page."
 
 [js.download]
 megabytes = "{n} MB"
@@ -266,6 +282,14 @@ details_dated = "Version of {date}. SHA-256 fingerprint: {hash}"
 [js.account]
 no_email = "No e-mail address."
 confirm_delete = "Delete your account for good?"
+proposal_km = "{km} km"
+proposal_route = "route “{name}”"
+propose_choose = "Choose a GPX track first."
+
+[js.account.proposal]
+waiting = "waiting"
+published = "published"
+declined = "declined"
 
 [js.admin]
 problem = "{name}: {problem}"
@@ -301,6 +325,12 @@ report_details = "What happened"
 report_log = "End of the game's log:"
 report_mark_done = "Mark as dealt with"
 confirm_report_delete = "Delete this feedback?"
+proposal_facts = "{km} km · {points} points"
+proposal_route = "route “{name}”"
+proposal_download = "Download the track"
+proposal_publish = "Publish with the route file"
+proposal_decline_word = "Decline “{name}”? A word for its author (optional):"
+route_by = "by {name}"
 
 [js.admin.report]
 problem = "problem"
@@ -318,6 +348,11 @@ pending = "proposed"
 listed = "in the directory"
 rejected = "declined"
 suspended = "suspended"
+
+[js.admin.proposal]
+waiting = "waiting"
+published = "published"
+declined = "declined"
 
 [mail.common]
 open = "Open the page"
@@ -482,6 +517,33 @@ Hello,
 {text}
 
 To read all the feedback: {link}"""
+
+[mail.proposal]
+subject = "{instance}: {username} proposes a route"
+body = """
+Hello,
+
+“{username}” proposes the track “{name}” ({km} km) for a route of “{instance}”.{note}
+
+To download the track, then publish the route you make of it, or to decline it: {link}"""
+note = "Their words: {text}"
+
+[mail.proposal_published]
+subject = "{instance}: your route is published"
+body = """
+Hello {name},
+
+Your track “{proposal}” became the route “{route}” of “{instance}”: it is waiting for you in the game, among the community routes, with your name.
+
+Thank you, and ride safe!"""
+
+[mail.proposal_declined]
+subject = "{instance}: your proposed route"
+body = """
+Hello {name},
+
+The administrators of “{instance}” did not make a route of your track “{proposal}”.{answer}"""
+answer = "Their words: {text}"
 
 [strava]
 description = "Ridden with Rustine, the free and open-source indoor cycling game for Linux and Windows: {site}"

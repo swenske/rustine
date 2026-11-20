@@ -26,6 +26,19 @@ pub const HOME: &str = "country.listenbourg";
 /// this build does not know.
 pub const ELSEWHERE: &str = "country.elsewhere";
 
+/// Where the routes made of members' tracks are filed: a tab of their
+/// own, whatever their country.
+pub const COMMUNITY: &str = "routes.community";
+
+/// The text a route is filed under: the community's, else its country's.
+pub fn filed_under(route: &Found) -> &'static str {
+    if route.author.is_some() {
+        COMMUNITY
+    } else {
+        country_key(route.country.as_deref())
+    }
+}
+
 /// The text that names the country a code stands for.
 pub fn country_key(code: Option<&str>) -> &'static str {
     let Some(code) = code.map(str::to_uppercase) else {
@@ -49,7 +62,7 @@ pub struct Group<'a> {
 
 /// The routes country by country: the velodrome's first, even without a
 /// route, then the others by their name (`name_of` words a country),
-/// "elsewhere" last.
+/// "elsewhere", then the community's, last.
 pub fn groups<'a>(
     found: &'a [Found],
     sort: RouteSort,
@@ -60,7 +73,7 @@ pub fn groups<'a>(
         routes: Vec::new(),
     }];
     for route in found {
-        let key = country_key(route.country.as_deref());
+        let key = filed_under(route);
         match groups.iter_mut().find(|group| group.key == key) {
             Some(group) => group.routes.push(route),
             None => groups.push(Group {
@@ -72,6 +85,7 @@ pub fn groups<'a>(
     let rank = |group: &Group| match group.key {
         HOME => 0,
         ELSEWHERE => 2,
+        COMMUNITY => 3,
         _ => 1,
     };
     groups.sort_by_key(|group| (rank(group), name_of(group.key).to_lowercase()));
@@ -112,10 +126,7 @@ pub struct Choice {
 fn country_of(pick: &Pick, found: &[Found]) -> Option<&'static str> {
     match pick {
         Pick::Velodrome => Some(HOME),
-        Pick::Route(path) => found
-            .iter()
-            .find(|f| &f.path == path)
-            .map(|f| country_key(f.country.as_deref())),
+        Pick::Route(path) => found.iter().find(|f| &f.path == path).map(filed_under),
     }
 }
 
@@ -128,11 +139,11 @@ impl Menus {
         found: &[Found],
         name_of: impl Fn(&'static str) -> String,
     ) -> &'static str {
+        // The community's tab is there to propose a track, routes or not.
         let filed = |key: &'static str| {
             key == HOME
-                || found
-                    .iter()
-                    .any(|f| country_key(f.country.as_deref()) == key)
+                || (key == COMMUNITY && self.takes_proposals())
+                || found.iter().any(|f| filed_under(f) == key)
         };
         if let Some(key) = self.choice.country.filter(|key| filed(key)) {
             return key;
@@ -281,6 +292,7 @@ mod tests {
             climb_m,
             country: country.map(str::to_string),
             unpaved: None,
+            author: None,
         }
     }
 
@@ -409,6 +421,22 @@ mod tests {
         assert_eq!(duration(4500.0), "1 h 15");
         assert_eq!(duration(7230.0), "2 h 01");
         assert_eq!(duration(5.0), "1 min");
+    }
+
+    #[test]
+    fn a_community_route_is_filed_apart() {
+        let mut found = found();
+        found[0].author = Some("Léa".to_string());
+        let listed = groups(&found, RouteSort::default(), |key| t(key).to_string());
+        let last = listed.last().unwrap();
+        assert_eq!(last.key, COMMUNITY);
+        assert_eq!(last.routes[0].name, "Tour du lac");
+        let france = listed.iter().find(|g| g.key == "country.france").unwrap();
+        assert_eq!(france.routes.len(), 1);
+        // Picked, it is looked at in its tab.
+        let mut m = Menus::default();
+        m.pick_road(Pick::Route(PathBuf::from("Tour du lac.json")), &found);
+        assert_eq!(m.country(&found, |key| t(key).to_string()), COMMUNITY);
     }
 
     #[test]

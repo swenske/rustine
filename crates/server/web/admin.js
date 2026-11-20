@@ -118,6 +118,7 @@ async function routes() {
     const title = element("p", "who");
     title.append(element("strong", null, route.name));
     if (route.country) title.append(` · ${route.country}`);
+    if (route.author) title.append(` · ${t("admin.route_by", { name: route.author })}`);
     const facts = t("admin.route_facts", {
       km: (route.length_m / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 }),
       climb: Math.round(route.climb_m).toLocaleString(LOCALE),
@@ -137,10 +138,80 @@ async function routes() {
   document.getElementById("no-routes").hidden = list.children.length > 0;
 }
 
+// The tracks members propose for routes: one is downloaded, its route
+// made with the importer, then published from here (the route then says
+// whose track it was), or declined with a word for its member.
+async function proposals() {
+  const answer = await api("GET", "/admin/proposals");
+  const section = document.getElementById("proposals");
+  section.hidden = answer.status !== 200;
+  if (answer.status !== 200) return;
+  const list = document.getElementById("proposal-list");
+  list.replaceChildren();
+  for (const proposal of answer.body) {
+    const waiting = proposal.state === "waiting";
+    const item = element("li", waiting ? null : "done");
+    const title = element("p", "who");
+    title.append(element("strong", null, proposal.name));
+    if (proposal.from) title.append(` · ${proposal.from.display_name} (${proposal.from.username})`);
+    item.append(title);
+    const km = (proposal.length_m / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
+    const facts = [
+      when(proposal.created_at),
+      t("admin.proposal_facts", { km, points: proposal.points.toLocaleString(LOCALE) }),
+      named("admin.proposal.", proposal.state),
+    ];
+    if (proposal.route) facts.push(t("admin.proposal_route", { name: proposal.route }));
+    item.append(element("p", "meta", facts.join(" · ")));
+    if (proposal.note) item.append(element("p", "message", proposal.note));
+    if (proposal.answer) item.append(element("p", "message", proposal.answer));
+    if (waiting) {
+      const download = element("a", "button quiet", t("admin.proposal_download"));
+      download.href = `/api/v1/admin/proposals/${proposal.id}/gpx`;
+      download.setAttribute("download", "");
+      // Publishing takes the route file made of it.
+      const file = element("input");
+      file.type = "file";
+      file.accept = ".json,application/json";
+      file.hidden = true;
+      const publish = element("button", "button", t("admin.proposal_publish"));
+      publish.type = "button";
+      publish.addEventListener("click", () => file.click());
+      file.addEventListener("change", async () => {
+        if (!file.files.length) return;
+        publish.disabled = true;
+        hide("problem");
+        let problem;
+        try {
+          problem = await sendRoute(file.files[0], proposal.id);
+        } catch {
+          problem = t("no_answer");
+        }
+        if (problem) {
+          document.getElementById("problem").textContent = t("admin.problem", { name: proposal.name, problem });
+          show("problem");
+        }
+        await lists();
+      });
+      const decline = button(t("admin.refuse"), "button quiet", proposal.name, () => {
+        const word = prompt(t("admin.proposal_decline_word", { name: proposal.name }));
+        return word === null
+          ? Promise.resolve({ status: 200 })
+          : api("POST", `/admin/proposals/${proposal.id}/decline`, { answer: word });
+      });
+      item.append(buttons(download, publish, decline), file);
+    }
+    list.append(item);
+  }
+  document.getElementById("no-proposals").hidden = list.children.length > 0;
+}
+
 // Sends a route file as it is: it is shared, or replaces the one of its
-// name. Says why not when it is refused.
-async function sendRoute(file) {
-  const response = await fetch("/api/v1/admin/routes", {
+// name; made of a member's proposal (`proposal`), it says whose track it
+// was. Says why not when it is refused.
+async function sendRoute(file, proposal) {
+  const query = proposal ? `?proposal=${proposal}` : "";
+  const response = await fetch("/api/v1/admin/routes" + query, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Accept-Language": LANG, "Content-Type": "application/json" },
@@ -274,6 +345,7 @@ async function lists() {
     accounts.append(item);
   }
   await feedback();
+  await proposals();
   await routes();
   await instances();
 }
@@ -287,8 +359,10 @@ async function start() {
   document.getElementById("who").textContent = me.body.username;
   show("panel");
   await lists();
-  // A mail's link to the reports: there once they are listed.
-  if (location.hash === "#feedback") document.getElementById("feedback").scrollIntoView();
+  // A mail's link to the reports or the proposals: there once they are
+  // listed.
+  const at = { "#feedback": "feedback", "#proposals": "proposals" }[location.hash];
+  if (at) document.getElementById(at).scrollIntoView();
 }
 
 onSubmit(document.getElementById("login"), async (form) => {

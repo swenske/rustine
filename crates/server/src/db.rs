@@ -12,7 +12,7 @@ use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, Report, ReportKind};
-use rustine_net::routes::{BOARD_SIZE, Board, RECENT_DAYS, Rating, Time};
+use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
     Relation, Rider,
@@ -268,6 +268,28 @@ const MIGRATIONS: &[&str] = &[
         rated_at INTEGER NOT NULL,
         PRIMARY KEY (room, user_id)
     );
+",
+    // The tracks members propose for routes (`rustine_net::routes::
+    // NewProposal`): the GPX gzipped, until an administrator decides,
+    // then let go; and whose track a shared route was made of, when it
+    // was a member's (a community route).
+    r"
+    CREATE TABLE proposals (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name       TEXT NOT NULL,
+        note       TEXT NOT NULL DEFAULT '',
+        points     INTEGER NOT NULL,
+        length_m   REAL NOT NULL,
+        gpx        BLOB,
+        created_at INTEGER NOT NULL,
+        state      TEXT NOT NULL DEFAULT 'waiting',
+        decided_at INTEGER,
+        answer     TEXT,
+        route_id   INTEGER REFERENCES routes(id) ON DELETE SET NULL
+    );
+    CREATE INDEX proposals_user ON proposals(user_id, created_at DESC);
+    ALTER TABLE routes ADD COLUMN author_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
 ",
 ];
 
@@ -1867,12 +1889,18 @@ pub fn purge_expired_sessions(conn: &Connection) -> Result<usize> {
     Ok(conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now()])?)
 }
 
+/// What a list says of a route, its author's name (an active member's)
+/// with it.
+const ROUTE_COLUMNS: &str = "r.id, r.name, r.country, r.length_m, r.climb_m, r.sha256, \
+     r.size, r.updated_at, a.display_name";
+const ROUTE_TABLES: &str =
+    "routes r LEFT JOIN users a ON a.id = r.author_id AND a.state = 'active'";
+
 /// The routes shared with the members, by name.
 pub fn routes(conn: &Connection) -> Result<Vec<rustine_net::routes::SharedRoute>> {
-    let mut query = conn.prepare(
-        "SELECT id, name, country, length_m, climb_m, sha256, size, updated_at
-         FROM routes ORDER BY name",
-    )?;
+    let mut query = conn.prepare(&format!(
+        "SELECT {ROUTE_COLUMNS} FROM {ROUTE_TABLES} ORDER BY r.name"
+    ))?;
     let rows = query.query_map([], route_of)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -1880,8 +1908,7 @@ pub fn routes(conn: &Connection) -> Result<Vec<rustine_net::routes::SharedRoute>
 pub fn route(conn: &Connection, id: i64) -> Result<Option<rustine_net::routes::SharedRoute>> {
     Ok(conn
         .query_row(
-            "SELECT id, name, country, length_m, climb_m, sha256, size, updated_at
-             FROM routes WHERE id = ?1",
+            &format!("SELECT {ROUTE_COLUMNS} FROM {ROUTE_TABLES} WHERE r.id = ?1"),
             [id],
             route_of,
         )
@@ -1898,22 +1925,28 @@ fn route_of(row: &rusqlite::Row) -> rusqlite::Result<rustine_net::routes::Shared
         sha256: row.get(5)?,
         size: row.get::<_, i64>(6)?.max(0) as u64,
         updated_at: row.get(7)?,
+        author: row.get(8)?,
     })
 }
 
-/// Shares a route, or replaces the one of the same name: its number.
+/// Shares a route, or replaces the one of the same name: its number. A
+/// route made of a member's track says whose (`author`); replaced
+/// without saying, it still does.
 pub fn put_route(
     conn: &Connection,
     route: &rustine_net::routes::SharedRoute,
     by: i64,
+    author: Option<i64>,
 ) -> Result<i64> {
     Ok(conn.query_row(
-        "INSERT INTO routes (name, country, length_m, climb_m, sha256, size, added_by, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO routes (name, country, length_m, climb_m, sha256, size, added_by, updated_at,
+             author_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(name) DO UPDATE SET country = excluded.country,
              length_m = excluded.length_m, climb_m = excluded.climb_m,
              sha256 = excluded.sha256, size = excluded.size,
-             added_by = excluded.added_by, updated_at = excluded.updated_at
+             added_by = excluded.added_by, updated_at = excluded.updated_at,
+             author_id = COALESCE(excluded.author_id, routes.author_id)
          RETURNING id",
         rusqlite::params![
             route.name,
@@ -1923,10 +1956,131 @@ pub fn put_route(
             route.sha256,
             route.size as i64,
             by,
-            route.updated_at
+            route.updated_at,
+            author
         ],
         |row| row.get(0),
     )?)
+}
+
+const PROPOSAL_COLUMNS: &str = "p.id, p.name, p.note, p.points, p.length_m, p.created_at, \
+     p.state, p.decided_at, r.name, p.answer, u.username, u.display_name, u.country, p.user_id";
+const PROPOSAL_TABLES: &str =
+    "proposals p JOIN users u ON u.id = p.user_id LEFT JOIN routes r ON r.id = p.route_id";
+
+/// A proposal, and whose it is (its member's number).
+fn proposal_of(row: &Row<'_>) -> rusqlite::Result<(Proposal, i64)> {
+    Ok((
+        Proposal {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            note: row.get(2)?,
+            points: row.get(3)?,
+            length_m: row.get::<_, f64>(4)? as f32,
+            created_at: row.get(5)?,
+            state: ProposalState::from_text(&row.get::<_, String>(6)?),
+            decided_at: row.get(7)?,
+            route: row.get(8)?,
+            answer: row.get(9)?,
+            from: Some(rider_from(row, 10)?),
+        },
+        row.get(13)?,
+    ))
+}
+
+/// What a member proposes: its track `gpx`, gzipped. Its number.
+#[allow(clippy::too_many_arguments)]
+pub fn keep_proposal(
+    conn: &Connection,
+    user_id: i64,
+    name: &str,
+    note: &str,
+    points: u32,
+    length_m: f64,
+    gpx: &[u8],
+    now: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO proposals (user_id, name, note, points, length_m, gpx, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![user_id, name, note, points, length_m, gpx, now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// How many proposals of a member wait for a decision.
+pub fn waiting_proposals(conn: &Connection, user_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM proposals WHERE user_id = ?1 AND state = 'waiting'",
+        [user_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// A member's proposals, the latest first, as they see them.
+pub fn proposals_of(conn: &Connection, user_id: i64) -> Result<Vec<Proposal>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {PROPOSAL_COLUMNS} FROM {PROPOSAL_TABLES} WHERE p.user_id = ?1 \
+         ORDER BY p.created_at DESC, p.id DESC"
+    ))?;
+    let rows = query.query_map([user_id], proposal_of)?;
+    rows.map(|row| {
+        row.map(|(proposal, _)| Proposal {
+            from: None,
+            ..proposal
+        })
+    })
+    .collect::<rusqlite::Result<_>>()
+    .map_err(Into::into)
+}
+
+/// Every proposal, those waiting first, then the latest, with who
+/// proposed it: for the administrators.
+pub fn all_proposals(conn: &Connection, limit: i64) -> Result<Vec<Proposal>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {PROPOSAL_COLUMNS} FROM {PROPOSAL_TABLES} \
+         ORDER BY p.state <> 'waiting', p.created_at DESC, p.id DESC LIMIT ?1"
+    ))?;
+    let rows = query.query_map([limit], |row| proposal_of(row).map(|(p, _)| p))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// One proposal, and whose it is.
+pub fn proposal(conn: &Connection, id: i64) -> Result<Option<(Proposal, i64)>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {PROPOSAL_COLUMNS} FROM {PROPOSAL_TABLES} WHERE p.id = ?1"),
+            [id],
+            proposal_of,
+        )
+        .optional()?)
+}
+
+/// A proposal's track, gzipped, while it is kept.
+pub fn proposal_gpx(conn: &Connection, id: i64) -> Result<Option<Vec<u8>>> {
+    Ok(conn
+        .query_row("SELECT gpx FROM proposals WHERE id = ?1", [id], |r| {
+            r.get::<_, Option<Vec<u8>>>(0)
+        })
+        .optional()?
+        .flatten())
+}
+
+/// An administrator decided: the proposal is published as `route_id`, or
+/// declined with `answer`; its track is let go. Whether it was waiting.
+pub fn decide_proposal(
+    conn: &Connection,
+    id: i64,
+    state: ProposalState,
+    route_id: Option<i64>,
+    answer: Option<&str>,
+    now: i64,
+) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE proposals SET state = ?2, route_id = ?3, answer = ?4, decided_at = ?5, \
+         gpx = NULL WHERE id = ?1 AND state = 'waiting'",
+        params![id, state.as_str(), route_id, answer, now],
+    )? > 0)
 }
 
 /// Stops sharing a route: whether there was one.

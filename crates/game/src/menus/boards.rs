@@ -254,6 +254,7 @@ mod tests {
             climb_m: 90.0,
             country: Some("FR".to_string()),
             unpaved: None,
+            author: None,
         }];
         let mut m = menus(true);
         // Not on the home page, nor without a session.

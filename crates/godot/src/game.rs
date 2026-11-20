@@ -19,13 +19,14 @@ use std::time::{Duration, Instant};
 use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
 use godot::classes::base_material_3d::Flags;
+use godot::classes::file_dialog::{Access, FileMode};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::input::MouseMode;
 use godot::classes::os::SystemDir;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey,
+    Camera3D, FileDialog, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey,
     InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D, Os,
     RenderingServer, StandardMaterial3D, SubViewport,
 };
@@ -728,6 +729,7 @@ impl INode3D for RustineGame {
             self.config.routes_sort.unwrap_or_default(),
             self.config.token.as_deref(),
         );
+        self.menus.want_proposals(self.config.token.as_deref());
 
         // `--preview ride`: from the menu straight to the track, or to
         // the route `--route` names, as if picked there.
@@ -1783,6 +1785,7 @@ impl RustineGame {
                     Field::Message => &mut m.message,
                     Field::RiderSearch => &mut m.people.query,
                     Field::Feedback => &mut m.feedback.text,
+                    Field::ProposalName => &mut m.feedback.title,
                 };
                 *slot = text;
             }
@@ -1901,6 +1904,12 @@ impl RustineGame {
                 }
             }
             Action::BoardEver(ever) => m.boards.ever = ever,
+            Action::Propose => self.choose_track(),
+            Action::ProposeFile(path) => {
+                if !self.menus.busy() {
+                    self.menus.choose_track(path);
+                }
+            }
             Action::OpenRide(id) => {
                 let ride = m
                     .rides
@@ -2518,6 +2527,46 @@ impl RustineGame {
 
     fn quit(&mut self) {
         self.base().get_tree().quit();
+    }
+
+    /// The system's own window to choose a GPX file (Godot's, where the
+    /// system has none): the file chosen is proposed for a route.
+    fn choose_track(&mut self) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let mut dialog = FileDialog::new_alloc();
+        dialog.set_file_mode(FileMode::OPEN_FILE);
+        dialog.set_access(Access::FILESYSTEM);
+        dialog.set_use_native_dialog(true);
+        dialog.set_title(i18n::t("proposal.choose"));
+        dialog
+            .add_filter_ex("*.gpx")
+            .description(i18n::t("proposal.filter"))
+            .done();
+        // Where tracks downloaded from a site are.
+        let downloads = Os::singleton().get_system_dir(SystemDir::DOWNLOADS);
+        if !downloads.is_empty() {
+            dialog.set_current_dir(&downloads);
+        }
+        let actions = view.actions.clone();
+        let mut chosen = dialog.clone();
+        dialog
+            .signals()
+            .file_selected()
+            .connect(move |path: GString| {
+                actions
+                    .borrow_mut()
+                    .push(Action::ProposeFile(PathBuf::from(path.to_string())));
+                chosen.queue_free();
+            });
+        let mut left = dialog.clone();
+        dialog
+            .signals()
+            .canceled()
+            .connect(move || left.queue_free());
+        self.base_mut().add_child(&dialog);
+        dialog.popup_file_dialog();
     }
 }
 

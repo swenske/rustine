@@ -13,6 +13,7 @@ use base64::Engine;
 use serde::Deserialize;
 
 pub mod fine;
+pub mod gpx;
 mod junction;
 mod near;
 mod tidy;

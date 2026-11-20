@@ -36,9 +36,17 @@ pub const BRAKES: New = New {
     tab: Some(Tab::Trainer),
 };
 
+/// The routes' best times and stars, and the community's routes, on the
+/// choice of a road (0.49).
+pub const ROUTE_BOARDS: New = New {
+    key: "route_boards",
+    screen: Screen::Routes,
+    tab: None,
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 3] = [COUNTRY, COMMUNITY, BRAKES];
+pub const NEWS: [New; 4] = [COUNTRY, COMMUNITY, BRAKES, ROUTE_BOARDS];
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {

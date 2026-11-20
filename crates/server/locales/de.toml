@@ -117,6 +117,15 @@ delete_heading = "Mein Konto löschen"
 delete_text = "Dein Konto und alles, was dazugehört, werden sofort gelöscht. Das ist endgültig."
 delete = "Mein Konto löschen"
 deleted = "Dein Konto ist gelöscht. Gute Fahrt!"
+propose_heading = "Eine Strecke vorschlagen"
+propose_intro = "Sende die GPX-Aufzeichnung einer Fahrt, die du magst: Die Administratoren machen daraus eine Strecke des Spiels, oder nicht, und du wirst per E-Mail informiert."
+propose_file = "GPX-Aufzeichnung"
+propose_name = "Name der Strecke"
+propose_note = "Ein Wort für die Administratoren (optional)"
+propose_warning = "Veröffentlicht wird die Strecke allen Mitgliedern angeboten, mit deinem Namen, und zeigt, wo deine Aufzeichnung entlangführt: Sende keine Aufzeichnung, die bei dir zu Hause beginnt."
+proposed = "Aufzeichnung gesendet: Die Administratoren sehen sie sich an."
+propose = "Aufzeichnung senden"
+my_proposals = "Meine Vorschläge"
 
 [web.directory]
 title = "Verzeichnis"
@@ -151,6 +160,9 @@ route_send = "Hinzufügen oder ersetzen"
 feedback = "Rückmeldungen der Spieler"
 feedback_intro = "Die Probleme, auf die das Spiel der Spieler gestoßen ist, mit ihrer Zustimmung gesendet, und ihre Kommentare. Du wirst über jede per E-Mail informiert."
 no_feedback = "Noch keine Rückmeldung."
+proposals = "Vorgeschlagene Strecken"
+proposals_intro = "Die GPX-Aufzeichnungen, die Mitglieder vorschlagen. Lade eine herunter, mache mit dem Importer ihre Strecke, und veröffentliche diese Datei dann hier: Die Strecke sagt, wessen Aufzeichnung es ist. Oder lehne sie ab, mit einem Wort, wenn du willst. Das Mitglied wird per E-Mail informiert, und die Aufzeichnung wird gelöscht."
+no_proposals = "Kein Vorschlag."
 
 [web.reset]
 title = "Passwort"
@@ -212,6 +224,7 @@ rides_boards = "Deine beste Runde einer Strecke auf dem Rollentrainer steht in d
 rides_followers = "Ein anderes Mitglied kann dich über deinen Namen finden und anfragen, dir zu folgen; solange du nicht annimmst, sieht es nichts von deinen Fahrten. Wen du annimmst, der sieht von jeder Fahrt Titel, Strecke, Datum, Distanz, Dauer, Höhenmeter und Durchschnittsleistung, nie die Einzelheiten Sekunde für Sekunde noch, wo sie entlangführte, und kann ihr Kudos geben: Du siehst, wer. Der Server speichert, wer wem folgt, offene Anfragen und Kudos; du kannst jederzeit einen Follower entfernen oder jemandem nicht mehr folgen. Er speichert auch, worüber du benachrichtigt wirst (wer dir folgen möchte, wer deine Anfrage angenommen hat, wer einer deiner Fahrten Kudos gegeben hat), und auch, was danach zurückgenommen wurde, ohne es weiter zu zeigen, damit es nie zweimal geschrieben wird; er schreibt es dir per Mail, alles zusammen ein paar Minuten später, außer was du im Spiel schon gesehen hast und außer du hast es im Spiel abgeschaltet, eine Art nach der anderen."
 rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es anbietet: Der Server bewahrt auf, was Strava ihm übergibt, um dort deine Fahrten hinzuzufügen (zwei Token, deine Nummer und dein Name bei Strava), und schickt Strava die Datei deiner Fahrten auf dem Rollentrainer oder derer, die du auswählst, mit oder ohne ihre Strecke, je nach deiner Einstellung, und unter ihrem Titel eine Zeile, die sagt, dass sie mit Rustine gefahren wurden, mit der Adresse dieser Website. Er liest dort nichts. Wenn du die Verknüpfung löst oder dein Konto löschst, werden diese Token hier gelöscht und an Strava zurückgegeben."
 rides_routes = "Die Strecken, die die Administratoren hinzufügen, werden allen Mitgliedern angeboten, deren Spiel sie herunterlädt. Eine Strecke aus der Aufzeichnung einer Person zeigt allen, wo sie entlangführt: Ein Administrator fügt eine solche nur mit dem Einverständnis dieser Person hinzu."
+rides_proposals = "Wenn du eine Aufzeichnung für eine Strecke vorschlägst, behält der Server ihre Datei (wo sie entlangführt, mit ihren Uhrzeiten, falls sie welche hat), bis ein Administrator entscheidet, und löscht sie dann. Veröffentlicht wird die daraus gemachte Strecke allen Mitgliedern mit deinem Namen angeboten; das Löschen deines Kontos entfernt deinen Namen, nicht die Strecke: Bitte die Administratoren, sie zu entfernen."
 feedback = "Was du meldest"
 feedback_what = "Wenn dein Spiel auf ein Problem stößt, bietet es an, den Administratoren dieses Servers einen Bericht zu senden, und sendet ihn nur, wenn du es sagst: was schiefging, die Version des Spiels, dein System und was das Bild zeichnet, die Strecke, auf der du warst, und das Ende des Spielprotokolls (was es getan hat, ohne den Namen deines persönlichen Ordners). Du siehst all das, bevor du es sendest. Ein Kommentar aus dem Menü geht mit der Version des Spiels und deinem System, und das Protokoll nur, wenn du das Kästchen ankreuzt."
 feedback_who = "Nur die Administratoren lesen sie. Sie bleiben, bis ein Administrator sie löscht oder bis du dein Konto löschst."
@@ -256,6 +269,9 @@ missing_permission = "Bei Strava muss das Häkchen gesetzt bleiben, das das Hinz
 strava_unavailable = "Dieser Server hat keine Anwendung bei Strava."
 not_linked = "Dieses Konto ist nicht mit Strava verknüpft."
 invalid_route = "Diese Datei ist keine Strecke, die das Spiel lesen kann."
+invalid_track = "Diese Datei ist keine GPX-Aufzeichnung, aus der sich eine Strecke machen lässt (mindestens 1 km)."
+too_many_proposals = "Du hast schon fünf wartende Vorschläge: Warte, bis ein Administrator sie ansieht."
+already_decided = "Dieser Vorschlag wurde schon bearbeitet: Lade die Seite neu."
 
 [js.download]
 megabytes = "{n} MB"
@@ -266,6 +282,14 @@ details_dated = "Version vom {date}. SHA-256-Prüfsumme: {hash}"
 [js.account]
 no_email = "Keine E-Mail-Adresse."
 confirm_delete = "Dein Konto endgültig löschen?"
+proposal_km = "{km} km"
+proposal_route = "Strecke „{name}“"
+propose_choose = "Wähle zuerst eine GPX-Aufzeichnung."
+
+[js.account.proposal]
+waiting = "wartet"
+published = "veröffentlicht"
+declined = "abgelehnt"
 
 [js.admin]
 problem = "{name}: {problem}"
@@ -301,6 +325,12 @@ report_details = "Was passiert ist"
 report_log = "Ende des Spielprotokolls:"
 report_mark_done = "Als erledigt markieren"
 confirm_report_delete = "Diese Rückmeldung löschen?"
+proposal_facts = "{km} km · {points} Punkte"
+proposal_route = "Strecke „{name}“"
+proposal_download = "Aufzeichnung herunterladen"
+proposal_publish = "Mit der Streckendatei veröffentlichen"
+proposal_decline_word = "„{name}“ ablehnen? Ein Wort für die Person, die sie vorschlug (optional):"
+route_by = "von {name}"
 
 [js.admin.report]
 problem = "Problem"
@@ -318,6 +348,11 @@ pending = "vorgeschlagen"
 listed = "im Verzeichnis"
 rejected = "abgelehnt"
 suspended = "ausgesetzt"
+
+[js.admin.proposal]
+waiting = "wartet"
+published = "veröffentlicht"
+declined = "abgelehnt"
 
 [mail.common]
 open = "Seite öffnen"
@@ -482,6 +517,33 @@ Hallo,
 {text}
 
 Zum Lesen aller Rückmeldungen: {link}"""
+
+[mail.proposal]
+subject = "{instance}: {username} schlägt eine Strecke vor"
+body = """
+Hallo,
+
+„{username}“ schlägt die Aufzeichnung „{name}“ ({km} km) für eine Strecke von „{instance}“ vor.{note}
+
+Zum Herunterladen der Aufzeichnung und dann zum Veröffentlichen der Strecke, die du daraus machst, oder zum Ablehnen: {link}"""
+note = "Die Nachricht dazu: {text}"
+
+[mail.proposal_published]
+subject = "{instance}: deine Strecke ist veröffentlicht"
+body = """
+Hallo {name},
+
+Deine Aufzeichnung „{proposal}“ ist die Strecke „{route}“ von „{instance}“ geworden: Sie wartet im Spiel auf dich, unter den Strecken der Gemeinschaft, mit deinem Namen.
+
+Danke, und gute Fahrt!"""
+
+[mail.proposal_declined]
+subject = "{instance}: deine vorgeschlagene Strecke"
+body = """
+Hallo {name},
+
+Die Administratoren von „{instance}“ haben aus deiner Aufzeichnung „{proposal}“ keine Strecke gemacht.{answer}"""
+answer = "Ihre Nachricht: {text}"
 
 [strava]
 description = "Gefahren mit Rustine, dem freien Indoor-Radspiel für Linux und Windows: {site}"

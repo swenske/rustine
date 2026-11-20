@@ -33,6 +33,8 @@ include_dir = "0.7.4"
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
 minisign-verify = "0.3.0"
 getrandom = "0.4.3"
+# The GPX tracks players propose (`rustine_world::gpx`): read only.
+roxmltree = "0.21.2"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 # Its provider of cryptography, chosen once for the game: ring, like ureq.
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }

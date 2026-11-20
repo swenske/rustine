@@ -68,6 +68,9 @@ pub struct Found {
     /// How much of it is off the asphalt, from 0 to 1, when its file was
     /// read (a server's route says it once its overview is read).
     pub unpaved: Option<f32>,
+    /// The member of the server whose track it was made of, as others see
+    /// their name: a community route.
+    pub author: Option<String>,
 }
 
 /// Where route files go: the `routes` directory next to the game's
@@ -135,6 +138,7 @@ pub fn find(dir: &Path) -> Vec<Found> {
                 length_m: route.length,
                 climb_m: route.climb,
                 country: route.country,
+                author: None,
             }),
             Err(e) => warn!("route {}: {e}", path.display()),
         }
@@ -4617,6 +4621,7 @@ pub mod tests {
             climb_m: 10.0,
             country: None,
             unpaved: None,
+            author: None,
         };
         let found = [
             route("/routes/tour-du-lac.route.json", "Tour du lac"),

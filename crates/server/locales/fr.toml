@@ -123,6 +123,15 @@ delete_heading = "Supprimer mon compte"
 delete_text = "Ton compte et tout ce qui s'y rattache sont effacés tout de suite. C'est définitif."
 delete = "Supprimer mon compte"
 deleted = "Ton compte est supprimé. Bonne route !"
+propose_heading = "Proposer un parcours"
+propose_intro = "Envoie la trace GPX d'une sortie que tu aimes : les administrateurs en font un parcours du jeu, ou pas, et tu en es prévenu par mail."
+propose_file = "Trace GPX"
+propose_name = "Nom du parcours"
+propose_note = "Un mot pour les administrateurs (facultatif)"
+propose_warning = "Publié, le parcours est proposé à tous les membres, avec ton nom, et montre par où passe ta trace : n'envoie pas une trace qui part de chez toi."
+proposed = "Trace envoyée : les administrateurs vont la regarder."
+propose = "Envoyer la trace"
+my_proposals = "Mes propositions"
 
 [web.directory]
 title = "Annuaire"
@@ -157,6 +166,9 @@ route_send = "Ajouter ou remplacer"
 feedback = "Retours des joueurs"
 feedback_intro = "Les problèmes que le jeu des joueurs a rencontrés, envoyés avec leur accord, et leurs commentaires. Tu es prévenu de chacun par mail."
 no_feedback = "Aucun retour pour l'instant."
+proposals = "Parcours proposés"
+proposals_intro = "Les traces GPX que les membres proposent. Télécharge-en une, fais-en le parcours avec l'importeur, puis publie ce fichier ici : le parcours dira de qui est la trace. Ou refuse-la, avec un mot si tu veux. Le membre est prévenu par mail, et la trace est oubliée."
+no_proposals = "Aucune proposition."
 
 [web.reset]
 title = "Mot de passe"
@@ -218,6 +230,7 @@ rides_boards = "Ton meilleur tour d'un parcours, sur home-trainer, figure dans l
 rides_followers = "Un autre membre peut te trouver par ton nom et demander à te suivre ; tant que tu n'as pas accepté, il ne voit rien de tes sorties. Ceux que tu acceptes voient de chacune son titre, son parcours, sa date, sa distance, sa durée, son dénivelé et sa puissance moyenne, jamais le détail seconde par seconde ni par où elle est passée, et peuvent lui donner un bravo : tu vois qui. Le serveur garde qui suit qui, les demandes en attente et les bravos ; tu peux retirer un abonné, ou cesser de suivre quelqu'un, à tout moment. Il garde aussi ce qui t'est signalé (qui demande à te suivre, qui a accepté ta demande, qui a donné un bravo à une de tes sorties), et ce qui a été retiré ensuite, sans plus le montrer, pour ne jamais l'écrire deux fois ; il te l'écrit par mail, tout ensemble quelques minutes plus tard, sauf ce que tu as déjà vu dans le jeu et si tu l'as coupé dans le jeu, une catégorie à la fois."
 rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage, et sous leur titre une ligne qui dit qu'elles ont été faites avec Rustine, avec l'adresse de ce site. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
 rides_routes = "Les parcours que les administrateurs ajoutent sont proposés à tous les membres, dont le jeu les télécharge. Un parcours fait de la trace de quelqu'un montre à tous par où elle passe : un administrateur n'en ajoute un qu'avec l'accord de cette personne."
+rides_proposals = "Si tu proposes une trace pour un parcours, le serveur garde son fichier (par où elle passe, avec ses heures si elle en a) jusqu'à ce qu'un administrateur décide, puis l'oublie. Publié, le parcours qui en est fait est proposé à tous les membres avec ton nom ; supprimer ton compte en retire ton nom, pas le parcours : demande aux administrateurs de le retirer."
 feedback = "Ce que tu signales"
 feedback_what = "Quand ton jeu rencontre un problème, il propose d'envoyer un rapport aux administrateurs de ce serveur, et ne l'envoie que si tu le lui dis : ce qui s'est mal passé, la version du jeu, ton système et ce qui dessine l'image, le parcours où tu étais, et la fin du journal du jeu (ce qu'il a fait, sans le nom de ton dossier personnel). Tu vois tout cela avant de l'envoyer. Un commentaire envoyé du menu part avec la version du jeu et ton système, et le journal seulement si tu coches la case."
 feedback_who = "Seuls les administrateurs les lisent. Ils sont gardés jusqu'à ce qu'un administrateur les supprime, ou que tu supprimes ton compte."
@@ -262,6 +275,9 @@ missing_permission = "Chez Strava, il faut laisser cochée la case qui permet d'
 strava_unavailable = "Ce serveur n'a pas d'application chez Strava."
 not_linked = "Ce compte n'est pas relié à Strava."
 invalid_route = "Ce fichier n'est pas un parcours que le jeu sait lire."
+invalid_track = "Ce fichier n'est pas une trace GPX dont on peut faire un parcours (1 km au moins)."
+too_many_proposals = "Tu as déjà cinq propositions en attente : attends qu'un administrateur les regarde."
+already_decided = "Cette proposition a déjà été traitée : recharge la page."
 
 [js.download]
 megabytes = "{n} Mo"
@@ -272,6 +288,14 @@ details_dated = "Version du {date}. Empreinte SHA-256 : {hash}"
 [js.account]
 no_email = "Pas d'adresse e-mail."
 confirm_delete = "Supprimer définitivement ton compte ?"
+proposal_km = "{km} km"
+proposal_route = "parcours « {name} »"
+propose_choose = "Choisis d'abord une trace GPX."
+
+[js.account.proposal]
+waiting = "en attente"
+published = "publiée"
+declined = "refusée"
 
 [js.admin]
 problem = "{name} : {problem}"
@@ -307,6 +331,12 @@ report_details = "Ce qui s'est passé"
 report_log = "Fin du journal du jeu :"
 report_mark_done = "Marquer comme traité"
 confirm_report_delete = "Supprimer ce retour ?"
+proposal_facts = "{km} km · {points} points"
+proposal_route = "parcours « {name} »"
+proposal_download = "Télécharger la trace"
+proposal_publish = "Publier avec le fichier du parcours"
+proposal_decline_word = "Refuser « {name} » ? Un mot pour son auteur (facultatif) :"
+route_by = "par {name}"
 
 [js.admin.report]
 problem = "problème"
@@ -324,6 +354,11 @@ pending = "proposé"
 listed = "dans l'annuaire"
 rejected = "refusé"
 suspended = "suspendu"
+
+[js.admin.proposal]
+waiting = "en attente"
+published = "publiée"
+declined = "refusée"
 
 [mail.common]
 open = "Ouvrir la page"
@@ -488,6 +523,33 @@ Bonjour,
 {text}
 
 Pour lire tous les retours : {link}"""
+
+[mail.proposal]
+subject = "{instance} : {username} propose un parcours"
+body = """
+Bonjour,
+
+« {username} » propose la trace « {name} » ({km} km) pour un parcours de « {instance} ».{note}
+
+Pour télécharger la trace, puis publier le parcours que tu en fais, ou la refuser : {link}"""
+note = "Son mot : {text}"
+
+[mail.proposal_published]
+subject = "{instance} : ton parcours est publié"
+body = """
+Bonjour {name},
+
+Ta trace « {proposal} » est devenue le parcours « {route} » de « {instance} » : il t'attend dans le jeu, parmi les parcours communautaires, avec ton nom.
+
+Merci, et bonne route !"""
+
+[mail.proposal_declined]
+subject = "{instance} : ta proposition de parcours"
+body = """
+Bonjour {name},
+
+Les administrateurs de « {instance} » n'ont pas fait de parcours de ta trace « {proposal} ».{answer}"""
+answer = "Leur mot : {text}"
 
 [strava]
 description = "Roulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : {site}"

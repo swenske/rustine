@@ -97,9 +97,12 @@ impl Menus {
         // A form over the page goes first: for now.
         if self.feedback.form.is_some() && self.screen != Screen::Ride {
             match self.feedback.form {
-                Some(super::feedback::Form::Sent(_) | super::feedback::Form::Rate { .. }) => {
-                    self.close_feedback()
-                }
+                Some(
+                    super::feedback::Form::Sent(_)
+                    | super::feedback::Form::Rate { .. }
+                    | super::feedback::Form::Propose { .. }
+                    | super::feedback::Form::Proposed,
+                ) => self.close_feedback(),
                 _ => self.put_off_feedback(),
             }
             return Back::Done;

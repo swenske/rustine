@@ -85,6 +85,7 @@ fn read(body: &[u8]) -> Result<(SharedRoute, Vec<u8>), ApiError> {
         sha256: hex(&Sha256::digest(body)),
         size: body.len() as u64,
         updated_at: db::now(),
+        author: None,
     };
     Ok((route, gz))
 }
@@ -173,16 +174,29 @@ pub async fn file(
         .into_response())
 }
 
-/// Adds a route, or replaces the one of its name, for an administrator.
+#[derive(Deserialize)]
+pub struct Publishing {
+    /// The member's proposal the route was made of.
+    proposal: Option<i64>,
+}
+
+/// Adds a route, or replaces the one of its name, for an administrator;
+/// made of a member's proposal, the route says whose track it was.
 pub async fn add(
     State(state): State<AppState>,
     Admin(admin): Admin,
+    Query(publishing): Query<Publishing>,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<SharedRoute>)> {
     let dir = dir(&state)?;
+    let author = publishing
+        .proposal
+        .map(|id| super::proposals::waiting(&state, id))
+        .transpose()?
+        .map(|(user_id, _)| user_id);
     // Reading fifteen megabytes takes a moment: not on a thread that
     // serves others, and not while holding the database.
-    let (mut route, gz) = tokio::task::spawn_blocking(move || read(&body))
+    let (route, gz) = tokio::task::spawn_blocking(move || read(&body))
         .await
         .map_err(anyhow::Error::from)??;
     // The file first, under a name of its own: the list never names a
@@ -194,7 +208,7 @@ pub async fn add(
     tokio::fs::write(&part, &gz)
         .await
         .map_err(anyhow::Error::from)?;
-    let put = db::put_route(&state.db(), &route, admin.id);
+    let put = db::put_route(&state.db(), &route, admin.id, author);
     let id = match put {
         Ok(id) => id,
         Err(e) => {
@@ -202,11 +216,15 @@ pub async fn add(
             return Err(e.into());
         }
     };
-    route.id = id;
     tokio::fs::rename(&part, file_of(&dir, id))
         .await
         .map_err(anyhow::Error::from)?;
     tracing::info!(id, name = %route.name, size = route.size, by = %admin.username, "route shared");
+    if let Some(proposal) = publishing.proposal {
+        super::proposals::published(&state, proposal, id, &route.name)?;
+    }
+    // As the list says it, its author's name with it.
+    let route = db::route(&state.db(), id)?.unwrap_or(SharedRoute { id, ..route });
     Ok((StatusCode::CREATED, Json(route)))
 }
 
