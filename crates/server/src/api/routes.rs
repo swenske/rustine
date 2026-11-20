@@ -223,6 +223,8 @@ pub async fn add(
     if let Some(proposal) = publishing.proposal {
         super::proposals::published(&state, proposal, id, &route.name)?;
     }
+    // The rides of older games on a route of this name go on its board.
+    super::activities::place_old_rides_now(&state).await;
     // As the list says it, its author's name with it.
     let route = db::route(&state.db(), id)?.unwrap_or(SharedRoute { id, ..route });
     Ok((StatusCode::CREATED, Json(route)))

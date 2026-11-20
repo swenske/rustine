@@ -30,6 +30,7 @@ mod telemetry;
 #[cfg(test)]
 mod telemetry_flows;
 
+pub(crate) use activities::place_old_rides;
 pub(crate) use activities::read as read_activity;
 pub use register::UNVERIFIED_SECONDS;
 

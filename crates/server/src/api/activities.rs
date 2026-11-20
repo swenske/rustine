@@ -79,6 +79,52 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
     db::Lapped { room, best_s }
 }
 
+/// Rides kept before games said how long their route is (up to 0.48) go
+/// on the board of their route once it is shared here, as long as the
+/// shared file says it is: their room and best lap worked out as a new
+/// ride's. Says how many found their place.
+pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
+    let waiting = db::unplaced_rides(&state.db())?;
+    let mut placed = 0;
+    for ride in waiting {
+        let length_m = ride.length_m.round().max(0.0) as u32;
+        let best_s = if Source::from_text(&ride.source) == Source::Trainer {
+            let (format, data) = db::samples_of(&state.db(), ride.id)?;
+            match expand(format, &data) {
+                Ok(samples) => samples.best_lap_s(length_m),
+                Err(e) => {
+                    tracing::warn!(id = ride.id, "a ride's samples do not read: {e:#}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let lapped = db::Lapped {
+            room: Some(route_room(&ride.route, length_m as f32)),
+            best_s,
+        };
+        if db::place_ride(&state.db(), ride.id, &lapped)? {
+            placed += 1;
+        }
+    }
+    if placed > 0 {
+        tracing::info!(placed, "rides of older games put on their route's board");
+    }
+    Ok(placed)
+}
+
+/// [`place_old_rides`], off the threads that serve; what goes wrong is
+/// only said in the log.
+pub async fn place_old_rides_now(state: &AppState) {
+    let state = state.clone();
+    match tokio::task::spawn_blocking(move || place_old_rides(&state)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => tracing::error!("old rides not put on their boards: {e:#}"),
+        Err(e) => tracing::error!("putting old rides on their boards stopped: {e}"),
+    }
+}
+
 /// Keeps a ride. Sent again under the same name, it is the same ride.
 pub async fn create(
     State(state): State<AppState>,
@@ -105,6 +151,12 @@ pub async fn create(
     ride.utc_offset_s = ride.utc_offset_s.filter(|s| s.abs() <= 16 * 3600);
     {
         let conn = state.db();
+        // A game before 0.49 does not say how long its route is: the
+        // route shared here under its name does.
+        if let (None, Some(name)) = (ride.route_length_m, ride.route.as_deref()) {
+            ride.route_length_m =
+                db::shared_length(&conn, name)?.map(|m| m.round().max(0.0) as u32);
+        }
         if let Some(known) = db::activity_sent(&conn, auth.user.id, &ride.id.to_lowercase())? {
             return Ok((StatusCode::OK, Json(known)));
         }

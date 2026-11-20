@@ -277,7 +277,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   but to the followers they accepted, and to them only what each adds up
   to; and their fastest whole lap of a route on a trainer, which the
   server works out from the samples (`Samples::best_lap_s`, the route's
-  length said by the game), goes on that route's board with their name,
+  length said by the game; a game before 0.49 said none: its rides go
+  on the board of the route shared under their route's name, as long as
+  its file says it is, when they come, when it is shared and every hour,
+  `place_old_rides`), goes on that route's board with their name,
   for every member to see (`api/routes.rs`' `board`: each active rider's
   best over 90 days and since the beginning, and the stars riders gave
   it, shown only as their average; a route is its room there, the

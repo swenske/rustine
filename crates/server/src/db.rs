@@ -1276,6 +1276,61 @@ pub fn keep_activity(
     Ok(kept)
 }
 
+/// A ride kept without its route's length (by a game before 0.49) whose
+/// route is shared here: the route's name and length are the shared
+/// file's.
+#[derive(Debug, Clone)]
+pub struct Unplaced {
+    pub id: i64,
+    pub route: String,
+    pub length_m: f64,
+    pub source: String,
+}
+
+/// The rides on no board yet whose route is shared here.
+pub fn unplaced_rides(conn: &Connection) -> Result<Vec<Unplaced>> {
+    let mut query = conn.prepare(
+        "SELECT a.id, r.name, r.length_m, a.source FROM activities a \
+         JOIN routes r ON r.name = a.route WHERE a.room IS NULL ORDER BY a.id",
+    )?;
+    let rows = query.query_map([], |r| {
+        Ok(Unplaced {
+            id: r.get(0)?,
+            route: r.get(1)?,
+            length_m: r.get(2)?,
+            source: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// How long the route shared here under `name` is, metres.
+pub fn shared_length(conn: &Connection, name: &str) -> Result<Option<f64>> {
+    Ok(conn
+        .query_row("SELECT length_m FROM routes WHERE name = ?1", [name], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+/// How a ride's samples are kept, and the samples.
+pub fn samples_of(conn: &Connection, id: i64) -> Result<(i64, Vec<u8>)> {
+    Ok(conn.query_row(
+        "SELECT format, data FROM activity_samples WHERE activity_id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
+/// Puts a ride kept on no board on its route's: false when it already
+/// is on one.
+pub fn place_ride(conn: &Connection, id: i64, lapped: &Lapped) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE activities SET room = ?2, best_s = ?3 WHERE id = ?1 AND room IS NULL",
+        params![id, lapped.room, lapped.best_s],
+    )? > 0)
+}
+
 /// A rider's rides, the latest first: at most `limit`, started before
 /// `before` when it is given.
 pub fn activities(

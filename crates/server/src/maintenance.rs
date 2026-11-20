@@ -1,5 +1,6 @@
-//! Housekeeping while the server runs: expired sessions go, and the
-//! database is copied once a day.
+//! Housekeeping while the server runs: expired sessions go, the
+//! database is copied once a day, and the rides of older games go on the
+//! board of their route once it is shared.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -46,6 +47,10 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     if !file.exists() {
         db::backup_to(&state.db(), &file)?;
         tracing::info!(file = %file.display(), "daily copy of the database written");
+    }
+    // Rides of older games whose route came to be shared since.
+    if let Err(e) = crate::api::place_old_rides(state) {
+        tracing::error!("old rides not put on their boards: {e:#}");
     }
     prune(backups, DAILY_COPIES)
 }

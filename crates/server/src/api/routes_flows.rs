@@ -13,9 +13,9 @@ use crate::testutil::{TestServer, parse};
 
 /// A route of a village that does not exist (the importer's own test):
 /// nobody's track.
-const VILLAGE: &[u8] = include_bytes!("../../../../scripts/tests/village.route.json");
+pub(super) const VILLAGE: &[u8] = include_bytes!("../../../../scripts/tests/village.route.json");
 
-fn sharing(dir: &std::path::Path) -> TestServer {
+pub(super) fn sharing(dir: &std::path::Path) -> TestServer {
     TestServer::with(Settings {
         name: "Test".into(),
         public_url: Some(SITE.into()),

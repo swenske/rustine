@@ -10,6 +10,7 @@ use rustine_net::routes::{Board, Rating};
 use serde_json::json;
 
 use super::flows::{code, open_server};
+use super::routes_flows::{VILLAGE, sharing};
 use crate::db;
 use crate::testutil::{TestServer, parse};
 
@@ -53,7 +54,11 @@ impl TestServer {
     }
 
     async fn board(&self, rider: &Session) -> Board {
-        let room = route_room(ROUTE, LENGTH_M as f32);
+        self.board_of(rider, &route_room(ROUTE, LENGTH_M as f32))
+            .await
+    }
+
+    async fn board_of(&self, rider: &Session, room: &str) -> Board {
         let (status, board) = self
             .call(
                 "GET",
@@ -169,6 +174,64 @@ async fn the_best_of_each_rider_over_90_days_and_ever() {
     let board = server.board(&tom).await;
     assert_eq!(names(&board.ever), [("tom", 250)]);
     assert_eq!(board.mine_ever.unwrap().rank, 1);
+}
+
+#[tokio::test]
+async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
+    let dir = std::env::temp_dir().join(format!("rustine-old-rides-{}", std::process::id()));
+    let server = sharing(&dir);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let village = rustine_world::Route::summary(std::str::from_utf8(VILLAGE).unwrap()).unwrap();
+    let length_m = village.length.round() as u32;
+    let room = route_room(&village.name, length_m as f32);
+    // A ride as a game before 0.49 sent it: its route's name, not its
+    // length; some three laps at `dm_per_s`.
+    let older = |id: u32, dm_per_s: u32, source: Source| NewActivity {
+        title: village.name.clone(),
+        route: Some(village.name.clone()),
+        route_length_m: None,
+        ..lapping(
+            id,
+            db::now() - 86_400,
+            dm_per_s,
+            length_m * 30 / dm_per_s,
+            source,
+        )
+    };
+    let lap_s = |dm_per_s: u32| (f64::from(length_m) * 10.0 / f64::from(dm_per_s)).round() as u32;
+
+    // Kept before the route is shared here: on no board, its length
+    // unknown.
+    server
+        .keep_lapping(&lea, older(1, 100, Source::Trainer))
+        .await;
+    server
+        .keep_lapping(&tom, older(2, 300, Source::Keyboard))
+        .await;
+    assert!(server.board_of(&lea, &room).await.ever.is_empty());
+
+    // Shared: what was kept goes on its board, a trainer's ride only.
+    let added = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED);
+    let board = server.board_of(&lea, &room).await;
+    assert_eq!(names(&board.ever), [("lea", lap_s(100))]);
+
+    // Sent by an older game once it is shared: on it at once.
+    server
+        .keep_lapping(&tom, older(3, 125, Source::Trainer))
+        .await;
+    let board = server.board_of(&lea, &room).await;
+    assert_eq!(
+        names(&board.recent),
+        [("tom", lap_s(125)), ("lea", lap_s(100))]
+    );
+    // Each ride found its place once.
+    assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[tokio::test]
