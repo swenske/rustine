@@ -34,6 +34,21 @@ pub enum Form {
     Proposed,
 }
 
+impl Form {
+    /// What the form is, in a word: what a page is built again for when
+    /// it changes (a problem's log is long, and the same).
+    pub fn key(&self) -> String {
+        match self {
+            Self::Comment => "comment".to_string(),
+            Self::Problem(pending) => format!("problem {}", pending.id),
+            Self::Sent(kind) => format!("sent {}", kind.as_str()),
+            Self::Rate { room, .. } => format!("rate {room}"),
+            Self::Propose { file, .. } => format!("propose {file}"),
+            Self::Proposed => "proposed".to_string(),
+        }
+    }
+}
+
 /// The form, and what the player typed and ticked in it.
 #[derive(Debug, Default)]
 pub struct Feedback {

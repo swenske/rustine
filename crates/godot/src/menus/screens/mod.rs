@@ -197,7 +197,7 @@ impl Context<'_> {
             m.ending,
             self.devices.controllers.is_empty(),
             self.config.seen_news.len(),
-            m.feedback.form,
+            m.feedback.form.as_ref().map(|form| form.key()),
             m.feedback.details,
             m.feedback.with_log,
         );
