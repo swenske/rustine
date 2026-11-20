@@ -25,9 +25,9 @@ use godot::classes::os::SystemDir;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::{
-    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction,
-    InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D,
-    Os, RenderingServer, StandardMaterial3D, SubViewport,
+    Camera3D, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey,
+    InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D, Os,
+    RenderingServer, StandardMaterial3D, SubViewport,
 };
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
