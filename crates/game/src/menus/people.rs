@@ -136,6 +136,11 @@ pub fn notice_line(notice: &Notice) -> String {
             who = who,
             ride = notice.ride.as_ref().map_or("", |(_, title)| title.as_str())
         ),
+        NoticeKind::FirstLost => tr!(
+            "people.notice_first_lost",
+            who = who,
+            route = notice.route.as_deref().unwrap_or_default()
+        ),
         NoticeKind::Unknown => who,
     };
     tr!(
@@ -373,6 +378,7 @@ pub fn preview() -> People {
                     kind: NoticeKind::Bravo,
                     rider: rider("ines", "Inès", Some("ES")),
                     ride: Some((9, "Tour du lac".to_string())),
+                    route: None,
                     at: crate::clock::now() - 1800,
                     seen: false,
                 },
@@ -381,6 +387,7 @@ pub fn preview() -> People {
                     kind: NoticeKind::Asked,
                     rider: rider("jules", "Jules", None),
                     ride: None,
+                    route: None,
                     at: crate::clock::now() - 7200,
                     seen: false,
                 },
@@ -389,6 +396,7 @@ pub fn preview() -> People {
                     kind: NoticeKind::Accepted,
                     rider: rider("tom", "Tom", Some("BE")),
                     ride: None,
+                    route: None,
                     at: crate::clock::now() - 86_400,
                     seen: true,
                 },
@@ -397,6 +405,8 @@ pub fn preview() -> People {
         mails: Some(MailSettings {
             follows: true,
             bravos: false,
+            news: Some(true),
+            firsts: Some(true),
         }),
         query: "ma".to_string(),
         found: Some((
@@ -458,10 +468,18 @@ mod tests {
             kind,
             rider: rider("tom", Some("BE")),
             ride: ride.map(|title| (7, title.to_string())),
+            route: None,
             // 2026-11-11 08:05 UTC.
             at: 1_794_384_300,
             seen: false,
         };
+        let mut first = notice(NoticeKind::FirstLost, None);
+        first.route = Some("Tour du lac".to_string());
+        assert!(
+            notice_line(&first).contains("t'a pris la première place sur « Tour du lac »"),
+            "{}",
+            notice_line(&first)
+        );
         let line = notice_line(&notice(NoticeKind::Asked, None));
         assert!(
             line.starts_with("TOM (Belgique) veut te suivre · "),
@@ -546,6 +564,7 @@ mod tests {
                     kind: NoticeKind::Bravo,
                     rider: rider("tom", None),
                     ride: Some((id, "Tour du lac".to_string())),
+                    route: None,
                     at: 1_794_384_300,
                     seen: id > i64::from(unseen),
                 })

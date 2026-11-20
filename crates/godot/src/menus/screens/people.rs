@@ -135,6 +135,23 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
             actions,
             Action::MailBravos,
         ));
+        // What a server before 0.50 does not mail.
+        if let Some(firsts) = mails.firsts {
+            inside.add_child(&check(
+                t("people.mails_firsts"),
+                firsts,
+                actions,
+                Action::MailFirsts,
+            ));
+        }
+        if let Some(news) = mails.news {
+            inside.add_child(&check(
+                t("people.mails_news"),
+                news,
+                actions,
+                Action::MailNews,
+            ));
+        }
         left.add_child(&panel);
     }
     columns.add_child(&left);

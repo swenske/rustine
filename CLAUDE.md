@@ -295,14 +295,23 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   oneself or unknown is a 404 alike. Members find each other by name
   (`/social/riders`), as riding together shows their names already.
   A rider is told (`notices`, `/social/notices`) of who asks to follow
-  them, who said yes, who gave a bravo: once each, no longer once taken
+  them, who said yes, who gave a bravo, who took their first place on a
+  route's board (over 90 days or since the beginning: `firsts_lost`, a
+  table beside `notices`, whose numbers it gives below zero): once each,
+  no longer once taken
   back (done again, it is the same notice, seen and mailed as it was),
   and by mail unless they turned that kind off (`/me/mails`) or saw it
   in the game first: not at once, but all of a rider's in one mail once
   nothing more came for five minutes, or half an hour after the first
   (`notices.rs`, every minute); those mails have a budget of their own,
   a few an hour to anyone (`Mailer::notify`), never taking the place of
-  an account's.
+  an account's. What is new is mailed too, on Monday mornings at most
+  once a week (`news.rs`): each version a server runs is kept with what
+  `release-notes/mail/` says of it (a line a thing, its emoji first, in
+  the three languages, written with the change like the release notes),
+  and a member hears, in one mail, of those that came since they were
+  last told (and since they joined), unless they said no. `/stats` adds
+  up what all the members rode, for the game's home page.
   `api/routes.rs` shares routes with the members
   (`rustine_net::routes`): an administrator sends a route file from the
   website's admin page, the server reads it as the game does
@@ -863,7 +872,11 @@ more slowly).
 - `release-notes/` says what is new since the last release, in the game's
   three languages, three short lines at most
   (`scripts/check-release-notes.sh`): it is what a game shows when it
-  offers the update, to people who are not developers. What a player
+  offers the update, to people who are not developers. Its `mail/` says
+  it again for the server's weekly mail, at more length (a dozen lines
+  at most), a line a thing, each its emoji for its theme (🏆 times, 🗺️
+  routes, 🚴 riding, 👥 community, 📊 figures, ⚙️ settings, 🔧 fixes, last),
+  kept up to date the same way. What a player
   sees or can do, in everyday words: no technical term, nothing of how;
   several changes share a line, and fixes come last in a few words
   ("Corrigé : …"). A change players will notice is said there, in the

@@ -1,6 +1,7 @@
 //! The mails that tell riders what others did (`db::tell`: a follow
-//! asked, a follow accepted, a bravo): not a mail each, but one for all
-//! that a rider was told of, once it has settled.
+//! asked, a follow accepted, a bravo; `db::first_lost`: a first place
+//! taken): not a mail each, but one for all that a rider was told of,
+//! once it has settled.
 //!
 //! Every minute the notices not yet mailed are looked at, rider by rider.
 //! A rider's go once the latest of them is five minutes old, or the
@@ -73,6 +74,7 @@ pub fn run(state: &AppState, now: i64) -> Result<usize> {
         let wanted = |kind: Told| match kind {
             Told::Asked | Told::Accepted => settings.follows,
             Told::Bravo => settings.bravos,
+            Told::FirstLost => settings.firsts.unwrap_or(true),
         };
         let notices: Vec<Notice<'_>> = told
             .iter()
@@ -108,6 +110,10 @@ fn notice_of(notice: &Unmailed) -> Notice<'_> {
         Told::Bravo => Notice::Bravo {
             who,
             ride: notice.ride.as_deref().unwrap_or_default(),
+        },
+        Told::FirstLost => Notice::FirstLost {
+            who,
+            route: notice.ride.as_deref().unwrap_or_default(),
         },
     }
 }

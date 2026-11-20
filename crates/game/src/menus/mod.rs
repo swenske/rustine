@@ -143,6 +143,8 @@ pub enum Reply {
     Reported(Result<(), ApiError>),
     /// A route's board, by its room.
     Board(String, Result<rustine_net::routes::Board, ApiError>),
+    /// What all the members rode.
+    Stats(Result<rustine_net::api::ServerStats, ApiError>),
     /// What a route's riders think of it, once the player gave stars.
     Rated(String, Result<rustine_net::routes::Rating, ApiError>),
     /// A GPX file chosen to propose, read.
@@ -224,6 +226,9 @@ pub struct Menus {
     pub proposals: proposals::Proposals,
     /// What the player lets the game tell.
     pub privacy: privacy::Privacy,
+    /// What all the server's members rode, once asked for (`want_stats`).
+    pub stats: Option<rustine_net::api::ServerStats>,
+    stats_asked: bool,
     /// The screen up at the last frame, and the page of the settings:
     /// leaving one sees its news.
     last_screen: (Screen, Option<settings::Tab>),
@@ -406,6 +411,21 @@ impl Menus {
             .unwrap_or_else(|| self.server.clone())
     }
 
+    /// Every frame: what all the members rode is asked for when the
+    /// home page shows, once until a ride of the player's is kept.
+    pub fn want_stats(&mut self, token: Option<&str>) {
+        let takes = self.user.is_some() && self.server_info.as_ref().is_some_and(|i| i.stats);
+        let Some(token) = token.filter(|_| takes && self.screen == Screen::Menu) else {
+            return;
+        };
+        if self.stats_asked {
+            return;
+        }
+        self.stats_asked = true;
+        let (server, token) = (self.server.clone(), token.to_string());
+        self.run_quietly(move || Reply::Stats(Client::new(&server).stats(&token)));
+    }
+
     /// Asks for the rider's latest rides.
     pub fn fetch_rides(&mut self, token: String) {
         let server = self.server.clone();
@@ -468,6 +488,7 @@ impl Menus {
         self.people = people::People::default();
         self.boards = boards::Boards::default();
         self.proposals = proposals::Proposals::default();
+        (self.stats, self.stats_asked) = (None, false);
         self.privacy = privacy::Privacy {
             asked: self.privacy.asked,
             ..Default::default()
@@ -554,8 +575,9 @@ impl Menus {
         let sent = recorder.sent.load(Ordering::SeqCst);
         if sent != self.rides.sent_seen {
             self.rides.sent_seen = sent;
-            // Nor the routes' best times.
+            // Nor the routes' best times, nor what all rode.
             self.boards.forget();
+            self.stats_asked = false;
             if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
                 self.fetch_rides(token);
             }
@@ -783,6 +805,8 @@ impl Menus {
             }
             Reply::Reported(sent) => self.reported(sent),
             Reply::Board(room, answer) => self.board_came(room, answer),
+            Reply::Stats(Ok(stats)) => self.stats = Some(stats),
+            Reply::Stats(Err(e)) => warn!("stats: {}", e.message()),
             Reply::Rated(room, answer) => self.rated(room, answer),
             Reply::TrackRead(read) => self.track_read(read),
             Reply::Proposals(answer) => self.proposals_came(answer),

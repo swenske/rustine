@@ -743,6 +743,7 @@ impl INode3D for RustineGame {
             self.config.token.as_deref(),
         );
         self.menus.want_proposals(self.config.token.as_deref());
+        self.menus.want_stats(self.config.token.as_deref());
 
         // `--preview ride`: from the menu straight to the track, or to
         // the route `--route` names, as if picked there.
@@ -1986,6 +1987,24 @@ impl RustineGame {
                 if let Some(token) = self.config.token.clone() {
                     let change = MailChange {
                         bravos: Some(on),
+                        ..MailChange::default()
+                    };
+                    self.menus.set_mails(token, change);
+                }
+            }
+            Action::MailFirsts(on) => {
+                if let Some(token) = self.config.token.clone() {
+                    let change = MailChange {
+                        firsts: Some(on),
+                        ..MailChange::default()
+                    };
+                    self.menus.set_mails(token, change);
+                }
+            }
+            Action::MailNews(on) => {
+                if let Some(token) = self.config.token.clone() {
+                    let change = MailChange {
+                        news: Some(on),
                         ..MailChange::default()
                     };
                     self.menus.set_mails(token, change);

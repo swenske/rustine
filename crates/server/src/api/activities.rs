@@ -125,6 +125,22 @@ pub async fn place_old_rides_now(state: &AppState) {
     }
 }
 
+/// Who lost a first place to `rider`: whoever held one (over 90 days,
+/// since the beginning) that `rider` holds now; each once.
+fn firsts_taken(before: [Option<i64>; 2], after: [Option<i64>; 2], rider: i64) -> Vec<i64> {
+    let mut lost = Vec::new();
+    for (held, now) in before.into_iter().zip(after) {
+        if let Some(held) = held
+            && held != rider
+            && now == Some(rider)
+            && !lost.contains(&held)
+        {
+            lost.push(held);
+        }
+    }
+    lost
+}
+
 /// Keeps a ride. Sent again under the same name, it is the same ride.
 pub async fn create(
     State(state): State<AppState>,
@@ -182,7 +198,18 @@ pub async fn create(
     if let Some(known) = db::activity_sent(&conn, auth.user.id, &ride.id.to_lowercase())? {
         return Ok((StatusCode::OK, Json(known)));
     }
+    // Who held the route's first places: told if this ride takes one.
+    let held = match (&lapped.room, lapped.best_s) {
+        (Some(room), Some(_)) => Some(db::leaders(&conn, room, db::now())?),
+        _ => None,
+    };
     let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &data)?;
+    if let (Some(before), Some(room), Some(route)) = (held, &lapped.room, ride.route.as_deref()) {
+        let after = db::leaders(&conn, room, db::now())?;
+        for lost in firsts_taken(before, after, auth.user.id) {
+            db::first_lost(&conn, lost, auth.user.id, kept.id, route, db::now())?;
+        }
+    }
     tracing::info!(
         user = %auth.user.username,
         id = kept.id,

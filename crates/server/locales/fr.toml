@@ -426,6 +426,31 @@ Bonjour {name},
 
 {stop}"""
 
+[mail.first_lost]
+subject = "{instance} : {who} t'a pris la première place sur « {route} »"
+body = """
+Bonjour {name},
+
+{who} vient de faire mieux que ton meilleur temps sur « {route} » : la première place est à reprendre !
+
+Les meilleurs temps sont sous la liste des parcours, dans le jeu.
+
+{stop}"""
+
+[mail.news]
+subject = "{instance} : quoi de neuf ?"
+version = "Rustine {version}"
+body = """
+Bonjour {name},
+
+Voici ce qui est nouveau sur « {instance} » :
+
+{versions}
+
+Le jeu se met à jour tout seul, au lancement. Bonne route !
+
+{stop}"""
+
 [mail.digest]
 subject = { one = "{instance} : une nouvelle de la Communauté", other = "{instance} : {n} nouvelles de la Communauté" }
 subject_bravos = { one = "{instance} : un bravo pour ta sortie", other = "{instance} : {n} bravos pour tes sorties" }
@@ -443,6 +468,7 @@ Pour tout voir : l'onglet Communauté du jeu.
 asked = "• {who} ({username}) demande à te suivre."
 accepted = "• {who} a accepté ta demande : tu vois maintenant ses sorties."
 bravo = "• {who} a donné un bravo à ta sortie « {ride} »."
+first_lost = "• {who} t'a pris la première place sur « {route} »."
 
 [mail.verify]
 subject = "{instance} : confirme ton adresse e-mail"

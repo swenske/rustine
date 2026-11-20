@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustine_i18n::Lang;
 use rustine_net::activity::{ActivitySummary, NewActivity, Source, Totals};
-use rustine_net::api::{AccountState, AdminUser, UserInfo};
+use rustine_net::api::{AccountState, AdminUser, ServerStats, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
@@ -312,6 +312,33 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (user_id, computer)
     );
     CREATE INDEX telemetry_time ON telemetry(updated_at DESC);
+",
+    // Of what a rider is told by mail: what is new, once a week at most
+    // (`news.rs`: each version this server ran, with what it brought, in
+    // the three languages, JSON; `news_until`, the latest a rider was
+    // told of), and a first place on a route's board taken from them
+    // (`firsts_lost`, beside `notices`, whose kinds are checked).
+    r"
+    ALTER TABLE users ADD COLUMN mail_news INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN mail_firsts INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE users ADD COLUMN news_until INTEGER;
+    CREATE TABLE releases (
+        version TEXT PRIMARY KEY,
+        at      INTEGER NOT NULL,
+        notes   TEXT NOT NULL
+    );
+    CREATE TABLE firsts_lost (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        from_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+        route       TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        seen        INTEGER NOT NULL DEFAULT 0,
+        mailed      INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (user_id, activity_id)
+    );
+    CREATE INDEX firsts_lost_user ON firsts_lost(user_id, id DESC);
 ",
 ];
 
@@ -803,6 +830,9 @@ pub enum Told {
     Asked,
     Accepted,
     Bravo,
+    /// A first place on a route's board taken (kept in `firsts_lost`,
+    /// never in `notices`).
+    FirstLost,
 }
 
 impl Told {
@@ -811,6 +841,7 @@ impl Told {
             Self::Asked => "asked",
             Self::Accepted => "accepted",
             Self::Bravo => "bravo",
+            Self::FirstLost => "first_lost",
         }
     }
 
@@ -877,7 +908,8 @@ pub struct Unmailed {
     pub from_username: String,
     pub from_name: String,
     pub from_active: bool,
-    /// The ride's title, for a bravo.
+    /// The ride's title, for a bravo; the route's name, for a first
+    /// place lost.
     pub ride: Option<String>,
     pub at: i64,
     pub seen: bool,
@@ -910,18 +942,106 @@ pub fn unmailed_notices(conn: &Connection) -> Result<Vec<Unmailed>> {
             seen: r.get(8)?,
         }))
     })?;
-    Ok(rows
+    let mut unmailed: Vec<Unmailed> = rows
         .filter_map(Result::transpose)
-        .collect::<rusqlite::Result<_>>()?)
+        .collect::<rusqlite::Result<_>>()?;
+    // The first places lost, their numbers below zero.
+    let mut query = conn.prepare(
+        "SELECT f.id, f.user_id, u.username, u.display_name, u.state = 'active', f.route, \
+             f.created_at, f.seen \
+         FROM firsts_lost f JOIN users u ON u.id = f.from_id WHERE f.mailed = 0",
+    )?;
+    let rows = query.query_map([], |r| {
+        Ok(Unmailed {
+            id: -r.get::<_, i64>(0)?,
+            user_id: r.get(1)?,
+            kind: Told::FirstLost,
+            from_username: r.get(2)?,
+            from_name: r.get(3)?,
+            from_active: r.get(4)?,
+            ride: r.get(5)?,
+            at: r.get(6)?,
+            seen: r.get(7)?,
+        })
+    })?;
+    for row in rows {
+        unmailed.push(row?);
+    }
+    unmailed.sort_by_key(|notice| (notice.user_id, notice.at, notice.id));
+    Ok(unmailed)
 }
 
-/// Nothing is left to mail of these notices.
+/// Nothing is left to mail of these notices (a first place lost's number
+/// below zero).
 pub fn mark_mailed(conn: &Connection, ids: &[i64]) -> Result<()> {
-    let mut query = conn.prepare("UPDATE notices SET mailed = 1 WHERE id = ?1")?;
+    let mut notice = conn.prepare("UPDATE notices SET mailed = 1 WHERE id = ?1")?;
+    let mut first = conn.prepare("UPDATE firsts_lost SET mailed = 1 WHERE id = ?1")?;
     for id in ids {
-        query.execute([id])?;
+        if *id < 0 {
+            first.execute([-id])?;
+        } else {
+            notice.execute([id])?;
+        }
     }
     Ok(())
+}
+
+/// Tells `user_id` that `from_id`'s ride `activity_id` took their first
+/// place on the route `route`.
+pub fn first_lost(
+    conn: &Connection,
+    user_id: i64,
+    from_id: i64,
+    activity_id: i64,
+    route: &str,
+    now: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO firsts_lost (user_id, from_id, activity_id, route, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user_id, from_id, activity_id, route, now],
+    )?;
+    Ok(())
+}
+
+/// Who holds a route's first place: over the last 90 days and since the
+/// beginning, an active rider each, as its board ranks them.
+pub fn leaders(conn: &Connection, room: &str, now: i64) -> Result<[Option<i64>; 2]> {
+    let leader = |since: i64| -> Result<Option<i64>> {
+        Ok(conn
+            .query_row(
+                "SELECT a.user_id FROM activities a \
+                 JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+                 WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
+                 GROUP BY a.user_id ORDER BY MIN(a.best_s), a.started_at, u.username LIMIT 1",
+                params![room, since],
+                |r| r.get(0),
+            )
+            .optional()?)
+    };
+    Ok([leader(now - RECENT_DAYS * 86_400)?, leader(i64::MIN)?])
+}
+
+/// What all the members rode, added up.
+pub fn stats(conn: &Connection) -> Result<ServerStats> {
+    let members = conn.query_row(
+        "SELECT COUNT(*) FROM users WHERE state = 'active'",
+        [],
+        |r| r.get(0),
+    )?;
+    let (rides, distance_m, climb_m, moving_s): (u32, f64, f64, i64) = conn.query_row(
+        "SELECT COUNT(*), IFNULL(SUM(distance_m), 0), IFNULL(SUM(climb_m), 0), \
+             IFNULL(SUM(moving_s), 0) FROM activities",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    Ok(ServerStats {
+        members,
+        rides,
+        distance_m,
+        climb_m,
+        moving_s: moving_s.max(0) as u64,
+    })
 }
 
 /// What a rider is told of, the latest first: of active riders only.
@@ -946,18 +1066,50 @@ pub fn notices(conn: &Connection, user_id: i64, limit: i64) -> Result<Notices> {
             },
             rider: rider_from(r, 2)?,
             ride: ride.zip(title),
+            route: None,
             at: r.get(7)?,
             seen: r.get(8)?,
         })
     })?;
-    let notices: Vec<Notice> = rows.collect::<rusqlite::Result<_>>()?;
-    let unseen = conn.query_row(
+    let mut notices: Vec<Notice> = rows.collect::<rusqlite::Result<_>>()?;
+    // The first places lost, their numbers below zero.
+    let mut query = conn.prepare(
+        "SELECT f.id, u.username, u.display_name, u.country, f.route, f.created_at, f.seen \
+         FROM firsts_lost f JOIN users u ON u.id = f.from_id AND u.state = 'active' \
+         WHERE f.user_id = ?1 ORDER BY f.id DESC LIMIT ?2",
+    )?;
+    let rows = query.query_map(params![user_id, limit], |r| {
+        Ok(Notice {
+            id: -r.get::<_, i64>(0)?,
+            kind: NoticeKind::FirstLost,
+            rider: rider_from(r, 1)?,
+            ride: None,
+            route: r.get(4)?,
+            at: r.get(5)?,
+            seen: r.get(6)?,
+        })
+    })?;
+    for row in rows {
+        notices.push(row?);
+    }
+    notices.sort_by_key(|notice| std::cmp::Reverse((notice.at, notice.id)));
+    notices.truncate(usize::try_from(limit).unwrap_or(0));
+    let unseen: u32 = conn.query_row(
         "SELECT COUNT(*) FROM notices n JOIN users u ON u.id = n.from_id AND u.state = 'active' \
          WHERE n.user_id = ?1 AND NOT n.seen AND NOT n.gone",
         [user_id],
         |r| r.get(0),
     )?;
-    Ok(Notices { unseen, notices })
+    let firsts: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM firsts_lost f JOIN users u ON u.id = f.from_id AND u.state = 'active' \
+         WHERE f.user_id = ?1 AND NOT f.seen",
+        [user_id],
+        |r| r.get(0),
+    )?;
+    Ok(Notices {
+        unseen: unseen + firsts,
+        notices,
+    })
 }
 
 /// What `from_id` did, of this kind, is seen by `user_id`: no longer to
@@ -978,18 +1130,24 @@ pub fn see_notices(conn: &Connection, user_id: i64) -> Result<()> {
         "UPDATE notices SET seen = 1, mailed = 1 WHERE user_id = ?1 AND NOT seen AND NOT gone",
         [user_id],
     )?;
+    conn.execute(
+        "UPDATE firsts_lost SET seen = 1, mailed = 1 WHERE user_id = ?1 AND NOT seen",
+        [user_id],
+    )?;
     Ok(())
 }
 
 /// Of what a rider is told by mail.
 pub fn mail_settings(conn: &Connection, user_id: i64) -> Result<MailSettings> {
     Ok(conn.query_row(
-        "SELECT mail_follows, mail_bravos FROM users WHERE id = ?1",
+        "SELECT mail_follows, mail_bravos, mail_news, mail_firsts FROM users WHERE id = ?1",
         [user_id],
         |r| {
             Ok(MailSettings {
                 follows: r.get(0)?,
                 bravos: r.get(1)?,
+                news: Some(r.get(2)?),
+                firsts: Some(r.get(3)?),
             })
         },
     )?)
@@ -1006,6 +1164,18 @@ pub fn set_mail_settings(conn: &Connection, user_id: i64, change: MailChange) ->
         conn.execute(
             "UPDATE users SET mail_bravos = ?2 WHERE id = ?1",
             params![user_id, bravos],
+        )?;
+    }
+    if let Some(news) = change.news {
+        conn.execute(
+            "UPDATE users SET mail_news = ?2 WHERE id = ?1",
+            params![user_id, news],
+        )?;
+    }
+    if let Some(firsts) = change.firsts {
+        conn.execute(
+            "UPDATE users SET mail_firsts = ?2 WHERE id = ?1",
+            params![user_id, firsts],
         )?;
     }
     Ok(())
@@ -2769,4 +2939,60 @@ mod tests {
         assert!(open_existing(&dir.join("missing.db")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// A version this server ran, with what it brought (`news.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub version: String,
+    /// When this server first ran it.
+    pub at: i64,
+    /// What it brought, by language: JSON.
+    pub notes: String,
+}
+
+/// This server runs `version` (what it brought: `notes`), from `now` if
+/// it never ran it before.
+pub fn keep_release(conn: &Connection, version: &str, notes: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO releases (version, at, notes) VALUES (?1, ?2, ?3)",
+        params![version, now, notes],
+    )?;
+    Ok(())
+}
+
+/// The versions this server first ran after `after` and up to `until`,
+/// the oldest first.
+pub fn releases(conn: &Connection, after: i64, until: i64) -> Result<Vec<Release>> {
+    let mut query = conn.prepare(
+        "SELECT version, at, notes FROM releases WHERE at > ?1 AND at <= ?2 ORDER BY at, version",
+    )?;
+    let rows = query.query_map(params![after, until], |r| {
+        Ok(Release {
+            version: r.get(0)?,
+            at: r.get(1)?,
+            notes: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The riders to tell what is new: active, with an address, wanting it;
+/// each with the latest they were told of (or when they joined).
+pub fn news_readers(conn: &Connection) -> Result<Vec<(User, i64)>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {USER_COLUMNS}, IFNULL(u.news_until, u.created_at) FROM users u \
+         WHERE u.state = 'active' AND u.email IS NOT NULL AND u.mail_news ORDER BY u.id"
+    ))?;
+    let rows = query.query_map([], |r| Ok((user_from(r)?, r.get(USER_COLUMN_COUNT)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// `user_id` was told what is new up to `until`.
+pub fn told_news(conn: &Connection, user_id: i64, until: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET news_until = ?2 WHERE id = ?1",
+        params![user_id, until],
+    )?;
+    Ok(())
 }

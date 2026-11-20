@@ -1,0 +1,6 @@
+🏆 Les meilleurs temps comptent aussi tes sorties d'avant ; un temps ne compte que si le home-trainer suit la pente à 50 % au moins.
+🥇 Quelqu'un te prend la première place d'un parcours ? Tu es prévenu, dans le jeu et par mail.
+👤 Ton profil, en cliquant sur ton nom : nom et prénom, nom affiché, avatar, région, pays, poids et lien Strava. Les membres voient ta fiche depuis la Communauté et les classements.
+📊 L'accueil montre ce que tous les membres ont roulé ensemble : kilomètres, dénivelé et heures.
+📬 Chaque lundi, ce mail dit ce qui est nouveau (à couper dans Communauté > Me prévenir par mail).
+🔧 Corrigé : Administration et Paramètres de retour à droite de la barre, le graphique d'une sortie sur toute la largeur, des profils de parcours bien lisses.

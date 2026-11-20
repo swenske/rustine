@@ -374,6 +374,9 @@ requests = { one = "{n} waiting", other = "{n} waiting" }
 people = "COMMUNITY"
 
 [home]
+everyone = "All the members"
+members = { one = "member", other = "members" }
+riding_time = "riding"
 last_route = "Your last route: {name}."
 routes = "Your routes"
 all_routes = "All routes"
@@ -563,10 +566,13 @@ news = "News"
 notice_asked = "{who} wants to follow you"
 notice_accepted = "{who} accepted your request"
 notice_bravo = "{who} gave “{ride}” kudos"
+notice_first_lost = "{who} took your first place on “{route}”"
 notice_when = "{what} · {day}"
 mails = "Tell me by mail"
 mails_follows = "of follow requests and answers"
 mails_bravos = "of kudos"
+mails_firsts = "of a first place taken from me on a route"
+mails_news = "of what's new (on Mondays, once a week at most)"
 
 [photo]
 title = "Photo mode"

@@ -115,6 +115,8 @@ pub enum Action {
     /// bravos.
     MailFollows(bool),
     MailBravos(bool),
+    MailFirsts(bool),
+    MailNews(bool),
     SaveLocker,
     BackToMenu,
     /// The settings: a page, a change, Strava, back.

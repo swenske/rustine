@@ -371,7 +371,9 @@ async fn a_rider_is_told_of_requests_answers_and_bravos_in_the_game_and_by_mail(
         bravos_by_mail(false).await,
         MailSettings {
             follows: true,
-            bravos: false
+            bravos: false,
+            news: Some(true),
+            firsts: Some(true),
         }
     );
     let second = server.keep(&lea, 2, 1_790_003_600).await;

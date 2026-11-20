@@ -4,9 +4,10 @@
 
 use axum::http::StatusCode;
 use rustine_net::activity::{NewActivity, Samples, Source};
-use rustine_net::api::{ErrorCode, ServerInfo, Session};
+use rustine_net::api::{ErrorCode, ServerInfo, ServerStats, Session};
 use rustine_net::ride::route_room;
 use rustine_net::routes::{Board, Rating};
+use rustine_net::social::{NoticeKind, Notices};
 use serde_json::json;
 
 use super::flows::{code, open_server};
@@ -237,6 +238,65 @@ async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
     // Each ride found its place once.
     assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 0);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn whoever_loses_a_first_place_is_told_and_all_rides_add_up() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let now = db::now();
+    // Léa first (200 s), Tom behind (250 s): nobody is told.
+    server
+        .keep_lapping(&lea, lapping(1, now - 3600, 100, 700, Source::Trainer))
+        .await;
+    server
+        .keep_lapping(&tom, lapping(2, now - 1800, 80, 600, Source::Trainer))
+        .await;
+    let notices = |rider: &Session| {
+        let token = rider.token.clone();
+        let server = &server;
+        async move {
+            let (status, notices) = server
+                .call("GET", "/social/notices", Some(&token), None)
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            parse::<Notices>(notices)
+        }
+    };
+    assert_eq!(notices(&lea).await.unseen, 0);
+    // Tom takes both her first places (90 days, ever): one notice.
+    server
+        .keep_lapping(&tom, lapping(3, now - 60, 150, 600, Source::Trainer))
+        .await;
+    let told = notices(&lea).await;
+    assert_eq!(told.unseen, 1);
+    let notice = &told.notices[0];
+    assert_eq!(notice.kind, NoticeKind::FirstLost);
+    assert_eq!(notice.route.as_deref(), Some(ROUTE));
+    assert_eq!(notice.rider.username, "tom");
+    assert_eq!(notices(&tom).await.unseen, 0, "nobody to tell");
+    // Mailed once it has settled, as the other notices.
+    assert_eq!(
+        crate::notices::run(&server.state, db::now() + 600).unwrap(),
+        1
+    );
+    let mail = server
+        .new_mails()
+        .into_iter()
+        .find(|mail| mail.to == "lea@example.org")
+        .unwrap();
+    assert!(mail.subject.contains("première place"), "{}", mail.subject);
+
+    // What everyone rode, for a member.
+    let (status, stats) = server.call("GET", "/stats", Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let stats: ServerStats = parse(stats);
+    assert_eq!((stats.members, stats.rides), (3, 3));
+    assert!(stats.distance_m > 15_000.0 && stats.moving_s > 1800);
+    let (status, _) = server.call("GET", "/stats", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

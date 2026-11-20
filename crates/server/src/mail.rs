@@ -142,7 +142,8 @@ impl Mailer {
 
     /// Queues a mail that tells a rider of what another did: within the
     /// notices' own budget, and a few an hour to one address at most.
-    pub fn notify(&self, mail: Mail, now: i64) {
+    /// Whether it went.
+    pub fn notify(&self, mail: Mail, now: i64) -> bool {
         let allowed = {
             let mut notices = self.notices.lock().unwrap_or_else(|e| e.into_inner());
             let (hour, sent) = &mut *notices;
@@ -163,6 +164,7 @@ impl Mailer {
         } else {
             tracing::warn!(to = %mail.to, subject = %mail.subject, "notice not mailed: enough this hour");
         }
+        allowed
     }
 
     fn within_budget(&self, now: i64) -> bool {
@@ -348,6 +350,8 @@ pub enum Notice<'a> {
     Accepted { who: &'a str },
     /// `who` gave their ride `ride` a bravo.
     Bravo { who: &'a str, ride: &'a str },
+    /// `who` took their first place on the route `route`.
+    FirstLost { who: &'a str, route: &'a str },
 }
 
 /// What the mails are about, and the language they are written in.
@@ -623,6 +627,7 @@ impl Texts<'_> {
             [Notice::Asked { who, username }] => self.follow_asked(to, name, who, username),
             [Notice::Accepted { who }] => self.follow_accepted(to, name, who),
             [Notice::Bravo { who, ride }] => self.bravo(to, name, who, ride),
+            [Notice::FirstLost { who, route }] => self.first_lost(to, name, who, route),
             _ => self.digest(to, name, told),
         })
     }
@@ -643,6 +648,11 @@ impl Texts<'_> {
                 self.lang,
                 "mail.digest.bravo",
                 &[value("who", &who), value("ride", &ride)],
+            ),
+            Notice::FirstLost { who, route } => i18n::format(
+                self.lang,
+                "mail.digest.first_lost",
+                &[value("who", &who), value("route", &route)],
             ),
         };
         let lines = told.iter().map(line).collect::<Vec<_>>().join("\n");
@@ -724,6 +734,38 @@ impl Texts<'_> {
             ],
         )
     }
+
+    /// To a rider: `who` took their first place on the route `route`.
+    fn first_lost(&self, to: &str, name: &str, who: &str, route: &str) -> Mail {
+        self.notice(
+            to,
+            "first_lost",
+            &[
+                value("name", &name),
+                value("who", &who),
+                value("route", &route),
+            ],
+        )
+    }
+
+    /// To a rider (`name`): what is new, a version after another, each
+    /// with what it brought in the reader's language (`versions`).
+    pub fn news(&self, to: &str, name: &str, versions: &[(&str, &str)]) -> Mail {
+        let parts: Vec<String> = versions
+            .iter()
+            .map(|(version, notes)| {
+                let head =
+                    i18n::format(self.lang, "mail.news.version", &[value("version", version)]);
+                format!("{head}\n{}", notes.trim())
+            })
+            .collect();
+        let versions = parts.join("\n\n");
+        self.notice(
+            to,
+            "news",
+            &[value("name", &name), value("versions", &versions)],
+        )
+    }
 }
 
 #[cfg(test)]
@@ -763,6 +805,15 @@ mod tests {
                 texts.follow_asked(to, "Léa", "Tom", "tom"),
                 texts.follow_accepted(to, "Léa", "Tom"),
                 texts.bravo(to, "Léa", "Tom", "Tour du lac"),
+                texts.first_lost(to, "Léa", "Tom", "Tour du lac"),
+                texts.news(
+                    to,
+                    "Léa",
+                    &[
+                        ("0.50.0", "🏆 Des temps\n🗺️ Des parcours"),
+                        ("0.50.1", "🔧 Corrigé"),
+                    ],
+                ),
             ]
             .into_iter()
             .chain(
@@ -837,6 +888,10 @@ mod tests {
                 who: "Yann",
                 ride: "Tour du lac",
             },
+            Notice::FirstLost {
+                who: "Yann",
+                route: "Tour du lac",
+            },
         ],
     ];
 
@@ -879,7 +934,7 @@ mod tests {
             [
                 "Rustine : Yann a donné 2 bravos à tes sorties",
                 "Rustine : 2 bravos pour tes sorties",
-                "Rustine : 3 nouvelles de la Communauté",
+                "Rustine : 4 nouvelles de la Communauté",
             ]
         );
         let all = TEXTS.notices(to, "Léa", DIGESTS[2]).unwrap();
@@ -888,7 +943,8 @@ mod tests {
             "Bonjour Léa,\n\nDu nouveau pour toi sur « Rustine » :\n\n\
              • Tom (tom) demande à te suivre.\n\
              • Max a accepté ta demande : tu vois maintenant ses sorties.\n\
-             • Yann a donné un bravo à ta sortie « Tour du lac ».\n\n\
+             • Yann a donné un bravo à ta sortie « Tour du lac ».\n\
+             • Yann t'a pris la première place sur « Tour du lac ».\n\n\
              Pour tout voir : l'onglet Communauté du jeu.\n\n"
         ));
         // How to be told no more, as in every notice.
@@ -919,7 +975,7 @@ mod tests {
             .speaking(Some(Lang::En))
             .notices(to, "Léa", DIGESTS[2])
             .unwrap();
-        assert_eq!(english.subject, "Rustine: 3 updates from the Community");
+        assert_eq!(english.subject, "Rustine: 4 updates from the Community");
         assert!(english.body.contains("• Tom (tom) asks to follow you.\n"));
         // The one form, which a digest never takes, says the same.
         for lang in Lang::ALL {

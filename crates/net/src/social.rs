@@ -146,6 +146,8 @@ pub enum NoticeKind {
     Accepted,
     /// They gave one of the rider's rides a bravo.
     Bravo,
+    /// They took the rider's first place on a route's board.
+    FirstLost,
     /// Something a newer build knows.
     #[default]
     #[serde(other)]
@@ -163,6 +165,9 @@ pub struct Notice {
     /// The ride it is about, for a bravo: its number and its title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ride: Option<(i64, String)>,
+    /// The route's name, for a first place lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
     /// When: Unix time.
     pub at: i64,
     /// Whether the rider has seen it already.
@@ -187,6 +192,14 @@ pub struct MailSettings {
     pub follows: bool,
     /// The bravos their rides are given.
     pub bravos: bool,
+    /// What is new on the server, once a week at most; none from a
+    /// server before 0.50.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub news: Option<bool>,
+    /// A first place on a route's board taken from them; none from a
+    /// server before 0.50.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firsts: Option<bool>,
 }
 
 /// A change to them; what is absent stays as it is.
@@ -196,6 +209,10 @@ pub struct MailChange {
     pub follows: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bravos: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub news: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firsts: Option<bool>,
 }
 
 #[cfg(test)]

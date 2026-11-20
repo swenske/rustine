@@ -1,0 +1,6 @@
+🏆 Die Bestzeiten zählen jetzt auch deine früheren Fahrten; eine Zeit zählt nur, wenn der Rollentrainer mindestens 50 % der Steigung folgt.
+🥇 Jemand nimmt dir den ersten Platz einer Strecke? Du erfährst es, im Spiel und per Mail.
+👤 Dein Profil, mit einem Klick auf deinen Namen: Vor- und Nachname, Anzeigename, Avatar, Region, Land, Gewicht und Strava-Link. Mitglieder sehen deine Karte in der Community und in den Bestenlisten.
+📊 Die Startseite zeigt, was alle Mitglieder zusammen gefahren sind: Kilometer, Höhenmeter und Stunden.
+📬 Jeden Montag sagt dir diese Mail, was neu ist (abschalten unter Community > Per Mail benachrichtigen).
+🔧 Behoben: Verwaltung und Einstellungen wieder rechts in der Leiste, das Diagramm einer Fahrt über die ganze Breite, glatte Streckenprofile.

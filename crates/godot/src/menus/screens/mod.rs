@@ -283,6 +283,9 @@ impl Context<'_> {
                 m.proposals.mine
             );
         }
+        if m.screen == Screen::Menu {
+            s += &format!("|{:?}", m.stats);
+        }
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {
                 Some(list) => {

@@ -361,6 +361,11 @@ impl Client {
         self.get(&format!("/routes/board?route={room}"), Some(token))
     }
 
+    /// What all the server's members rode, added up.
+    pub fn stats(&self, token: &str) -> Result<rustine_net::api::ServerStats, ApiError> {
+        self.get("/stats", Some(token))
+    }
+
     /// The stars the player gives a route: what its riders think of it
     /// now.
     pub fn rate(&self, token: &str, change: &RatingChange) -> Result<Rating, ApiError> {

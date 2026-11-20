@@ -2,11 +2,17 @@
 
 use axum::Json;
 use axum::extract::State;
-use rustine_net::api::ServerInfo;
+use rustine_net::api::{ServerInfo, ServerStats};
 
 use crate::db;
 use crate::error::ApiResult;
+use crate::extract::Auth;
 use crate::state::AppState;
+
+/// What all the members rode, added up, for a member.
+pub async fn stats(State(state): State<AppState>, _auth: Auth) -> ApiResult<Json<ServerStats>> {
+    Ok(Json(db::stats(&state.db())?))
+}
 
 pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> {
     let initialized = db::has_admin(&state.db())?;
@@ -28,6 +34,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         boards: true,
         proposals: settings.routes_dir.is_some(),
         telemetry: true,
+        stats: true,
     }))
 }
 

@@ -168,6 +168,38 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
         }
         top.add_child(&panel);
     }
+
+    // What all the members rode, where the server says.
+    if let Some(all) = &m.stats {
+        let (mut panel, mut inside) = card(10);
+        panel.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        heading(&mut inside, t("home.everyone"));
+        let mut grid = GridContainer::new_alloc();
+        grid.set_columns(2);
+        grid.add_theme_constant_override("h_separation", 24);
+        grid.add_theme_constant_override("v_separation", 12);
+        figure(
+            &mut grid,
+            &number(f64::from(all.members), 0),
+            "",
+            &trn!("home.members", u64::from(all.members)),
+        );
+        figure(
+            &mut grid,
+            &number(all.distance_m / 1000.0, 0),
+            "km",
+            t("activity.distance"),
+        );
+        figure(&mut grid, &number(all.climb_m, 0), "m", t("activity.climb"));
+        figure(
+            &mut grid,
+            &number(all.moving_s as f64 / 3600.0, 0),
+            "h",
+            t("home.riding_time"),
+        );
+        inside.add_child(&grid);
+        top.add_child(&panel);
+    }
     b.add_child(&top);
 
     // A few routes, the last ridden first.

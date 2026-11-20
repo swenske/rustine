@@ -12,6 +12,7 @@ mod extract;
 mod i18n;
 mod mail;
 mod maintenance;
+mod news;
 mod notices;
 mod presence;
 mod ratelimit;
@@ -144,6 +145,8 @@ async fn serve(options: Options) -> Result<()> {
         routes_dir: Some(options.data.join("routes")),
     };
     let state = AppState::new(conn, setup, settings, mailer)?;
+    // What this version brought, for the next Monday's mail.
+    news::keep_this_release(&state, db::now())?;
     maintenance::spawn(state.clone(), backups);
     notices::spawn(state.clone());
     presence::spawn(state.clone());

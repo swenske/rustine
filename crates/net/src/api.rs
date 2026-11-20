@@ -107,6 +107,21 @@ pub struct ServerInfo {
     /// (`rustine_net::telemetry`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub telemetry: bool,
+    /// Whether it says what all its members rode ([`ServerStats`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stats: bool,
+}
+
+/// What all the members of a server rode, added up.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct ServerStats {
+    /// Its active members.
+    pub members: u32,
+    pub rides: u32,
+    pub distance_m: f64,
+    pub climb_m: f64,
+    /// The time they spent moving, seconds.
+    pub moving_s: u64,
 }
 
 /// How a server takes new players.
