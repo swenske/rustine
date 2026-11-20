@@ -43,7 +43,7 @@ pub struct Pending {
     pub version: String,
     /// When, Unix seconds.
     pub at: i64,
-    /// How many times it happened before it was sent.
+    /// In how many runs of the game it happened before it was sent.
     #[serde(default = "once")]
     pub times: u32,
     /// The end of the log when it happened.
@@ -83,8 +83,8 @@ static ROUTE: Mutex<Option<String>> = Mutex::new(None);
 /// read the files again: starts at one, never yet read.
 static CHANGES: AtomicU64 = AtomicU64::new(1);
 
-/// One writer at a time.
-static WRITING: Mutex<()> = Mutex::new(());
+/// One writer at a time, and what was kept during this run.
+static WRITING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The route the game is now on or getting ready, none on the track or
 /// in the menus.
@@ -193,9 +193,15 @@ fn keep(pending: Pending) {
         return;
     };
     // A panic while another is written: that one will do.
-    let Ok(_held) = WRITING.try_lock() else {
+    let Ok(mut kept) = WRITING.try_lock() else {
         return;
     };
+    // Once a run: a problem that comes back every frame is counted by
+    // the runs it spoilt, not written every frame.
+    if kept.contains(&pending.what) {
+        return;
+    }
+    kept.push(pending.what.clone());
     keep_in(&dir, pending);
     CHANGES.fetch_add(1, Ordering::SeqCst);
 }
