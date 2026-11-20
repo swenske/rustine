@@ -1295,6 +1295,7 @@ pub(super) fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
             altitude_dm: vec![1000; count],
             lat_e7: vec![485_000_000; count],
             lon_e7: vec![22_500_000; count],
+            grade_pct: vec![50; count],
         },
     }
 }

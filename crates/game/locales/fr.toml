@@ -74,6 +74,7 @@ best_times = "Meilleurs temps · {route}"
 recent = "90 jours"
 ever = "Depuis toujours"
 no_times = "Pas encore de temps : un tour entier sur home-trainer en fait un."
+times_rule = "Un temps compte quand le home-trainer suit la pente à {pct} % au moins (Paramètres > Home-trainer)."
 rating = { one = "★ {stars} ({n} avis)", other = "★ {stars} ({n} avis)" }
 warm_up = "Échauffement au vélodrome"
 warm_up_laps = { one = "{n} tour", other = "{n} tours" }

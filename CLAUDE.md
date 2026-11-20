@@ -275,8 +275,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   stored compressed beside what they add up to; a rider's rides are shown
   to nobody else, administrators included (somebody else's is a 404),
   but to the followers they accepted, and to them only what each adds up
-  to; and their fastest whole lap of a route on a trainer, which the
-  server works out from the samples (`Samples::best_lap_s`, the route's
+  to; and their fastest whole lap of a route on a trainer that
+  followed at least half the road's grade all along it (the samples'
+  `grade_pct`, `MIN_GRADE_PCT`; a ride of a game before 0.50 does not
+  say, and its laps count), which the server works out from the samples (`Samples::best_lap_s`, the route's
   length said by the game; a game before 0.49 said none: its rides go
   on the board of the route shared under their route's name, as long as
   its file says it is, when they come, when it is shared and every hour,

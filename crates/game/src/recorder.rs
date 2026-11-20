@@ -64,13 +64,16 @@ struct Second {
     altitude_dm: Option<i32>,
     position: Option<(i32, i32)>,
     source: Source,
+    /// How much of the grade the trainer followed; none in a journal of a
+    /// game before 0.50.
+    grade_pct: Option<u8>,
 }
 
 impl Second {
     fn line(&self) -> String {
         let or_nothing = |value: Option<i64>| value.map_or(String::new(), |v| v.to_string());
         format!(
-            "{},{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{}",
             self.distance_dm,
             self.speed_cms,
             self.power_w,
@@ -80,12 +83,14 @@ impl Second {
             or_nothing(self.position.map(|p| i64::from(p.0))),
             or_nothing(self.position.map(|p| i64::from(p.1))),
             self.source.as_str(),
+            or_nothing(self.grade_pct.map(i64::from)),
         )
     }
 
     fn read(line: &str) -> Option<Self> {
+        // Games before 0.50 wrote nine parts, without the grade.
         let parts: Vec<&str> = line.split(',').collect();
-        if parts.len() != 9 {
+        if parts.len() != 9 && parts.len() != 10 {
             return None;
         }
         let number = |k: usize| parts[k].parse::<i64>().ok();
@@ -102,6 +107,10 @@ impl Second {
             altitude_dm: number(5).and_then(|v| i32::try_from(v).ok()),
             position,
             source: Source::from_text(parts[8]),
+            grade_pct: parts
+                .get(9)
+                .and_then(|v| v.parse::<u8>().ok())
+                .map(|pct| pct.min(100)),
         })
     }
 
@@ -212,6 +221,11 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         altitude_dm: column(with_altitude, |s| s.altitude_dm.unwrap_or(0)),
         lat_e7: column(with_position, |s| s.position.map_or(0, |p| p.0)),
         lon_e7: column(with_position, |s| s.position.map_or(0, |p| p.1)),
+        grade_pct: if seconds.iter().all(|s| s.grade_pct.is_some()) {
+            seconds.iter().map(|s| s.grade_pct.unwrap_or(0)).collect()
+        } else {
+            Vec::new()
+        },
     };
     if samples.check().is_err() || !samples.worth_keeping() {
         return None;
@@ -460,8 +474,10 @@ impl Recorder {
         });
     }
 
-    /// Writes the second that has just gone by, if one has.
-    pub fn record(&mut self, session: &RideSession, route: Option<&Route>) {
+    /// Writes the second that has just gone by, if one has, the trainer
+    /// then following `grade_pct` of the road's grade
+    /// (`trainer::followed_pct`).
+    pub fn record(&mut self, session: &RideSession, route: Option<&Route>, grade_pct: u8) {
         let Some(ride) = &mut self.ride else {
             return;
         };
@@ -518,6 +534,7 @@ impl Recorder {
             position: position
                 .map(|(lat, lon)| ((lat * 1e7).round() as i32, (lon * 1e7).round() as i32)),
             source: source_of(session.source),
+            grade_pct: Some(grade_pct.min(100)),
         };
         if let Some(file) = &mut ride.journal {
             let _ = writeln!(file, "{}", second.line());
@@ -590,6 +607,7 @@ mod tests {
                 } else {
                     Source::Trainer
                 },
+                grade_pct: Some(if k < 10 { 0 } else { 50 }),
             };
             text += &(second.line() + "\n");
         }
@@ -618,10 +636,11 @@ mod tests {
             altitude_dm: Some(-12),
             position: Some((485_012_345, -22_500_001)),
             source: Source::Trainer,
+            grade_pct: Some(50),
         };
         assert_eq!(
             whole.line(),
-            "12345,912,245,88,151,-12,485012345,-22500001,trainer"
+            "12345,912,245,88,151,-12,485012345,-22500001,trainer,50"
         );
         assert_eq!(Second::read(&whole.line()), Some(whole));
         let bare = Second {
@@ -629,10 +648,20 @@ mod tests {
             altitude_dm: None,
             position: None,
             source: Source::Simulated,
+            grade_pct: Some(0),
             ..whole
         };
-        assert_eq!(bare.line(), "12345,912,245,88,,,,,simulated");
+        assert_eq!(bare.line(), "12345,912,245,88,,,,,simulated,0");
         assert_eq!(Second::read(&bare.line()), Some(bare));
+        // A line of a game before 0.50 says nothing of the grade.
+        assert_eq!(
+            Second::read("12345,912,245,88,,,,,trainer"),
+            Some(Second {
+                grade_pct: None,
+                source: Source::Trainer,
+                ..bare
+            })
+        );
         for broken in [
             "",
             "1,2,3",
@@ -664,6 +693,11 @@ mod tests {
         assert_eq!(ride.samples.heart_bpm.len(), 120);
         assert_eq!(ride.samples.heart_bpm[0], 0);
         assert!(ride.samples.has_position());
+        assert_eq!(
+            (ride.samples.grade_pct[0], ride.samples.grade_pct[119]),
+            (0, 50),
+            "the grade followed, second by second"
+        );
         // Cut short by a closed window: whole up to the last whole line.
         let cut = journal(&dir, &head("lea"), 90, 0, false);
         let Journal::Ride(_, whole) = read_journal(&cut) else {

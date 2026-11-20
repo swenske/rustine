@@ -73,6 +73,7 @@ best_times = "Bestzeiten · {route}"
 recent = "90 Tage"
 ever = "Insgesamt"
 no_times = "Noch keine Zeit: Eine ganze Runde auf dem Rollentrainer ergibt eine."
+times_rule = "Eine Zeit zählt, wenn der Rollentrainer mindestens {pct} % der Steigung folgt (Einstellungen > Rollentrainer)."
 rating = { one = "★ {stars} ({n} Bewertung)", other = "★ {stars} ({n} Bewertungen)" }
 warm_up = "Aufwärmen im Velodrom"
 warm_up_laps = { one = "{n} Runde", other = "{n} Runden" }

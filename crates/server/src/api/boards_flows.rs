@@ -35,6 +35,7 @@ fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source
             speed_cms: vec![(dm_per_s * 10) as u16; count],
             power_w: vec![220; count],
             cadence_rpm: vec![90; count],
+            grade_pct: vec![50; count],
             ..Samples::default()
         },
     }
@@ -125,6 +126,10 @@ async fn the_best_of_each_rider_over_90_days_and_ever() {
     server
         .keep_lapping(&ana, lapping(6, now - day, 100, 150, Source::Trainer))
         .await;
+    // And one where her trainer followed less than half the grade.
+    let mut easy = lapping(7, now - day, 400, 300, Source::Trainer);
+    easy.samples.grade_pct = vec![30; 300];
+    server.keep_lapping(&ana, easy).await;
 
     let board = server.board(&tom).await;
     assert_eq!(names(&board.recent), [("lea", 200), ("tom", 250)]);

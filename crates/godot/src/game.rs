@@ -965,7 +965,16 @@ impl INode3D for RustineGame {
             self.session
                 .pose(route.as_deref(), riding, self.world_seconds);
         if riding {
-            self.recorder.record(&self.session, route.as_deref());
+            // How much of the grade the trainer followed: a lap counts on
+            // the route's board only where it was enough.
+            let followed = trainer::followed_pct(
+                &self.config,
+                self.args.demo || self.inspection.is_some(),
+                self.args.simulate_power,
+                self.devices.control.is_some(),
+            );
+            self.recorder
+                .record(&self.session, route.as_deref(), followed);
             let held = self
                 .photo_weather
                 .or_else(|| weather::held(self.args.weather, self.config.ambiance.weather));

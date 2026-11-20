@@ -247,8 +247,13 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
     } else {
         (&board.recent, &board.mine_recent)
     };
+    let rule_said = tr!(
+        "routes.times_rule",
+        pct = rustine_net::activity::MIN_GRADE_PCT
+    );
     if times.is_empty() {
         muted(d, t("routes.no_times"));
+        muted(d, &rule_said);
         return;
     }
     let mut grid = GridContainer::new_alloc();
@@ -273,6 +278,7 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
         grid.add_child(&word(&day_of(time.at, None), 13, SOFT));
     }
     d.add_child(&grid);
+    muted(d, &rule_said);
     let mut gap = godot::classes::Control::new_alloc();
     gap.set_custom_minimum_size(Vector2::new(0.0, 8.0));
     d.add_child(&gap);

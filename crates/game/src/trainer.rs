@@ -88,6 +88,19 @@ pub fn wish(config: &Config, demo: bool, simulate_power: bool, grade: f32, gear:
     }
 }
 
+/// How much of the road's grade the trainer follows now, percent: what
+/// the settings ask while it is driven (`driven`: the feed drives it) and
+/// the game asks anything of it (as [`wish`] says), else nothing. A
+/// ride's best times count only where it was enough
+/// (`rustine_net::activity::MIN_GRADE_PCT`).
+pub fn followed_pct(config: &Config, demo: bool, simulate_power: bool, driven: bool) -> u8 {
+    if config.trainer.resistance && !demo && !simulate_power && driven {
+        config.trainer.difficulty_pct.min(100)
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +118,20 @@ mod tests {
         // Unticked: only read.
         config.trainer.resistance = false;
         assert!(!wish(&config, false, false, 0.05, Gear::default()).control);
+    }
+
+    #[test]
+    fn the_grade_is_followed_only_while_the_trainer_is_driven() {
+        let mut config = Config::default();
+        assert_eq!(followed_pct(&config, false, false, true), 50);
+        // Only read, in a demo, on simulated power: none of it.
+        assert_eq!(followed_pct(&config, false, false, false), 0);
+        assert_eq!(followed_pct(&config, true, false, true), 0);
+        assert_eq!(followed_pct(&config, false, true, true), 0);
+        config.trainer.difficulty_pct = 80;
+        assert_eq!(followed_pct(&config, false, false, true), 80);
+        config.trainer.resistance = false;
+        assert_eq!(followed_pct(&config, false, false, true), 0);
     }
 
     #[test]

@@ -73,6 +73,7 @@ best_times = "Best times · {route}"
 recent = "90 days"
 ever = "All time"
 no_times = "No time yet: a whole lap on a trainer makes one."
+times_rule = "A time counts when the trainer follows at least {pct} % of the grade (Settings > Trainer)."
 rating = { one = "★ {stars} ({n} rating)", other = "★ {stars} ({n} ratings)" }
 warm_up = "Warm up on the velodrome"
 warm_up_laps = { one = "{n} lap", other = "{n} laps" }

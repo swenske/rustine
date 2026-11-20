@@ -35,6 +35,9 @@ pub const MIN_METRES: f32 = 200.0;
 const MOVING_CMS: u16 = 50;
 /// A route shorter than this has no laps that count.
 pub const MIN_LAP_M: u32 = 200;
+/// A lap counts on a route's board only where the trainer followed at
+/// least this much of the road's grade all along it, percent.
+pub const MIN_GRADE_PCT: u8 = 50;
 
 /// Where the power of a ride came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +99,11 @@ pub struct Samples {
     pub lat_e7: Vec<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lon_e7: Vec<i32>,
+    /// How much of the road's grade the trainer followed, percent: 0
+    /// where it followed none (unticked, or a trainer only read). Empty
+    /// from games before 0.50, whose laps count as they did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grade_pct: Vec<u8>,
 }
 
 /// What a ride adds up to.
@@ -151,6 +159,7 @@ impl Samples {
             self.altitude_dm.len(),
             self.lat_e7.len(),
             self.lon_e7.len(),
+            self.grade_pct.len(),
         ];
         if whole.iter().any(|len| *len != count)
             || optional.iter().any(|len| *len != 0 && *len != count)
@@ -169,7 +178,8 @@ impl Samples {
                 .iter()
                 .all(|v| (-5000..=90_000).contains(v))
             && self.lat_e7.iter().all(|v| v.abs() <= 900_000_000)
-            && self.lon_e7.iter().all(|v| v.abs() <= 1_800_000_000);
+            && self.lon_e7.iter().all(|v| v.abs() <= 1_800_000_000)
+            && self.grade_pct.iter().all(|v| *v <= 100);
         if !plausible {
             return Err("a value no bike gives");
         }
@@ -216,7 +226,9 @@ impl Samples {
     /// moment it passed the next, each found between the two seconds
     /// around it. A ride starts on the route's start line; a road that is
     /// not a loop sends its rider back there at its end, so that a ride
-    /// along it is laps of it too. None before a lap is whole.
+    /// along it is laps of it too. A lap counts only where the trainer
+    /// followed [`MIN_GRADE_PCT`] of the grade or more all along it (when
+    /// the ride says). None before a lap is whole.
     pub fn best_lap_s(&self, length_m: u32) -> Option<u32> {
         if length_m < MIN_LAP_M {
             return None;
@@ -244,8 +256,20 @@ impl Samples {
             };
             lines.push(k as f64 - 1.0 + share);
         }
+        // The seconds a lap took in, from the one before its start to the
+        // one after its end, followed the grade as much as they must.
+        let followed = |from: f64, to: f64| {
+            let last = self.grade_pct.len().saturating_sub(1);
+            let from = (from.floor().max(0.0) as usize).min(last);
+            let to = (to.ceil().max(0.0) as usize).min(last);
+            self.grade_pct.is_empty()
+                || self.grade_pct[from..=to]
+                    .iter()
+                    .all(|pct| *pct >= MIN_GRADE_PCT)
+        };
         lines
             .windows(2)
+            .filter(|pair| followed(pair[0], pair[1]))
             .map(|pair| pair[1] - pair[0])
             .min_by(f64::total_cmp)
             .map(|best| best.round().max(1.0) as u32)
@@ -406,6 +430,7 @@ mod tests {
             altitude_dm: (0..seconds as i32).map(|k| 1000 + k.min(60)).collect(),
             lat_e7: (0..seconds as i32).map(|k| 485_000_000 + k * 800).collect(),
             lon_e7: vec![22_500_000; seconds as usize],
+            grade_pct: Vec::new(),
         }
     }
 
@@ -463,6 +488,15 @@ mod tests {
         }
         steady.distance_dm = faster;
         assert_eq!(steady.best_lap_s(2000), Some(100));
+        // With the trainer following half the grade all along, it counts;
+        // a few seconds of less in the fast lap, and only the others do.
+        steady.grade_pct = vec![MIN_GRADE_PCT; 1000];
+        assert_eq!(steady.best_lap_s(2000), Some(100));
+        steady.grade_pct[420..430].fill(30);
+        assert_eq!(steady.best_lap_s(2000), Some(200));
+        steady.grade_pct.fill(0);
+        assert_eq!(steady.best_lap_s(2000), None, "the grade never followed");
+        steady.grade_pct.clear();
         // A line passed between two seconds counts the share of a second.
         steady.distance_dm = vec![0, 70, 140, 210, 280, 350];
         assert_eq!(steady.best_lap_s(1000), None, "not a whole lap");
