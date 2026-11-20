@@ -38,6 +38,13 @@
       <label>{{register.message}}
         <input name="message" maxlength="500" placeholder="{{register.message_hint}}">
       </label>
+      <fieldset class="telemetry" id="telemetry" hidden>
+        <legend>{{register.telemetry}}</legend>
+        <p class="meta">{{register.telemetry_intro}}</p>
+        <label class="tick"><input name="telemetry_devices" type="checkbox"> {{register.telemetry_devices}}</label>
+        <label class="tick"><input name="telemetry_usage" type="checkbox"> {{register.telemetry_usage}}</label>
+        <label class="tick"><input name="telemetry_system" type="checkbox"> {{register.telemetry_system}}</label>
+      </fieldset>
       <label class="trap" aria-hidden="true">{{register.trap}}
         <input name="website" tabindex="-1" autocomplete="off">
       </label>

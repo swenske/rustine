@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use rustine_hub::control::{Protocol, Wish};
-use rustine_hub::feed::{Event, Feed};
+use rustine_hub::feed::{DeviceInfo, Event, Feed};
 use rustine_proto::DeviceKind;
 use rustine_proto::zwift::{AnalogInput, RideState, Shifter};
 use tracing::info;
@@ -32,9 +32,24 @@ pub struct Paddles {
     pub push: f32,
 }
 
+/// A device connected during this run, and what it said of itself: what
+/// the game may tell of it (`telemetry.rs`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Seen {
+    pub kind: DeviceKind,
+    pub name: String,
+    pub info: DeviceInfo,
+    /// How it was driven, a trainer that was.
+    pub protocol: Option<Protocol>,
+}
+
 #[derive(Default)]
 pub struct Devices {
     feed: Option<Mutex<Feed>>,
+    /// Every device connected during this run.
+    pub seen: Vec<Seen>,
+    /// The Bluetooth adapter, as the system names it.
+    pub adapter: Option<String>,
     pub status: String,
     pub trainer: Option<String>,
     pub controllers: Vec<String>,
@@ -188,6 +203,18 @@ impl Devices {
             Event::Status(s) => self.status = s,
             Event::Connected { device } => {
                 self.status = tr!("devices.connected", name = device.name);
+                if !self
+                    .seen
+                    .iter()
+                    .any(|s| s.kind == device.kind && s.name == device.name)
+                {
+                    self.seen.push(Seen {
+                        kind: device.kind,
+                        name: device.name.clone(),
+                        info: DeviceInfo::default(),
+                        protocol: None,
+                    });
+                }
                 match device.kind {
                     DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
                         self.trainer = Some(device.name)
@@ -238,7 +265,35 @@ impl Devices {
                 self.shifts += shift;
                 self.buttons.feed(held, now);
             }
-            Event::Control { protocol, .. } => self.control = protocol,
+            Event::Control { device, protocol } => {
+                self.control = protocol;
+                if let (Some(protocol), Some(seen)) = (
+                    protocol,
+                    self.seen.iter_mut().find(|s| s.name == device.name),
+                ) {
+                    seen.protocol = Some(protocol);
+                }
+            }
+            Event::Described { device, info } => {
+                info!(
+                    "bluetooth: {} is {} {}, firmware {}",
+                    device.name,
+                    info.manufacturer.as_deref().unwrap_or("?"),
+                    info.model.as_deref().unwrap_or("?"),
+                    info.firmware.as_deref().unwrap_or("?")
+                );
+                if let Some(seen) = self
+                    .seen
+                    .iter_mut()
+                    .find(|s| s.kind == device.kind && s.name == device.name)
+                {
+                    seen.info = info;
+                }
+            }
+            Event::Adapter(name) => {
+                info!("bluetooth: adapter {name}");
+                self.adapter = Some(name);
+            }
             Event::Raw { .. } => {}
         }
     }

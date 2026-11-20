@@ -5,6 +5,8 @@ async function start() {
   const server = await api("GET", "/server");
   const open = server.status === 200 && server.body.registration === "approval" && server.body.initialized;
   show(open ? "ask" : "closed");
+  // What the game may tell, where the server takes it.
+  document.getElementById("telemetry").hidden = !(open && server.body.telemetry);
 }
 
 onSubmit(document.getElementById("ask"), async (form) => {
@@ -21,6 +23,11 @@ onSubmit(document.getElementById("ask"), async (form) => {
       email: form.get("email").trim(),
       display_name: optional("display_name"),
       message: optional("message"),
+      telemetry: {
+        devices: form.get("telemetry_devices") === "on",
+        usage: form.get("telemetry_usage") === "on",
+        system: form.get("telemetry_system") === "on",
+      },
     });
     if (answer.status !== 201) return refusal(answer);
   }

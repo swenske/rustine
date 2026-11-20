@@ -99,6 +99,11 @@ trap = "Leave this field empty"
 ask = "Ask for my account"
 privacy = '''What this server keeps about you: see <a href="{base}/confidentialite">Privacy</a>.'''
 sent = "Check your mailbox: a message was just sent to you. Open the link in it to confirm your address (it works for 48 hours; remember your spam folder)."
+telemetry = "What the game may tell (optional)"
+telemetry_intro = "To help improve the game, it can tell this server's administrators the following. Nothing is ticked: you choose, and you can change your mind at any time in the game's settings."
+telemetry_devices = "My equipment: trainer, heart rate monitor, controllers, with their firmware versions"
+telemetry_usage = "My play time and the settings I use"
+telemetry_system = "My computer: system, memory, graphics card, screen, and how smoothly the game runs"
 
 [web.account]
 title = "My account"
@@ -163,6 +168,9 @@ no_feedback = "No feedback yet."
 proposals = "Proposed routes"
 proposals_intro = "The GPX tracks members propose. Download one, make its route with the importer, then publish that file here: the route will say whose track it is. Or decline it, with a word if you like. The member is told by mail, and the track is let go."
 no_proposals = "No proposal."
+telemetry = "What the games tell"
+telemetry_intro = "What the players let their game tell, one computer at a time: its system, the equipment used, the play time and the settings. Only what each consented to; what they take back is erased."
+no_telemetry = "Nothing yet."
 
 [web.reset]
 title = "Password"
@@ -228,6 +236,9 @@ rides_proposals = "If you propose a track for a route, the server keeps its file
 feedback = "What you report"
 feedback_what = "When your game meets a problem, it offers to send a report to this server's administrators, and sends it only if you tell it to: what went wrong, the game's version, your system and what draws the picture, the route you were on, and the end of the game's log (what it did, without the name of your personal folder). You see all of it before sending it. A comment sent from the menu goes with the game's version and your system, and the log only if you tick the box."
 feedback_who = "Only the administrators read them. They are kept until an administrator deletes them, or until you delete your account."
+telemetry = "What your game tells, if you wish"
+telemetry_what = "In the game's settings (Privacy), or when asking for your account, you can let the game tell this server's administrators, each thing apart: your equipment (the name, maker, model and firmware versions of your trainer, heart rate monitor and controllers, never their serial number), your play time (in the menus and riding, the number of rides) and the settings in use, your computer (its system and version, processor, memory, graphics card, screen, the frames per second while riding, the Bluetooth adapter). Nothing is told until you ticked it. Each computer is named by a number the game draws at random, nothing of the machine."
+telemetry_who = "Only the administrators see them. The server keeps the last state of each thing and the play time added up; what you untick is erased at once, as is everything else when you delete your account."
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
@@ -331,6 +342,15 @@ proposal_download = "Download the track"
 proposal_publish = "Publish with the route file"
 proposal_decline_word = "Decline “{name}”? A word for its author (optional):"
 route_by = "by {name}"
+telemetry_computer = "computer {id}"
+telemetry_seen = "since {first}, last on {last} · version {version}"
+telemetry_ram = "{gb} GB of memory"
+telemetry_fps = "{fps} frames/s riding"
+telemetry_bluetooth = "Bluetooth: {name}"
+telemetry_firmware = "firmware {version}"
+telemetry_hardware = "hardware {version}"
+telemetry_usage = { one = "{riding} h riding, {menus} h in the menus · {n} ride", other = "{riding} h riding, {menus} h in the menus · {n} rides" }
+telemetry_settings = "Settings in use"
 
 [js.admin.report]
 problem = "problem"
@@ -348,6 +368,12 @@ pending = "proposed"
 listed = "in the directory"
 rejected = "declined"
 suspended = "suspended"
+
+[js.admin.device]
+trainer = "trainer"
+power = "power meter"
+heart_rate = "heart rate monitor"
+controller = "controller"
 
 [js.admin.proposal]
 waiting = "waiting"

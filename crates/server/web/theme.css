@@ -460,3 +460,30 @@ input[type="file"] {
 textarea {
   resize: vertical;
 }
+
+/* Boxes to tick, each on its line, its words beside it. */
+fieldset.telemetry {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid #e3d9c6;
+  border-radius: 10px;
+}
+
+fieldset.telemetry legend {
+  padding: 0 6px;
+}
+
+label.tick {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 8px 0;
+  color: var(--ink);
+  border: 0;
+}
+
+label.tick input {
+  display: inline;
+  width: auto;
+  margin: 0;
+}

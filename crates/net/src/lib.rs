@@ -12,6 +12,7 @@ pub mod ride;
 pub mod routes;
 pub mod rules;
 pub mod social;
+pub mod telemetry;
 pub mod version;
 
 /// Port a Rustine server listens on unless told otherwise.

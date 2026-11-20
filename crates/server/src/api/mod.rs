@@ -26,6 +26,9 @@ mod social;
 mod social_flows;
 #[cfg(test)]
 mod strava_flows;
+mod telemetry;
+#[cfg(test)]
+mod telemetry_flows;
 
 pub(crate) use activities::read as read_activity;
 pub use register::UNVERIFIED_SECONDS;
@@ -60,6 +63,12 @@ pub fn router() -> Router<AppState> {
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
+        .route(
+            "/me/telemetry",
+            get(telemetry::consent).put(telemetry::set_consent),
+        )
+        .route("/telemetry", post(telemetry::report))
+        .route("/admin/telemetry", get(telemetry::list))
         .route(rustine_net::ride::PATH, get(crate::presence::connect))
         // A ride is larger than anything else a game sends: this route
         // alone takes more than the server's small bodies.

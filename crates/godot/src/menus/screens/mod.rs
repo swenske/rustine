@@ -206,6 +206,7 @@ impl Context<'_> {
             s += &format!("|{:?}", l.route);
         }
         if m.screen == Screen::Settings {
+            s += &format!("|{:?}|{}", m.privacy.consent, self.devices.seen.len());
             let s2 = &m.settings;
             s += &format!(
                 "|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}|{:?}|{:?}|{:?}",

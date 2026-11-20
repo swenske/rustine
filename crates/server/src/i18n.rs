@@ -241,6 +241,7 @@ mod tests {
             "js.admin.report.",
             "js.admin.proposal.",
             "js.account.proposal.",
+            "js.admin.device.",
         ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
             let used = if let Some(page_key) = key.strip_prefix("web.") {

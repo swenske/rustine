@@ -42,12 +42,12 @@ impl TestServer {
         parse(session)
     }
 
-    async fn register(&self, username: &str, email: &str) -> (StatusCode, Value) {
+    pub(super) async fn register(&self, username: &str, email: &str) -> (StatusCode, Value) {
         let body = json!({ "username": username, "password": PASSWORD, "email": email, "message": "Salut, c'est moi." });
         self.call("POST", "/register", None, Some(body)).await
     }
 
-    async fn login(&self, username: &str, password: &str) -> (StatusCode, Value) {
+    pub(super) async fn login(&self, username: &str, password: &str) -> (StatusCode, Value) {
         let body = json!({ "username": username, "password": password });
         self.call("POST", "/login", None, Some(body)).await
     }
@@ -112,7 +112,7 @@ pub(super) fn code(answer: Value) -> Option<ErrorCode> {
 }
 
 /// The token of the link a mail carries.
-fn token_of(mail: &Mail) -> String {
+pub(super) fn token_of(mail: &Mail) -> String {
     let start = mail.body.find("#token=").expect("a link in the mail") + "#token=".len();
     mail.body[start..].lines().next().unwrap().to_string()
 }

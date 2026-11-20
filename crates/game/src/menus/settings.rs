@@ -5,7 +5,8 @@
 //! this computer and followed at once. "Home-trainer": whether its
 //! resistance follows the road, how much of the grade it makes felt, and
 //! whether the paddles brake (`config::Trainer`). The last two are reached from the foot of every
-//! menu, account or not.
+//! menu, account or not. "Confidentialité": what the game may tell the
+//! server (`privacy.rs`); it takes an account.
 //!
 //! Linking an account happens in the browser: the server is asked for the
 //! way to Strava, which the shell opens, and the link is waited for.
@@ -37,6 +38,8 @@ pub enum Tab {
     Video,
     /// The trainer's resistance.
     Trainer,
+    /// What the game may tell the server (`privacy.rs`).
+    Privacy,
 }
 
 /// What this screen knows.
@@ -239,8 +242,10 @@ impl Menus {
     /// keeps rides.
     pub fn settings_tab(&self) -> Tab {
         let rides = self.user.is_some() && self.keeps_rides();
+        let privacy = self.user.is_some() && self.takes_telemetry();
         match self.settings.tab {
             Tab::Rides if !rides => Tab::Video,
+            Tab::Privacy if !privacy => Tab::Video,
             tab => tab,
         }
     }

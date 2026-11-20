@@ -62,6 +62,14 @@ pub enum Event {
         device: Device,
         protocol: Option<Protocol>,
     },
+    /// What a device says of itself once connected (its Device
+    /// Information): maker, model, firmware. Never its serial number.
+    Described {
+        device: Device,
+        info: DeviceInfo,
+    },
+    /// The Bluetooth adapter the devices are reached through.
+    Adapter(String),
     /// With [`Options::raw`]: every notification and every write, as is.
     Raw {
         device: BDAddr,
@@ -84,6 +92,44 @@ pub struct Device {
     pub address: BDAddr,
     pub kind: DeviceKind,
     pub name: String,
+}
+
+/// What a device's Device Information service says, as far as it says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceInfo {
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub firmware: Option<String>,
+    pub hardware: Option<String>,
+    pub software: Option<String>,
+}
+
+/// How long a device is given to say what it is, a value at a time.
+const DESCRIBE: Duration = Duration::from_secs(2);
+
+/// Reads what a connected device says of itself: only what a read gives,
+/// as text, and never its serial number.
+async fn describe(p: &Peripheral) -> DeviceInfo {
+    use rustine_proto::gatt;
+    DeviceInfo {
+        manufacturer: read_text(p, gatt::MANUFACTURER_NAME).await,
+        model: read_text(p, gatt::MODEL_NUMBER).await,
+        firmware: read_text(p, gatt::FIRMWARE_REVISION).await,
+        hardware: read_text(p, gatt::HARDWARE_REVISION).await,
+        software: read_text(p, gatt::SOFTWARE_REVISION).await,
+    }
+}
+
+/// A characteristic a device lets read, as a line of text.
+async fn read_text(p: &Peripheral, uuid: uuid::Uuid) -> Option<String> {
+    let characteristics = p.characteristics();
+    let c = characteristics
+        .iter()
+        .find(|c| c.uuid == uuid && c.properties.contains(CharPropFlags::READ))?;
+    let value = tokio::time::timeout(DESCRIBE, p.read(c)).await.ok()?.ok()?;
+    let text = String::from_utf8(value).ok()?;
+    let text = text.trim_matches(|c: char| c.is_control() || c.is_whitespace());
+    (!text.is_empty() && text.len() <= 64).then(|| text.to_string())
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -222,6 +268,9 @@ async fn run(
             return;
         }
     };
+    if let Ok(info) = btleplug::api::Central::adapter_info(&adapter).await {
+        let _ = tx.send(Event::Adapter(info));
+    }
     let (closed_tx, mut closed_rx) = tokio::sync::mpsc::unbounded_channel::<BDAddr>();
     let mut connected: HashMap<BDAddr, (Peripheral, Device)> = HashMap::new();
     let mut drivers = JoinSet::new();
@@ -282,6 +331,19 @@ async fn run(
                             }
                             let _ = tx.send(Event::Connected {
                                 device: device.clone(),
+                            });
+                            // What it says of itself: read only, beside
+                            // the next devices' connections.
+                            let (peripheral, described, told) =
+                                (f.peripheral.clone(), device.clone(), tx.clone());
+                            tokio::spawn(async move {
+                                let info = describe(&peripheral).await;
+                                if info != DeviceInfo::default() {
+                                    let _ = told.send(Event::Described {
+                                        device: described,
+                                        info,
+                                    });
+                                }
                             });
                             connected.insert(device.address, (f.peripheral.clone(), device));
                         }

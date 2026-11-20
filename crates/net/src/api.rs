@@ -103,6 +103,10 @@ pub struct ServerInfo {
     /// (`rustine_net::routes::NewProposal`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub proposals: bool,
+    /// Whether its players may let their game tell how it is played
+    /// (`rustine_net::telemetry`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub telemetry: bool,
 }
 
 /// How a server takes new players.
@@ -146,6 +150,10 @@ pub struct RegisterRequest {
     /// A few words for the administrator who will approve the account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What the player lets their game tell from the start
+    /// ([`crate::telemetry`]); nothing when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<crate::telemetry::Consent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

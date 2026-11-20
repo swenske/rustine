@@ -44,9 +44,17 @@ pub const ROUTE_BOARDS: New = New {
     tab: None,
 };
 
+/// What the game may tell the server, on the settings' Privacy page
+/// (0.49): to be chosen by who had an account before.
+pub const TELEMETRY: New = New {
+    key: "telemetry",
+    screen: Screen::Settings,
+    tab: Some(Tab::Privacy),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 4] = [COUNTRY, COMMUNITY, BRAKES, ROUTE_BOARDS];
+pub const NEWS: [New; 5] = [COUNTRY, COMMUNITY, BRAKES, ROUTE_BOARDS, TELEMETRY];
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {
@@ -57,6 +65,16 @@ pub fn is_new(config: &Config, new: New) -> bool {
 pub fn on(config: &Config, screen: Screen) -> bool {
     NEWS.iter()
         .any(|new| new.screen == screen && is_new(config, *new))
+}
+
+/// Whether a screen holds something the player has not seen yet, but
+/// for what is on a page that is not there (`absent`).
+pub fn on_but(config: &Config, screen: Screen, absent: &[Tab]) -> bool {
+    NEWS.iter().any(|new| {
+        new.screen == screen
+            && is_new(config, *new)
+            && new.tab.is_none_or(|tab| !absent.contains(&tab))
+    })
 }
 
 /// Whether a page of the settings does.
@@ -107,7 +125,13 @@ mod tests {
         assert!(!seen_on(&mut config, Screen::Settings, Some(Tab::Video)));
         assert!(is_new(&config, BRAKES));
         assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Trainer)));
-        assert!(!on(&config, Screen::Settings) && !on_page(&config, Tab::Trainer));
+        assert!(!on_page(&config, Tab::Trainer));
+        // What the game may tell is still new there, unless the server
+        // has no such page; seen, nothing is.
+        assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Privacy));
+        assert!(!on_but(&config, Screen::Settings, &[Tab::Privacy]));
+        assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Privacy)));
+        assert!(!on(&config, Screen::Settings));
         // Kept with the rest.
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert!(!is_new(&again, COUNTRY));

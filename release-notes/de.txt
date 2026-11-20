@@ -1,3 +1,3 @@
-Neu: „Kommentar senden“ in der Menüleiste; stößt das Spiel auf ein Problem (eine Strecke, die nicht lädt …), bietet es an, den Administratoren einen Bericht zu senden.
+Neu: „Kommentar senden“ in der Menüleiste; stößt das Spiel auf ein Problem (eine Strecke, die nicht lädt …), bietet es an, den Administratoren einen Bericht zu senden. In den Einstellungen lässt dich „Datenschutz“ wählen, was das Spiel ihnen über deine Geräte, deine Spielzeit und deinen Computer mitteilen darf.
 Jede Strecke hat ihre Bestzeiten (90 Tage und insgesamt) und ihre Sterne, die du ihr gibst, wenn du sie ganz gefahren bist. Schlag deine GPX-Aufzeichnung vor, im Spiel oder auf der Website: Veröffentlicht kommt sie zu den Strecken der Gemeinschaft, mit deinem Namen.
 Behoben: Eine Strecke, die nicht lädt, sagt es jetzt, statt den Ladebildschirm hängen zu lassen.

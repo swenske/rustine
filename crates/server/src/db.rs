@@ -17,6 +17,7 @@ use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
     Relation, Rider,
 };
+use rustine_net::telemetry::{Consent, Device, Kept, System, Usage};
 
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
@@ -290,6 +291,27 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX proposals_user ON proposals(user_id, created_at DESC);
     ALTER TABLE routes ADD COLUMN author_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+",
+    // What players let their game tell (`rustine_net::telemetry`): what
+    // each consents to, a bit a kind, none at first; and per computer the
+    // last word of each kind (JSON) and the time played added up.
+    r"
+    ALTER TABLE users ADD COLUMN telemetry INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE telemetry (
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        computer   TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        system     TEXT,
+        devices    TEXT,
+        settings   TEXT,
+        menus_s    INTEGER NOT NULL DEFAULT 0,
+        riding_s   INTEGER NOT NULL DEFAULT 0,
+        rides      INTEGER NOT NULL DEFAULT 0,
+        first_at   INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, computer)
+    );
+    CREATE INDEX telemetry_time ON telemetry(updated_at DESC);
 ",
 ];
 
@@ -1961,6 +1983,136 @@ pub fn put_route(
         ],
         |row| row.get(0),
     )?)
+}
+
+/// What a player lets their game tell.
+pub fn consent(conn: &Connection, user_id: i64) -> Result<Consent> {
+    let bits: i64 = conn.query_row(
+        "SELECT telemetry FROM users WHERE id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )?;
+    Ok(Consent::from_bits(bits))
+}
+
+/// What a player now lets their game tell: what was kept of a kind they
+/// no longer do is erased.
+pub fn set_consent(conn: &Connection, user_id: i64, consent: Consent) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE users SET telemetry = ?2 WHERE id = ?1",
+        params![user_id, consent.bits()],
+    )?;
+    if !consent.any() {
+        tx.execute("DELETE FROM telemetry WHERE user_id = ?1", [user_id])?;
+    } else {
+        if !consent.devices {
+            tx.execute(
+                "UPDATE telemetry SET devices = NULL WHERE user_id = ?1",
+                [user_id],
+            )?;
+        }
+        if !consent.usage {
+            tx.execute(
+                "UPDATE telemetry SET settings = NULL, menus_s = 0, riding_s = 0, rides = 0 \
+                 WHERE user_id = ?1",
+                [user_id],
+            )?;
+        }
+        if !consent.system {
+            tx.execute(
+                "UPDATE telemetry SET system = NULL WHERE user_id = ?1",
+                [user_id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// What a report brought of a computer, as it is kept: each kind as JSON
+/// (none: what was kept stays), the time played to add.
+pub struct Telemetry<'a> {
+    pub computer: &'a str,
+    pub version: &'a str,
+    pub system: Option<String>,
+    pub devices: Option<String>,
+    pub settings: Option<String>,
+    pub menus_s: u32,
+    pub riding_s: u32,
+    pub rides: u32,
+}
+
+/// Keeps what a report told of a computer.
+pub fn keep_telemetry(
+    conn: &Connection,
+    user_id: i64,
+    told: &Telemetry<'_>,
+    now: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO telemetry (user_id, computer, version, system, devices, settings, menus_s, \
+         riding_s, rides, first_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10) \
+         ON CONFLICT(user_id, computer) DO UPDATE SET version = excluded.version, \
+             system = COALESCE(excluded.system, telemetry.system), \
+             devices = COALESCE(excluded.devices, telemetry.devices), \
+             settings = COALESCE(excluded.settings, telemetry.settings), \
+             menus_s = telemetry.menus_s + excluded.menus_s, \
+             riding_s = telemetry.riding_s + excluded.riding_s, \
+             rides = telemetry.rides + excluded.rides, \
+             updated_at = excluded.updated_at",
+        params![
+            user_id,
+            told.computer,
+            told.version,
+            told.system,
+            told.devices,
+            told.settings,
+            told.menus_s,
+            told.riding_s,
+            told.rides,
+            now
+        ],
+    )?;
+    Ok(())
+}
+
+/// What is kept of the players' computers, the latest first: for the
+/// administrators.
+pub fn kept_telemetry(conn: &Connection, limit: i64) -> Result<Vec<Kept>> {
+    let mut query = conn.prepare(
+        "SELECT u.username, u.display_name, u.country, t.computer, t.version, t.first_at, \
+         t.updated_at, t.system, t.devices, t.settings, t.menus_s, t.riding_s, t.rides \
+         FROM telemetry t JOIN users u ON u.id = t.user_id \
+         ORDER BY t.updated_at DESC LIMIT ?1",
+    )?;
+    let rows = query.query_map([limit], |r| {
+        let json = |k: usize| -> rusqlite::Result<Option<String>> { r.get(k) };
+        let system = json(7)?.and_then(|s| serde_json::from_str::<System>(&s).ok());
+        let devices = json(8)?
+            .and_then(|s| serde_json::from_str::<Vec<Device>>(&s).ok())
+            .unwrap_or_default();
+        let settings = json(9)?.and_then(|s| serde_json::from_str(&s).ok());
+        let (menus_s, riding_s, rides): (u32, u32, u32) = (r.get(10)?, r.get(11)?, r.get(12)?);
+        let usage = (settings.is_some() || menus_s + riding_s + rides > 0).then(|| Usage {
+            menus_s,
+            riding_s,
+            rides,
+            settings: settings.unwrap_or_default(),
+        });
+        Ok(Kept {
+            rider: rider_from(r, 0)?,
+            computer: r.get(3)?,
+            version: r.get(4)?,
+            first_at: r.get(5)?,
+            updated_at: r.get(6)?,
+            system,
+            devices,
+            usage,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 const PROPOSAL_COLUMNS: &str = "p.id, p.name, p.note, p.points, p.length_m, p.created_at, \

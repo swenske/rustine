@@ -105,6 +105,11 @@ trap = "Ne remplis pas ce champ"
 ask = "Demander mon compte"
 privacy = '''Ce que ce serveur garde de toi : voir <a href="{base}/confidentialite">Confidentialité</a>.'''
 sent = "Regarde ta boîte mail : un message vient de t'être envoyé. Ouvre le lien qu'il contient pour confirmer ton adresse (il est valable 48 heures ; pense aux indésirables)."
+telemetry = "Ce que le jeu peut dire (facultatif)"
+telemetry_intro = "Pour aider à améliorer le jeu, il peut dire aux administrateurs de ce serveur ce qui suit. Rien n'est coché : tu choisis, et tu peux changer d'avis à tout moment dans les paramètres du jeu."
+telemetry_devices = "Mon matériel : home-trainer, cardio, manettes, avec leurs versions de firmware"
+telemetry_usage = "Mon temps de jeu et les réglages utilisés"
+telemetry_system = "Mon ordinateur : système, mémoire, carte graphique, écran, et la fluidité du jeu"
 
 [web.account]
 title = "Mon compte"
@@ -169,6 +174,9 @@ no_feedback = "Aucun retour pour l'instant."
 proposals = "Parcours proposés"
 proposals_intro = "Les traces GPX que les membres proposent. Télécharge-en une, fais-en le parcours avec l'importeur, puis publie ce fichier ici : le parcours dira de qui est la trace. Ou refuse-la, avec un mot si tu veux. Le membre est prévenu par mail, et la trace est oubliée."
 no_proposals = "Aucune proposition."
+telemetry = "Ce que les jeux disent"
+telemetry_intro = "Ce que les joueurs laissent leur jeu dire, un ordinateur à chaque fois : son système, le matériel utilisé, le temps de jeu et les réglages. Seulement ce à quoi chacun a consenti ; ce qu'il retire est effacé."
+no_telemetry = "Rien pour l'instant."
 
 [web.reset]
 title = "Mot de passe"
@@ -234,6 +242,9 @@ rides_proposals = "Si tu proposes une trace pour un parcours, le serveur garde s
 feedback = "Ce que tu signales"
 feedback_what = "Quand ton jeu rencontre un problème, il propose d'envoyer un rapport aux administrateurs de ce serveur, et ne l'envoie que si tu le lui dis : ce qui s'est mal passé, la version du jeu, ton système et ce qui dessine l'image, le parcours où tu étais, et la fin du journal du jeu (ce qu'il a fait, sans le nom de ton dossier personnel). Tu vois tout cela avant de l'envoyer. Un commentaire envoyé du menu part avec la version du jeu et ton système, et le journal seulement si tu coches la case."
 feedback_who = "Seuls les administrateurs les lisent. Ils sont gardés jusqu'à ce qu'un administrateur les supprime, ou que tu supprimes ton compte."
+telemetry = "Ce que ton jeu dit, si tu le veux"
+telemetry_what = "Dans les paramètres du jeu (Confidentialité), ou en demandant ton compte, tu peux laisser le jeu dire aux administrateurs de ce serveur, chaque chose séparément : ton matériel (le nom, le fabricant, le modèle et les versions de firmware de ton home-trainer, de ton cardio et de tes manettes, jamais leur numéro de série), ton temps de jeu (dans les menus et à rouler, le nombre de sorties) et les réglages utilisés, ton ordinateur (son système et sa version, son processeur, sa mémoire, sa carte graphique, son écran, les images par seconde en roulant, l'adaptateur Bluetooth). Rien n'est dit tant que tu ne l'as pas coché. Chaque ordinateur est désigné par un numéro tiré au hasard par le jeu, rien de la machine."
+telemetry_who = "Seuls les administrateurs les voient. Le serveur garde le dernier état de chaque chose et le temps de jeu additionné ; ce que tu décoches est effacé aussitôt, comme tout le reste quand tu supprimes ton compte."
 how_long = "Combien de temps"
 how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
 how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
@@ -337,6 +348,15 @@ proposal_download = "Télécharger la trace"
 proposal_publish = "Publier avec le fichier du parcours"
 proposal_decline_word = "Refuser « {name} » ? Un mot pour son auteur (facultatif) :"
 route_by = "par {name}"
+telemetry_computer = "ordinateur {id}"
+telemetry_seen = "depuis le {first}, dernière fois le {last} · version {version}"
+telemetry_ram = "{gb} Go de mémoire"
+telemetry_fps = "{fps} images/s en roulant"
+telemetry_bluetooth = "Bluetooth : {name}"
+telemetry_firmware = "firmware {version}"
+telemetry_hardware = "matériel {version}"
+telemetry_usage = { one = "{riding} h à rouler, {menus} h dans les menus · {n} sortie", other = "{riding} h à rouler, {menus} h dans les menus · {n} sorties" }
+telemetry_settings = "Réglages utilisés"
 
 [js.admin.report]
 problem = "problème"
@@ -354,6 +374,12 @@ pending = "proposé"
 listed = "dans l'annuaire"
 rejected = "refusé"
 suspended = "suspendu"
+
+[js.admin.device]
+trainer = "home-trainer"
+power = "capteur de puissance"
+heart_rate = "cardio"
+controller = "manette"
 
 [js.admin.proposal]
 waiting = "en attente"

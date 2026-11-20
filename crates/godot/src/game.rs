@@ -59,6 +59,7 @@ use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::season::{Look, Season};
 use rustine_game::shared_routes::Shared;
+use rustine_game::telemetry::{self, Telemetry};
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
@@ -67,6 +68,7 @@ use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weathe
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{i18n, logfile, reports, tr, velodrome};
 use rustine_net::social::MailChange;
+use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
 
@@ -135,6 +137,8 @@ pub struct RustineGame {
     /// Seconds spent loading routes: they do not count for `--screenshot`.
     loading_s: f32,
     recorder: Recorder,
+    /// The time played, for what the game may tell.
+    telemetry: Telemetry,
     updater: Updater,
     /// The previous run ended in a panic.
     crashed: bool,
@@ -271,6 +275,7 @@ impl INode3D for RustineGame {
             placing: None,
             loading_s: 0.0,
             recorder: Recorder::default(),
+            telemetry: Telemetry::default(),
             updater: Updater::new(),
             crashed: false,
             screen_before: None,
@@ -698,6 +703,10 @@ impl INode3D for RustineGame {
             Keyboard::singleton().set_mouse_mode(MouseMode::HIDDEN);
         }
         self.devices.drain(now);
+        self.telemetry.frame(
+            delta,
+            self.menus.screen == Screen::Ride && !self.menus.ending,
+        );
 
         // What the player did on the menus, and what the server answered.
         let actions = self.view.as_mut().map(MenusView::take).unwrap_or_default();
@@ -706,6 +715,10 @@ impl INode3D for RustineGame {
         }
         self.menus
             .receive(&mut self.config, &self.recorder, &mut self.updater);
+        // A session started, and the game may tell: it does.
+        if std::mem::take(&mut self.menus.privacy.due) {
+            self.tell();
+        }
         if self.updater.follow() {
             // An unattended update started the new game.
             self.quit();
@@ -1610,6 +1623,7 @@ impl RustineGame {
 
     /// A ride starts: on the route that loaded, or the velodrome.
     fn enter_ride(&mut self) {
+        self.telemetry.ride_started();
         let route = self.course.as_ref().map(|course| course.route.clone());
         if let Some((drawn, life)) = &mut self.velodrome {
             let shown = route.is_none();
@@ -1766,6 +1780,8 @@ impl RustineGame {
         );
         self.since_painted = PAINT_EVERY_S;
         self.eye = None;
+        // A ride ended: what the game may tell of it, it tells.
+        self.tell();
     }
 
     /// What the player did on a card.
@@ -1904,6 +1920,8 @@ impl RustineGame {
                 }
             }
             Action::BoardEver(ever) => m.boards.ever = ever,
+            Action::Consent(kind, on) => m.set_consent(self.config.token.clone(), kind, on),
+            Action::AskConsent(kind, on) => m.privacy.asked = kind.set(m.privacy.asked, on),
             Action::Propose => self.choose_track(),
             Action::ProposeFile(path) => {
                 if !self.menus.busy() {
@@ -2529,6 +2547,27 @@ impl RustineGame {
         self.base().get_tree().quit();
     }
 
+    /// Tells the server what the game is let, as far as the player lets
+    /// it: nothing otherwise.
+    fn tell(&mut self) {
+        let consent = self.menus.consent();
+        if !consent.any() || self.config.token.is_none() {
+            return;
+        }
+        let fresh = self.config.computer.is_none();
+        let computer = telemetry::computer(&mut self.config);
+        if fresh {
+            let _ = self.config.save();
+        }
+        let system = consent.system.then(|| computer_system(&self.gpu));
+        if let Some(report) =
+            self.telemetry
+                .report(consent, &computer, system, &self.devices, &self.config)
+        {
+            self.menus.tell(self.config.token.clone(), report);
+        }
+    }
+
     /// The system's own window to choose a GPX file (Godot's, where the
     /// system has none): the file chosen is proposed for a route.
     fn choose_track(&mut self) {
@@ -2668,6 +2707,47 @@ fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
         events.push((key(code, false), 6));
     }
     Ok(events)
+}
+
+/// What the computer is, for what the game may tell (`telemetry.rs`).
+fn computer_system(gpu: &str) -> System {
+    let os = Os::singleton();
+    let rendering = RenderingServer::singleton();
+    let display = godot::classes::DisplayServer::singleton();
+    let ram_mb = os
+        .get_memory_info()
+        .get(&"physical".to_variant())
+        .and_then(|bytes| bytes.try_to::<i64>().ok())
+        .map_or(0, |bytes| (bytes.max(0) as u64) >> 20);
+    let screen = display.window_get_current_screen();
+    let size = display.screen_get_size_ex().screen(screen).done();
+    let hz = display.screen_get_refresh_rate_ex().screen(screen).done();
+    let driver: Vec<String> = os
+        .get_video_adapter_driver_info()
+        .to_vec()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let os_version = format!("{} {}", os.get_distribution_name(), os.get_version());
+    System {
+        os: os.get_name().to_string(),
+        os_version: os_version.trim().to_string(),
+        cpu: os.get_processor_name().to_string(),
+        threads: os.get_processor_count().max(0) as u32,
+        ram_mb,
+        gpu: gpu.to_string(),
+        gpu_vendor: rendering.get_video_adapter_vendor().to_string(),
+        graphics_api: format!(
+            "{} {} · {} · {}",
+            rendering.get_current_rendering_driver_name(),
+            rendering.get_video_adapter_api_version(),
+            rendering.get_current_rendering_method(),
+            driver.join(" ")
+        ),
+        screen: format!("{}×{} @ {hz:.0} Hz", size.x, size.y),
+        fps: None,
+        bluetooth: None,
+    }
 }
 
 /// What the game runs on, for a report: the system and its version, the

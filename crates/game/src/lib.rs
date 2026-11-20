@@ -50,6 +50,7 @@ pub mod screenshot;
 pub mod season;
 pub mod shared_routes;
 pub mod smoke;
+pub mod telemetry;
 pub mod traffic;
 pub mod trainer;
 pub mod update;

@@ -98,6 +98,10 @@ pub async fn register(
                     lang,
                 },
             )?;
+            // What the player lets their game tell, from the start.
+            if let Some(consent) = req.telemetry.filter(|consent| consent.any()) {
+                db::set_consent(&conn, user.id, consent)?;
+            }
             let token = auth::new_token()?;
             db::put_token(
                 &conn,

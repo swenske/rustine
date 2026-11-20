@@ -7,13 +7,14 @@ use godot::classes::VBoxContainer;
 use godot::classes::control::SizeFlags;
 use godot::obj::Gd;
 use rustine_game::i18n::t;
+use rustine_game::menus::privacy::Kind;
 use rustine_game::menus::{EXAMPLE_SERVER, Screen};
 use rustine_game::tr;
 use rustine_net::api::AccountState;
 
-use super::super::ui::{Actions, Panel, SOFT, TEXT, button, link, primary, row, text};
+use super::super::ui::{Actions, Panel, SOFT, TEXT, button, check, link, primary, row, text};
 use super::super::{Action, Field};
-use super::{Context, error, input, muted, notice, spinner, unencrypted};
+use super::{Context, error, heading, input, muted, notice, spinner, unencrypted};
 
 pub fn connect(context: &Context, actions: &Actions) -> Panel {
     let m = context.menus;
@@ -323,6 +324,19 @@ pub fn register(context: &Context, actions: &Actions) -> Panel {
         t("register.message_hint"),
         None,
     );
+    // What the game may tell, where the server takes it: nothing ticked.
+    if m.takes_telemetry() {
+        heading(b, t("privacy.title"));
+        muted(b, t("privacy.register_hint"));
+        for kind in Kind::ALL {
+            b.add_child(&check(
+                super::settings::kind_name(kind),
+                kind.of(m.privacy.asked),
+                actions,
+                move |on| Action::AskConsent(kind, on),
+            ));
+        }
+    }
     if let Some(problem) = m.register_problem() {
         muted(b, &problem);
     }

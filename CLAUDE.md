@@ -254,6 +254,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`rustine_net::feedback`): a problem their game met, or a comment,
   kept with the end of the game's log when it came with it; each mailed
   to the administrators, who alone read them, on the admin page.
+  `api/telemetry.rs` is what players let their game tell
+  (`rustine_net::telemetry`): kind by kind (their devices with their
+  firmware, their play time and settings, their computer), chosen with
+  the account (`users.telemetry`, nothing at first, offered when asking
+  for one) and changed from the game's settings; a report keeps only what
+  is consented to, per computer (a number the game drew), and what is
+  taken back is erased at once. Only the administrators read it, on the
+  admin page.
   `directory.rs` is the directory of instances (`--directory`): read by
   anyone, proposed to by this server's players, decided by its
   administrators. It never fetches an address it is given.
@@ -348,6 +356,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   would go shown on demand, the log without the player's folder; it is
   also the comment written from the bar ("Envoyer un commentaire", left
   of "Se déconnecter"). Nothing is sent without the player's word.
+  `telemetry.rs` makes what the game may tell (`menus/privacy.rs`: the
+  settings' Privacy page, the boxes of the form to ask for an account):
+  the devices connected this run with what their Device Information says
+  (the feed reads it once connected, never the serial number), the time
+  played and the settings, the computer (the shell says what it is); told
+  when a session starts and at the end of each ride, only what the
+  player ticked.
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes

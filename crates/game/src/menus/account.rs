@@ -57,6 +57,9 @@ impl Menus {
             email: self.email.trim().to_string(),
             display_name: optional(&self.display_name),
             message: optional(&self.message),
+            // What the player lets the game tell, where the server takes
+            // it.
+            telemetry: Some(self.privacy.asked).filter(|consent| consent.any()),
         };
         self.run(move || Reply::Registered(Client::new(&server).register(&req)));
     }

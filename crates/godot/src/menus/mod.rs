@@ -154,6 +154,10 @@ pub enum Action {
     /// file chosen.
     Propose,
     ProposeFile(PathBuf),
+    /// What the game may tell: on the Privacy page, on the form to ask for
+    /// an account.
+    Consent(rustine_game::menus::privacy::Kind, bool),
+    AskConsent(rustine_game::menus::privacy::Kind, bool),
     /// The update: install it (again), later, start the new game, or
     /// offer again the one put off.
     Install,

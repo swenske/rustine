@@ -147,8 +147,14 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
         Action::Settings(tab),
     );
     settings.add_theme_font_size_override("font_size", 16);
-    // A red dot: something new in the settings, until it is seen.
-    if news::on(context.config, Screen::Settings) {
+    // A red dot: something new in the settings, until it is seen; not
+    // for a page this server does not have.
+    let absent: &[Tab] = if m.takes_telemetry() {
+        &[]
+    } else {
+        &[Tab::Privacy]
+    };
+    if news::on_but(context.config, Screen::Settings, absent) {
         pin_badge(&mut settings, None);
     }
     bar.add_child(&settings);

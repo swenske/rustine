@@ -201,7 +201,12 @@ pub async fn run(options: Options) -> Result<()> {
                         );
                     }
                 }
-                Event::HeartRate { .. } | Event::Silent { .. } => {}
+                Event::Described { device, info } => {
+                    if let Some(firmware) = &info.firmware {
+                        eprintln!("  {} · firmware {firmware}", device.name);
+                    }
+                }
+                Event::HeartRate { .. } | Event::Silent { .. } | Event::Adapter(_) => {}
             }
         }
         for line in lines.try_iter() {

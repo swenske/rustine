@@ -99,6 +99,11 @@ trap = "Dieses Feld leer lassen"
 ask = "Mein Konto anfragen"
 privacy = '''Was dieser Server über dich speichert: siehe <a href="{base}/confidentialite">Datenschutz</a>.'''
 sent = "Schau in dein Postfach: Dir wurde gerade eine Nachricht geschickt. Öffne den Link darin, um deine Adresse zu bestätigen (er gilt 48 Stunden; denk an den Spam-Ordner)."
+telemetry = "Was das Spiel mitteilen darf (optional)"
+telemetry_intro = "Um das Spiel zu verbessern, kann es den Administratoren dieses Servers Folgendes mitteilen. Nichts ist angekreuzt: Du entscheidest, und du kannst es jederzeit in den Einstellungen des Spiels ändern."
+telemetry_devices = "Meine Geräte: Rollentrainer, Herzfrequenzmesser, Controller, mit ihren Firmware-Versionen"
+telemetry_usage = "Meine Spielzeit und die genutzten Einstellungen"
+telemetry_system = "Mein Computer: System, Arbeitsspeicher, Grafikkarte, Bildschirm, und wie flüssig das Spiel läuft"
 
 [web.account]
 title = "Mein Konto"
@@ -163,6 +168,9 @@ no_feedback = "Noch keine Rückmeldung."
 proposals = "Vorgeschlagene Strecken"
 proposals_intro = "Die GPX-Aufzeichnungen, die Mitglieder vorschlagen. Lade eine herunter, mache mit dem Importer ihre Strecke, und veröffentliche diese Datei dann hier: Die Strecke sagt, wessen Aufzeichnung es ist. Oder lehne sie ab, mit einem Wort, wenn du willst. Das Mitglied wird per E-Mail informiert, und die Aufzeichnung wird gelöscht."
 no_proposals = "Kein Vorschlag."
+telemetry = "Was die Spiele mitteilen"
+telemetry_intro = "Was die Spieler ihr Spiel mitteilen lassen, ein Computer nach dem anderen: sein System, die genutzten Geräte, die Spielzeit und die Einstellungen. Nur, wozu jeder eingewilligt hat; was er zurücknimmt, wird gelöscht."
+no_telemetry = "Noch nichts."
 
 [web.reset]
 title = "Passwort"
@@ -228,6 +236,9 @@ rides_proposals = "Wenn du eine Aufzeichnung für eine Strecke vorschlägst, beh
 feedback = "Was du meldest"
 feedback_what = "Wenn dein Spiel auf ein Problem stößt, bietet es an, den Administratoren dieses Servers einen Bericht zu senden, und sendet ihn nur, wenn du es sagst: was schiefging, die Version des Spiels, dein System und was das Bild zeichnet, die Strecke, auf der du warst, und das Ende des Spielprotokolls (was es getan hat, ohne den Namen deines persönlichen Ordners). Du siehst all das, bevor du es sendest. Ein Kommentar aus dem Menü geht mit der Version des Spiels und deinem System, und das Protokoll nur, wenn du das Kästchen ankreuzt."
 feedback_who = "Nur die Administratoren lesen sie. Sie bleiben, bis ein Administrator sie löscht oder bis du dein Konto löschst."
+telemetry = "Was dein Spiel mitteilt, wenn du willst"
+telemetry_what = "In den Einstellungen des Spiels (Datenschutz) oder beim Anfragen deines Kontos kannst du das Spiel den Administratoren dieses Servers mitteilen lassen, jedes für sich: deine Geräte (Name, Hersteller, Modell und Firmware-Versionen deines Rollentrainers, Herzfrequenzmessers und deiner Controller, nie ihre Seriennummer), deine Spielzeit (in den Menüs und beim Fahren, die Zahl der Fahrten) und die genutzten Einstellungen, deinen Computer (sein System und dessen Version, Prozessor, Arbeitsspeicher, Grafikkarte, Bildschirm, die Bilder pro Sekunde beim Fahren, den Bluetooth-Adapter). Nichts wird mitgeteilt, solange du es nicht angekreuzt hast. Jeder Computer wird mit einer Zahl bezeichnet, die das Spiel zufällig zieht, nichts von der Maschine."
+telemetry_who = "Nur die Administratoren sehen sie. Der Server behält den letzten Stand jeder Sache und die zusammengezählte Spielzeit; was du abwählst, wird sofort gelöscht, wie alles andere, wenn du dein Konto löschst."
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
@@ -331,6 +342,15 @@ proposal_download = "Aufzeichnung herunterladen"
 proposal_publish = "Mit der Streckendatei veröffentlichen"
 proposal_decline_word = "„{name}“ ablehnen? Ein Wort für die Person, die sie vorschlug (optional):"
 route_by = "von {name}"
+telemetry_computer = "Computer {id}"
+telemetry_seen = "seit {first}, zuletzt am {last} · Version {version}"
+telemetry_ram = "{gb} GB Arbeitsspeicher"
+telemetry_fps = "{fps} Bilder/s beim Fahren"
+telemetry_bluetooth = "Bluetooth: {name}"
+telemetry_firmware = "Firmware {version}"
+telemetry_hardware = "Hardware {version}"
+telemetry_usage = { one = "{riding} h gefahren, {menus} h in den Menüs · {n} Fahrt", other = "{riding} h gefahren, {menus} h in den Menüs · {n} Fahrten" }
+telemetry_settings = "Genutzte Einstellungen"
 
 [js.admin.report]
 problem = "Problem"
@@ -348,6 +368,12 @@ pending = "vorgeschlagen"
 listed = "im Verzeichnis"
 rejected = "abgelehnt"
 suspended = "ausgesetzt"
+
+[js.admin.device]
+trainer = "Rollentrainer"
+power = "Leistungsmesser"
+heart_rate = "Herzfrequenzmesser"
+controller = "Controller"
 
 [js.admin.proposal]
 waiting = "wartet"

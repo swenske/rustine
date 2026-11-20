@@ -297,6 +297,10 @@ pub struct Config {
     /// first start has seen everything (`Config::first_start`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seen_news: Vec<String>,
+    /// This computer, as what the game tells names it (`telemetry.rs`):
+    /// 16 hexadecimal digits drawn once, nothing of the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
 }
 
 fn path() -> Option<PathBuf> {

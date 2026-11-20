@@ -7,6 +7,7 @@ use godot::classes::{CenterContainer, CheckBox, HSlider, OptionButton, VBoxConta
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{AntiAliasing, SeasonChoice, WeatherChoice};
 use rustine_game::i18n::t;
+use rustine_game::menus::privacy::Kind;
 use rustine_game::menus::settings::{
     Change, START_HOURS, Tab, anti_aliasing_name, hour_name, season_name, trainer_state,
     weather_name,
@@ -69,6 +70,25 @@ fn subtitle(context: &Context) -> &'static str {
         Tab::Rides => t("settings.subtitle"),
         Tab::Video => t("video.subtitle"),
         Tab::Trainer => t("trainer.subtitle"),
+        Tab::Privacy => t("privacy.subtitle"),
+    }
+}
+
+/// What a kind of what the game may tell is called.
+pub fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Devices => t("privacy.devices"),
+        Kind::Usage => t("privacy.usage"),
+        Kind::System => t("privacy.system"),
+    }
+}
+
+/// What a kind holds, in more words.
+fn kind_hint(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Devices => t("privacy.devices_hint"),
+        Kind::Usage => t("privacy.usage_hint"),
+        Kind::System => t("privacy.system_hint"),
     }
 }
 
@@ -99,13 +119,15 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     let config = context.config;
     let tab = m.settings_tab();
     let rides = m.user.is_some() && m.keeps_rides();
+    let privacy = m.user.is_some() && m.takes_telemetry();
     let mut tabs = row();
     for (page, name) in [
         (Tab::Rides, t("settings.tab_rides")),
         (Tab::Video, t("settings.tab_video")),
         (Tab::Trainer, t("settings.tab_trainer")),
+        (Tab::Privacy, t("settings.tab_privacy")),
     ] {
-        if page == Tab::Rides && !rides {
+        if (page == Tab::Rides && !rides) || (page == Tab::Privacy && !privacy) {
             continue;
         }
         let mut b = button(name, true, actions, Action::Tab(page));
@@ -344,6 +366,37 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             if context.devices.gears() {
                 muted(b, t("trainer.gears_hint"));
             }
+        }
+        Tab::Privacy => {
+            muted(b, &tr!("privacy.intro", instance = m.server_name()));
+            let consent = m.consent();
+            for kind in Kind::ALL {
+                title(b, kind_name(kind));
+                b.add_child(&check(
+                    t("privacy.tell"),
+                    kind.of(consent),
+                    actions,
+                    move |on| Action::Consent(kind, on),
+                ));
+                muted(b, kind_hint(kind));
+            }
+            // The devices seen this run, as they would be told.
+            let seen = &context.devices.seen;
+            if !seen.is_empty() {
+                title(b, t("privacy.seen"));
+                for device in seen {
+                    let firmware = device.info.firmware.as_deref().unwrap_or("?");
+                    muted(
+                        b,
+                        &tr!(
+                            "privacy.seen_device",
+                            name = device.name,
+                            firmware = firmware
+                        ),
+                    );
+                }
+            }
+            muted(b, t("privacy.erased"));
         }
         Tab::Rides => {
             let offered = m.server_info.as_ref().is_some_and(|info| info.strava);

@@ -11,6 +11,7 @@ pub mod boards;
 pub mod feedback;
 pub mod locker;
 pub mod people;
+pub mod privacy;
 pub mod proposals;
 pub mod rides;
 pub mod routes;
@@ -150,6 +151,11 @@ pub enum Reply {
     Proposals(Result<Vec<rustine_net::routes::Proposal>, ApiError>),
     /// A track proposed went, or not.
     Proposed(Result<rustine_net::routes::Proposal, ApiError>),
+    /// What the player lets the game tell; `true` when asked as the
+    /// session starts.
+    Consent(Result<rustine_net::telemetry::Consent, ApiError>, bool),
+    /// What the game told went, or not.
+    Told(Result<(), ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -216,6 +222,8 @@ pub struct Menus {
     pub boards: boards::Boards,
     /// The tracks the player proposed, and the one on its way.
     pub proposals: proposals::Proposals,
+    /// What the player lets the game tell.
+    pub privacy: privacy::Privacy,
     /// The screen up at the last frame, and the page of the settings:
     /// leaving one sees its news.
     last_screen: (Screen, Option<settings::Tab>),
@@ -460,6 +468,10 @@ impl Menus {
         self.people = people::People::default();
         self.boards = boards::Boards::default();
         self.proposals = proposals::Proposals::default();
+        self.privacy = privacy::Privacy {
+            asked: self.privacy.asked,
+            ..Default::default()
+        };
         self.rides = rides::Rides {
             sent_seen: self.rides.sent_seen,
             ..Default::default()
@@ -566,6 +578,10 @@ impl Menus {
         // Who asks to follow the player shows on the bar.
         if self.social() {
             self.fetch_circle(token.clone());
+        }
+        // What the game is let tell, and then tells.
+        if self.takes_telemetry() {
+            self.fetch_consent(token.clone());
         }
     }
 
@@ -771,6 +787,9 @@ impl Menus {
             Reply::TrackRead(read) => self.track_read(read),
             Reply::Proposals(answer) => self.proposals_came(answer),
             Reply::Proposed(answer) => self.proposed(answer),
+            Reply::Consent(answer, first) => self.consent_came(answer, first),
+            Reply::Told(Ok(())) => {}
+            Reply::Told(Err(e)) => warn!("telemetry: {}", e.message()),
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
             Reply::Unlinked(Ok(())) => {
                 if let Some(connections) = &mut self.settings.connections {
@@ -815,7 +834,7 @@ impl Menus {
 /// `feedback` (a comment written), `report` (a problem offered, what goes
 /// shown), `board` (a route's best times), `rate` (the stars asked for),
 /// `community` (a community route), `community-empty`, `propose` (a track
-/// to propose).
+/// to propose), `privacy` (what the game may tell).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -1006,7 +1025,28 @@ impl Menus {
                 self.directory_asked = true;
                 self.screen = Screen::Connect;
             }
+            "privacy" => {
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"telemetry":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.privacy.consent = Some(rustine_net::telemetry::Consent {
+                    devices: true,
+                    ..Default::default()
+                });
+                self.settings.tab = settings::Tab::Privacy;
+                self.screen = Screen::Settings;
+            }
             "register" | "unverified" | "pending" => {
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"registration":"approval","telemetry":true}"#,
+                )
+                .ok();
                 self.server = EXAMPLE_SERVER.to_string();
                 self.account_state = match screen {
                     "unverified" => Some(AccountState::Unverified),

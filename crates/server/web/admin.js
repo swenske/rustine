@@ -138,6 +138,70 @@ async function routes() {
   document.getElementById("no-routes").hidden = list.children.length > 0;
 }
 
+// What the players let their games tell, a computer each: its system,
+// its devices, the time played and the settings in use.
+async function telemetry() {
+  const answer = await api("GET", "/admin/telemetry");
+  const section = document.getElementById("telemetry");
+  section.hidden = answer.status !== 200;
+  if (answer.status !== 200) return;
+  const list = document.getElementById("computers");
+  list.replaceChildren();
+  const hours = (seconds) => (seconds / 3600).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
+  for (const kept of answer.body) {
+    const item = element("li");
+    const title = element("p", "who");
+    title.append(
+      element("strong", null, kept.rider.display_name),
+      ` (${kept.rider.username}) · ${t("admin.telemetry_computer", { id: kept.computer.slice(0, 6) })}`,
+    );
+    item.append(title);
+    item.append(element("p", "meta", t("admin.telemetry_seen", {
+      first: when(kept.first_at), last: moment(kept.updated_at), version: kept.version,
+    })));
+    const system = kept.system;
+    if (system) {
+      const parts = [
+        `${system.os} ${system.os_version}`.trim(),
+        system.cpu && `${system.cpu} (${system.threads})`,
+        system.ram_mb && t("admin.telemetry_ram", { gb: (system.ram_mb / 1024).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) }),
+        system.gpu,
+        system.graphics_api,
+        system.screen,
+        system.fps && t("admin.telemetry_fps", { fps: Math.round(system.fps) }),
+        system.bluetooth && t("admin.telemetry_bluetooth", { name: system.bluetooth }),
+      ];
+      item.append(element("p", "message", parts.filter(Boolean).join(" · ")));
+    }
+    for (const device of kept.devices || []) {
+      const parts = [
+        named("admin.device.", device.kind),
+        device.name,
+        [device.manufacturer, device.model].filter(Boolean).join(" "),
+        device.firmware && t("admin.telemetry_firmware", { version: device.firmware }),
+        device.hardware && t("admin.telemetry_hardware", { version: device.hardware }),
+        device.protocol,
+      ];
+      item.append(element("p", "meta", parts.filter(Boolean).join(" · ")));
+    }
+    const usage = kept.usage;
+    if (usage) {
+      item.append(element("p", "meta", t("admin.telemetry_usage", {
+        riding: hours(usage.riding_s), menus: hours(usage.menus_s), n: usage.rides,
+      })));
+      const settings = Object.entries(usage.settings || {});
+      if (settings.length) {
+        const details = element("details");
+        details.append(element("summary", null, t("admin.telemetry_settings")));
+        details.append(element("pre", null, settings.map(([key, value]) => `${key} = ${value}`).join("\n")));
+        item.append(details);
+      }
+    }
+    list.append(item);
+  }
+  document.getElementById("no-telemetry").hidden = list.children.length > 0;
+}
+
 // The tracks members propose for routes: one is downloaded, its route
 // made with the importer, then published from here (the route then says
 // whose track it was), or declined with a word for its member.
@@ -345,6 +409,7 @@ async function lists() {
     accounts.append(item);
   }
   await feedback();
+  await telemetry();
   await proposals();
   await routes();
   await instances();

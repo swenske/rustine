@@ -12,6 +12,7 @@ use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::NewReport;
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
+use rustine_net::telemetry::{Consent, Report as TelemetryReport};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -392,6 +393,42 @@ impl Client {
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
+    }
+
+    /// What the player lets the game tell.
+    pub fn consent(&self, token: &str) -> Result<Consent, ApiError> {
+        self.get("/me/telemetry", Some(token))
+    }
+
+    /// What the player now lets the game tell.
+    pub fn set_consent(&self, token: &str, consent: &Consent) -> Result<Consent, ApiError> {
+        let json = serde_json::to_string(consent).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/telemetry"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// Tells the server what the game is let.
+    pub fn tell(&self, token: &str, report: &TelemetryReport) -> Result<(), ApiError> {
+        let json = serde_json::to_string(report).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/telemetry"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
+        }
     }
 
     /// The rider's latest rides, the most recent first.
