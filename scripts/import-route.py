@@ -83,6 +83,15 @@ def get(url, data=None, timeout=120, missing=False, tries=3):
             if attempt == tries - 1: raise
         time.sleep(3 * 2 ** min(attempt, 4))
 
+def json_of(url, tries=3):
+    """What a URL answers, as JSON: asked again when what came is not (a busy server answers with nothing)."""
+    for attempt in range(tries):
+        data = get(url)
+        try: return json.loads(data)
+        except ValueError:
+            if attempt == tries - 1: sys.exit(f"not JSON from {url[:120]}: {data[:200]!r}")
+        time.sleep(3 * 2 ** attempt)
+
 def l93(lat, lon):
     """Lambert-93, France's projection."""
     n, C, xs, ys, e, lon0 = 0.7256077650532670, 11754255.426096, 700000.0, 12655612.049876, 0.0818191910428158, math.radians(3.0)
@@ -288,11 +297,7 @@ class France:
         box = ",".join(str(v) for v in bbox)
         for name, layer in self.RASTERS.items():
             if os.path.exists(f"{cache}/{name}.bil"): continue
-            q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": layer, "STYLES": "", "CRS": "EPSG:2154",
-                 "BBOX": box, "WIDTH": str(w), "HEIGHT": str(h), "FORMAT": "image/x-bil;bits=32"}
-            data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
-            if len(data) != w * h * 4: sys.exit(f"{layer}: not the raster asked for: {data[:200]!r}")
-            open(f"{cache}/{name}.bil", "wb").write(data)
+            open(f"{cache}/{name}.bil", "wb").write(self.raster(layer, bbox, w, h))
             print(f"fetched {name}: {w} x {h} heights")
         self.fetch_layers(box)
         json.dump({"bbox": bbox, "w": w, "h": h, "res": RES}, open(f"{cache}/dem.json", "w"))
@@ -341,6 +346,26 @@ class France:
         heights = array.array("f"); heights.frombytes(open(path, "rb").read())
         return heights if sum(1 for v in heights if v > -1000) > len(heights) // 2 else None
 
+    # The largest side of a raster the service gives at once, in cells.
+    PIECE = 4000
+
+    def raster(self, layer, bbox, w, h):
+        """A raster of w x h cells over bbox, its rows from the north: asked for in pieces of PIECE cells a side at
+        most (the service refuses more than 5000), put side by side; a route that fits in one asks as it always did."""
+        out = bytearray(w * h * 4)
+        for y0 in range(0, h, self.PIECE):
+            for x0 in range(0, w, self.PIECE):
+                pw, ph = min(self.PIECE, w - x0), min(self.PIECE, h - y0)
+                piece = (bbox[0] + x0 * RES, bbox[3] - (y0 + ph) * RES, bbox[0] + (x0 + pw) * RES, bbox[3] - y0 * RES)
+                q = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": layer, "STYLES": "", "CRS": "EPSG:2154",
+                     "BBOX": ",".join(str(v) for v in piece), "WIDTH": str(pw), "HEIGHT": str(ph), "FORMAT": "image/x-bil;bits=32"}
+                data = get("https://data.geopf.fr/wms-r/wms?" + urllib.parse.urlencode(q))
+                if len(data) != pw * ph * 4: sys.exit(f"{layer}: not the raster asked for: {data[:200]!r}")
+                for row in range(ph):
+                    at = ((y0 + row) * w + x0) * 4
+                    out[at:at + pw * 4] = data[row * pw * 4:(row + 1) * pw * 4]
+        return bytes(out)
+
     def fetch_layers(self, box):
         for name, layer in self.LAYERS.items():
             if os.path.exists(f"{cache}/{name}.json"): continue
@@ -348,7 +373,7 @@ class France:
             while True:
                 q = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": layer, "SRSNAME": "EPSG:2154",
                      "BBOX": box + ",EPSG:2154", "OUTPUTFORMAT": "application/json", "COUNT": "1000", "STARTINDEX": str(start)}
-                page = json.loads(get("https://data.geopf.fr/wfs/ows?" + urllib.parse.urlencode(q)))["features"]
+                page = json_of("https://data.geopf.fr/wfs/ows?" + urllib.parse.urlencode(q))["features"]
                 features += page
                 if len(page) < 1000: break
                 start += 1000
