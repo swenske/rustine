@@ -18,7 +18,9 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{SeasonChoice, WeatherChoice};
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::settings::{season_name, weather_name};
-use rustine_game::photo::{APERTURES, Ask, EXPOSURE_EV, FOCALS_MM, NEAREST_M, Photo, SIZES};
+use rustine_game::photo::{
+    APERTURES, Ask, EXPOSURE_EV, FOCALS_MM, NEAREST_M, POSTURES, Photo, Posture, SIZES,
+};
 use rustine_game::season::Season;
 use rustine_game::tr;
 use rustine_game::weather::Kind;
@@ -75,6 +77,7 @@ pub struct PhotoView {
     weather: Gd<OptionButton>,
     season: Gd<OptionButton>,
     rider: Gd<CheckBox>,
+    posture: Gd<OptionButton>,
     grid_box: Gd<CheckBox>,
     still: Gd<CheckBox>,
     size: Gd<OptionButton>,
@@ -120,6 +123,18 @@ fn slider(
     let mut said = word("", 16, TEXT);
     said.set_custom_minimum_size(Vector2::new(78.0, 0.0));
     (slider, said)
+}
+
+/// What a posture is called.
+fn posture_key(posture: Posture) -> &'static str {
+    match posture {
+        Posture::AsItWas => "photo.posture_as_it_was",
+        Posture::FootDown => "photo.posture_foot_down",
+        Posture::Seated => "photo.posture_seated",
+        Posture::Dancing => "photo.posture_dancing",
+        Posture::Beside => "photo.posture_beside",
+        Posture::Overhead => "photo.posture_overhead",
+    }
 }
 
 /// A choice among a few, queuing `ask(k)` for the one picked.
@@ -281,6 +296,12 @@ impl PhotoView {
             Action::Photo(Ask::Rider)
         });
         b.add_child(&rider);
+        let postures: Vec<String> = POSTURES
+            .iter()
+            .map(|posture| t(posture_key(*posture)).to_string())
+            .collect();
+        let posture = choice(&postures, &actions, |k| Ask::Posture(POSTURES[k]));
+        labelled(&mut b, t("photo.posture"), &posture);
         let grid_box = check(t("photo.grid"), false, &actions, |_| {
             Action::Photo(Ask::Grid)
         });
@@ -307,7 +328,7 @@ impl PhotoView {
         b.add_child(&r);
         // The keys are the camera's: nothing of the panel takes them (an
         // arrow would move a slider, Enter press a button).
-        let controls: [Gd<Control>; 15] = [
+        let controls: [Gd<Control>; 16] = [
             aperture.clone().upcast(),
             focal.clone().upcast(),
             focus_auto.clone().upcast(),
@@ -317,6 +338,7 @@ impl PhotoView {
             weather.clone().upcast(),
             season.clone().upcast(),
             rider.clone().upcast(),
+            posture.clone().upcast(),
             grid_box.clone().upcast(),
             still.clone().upcast(),
             size.clone().upcast(),
@@ -357,6 +379,7 @@ impl PhotoView {
             weather,
             season,
             rider,
+            posture,
             grid_box,
             still,
             size,
@@ -438,6 +461,12 @@ impl PhotoView {
         }
         if let Some(k) = SEASONS.iter().position(|season| *season == scene.season) {
             pick(&mut self.season, k);
+        }
+        if let Some(k) = POSTURES
+            .iter()
+            .position(|posture| *posture == photo.posture)
+        {
+            pick(&mut self.posture, k);
         }
         for (check, on) in [
             (&mut self.rider, photo.rider),

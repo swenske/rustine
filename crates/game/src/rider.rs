@@ -1,14 +1,15 @@
 //! A rider: a low-poly bike and cyclist. Wheels and cranks turn, legs
 //! follow the pedals. There can be several; each has its own colours and
-//! its own meshes, and moves from its own [`Rig`].
+//! its own meshes, and moves from its own rig (`crates/godot`'s `Rig`).
 //!
 //! Local frame of the bike: forward is -Z, up is +Y, right is +X; the
 //! origin is on the ground between the wheels.
 //!
-//! Here are its shapes and how its parts move; what draws the game places
-//! the parts (`crates/godot`'s `rider.rs`).
+//! Here are its shapes and how its parts move, in each [`Stance`] (a ride
+//! has the rider on the saddle; the photo mode chooses): [`posed`] says
+//! where every part goes, and what draws the game places them.
 
-use glam::{Quat, Vec3};
+use glam::{Mat3, Quat, Vec3};
 use rustine_net::appearance::Appearance;
 
 use crate::geometry::{FlatMesh, rgb};
@@ -30,6 +31,240 @@ pub const STAND_LEAN: f32 = 8.0 * std::f32::consts::PI / 180.0;
 pub const STAND_FOOT: Vec3 = Vec3::new(0.34, 0.04, 0.05);
 /// How fast a foot goes down or back on its pedal, 1/s.
 pub const STAND_RATE: f32 = 3.5;
+/// On the saddle: the middle of the hips (the shorts) and of the
+/// shoulders, the hands on the hoods (the right one; the left mirrors it),
+/// and how far each shoulder is from the middle.
+const PELVIS: Vec3 = Vec3::new(0.0, 1.0, 0.2);
+const SHOULDERS: Vec3 = Vec3::new(0.0, 1.32, -0.28);
+const HOOD: Vec3 = Vec3::new(0.2, 0.93, -0.58);
+const SHOULDER_SIDE: f32 = 0.17;
+/// Where the head is from the shoulders, on the saddle.
+const NECK: Vec3 = Vec3::new(0.0, 0.14, -0.13);
+/// The arms, off the bike: upper arm and forearm. (On the saddle, they are
+/// as long as from the shoulders to the hoods, bent as they always were.)
+const UPPER_ARM: f32 = 0.29;
+const FOREARM: f32 = 0.31;
+/// How high an ankle is over the ground a foot stands on, and the middle
+/// of the hips of a rider standing there, the knees a little bent.
+const ANKLE_UP: f32 = 0.07;
+const STANDING_PELVIS: f32 = 1.03;
+/// How far the bike rocks under a rider out of the saddle, either way.
+const DANCE_LEAN: f32 = 9.0 * std::f32::consts::PI / 180.0;
+/// How far a rider standing beside the bike leans over it.
+const BESIDE_LEAN: f32 = 26.0 * std::f32::consts::PI / 180.0;
+
+/// How a rider holds itself, and its bike. A ride has it on the saddle
+/// (with a foot on the ground when stopped, `ease_stand`); the photo mode
+/// chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Stance {
+    /// On the saddle.
+    #[default]
+    Seated,
+    /// Out of the saddle, the bike rocking under them with the pedals.
+    Dancing,
+    /// Standing beside the bike, on its left, facing it: a hand on the
+    /// bars, the other on the saddle.
+    Beside,
+    /// Standing, the bike held up over their head, across them.
+    Overhead,
+}
+
+/// A unit piece's place: where it starts (a limb's, which goes 0..1 up
+/// its Y) or its middle (the torso's cube), how it is turned, how it is
+/// stretched.
+pub type Placed = (Vec3, Quat, Vec3);
+
+/// Where everything of a rider goes, in the frame of its body.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Posed {
+    /// The bike (its frame, wheels, crank and lamps): moved and turned so.
+    pub bike: (Vec3, Quat),
+    /// The crank's angle the bike has.
+    pub crank_angle: f32,
+    /// The torso, a unit cube from the hips to the shoulders.
+    pub torso: Placed,
+    /// The hips and the head: where, and turned so.
+    pub hips: (Vec3, Quat),
+    pub head: (Vec3, Quat),
+    /// The left thigh, the left shin, the right thigh, the right shin.
+    pub legs: [Placed; 4],
+    /// The left upper arm, forearm, the right upper arm, forearm.
+    pub arms: [Placed; 4],
+}
+
+/// The joints of a stance, in the frame of the body.
+struct Joints {
+    /// The bike's place and its crank.
+    bike: (Vec3, Quat),
+    crank_angle: f32,
+    /// The middle of the hips and of the shoulders, and where the rider
+    /// faces: the turn that takes -Z there.
+    pelvis: Vec3,
+    shoulders: Vec3,
+    turn: Quat,
+    head: (Vec3, Quat),
+    /// Left, then right.
+    feet: [Vec3; 2],
+    hands: [Vec3; 2],
+    /// The elbows: where they are, or which way the right one bends in
+    /// the rider's own frame (the left mirrors it), arms of `UPPER_ARM`
+    /// and `FOREARM`.
+    elbows: Elbows,
+}
+
+enum Elbows {
+    At([Vec3; 2]),
+    Bend(Vec3),
+}
+
+/// Where a rider's parts go in `stance`, the crank at `crank_angle` and,
+/// on the saddle, a foot `stand`ing so much on the ground (`ease_stand`;
+/// the lean that goes with it is the body's, `leaning`).
+pub fn posed(stance: Stance, crank_angle: f32, stand: f32) -> Posed {
+    let j = joints(stance, crank_angle, stand);
+    let right = j.turn * Vec3::X;
+    let knee_toward = j.turn * Vec3::new(0.0, 0.35, -1.0);
+    let mut legs = [(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE); 4];
+    let mut arms = legs;
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let hip = j.pelvis + j.turn * Vec3::new(side * HIP_SIDE, -0.05, 0.0);
+        let knee = knee(hip, j.feet[k], knee_toward);
+        legs[2 * k] = segment(hip, knee, 0.13);
+        legs[2 * k + 1] = segment(knee, j.feet[k], 0.1);
+        let shoulder = j.shoulders + right * side * SHOULDER_SIDE;
+        let elbow = match &j.elbows {
+            Elbows::At(at) => at[k],
+            Elbows::Bend(right_one) => {
+                let toward = j.turn * (*right_one * Vec3::new(side, 1.0, 1.0));
+                joint(shoulder, j.hands[k], toward, UPPER_ARM, FOREARM)
+            }
+        };
+        arms[2 * k] = segment(shoulder, elbow, 0.08);
+        arms[2 * k + 1] = segment(elbow, j.hands[k], 0.065);
+    }
+    // The torso turned up its length, its width across the rider.
+    let axis = j.shoulders - j.pelvis;
+    let up = axis.normalize_or(Vec3::Y);
+    let across = (right - up * right.dot(up)).normalize_or(Vec3::X);
+    let torso = (
+        (j.pelvis + j.shoulders) / 2.0,
+        Quat::from_mat3(&Mat3::from_cols(across, up, across.cross(up))),
+        Vec3::new(0.3, axis.length() + 0.06, 0.18),
+    );
+    Posed {
+        bike: j.bike,
+        crank_angle: j.crank_angle,
+        torso,
+        hips: (j.pelvis, j.turn),
+        head: j.head,
+        legs,
+        arms,
+    }
+}
+
+/// A foot on its pedal, the crank at `crank_angle`: `side` -1 left, 1
+/// right.
+fn on_pedal(crank_angle: f32, side: f32) -> Vec3 {
+    pedal(crank_angle, side) + Vec3::new(side * 0.02, 0.03, 0.0)
+}
+
+fn joints(stance: Stance, crank_angle: f32, stand: f32) -> Joints {
+    let torso = (SHOULDERS - PELVIS).length();
+    let mirrored = |p: Vec3| [p * Vec3::new(-1.0, 1.0, 1.0), p];
+    match stance {
+        Stance::Seated => {
+            let hands = mirrored(HOOD);
+            let elbows = [-1.0f32, 1.0].map(|side| {
+                let shoulder = SHOULDERS + Vec3::X * side * SHOULDER_SIDE;
+                let hand = HOOD * Vec3::new(side, 1.0, 1.0);
+                (shoulder + hand) / 2.0 + Vec3::new(side * 0.04, 0.02, 0.06)
+            });
+            Joints {
+                bike: (Vec3::ZERO, Quat::IDENTITY),
+                crank_angle,
+                pelvis: PELVIS,
+                shoulders: SHOULDERS,
+                turn: Quat::IDENTITY,
+                head: (SHOULDERS + NECK, Quat::IDENTITY),
+                feet: [
+                    on_pedal(crank_angle, -1.0),
+                    right_foot(on_pedal(crank_angle, 1.0), stand),
+                ],
+                hands,
+                elbows: Elbows::At(elbows),
+            }
+        }
+        Stance::Dancing => {
+            // The bike leans away from the pedal pushed down, so that the
+            // leg pushing it stands straight over it; the shoulders go
+            // with the bars most of the way, the hips over the cranks.
+            let rocking = DANCE_LEAN * crank_angle.cos();
+            let lean = Quat::from_rotation_z(rocking);
+            let pelvis = Vec3::new(0.0, 1.12, -0.02);
+            let tilt = 52f32.to_radians();
+            let shoulders = Quat::from_rotation_z(0.7 * rocking)
+                * (pelvis + Vec3::new(0.0, tilt.cos(), -tilt.sin()) * torso);
+            Joints {
+                bike: (Vec3::ZERO, lean),
+                crank_angle,
+                pelvis,
+                shoulders,
+                turn: Quat::IDENTITY,
+                head: (shoulders + NECK, Quat::IDENTITY),
+                feet: [-1.0, 1.0].map(|side| lean * on_pedal(crank_angle, side)),
+                hands: mirrored(HOOD).map(|hand| lean * hand),
+                elbows: Elbows::Bend(Vec3::new(1.0, 0.0, 0.3)),
+            }
+        }
+        Stance::Beside => {
+            // On the bike's left, facing it: the right hand towards the
+            // saddle, the left towards the bars.
+            let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+            let pelvis = Vec3::new(-0.38, STANDING_PELVIS, -0.2);
+            let over = Vec3::new(BESIDE_LEAN.sin(), BESIDE_LEAN.cos(), 0.0);
+            let shoulders = pelvis + over * torso;
+            let head = shoulders + over * 0.17 + Vec3::X * 0.05;
+            Joints {
+                bike: (Vec3::ZERO, Quat::IDENTITY),
+                crank_angle,
+                pelvis,
+                shoulders,
+                turn,
+                head: (head, turn * Quat::from_rotation_x(-0.2)),
+                feet: [-1.0, 1.0]
+                    .map(|side| Vec3::new(pelvis.x - 0.02, ANKLE_UP, pelvis.z + side * 0.14)),
+                hands: [Vec3::new(-0.17, 0.95, -0.5), Vec3::new(-0.02, 1.02, 0.14)],
+                elbows: Elbows::Bend(Vec3::new(0.7, 0.0, 0.7)),
+            }
+        }
+        Stance::Overhead => {
+            // Facing back, the bike across them, its front to their left
+            // and its drive side to where they face; held by the top tube,
+            // in front of their face, the cranks level and clear of it.
+            let turn = Quat::from_rotation_y(std::f32::consts::PI);
+            let across = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+            let lifted = Vec3::new(-0.12, 1.2, 0.38);
+            let grips = [Vec3::new(0.0, 0.835, -0.3), Vec3::new(0.0, 0.822, 0.06)];
+            let pelvis = Vec3::new(0.0, STANDING_PELVIS, 0.0);
+            let shoulders = pelvis + Vec3::Y * torso;
+            Joints {
+                bike: (lifted, across),
+                crank_angle: 0.0,
+                pelvis,
+                shoulders,
+                turn,
+                head: (
+                    shoulders + Vec3::new(0.0, 0.19, 0.03),
+                    turn * Quat::from_rotation_x(0.25),
+                ),
+                feet: [-1.0, 1.0].map(|side| Vec3::new(-side * 0.14, ANKLE_UP, 0.0)),
+                hands: grips.map(|grip| lifted + across * grip),
+                elbows: Elbows::Bend(Vec3::new(0.8, -0.4, 0.0)),
+            }
+        }
+    }
+}
 
 /// A rider's colours, as the meshes take them.
 pub struct Colors {
@@ -84,15 +319,22 @@ pub fn right_foot(on_pedal: Vec3, stand: f32) -> Vec3 {
 }
 
 /// Where the knee goes for a hip, a foot and the direction the knee
-/// points to (two-bone inverse kinematics in the plane they define).
+/// points to.
 pub fn knee(hip: Vec3, foot: Vec3, toward: Vec3) -> Vec3 {
-    let to_foot = foot - hip;
-    let d = to_foot.length().clamp(0.05, THIGH + SHIN - 1e-3);
-    let dir = to_foot.normalize_or(Vec3::NEG_Y);
-    let along = (THIGH * THIGH - SHIN * SHIN + d * d) / (2.0 * d);
-    let up = (THIGH * THIGH - along * along).max(0.0).sqrt();
+    joint(hip, foot, toward, THIGH, SHIN)
+}
+
+/// Where the joint between two bones of `first` and `second` metres goes,
+/// from `start` to `end`, bending `toward` (two-bone inverse kinematics
+/// in the plane they define).
+pub fn joint(start: Vec3, end: Vec3, toward: Vec3, first: f32, second: f32) -> Vec3 {
+    let to_end = end - start;
+    let d = to_end.length().clamp(0.05, first + second - 1e-3);
+    let dir = to_end.normalize_or(Vec3::NEG_Y);
+    let along = (first * first - second * second + d * d) / (2.0 * d);
+    let up = (first * first - along * along).max(0.0).sqrt();
     let side = (toward - dir * toward.dot(dir)).normalize_or(Vec3::NEG_Z);
-    hip + dir * along + side * up
+    start + dir * along + side * up
 }
 
 /// Pedal position for a crank angle (0 = right crank pointing forward,
@@ -195,38 +437,47 @@ pub fn crank_mesh(c: &Colors) -> FlatMesh {
     m
 }
 
-pub fn body_mesh(c: &Colors) -> FlatMesh {
+/// The torso: a unit cube about its middle (`Posed::torso` stretches it).
+pub fn torso_mesh(c: &Colors) -> FlatMesh {
     let mut m = FlatMesh::new();
-    let shoulders = Vec3::new(0.0, 1.32, -0.28);
-    let hip = HIP + Vec3::Y * 0.05;
-    // Torso leaning over the bars.
-    let axis = shoulders - hip;
-    let rot = Quat::from_rotation_arc(Vec3::Y, axis.normalize());
+    m.cuboid(Vec3::ZERO, Vec3::splat(0.5), Quat::IDENTITY, c.jersey);
+    m
+}
+
+/// The hips, about their middle.
+pub fn hips_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
     m.cuboid(
-        (hip + shoulders) / 2.0,
-        Vec3::new(0.15, axis.length() / 2.0 + 0.03, 0.09),
-        rot,
-        c.jersey,
+        Vec3::ZERO,
+        Vec3::new(0.16, 0.09, 0.12),
+        Quat::IDENTITY,
+        c.shorts,
     );
-    m.cuboid(hip, Vec3::new(0.16, 0.09, 0.12), Quat::IDENTITY, c.shorts);
-    // Head and helmet.
-    let head = shoulders + Vec3::new(0.0, 0.14, -0.13);
-    m.icosahedron(head, Vec3::splat(0.12), c.skin, c.skin);
+    m
+}
+
+/// The head and its helmet, about the head's middle, facing -Z.
+pub fn head_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.icosahedron(Vec3::ZERO, Vec3::splat(0.12), c.skin, c.skin);
     m.icosahedron(
-        head + Vec3::new(0.0, 0.05, 0.02),
+        Vec3::new(0.0, 0.05, 0.02),
         Vec3::new(0.135, 0.095, 0.16),
         c.helmet,
         c.helmet,
     );
-    // Arms down to the hoods.
-    let hands = Vec3::new(0.0, 0.93, -0.58);
-    for side in [-1.0f32, 1.0] {
-        let s = Vec3::new(side * 0.17, 0.0, 0.0);
-        let h = Vec3::new(side * 0.2, 0.0, 0.0);
-        let elbow = (shoulders + s + hands + h) / 2.0 + Vec3::new(side * 0.04, 0.02, 0.06);
-        m.beam(shoulders + s, elbow, 0.08, c.sleeves);
-        m.beam(elbow, hands + h, 0.065, c.skin);
-    }
+    m
+}
+
+pub fn upper_arm_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.beam(Vec3::ZERO, Vec3::Y, 1.0, c.sleeves);
+    m
+}
+
+pub fn forearm_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.beam(Vec3::ZERO, Vec3::Y, 1.0, c.skin);
     m
 }
 
@@ -251,24 +502,6 @@ pub fn segment(from: Vec3, to: Vec3, thickness: f32) -> (Vec3, Quat, Vec3) {
         Quat::from_rotation_arc(Vec3::Y, axis.normalize_or(Vec3::Y)),
         Vec3::new(thickness, axis.length(), thickness),
     )
-}
-
-/// Where a leg's thigh (`upper`) or shin is, for the crank at `crank_angle`
-/// and a rider `stand`ing so much (`ease_stand`): its segment.
-pub fn leg(side: f32, upper: bool, crank_angle: f32, stand: f32) -> (Vec3, Quat, Vec3) {
-    let hip = HIP + Vec3::X * side * HIP_SIDE;
-    let on_pedal = pedal(crank_angle, side) + Vec3::new(side * 0.02, 0.03, 0.0);
-    let foot = if side > 0.0 {
-        right_foot(on_pedal, stand)
-    } else {
-        on_pedal
-    };
-    let knee = knee(hip, foot, Vec3::new(0.0, 0.35, -1.0));
-    if upper {
-        segment(hip, knee, 0.13)
-    } else {
-        segment(knee, foot, 0.1)
-    }
 }
 
 #[cfg(test)]
@@ -337,6 +570,157 @@ mod tests {
             stand = ease_stand(stand, false, 1.0 / 60.0);
         }
         assert_eq!(stand, 0.0);
+    }
+
+    /// Where a limb ends.
+    fn end((at, turn, stretch): Placed) -> Vec3 {
+        at + turn * Vec3::Y * stretch.y
+    }
+
+    const STANCES: [Stance; 4] = [
+        Stance::Seated,
+        Stance::Dancing,
+        Stance::Beside,
+        Stance::Overhead,
+    ];
+
+    #[test]
+    fn on_the_saddle_a_rider_is_as_it_always_was() {
+        for crank in [0.0, 1.3, 3.0, 5.2] {
+            for stand in [0.0, 0.4, 1.0] {
+                let p = posed(Stance::Seated, crank, stand);
+                assert_eq!(p.bike, (Vec3::ZERO, Quat::IDENTITY));
+                assert_eq!(p.crank_angle, crank);
+                assert_eq!(p.hips, (HIP + Vec3::Y * 0.05, Quat::IDENTITY));
+                assert!(p.head.0.distance(Vec3::new(0.0, 1.46, -0.41)) < 1e-5);
+                // The torso as the one mesh had it.
+                let (middle, turn, stretch) = p.torso;
+                let shoulders = Vec3::new(0.0, 1.32, -0.28);
+                let axis = shoulders - (HIP + Vec3::Y * 0.05);
+                assert!(middle.distance((HIP + Vec3::Y * 0.05 + shoulders) / 2.0) < 1e-5);
+                let was = Quat::from_rotation_arc(Vec3::Y, axis.normalize());
+                assert!(turn.angle_between(was) < 1e-3, "{turn} {was}");
+                assert!((stretch - Vec3::new(0.3, axis.length() + 0.06, 0.18)).length() < 1e-5);
+                // The legs on the pedals, the right foot as far down as it
+                // stands.
+                for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+                    let hip = HIP + Vec3::X * side * HIP_SIDE;
+                    let on = pedal(crank, side) + Vec3::new(side * 0.02, 0.03, 0.0);
+                    let foot = if side > 0.0 {
+                        right_foot(on, stand)
+                    } else {
+                        on
+                    };
+                    let knee = knee(hip, foot, Vec3::new(0.0, 0.35, -1.0));
+                    assert!(p.legs[2 * k].0.distance(hip) < 1e-5);
+                    assert!(end(p.legs[2 * k]).distance(knee) < 1e-4);
+                    assert!(end(p.legs[2 * k + 1]).distance(foot) < 1e-4);
+                    // The arms to the hoods, the elbows a little out.
+                    let shoulder = shoulders + Vec3::X * side * 0.17;
+                    let hand = Vec3::new(side * 0.2, 0.93, -0.58);
+                    let elbow = (shoulder + hand) / 2.0 + Vec3::new(side * 0.04, 0.02, 0.06);
+                    assert!(p.arms[2 * k].0.distance(shoulder) < 1e-5);
+                    assert!(end(p.arms[2 * k]).distance(elbow) < 1e-4);
+                    assert!(end(p.arms[2 * k + 1]).distance(hand) < 1e-4);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_stance_holds_together() {
+        for stance in STANCES {
+            for crank in [0.0, 0.8, 1.6, 3.1, 4.7] {
+                let p = posed(stance, crank, 0.0);
+                for limbs in [p.legs, p.arms] {
+                    for k in [0, 2] {
+                        let (upper, lower) = (limbs[k], limbs[k + 1]);
+                        assert!(end(upper).distance(lower.0) < 1e-4, "{stance:?} {crank}");
+                    }
+                }
+                // Every bone as long as it is: nothing out of reach.
+                for k in [0, 2] {
+                    let thigh = p.legs[k].2.y;
+                    let shin = p.legs[k + 1].2.y;
+                    assert!((thigh - THIGH).abs() < 1e-3, "{stance:?} {crank}: {thigh}");
+                    assert!((shin - SHIN).abs() < 0.01, "{stance:?} {crank}: {shin}");
+                    if stance != Stance::Seated {
+                        let (upper, fore) = (p.arms[k].2.y, p.arms[k + 1].2.y);
+                        assert!((upper - UPPER_ARM).abs() < 1e-3, "{stance:?}: {upper}");
+                        assert!((fore - FOREARM).abs() < 0.02, "{stance:?}: {fore}");
+                    }
+                }
+                let bike = |q: Vec3| p.bike.0 + p.bike.1 * q;
+                let feet = [end(p.legs[1]), end(p.legs[3])];
+                match stance {
+                    // Off the bike: on the ground.
+                    Stance::Beside | Stance::Overhead => {
+                        for foot in feet {
+                            assert!((foot.y - ANKLE_UP).abs() < 1e-4, "{stance:?}: {foot}");
+                        }
+                    }
+                    // On the bike: on its pedals.
+                    _ => {
+                        for (foot, side) in feet.into_iter().zip([-1.0, 1.0]) {
+                            let on = bike(on_pedal(p.crank_angle, side));
+                            assert!(foot.distance(on) < 1e-4, "{stance:?}: {foot}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn out_of_the_saddle_the_bike_rocks_under_the_rider() {
+        // The right pedal forward, pushed down: the bike leans to the
+        // left, the rider stays upright and off the saddle.
+        let p = posed(Stance::Dancing, 0.0, 0.0);
+        assert!((p.bike.1 * Vec3::Y).x < -0.1);
+        assert!((posed(Stance::Dancing, std::f32::consts::PI, 0.0).bike.1 * Vec3::Y).x > 0.1);
+        assert!(p.hips.0.y - 0.09 > 1.0, "{}", p.hips.0);
+        assert!(p.hips.0.y > posed(Stance::Seated, 0.0, 0.0).hips.0.y + 0.1);
+    }
+
+    #[test]
+    fn a_bike_held_overhead_keeps_clear_of_the_head() {
+        let p = posed(Stance::Overhead, 2.0, 0.0);
+        let bike = |q: Vec3| p.bike.0 + p.bike.1 * q;
+        let head = p.head.0;
+        let points = [
+            BOTTOM_BRACKET,
+            pedal(p.crank_angle, 1.0),
+            pedal(p.crank_angle, -1.0),
+            Vec3::new(0.0, 0.68, -0.44),
+            Vec3::new(0.0, 0.82, 0.12),
+            Vec3::new(0.0, 0.96, 0.17),
+        ];
+        for q in points {
+            let at = bike(q);
+            assert!(at.distance(head) > 0.3, "{q} at {at}");
+            // Nor in the chest: in front of it.
+            assert!(at.z > 0.2, "{q} at {at}");
+        }
+        // The wheels, above the shoulders or beside them.
+        for z in [WHEELBASE_HALF, -WHEELBASE_HALF] {
+            let hub = bike(Vec3::new(0.0, WHEEL_RADIUS, z));
+            assert!(hub.z > 0.3 && hub.y > 1.4, "{hub}");
+        }
+        // Over the head, the hands higher than it.
+        assert!(end(p.arms[1]).y > head.y + 0.2 && end(p.arms[3]).y > head.y + 0.2);
+    }
+
+    #[test]
+    fn beside_the_bike_the_hands_are_on_it_and_the_body_clear_of_it() {
+        let p = posed(Stance::Beside, 1.0, 0.0);
+        assert_eq!(p.bike, (Vec3::ZERO, Quat::IDENTITY));
+        // The left hand on the bars, the right on the saddle.
+        assert!(end(p.arms[1]).distance(Vec3::new(-0.17, 0.95, -0.5)) < 1e-4);
+        assert!(end(p.arms[3]).distance(Vec3::new(-0.02, 1.02, 0.14)) < 1e-4);
+        // The legs on the left of the pedals.
+        for leg in p.legs {
+            assert!(leg.0.x < -0.25 && end(leg).x < -0.25, "{}", leg.0);
+        }
     }
 
     #[test]

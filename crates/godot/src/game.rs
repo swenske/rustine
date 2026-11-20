@@ -53,7 +53,7 @@ use rustine_game::prepare::{self, Event, Step};
 use rustine_game::presence::Presence;
 use rustine_game::recorder::Recorder;
 use rustine_game::ride::{Input, RideSession, looking_to};
-use rustine_game::rider::Colors;
+use rustine_game::rider::{Colors, Stance};
 use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::season::{Look, Season};
@@ -222,6 +222,9 @@ pub struct RustineGame {
     world_seconds: f32,
     /// `--photo`: what is asked of the photo mode once the route is there.
     photo_script: Vec<PhotoAsk>,
+    /// How far the rider's foot was down, and how far it leaned into the
+    /// bend, when the photo mode began: its rider stays so, as it was.
+    rider_was: (f32, f32),
     /// `--press`: events as if from the keys and the mouse, each with the
     /// frames to wait after it.
     pressing: Vec<(Gd<InputEvent>, u32)>,
@@ -319,6 +322,7 @@ impl INode3D for RustineGame {
             ride_began: 0.0,
             world_seconds: 0.0,
             photo_script: Vec::new(),
+            rider_was: (0.0, 0.0),
             pressing: Vec::new(),
             press_wait: 0,
         }
@@ -909,19 +913,29 @@ impl INode3D for RustineGame {
         ));
         let inspected = route.as_ref().filter(|_| riding);
         if let (Some(look), Some(route)) = (&mut self.inspection, inspected) {
-            if let Some(hud) = &mut self.hud {
-                self.inspect_asks
-                    .extend(hud.take_seek().map(|share| Ask::To(f64::from(share))));
+            // The photo mode holds the rider as it was: riding on, its
+            // pedals and its wheels still, or a foot on the ground.
+            if self.photo.is_none() {
+                if let Some(hud) = &mut self.hud {
+                    self.inspect_asks
+                        .extend(hud.take_seek().map(|share| Ask::To(f64::from(share))));
+                }
+                let (length, closed) = (f64::from(route.length), route.closed);
+                let mut at = self.session.road_m();
+                for ask in std::mem::take(&mut self.inspect_asks) {
+                    at = look.ask(ask, at, length, closed);
+                }
+                at = look.advance(at, length, closed, dt);
+                self.session.place(route, at, look.speed_mps(), dt);
             }
-            let (length, closed) = (f64::from(route.length), route.closed);
-            let mut at = self.session.road_m();
-            for ask in std::mem::take(&mut self.inspect_asks) {
-                at = look.ask(ask, at, length, closed);
-            }
-            at = look.advance(at, length, closed, dt);
-            self.session.place(route, at, look.speed_mps(), dt);
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);
+        }
+        // The photo mode's rider: as it was, or as the player chose.
+        let mut stance = Stance::Seated;
+        if let Some(photo) = &self.photo {
+            let (stand, lean) = self.rider_was;
+            (stance, self.session.stand, self.session.lean) = photo.posture.rider(stand, lean);
         }
         let (position, rotation, pose) =
             self.session
@@ -973,6 +987,7 @@ impl INode3D for RustineGame {
             crank_angle: self.session.crank_angle,
             wheel_angle: self.session.wheel_angle,
             stand: self.session.stand,
+            stance,
         };
         let braking = self.session.brake > 0.05;
         if let Some(body) = &mut self.body {
@@ -2165,6 +2180,7 @@ impl RustineGame {
         if let Some(look) = &mut self.inspection {
             look.playing = false;
         }
+        self.rider_was = (self.session.stand, self.session.lean);
         let (_, _, pose) = self.session.pose(Some(&route), true, self.world_seconds);
         let pivot = pose.position + Vec3::Y;
         let eye = self
@@ -2195,6 +2211,7 @@ impl RustineGame {
         if let Some(light) = &mut self.light {
             light.unphoto();
         }
+        (self.session.stand, self.session.lean) = self.rider_was;
         self.turning = false;
         self.since_painted = PAINT_EVERY_S;
     }

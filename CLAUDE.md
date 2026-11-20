@@ -340,8 +340,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   key), a lens of a chosen focal length and aperture focused on that
   point or as far as said, blurring as a thin lens would, the exposure,
   the hour, the weather and the season (the route's world made again
-  behind, in that season), the rider or not, the world standing still or
-  not; Enter takes the picture: rendered apart at one to three times the
+  behind, in that season), the rider or not, held as it was when the
+  mode began (still riding if it rode: nothing of the ride moves on) or
+  in a posture chosen (`photo::Posture`: a foot down, seated, out of the
+  saddle, standing beside the bike, holding it overhead; `rider.rs`'s
+  `Stance` and `posed`, where every part of a rider and its bike goes),
+  the world standing still or not; Enter takes the picture: rendered apart at one to three times the
   window, supersampled (never multisampled: the lens's blur reads the
   depth, and its blur, so many pixels, is scaled to the picture), nothing
   over it, saved as a PNG in the pictures' folder (`Rustine/`).

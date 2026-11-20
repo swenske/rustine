@@ -1,2 +1,1 @@
-Ein Fotomodus beim Ansehen einer Strecke (Taste P): freie Kamera, Brennweite, Blende und Schärfe, Uhrzeit, Wetter und Jahreszeit nach Wahl, PNG-Fotos bis zur dreifachen Bildschirmgröße.
-Behoben: Die Route des Crêtes und jede Runde, die auf einer zweispurigen Straße beginnt, lädt wieder.
+Fotomodus: Der Radfahrer bleibt, wie er war (weiter fahrend, wenn er fuhr), oder nimmt die gewählte Haltung ein: Fuß am Boden, im Sattel, im Wiegetritt, stehend mit dem Rad in der Hand oder mit dem Rad über dem Kopf.

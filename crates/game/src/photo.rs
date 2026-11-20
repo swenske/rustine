@@ -5,13 +5,15 @@
 //! chosen focal length and aperture, which focuses on that point (or as
 //! far as it is told) and blurs what is nearer and further as a lens of
 //! that aperture would; the hour, the weather and the season of the
-//! picture; and the picture taken, as large as the screen or larger, with
+//! picture, and how the rider stands in it (`Posture`); and the picture
+//! taken, as large as the screen or larger, with
 //! nothing over it. The game shell (`crates/godot`'s `photo.rs`) draws its
 //! panel, moves the camera and takes the picture.
 
 use glam::{Vec2, Vec3};
 
 use crate::clock::{Shown, local_offset_s, shown};
+use crate::rider::Stance;
 use crate::season::Season;
 use crate::weather::Kind;
 
@@ -59,6 +61,8 @@ pub enum Ask {
     Grid,
     /// The rider in the picture, or not.
     Rider,
+    /// How the rider stands in it.
+    Posture(Posture),
     /// The world standing still, or going on.
     Still,
     /// The camera back where it started.
@@ -95,6 +99,48 @@ pub enum Ask {
     Slide(f32, f32, f32),
 }
 
+/// How the rider is in the picture: as it was when the photo mode began
+/// (riding: as if still riding; stopped: a foot on the ground), or as
+/// chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Posture {
+    #[default]
+    AsItWas,
+    FootDown,
+    Seated,
+    Dancing,
+    /// Standing, holding the bike.
+    Beside,
+    /// Standing, the bike held up at arm's length.
+    Overhead,
+}
+
+/// The postures, as the panel offers them.
+pub const POSTURES: [Posture; 6] = [
+    Posture::AsItWas,
+    Posture::FootDown,
+    Posture::Seated,
+    Posture::Dancing,
+    Posture::Beside,
+    Posture::Overhead,
+];
+
+impl Posture {
+    /// The rider's stance, how far its foot is down (`rider::ease_stand`)
+    /// and how far it leans into the bend: from how far they were when
+    /// the photo mode began. Only a rider on its pedals leans so.
+    pub fn rider(self, stand: f32, lean: f32) -> (Stance, f32, f32) {
+        match self {
+            Posture::AsItWas => (Stance::Seated, stand, lean),
+            Posture::FootDown => (Stance::Seated, 1.0, 0.0),
+            Posture::Seated => (Stance::Seated, 0.0, lean),
+            Posture::Dancing => (Stance::Dancing, 0.0, lean),
+            Posture::Beside => (Stance::Beside, 0.0, 0.0),
+            Posture::Overhead => (Stance::Overhead, 0.0, 0.0),
+        }
+    }
+}
+
 /// How a lens of that aperture blurs: sharp from `near` to `far` metres
 /// (always sharp beyond, when `far` is none), blurring fully over `near_fade`
 /// metres nearer and `far_fade` further, as much as `amount` (Godot's
@@ -129,6 +175,7 @@ pub struct Photo {
     pub hud: bool,
     pub grid: bool,
     pub rider: bool,
+    pub posture: Posture,
     /// The world stands still: no time passes, nothing moves.
     pub still: bool,
     /// One of `SIZES`.
@@ -155,6 +202,7 @@ impl Photo {
             hud: true,
             grid: false,
             rider: true,
+            posture: Posture::AsItWas,
             still: true,
             size: FIRST_SIZE,
             start: (pivot, yaw, pitch, distance, focal_mm),
@@ -248,6 +296,7 @@ impl Photo {
             Ask::Hud => self.hud = !self.hud,
             Ask::Grid => self.grid = !self.grid,
             Ask::Rider => self.rider = !self.rider,
+            Ask::Posture(posture) => self.posture = posture,
             Ask::Still => self.still = !self.still,
             Ask::Reset => self.reset(),
             Ask::Aperture(at) => self.aperture = at.filter(|at| *at < APERTURES.len()),
@@ -383,7 +432,9 @@ pub fn file_name(route: &str, unix: i64) -> String {
 /// `zoom=notches`, `slide=right,ahead,up`, `focal=mm`, `aperture=f` or
 /// `none`, `focus=m` or `auto`, `exposure=ev`, `size=times`, `hour=h`,
 /// `weather=fine|hazy|overcast|fog|rain|snow`,
-/// `season=spring|summer|autumn|winter`, and `hud`, `grid`, `rider`,
+/// `season=spring|summer|autumn|winter`,
+/// `posture=now|foot|seated|dancing|beside|overhead`, and `hud`, `grid`,
+/// `rider`,
 /// `still`, `reset`, `take`: a picture made without a person at the
 /// keys.
 pub fn script(text: &str) -> Result<Vec<Ask>, String> {
@@ -464,6 +515,15 @@ pub fn script(text: &str) -> Result<Vec<Ask>, String> {
                 "winter" => Season::Winter,
                 _ => return Err(format!("no such season: {value}")),
             }),
+            "posture" => Ask::Posture(match value {
+                "now" => Posture::AsItWas,
+                "foot" => Posture::FootDown,
+                "seated" => Posture::Seated,
+                "dancing" => Posture::Dancing,
+                "beside" => Posture::Beside,
+                "overhead" => Posture::Overhead,
+                _ => return Err(format!("no such posture: {value}")),
+            }),
             "hud" => Ask::Hud,
             "grid" => Ask::Grid,
             "rider" => Ask::Rider,
@@ -491,6 +551,8 @@ mod tests {
         assert_eq!(photo.focus_m, Some(10.0));
         assert_eq!(photo.ask(Ask::Exposure(9.0)), None);
         assert_eq!(photo.exposure, EXPOSURE_EV);
+        assert_eq!(photo.ask(Ask::Posture(Posture::Overhead)), None);
+        assert_eq!(photo.posture, Posture::Overhead);
         for back in [
             Ask::Take,
             Ask::Toggle,
@@ -504,7 +566,39 @@ mod tests {
         assert_eq!(asks[3], Ask::Aperture(Some(2)));
         assert_eq!(asks[8], Ask::Size(2));
         assert!(script("weather=sunny").is_err());
+        assert_eq!(
+            script("posture=dancing").unwrap(),
+            [Ask::Posture(Posture::Dancing)]
+        );
+        assert!(script("posture=lying").is_err());
         assert!(script("turn=1").is_err());
+    }
+
+    #[test]
+    fn the_rider_stays_as_it_was_or_as_chosen() {
+        // Riding into a bend when the photo mode began: so it stays,
+        // unless it is to stand.
+        let (stand, lean) = (0.0, 0.3);
+        assert_eq!(
+            Posture::AsItWas.rider(stand, lean),
+            (Stance::Seated, 0.0, 0.3)
+        );
+        assert_eq!(
+            Posture::Dancing.rider(stand, lean),
+            (Stance::Dancing, 0.0, 0.3)
+        );
+        assert_eq!(
+            Posture::FootDown.rider(stand, lean),
+            (Stance::Seated, 1.0, 0.0)
+        );
+        assert_eq!(
+            Posture::Beside.rider(stand, lean),
+            (Stance::Beside, 0.0, 0.0)
+        );
+        // Stopped: a foot down, unless it is to ride.
+        assert_eq!(Posture::AsItWas.rider(1.0, 0.0), (Stance::Seated, 1.0, 0.0));
+        assert_eq!(Posture::Seated.rider(1.0, 0.0), (Stance::Seated, 0.0, 0.0));
+        assert_eq!(POSTURES.len(), 6);
     }
 
     #[test]
