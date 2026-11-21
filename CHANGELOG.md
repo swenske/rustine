@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.51.0...v0.51.1) (2026-11-21)
+
+### Bug Fixes
+
+* a mail's message lies on paper between the website's hills ([fe6694d](https://gitlab.sw-servers.net/swenske/rustine/commit/fe6694d07b6fcf0c39c312da94d9f185074f0de7))
+* the game no longer panics as it closes ([b0f2208](https://gitlab.sw-servers.net/swenske/rustine/commit/b0f2208de5a7809ecff30064f755d7f27f3ab650))
+
 ## [0.51.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.50.0...v0.51.0) (2026-11-21)
 
 ### Features
