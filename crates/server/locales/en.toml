@@ -229,6 +229,7 @@ account_email = "Your e-mail address. It serves to confirm your request for an a
 account_password = "A hash of your password (Argon2), which lets it be checked without being kept."
 account_message = "The word you wrote for the administrator when asking for your account, if any."
 account_look = "Your rider's colours, the country and region you give, the link to your Strava page and your profile picture if you give them (the game makes it a square picture, without what the photo says of itself, such as where it was taken), which the other members see on your card, and the language the server writes to you in. An administrator may take a picture away."
+account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. All of this is shown to you alone."
 connections = "Your connections"
 connections_sessions = "For each connection, a hash of its token and its date; a connection ends after 30 days."
 connections_log = "The server's log notes the IP address and the time of requests, for running it and keeping it safe."

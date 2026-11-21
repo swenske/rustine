@@ -22,7 +22,8 @@
 //! | POST   | `/admin/users/{id}/{approve,reject,disable,enable}` | – | [`AdminUser`] |
 //! | DELETE | `/admin/users/{id}`  | –                    | 204                    |
 //!
-//! A player's rides are in [`crate::activity`] (`/activities…`), where
+//! A player's rides are in [`crate::activity`] (`/activities…`), what
+//! they say of their fitness in [`crate::fitness`] (`/me/fitness…`), where
 //! they go on to in [`crate::connections`] (`/connections…`), riding
 //! together in [`crate::ride`] (`/ride/ws`), who follows whom and the
 //! bravos in [`crate::social`] (`/social…`).
@@ -114,6 +115,10 @@ pub struct ServerInfo {
     /// Strava, their card ([`UserInfo`], `crate::social::RiderCard`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub profiles: bool,
+    /// Whether it keeps riders' FTP and highest heart rate, and says what
+    /// their rides say of them (`crate::fitness`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fitness: bool,
 }
 
 /// What all the members of a server rode, added up.
@@ -311,6 +316,13 @@ pub struct UserInfo {
     /// [`RENAME_DAYS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rename_from: Option<i64>,
+    /// The year they were born and their sex ([`SEXES`]), once said: what
+    /// their highest heart rate and their VO2max are reckoned against.
+    /// For them alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_year: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sex: Option<String>,
 }
 
 /// A rider may choose another display name once in so many days.
@@ -320,6 +332,11 @@ pub const AVATAR_PX: u32 = 256;
 pub const MAX_AVATAR_BYTES: usize = 512 << 10;
 /// The longest a name, a region, may be, in characters.
 pub const MAX_NAME_CHARS: usize = 64;
+/// What a rider may say their sex is.
+pub const SEXES: [&str; 2] = ["female", "male"];
+/// A rider is this many years old at least, and at most, by the year they
+/// say they were born.
+pub const AGES: std::ops::RangeInclusive<i32> = 10..=100;
 
 /// The name others see, made of a person's names: `Léa M.`.
 pub fn short_name(first: &str, last: &str) -> String {
@@ -376,6 +393,12 @@ pub struct Profile {
     /// The language their mails are to be written in (`fr`, `en`, `de`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// The year they were born; 0, they no longer say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub birth_year: Option<u16>,
+    /// One of [`SEXES`]; empty, they no longer say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sex: Option<String>,
 }
 
 /// Answer to a successful setup or login.
@@ -465,6 +488,9 @@ pub enum ErrorCode {
     /// Not a picture a rider may have: a PNG of [`AVATAR_PX`] square at
     /// most.
     InvalidAvatar,
+    /// Not an FTP, a heart rate, a year of birth or a sex a rider may
+    /// have ([`crate::fitness`]).
+    InvalidFitness,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

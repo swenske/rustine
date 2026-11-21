@@ -141,6 +141,8 @@ impl Menus {
             region: Some(form.region.trim().to_string()),
             strava_url: Some(strava),
             lang: Some(language().code().to_string()),
+            birth_year: None,
+            sex: None,
         };
         let _ = config.save();
         let server = self.server.clone();

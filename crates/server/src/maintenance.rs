@@ -1,7 +1,8 @@
 //! Housekeeping while the server runs: expired sessions go, the
 //! database is copied once a day, the rides of older games go on the
-//! board of their route once it is shared, and what is new is mailed on
-//! Monday mornings (`news.rs`).
+//! board of their route once it is shared, what older rides say of their
+//! riders is worked out once, and what is new is mailed on Monday
+//! mornings (`news.rs`).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -52,6 +53,10 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     // Rides of older games whose route came to be shared since.
     if let Err(e) = crate::api::place_old_rides(state) {
         tracing::error!("old rides not put on their boards: {e:#}");
+    }
+    // Rides kept before the server said what they say of their riders.
+    if let Err(e) = crate::api::measure_old_rides(state) {
+        tracing::error!("what older rides say not worked out: {e:#}");
     }
     // What is new, on Monday mornings.
     match crate::news::run(state, now) {

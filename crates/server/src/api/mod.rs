@@ -10,6 +10,9 @@ mod connections;
 mod feedback;
 #[cfg(test)]
 mod feedback_flows;
+mod fitness;
+#[cfg(test)]
+mod fitness_flows;
 #[cfg(test)]
 mod flows;
 #[cfg(test)]
@@ -32,8 +35,8 @@ mod telemetry;
 #[cfg(test)]
 mod telemetry_flows;
 
-pub(crate) use activities::place_old_rides;
 pub(crate) use activities::read as read_activity;
+pub(crate) use activities::{measure_old_rides, place_old_rides};
 pub use register::UNVERIFIED_SECONDS;
 
 use axum::Router;
@@ -67,6 +70,8 @@ pub fn router() -> Router<AppState> {
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
+        .route("/me/fitness", get(fitness::get).put(fitness::set))
+        .route("/me/fitness/decline", post(fitness::decline))
         .route(
             "/me/avatar",
             put(account::put_avatar)

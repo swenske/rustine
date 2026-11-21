@@ -219,6 +219,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   newer server before it updates. `activity.rs` is a ride: its samples, a
   column each, one value a second, what they add up to (worked out by the
   server, never taken from a game) and what makes them a ride.
+  `fitness.rs` is what a rider's rides say of them (`Bests`: the best
+  power over durations from 5 s to an hour, on a trainer only, and the
+  highest heart rate held 5 s, its first minute left out; worked out by
+  whoever holds the samples) and their FTP and highest heart rate: an
+  effort of 8 to 60 minutes at `p` watts says an FTP of
+  `p × (t / 1 h)^0.0467` (95 % of twenty minutes, 91 % of eight), and
+  what the rides say is offered, never taken (`Fitness::of`: a rise as
+  soon as a ride shows it, a fall only from three hard rides, the heart
+  at 93 % of its highest, against an FTP six weeks old; an offer
+  declined comes again a month later, or further).
 - `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
   tokens are stored as SHA-256 hashes; the first account needs the one-time
   setup code printed in the log. It also serves the website from
@@ -327,6 +337,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and a member hears, in one mail, of those that came since they were
   last told (and since they joined), unless they said no. `/stats` adds
   up what all the members rode, for the game's home page.
+  `api/fitness.rs` keeps a rider's FTP and highest heart rate as they
+  take them (`fitness_marks`, the latest theirs, how and from which ride),
+  works out what each ride says of them when it comes (`activities.bests`;
+  older rides by the hourly housekeeping, `measure_old_rides`), offers
+  what the rides of 90 days say and remembers what was declined
+  (`fitness_declined`); with the year they were born and their sex (on
+  their profile), all for them alone (whole journeys in
+  `api/fitness_flows.rs`).
   `api/routes.rs` shares routes with the members
   (`rustine_net::routes`): an administrator sends a route file from the
   website's admin page, the server reads it as the game does

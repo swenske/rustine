@@ -365,6 +365,8 @@ mod tests {
             region: None,
             strava_url: None,
             avatar: None,
+            birth_year: None,
+            sex: None,
         }
     }
 

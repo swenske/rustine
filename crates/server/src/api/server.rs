@@ -36,6 +36,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         telemetry: true,
         stats: true,
         profiles: true,
+        fitness: true,
     }))
 }
 

@@ -235,6 +235,7 @@ account_email = "Ton adresse e-mail. Elle sert à confirmer ta demande de compte
 account_password = "Une empreinte de ton mot de passe (Argon2), qui permet de le vérifier sans le conserver."
 account_message = "Le mot que tu as écrit pour l'administrateur en demandant ton compte, s'il y en a un."
 account_look = "Les couleurs de ton coureur, le pays et la région que tu indiques, le lien vers ta page Strava et ta photo de profil si tu en donnes (le jeu en fait une image carrée, sans ce que la photo dit d'elle-même, comme l'endroit où elle a été prise), que les autres membres voient sur ta fiche, et la langue dans laquelle le serveur t'écrit. Un administrateur peut retirer une photo."
+account_fitness = "Si tu les indiques, ton année de naissance, ton sexe, ta FTP et ta fréquence cardiaque maximale, avec leur historique (quand et comment tu les as donnés). Le serveur tire aussi de chacune de tes sorties ses meilleurs efforts : sa meilleure puissance sur quelques durées, de 5 secondes à une heure, et la plus haute fréquence cardiaque tenue. Il s'en sert pour te proposer ta FTP et ta fréquence cardiaque maximale, et garde celles que tu as refusées pour ne pas te les reproposer aussitôt. Tout cela n'est montré qu'à toi."
 connections = "Tes connexions"
 connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa date ; une connexion s'éteint au bout de 30 jours."
 connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, pour son exploitation et sa sécurité."

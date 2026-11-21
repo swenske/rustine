@@ -125,6 +125,35 @@ pub async fn place_old_rides_now(state: &AppState) {
     }
 }
 
+/// Rides kept before the server worked out what a ride says of its
+/// rider (`rustine_net::fitness`) get it, a few at a time. Says how many.
+pub fn measure_old_rides(state: &AppState) -> anyhow::Result<usize> {
+    const AT_ONCE: i64 = 100;
+    let mut measured = 0;
+    loop {
+        let waiting = db::unmeasured_rides(&state.db(), AT_ONCE)?;
+        if waiting.is_empty() {
+            break;
+        }
+        for (id, source) in waiting {
+            let (format, data) = db::samples_of(&state.db(), id)?;
+            // Samples that do not read say nothing, and are not read again.
+            let bests = expand(format, &data)
+                .map(|samples| samples.bests(source))
+                .unwrap_or_else(|e| {
+                    tracing::warn!(id, "a ride's samples do not read: {e:#}");
+                    Default::default()
+                });
+            db::set_bests(&state.db(), id, &bests)?;
+            measured += 1;
+        }
+    }
+    if measured > 0 {
+        tracing::info!(measured, "what older rides say of their riders worked out");
+    }
+    Ok(measured)
+}
+
 /// Who lost a first place to `rider`: whoever held one (over 90 days,
 /// since the beginning) that `rider` holds now; each once.
 fn firsts_taken(before: [Option<i64>; 2], after: [Option<i64>; 2], rider: i64) -> Vec<i64> {
@@ -186,10 +215,11 @@ pub async fn create(
     }
     // Adding up and compressing a long ride takes a moment: not on a
     // thread that serves others, and not while holding the database.
-    let (ride, totals, lapped, data) = tokio::task::spawn_blocking(move || {
+    let (ride, totals, lapped, bests, data) = tokio::task::spawn_blocking(move || {
         let totals = ride.samples.totals();
         let lapped = lapped(&ride);
-        compress(&ride.samples).map(|data| (ride, totals, lapped, data))
+        let bests = ride.samples.bests(ride.source);
+        compress(&ride.samples).map(|data| (ride, totals, lapped, bests, data))
     })
     .await
     .map_err(anyhow::Error::from)??;
@@ -203,7 +233,7 @@ pub async fn create(
         (Some(room), Some(_)) => Some(db::leaders(&conn, room, db::now())?),
         _ => None,
     };
-    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &data)?;
+    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &bests, &data)?;
     if let (Some(before), Some(room), Some(route)) = (held, &lapped.room, ride.route.as_deref()) {
         let after = db::leaders(&conn, room, db::now())?;
         for lost in firsts_taken(before, after, auth.user.id) {

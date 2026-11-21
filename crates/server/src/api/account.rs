@@ -6,8 +6,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use rustine_i18n::Lang;
 use rustine_net::api::{
-    AVATAR_PX, DeleteAccount, EmailChange, ErrorCode, MAX_AVATAR_BYTES, MAX_NAME_CHARS,
-    PasswordChange, Profile, UserInfo, short_name, strava_athlete,
+    AGES, AVATAR_PX, DeleteAccount, EmailChange, ErrorCode, MAX_AVATAR_BYTES, MAX_NAME_CHARS,
+    PasswordChange, Profile, SEXES, UserInfo, short_name, strava_athlete,
 };
 use rustine_net::countries::is_country;
 
@@ -29,9 +29,10 @@ fn invalid_profile(what: &str) -> ApiError {
 
 /// Changes how others see the player: their name (once a month), their
 /// rider's colours, their country, where they ride and their page at
-/// Strava (an empty one: they no longer say); and what only they and the
-/// administrators read: their names, the language of their mails. All
-/// of it is checked before any of it is kept.
+/// Strava (an empty one: they no longer say); what only they and the
+/// administrators read: their names, the language of their mails; and
+/// what only they read: the year they were born and their sex. All of it
+/// is checked before any of it is kept.
 pub async fn update_profile(
     State(state): State<AppState>,
     auth: Auth,
@@ -63,6 +64,28 @@ pub async fn update_profile(
         .map(|code| Lang::from_tag(code).ok_or_else(|| invalid_profile("not a language")))
         .transpose()?;
     let now = db::now();
+    let birth_year = match req.birth_year {
+        None => None,
+        Some(0) => Some(None),
+        Some(year) if AGES.contains(&(this_year(now) - i32::from(year))) => Some(Some(year)),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                ErrorCode::InvalidFitness,
+                "not a year a rider was born",
+            ));
+        }
+    };
+    let sex = match req.sex.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(sex) if SEXES.contains(&sex) => Some(Some(sex)),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                ErrorCode::InvalidFitness,
+                "not a sex a rider may say",
+            ));
+        }
+    };
     let renamed = clean(req.display_name.as_deref(), MAX_NAME_CHARS)
         .filter(|name| *name != auth.user.display_name);
     if renamed.is_some() && auth.user.rename_from(now).is_some() {
@@ -114,8 +137,20 @@ pub async fn update_profile(
     if let Some(appearance) = &req.appearance {
         db::set_appearance(&conn, id, appearance)?;
     }
+    if let Some(year) = birth_year {
+        db::set_birth_year(&conn, id, year)?;
+    }
+    if let Some(sex) = sex {
+        db::set_sex(&conn, id, sex)?;
+    }
     let user = db::user_by_id(&conn, auth.user.id)?.ok_or_else(ApiError::not_logged_in)?;
     Ok(Json(user.info()))
+}
+
+/// The year it is at `now` (Unix time), give or take the last hours of
+/// a year.
+fn this_year(now: i64) -> i32 {
+    1970 + (now / 31_556_952) as i32
 }
 
 /// The player's picture: a PNG of `AVATAR_PX` square at most, which the

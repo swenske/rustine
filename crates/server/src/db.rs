@@ -12,6 +12,7 @@ use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, Report, ReportKind};
+use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
 use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
@@ -357,6 +358,34 @@ const MIGRATIONS: &[&str] = &[
         at      INTEGER NOT NULL
     );
 ",
+    // A rider's fitness (`rustine_net::fitness`), for them alone: the
+    // year they were born and their sex; what each ride says of them
+    // (`bests`, JSON, NULL until worked out from its samples); the FTP
+    // and highest heart rate they took, each with when and how (the
+    // latest is theirs); the offers they said no to, the last of each
+    // kind.
+    r"
+    ALTER TABLE users ADD COLUMN birth_year INTEGER;
+    ALTER TABLE users ADD COLUMN sex TEXT;
+    ALTER TABLE activities ADD COLUMN bests TEXT;
+    CREATE TABLE fitness_marks (
+        id          INTEGER PRIMARY KEY,
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,
+        value       INTEGER NOT NULL,
+        at          INTEGER NOT NULL,
+        how         TEXT NOT NULL,
+        activity_id INTEGER REFERENCES activities(id) ON DELETE SET NULL
+    );
+    CREATE INDEX fitness_marks_user ON fitness_marks(user_id, at, id);
+    CREATE TABLE fitness_declined (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind    TEXT NOT NULL,
+        value   INTEGER NOT NULL,
+        at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, kind)
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,6 +412,8 @@ pub struct User {
     pub strava_url: Option<String>,
     /// When their picture was last changed, if they have one.
     pub avatar: Option<i64>,
+    pub birth_year: Option<u16>,
+    pub sex: Option<String>,
 }
 
 impl User {
@@ -402,6 +433,8 @@ impl User {
             avatar: self.avatar,
             lang: self.lang.map(|lang| lang.code().to_string()),
             rename_from: self.rename_from(now()),
+            birth_year: self.birth_year,
+            sex: self.sex.clone(),
         }
     }
 
@@ -464,10 +497,10 @@ fn parse_state(text: &str) -> AccountState {
 }
 
 /// How many columns `USER_COLUMNS` names: where what a query adds starts.
-const USER_COLUMN_COUNT: usize = 15;
+const USER_COLUMN_COUNT: usize = 17;
 const USER_COLUMNS: &str = "u.id, u.username, u.display_name, u.is_admin, u.email, u.state, \
      u.appearance, u.lang, u.country, u.first_name, u.last_name, u.named_at, u.region, \
-     u.strava_url, (SELECT at FROM avatars WHERE user_id = u.id)";
+     u.strava_url, (SELECT at FROM avatars WHERE user_id = u.id), u.birth_year, u.sex";
 
 fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
     Ok(User {
@@ -489,6 +522,8 @@ fn user_from(row: &Row<'_>) -> rusqlite::Result<User> {
         region: row.get(12)?,
         strava_url: row.get(13)?,
         avatar: row.get(14)?,
+        birth_year: row.get(15)?,
+        sex: row.get(16)?,
     })
 }
 
@@ -624,6 +659,8 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
         region: None,
         strava_url: None,
         avatar: None,
+        birth_year: None,
+        sex: None,
     })
 }
 
@@ -717,6 +754,21 @@ pub fn set_region(conn: &Connection, id: i64, region: Option<&str>) -> Result<()
         "UPDATE users SET region = ?2 WHERE id = ?1",
         params![id, region],
     )?;
+    Ok(())
+}
+
+/// The year a user was born; none, they no longer say.
+pub fn set_birth_year(conn: &Connection, id: i64, year: Option<u16>) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET birth_year = ?2 WHERE id = ?1",
+        params![id, year],
+    )?;
+    Ok(())
+}
+
+/// A user's sex; none, they no longer say.
+pub fn set_sex(conn: &Connection, id: i64, sex: Option<&str>) -> Result<()> {
+    conn.execute("UPDATE users SET sex = ?2 WHERE id = ?1", params![id, sex])?;
     Ok(())
 }
 
@@ -1525,13 +1577,14 @@ pub struct Lapped {
 }
 
 /// Keeps a ride: what it adds up to, its route's room and its best lap,
-/// and its samples as `data`.
+/// what it says of its rider, and its samples as `data`.
 pub fn keep_activity(
     conn: &Connection,
     user_id: i64,
     ride: &NewActivity,
     totals: &Totals,
     lapped: &Lapped,
+    bests: &Bests,
     data: &[u8],
 ) -> Result<ActivitySummary> {
     let tx = conn.unchecked_transaction()?;
@@ -1539,9 +1592,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s) \
+         room, best_s, bests) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22)",
+         ?18, ?19, ?20, ?21, ?22, ?23)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -1565,6 +1618,7 @@ pub fn keep_activity(
             now(),
             lapped.room,
             lapped.best_s,
+            serde_json::to_string(bests)?,
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -1677,6 +1731,106 @@ pub fn activity(
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     Ok(Some((summary, format, data)))
+}
+
+/// Rides kept before the server worked out what they say of their
+/// rider: at most `limit`, each with where its power came from.
+pub fn unmeasured_rides(conn: &Connection, limit: i64) -> Result<Vec<(i64, Source)>> {
+    let mut query =
+        conn.prepare("SELECT id, source FROM activities WHERE bests IS NULL ORDER BY id LIMIT ?1")?;
+    let rows = query.query_map([limit], |r| {
+        Ok((r.get(0)?, Source::from_text(&r.get::<_, String>(1)?)))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps what a ride says of its rider.
+pub fn set_bests(conn: &Connection, id: i64, bests: &Bests) -> Result<()> {
+    conn.execute(
+        "UPDATE activities SET bests = ?2 WHERE id = ?1",
+        params![id, serde_json::to_string(bests)?],
+    )?;
+    Ok(())
+}
+
+/// What a rider's rides started at `since` or later say of them.
+pub fn rides_said(conn: &Connection, user_id: i64, since: i64) -> Result<Vec<Ridden>> {
+    let mut query = conn.prepare(
+        "SELECT id, started_at, bests FROM activities \
+         WHERE user_id = ?1 AND started_at >= ?2 AND bests IS NOT NULL",
+    )?;
+    let rows = query.query_map(params![user_id, since], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?))
+    })?;
+    let mut rides = Vec::new();
+    for row in rows {
+        let (id, at, json) = row?;
+        // What does not read says nothing.
+        if let Ok(bests) = serde_json::from_str(&json) {
+            rides.push(Ridden { id, at, bests });
+        }
+    }
+    Ok(rides)
+}
+
+/// The FTP and highest heart rates a rider took, in the order they took
+/// them.
+pub fn fitness_marks(conn: &Connection, user_id: i64) -> Result<Vec<Mark>> {
+    let mut query = conn.prepare(
+        "SELECT kind, value, at, how, activity_id FROM fitness_marks \
+         WHERE user_id = ?1 ORDER BY at, id",
+    )?;
+    let rows = query.query_map([user_id], |r| {
+        Ok(Mark {
+            kind: Kind::from_text(&r.get::<_, String>(0)?),
+            value: r.get(1)?,
+            at: r.get(2)?,
+            how: How::from_text(&r.get::<_, String>(3)?),
+            ride: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A value a rider takes.
+pub fn add_mark(conn: &Connection, user_id: i64, mark: &Mark) -> Result<()> {
+    conn.execute(
+        "INSERT INTO fitness_marks (user_id, kind, value, at, how, activity_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            user_id,
+            mark.kind.as_str(),
+            mark.value,
+            mark.at,
+            mark.how.as_str(),
+            mark.ride
+        ],
+    )?;
+    Ok(())
+}
+
+/// The last offer of each kind a rider said no to.
+pub fn declined(conn: &Connection, user_id: i64) -> Result<Vec<Declined>> {
+    let mut query =
+        conn.prepare("SELECT kind, value, at FROM fitness_declined WHERE user_id = ?1")?;
+    let rows = query.query_map([user_id], |r| {
+        Ok(Declined {
+            kind: Kind::from_text(&r.get::<_, String>(0)?),
+            value: r.get(1)?,
+            at: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A rider says no to an offer: the last of its kind.
+pub fn decline(conn: &Connection, user_id: i64, kind: Kind, value: u16, at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO fitness_declined (user_id, kind, value, at) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT(user_id, kind) DO UPDATE SET value = excluded.value, at = excluded.at",
+        params![user_id, kind.as_str(), value, at],
+    )?;
+    Ok(())
 }
 
 /// Forgets a ride of a rider's. False when there was none.
