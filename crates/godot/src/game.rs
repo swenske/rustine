@@ -74,6 +74,7 @@ use tracing::{debug, info, warn};
 
 use crate::convert::{quaternion, vector};
 use crate::course::{Course, Placing};
+use crate::fps::FpsView;
 use crate::hud::HudView;
 use crate::lap_board::BoardView;
 use crate::life::{Eye, Life, Models};
@@ -205,6 +206,8 @@ pub struct RustineGame {
     pointer_hidden: bool,
     /// The graphics card, as its driver names it.
     gpu: String,
+    /// The frames a second, in a corner, when the settings say so.
+    fps: Option<FpsView>,
     /// The photo mode of a route looked over, while it is on, its panel,
     /// what was asked of it since the last frame, what it last said, and
     /// a picture on its way (`photo.rs`).
@@ -317,6 +320,7 @@ impl INode3D for RustineGame {
             mouse_at: 0.0,
             pointer_hidden: false,
             gpu: String::new(),
+            fps: None,
             photo: None,
             photo_view: None,
             photo_asks: Vec::new(),
@@ -450,6 +454,9 @@ impl INode3D for RustineGame {
         let view = MenusView::new();
         self.base_mut().add_child(&view.layer);
         self.view = Some(view);
+        let fps = FpsView::new(&self.gpu);
+        self.base_mut().add_child(&fps.layer);
+        self.fps = Some(fps);
 
         // The routes of this computer, then the server's kept here.
         if let Some(dir) = roads::routes_dir() {
@@ -1331,6 +1338,10 @@ impl INode3D for RustineGame {
                 now: rustine_game::clock::now(),
             };
             view.show(&context, size);
+        }
+        if let Some(fps) = &mut self.fps {
+            let shown = self.config.video.fps && !self.args.clean;
+            fps.show(shown, riding, size, delta as f32);
         }
         self.show_photo();
 

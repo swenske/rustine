@@ -164,6 +164,7 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
     put("video.ambient_occlusion", on(video.ambient_occlusion));
     put("video.light_shafts", on(video.light_shafts));
     put("video.fine_shadows", on(video.fine_shadows));
+    put("video.fps", on(video.fps));
     put("trainer.resistance", on(trainer.resistance));
     put("trainer.difficulty", trainer.difficulty_pct.to_string());
     put("trainer.brakes", on(trainer.brakes));

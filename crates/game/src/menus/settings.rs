@@ -170,6 +170,8 @@ pub enum Change {
     FineShadows(bool),
     Sharpening(bool),
     Bloom(bool),
+    /// The frames a second, in a corner.
+    Fps(bool),
     StartHour(f32),
     TimePasses(bool),
     Weather(WeatherChoice),
@@ -196,6 +198,7 @@ impl Change {
             Self::FineShadows(on) => video.fine_shadows = on,
             Self::Sharpening(on) => video.sharpening = on,
             Self::Bloom(on) => video.bloom = on,
+            Self::Fps(on) => video.fps = on,
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
             Self::Weather(choice) => config.ambiance.weather = choice,
@@ -210,7 +213,8 @@ impl Change {
     pub fn video(self) -> bool {
         !matches!(
             self,
-            Self::StartHour(_)
+            Self::Fps(_)
+                | Self::StartHour(_)
                 | Self::TimePasses(_)
                 | Self::Weather(_)
                 | Self::Season(_)
@@ -401,7 +405,10 @@ mod tests {
         Change::Size(Some((1280, 720))).apply(&mut config);
         Change::Weather(WeatherChoice::Rain).apply(&mut config);
         Change::Season(SeasonChoice::Autumn).apply(&mut config);
+        Change::Fps(true).apply(&mut config);
         assert!(!config.trainer.resistance && config.low_graphics);
+        // The frames counted change nothing of the picture.
+        assert!(config.video.fps && !Change::Fps(false).video());
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);

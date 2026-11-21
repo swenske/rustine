@@ -177,6 +177,16 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             let mut vsync = tick(t("video.vsync"), video.vsync, true, actions, Change::Vsync);
             vsync.set_tooltip_text(t("video.vsync_hint"));
             b.add_child(&vsync);
+            let mut r = row();
+            let mut fps = tick(t("video.fps"), video.fps, true, actions, Change::Fps);
+            fps.set_tooltip_text(t("video.fps_hint"));
+            r.add_child(&fps);
+            if news::is_new(config, news::FPS) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             title(b, t("video.picture"));
             let low = config.low_graphics || context.low_forced;
             b.add_child(&tick(

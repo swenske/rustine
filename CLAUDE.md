@@ -509,7 +509,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on the computer, reached from the bar of an account's pages and the
   foot of the other screens), which the
   window and the picture follow at once (`picture::Picture` says what of
-  them holds, the light mode first), and the trainer's (its resistance,
+  them holds, the light mode first; "Show FPS", `Video::fps`, puts the
+  frames a second and the graphics card in a corner over everything,
+  top left in a ride and bottom left in the menus, `crates/godot`'s
+  `fps.rs`), and the trainer's (its resistance,
   how much of the grade, and whether the Ride's paddles brake: on at
   first, `config::Trainer::brakes`). A new setting is
   a field whose default is what a first start has; a file written by an

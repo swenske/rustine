@@ -53,9 +53,16 @@ pub const TELEMETRY: New = New {
     tab: Some(Tab::Privacy),
 };
 
+/// The frames a second shown in a corner, on the video page (0.52).
+pub const FPS: New = New {
+    key: "fps",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 5] = [COUNTRY, COMMUNITY, BRAKES, ROUTE_BOARDS, TELEMETRY];
+pub const NEWS: [New; 6] = [COUNTRY, COMMUNITY, BRAKES, ROUTE_BOARDS, TELEMETRY, FPS];
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {
@@ -120,10 +127,12 @@ mod tests {
         assert!(!is_new(&config, COUNTRY) && is_new(&config, COMMUNITY));
         assert!(!seen_on(&mut config, Screen::Profile, None));
         // The brakes are new on the settings and their trainer's page;
-        // leaving another page leaves them new, leaving that one sees them.
+        // leaving another page (the video's, whose frames counted it
+        // sees) leaves them new, leaving that one sees them.
         assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Trainer));
-        assert!(!on_page(&config, Tab::Video));
-        assert!(!seen_on(&mut config, Screen::Settings, Some(Tab::Video)));
+        assert!(on_page(&config, Tab::Video));
+        assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Video)));
+        assert!(!on_page(&config, Tab::Video) && !is_new(&config, FPS));
         assert!(is_new(&config, BRAKES));
         assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Trainer)));
         assert!(!on_page(&config, Tab::Trainer));

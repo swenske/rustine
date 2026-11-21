@@ -88,6 +88,9 @@ pub struct Video {
     pub light_shafts: bool,
     /// Shadows drawn finer.
     pub fine_shadows: bool,
+    /// The frames drawn a second, in a corner, with the graphics card
+    /// that draws them.
+    pub fps: bool,
 }
 
 impl Default for Video {
@@ -104,6 +107,7 @@ impl Default for Video {
             ambient_occlusion: true,
             light_shafts: true,
             fine_shadows: true,
+            fps: false,
         }
     }
 }
@@ -370,16 +374,19 @@ mod tests {
         let video = Video::default();
         assert!(video.fullscreen && video.size.is_none() && video.vsync);
         assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
+        // No frames counted in a corner.
+        assert!(!video.fps);
     }
 
     #[test]
     fn what_a_file_says_of_the_video_is_kept_and_the_rest_is_a_first_starts() {
         let config: Config = serde_json::from_str(
-            r#"{"video":{"fullscreen":true,"size":[1920,1080],"anti_aliasing":"multisample","bokeh":false}}"#,
+            r#"{"video":{"fullscreen":true,"size":[1920,1080],"anti_aliasing":"multisample","bokeh":false,"fps":true}}"#,
         )
         .unwrap();
         let video = config.video;
         assert!(video.fullscreen && !video.bokeh && video.ambient_occlusion);
+        assert!(video.fps);
         assert_eq!(video.size, Some((1920, 1080)));
         assert_eq!(video.anti_aliasing, AntiAliasing::Multisample);
         // It comes back as it was written.

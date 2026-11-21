@@ -609,6 +609,9 @@ fn footer(frame: &mut Frame, context: &Context, actions: &Actions, settings_in_b
             Action::Settings(Tab::Video),
         );
         l.set_tooltip_text(t("footer.video_hint"));
+        if rustine_game::news::on_page(context.config, Tab::Video) {
+            pin_badge(&mut l, None);
+        }
         f.add_child(&l);
     }
     if !settings_in_bar && !on(Tab::Trainer) {
