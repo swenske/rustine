@@ -123,6 +123,9 @@ pub struct Hud {
     pub brake: Option<String>,
     /// Where a warm-up stands (the game's to say).
     pub warm_up: Option<String>,
+    /// Where the FTP test stands, what it asks (`ftp_test.rs`; the game's
+    /// to say).
+    pub test: Option<String>,
     /// Where the route is looked over from, and how it plays
     /// ([`Hud::inspecting`]).
     pub inspect: Option<String>,
@@ -249,6 +252,7 @@ impl Hud {
             },
             brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
             warm_up: None,
+            test: None,
             inspect: None,
             others: others(session, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())

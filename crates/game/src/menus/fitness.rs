@@ -39,6 +39,8 @@ pub struct Page {
     pub sex: Option<String>,
     /// What the rides say has changed, over the page.
     pub offered: Option<Offer>,
+    /// What a test said, over the page, before anything else.
+    pub tested: Option<crate::ftp_test::Outcome>,
     /// The offers shown this session: not again.
     shown: Vec<(Kind, u16)>,
 }
@@ -129,7 +131,8 @@ impl Menus {
             }
         };
         keep_zones(config, &fitness);
-        if after_ride && self.fitness.offered.is_none() {
+        // A test's word goes first, and says what the same ride would.
+        if after_ride && self.fitness.offered.is_none() && self.fitness.tested.is_none() {
             let shown = &self.fitness.shown;
             self.fitness.offered = fitness
                 .offers
@@ -337,6 +340,35 @@ impl Menus {
         self.fitness.offered = None;
     }
 
+    /// A test was ridden to its end, and kept: what it says is offered, on
+    /// a server that keeps it; what the same ride says, not again.
+    pub fn test_done(&mut self, outcome: crate::ftp_test::Outcome) {
+        if !self.takes_fitness() || !outcome.real {
+            return;
+        }
+        self.fitness.tested = Some(outcome);
+        self.fitness.shown.push((Kind::Ftp, outcome.ftp_w));
+    }
+
+    /// The rider keeps what the test said.
+    pub fn take_test(&mut self, token: Option<String>) {
+        let (Some(outcome), Some(token)) = (self.fitness.tested.take(), token) else {
+            return;
+        };
+        let set = SetFitness {
+            ftp_w: Some(outcome.ftp_w),
+            how: How::Test,
+            ..SetFitness::default()
+        };
+        let server = self.server.clone();
+        self.run(move || Reply::Fitness(Client::new(&server).set_fitness(&token, &set), false));
+    }
+
+    /// What the test said goes (Escape, B, or no).
+    pub fn put_off_test(&mut self) {
+        self.fitness.tested = None;
+    }
+
     /// The VO2max the best five minutes of 90 days say, mL/kg/min, for the
     /// weight kept on this computer.
     pub fn vo2max(&self, weight_kg: Option<f32>) -> Option<f32> {
@@ -458,6 +490,35 @@ mod tests {
         m.put_off_offer();
         m.fitness_came(Ok(fitness), true, &mut config);
         assert_eq!(m.fitness.offered, None);
+    }
+
+    #[test]
+    fn a_test_ridden_goes_first_and_its_ride_offers_nothing_more() {
+        let mut m = menus();
+        let mut config = Config::default();
+        let outcome = crate::ftp_test::Outcome {
+            ftp_w: 266,
+            mean_w: 280,
+            real: true,
+        };
+        m.test_done(outcome);
+        assert_eq!(m.fitness.tested, Some(outcome));
+        let fitness = Fitness {
+            ftp: Some(mark(Kind::Ftp, 250, NOW - 86_400)),
+            offers: vec![offer(Kind::Ftp, 266, 250)],
+            ..Fitness::default()
+        };
+        m.fitness_came(Ok(fitness.clone()), true, &mut config);
+        assert_eq!(m.fitness.offered, None);
+        m.put_off_test();
+        m.fitness_came(Ok(fitness), true, &mut config);
+        assert_eq!(m.fitness.offered, None);
+        // Power made up says nothing.
+        m.test_done(crate::ftp_test::Outcome {
+            real: false,
+            ..outcome
+        });
+        assert_eq!(m.fitness.tested, None);
     }
 
     #[test]

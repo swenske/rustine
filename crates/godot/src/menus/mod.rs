@@ -148,6 +148,11 @@ pub enum Action {
     TakeOffer,
     DeclineOffer,
     PutOffOffer,
+    /// The FTP test on the Col du Lurenberg: whole, or without its
+    /// warm-up; what it said kept, or not.
+    FitnessTest(bool),
+    TakeTest,
+    PutOffTest,
     /// A rider's card, over the page; closed; their page at Strava.
     Card(String),
     CloseCard,

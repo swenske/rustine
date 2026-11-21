@@ -325,8 +325,8 @@ impl Context<'_> {
                 self.now / 86_400,
             );
         }
-        // What the rides offer, over the page.
-        s += &format!("|{:?}", m.fitness.offered);
+        // What the rides offer, or a test said, over the page.
+        s += &format!("|{:?}|{:?}", m.fitness.offered, m.fitness.tested);
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {
                 Some(list) => {

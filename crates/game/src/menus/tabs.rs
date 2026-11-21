@@ -113,6 +113,10 @@ impl Menus {
             self.close_card();
             return Back::Done;
         }
+        if self.fitness.tested.is_some() && self.screen != Screen::Ride {
+            self.put_off_test();
+            return Back::Done;
+        }
         if self.fitness.offered.is_some() && self.screen != Screen::Ride {
             self.put_off_offer();
             return Back::Done;

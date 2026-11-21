@@ -45,7 +45,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Unicode CLDR's, written by `scripts/make-countries.py` (on the box,
   Babel): never by hand; their licence goes with the notices.
 - `crates/world`: routes (a real road, its relief and its landscape): the
-  file format and what reads it, no I/O and no engine. Route files are
+  file format and what reads it, no I/O and no engine. One is made in
+  code: `listenbourg.rs`, the Col du Lurenberg, in Listenbourg beside the
+  velodrome, a road that only climbs (25 km at a steady 5 %, but for the
+  village at its foot) up a mountainside in traverses and hairpins, the
+  ground made to the road's heights and benched under it as the importer
+  benches it (tested: the grade, no descent, no ground over the road); the
+  same file every time, its `VERSION` changed with what it makes. The
+  other route files are
   made by `scripts/import-route.py` from a GPX track and public data (one
   class per country, `France` and `Spain`, hands the same things to a
   common pipeline: a change to the pipeline must leave a French route
@@ -437,6 +444,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the computer too (`Config::zones`): the HUD colours the power (its
   last seconds', `RideSession::power_smooth_w`) and the heart by their
   zone, offline as well.
+  `ftp_test.rs` is the FTP test (Allen and Coggan's: twenty minutes of
+  warm-up with three spun fast, five all out, ten easy, twenty as hard as
+  can be held, ten to cool down; or the twenty after ten easy): its
+  phases go by the ride's clock, the HUD says what each asks (`Hud::test`)
+  and the twenty minutes' power, and their 95 % is offered as the FTP once
+  the ride is kept (`menus/fitness.rs`, before anything the ride offers).
+  It is ridden from the fitness page on the Col du Lurenberg, which
+  `listenbourg.rs` writes once into the data directory (`generated/`) and
+  lists with the routes of Listenbourg; nothing more is written to the
+  trainer than on any road. `--demo --route col-du-lurenberg-1
+  --fitness-test --fitness-test-at S` shows it.
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes

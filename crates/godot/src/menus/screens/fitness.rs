@@ -251,6 +251,34 @@ pub fn fitness(context: &Context, actions: &Actions) -> Shell {
         _ => {}
     }
     muted(b, t("fitness.ftp_hint"));
+    // The test, on the col, where it is on this computer.
+    if context
+        .found
+        .iter()
+        .any(|route| route.name == rustine_world::listenbourg::NAME)
+    {
+        let mut r = row();
+        r.add_child(&keyed(
+            primary(
+                t("fitness.test_whole"),
+                !busy,
+                actions,
+                Action::FitnessTest(true),
+            ),
+            "test_whole",
+        ));
+        r.add_child(&keyed(
+            button(
+                t("fitness.test_short"),
+                !busy,
+                actions,
+                Action::FitnessTest(false),
+            ),
+            "test_short",
+        ));
+        b.add_child(&r);
+        muted(b, t("fitness.test_hint"));
+    }
     match got.and_then(|f| f.ftp_estimate) {
         Some(estimate) => {
             let words = tr!(
@@ -397,6 +425,34 @@ pub fn fitness(context: &Context, actions: &Actions) -> Shell {
 /// leave for later.
 pub fn offered(context: &Context, actions: &Actions) -> Option<Panel> {
     let m = context.menus;
+    if let Some(outcome) = m.fitness.tested {
+        let mut panel = Panel::new(t("offer.title"), "");
+        let b = &mut panel.body;
+        b.add_child(&strong(
+            &format!("{} W", outcome.ftp_w),
+            34,
+            zones_colour_of_ftp(),
+        ));
+        b.add_child(&super::super::ui::text(
+            &tr!("offer.test", mean = outcome.mean_w, ftp = outcome.ftp_w),
+            18,
+            TEXT,
+        ));
+        let busy = m.busy();
+        b.add_child(&primary(
+            t("offer.save_test"),
+            !busy,
+            actions,
+            Action::TakeTest,
+        ));
+        b.add_child(&button(
+            t("offer.decline"),
+            !busy,
+            actions,
+            Action::PutOffTest,
+        ));
+        return Some(panel);
+    }
     let offer = m.fitness.offered?;
     let day = day_of(offer.at, None);
     let words = match (offer.kind, offer.falls()) {

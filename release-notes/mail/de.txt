@@ -1,3 +1,5 @@
+🗺️ Neu in Listenbourg, der Col du Lurenberg: 25 km Kehren mit gleichmäßigen 5 %, vom Dorf Lurenbach bis zur Hütte am Pass auf 1616 m.
 🚴 Beim Fahren nehmen deine Watt die Farbe ihrer Leistungszone an (7 Zonen, von Regeneration bis Sprint) und deine Herzschläge die ihrer Herzfrequenzzone (5 Zonen).
+🚴 Der FTP-Test von Allen und Coggan, im HUD am Col geführt: Aufwärmen, 5 Minuten Vollgas, dann 20 Minuten so hart wie möglich; am Ende schlägt das Spiel vor, deine FTP zu speichern (95 % dieser 20 Minuten).
 📊 In deinem Profil „Deine Form“: deine FTP und maximale Herzfrequenz, selbst anzugeben oder aus deinen Fahrten (oder deinem Alter) zu übernehmen, mit deinen Zonen und dem Verlauf deiner FTP. Zeigt eine Fahrt Besseres, schlägt das Spiel vor, sie zu aktualisieren.
 📊 Eine VO2max, geschätzt aus deiner besten Leistung über 5 Minuten und deinem Gewicht, verglichen mit Radfahrern deines Alters und Geschlechts.

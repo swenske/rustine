@@ -710,6 +710,9 @@ vo2max_none = "Dafür braucht es eine volle Anstrengung von 5 Minuten auf dem Ro
 save = "Speichern"
 saved = "Gespeichert."
 failed = "Der Server konnte deine Form nicht sagen."
+test_whole = "Den Test am Col du Lurenberg fahren (1 h 05)"
+test_short = "Schon aufgewärmt: nur der Test (40 min)"
+test_hint = "Das Protokoll von Allen und Coggan: 20 Minuten Aufwärmen, 5 Minuten Vollgas, 10 Minuten locker, dann 20 Minuten so hart, wie du halten kannst. Deine FTP sind 95 % dieser 20 Minuten. Der Col steigt 25 km lang mit 5 %: Deine Anstrengung stellst du mit deinen Gängen ein."
 
 [offer]
 title = "Deine Form"
@@ -719,6 +722,19 @@ heart_up = "Dein Herz ist am {day} auf {bpm} bpm gestiegen, höher als deine max
 take = "Aktualisieren"
 decline = "Nein danke"
 later = "Später"
+test = "Dein Test: 20 Minuten mit {mean} W, also eine FTP von {ftp} W. Speichern?"
+save_test = "Meine FTP speichern"
+
+[ftp_test]
+watts = "({from} bis {to} W) "
+warm_up = "FTP-Test · Aufwärmen, locker {watts}· noch {left}"
+spin = "FTP-Test · Mit 100 U/min kurbeln · noch {left}"
+hard = "FTP-Test · 5 Minuten Vollgas! · noch {left}"
+easy = "FTP-Test · Erholen, ganz locker {watts}· der Test in {left}"
+effort = "FTP-Test · 20 Minuten, so hart du halten kannst · noch {left}\nDurchschnitt: {mean} W"
+cool_down = "FTP-Test · Ausfahren · noch {left}\nDeine FTP: {ftp} W (95 % von {mean} W)"
+over = "FTP-Test · vorbei"
+done = "FTP-Test vorbei · Deine FTP: {ftp} W"
 
 [countries]
 AD = "Andorra"

@@ -710,6 +710,9 @@ vo2max_none = "It takes an all-out effort of 5 minutes on a trainer in your last
 save = "Save"
 saved = "Saved."
 failed = "The server could not tell your fitness."
+test_whole = "Take the test on the Col du Lurenberg (1 h 05)"
+test_short = "Warmed up already: the test alone (40 min)"
+test_hint = "Allen and Coggan's protocol: 20 minutes of warm-up, 5 minutes all out, 10 minutes easy, then 20 minutes as hard as you can hold. Your FTP is 95 % of those 20 minutes. The col climbs at 5 % for 25 km: you set your effort with your gears."
 
 [offer]
 title = "Your fitness"
@@ -719,6 +722,19 @@ heart_up = "Your heart went up to {bpm} bpm on {day}, higher than your max heart
 take = "Update"
 decline = "No thanks"
 later = "Later"
+test = "Your test: 20 minutes at {mean} W, an FTP of {ftp} W. Save it?"
+save_test = "Save my FTP"
+
+[ftp_test]
+watts = "({from} to {to} W) "
+warm_up = "FTP test · Warm-up, easy {watts}· {left} left"
+spin = "FTP test · Spin at 100 rpm · {left} left"
+hard = "FTP test · 5 minutes all out! · {left} left"
+easy = "FTP test · Recover, very easy {watts}· the test in {left}"
+effort = "FTP test · 20 minutes, as hard as you can hold · {left} left\nAverage: {mean} W"
+cool_down = "FTP test · Cool-down · {left} left\nYour FTP: {ftp} W (95 % of {mean} W)"
+over = "FTP test · over"
+done = "FTP test over · Your FTP: {ftp} W"
 
 [countries]
 AD = "Andorra"

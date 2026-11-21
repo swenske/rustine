@@ -702,7 +702,7 @@ sex = "Sexe"
 not_said = "Non indiqué"
 female = "Femme"
 male = "Homme"
-you_hint = "Pour estimer ta FC max d'après ton âge et situer ta VO2max. Toi seul les vois."
+you_hint = "Pour estimer ta FC max d'après ton âge et situer ta VO2max. Ils ne sont montrés qu'à toi."
 vo2max = "VO2max estimée"
 vo2max_value = "{value} mL/kg/min"
 vo2max_hint = "D'après ta meilleure puissance sur 5 minutes des 90 derniers jours ({watts} W) et ton poids : une estimation, qui peut s'écarter de 10 % ou plus d'une mesure en laboratoire."
@@ -711,6 +711,9 @@ vo2max_none = "Il faut un effort de 5 minutes à fond sur home-trainer dans tes 
 save = "Enregistrer"
 saved = "Enregistré."
 failed = "Le serveur n'a pas pu dire ta forme."
+test_whole = "Faire le test au Col du Lurenberg (1 h 05)"
+test_short = "Déjà échauffé : le test seul (40 min)"
+test_hint = "Le protocole d'Allen et Coggan : 20 minutes d'échauffement, 5 minutes à fond, 10 minutes faciles, puis 20 minutes le plus fort que tu peux tenir. Ta FTP est 95 % de ces 20 minutes. Le col monte à 5 % pendant 25 km : tu règles ton effort avec tes vitesses."
 
 [offer]
 title = "Ta forme"
@@ -720,6 +723,19 @@ heart_up = "Ton cœur est monté à {bpm} bpm le {day}, plus haut que ta FC max 
 take = "Mettre à jour"
 decline = "Non merci"
 later = "Plus tard"
+test = "Ton test : 20 minutes à {mean} W, soit une FTP de {ftp} W. L'enregistrer ?"
+save_test = "Enregistrer ma FTP"
+
+[ftp_test]
+watts = "({from} à {to} W) "
+warm_up = "Test FTP · Échauffement, facile {watts}· encore {left}"
+spin = "Test FTP · Mouline à 100 tr/min · encore {left}"
+hard = "Test FTP · 5 minutes à fond ! · encore {left}"
+easy = "Test FTP · Récupère, tout doux {watts}· le test dans {left}"
+effort = "Test FTP · 20 minutes, le plus fort que tu peux tenir · encore {left}\nMoyenne : {mean} W"
+cool_down = "Test FTP · Retour au calme · encore {left}\nTa FTP : {ftp} W (95 % de {mean} W)"
+over = "Test FTP · fini"
+done = "Test FTP fini · Ta FTP : {ftp} W"
 
 [countries]
 AD = "Andorre"

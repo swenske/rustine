@@ -37,6 +37,7 @@ use rustine_game::args::Args;
 use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
+use rustine_game::ftp_test::FtpTest;
 use rustine_game::gpu::{self, Cards};
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
@@ -55,7 +56,7 @@ use rustine_game::picture::Picture;
 use rustine_game::prepare::{self, Event, Step};
 use rustine_game::presence::Presence;
 use rustine_game::recorder::Recorder;
-use rustine_game::ride::{Input, RideSession, looking_to};
+use rustine_game::ride::{Input, PowerSource, RideSession, looking_to};
 use rustine_game::rider::{Colors, Stance};
 use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
@@ -129,6 +130,10 @@ pub struct RustineGame {
     /// A warm-up on the velodrome before the route chosen, while it gets
     /// ready: its laps, and where the route stands.
     warm_up: Option<WarmUp>,
+    /// The FTP test ridden, and the col it is ridden on, as this computer
+    /// has it (`rustine_game::listenbourg`).
+    test: Option<FtpTest>,
+    col: Option<PathBuf>,
     route_ready: bool,
     route_failed: bool,
     /// The route chosen to ride next: none is the velodrome.
@@ -277,6 +282,8 @@ impl INode3D for RustineGame {
             fetching: None,
             overviews: Overviews::default(),
             warm_up: None,
+            test: None,
+            col: None,
             route_ready: false,
             route_failed: false,
             chosen: None,
@@ -467,9 +474,14 @@ impl INode3D for RustineGame {
         self.base_mut().add_child(&fps.layer);
         self.fps = Some(fps);
 
-        // The routes of this computer, then the server's kept here.
+        // The routes of this computer, then the server's kept here, and the
+        // col the game makes.
         if let Some(dir) = roads::routes_dir() {
             self.found.extend(roads::find(&dir));
+        }
+        if let Some(col) = rustine_game::listenbourg::col() {
+            self.col = Some(col.path.clone());
+            self.found.push(col);
         }
         self.shared
             .list_kept(self.config.server.as_deref(), &mut self.found);
@@ -497,6 +509,10 @@ impl INode3D for RustineGame {
                 if self.args.inspect && self.chosen.is_some() {
                     self.warm_up = None;
                     self.inspection = Some(Inspection::default());
+                }
+                // `--fitness-test`: the FTP test, from where it is said.
+                if self.args.fitness_test {
+                    self.test = Some(FtpTest::new(true).starting_at(self.args.fitness_test_at));
                 }
                 self.menus.screen = if self.chosen.is_some() && self.warm_up.is_none() {
                     Screen::Loading
@@ -987,6 +1003,14 @@ impl INode3D for RustineGame {
             }
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);
+            if let Some(test) = self.test.as_mut().filter(|_| riding) {
+                test.step(
+                    self.session.motion.elapsed_s,
+                    self.session.power_w,
+                    self.session.source == PowerSource::Trainer,
+                    dt,
+                );
+            }
         }
         // The photo mode's rider: as it was, or as the player chose.
         let mut stance = Stance::Seated;
@@ -1318,6 +1342,10 @@ impl INode3D for RustineGame {
         }
         if let Some(look) = &self.inspection {
             hud.inspecting(look, self.session.road_m());
+        }
+        if let Some(test) = &self.test {
+            let zones = self.args.zones.unwrap_or(self.config.zones);
+            hud.test = Some(test.words(self.session.motion.elapsed_s, zones));
         }
         // The laps done, on the boards that say them.
         let dim = painted_dim(&self.daylight());
@@ -1818,6 +1846,12 @@ impl RustineGame {
                 self.menus.ask_rating(&route.name, route.length);
             }
         }
+        // A test ridden to its end, and kept: what it says is offered.
+        if let Some(outcome) = self.test.take().and_then(|test| test.outcome())
+            && self.recorder.keeping()
+        {
+            self.menus.test_done(outcome);
+        }
         self.leave_photo();
         self.reseason = None;
         self.photo_weather = None;
@@ -1914,6 +1948,7 @@ impl RustineGame {
             Action::Forgot => open_page(&m.page("/reset")),
             Action::Administration => open_page(&m.page("/admin")),
             Action::Inspect(path) => {
+                self.test = None;
                 // As a ride, without a warm-up, to look the route over.
                 m.pick_road(Pick::Route(path.clone()), &self.found);
                 self.chosen = Some(path);
@@ -1924,6 +1959,7 @@ impl RustineGame {
             }
             Action::Ride(path) => {
                 self.inspection = None;
+                self.test = None;
                 let route = path.is_some();
                 // What is ridden stays picked, for the next ride.
                 let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);
@@ -2098,6 +2134,20 @@ impl RustineGame {
                 }
             }
             Action::TakeOffer => self.menus.take_offer(self.config.token.clone()),
+            Action::TakeTest => self.menus.take_test(self.config.token.clone()),
+            Action::PutOffTest => self.menus.put_off_test(),
+            // The test on the col: no warm-up laps, it has its own.
+            Action::FitnessTest(whole) => {
+                if let Some(path) = self.col.clone() {
+                    self.inspection = None;
+                    self.warm_up = None;
+                    self.menus.pick_road(Pick::Route(path.clone()), &self.found);
+                    self.chosen = Some(path);
+                    let page = self.menus.routes_page(self.args.demo);
+                    self.test = Some(FtpTest::new(whole));
+                    self.menus.ride(&page, true);
+                }
+            }
             Action::DeclineOffer => self.menus.decline_offer(self.config.token.clone()),
             Action::PutOffOffer => self.menus.put_off_offer(),
             Action::ChooseAvatar => self.choose_picture(),

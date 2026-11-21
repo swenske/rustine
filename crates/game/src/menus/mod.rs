@@ -898,7 +898,8 @@ impl Menus {
 /// shown), `board` (a route's best times), `rate` (the stars asked for),
 /// `community` (a community route), `community-empty`, `propose` (a track
 /// to propose), `privacy` (what the game may tell), `fitness` (the FTP and
-/// the heart), `fitness-offer` (a rise offered after a ride).
+/// the heart), `fitness-offer` (a rise offered after a ride),
+/// `fitness-tested` (what a test said).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -1020,7 +1021,7 @@ impl Menus {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.open_profile();
             }
-            "fitness" | "fitness-offer" => {
+            "fitness" | "fitness-offer" | "fitness-tested" => {
                 // Who rode for a few months, a strap on: FTPs taken,
                 // what the rides say, and (`fitness-offer`) a rise
                 // offered after a ride.
@@ -1056,7 +1057,15 @@ impl Menus {
                 if let Ok(fitness) = serde_json::from_str(&fitness) {
                     self.fitness_came(Ok(fitness), screen == "fitness-offer", &mut config);
                 }
-                if screen == "fitness-offer" {
+                if screen == "fitness-tested" {
+                    self.fitness.offered = None;
+                    self.test_done(crate::ftp_test::Outcome {
+                        ftp_w: 251,
+                        mean_w: 264,
+                        real: true,
+                    });
+                }
+                if screen != "fitness" {
                     self.rides = rides::preview();
                     self.screen = Screen::Menu;
                 } else {

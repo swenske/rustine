@@ -604,7 +604,11 @@ impl HudView {
 
         let mut under = under_band;
         // A warm-up's laps, or where a route is looked over from.
-        let line = hud.warm_up.as_ref().or(hud.inspect.as_ref());
+        let line = hud
+            .warm_up
+            .as_ref()
+            .or(hud.inspect.as_ref())
+            .or(hud.test.as_ref());
         self.warm_up.set_visible(line.is_some());
         if let Some(text) = line {
             self.warm_up_text.set_text(text);

@@ -24,6 +24,12 @@ pub struct Args {
     /// otherwise: to see its zone on the HUD.
     #[arg(long, hide = true)]
     pub demo_heart: Option<u16>,
+    /// With --demo: the FTP test (the whole of it), as if this many
+    /// seconds of it had gone by (`--fitness-test-at`).
+    #[arg(long, hide = true)]
+    pub fitness_test: bool,
+    #[arg(long, hide = true, default_value_t = 0.0)]
+    pub fitness_test_at: f64,
     /// The FTP and the highest heart rate the HUD's zones are made of in
     /// this run, as `WATTS,BPM`, whatever the account says.
     #[arg(long, hide = true, value_parser = zones_of)]
