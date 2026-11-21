@@ -1,9 +1,9 @@
 //! The mails the server sends: an address to verify, an account approved,
 //! a password to reset, what a rider was told of. In the language of
 //! whoever reads them (`locales/`, the `mail` texts), as plain text and,
-//! beside it, as the website looks, its logo at the top and its hills at
-//! the foot (`html_of`); each with its own `Message-ID`, which a mail
-//! without is marked down for.
+//! beside it, as the website looks, its logo at the top and its message
+//! on paper between the website's hills (`html_of`); each with its own
+//! `Message-ID`, which a mail without is marked down for.
 //!
 //! Mails go through a queue and are sent in the background, a few tries
 //! each. Without an SMTP server (development), they are written to the log
@@ -43,13 +43,15 @@ pub struct Mail {
     /// As plain text.
     pub body: String,
     /// The same in HTML, in the website's colours, its logo the inline
-    /// image `cid:logo` and its hills `cid:hills`.
+    /// image `cid:logo`, the sky and the first hills above it `cid:sky`,
+    /// the other hills under it `cid:hills`.
     pub html: String,
 }
 
-/// The logo at the top of a mail, and the website's hills at its foot
-/// (`scripts/make-icons.sh`).
+/// The logo at the top of a mail; above its message the website's sky and
+/// its first hills, under it the others (`scripts/make-icons.sh`).
 const LOGO: &[u8] = include_bytes!("../assets/mail-logo.png");
+const SKY_PICTURE: &[u8] = include_bytes!("../assets/mail-sky.png");
 const HILLS: &[u8] = include_bytes!("../assets/mail-hills.png");
 
 /// The website's colours (`web/theme.css`).
@@ -191,6 +193,7 @@ fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
     let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let png: ContentType = "image/png".parse().context("PNG type")?;
     let logo = Attachment::new_inline("logo".to_string()).body(LOGO.to_vec(), png.clone());
+    let sky = Attachment::new_inline("sky".to_string()).body(SKY_PICTURE.to_vec(), png.clone());
     let hills = Attachment::new_inline("hills".to_string()).body(HILLS.to_vec(), png);
     Message::builder()
         .from(from.clone())
@@ -205,6 +208,7 @@ fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
                     MultiPart::related()
                         .singlepart(SinglePart::html(mail.html.clone()))
                         .singlepart(logo)
+                        .singlepart(sky)
                         .singlepart(hills),
                 ),
         )
@@ -245,11 +249,13 @@ fn line_of(text: &str) -> String {
 }
 
 /// A mail's text in HTML, as the website looks: its logo and the
-/// instance's name, its paragraphs on paper over the sky, a link alone on
-/// its line a coral button (`open` written on it, the address under it);
-/// under it the hills across the whole width, and on their last band what
+/// instance's name, its paragraphs on paper, a link alone on its line a
+/// coral button (`open` written on it, the address under it); the paper
+/// across the whole width between the website's sky and its first hills
+/// above and its hills rising from it below, and on their last band what
 /// the plain text ends with. Tables and inline styles, which every mail
-/// reader takes; no background image, which many leave out.
+/// reader takes; pictures above and under the paper, never behind it,
+/// which many leave out (Outlook on the web among them).
 fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) -> String {
     let paragraphs: String = text
         .trim()
@@ -281,7 +287,11 @@ fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) ->
          <meta name=\"supported-color-schemes\" content=\"light\"><title>{title}</title></head>\
          <body style=\"margin:0;padding:0;background:{SKY};\">\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
-         bgcolor=\"{SKY}\" style=\"background:{SKY};\"><tr><td align=\"center\" style=\"padding:32px 16px 0;\">\
+         bgcolor=\"{SKY}\" style=\"background:{SKY};\">\
+         <tr><td style=\"font-size:0;line-height:0;\">\
+         <img src=\"cid:sky\" width=\"100%\" alt=\"\" \
+         style=\"display:block;width:100%;height:auto;border:0;\"></td></tr>\
+         <tr><td align=\"center\" bgcolor=\"{PAPER}\" style=\"background:{PAPER};padding:8px 16px 0;\">\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          bgcolor=\"{PAPER}\" style=\"max-width:560px;background:{PAPER};border-radius:16px;\">\
          <tr><td style=\"padding:28px 32px 8px;\">\
@@ -291,7 +301,8 @@ fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) ->
          color:{INK};\">{instance}</span></td></tr>\
          <tr><td style=\"padding:12px 32px 16px;font:16px/1.5 {FONT};color:{INK};\">\
          {paragraphs}</td></tr></table></td></tr>\
-         <tr><td style=\"padding:32px 0 0;font-size:0;line-height:0;\">\
+         <tr><td bgcolor=\"{PAPER}\" style=\"background:{PAPER};padding:0;\
+         font-size:0;line-height:0;\">\
          <img src=\"cid:hills\" width=\"100%\" alt=\"\" \
          style=\"display:block;width:100%;height:auto;border:0;\"></td></tr>\
          <tr><td align=\"center\" bgcolor=\"{NIGHT}\" style=\"background:{NIGHT};\
@@ -1059,8 +1070,9 @@ mod tests {
         assert!(text.contains("Content-Type: text/plain; charset=utf-8"));
         assert!(text.contains("Content-Type: text/html; charset=utf-8"));
         assert!(text.contains("Content-ID: <logo>"));
+        assert!(text.contains("Content-ID: <sky>"));
         assert!(text.contains("Content-ID: <hills>"));
-        assert_eq!(text.matches("Content-Type: image/png").count(), 2);
+        assert_eq!(text.matches("Content-Type: image/png").count(), 3);
         // A recipient that is not an address never becomes a header.
         let bad = Mail {
             to: "lea@example.org\r\nBcc: x@example.org".into(),
@@ -1091,8 +1103,17 @@ mod tests {
         let bravo = TEXTS.bravo("lea@example.org", "Léa", "Tom", "Tour du lac");
         assert!(bravo.html.contains("ta sortie «&nbsp;Tour du lac&nbsp;»."));
         assert!(bravo.html.contains("mails&nbsp;: dans le jeu"));
-        // Under the paper, the hills across the whole width, and on their
-        // last band, in the sky's colour, what the text ends with.
+        // The paper across the whole width, the sky and the first hills
+        // above it, the hills rising from it below, and on their last band,
+        // in the sky's colour, what the text ends with. Pictures above and
+        // under, none behind.
+        let sky = html.find("src=\"cid:sky\"").expect("the sky");
+        assert!(sky < html.find("background:#fbf5ea").unwrap());
+        assert!(html[sky..].starts_with("src=\"cid:sky\" width=\"100%\" alt=\"\""));
+        assert!(
+            html.contains("bgcolor=\"#fbf5ea\" style=\"background:#fbf5ea;padding:8px 16px 0;\"")
+        );
+        assert!(!html.contains("background-image") && !html.contains("background=\""));
         let hills = html.find("src=\"cid:hills\"").expect("the hills");
         assert!(html.find("Bonjour").unwrap() < hills);
         assert!(html[hills..].starts_with("src=\"cid:hills\" width=\"100%\" alt=\"\""));
@@ -1106,7 +1127,7 @@ mod tests {
 
     #[test]
     fn the_mail_s_pictures_are_small_pngs() {
-        for (picture, at_most) in [(LOGO, 10_000), (HILLS, 40_000)] {
+        for (picture, at_most) in [(LOGO, 10_000), (SKY_PICTURE, 40_000), (HILLS, 40_000)] {
             assert!(picture.starts_with(b"\x89PNG\r\n\x1a\n"));
             assert!(picture.len() < at_most, "{} bytes", picture.len());
         }

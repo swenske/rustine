@@ -1,1 +1,1 @@
-🔧 Corrigé : le jeu ne plante plus en se fermant.
+🔧 Corrigé : le jeu ne plante plus en se fermant, et dans les mails de Rustine le message est sur une page claire entre les collines du site, et non plus sur un grand fond beige.

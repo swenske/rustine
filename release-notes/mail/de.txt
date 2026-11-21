@@ -1,1 +1,1 @@
-🔧 Behoben: Das Spiel stürzt beim Schließen nicht mehr ab.
+🔧 Behoben: Das Spiel stürzt beim Schließen nicht mehr ab, und in den Mails von Rustine steht die Nachricht auf einer hellen Seite zwischen den Hügeln der Website statt auf einer großen beigen Fläche.

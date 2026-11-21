@@ -245,10 +245,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   POST, never by opening the link; the website's session is a cookie that
   only this site's own pages can use (`extract.rs`). The mails (`mail.rs`),
   in the reader's language, are plain text and the same in HTML in the
-  website's colours with its logo, and its hills at the foot
-  (`assets/mail-logo.png` and `mail-hills.png`, made by
-  `scripts/make-icons.sh`), what people typed escaped; each has its own
-  `Message-ID`. Web pages put what people typed in the page
+  website's colours with its logo, its message on paper between the
+  website's hills (`assets/mail-logo.png`, `mail-sky.png` above it and
+  `mail-hills.png` under it, made by `scripts/make-icons.sh`:
+  pictures above and under, never behind, which many mail readers do not
+  show, Outlook on the web among them), what people typed escaped; each
+  has its own `Message-ID`. Web pages put what people typed in the page
   as text (`textContent`), never as HTML.
   `api/feedback.rs` is what players tell the administrators
   (`rustine_net::feedback`): a problem their game met, or a comment,
