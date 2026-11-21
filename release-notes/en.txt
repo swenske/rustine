@@ -1,2 +1,1 @@
-New: tracks and paths are painted into the ground, their edges fading into the grass; by the roads, boulders, flowers, ferns, mushrooms, fallen trunks and bare rock cliffs.
-On the roads, vehicles of every kind and in far more detail: small cars, hatchbacks, saloons, estates, SUVs, coupés, vans, motorbikes and scooters, which lean into the bends.
+Fixed: the game no longer crashes as it closes.

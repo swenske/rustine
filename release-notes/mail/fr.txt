@@ -1,2 +1,1 @@
-🗺️ Les chemins et les pistes sont peints dans le sol, leurs bords se fondent dans l'herbe. Au bord des routes : fleurs et fougères (rousses en automne), champignons en automne, rochers, troncs couchés, souches, et des falaises de roche nue.
-🗺️ Sur les routes, des véhicules de toutes sortes et bien plus détaillés : citadines, compactes, berlines, breaks, SUV, coupés sportifs, camionnettes, et des motos (roadsters, sportives, scooters) avec leur pilote, qui se penchent dans les virages.
+🔧 Corrigé : le jeu ne plante plus en se fermant.

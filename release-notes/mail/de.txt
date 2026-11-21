@@ -1,2 +1,1 @@
-🗺️ Feld- und Waldwege sind in den Boden gemalt, ihre Ränder verlaufen ins Gras. An den Straßen: Blumen und Farne (im Herbst rostrot), Pilze im Herbst, Felsbrocken, umgestürzte Stämme, Baumstümpfe und kahle Felswände.
-🗺️ Auf den Straßen Fahrzeuge aller Art und viel detailreicher: Kleinwagen, Kompakte, Limousinen, Kombis, SUVs, Sportcoupés, Transporter und Motorräder (Roadster, Sportmaschinen, Roller) mit ihren Fahrern, die sich in die Kurven legen.
+🔧 Behoben: Das Spiel stürzt beim Schließen nicht mehr ab.

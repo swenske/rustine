@@ -21,6 +21,13 @@ thread_local! {
     static TEXTURE: RefCell<Option<Gd<ImageTexture>>> = const { RefCell::new(None) };
 }
 
+/// Lets the flags' picture go, while Godot is still there to take it back:
+/// what a thread keeps is let go when the library is unloaded, after
+/// Godot has stopped, which a texture cannot be then.
+pub fn forget() {
+    TEXTURE.with_borrow_mut(|texture| *texture = None);
+}
+
 fn texture() -> Option<Gd<ImageTexture>> {
     TEXTURE.with(|texture| {
         let mut texture = texture.borrow_mut();

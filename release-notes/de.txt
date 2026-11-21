@@ -1,2 +1,1 @@
-Neu: Wege und Pfade sind in den Boden gemalt, ihre Ränder verlaufen ins Gras; an den Straßen Felsbrocken, Blumen, Farne, Pilze, umgestürzte Stämme und Felswände aus nacktem Stein.
-Auf den Straßen Fahrzeuge aller Art und viel detailreicher: Kleinwagen, Kompaktwagen, Limousinen, Kombis, SUVs, Coupés, Transporter, Motorräder und Roller, die sich in die Kurven legen.
+Behoben: Das Spiel stürzt beim Schließen nicht mehr ab.

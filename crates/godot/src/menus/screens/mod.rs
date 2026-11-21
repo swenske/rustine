@@ -5,6 +5,7 @@
 
 mod account;
 mod avatar;
+pub use avatar::forget as forget_avatars;
 mod bar;
 mod feedback;
 mod ground;

@@ -500,7 +500,9 @@ impl INode3D for RustineGame {
 
     /// The game ends: the trainer is handed back and every device let go
     /// now, rather than whenever what is left of the game goes; the ride
-    /// on its way is kept.
+    /// on its way is kept. The textures kept apart (the flags, the riders'
+    /// pictures) go while Godot is still there: let go when the library is
+    /// unloaded, after it, they made the game panic as it closed.
     fn exit_tree(&mut self) {
         self.stop_loading();
         if self.course.is_some() || self.menus.screen == Screen::Ride {
@@ -508,6 +510,8 @@ impl INode3D for RustineGame {
         }
         self.devices.stop();
         self.presence.leave();
+        crate::flags::forget();
+        crate::menus::screens::forget_avatars();
     }
 
     /// F11, or Alt and Enter: the whole screen or a window, before the

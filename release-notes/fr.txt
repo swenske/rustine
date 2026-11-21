@@ -1,2 +1,1 @@
-Nouveau : les chemins et les pistes sont peints dans le sol, leurs bords fondus dans l'herbe ; au bord des routes, rochers, fleurs, fougères, champignons, troncs couchés et falaises de roche nue.
-Sur les routes, des véhicules de toutes sortes et bien plus détaillés : citadines, compactes, berlines, breaks, SUV, coupés, camionnettes, motos et scooters, qui se penchent dans les virages.
+Corrigé : le jeu ne plante plus en se fermant.

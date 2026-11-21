@@ -28,6 +28,13 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+/// Lets the pictures go, while Godot is still there to take them back:
+/// what a thread keeps is let go when the library is unloaded, after
+/// Godot has stopped, which a texture cannot be then.
+pub fn forget() {
+    TEXTURES.with_borrow_mut(HashMap::clear);
+}
+
 /// The texture of a rider's picture, made once.
 fn texture(username: &str, png: &Arc<Vec<u8>>) -> Option<Gd<ImageTexture>> {
     let made_of = Arc::as_ptr(png) as usize;
