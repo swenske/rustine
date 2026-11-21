@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.51.1...v0.52.0) (2026-11-21)
+
+### Features
+
+* choose the graphics card on a computer that has two ([bf34b3c](https://gitlab.sw-servers.net/swenske/rustine/commit/bf34b3c08c0b610c3deafd94f1983681b066e5ac))
+* show the frames a second in a corner ([898603c](https://gitlab.sw-servers.net/swenske/rustine/commit/898603c6962e8699243e33cf67e49993484d2053))
+
 ## [0.51.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.51.0...v0.51.1) (2026-11-21)
 
 ### Bug Fixes
