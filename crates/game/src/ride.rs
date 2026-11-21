@@ -59,6 +59,10 @@ pub struct RideSession {
     pub motion: Motion,
     pub rider: Rider,
     pub power_w: f32,
+    /// The power of the last seconds (a mean that forgets as it goes,
+    /// [`SMOOTH_S`]): what its zone is of, which a pedal stroke does not
+    /// change.
+    pub power_smooth_w: f32,
     pub cadence_rpm: f32,
     pub heart_rate: Option<u16>,
     pub source: PowerSource,
@@ -109,6 +113,7 @@ impl Default for RideSession {
                 ..Rider::default()
             },
             power_w: 0.0,
+            power_smooth_w: 0.0,
             cadence_rpm: 0.0,
             heart_rate: None,
             source: PowerSource::Keyboard,
@@ -163,6 +168,10 @@ impl RideSession {
         }
     }
 }
+
+/// How long the power's zone takes to follow it, seconds: about a mean of
+/// three, as cycling computers show.
+pub const SMOOTH_S: f32 = 1.5;
 
 /// What a frame of a ride takes in, as the game shell reads it.
 #[derive(Debug, Clone, Copy, Default)]
@@ -228,6 +237,7 @@ impl RideSession {
         let mut session = Self::start(previous.rider, weight_kg, Some(route), at_km);
         session.motion.speed_mps = previous.motion.speed_mps;
         session.power_w = previous.power_w;
+        session.power_smooth_w = previous.power_smooth_w;
         session.cadence_rpm = previous.cadence_rpm;
         session.heart_rate = previous.heart_rate;
         session.source = previous.source;
@@ -277,6 +287,7 @@ impl RideSession {
                 }
             };
             self.power_w = power;
+            self.power_smooth_w += (power - self.power_smooth_w) * (dt / SMOOTH_S).min(1.0);
             self.cadence_rpm = cadence;
             self.source = source;
             self.heart_rate = input.heart_rate;

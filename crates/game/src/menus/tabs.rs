@@ -107,9 +107,14 @@ impl Menus {
             }
             return Back::Done;
         }
-        // A rider's card over the page goes first too.
+        // A rider's card over the page goes first too, and what the rides
+        // offer.
         if self.card.is_some() && self.screen != Screen::Ride {
             self.close_card();
+            return Back::Done;
+        }
+        if self.fitness.offered.is_some() && self.screen != Screen::Ride {
+            self.put_off_offer();
             return Back::Done;
         }
         match self.screen {
@@ -130,6 +135,7 @@ impl Menus {
             Screen::Locker | Screen::Rides | Screen::People | Screen::Profile => {
                 self.switch_tab(Screen::Menu)
             }
+            Screen::Fitness => self.switch_tab(Screen::Profile),
             Screen::Routes if self.with_account(demo) => self.switch_tab(Screen::Menu),
             Screen::Routes => {
                 if let Some(back) = self.routes_page(demo).back {

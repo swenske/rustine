@@ -282,6 +282,10 @@ pub struct Config {
     /// The cyclist's weight, kg: what the physics moves, with the bike.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight_kg: Option<f32>,
+    /// The rider's FTP and highest heart rate, as their account last said:
+    /// what the HUD's zones are made of, offline too (`zones.rs`).
+    #[serde(default, skip_serializing_if = "crate::zones::Zones::is_empty")]
+    pub zones: crate::zones::Zones,
     /// The language chosen in the menus (`fr`, `en`, `de`); without one,
     /// the computer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]

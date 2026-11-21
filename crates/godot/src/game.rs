@@ -920,9 +920,15 @@ impl INode3D for RustineGame {
             .power_w(now)
             .filter(|_| !self.args.simulate_power)
             .map(|p| (p, devices.cadence_rpm(now).unwrap_or(0.0)));
+        // A demo's heart, where no strap beats: a little up and down.
+        let demo_heart = self
+            .args
+            .demo_heart
+            .filter(|_| self.args.demo)
+            .map(|bpm| (f32::from(bpm) + 3.0 * (self.seconds / 7.0).sin()).round() as u16);
         let input = Input {
             trainer,
-            heart_rate: devices.heart_rate(now),
+            heart_rate: devices.heart_rate(now).or(demo_heart),
             simulate: self.args.demo || self.args.simulate_power,
             demo_power: self.args.demo_power,
             up_down,
@@ -1304,6 +1310,7 @@ impl INode3D for RustineGame {
             route.as_deref(),
             self.signs.shown(),
             self.config.weight_kg,
+            self.args.zones.unwrap_or(self.config.zones),
         );
         if let Some(warm_up) = &self.warm_up {
             hud.dark = hud.dark.max(warm_up.dark());
@@ -2077,6 +2084,22 @@ impl RustineGame {
             Action::SaveLocker => self.menus.save_locker(&self.config),
             Action::OpenProfile => self.menus.open_profile(),
             Action::SaveProfile => self.menus.save_profile(&self.config),
+            Action::OpenFitness => self.menus.open_fitness(self.config.token.clone()),
+            Action::Ftp(watts) => self.menus.type_ftp(watts),
+            Action::MaxHeart(bpm) => self.menus.type_max_heart(bpm),
+            Action::BirthYear(year) => self.menus.fitness.birth_year = year,
+            Action::Sex(sex) => self.menus.fitness.sex = sex.map(str::to_string),
+            Action::FtpFromRides => self.menus.ftp_from_rides(),
+            Action::HeartFromRides => self.menus.heart_from_rides(),
+            Action::HeartFromAge => self.menus.heart_from_age(rustine_game::clock::now()),
+            Action::SaveFitness => {
+                if !self.menus.busy() {
+                    self.menus.save_fitness(&self.config);
+                }
+            }
+            Action::TakeOffer => self.menus.take_offer(self.config.token.clone()),
+            Action::DeclineOffer => self.menus.decline_offer(self.config.token.clone()),
+            Action::PutOffOffer => self.menus.put_off_offer(),
             Action::ChooseAvatar => self.choose_picture(),
             Action::AvatarFile(path) => match avatar_png(&path) {
                 Ok(png) => {

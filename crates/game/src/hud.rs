@@ -17,6 +17,7 @@ use crate::map::Plan;
 use crate::presence::{Course, Link, Presence};
 use crate::ride::{PowerSource, RideSession};
 use crate::trainer::Gear;
+use crate::zones::{Zone, Zones};
 use crate::{tr, trn};
 
 /// Riders named in the list of who is on the track.
@@ -26,12 +27,14 @@ const SIGN_S: f32 = 7.0;
 /// Points of the profile, about.
 const PROFILE_POINTS: usize = 280;
 
-/// A figure: what it is, its value, its unit (may be empty).
+/// A figure: what it is, its value, its unit (may be empty), and the
+/// zone it is in, the colour it is drawn in (`zones.rs`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figure {
     pub name: String,
     pub value: String,
     pub unit: String,
+    pub zone: Option<Zone>,
 }
 
 fn figure(name: &str, value: String, unit: &str) -> Figure {
@@ -39,6 +42,7 @@ fn figure(name: &str, value: String, unit: &str) -> Figure {
         name: name.to_string(),
         value,
         unit: unit.to_string(),
+        zone: None,
     }
 }
 
@@ -150,7 +154,9 @@ pub fn gap_text(gap_m: f32) -> String {
 impl Hud {
     /// What to show now. `place`: the place just entered ([`Signs`]);
     /// `weight_kg`: the cyclist's, for the watts a kilo (none: the weight
-    /// assumed).
+    /// assumed); `zones`: what colours the power and the heart (the
+    /// power's zone is that of the last seconds', which a pedal stroke
+    /// does not change).
     pub fn of(
         session: &RideSession,
         devices: &Devices,
@@ -158,9 +164,13 @@ impl Hud {
         route: Option<&Route>,
         place: Option<&str>,
         weight_kg: Option<f32>,
+        zones: Zones,
     ) -> Self {
         let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG).max(1.0);
-        let power = figure(t("hud.power"), format!("{:.0}", session.power_w), "W");
+        let power = Figure {
+            zone: zones.power(session.power_smooth_w).map(Zone::Power),
+            ..figure(t("hud.power"), format!("{:.0}", session.power_w), "W")
+        };
         let per_kg = tr!(
             "hud.per_kg",
             wkg = number(f64::from(session.power_w / weight), 1)
@@ -171,7 +181,10 @@ impl Hud {
             t("hud.cadence_unit"),
         )];
         if let Some(hr) = session.heart_rate {
-            west.push(figure(t("hud.heart"), hr.to_string(), "bpm"));
+            west.push(Figure {
+                zone: zones.heart(hr).map(Zone::Heart),
+                ..figure(t("hud.heart"), hr.to_string(), "bpm")
+            });
         }
         let mut east = vec![figure(
             t("hud.speed"),
@@ -467,11 +480,20 @@ mod tests {
             None,
             None,
             Some(70.0),
+            Zones::default(),
         );
         assert_eq!(hud.band.power.value, "245");
         assert_eq!(hud.band.per_kg, "3,5 W/kg");
         // The weight assumed without one.
-        let assumed = Hud::of(&session, &devices, &Presence::default(), None, None, None);
+        let assumed = Hud::of(
+            &session,
+            &devices,
+            &Presence::default(),
+            None,
+            None,
+            None,
+            Zones::default(),
+        );
         assert_eq!(assumed.band.per_kg, "3,3 W/kg");
         // On the track: the laps, no altitude, no gear without a trainer
         // that has them, no heart without a strap.
@@ -483,8 +505,41 @@ mod tests {
             heart_rate: Some(142),
             ..session
         };
-        let hud = Hud::of(&strapped, &devices, &Presence::default(), None, None, None);
+        let hud = Hud::of(
+            &strapped,
+            &devices,
+            &Presence::default(),
+            None,
+            None,
+            None,
+            Zones::default(),
+        );
         assert_eq!(names(&hud.band.west), ["CADENCE", "CARDIO"]);
+        // Without zones, no colour; with them, the power's of its last
+        // seconds, the heart's of its beats.
+        assert_eq!(hud.band.west[1].zone, None);
+        let zones = Zones {
+            ftp_w: Some(250),
+            max_heart_bpm: Some(190),
+        };
+        let riding = RideSession {
+            power_w: 400.0,
+            power_smooth_w: 240.0,
+            ..strapped
+        };
+        let hud = Hud::of(
+            &riding,
+            &devices,
+            &Presence::default(),
+            None,
+            None,
+            None,
+            zones,
+        );
+        assert_eq!(hud.band.power.value, "400");
+        assert_eq!(hud.band.power.zone, Some(Zone::Power(4)));
+        assert_eq!(hud.band.west[1].zone, Some(Zone::Heart(3)));
+        assert_eq!(hud.band.west[0].zone, None);
     }
 
     #[test]
@@ -499,6 +554,7 @@ mod tests {
             Some(&route),
             None,
             None,
+            Zones::default(),
         );
         hud.inspecting(&Inspection::default(), 432.6);
         let distance = &hud.band.line[0];
@@ -533,6 +589,7 @@ mod tests {
                 Some(&route),
                 None,
                 None,
+                Zones::default(),
             )
             .map
             .unwrap()

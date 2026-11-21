@@ -1,2 +1,3 @@
-⚙️ Dans Paramètres > Vidéo, « Afficher les FPS » montre dans un coin les images par seconde, avec la carte graphique qui les dessine : de quoi voir comment le jeu tourne sur ton ordinateur.
-⚙️ Sur un ordinateur qui a deux cartes graphiques (souvent un portable), Paramètres > Vidéo laisse choisir celle qui fait tourner le jeu : par défaut la plus puissante. Si le jeu ne peut pas démarrer sur celle choisie, il revient tout seul à l'autre.
+🚴 Pendant que tu roules, tes watts prennent la couleur de leur zone de puissance (7 zones, de la récupération au sprint) et tes battements celle de leur zone cardiaque (5 zones).
+📊 Dans ton profil, « Ta forme » : ta FTP et ta fréquence cardiaque maximale, à indiquer toi-même ou à tirer de tes sorties (ou de ton âge), avec tes zones et l'évolution de ta FTP. Quand une sortie montre mieux, le jeu propose de les mettre à jour.
+📊 Une VO2max estimée d'après ta meilleure puissance sur 5 minutes et ton poids, comparée aux cyclistes de ton âge et de ton sexe.

@@ -20,6 +20,14 @@ pub struct Args {
     /// Simulated power in demo mode, watts.
     #[arg(long, default_value_t = 230.0)]
     pub demo_power: f32,
+    /// In demo mode, a heart beating this fast where no strap says
+    /// otherwise: to see its zone on the HUD.
+    #[arg(long, hide = true)]
+    pub demo_heart: Option<u16>,
+    /// The FTP and the highest heart rate the HUD's zones are made of in
+    /// this run, as `WATTS,BPM`, whatever the account says.
+    #[arg(long, hide = true, value_parser = zones_of)]
+    pub zones: Option<crate::zones::Zones>,
     /// Simulate power even with a trainer connected, e.g. to try the
     /// controllers without pedalling.
     #[arg(long)]
@@ -141,4 +149,25 @@ pub struct Args {
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
+}
+
+/// `WATTS,BPM`, either empty: an FTP and a highest heart rate.
+fn zones_of(text: &str) -> Result<crate::zones::Zones, String> {
+    let (ftp, heart) = text
+        .split_once(',')
+        .ok_or_else(|| "WATTS,BPM, as 250,185".to_string())?;
+    let number = |part: &str| -> Result<Option<u16>, String> {
+        let part = part.trim();
+        if part.is_empty() {
+            Ok(None)
+        } else {
+            part.parse()
+                .map(Some)
+                .map_err(|_| format!("not a number: {part}"))
+        }
+    };
+    Ok(crate::zones::Zones {
+        ftp_w: number(ftp)?,
+        max_heart_bpm: number(heart)?,
+    })
 }

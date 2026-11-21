@@ -132,6 +132,22 @@ pub enum Action {
     ChooseAvatar,
     AvatarFile(PathBuf),
     RemoveAvatar,
+    /// The fitness page: opened, an FTP and a highest heart rate typed,
+    /// the year of birth and the sex chosen, what the rides or the age
+    /// say taken, kept.
+    OpenFitness,
+    Ftp(u16),
+    MaxHeart(u16),
+    BirthYear(Option<u16>),
+    Sex(Option<&'static str>),
+    FtpFromRides,
+    HeartFromRides,
+    HeartFromAge,
+    SaveFitness,
+    /// What the rides offer, over the page: taken, declined, for later.
+    TakeOffer,
+    DeclineOffer,
+    PutOffOffer,
     /// A rider's card, over the page; closed; their page at Strava.
     Card(String),
     CloseCard,

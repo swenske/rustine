@@ -1,2 +1,3 @@
-⚙️ Unter Einstellungen > Video zeigt „FPS anzeigen“ in einer Ecke die Bilder pro Sekunde mit der Grafikkarte, die sie zeichnet: So siehst du, wie das Spiel auf deinem Computer läuft.
-⚙️ Auf einem Computer mit zwei Grafikkarten (oft ein Laptop) lässt dich Einstellungen > Video wählen, auf welcher das Spiel läuft: standardmäßig die leistungsstärkste. Startet das Spiel auf der gewählten nicht, kehrt es von selbst zur anderen zurück.
+🚴 Beim Fahren nehmen deine Watt die Farbe ihrer Leistungszone an (7 Zonen, von Regeneration bis Sprint) und deine Herzschläge die ihrer Herzfrequenzzone (5 Zonen).
+📊 In deinem Profil „Deine Form“: deine FTP und maximale Herzfrequenz, selbst anzugeben oder aus deinen Fahrten (oder deinem Alter) zu übernehmen, mit deinen Zonen und dem Verlauf deiner FTP. Zeigt eine Fahrt Besseres, schlägt das Spiel vor, sie zu aktualisieren.
+📊 Eine VO2max, geschätzt aus deiner besten Leistung über 5 Minuten und deinem Gewicht, verglichen mit Radfahrern deines Alters und Geschlechts.

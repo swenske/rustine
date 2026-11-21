@@ -28,7 +28,7 @@ use rustine_game::map::Plan;
 
 use crate::flags;
 use crate::menus::screens::map::{dot, place, plan};
-use crate::menus::ui::{ACCENT, INK, SOFT, STRONG, TEXT, rgb, rgba, style, theme};
+use crate::menus::ui::{ACCENT, INK, SOFT, STRONG, TEXT, rgb, rgba, style, theme, zone_colour};
 
 /// How far from the edges.
 const MARGIN: f32 = 24.0;
@@ -100,6 +100,9 @@ impl Slot {
     fn show(&mut self, figure: &Figure) {
         self.name.set_text(&figure.name);
         self.value.set_text(&figure.value);
+        // In the colour of its zone, when it has one.
+        self.value
+            .add_theme_color_override("font_color", rgb(zone_colour(figure.zone)));
         self.unit.set_text(&figure.unit);
         self.root.set_visible(true);
     }
@@ -583,6 +586,8 @@ impl HudView {
         self.east.show(&band.east);
         self.line.show(&band.line);
         self.power.set_text(&band.power.value);
+        self.power
+            .add_theme_color_override("font_color", rgb(zone_colour(band.power.zone)));
         self.per_kg.set_text(&band.per_kg);
         let fit = |panel: &mut Gd<PanelContainer>| {
             let wanted = panel.get_combined_minimum_size();

@@ -1,1 +1,1 @@
-Einstellungen > Video: Wähle auf einem Computer mit zwei Grafikkarten die des Spiels, und „FPS anzeigen“ zeigt in einer Ecke die Bilder pro Sekunde und die Karte, die sie zeichnet.
+Profil > Deine Form: Gib deine FTP und maximale Herzfrequenz an oder lass sie aus deinen Fahrten schätzen; beim Fahren nehmen deine Watt und Herzschläge die Farbe ihrer Zone an.

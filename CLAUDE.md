@@ -420,6 +420,23 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   from their name in the Community and the best times. The pictures of
   the riders a page shows are asked for once a session each, drawn round
   (else their initial on a colour of their own, `screens/avatar.rs`).
+  `menus/fitness.rs` is the rider's fitness (`Screen::Fitness`, from the
+  profile, on a server that says `fitness`): their FTP and highest heart
+  rate, typed or taken from what their rides of 90 days say (or, for the
+  heart, their age: `208 − 0.7 × age`, Tanaka), each kept with where it
+  came from; the zones they make (`zones.rs`: Coggan's seven of power,
+  five of the heart from half its highest up); how the FTP went; the
+  year they were born and their sex (with the profile, for them alone);
+  the VO2max their best five minutes of 90 days say for the weight kept
+  here (`10.8 × W/kg + 7`, the ACSM's equation), beside the middle of
+  riders of their age and sex (FRIEND's medians at 20–29 and 70–79, in a
+  straight line between: about). When a ride reached the server, what
+  it says has changed (`rustine_net::fitness::Offer`) is offered over the
+  page, once a session: taken, declined (the server remembers) or left
+  for later. What the account says of the FTP and the heart is kept on
+  the computer too (`Config::zones`): the HUD colours the power (its
+  last seconds', `RideSession::power_smooth_w`) and the heart by their
+  zone, offline as well.
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes
@@ -773,7 +790,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   of them all, `assets/flags.png`, written by `scripts/make-flags.sh`
   from flag-icons, MIT, whose licence the notices carry: never by
   hand), the HUD (`hud.rs`, read from three metres away on a bike: a
-  band at the top, the power large and
+  band at the top, the power large (both it and the heart in the colour
+  of their zone, `ui::zone_colour`) and
   what it is a kilo of the locker's weight between the legs and the
   speed, the route's map in the top right corner with the riders on it
   and who they are under it, its profile across the bottom with the

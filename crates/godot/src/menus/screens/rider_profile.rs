@@ -188,6 +188,18 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
     r.add_child(&spring());
     b.add_child(&r);
     muted(b, t("locker.weight_note"));
+    // The FTP and the heart, on a page of their own.
+    if m.takes_fitness() {
+        heading(b, t("fitness.title"));
+        let mut open = button(t("fitness.open"), !busy, actions, Action::OpenFitness);
+        if rustine_game::news::on(context.config, rustine_game::menus::Screen::Fitness) {
+            super::super::ui::pin_badge(&mut open, None);
+        }
+        let mut r = row();
+        r.add_child(&keyed(open, "fitness"));
+        r.add_child(&spring());
+        b.add_child(&r);
+    }
     columns.add_child(&panel);
     shell.body.add_child(&columns);
 

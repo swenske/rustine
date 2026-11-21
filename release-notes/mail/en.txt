@@ -1,2 +1,3 @@
-⚙️ In Settings > Video, "Show FPS" puts the frames a second in a corner, with the graphics card that draws them: a way to see how the game runs on your computer.
-⚙️ On a computer with two graphics cards (often a laptop), Settings > Video lets you choose the one the game runs on: by default the most powerful. If the game cannot start on the one chosen, it goes back to the other by itself.
+🚴 While you ride, your watts take the colour of their power zone (7 zones, from recovery to sprint) and your heartbeats that of their heart rate zone (5 zones).
+📊 In your profile, "Your fitness": your FTP and max heart rate, to give yourself or to take from your rides (or your age), with your zones and how your FTP went. When a ride shows better, the game offers to update them.
+📊 A VO2max estimated from your best power over 5 minutes and your weight, compared with cyclists of your age and sex.

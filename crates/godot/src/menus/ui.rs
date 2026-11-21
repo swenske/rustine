@@ -44,6 +44,24 @@ pub const ERROR: u32 = 0xff8f7a;
 pub const FOUND: u32 = 0x6cc5b0;
 /// A button that is not the page's main one.
 pub const QUIET: u32 = 0x3d405a;
+/// The zones of power, 1 to 7, as cycling's tools paint them: grey, blue,
+/// green, yellow, orange, red, purple; light enough to read on ink.
+pub const POWER_ZONES: [u32; 7] = [
+    0xb8b2a6, 0x5fa8e8, 0x6cc58a, 0xf2cc4b, 0xf4a261, 0xf0565a, 0xb98cf0,
+];
+/// The zones of the heart, 1 to 5: grey, blue, green, orange, red.
+pub const HEART_ZONES: [u32; 5] = [0xb8b2a6, 0x5fa8e8, 0x6cc58a, 0xf4a261, 0xf0565a];
+
+/// The colour of a figure in a zone; words' colour out of any.
+pub fn zone_colour(zone: Option<rustine_game::zones::Zone>) -> u32 {
+    use rustine_game::zones::Zone;
+    let pick = |palette: &[u32], k: u8| palette[usize::from(k.clamp(1, palette.len() as u8) - 1)];
+    match zone {
+        Some(Zone::Power(k)) => pick(&POWER_ZONES, k),
+        Some(Zone::Heart(k)) => pick(&HEART_ZONES, k),
+        None => TEXT,
+    }
+}
 pub const QUIET_HOVER: u32 = 0x4a4d6a;
 
 /// The meta a control that can have the focus carries: its key, the same

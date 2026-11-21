@@ -1,1 +1,1 @@
-Settings > Video: choose the game's graphics card on a computer that has two, and "Show FPS" puts the frames a second in a corner with the card that draws them.
+Profile > Your fitness: give your FTP and max heart rate, or let your rides estimate them; while you ride, your watts and heartbeats take the colour of their zone.

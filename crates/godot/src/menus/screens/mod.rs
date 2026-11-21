@@ -8,6 +8,7 @@ mod avatar;
 pub use avatar::forget as forget_avatars;
 mod bar;
 mod feedback;
+mod fitness;
 mod ground;
 mod home;
 mod locker;
@@ -310,6 +311,22 @@ impl Context<'_> {
         if m.screen == Screen::Profile {
             s += &format!("|{:?}|{:?}", m.country, self.config.weight_kg);
         }
+        if m.screen == Screen::Fitness {
+            let f = &m.fitness;
+            s += &format!(
+                "|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
+                f.got,
+                f.failed,
+                f.ftp,
+                f.max_heart,
+                f.birth_year,
+                f.sex,
+                self.config.weight_kg,
+                self.now / 86_400,
+            );
+        }
+        // What the rides offer, over the page.
+        s += &format!("|{:?}", m.fitness.offered);
         if matches!(m.screen, Screen::Menu | Screen::Rides) {
             match &m.rides.latest {
                 Some(list) => {
@@ -334,6 +351,7 @@ impl Context<'_> {
             | Screen::People
             | Screen::Locker
             | Screen::Profile
+            | Screen::Fitness
             | Screen::Activity
             | Screen::Settings => m.with_account(self.demo),
             _ => false,
@@ -683,6 +701,15 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         footer(&mut frame, context, actions, false);
         return frame;
     }
+    // What the rides offer, once a ride ended, over any page but a
+    // ride's.
+    if context.menus.screen != Screen::Ride
+        && let Some(panel) = fitness::offered(context, actions)
+    {
+        let mut frame = Frame::Panel(panel);
+        footer(&mut frame, context, actions, false);
+        return frame;
+    }
     let m = context.menus;
     if context.in_shell() {
         let account = m.with_account(context.demo);
@@ -694,6 +721,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
             Screen::Activity => rides::activity(context, actions),
             Screen::Locker => locker::locker(context, actions),
             Screen::Profile => rider_profile::profile(context, actions),
+            Screen::Fitness => fitness::fitness(context, actions),
             _ => settings::settings_shell(context, actions),
         };
         bar::fill(&mut shell, context, actions);

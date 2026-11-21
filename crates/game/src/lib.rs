@@ -64,3 +64,4 @@ pub mod wall;
 pub mod warm_up;
 pub mod weather;
 pub mod window;
+pub mod zones;

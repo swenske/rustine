@@ -178,7 +178,7 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
             .map_or(who.clone(), |user| user.display_name.clone());
         let mut b = tab_like(
             &short(&name, NAME_CHARS),
-            m.screen == Screen::Profile,
+            matches!(m.screen, Screen::Profile | Screen::Fitness),
             actions,
             Action::OpenProfile,
         );
@@ -187,7 +187,8 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
         } else {
             who.clone()
         });
-        if m.profile_missing() || news::on(context.config, Screen::Profile) {
+        let fitness_new = m.takes_fitness() && news::on(context.config, Screen::Fitness);
+        if m.profile_missing() || news::on(context.config, Screen::Profile) || fitness_new {
             pin_badge(&mut b, None);
         }
         bar.add_child(&b);

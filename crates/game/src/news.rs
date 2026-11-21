@@ -68,9 +68,17 @@ pub const GPU: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The rider's FTP and highest heart rate, their zones and the test, on
+/// their profile's fitness page (0.53).
+pub const FITNESS: New = New {
+    key: "fitness",
+    screen: Screen::Fitness,
+    tab: None,
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 7] = [
+pub const NEWS: [New; 8] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -78,6 +86,7 @@ pub const NEWS: [New; 7] = [
     TELEMETRY,
     FPS,
     GPU,
+    FITNESS,
 ];
 
 /// Whether the player has not seen it yet.

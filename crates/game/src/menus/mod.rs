@@ -9,6 +9,7 @@
 pub mod account;
 pub mod boards;
 pub mod feedback;
+pub mod fitness;
 pub mod locker;
 pub mod people;
 pub mod privacy;
@@ -82,6 +83,9 @@ pub enum Screen {
     /// Who the rider is: their names, picture, country, weight
     /// (`profile.rs`).
     Profile,
+    /// Their FTP and highest heart rate, their zones, how they went
+    /// (`fitness.rs`), from the profile.
+    Fitness,
     /// One of the rider's rides, looked at closely.
     Activity,
     /// Where rides go on to: Strava, and what they say.
@@ -166,6 +170,14 @@ pub enum Reply {
     Consent(Result<rustine_net::telemetry::Consent, ApiError>, bool),
     /// What the game told went, or not.
     Told(Result<(), ApiError>),
+    /// The rider's fitness; `true` when a ride just reached the server,
+    /// whose offers are shown.
+    Fitness(Result<rustine_net::fitness::Fitness, ApiError>, bool),
+    /// The fitness page was kept: the account and the fitness, as they
+    /// are now.
+    FitnessSaved(Result<(UserInfo, rustine_net::fitness::Fitness), ApiError>),
+    /// An offer said no to went, or not.
+    Declined(Result<(), ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
     /// there, not when the game merely looked.
     Export {
@@ -240,6 +252,8 @@ pub struct Menus {
     pub avatars: profile::Avatars,
     /// Another rider's card, over the page.
     pub card: Option<profile::Card>,
+    /// The rider's fitness, as far as the server said, and its page.
+    pub fitness: fitness::Page,
     /// What all the server's members rode, once asked for (`want_stats`).
     pub stats: Option<rustine_net::api::ServerStats>,
     stats_asked: bool,
@@ -505,6 +519,7 @@ impl Menus {
         (self.stats, self.stats_asked) = (None, false);
         self.avatars = profile::Avatars::default();
         self.card = None;
+        self.fitness = fitness::Page::default();
         self.privacy = privacy::Privacy {
             asked: self.privacy.asked,
             ..Default::default()
@@ -595,7 +610,9 @@ impl Menus {
             self.boards.forget();
             self.stats_asked = false;
             if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
-                self.fetch_rides(token);
+                self.fetch_rides(token.clone());
+                // What the ride says of the rider, offered.
+                self.fetch_fitness(token, true);
             }
         }
     }
@@ -621,6 +638,8 @@ impl Menus {
         if self.takes_telemetry() {
             self.fetch_consent(token.clone());
         }
+        // The FTP and the heart the HUD's zones are made of.
+        self.fetch_fitness(token.clone(), false);
     }
 
     /// What an answer of the server leads to.
@@ -828,6 +847,10 @@ impl Menus {
             Reply::Consent(answer, first) => self.consent_came(answer, first),
             Reply::Told(Ok(())) => {}
             Reply::Told(Err(e)) => warn!("telemetry: {}", e.message()),
+            Reply::Fitness(answer, after_ride) => self.fitness_came(answer, after_ride, config),
+            Reply::FitnessSaved(answer) => self.fitness_saved(answer, config),
+            Reply::Declined(Ok(())) => {}
+            Reply::Declined(Err(e)) => warn!("declined: {}", e.message()),
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
             Reply::Unlinked(Ok(())) => {
                 if let Some(connections) = &mut self.settings.connections {
@@ -854,6 +877,8 @@ impl Menus {
             }
             Reply::LoggedOut => {
                 config.token = None;
+                // The zones were that account's.
+                config.zones = crate::zones::Zones::default();
                 let _ = config.save();
                 self.user = None;
                 self.forget_session();
@@ -872,7 +897,8 @@ impl Menus {
 /// `feedback` (a comment written), `report` (a problem offered, what goes
 /// shown), `board` (a route's best times), `rate` (the stars asked for),
 /// `community` (a community route), `community-empty`, `propose` (a track
-/// to propose), `privacy` (what the game may tell).
+/// to propose), `privacy` (what the game may tell), `fitness` (the FTP and
+/// the heart), `fitness-offer` (a rise offered after a ride).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -988,11 +1014,54 @@ impl Menus {
                 );
                 self.user = serde_json::from_str(&user).ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"profiles":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"profiles":true,"fitness":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
                 self.open_profile();
+            }
+            "fitness" | "fitness-offer" => {
+                // Who rode for a few months, a strap on: FTPs taken,
+                // what the rides say, and (`fitness-offer`) a rise
+                // offered after a ride.
+                let now = crate::clock::now();
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false,"birth_year":1984,"sex":"female"}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"profiles":true,"fitness":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                let day = 86_400;
+                let fitness = format!(
+                    r#"{{"ftp":{{"kind":"ftp","value":238,"at":{a3},"how":"test"}},
+                        "max_heart":{{"kind":"max_heart","value":182,"at":{a1},"how":"rides","ride":4}},
+                        "history":[{{"kind":"ftp","value":210,"at":{a1},"how":"entered"}},
+                                   {{"kind":"max_heart","value":182,"at":{a1},"how":"rides","ride":4}},
+                                   {{"kind":"ftp","value":224,"at":{a2},"how":"rides","ride":9}},
+                                   {{"kind":"ftp","value":238,"at":{a3},"how":"test"}}],
+                        "curve":[{{"s":5,"w":812,"at":{r},"ride":12}},{{"s":60,"w":402,"at":{r},"ride":12}},
+                                 {{"s":300,"w":291,"at":{r},"ride":12}},{{"s":1200,"w":262,"at":{r},"ride":12}}],
+                        "ftp_estimate":{{"value":249,"at":{r},"ride":12,"effort":{{"s":1200,"w":262}}}},
+                        "heart_estimate":{{"value":184,"at":{r},"ride":12}},
+                        "offers":[{{"kind":"ftp","value":249,"was":238,"ride":12,"at":{r},"effort":{{"s":1200,"w":262}}}}]}}"#,
+                    a1 = now - 120 * day,
+                    a2 = now - 70 * day,
+                    a3 = now - 30 * day,
+                    r = now - day,
+                );
+                let mut config = Config::default();
+                if let Ok(fitness) = serde_json::from_str(&fitness) {
+                    self.fitness_came(Ok(fitness), screen == "fitness-offer", &mut config);
+                }
+                if screen == "fitness-offer" {
+                    self.rides = rides::preview();
+                    self.screen = Screen::Menu;
+                } else {
+                    self.open_fitness(None);
+                }
             }
             "board" | "rate" => {
                 let mut routes = preview_routes();

@@ -10,6 +10,7 @@ use rustine_net::api::{
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::NewReport;
+use rustine_net::fitness::{Decline, Fitness, SetFitness};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use rustine_net::telemetry::{Consent, Report as TelemetryReport};
@@ -108,6 +109,7 @@ impl ApiError {
                 (Some(ErrorCode::InvalidProfile), _) => t("error.invalid_profile").to_string(),
                 (Some(ErrorCode::TooSoon), _) => t("error.too_soon").to_string(),
                 (Some(ErrorCode::InvalidAvatar), _) => t("error.invalid_avatar").to_string(),
+                (Some(ErrorCode::InvalidFitness), _) => t("error.invalid_fitness").to_string(),
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
                 _ => tr!("error.refused", message = message),
             },
@@ -441,6 +443,43 @@ impl Client {
             .send(json)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
+    }
+
+    /// The rider's fitness: what they took, what their rides say.
+    pub fn fitness(&self, token: &str) -> Result<Fitness, ApiError> {
+        self.get("/me/fitness", Some(token))
+    }
+
+    /// The rider takes an FTP, a highest heart rate, or both.
+    pub fn set_fitness(&self, token: &str, set: &SetFitness) -> Result<Fitness, ApiError> {
+        let json = serde_json::to_string(set).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/fitness"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// The rider says no to what their rides offer.
+    pub fn decline_fitness(&self, token: &str, decline: &Decline) -> Result<(), ApiError> {
+        let json = serde_json::to_string(decline).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/me/fitness/decline"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
+        }
     }
 
     /// The tracks the player proposed for routes, the latest first.
