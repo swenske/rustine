@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.53.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.52.0...v0.53.0) (2026-11-21)
+
+### Features
+
+* keep riders' FTP and highest heart rate, and what their rides say ([3bd0731](https://gitlab.sw-servers.net/swenske/rustine/commit/3bd073171ca6e8ef1e4d83585100bfd59a834e08))
+* the Col du Lurenberg, and a guided FTP test on it ([6e22276](https://gitlab.sw-servers.net/swenske/rustine/commit/6e2227678c6e6390cf0e92ed5c083b1460cc2032))
+* the rider's fitness page, its zones on the HUD and offers after a ride ([b49f1a8](https://gitlab.sw-servers.net/swenske/rustine/commit/b49f1a857712a0357d0396399e3badddc0d77cd9))
+
 ## [0.52.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.51.1...v0.52.0) (2026-11-21)
 
 ### Features
