@@ -1,7 +1,2 @@
 🗺️ Feld- und Waldwege sind in den Boden gemalt, ihre Ränder verlaufen ins Gras. An den Straßen: Blumen und Farne (im Herbst rostrot), Pilze im Herbst, Felsbrocken, umgestürzte Stämme, Baumstümpfe und kahle Felswände.
-🏆 Die Bestzeiten zählen jetzt auch deine früheren Fahrten; eine Zeit zählt nur, wenn der Rollentrainer mindestens 50 % der Steigung folgt.
-🥇 Jemand nimmt dir den ersten Platz einer Strecke? Du erfährst es, im Spiel und per Mail.
-👤 Dein Profil, mit einem Klick auf deinen Namen: Vor- und Nachname, Anzeigename, Avatar, Region, Land, Gewicht und Strava-Link. Mitglieder sehen deine Karte in der Community und in den Bestenlisten.
-📊 Die Startseite zeigt, was alle Mitglieder zusammen gefahren sind: Kilometer, Höhenmeter und Stunden.
-📬 Jeden Montag sagt dir diese Mail, was neu ist (abschalten unter Community > Per Mail benachrichtigen).
-🔧 Behoben: Verwaltung und Einstellungen wieder rechts in der Leiste, das Diagramm einer Fahrt über die ganze Breite, glatte Streckenprofile.
+🗺️ Auf den Straßen Fahrzeuge aller Art und viel detailreicher: Kleinwagen, Kompakte, Limousinen, Kombis, SUVs, Sportcoupés, Transporter und Motorräder (Roadster, Sportmaschinen, Roller) mit ihren Fahrern, die sich in die Kurven legen.

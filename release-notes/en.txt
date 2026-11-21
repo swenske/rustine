@@ -1,3 +1,2 @@
 New: tracks and paths are painted into the ground, their edges fading into the grass; by the roads, boulders, flowers, ferns, mushrooms, fallen trunks and bare rock cliffs.
-Also: your profile, by clicking your name, which members see; the home page shows what everyone rode; best times count your earlier rides (trainer following at least 50 % of the grade), you're told when someone takes your first place, and every Monday a mail says what's new.
-Fixed: Administration and Settings back on the right of the bar, a ride's chart across the whole width, smooth route profiles.
+On the roads, vehicles of every kind and in far more detail: small cars, hatchbacks, saloons, estates, SUVs, coupés, vans, motorbikes and scooters, which lean into the bends.

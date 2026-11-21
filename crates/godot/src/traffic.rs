@@ -1,21 +1,35 @@
 //! The cars of a route, as `rustine_game::traffic` drives them: on the
 //! other roads, and on the rider's by its rules (`manners`). Each is
-//! drawn from the shared meshes (`life::Models`), its lamps on.
+//! drawn from the shared meshes of its vehicle (`life::Models`), its
+//! lamps on; a two-wheeler leans into its bends as it rides them.
 
 use glam::{Affine3A, Quat, Vec3};
 use godot::classes::Node3D;
 use godot::obj::{Gd, NewAlloc};
+use rustine_game::night::HEADLIGHTS_FROM;
 use rustine_game::ride::looking_to;
 use rustine_game::traffic::{Car, Network, Rider};
 
 use crate::convert::{quaternion, vector};
 use crate::life::{Models, part};
 
+/// How far a two-wheeler leans into a bend at most, radians.
+const MOST_LEAN: f32 = 0.6;
+
 pub struct Traffic {
     pub root: Gd<Node3D>,
     network: Network,
-    /// Each car, its node, and how it is turned now.
-    cars: Vec<(Car, Gd<Node3D>, Quat)>,
+    /// Each car, its node, how it is turned now and how it leans (a
+    /// two-wheeler), and where it was drawn last.
+    cars: Vec<Shown>,
+}
+
+struct Shown {
+    car: Car,
+    node: Gd<Node3D>,
+    turn: Quat,
+    lean: f32,
+    last: Option<Vec3>,
 }
 
 impl Traffic {
@@ -26,12 +40,21 @@ impl Traffic {
             .into_iter()
             .map(|car| {
                 let mut node = Node3D::new_alloc();
-                let body = &models.cars[car.seed as usize % models.cars.len()];
+                let n = car.vehicle.index();
+                let looks = &models.vehicles[n];
+                let body = &looks[car.seed as usize % looks.len()];
                 part(&mut node, body, &models.material, true);
-                part(&mut node, &models.headlamps, &models.lamp.0, false);
-                part(&mut node, &models.rear_lamps, &models.rear_lamp.0, false);
+                let [front, rear] = &models.vehicle_lamps[n];
+                part(&mut node, front, &models.lamp.0, false);
+                part(&mut node, rear, &models.rear_lamp.0, false);
                 root.add_child(&node);
-                (car, node, Quat::IDENTITY)
+                Shown {
+                    car,
+                    node,
+                    turn: Quat::IDENTITY,
+                    lean: 0.0,
+                    last: None,
+                }
             })
             .collect();
         Self {
@@ -44,16 +67,33 @@ impl Traffic {
     /// A frame of `dt` seconds later, the rider where it is on the road
     /// (none outside a ride).
     pub fn drive(&mut self, riders: &[Rider], dt: f32) {
-        let mut all: Vec<&mut Car> = self.cars.iter_mut().map(|(car, _, _)| car).collect();
+        let mut all: Vec<&mut Car> = self.cars.iter_mut().map(|shown| &mut shown.car).collect();
         self.network.step(&mut all, riders, dt);
-        for (car, node, turn) in &mut self.cars {
-            let Some(shown) = car.shown else {
+        for one in &mut self.cars {
+            let Some(at) = one.car.shown else {
+                one.last = None;
                 continue;
             };
-            let facing = looking_to(car.forward, Vec3::Y);
-            *turn = turn.slerp(facing, 1.0 - (-3.5 * dt).exp());
-            node.set_position(vector(shown));
-            node.set_quaternion(quaternion(*turn));
+            let facing = looking_to(one.car.forward, Vec3::Y);
+            let before = one.turn;
+            one.turn = one.turn.slerp(facing, 1.0 - (-3.5 * dt).exp());
+            let mut drawn = one.turn;
+            if one.car.vehicle.two_wheels() && dt > 1e-4 {
+                // Into the bend, as far as its speed round it asks:
+                // leaning left (about its forward axis) as it turns left.
+                let (from, to) = (
+                    (before * Vec3::NEG_Z).with_y(0.0),
+                    (one.turn * Vec3::NEG_Z).with_y(0.0),
+                );
+                let yaw = from.cross(to).y.atan2(from.dot(to)) / dt;
+                let speed = one.last.map_or(0.0, |last| last.distance(at) / dt);
+                let wanted = (speed * yaw / 9.81).atan().clamp(-MOST_LEAN, MOST_LEAN);
+                one.lean += (wanted - one.lean) * (1.0 - (-5.0 * dt).exp());
+                drawn = one.turn * Quat::from_rotation_z(one.lean);
+            }
+            one.last = Some(at);
+            one.node.set_position(vector(at));
+            one.node.set_quaternion(quaternion(drawn));
         }
     }
 
@@ -62,11 +102,14 @@ impl Traffic {
     pub fn placed(&self) -> Vec<(Affine3A, bool)> {
         self.cars
             .iter()
-            .map(|(car, _, turn)| {
-                let at = car.shown.unwrap_or(Vec3::ZERO);
+            .map(|one| {
+                let at = one.car.shown.unwrap_or(Vec3::ZERO);
+                // Moved so that its lamps shine from where they are on it.
+                let lamps = one.car.vehicle.headlight() - HEADLIGHTS_FROM;
                 (
-                    Affine3A::from_rotation_translation(*turn, at),
-                    car.shown.is_some(),
+                    Affine3A::from_rotation_translation(one.turn, at)
+                        * Affine3A::from_translation(lamps),
+                    one.car.shown.is_some(),
                 )
             })
             .collect()

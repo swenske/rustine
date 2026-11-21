@@ -716,6 +716,22 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   at all; and it drives onto the rider's road only where that is a road
   for cars long enough to drive and turn about on. A change there keeps
   those true.
+  `vehicles.rs` is what drives and is parked: cars of seven kinds (a
+  small car, a hatchback, a saloon, an estate, an SUV, a sports coupé, a
+  van) and two-wheelers of three (a roadster, a sports bike, a scooter),
+  as common as each is on the roads (`Vehicle::of`; a barge or a car
+  park has cars only, `car_of`). A car's body is shaped by its sections
+  along it (`Shape`), its glass set in its frame, its wheels with their
+  rims under their arches, its lamps, grille, bumpers, plates, mirrors,
+  door lines and handles, wipers; what some have (roof rails, a spoiler,
+  a sunroof, fog lamps, a ladder rack). A two-wheeler has its fork,
+  frame, engine, brakes, chain, tank or body, seat and exhaust, and when
+  it rides its rider in a helmet; parked, it leans on its stand. None is
+  wider than a car may be where it parks and where it passes a rider
+  (`life::CAR_HALF_M`, tested). Each driven vehicle's lamps shine from
+  where they are on it (`lamps_of`, `Vehicle::headlight`), and a
+  two-wheeler leans into its bends as fast as it rides them
+  (`crates/godot`'s `traffic.rs`).
 - `crates/godot`: the game, in Godot 4.7 (up to 0.26 it was a Bevy game,
   `crates/client`, whose look it took): a library Godot loads
   (godot-rust, `godot/rustine.gdextension`), whose `RustineGame` node

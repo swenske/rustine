@@ -1,7 +1,2 @@
 🗺️ Tracks and paths are painted into the ground, their edges fading into the grass. By the roads: flowers and ferns (rust-coloured in autumn), mushrooms in autumn, boulders, fallen trunks, stumps, and bare rock cliffs.
-🏆 Best times now count your earlier rides too; a time only counts when the trainer follows at least 50 % of the grade.
-🥇 Someone takes your first place on a route? You're told, in the game and by mail.
-👤 Your profile, by clicking your name: first and last name, display name, avatar, region, country, weight and Strava link. Members see your card from the Community and the boards.
-📊 The home page shows what all the members rode together: kilometres, climbing and hours.
-📬 Every Monday, this mail says what's new (turn it off in Community > Tell me by mail).
-🔧 Fixed: Administration and Settings back on the right of the bar, a ride's chart across the whole width, smooth route profiles.
+🗺️ On the roads, vehicles of every kind and in far more detail: small cars, hatchbacks, saloons, estates, SUVs, sports coupés, vans, and motorbikes (roadsters, sports bikes, scooters) with their riders, leaning into the bends.

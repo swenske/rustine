@@ -71,6 +71,11 @@ const BIKE_FRONT_LM: f32 = 600_000.0;
 const BIKE_REAR_LM: f32 = 1_500.0;
 const BRAKING_LM: f32 = 6_000.0;
 
+/// Where a car's headlights shine from, in its own frame: a game shell
+/// moves a car's place by as much as its own are elsewhere
+/// (`vehicles::Vehicle::headlight`).
+pub const HEADLIGHTS_FROM: Vec3 = Vec3::new(0.0, 0.66, -2.2);
+
 /// What lights the night this frame.
 pub struct Lighting {
     /// From 0, by day, to 1, at full night.
@@ -145,7 +150,7 @@ impl Lighting {
             );
             cars.iter()
                 .filter(|(at, _)| near.contains(&Vec3::from(at.translation)))
-                .map(|(at, _)| (at.transform_point3(Vec3::new(0.0, 0.66, -2.2)), forward(at)))
+                .map(|(at, _)| (at.transform_point3(HEADLIGHTS_FROM), forward(at)))
                 .collect()
         } else {
             Vec::new()

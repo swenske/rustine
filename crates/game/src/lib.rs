@@ -56,6 +56,7 @@ pub mod traffic;
 pub mod trainer;
 pub mod undergrowth;
 pub mod update;
+pub mod vehicles;
 pub mod velodrome;
 pub mod vines;
 pub mod wall;

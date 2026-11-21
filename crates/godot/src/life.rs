@@ -17,15 +17,15 @@ use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMateria
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
-    Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, PAINT, Pen, TORCH_LENS, TRACTORS,
-    WALKER_HALF_M, Watcher, airliner, bird_body, burrow, car, dog_body, dog_legs, eye, eyes_shine,
-    headlamps, holding, leg, light_aircraft, pen, rabbit, rear_lamps, rider_colors, squirrel,
-    strobe, tractor, trail, wing,
+    Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, Pen, TORCH_LENS, TRACTORS, WALKER_HALF_M,
+    Watcher, airliner, bird_body, burrow, dog_body, dog_legs, eye, eyes_shine, holding, leg,
+    light_aircraft, pen, rabbit, rider_colors, squirrel, strobe, tractor, trail, wing,
 };
 use rustine_game::motion::{
     self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
 };
 use rustine_game::poi::Lettering;
+use rustine_game::vehicles::{self, Vehicle};
 
 use crate::convert::{quaternion, vector};
 use crate::mesh::{array_mesh, glowing, painted};
@@ -37,9 +37,11 @@ pub struct Models {
     /// ([`Holds::ALL`]), and its leg.
     walkers: Vec<([Gd<ArrayMesh>; 3], Gd<ArrayMesh>)>,
     dogs: Vec<(Gd<ArrayMesh>, Gd<ArrayMesh>)>,
-    pub cars: Vec<Gd<ArrayMesh>>,
-    pub headlamps: Gd<ArrayMesh>,
-    pub rear_lamps: Gd<ArrayMesh>,
+    /// Each vehicle's looks (`Vehicle::ALL`, `Vehicle::looks`), as it
+    /// drives (a two-wheeler with its rider), and its lamps that shine,
+    /// in front and behind.
+    pub vehicles: Vec<Vec<Gd<ArrayMesh>>>,
+    pub vehicle_lamps: Vec<[Gd<ArrayMesh>; 2]>,
     tractors: Vec<Gd<ArrayMesh>>,
     /// A body and a wing, dark birds then white ones.
     birds: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
@@ -99,8 +101,29 @@ impl Models {
                 )
             })
             .collect();
-        let cars = (0..PAINT.len() as u32 * 2)
-            .map(|k| solid(&|m| car(m, Vec3::ZERO, 0.0, k, false)))
+        let vehicles = Vehicle::ALL
+            .iter()
+            .map(|vehicle| {
+                (0..vehicle.looks())
+                    .map(|k| {
+                        solid(&|m| {
+                            vehicles::draw(
+                                m,
+                                Vec3::ZERO,
+                                Quat::IDENTITY,
+                                *vehicle,
+                                k,
+                                false,
+                                vehicle.two_wheels(),
+                            )
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        let vehicle_lamps = Vehicle::ALL
+            .iter()
+            .map(|vehicle| vehicles::lamps_of(*vehicle).map(|lamps| array_mesh(&lamps)))
             .collect();
         let tractors = (0..TRACTORS.len() as u32)
             .map(|k| solid(&|m| tractor(m, k * 7)))
@@ -111,9 +134,8 @@ impl Models {
         Self {
             walkers,
             dogs,
-            cars,
-            headlamps: array_mesh(&headlamps()),
-            rear_lamps: array_mesh(&rear_lamps()),
+            vehicles,
+            vehicle_lamps,
             tractors,
             birds: [
                 (array_mesh(&bird_body(dark)), array_mesh(&wing(dark))),

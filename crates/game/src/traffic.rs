@@ -49,6 +49,7 @@ use rustine_world::{Beside, Profile, ROAD_HALF_WIDTH, Route, Surface, Way};
 use tracing::info;
 
 use crate::life::{Path, Roadside, dice};
+use crate::vehicles::Vehicle;
 
 /// How close to the middle of the rider's road another road is followed:
 /// nearer than this it is the rider's road, or the way onto it.
@@ -169,6 +170,8 @@ pub struct Car {
     pub settling: f32,
     /// Which way it goes, where it is.
     pub forward: Vec3,
+    /// What it is: a car of some kind, a motorbike, a scooter.
+    pub vehicle: Vehicle,
 }
 
 impl Car {
@@ -534,6 +537,7 @@ impl Car {
             shown: None,
             settling: 0.0,
             forward: Vec3::NEG_Z,
+            vehicle: Vehicle::of(seed),
         }
     }
 }
@@ -776,6 +780,7 @@ mod tests {
             shown: None,
             settling: 0.0,
             forward: Vec3::NEG_Z,
+            vehicle: Vehicle::of(seed),
         }
     }
 

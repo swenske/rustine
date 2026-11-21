@@ -35,6 +35,7 @@ use crate::geometry::{FlatMesh, mix, rgb};
 use crate::lake::{self, Lake, Still};
 use crate::poi::{self, Lettering};
 use crate::season::Season;
+use crate::vehicles::{self, Vehicle};
 use crate::velodrome;
 
 pub const SKIN: [u32; 3] = [0xf1c9a5, 0xd9a47c, 0x8d5a3b];
@@ -416,75 +417,16 @@ pub fn bale(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
     }
 }
 
-/// A car: its paint, and whether its lamps are painted on (a car that is
-/// parked) or left to lights that shine (one that drives).
+/// A car of the kind `k` draws (`Vehicle::car_of`), in its paint: its
+/// lamps painted on (a car that is parked) or left to lights that shine
+/// (one that drives, `vehicles::lamps_of`).
 pub fn car(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32, lamps: bool) {
     car_turned(m, at, Quat::from_rotation_y(turn), k, lamps);
 }
 
 /// The same, turned every way: a car parked on a slope.
 pub fn car_turned(m: &mut FlatMesh, at: Vec3, turn: Quat, k: u32, lamps: bool) {
-    let paint = pick(&PAINT, k, 8);
-    let mut p = turned(m, at, turn);
-    p.block(
-        Vec3::new(0.0, 0.56, 0.0),
-        Vec3::new(0.86, 0.27, 2.05),
-        paint,
-    );
-    p.block(
-        Vec3::new(0.0, 1.02, 0.2),
-        Vec3::new(0.76, 0.21, 1.05),
-        rgb(GLASS),
-    );
-    p.block(
-        Vec3::new(0.0, 1.25, 0.2),
-        Vec3::new(0.78, 0.035, 1.0),
-        paint,
-    );
-    // Pillars at the corners of the cabin.
-    for (x, z) in [(-0.74, -0.82), (0.74, -0.82), (-0.74, 1.22), (0.74, 1.22)] {
-        p.block(Vec3::new(x, 1.02, z), Vec3::new(0.04, 0.21, 0.04), paint);
-    }
-    for (x, z) in [(-0.84, -1.3), (0.84, -1.3), (-0.84, 1.3), (0.84, 1.3)] {
-        p.wheel(Vec3::new(x, 0.33, z), 0.34, 0.2);
-    }
-    if lamps {
-        for x in [-0.6, 0.6] {
-            p.block(
-                Vec3::new(x, 0.62, -2.06),
-                Vec3::new(0.17, 0.08, 0.02),
-                rgb(0xf6efd2),
-            );
-            p.block(Vec3::new(x, 0.66, 2.06), REAR_LAMP_HALF, rgb(0xc4232b));
-        }
-    }
-}
-
-/// Half the size of a rear lamp: big enough to be seen from behind.
-const REAR_LAMP_HALF: Vec3 = Vec3::new(0.2, 0.08, 0.02);
-
-/// The lamps of a car that drives, front and rear: each in a mesh of its
-/// own, for a material that shines.
-pub fn headlamps() -> FlatMesh {
-    let mut m = FlatMesh::new();
-    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
-    for x in [-0.6, 0.6] {
-        p.block(
-            Vec3::new(x, 0.62, -2.07),
-            Vec3::new(0.17, 0.08, 0.02),
-            [1.0; 4],
-        );
-    }
-    m
-}
-
-pub fn rear_lamps() -> FlatMesh {
-    let mut m = FlatMesh::new();
-    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
-    for x in [-0.6, 0.6] {
-        p.block(Vec3::new(x, 0.66, 2.07), REAR_LAMP_HALF, [1.0; 4]);
-    }
-    m
+    vehicles::draw(m, at, turn, Vehicle::car_of(k), k, lamps, false);
 }
 
 pub fn tractor(m: &mut FlatMesh, k: u32) {
@@ -1190,8 +1132,11 @@ impl Craft {
 
 /// How far a walker's arms reach from its middle, metres.
 pub const WALKER_HALF_M: f32 = 0.3;
-/// Half the width of a car with its wheels, and half its length.
-pub const CAR_HALF_M: Vec2 = Vec2::new(0.94, 2.1);
+/// Half the width of the widest vehicle with its wheels, and half the
+/// length of the longest (`Vehicle::half`).
+pub const CAR_HALF_M: Vec2 = Vec2::new(0.94, 2.43);
+/// How far a vehicle's wheels stand out of its body, metres.
+const WHEELS_OUT_M: f32 = 0.02;
 /// Where a dog trots, from its walker: straight ahead, on the walker's own
 /// line. A walker turns about at each end of its line: a dog at its side
 /// would be on the road one way, among the parked cars the other.
@@ -1445,7 +1390,15 @@ pub fn still(route: &Route) -> FlatMesh {
         parked += 1;
         first_parked.get_or_insert(km(parked_car.k));
         let at = Vec3::new(parked_car.at.x, parked_car.y, parked_car.at.y);
-        car_turned(&mut m, at, parked_car.turn, parked_car.seed, true);
+        vehicles::draw(
+            &mut m,
+            at,
+            parked_car.turn,
+            parked_car.vehicle,
+            parked_car.seed,
+            true,
+            false,
+        );
     }
     info!(
         "still life on {}: {herds} herds (first at km {first_herd:.1?}), {parked} parked cars \
@@ -1671,7 +1624,7 @@ pub fn hay(route: &Route, roadside: &Roadside, built: &Built, m: &mut FlatMesh) 
     bales
 }
 
-/// A car parked beside the road.
+/// A car parked beside the road, or a two-wheeler.
 pub struct Parked {
     at: Vec2,
     y: f32,
@@ -1680,6 +1633,7 @@ pub struct Parked {
     /// How it sits: turned to its nose, leaning as the ground does.
     turn: Quat,
     seed: u32,
+    vehicle: Vehicle,
     /// The point of the road it is parked at.
     k: usize,
 }
@@ -1688,15 +1642,22 @@ impl Parked {
     /// How far a point of the ground is from the car: 0 under it.
     #[cfg(test)]
     fn distance(&self, p: Vec2) -> f32 {
+        let half = self.half();
         let from = p - self.at;
-        let across = from.dot(right_of(self.nose)).abs() - CAR_HALF_M.x;
-        let along = from.dot(self.nose).abs() - CAR_HALF_M.y;
+        let across = from.dot(right_of(self.nose)).abs() - half.x;
+        let along = from.dot(self.nose).abs() - half.y;
         Vec2::new(across.max(0.0), along.max(0.0)).length()
+    }
+
+    /// Half its width with its wheels, and half its length.
+    fn half(&self) -> Vec2 {
+        self.vehicle.half() + Vec2::new(WHEELS_OUT_M, 0.0)
     }
 
     /// Its four corners and the middles of its sides.
     fn outline(&self) -> [Vec2; 8] {
-        let (right, ahead) = (right_of(self.nose) * CAR_HALF_M.x, self.nose * CAR_HALF_M.y);
+        let half = self.half();
+        let (right, ahead) = (right_of(self.nose) * half.x, self.nose * half.y);
         [
             (1.0, 1.0),
             (1.0, 0.0),
@@ -1743,6 +1704,9 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
         }
         let heading = heading_at(route, k);
         let at = roadside.points[k] + right_of(heading) * side * out;
+        // A car mostly, now and then a motorbike or a scooter.
+        let vehicle = Vehicle::of(seed ^ 0x9a1e);
+        let half = vehicle.half() + Vec2::new(WHEELS_OUT_M, 0.0);
         let nose = if dice(seed, 62) < 0.5 {
             heading
         } else {
@@ -1754,15 +1718,16 @@ pub fn parked_cars(route: &Route, roadside: &Roadside, built: &Built) -> Vec<Par
         let ground = |p: Vec2| route.grid.height(p.x, p.y).max(route.line[k][2] - 0.25);
         let y = ground(at);
         let rise = grade_at(route, k) * nose.dot(heading);
-        let across = right_of(nose) * CAR_HALF_M.x;
+        let across = right_of(nose) * half.x;
         let lean =
-            ((ground(at + across) - ground(at - across)) / (2.0 * CAR_HALF_M.x)).clamp(-0.08, 0.08);
+            ((ground(at + across) - ground(at - across)) / (2.0 * half.x)).clamp(-0.08, 0.08);
         let car = Parked {
             at,
             y,
             nose,
             turn: sitting(nose, rise.clamp(-0.3, 0.3), lean),
             seed,
+            vehicle,
             k,
         };
         // All of it beyond where people walk, wherever the road goes
