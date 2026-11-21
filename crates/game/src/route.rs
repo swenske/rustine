@@ -384,6 +384,39 @@ pub fn ground_color_in(
     brighten(rgb(base), parcel * grain)
 }
 
+/// The colour a cell of a route's ground is drawn in, as the season has
+/// it: what covers it (`ground_color_in`), but where it is as steep as a
+/// cliff, bare rock, which neither grass nor snow holds to.
+pub fn cell_color(route: &Route, look: Look, i: usize, j: usize) -> [f32; 4] {
+    let g = &route.grid;
+    let (cover, tint, shade) = g.cover(i, j);
+    let color = ground_color_in(cover, tint, shade, i, j, route.climate, look);
+    if matches!(cover, Cover::Water | Cover::Sand) {
+        return color;
+    }
+    let (nw, ne) = (g.node(i, j), g.node(i + 1, j));
+    let (sw, se) = (g.node(i, j + 1), g.node(i + 1, j + 1));
+    let across = ((ne - nw) + (se - sw)) / (2.0 * g.cell);
+    let down = ((sw - nw) + (se - ne)) / (2.0 * g.cell);
+    let rocky = ((across.hypot(down) - CLIFF_FROM) / (CLIFF_TO - CLIFF_FROM)).clamp(0.0, 1.0);
+    if rocky <= 0.0 {
+        return color;
+    }
+    let rock = rgb(if route.climate == Climate::Mediterranean {
+        0xbdb29c
+    } else {
+        0xaaa69c
+    });
+    let grain = 0.94 + chance(i as u32 ^ 0x5bd1, j as u32) * 0.12;
+    mix(color, brighten(rock, grain), rocky)
+}
+
+/// How steep the ground is (metres up a metre across, over a cell) where
+/// it starts to show its rock, and where it is all rock: from some 42°
+/// to 52°.
+const CLIFF_FROM: f32 = 0.9;
+const CLIFF_TO: f32 = 1.3;
+
 /// A colour as the hexadecimal it came from: to mix colours of tables.
 fn to_hex(color: [f32; 4]) -> u32 {
     let channel = |v: f32| -> u32 {
@@ -585,10 +618,7 @@ pub fn terrain_parts(route: &Route, slabs: bool, look: Look) -> (FlatMesh, FlatM
         )
     };
     let on_ground = |p: Vec3| Vec3::new(p.x, g.height(p.x, p.z), p.z);
-    let color = |i: usize, j: usize| {
-        let (cover, tint, shade) = g.cover(i, j);
-        ground_color_in(cover, tint, shade, i, j, route.climate, look)
-    };
+    let color = |i: usize, j: usize| cell_color(route, look, i, j);
     let patch = |m: &mut FlatMesh, i0: usize, j0: usize, i1: usize, j1: usize, color: [f32; 4]| {
         let (nw, ne, se, sw) = (node(i0, j0), node(i1, j0), node(i1, j1), node(i0, j1));
         // Split the way `Grid::height` reads it.
@@ -1205,6 +1235,22 @@ fn band_in_pieces(
     pieces: &HashMap<usize, Vec<bool>>,
     color: impl Fn(usize, Option<bool>) -> Option<[f32; 4]>,
 ) {
+    band_in_pieces_shaded(m, points, closed, across, lift, pieces, |k, flag| {
+        color(k, flag).map(|c| [c; 4])
+    });
+}
+
+/// The same, a colour at each corner of a segment (`Shade`), which a piece
+/// of it takes as far along it as it is.
+fn band_in_pieces_shaded(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+    pieces: &HashMap<usize, Vec<bool>>,
+    color: impl Fn(usize, Option<bool>) -> Option<Shade>,
+) {
     let n = points.len();
     if n < 2 {
         return;
@@ -1214,21 +1260,56 @@ fn band_in_pieces(
     for k in 0..last {
         let (a, b) = (edges[k], edges[(k + 1) % n]);
         let Some(flags) = pieces.get(&k) else {
-            if let Some(color) = color(k, None) {
-                m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+            if let Some(shade) = color(k, None) {
+                quad_shaded(m, [a.0, a.1, b.1, b.0], shade);
             }
             continue;
         };
         let count = flags.len() as f32;
-        let at = |t: f32| (a.0.lerp(b.0, t), a.1.lerp(b.1, t));
         for (piece, flag) in flags.iter().enumerate() {
-            let Some(color) = color(k, Some(*flag)) else {
+            let Some(shade) = color(k, Some(*flag)) else {
                 continue;
             };
-            let (p, q) = (at(piece as f32 / count), at((piece + 1) as f32 / count));
-            m.quad_facing(p.0, p.1, q.1, q.0, Vec3::Y, color);
+            let (from, to) = (piece as f32 / count, (piece + 1) as f32 / count);
+            let (p, q) = (
+                along_segment(a, b, shade, from),
+                along_segment(a, b, shade, to),
+            );
+            quad_shaded(
+                m,
+                [p.0.0, p.1.0, q.1.0, q.0.0],
+                [p.0.1, p.1.1, q.1.1, q.0.1],
+            );
         }
     }
+}
+
+/// The colours at the four corners of a segment of a band: where it
+/// starts, at its first edge then its second, then where it ends, at its
+/// second edge then its first (the order its corners go round in).
+type Shade = [[f32; 4]; 4];
+
+/// The point of each edge of a band's segment `t` of the way along it,
+/// from `a` to `b`, with its colour there.
+#[allow(clippy::type_complexity)]
+fn along_segment(
+    a: (Vec3, Vec3),
+    b: (Vec3, Vec3),
+    shade: Shade,
+    t: f32,
+) -> ((Vec3, [f32; 4]), (Vec3, [f32; 4])) {
+    (
+        (a.0.lerp(b.0, t), mix(shade[0], shade[3], t)),
+        (a.1.lerp(b.1, t), mix(shade[1], shade[2], t)),
+    )
+}
+
+/// A quad facing up, a colour at each corner, split as `quad_facing`
+/// splits it.
+fn quad_shaded(m: &mut FlatMesh, corners: [Vec3; 4], shade: Shade) {
+    let [a, b, c, d] = corners;
+    m.tri_shaded([(a, shade[0]), (b, shade[1]), (c, shade[2])], Vec3::Y);
+    m.tri_shaded([(a, shade[0]), (c, shade[2]), (d, shade[3])], Vec3::Y);
 }
 
 /// How far apart along the route's line two of its points are at least
@@ -1348,34 +1429,57 @@ fn fan_clear(
     color: [f32; 4],
     face: Option<(f32, [f32; 4])>,
 ) {
-    let sides: Vec<f32> = polygon.iter().map(|p| clear(*p)).collect();
+    let shaded: Vec<(Vec3, [f32; 4])> = polygon.iter().map(|p| (*p, color)).collect();
+    fan_clear_shaded(m, &shaded, clear, face);
+}
+
+/// The same, a colour at each corner, blended across.
+fn fan_clear_shaded(
+    m: &mut FlatMesh,
+    polygon: &[(Vec3, [f32; 4])],
+    clear: &dyn Fn(Vec3) -> f32,
+    face: Option<(f32, [f32; 4])>,
+) {
+    let sides: Vec<f32> = polygon.iter().map(|(p, _)| clear(*p)).collect();
     if sides.iter().all(|side| *side >= 0.0) {
-        fan(m, polygon, color);
+        fan_shaded(m, polygon);
         return;
     }
     let (mut kept, mut cuts, mut gone) = (Vec::new(), Vec::new(), Vec::new());
     for k in 0..polygon.len() {
         let l = (k + 1) % polygon.len();
-        let (p, q, sp, sq) = (polygon[k], polygon[l], sides[k], sides[l]);
+        let ((p, pc), (q, qc), sp, sq) = (polygon[k], polygon[l], sides[k], sides[l]);
         if sp >= 0.0 {
-            kept.push(p);
+            kept.push((p, pc));
         } else {
             gone.push(p);
         }
         if (sp < 0.0) != (sq < 0.0) {
-            let cut = p + (q - p) * (sp / (sp - sq));
-            kept.push(cut);
+            let t = sp / (sp - sq);
+            let cut = p + (q - p) * t;
+            kept.push((cut, mix(pc, qc, t)));
             cuts.push(cut);
         }
     }
     if kept.len() < 3 {
         return;
     }
-    fan(m, &kept, color);
+    fan_shaded(m, &kept);
     if let (Some((down, color)), [a, b]) = (face, cuts.as_slice()) {
         let away = gone.iter().copied().sum::<Vec3>() / gone.len().max(1) as f32 - (*a + *b) / 2.0;
         let down = Vec3::Y * down;
         m.quad_facing(*a, *b, *b - down, *a - down, away.with_y(0.0), color);
+    }
+}
+
+/// A flat convex polygon facing up, a colour at each corner, as
+/// triangles from its first corner (as `fan` cuts it).
+fn fan_shaded(m: &mut FlatMesh, polygon: &[(Vec3, [f32; 4])]) {
+    for k in 1..polygon.len().saturating_sub(1) {
+        let (a, b, c) = (polygon[0], polygon[k], polygon[k + 1]);
+        if (b.0 - a.0).cross(c.0 - a.0).length_squared() > 1e-10 {
+            m.tri_shaded([a, b, c], Vec3::Y);
+        }
     }
 }
 
@@ -1395,6 +1499,24 @@ fn band_clear(
     face: Option<(f32, [f32; 4])>,
     color: impl Fn(usize) -> Option<[f32; 4]>,
 ) {
+    band_clear_shaded(m, points, closed, across, lift, clear, face, |k| {
+        color(k).map(|c| [c; 4])
+    });
+}
+
+/// The same, a colour at each corner of a segment (`Shade`), blended
+/// across it.
+#[allow(clippy::too_many_arguments)]
+fn band_clear_shaded(
+    m: &mut FlatMesh,
+    points: &[Vec3],
+    closed: bool,
+    across: impl Fn(usize) -> (f32, f32),
+    lift: [f32; 2],
+    clear: impl Fn(usize, Vec3) -> f32,
+    face: Option<(f32, [f32; 4])>,
+    color: impl Fn(usize) -> Option<Shade>,
+) {
     let n = points.len();
     if n < 2 {
         return;
@@ -1404,32 +1526,37 @@ fn band_clear(
     // Pieces of a segment cut along the line, where it is cut at all.
     const PIECES: usize = 4;
     for k in 0..last {
-        let Some(color) = color(k) else {
+        let Some(shade) = color(k) else {
             continue;
         };
         let (a, b) = (edges[k], edges[(k + 1) % n]);
         let corners = [a.0, a.1, b.1, b.0];
         let clear = |p: Vec3| clear(k, p);
         if corners.iter().all(|c| clear(*c) > 0.5) {
-            m.quad_facing(a.0, a.1, b.1, b.0, Vec3::Y, color);
+            quad_shaded(m, corners, shade);
             continue;
         }
-        let at = |t: f32| (a.0.lerp(b.0, t), a.1.lerp(b.1, t));
         for piece in 0..PIECES {
             let (p, q) = (
-                at(piece as f32 / PIECES as f32),
-                at((piece + 1) as f32 / PIECES as f32),
+                along_segment(a, b, shade, piece as f32 / PIECES as f32),
+                along_segment(a, b, shade, (piece + 1) as f32 / PIECES as f32),
             );
-            fan_clear(m, &[p.0, p.1, q.1, q.0], &clear, color, face);
+            fan_clear_shaded(m, &[p.0, p.1, q.1, q.0], &clear, face);
         }
     }
+}
+
+/// The road of the route, in summer.
+pub fn road(route: &Route) -> FlatMesh {
+    road_in(route, Look::default())
 }
 
 /// The road of the route, as wide as what it is and what it is made of.
 /// Asphalt: two lanes between their lines and their shoulders; a single
 /// lane, without a line; a street, between kerbs and pavements. Or
-/// stones, or the earth of a track with grass in its middle.
-pub fn road(route: &Route) -> FlatMesh {
+/// stones, or the earth of a track with grass in its middle, whose edges
+/// fade into the ground beside it as the season has it (`look`).
+pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     let mut m = FlatMesh::new();
     let points: Vec<Vec3> = route
         .line
@@ -1480,6 +1607,28 @@ pub fn road(route: &Route) -> FlatMesh {
         Surface::Paved if kind(k) == Profile::Single => mix(verge, grass, 0.45),
         surface => verge_of(surface, route.climate),
     };
+    // What the road is made of at a point, as its band is drawn there.
+    let made_of = |k: usize, surface: Surface| {
+        let made_of = match surface {
+            Surface::Paved => asphalt,
+            Surface::Gravel => stones,
+            Surface::Track | Surface::Path => earth,
+        };
+        brighten(made_of, 0.97 + chance(k as u32, 7) * 0.06)
+    };
+    // Beside stones or earth, no verge of its own: the shoulder goes from
+    // what the road is made of to halfway to the ground beyond it, and its
+    // edge fades on into the ground (`fade_into_the_ground`).
+    let count = points.len();
+    let fading = |k: usize| !walkway(k) && drawn(k) != Surface::Paved;
+    let shoulder_ends = |k: usize, side: f32, surface: Surface| {
+        let k = k % count;
+        let h = heading(route, k);
+        let out = Vec2::new(-h.y, h.x) * side;
+        let edge = Vec2::new(points[k].x, points[k].z) + out * (half(k) + shoulder(k));
+        let inner = made_of(k, surface);
+        (inner, mix(inner, ground_at(route, look, edge), 0.5))
+    };
     // Where the road comes by again, what lies beside one stretch of it
     // stops at the other's asphalt.
     let again = Again::of(route);
@@ -1494,7 +1643,7 @@ pub fn road(route: &Route) -> FlatMesh {
             }
         };
         let lifts = |near: f32, far: f32| if side > 0.0 { [near, far] } else { [far, near] };
-        band_clear(
+        band_clear_shaded(
             &mut m,
             &points,
             route.closed,
@@ -1502,7 +1651,25 @@ pub fn road(route: &Route) -> FlatMesh {
             lifts(0.03, -0.1),
             |k, p| again.clear(k, p),
             None,
-            |k| (!walkway(k) && !open(k, side)).then(|| beside(k)),
+            |k| {
+                if walkway(k) || open(k, side) {
+                    return None;
+                }
+                if !fading(k) {
+                    return Some([beside(k); 4]);
+                }
+                let ((near_k, far_k), (near_l, far_l)) = (
+                    shoulder_ends(k, side, drawn(k)),
+                    shoulder_ends(k + 1, side, drawn(k)),
+                );
+                // The corners go round from the band's first edge: the
+                // road's on the right, the far one on the left.
+                Some(if side > 0.0 {
+                    [near_k, far_k, far_l, near_l]
+                } else {
+                    [far_k, near_k, near_l, far_l]
+                })
+            },
         );
         // A street: its kerb, its pavement up to where the houses may
         // stand, and the side of it, down to the ground. A bridge: its kerb
@@ -1540,6 +1707,86 @@ pub fn road(route: &Route) -> FlatMesh {
             None,
             |k| (here(k) && !route.on_bridge(k)).then_some(brighten(pavement, 0.9)),
         );
+    }
+    // Beyond the shoulders of stones or earth, the road's colour fades on
+    // into the ground, painted on it (`drape`): from the middle of the
+    // shoulder, further here and less there, ragged as worn ground is.
+    // Not across a mouth, nor on another stretch of the road, nor on the
+    // water.
+    let g = &route.grid;
+    let segments = if route.closed { count } else { count - 1 };
+    for side in [-1.0f32, 1.0] {
+        let salt = if side > 0.0 { 0x5a11 } else { 0x5b22 };
+        for k in 0..segments {
+            let l = (k + 1) % count;
+            if !fading(k) || !fading(l) || open(k, side) || route.on_bridge(k) {
+                continue;
+            }
+            // Where the road stands above the ground, its bank goes down
+            // to it, from the colour of its shoulder to the ground's.
+            let stands_above = |j: usize| {
+                let h = heading(route, j);
+                let out = Vec3::new(-h.y, 0.0, h.x) * side;
+                let top = points[j] + out * (half(j) + shoulder(j)) + Vec3::Y * -0.1;
+                top.y - g.height(top.x, top.z) >= 0.12
+            };
+            if stands_above(k) || stands_above(l) {
+                continue;
+            }
+            let surface = drawn(k);
+            let reach = if surface == Surface::Track { 1.1 } else { 0.8 };
+            // Where the fading starts at a point, its colour there, and
+            // which way is out.
+            let start = |j: usize| {
+                let h = heading(route, j);
+                let out = Vec2::new(-h.y, h.x) * side;
+                let at = Vec2::new(points[j].x, points[j].z) + out * (half(j) + 0.6 * shoulder(j));
+                let (near, far) = shoulder_ends(j, side, surface);
+                (at, mix(near, far, 0.6), out)
+            };
+            let ((a, ca, out_a), (b, cb, out_b)) = (start(k), start(l));
+            let pieces = (a.distance(b) / PAINT_STEP_M).ceil().clamp(1.0, 8.0) as usize;
+            let clear = |p: Vec2| {
+                let y = g.height(p.x, p.y);
+                again.clear(k, Vec3::new(p.x, y, p.y)) > 0.3
+                    && g.cover_at(p.x, p.y) != Some(Cover::Water)
+            };
+            let ground = |p: Vec2| (p, ground_at(route, look, p));
+            let row = |piece: usize| {
+                let t = piece as f32 / pieces as f32;
+                let (at, out) = (a.lerp(b, t), out_a.lerp(out_b, t).normalize_or_zero());
+                (at, mix(ca, cb, t), out)
+            };
+            // How far it fades at each row, the same from either segment
+            // a row ends: drawn from where along the road it is.
+            let far = |piece: usize, odd: u32| {
+                let row = if piece == pieces {
+                    l * 8
+                } else {
+                    k * 8 + piece
+                };
+                let n = (row as u32).wrapping_mul(2).wrapping_add(odd);
+                reach * (0.3 + 0.7 * chance(n, salt))
+            };
+            for piece in 0..pieces {
+                let ((p, cp, out_p), (q, cq, out_q)) = (row(piece), row(piece + 1));
+                let tip = |at: Vec2, out: Vec2, piece: usize| ground(at + out * far(piece, 0));
+                let (op, oq) = (tip(p, out_p, piece), tip(q, out_q, piece + 1));
+                let tooth = ground(
+                    (p + q) / 2.0 + (out_p + out_q).normalize_or_zero() * far(piece, 1) * 1.15,
+                );
+                for triangle in [
+                    [(p, cp), (q, cq), tooth],
+                    [(p, cp), tooth, op],
+                    [(q, cq), oq, tooth],
+                ] {
+                    let middle = (triangle[0].0 + triangle[1].0 + triangle[2].0) / 3.0;
+                    if clear(middle) {
+                        crate::drape::triangle(&mut m, g, triangle, FADE_LIFT_M);
+                    }
+                }
+            }
+        }
     }
     // Where the road stands above the ground beside it (on a bank, near
     // a bridge, over a dip), a bank down to the ground: nothing is seen
@@ -1581,11 +1828,27 @@ pub fn road(route: &Route) -> FlatMesh {
                 let at = top + out * (0.3 + up.max(0.0) * 1.5).min(6.0);
                 at.with_y(route.grid.height(at.x, at.z) - 0.05)
             };
-            fan_clear(
+            // Grown over as the ground at its foot is, down from the colour
+            // of what lies at its top.
+            let (foot_a, foot_b) = (foot(a, out_a, up_a), foot(b, out_b, up_b));
+            let ground = |p: Vec3| ground_at(route, look, Vec2::new(p.x, p.z));
+            let top = |p: Vec3, foot: Vec3, j: usize| {
+                let beside = if fading(j) {
+                    shoulder_ends(j, side, drawn(k)).1
+                } else {
+                    beside(j)
+                };
+                (p, mix(beside, ground(foot), 0.6))
+            };
+            fan_clear_shaded(
                 &mut m,
-                &[a, b, foot(b, out_b, up_b), foot(a, out_a, up_a)],
+                &[
+                    top(a, foot_a, k),
+                    top(b, foot_b, l),
+                    (foot_b, ground(foot_b)),
+                    (foot_a, ground(foot_a)),
+                ],
                 &|p| again.clear(k, p),
-                mix(beside(k), grass, 0.6),
                 None,
             );
         }
@@ -1696,18 +1959,53 @@ pub fn road(route: &Route) -> FlatMesh {
         [0.055, 0.055],
         |k| (lined(k) && two_lanes(k) && k % 3 == 0).then_some(paint),
     );
-    // Between the wheels of a track, grass.
+    // Between the wheels of a track, grass, its edges fading into the
+    // earth; down the middle of a path, darker earth where it is worn.
+    let middle = |k: usize, paved: Option<bool>| match surface(k) {
+        _ if paved == Some(true) => None,
+        Surface::Track => Some((brighten(grass, 0.95), 0.15, 0.45)),
+        Surface::Path => Some((brighten(earth, 0.84), 0.06, 0.28)),
+        _ => None,
+    };
     band_in_pieces(
         &mut m,
         &points,
         route.closed,
-        |_| (-0.3, 0.3),
+        |k| {
+            let inner = middle(k, None).map_or(0.15, |(_, inner, _)| inner);
+            (-inner, inner)
+        },
         [0.055, 0.055],
         &paved_over,
-        |k, paved| {
-            (surface(k) == Surface::Track && paved != Some(true)).then_some(brighten(grass, 0.95))
-        },
+        |k, paved| middle(k, paved).map(|(color, _, _)| color),
     );
+    for side in [-1.0f32, 1.0] {
+        band_in_pieces_shaded(
+            &mut m,
+            &points,
+            route.closed,
+            |k| {
+                let (inner, outer) = middle(k, None).map_or((0.15, 0.45), |(_, i, o)| (i, o));
+                if side > 0.0 {
+                    (inner, outer)
+                } else {
+                    (-outer, -inner)
+                }
+            },
+            [0.055, 0.055],
+            &paved_over,
+            |k, paved| {
+                let (worn, _, _) = middle(k, paved)?;
+                let next = (k + 1) % count;
+                let (road_k, road_l) = (made_of(k, surface(k)), made_of(next, surface(k)));
+                Some(if side > 0.0 {
+                    [worn, road_k, road_l, worn]
+                } else {
+                    [road_k, worn, worn, road_l]
+                })
+            },
+        );
+    }
     m
 }
 
@@ -1805,12 +2103,14 @@ pub fn heading(route: &Route, k: usize) -> Vec2 {
 
 /// A way every few metres (two for a stream, five for the rest), at the
 /// height its band is drawn and driven: a bridge at its own heights, a
-/// stream on the ground, and the rest as a road is made: level across,
-/// its profile the ground's smoothed over some fifteen metres each way,
-/// and never under the ground anywhere across its width. It goes over a
-/// dip rather than into it, and up a rise. Where it meets the route's road
-/// (a mouth), it comes to the road's height over the last twenty-five
-/// metres, as far as the ground lets it: two roads meet on the level.
+/// stream on the ground, and what is painted on it too (a track, a path,
+/// a road of stones or earth: `paint_way`); a road of asphalt as a road
+/// is made: level across, its profile the ground's smoothed over some
+/// fifteen metres each way, and never under the ground anywhere across
+/// its width. It goes over a dip rather than into it, and up a rise.
+/// Where it meets the route's road (a mouth), it comes to the road's
+/// height over the last twenty-five metres, as far as the ground lets it:
+/// two roads meet on the level.
 pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
     let g = &route.grid;
     let stream = way.kind == Way::STREAM;
@@ -1832,7 +2132,7 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
         }
     }
     let n = flat.len();
-    if stream || own.iter().any(Option::is_some) || n < 2 {
+    if stream || painted(way) || own.iter().any(Option::is_some) || n < 2 {
         return flat
             .iter()
             .zip(&own)
@@ -1892,20 +2192,325 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
 /// Over how far a way comes to the height of the road it opens onto.
 const MEETS_M: f32 = 25.0;
 
+/// Whether a way is painted on the ground (`paint_way`) rather than made
+/// on a profile of its own: a track, a path, a road of stones or earth;
+/// not on a bridge.
+pub fn painted(way: &Way) -> bool {
+    way.heights.is_none()
+        && match way.kind {
+            Way::TRACK | Way::PATH => true,
+            Way::ROAD => way.surface() != Surface::Paved,
+            _ => false,
+        }
+}
+
+/// How far from the route's road a track or a path is painted in full:
+/// its edges fading into the ground, a row across it every two metres
+/// and a half (and nearer still, `PAINTED_CLOSE_M`, the line down its
+/// middle). Further away, where it is only seen from afar, a plain band.
+const PAINTED_NEAR_M: f32 = 150.0;
+const PAINTED_CLOSE_M: f32 = 60.0;
+
+/// How much of a track or a path is painted (`paint_way`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Detail {
+    /// A plain band.
+    Plain,
+    /// Its edges fading into the ground.
+    Edges,
+    /// And the line down its middle.
+    Middle,
+}
+/// Every how far along a track or a path near the road it is painted.
+const PAINT_STEP_M: f32 = 2.5;
+/// How high above the ground the route's road of stones or earth fades
+/// into it: under every way's band.
+const FADE_LIFT_M: f32 = 0.025;
+
+/// How far a track, a path or a road of stones far from the route's road
+/// may stray from the ground it is painted on, metres: less than the
+/// lowest of them lies above it (`lift_of`).
+const FAR_STRAY_M: f32 = 0.04;
+const _: () = assert!(FAR_STRAY_M < 0.06);
+
+/// How far into the ground beside it a track's or a path's edge fades, at
+/// most, metres, and how high above the ground that is drawn: under every
+/// way's own band (`lift_of`), so that where ways meet, their bands cover
+/// the fading edges.
+fn fringe_of(kind: u8) -> (f32, f32) {
+    match kind {
+        Way::ROAD => (1.0, 0.05),
+        Way::TRACK => (1.0, 0.04),
+        _ => (0.65, 0.03),
+    }
+}
+
+/// How much higher one way's fading edges lie than another's of the same
+/// kind, at most, metres: where two meet, one is drawn over the other,
+/// never both at once.
+const FRINGES_APART_M: f32 = 0.008;
+
+/// The colour of the ground at a point as it is drawn there (its cell's,
+/// or the one that took that corner of it), as the season has it: what a
+/// path's edge fades into.
+pub fn ground_at(route: &Route, look: Look, p: Vec2) -> [f32; 4] {
+    let g = &route.grid;
+    let (i, j) = g.shown_at(p.x, p.y).unwrap_or_else(|| {
+        let i = ((p.x - g.x0) / g.cell).clamp(0.0, g.nx as f32 - 1.0) as usize;
+        let j = ((p.y - g.z0) / g.cell).clamp(0.0, g.nz as f32 - 1.0) as usize;
+        (i, j)
+    });
+    cell_color(route, look, i, j)
+}
+
+/// A wave along a line, 0 to 1, as smooth as `chance` is rough: a value
+/// drawn at every whole `s`, eased from one to the next.
+fn wave(s: f32, seed: u32) -> f32 {
+    let (whole, t) = (s.floor(), s - s.floor());
+    let (a, b) = (
+        chance(whole as i32 as u32, seed),
+        chance((whole as i32).wrapping_add(1) as u32, seed),
+    );
+    a + (b - a) * t * t * (3.0 - 2.0 * t)
+}
+
+/// Whether a point is within so far of the route's road, at a glance:
+/// squares of 25 m, those some part of which is that close.
+pub struct Within(std::collections::HashSet<(i32, i32)>);
+
+impl Within {
+    /// The side of its squares, metres.
+    pub const SQUARE_M: f32 = 25.0;
+
+    pub fn of(route: &Route, metres: f32) -> Self {
+        let side = Self::SQUARE_M;
+        let reach = (metres / side).ceil() as i32 + 1;
+        let mut squares = std::collections::HashSet::new();
+        for p in route.line.iter().step_by(4) {
+            let (i, j) = ((p[0] / side).floor() as i32, (p[1] / side).floor() as i32);
+            for dj in -reach..=reach {
+                for di in -reach..=reach {
+                    let (x, z) = ((i + di) as f32 * side, (j + dj) as f32 * side);
+                    let dx = (x - p[0]).max(p[0] - x - side).max(0.0);
+                    let dz = (z - p[1]).max(p[1] - z - side).max(0.0);
+                    if dx.hypot(dz) <= metres {
+                        squares.insert((i + di, j + dj));
+                    }
+                }
+            }
+        }
+        Self(squares)
+    }
+
+    pub fn has(&self, x: f32, z: f32) -> bool {
+        let side = Self::SQUARE_M;
+        self.0
+            .contains(&((x / side).floor() as i32, (z / side).floor() as i32))
+    }
+
+    /// Its squares, west to east then north to south: each once.
+    pub fn squares(&self) -> Vec<(i32, i32)> {
+        let mut squares: Vec<(i32, i32)> = self.0.iter().copied().collect();
+        squares.sort_by_key(|(i, j)| (*j, *i));
+        squares
+    }
+}
+
+/// A track or a path painted on the ground (`drape`), from the edges of
+/// its band at each point of a stretch of it (`edges`, as `ways` cut them
+/// against the roads): its earth, or its stones, from edge to edge, a
+/// little lighter here and darker there (`from` metres along it, where
+/// these edges start). Near the route's road (`detail`), a row across it
+/// every two metres and a half: its edges a little uneven along it and
+/// fading into the ground beside it as worn ground does, over a hand's
+/// breadth here and a metre there, nothing of that where `off_limits`
+/// says (a road, the water); nearer, a track keeps grass between its
+/// wheels, a path a darker line down its middle where feet and wheels
+/// wear it. Nothing of it stands above the ground: it is the ground, worn.
+#[allow(clippy::too_many_arguments)]
+fn paint_way(
+    m: &mut FlatMesh,
+    route: &Route,
+    look: Look,
+    way: &Way,
+    seed: u32,
+    edges: &[(Vec3, Vec3)],
+    from: f32,
+    detail: Detail,
+    off_limits: &dyn Fn(Vec2) -> bool,
+) {
+    let detailed = detail > Detail::Plain;
+    let g = &route.grid;
+    let flat = |p: Vec3| Vec2::new(p.x, p.z);
+    let lift = lift_of(way.kind);
+    let color = way_color(way);
+    // The rows across it, and how far along it each is.
+    let mut rows: Vec<(Vec2, Vec2, f32)> = Vec::new();
+    let mut along = from;
+    for pair in edges.windows(2) {
+        let (a0, b0) = (flat(pair[0].0), flat(pair[0].1));
+        let (a1, b1) = (flat(pair[1].0), flat(pair[1].1));
+        let length = ((a0 + b0) / 2.0).distance((a1 + b1) / 2.0);
+        let pieces = if detailed {
+            (length / PAINT_STEP_M).ceil().max(1.0) as usize
+        } else {
+            1
+        };
+        for piece in 0..pieces {
+            let t = piece as f32 / pieces as f32;
+            rows.push((a0.lerp(a1, t), b0.lerp(b1, t), along + length * t));
+        }
+        along += length;
+    }
+    if let Some(last) = edges.last() {
+        rows.push((flat(last.0), flat(last.1), along));
+    }
+    if rows.len() < 2 {
+        return;
+    }
+    let total = along;
+    // Each row's two edges, uneven along it but at its ends, where it
+    // meets a road square or is painted otherwise; and its colour there.
+    let shaped: Vec<(Vec2, Vec2, [f32; 4])> = rows
+        .iter()
+        .map(|&(a, b, s)| {
+            let middle = (a + b) / 2.0;
+            let ends = ((s - from).min(total - s) / 2.0).min(1.0);
+            let uneven = |salt: u32| {
+                if detailed {
+                    1.0 + 0.12 * (2.0 * wave(s / 4.0, seed ^ salt) - 1.0) * ends
+                } else {
+                    1.0
+                }
+            };
+            let shade = 0.95 + 0.1 * wave(s / 6.0, seed ^ 0x51);
+            (
+                middle + (a - middle) * uneven(0xa1),
+                middle + (b - middle) * uneven(0xb2),
+                brighten(color, shade),
+            )
+        })
+        .collect();
+    // Seen from afar, it may stray from the ground by a few centimetres,
+    // less than it lies above it: fewer pieces where the ground is rough.
+    let stray = if detailed {
+        crate::drape::STRAY_M
+    } else {
+        FAR_STRAY_M
+    };
+    for pair in shaped.windows(2) {
+        let ((a0, b0, c0), (a1, b1, c1)) = (pair[0], pair[1]);
+        let corners = [(a0, c0), (b0, c0), (b1, c1), (a1, c1)];
+        crate::drape::quad_within(m, g, corners, lift, stray);
+    }
+    if !detailed {
+        return;
+    }
+    // Its edges fading into the ground beside it, further here and less
+    // there: from each row's edge out to a point of the ground's colour,
+    // and between two rows out to another, so that the edge is ragged.
+    let (fringe, fringe_lift) = fringe_of(way.kind);
+    let fringe_lift = fringe_lift + (seed % 5) as f32 / 4.0 * FRINGES_APART_M;
+    for (side, salt) in [(0usize, 0x7a11u32), (1, 0x7b22)] {
+        let edge = |r: usize| {
+            if side == 0 { shaped[r].0 } else { shaped[r].1 }
+        };
+        let out = |r: usize| {
+            let (a, b, _) = shaped[r];
+            if side == 0 { a - b } else { b - a }.normalize_or_zero()
+        };
+        // Drawn from where along it a row is: the same from either
+        // stretch a row ends.
+        let reach = |r: usize, k: u32| {
+            let n = (rows[r].2 / PAINT_STEP_M * 2.0).round() as u32;
+            fringe * (0.3 + 0.7 * chance(seed ^ salt, n.wrapping_add(k)))
+        };
+        let ground = |p: Vec2| (p, ground_at(route, look, p));
+        for r in 0..shaped.len() - 1 {
+            let (e0, e1) = ((edge(r), shaped[r].2), (edge(r + 1), shaped[r + 1].2));
+            let o0 = ground(e0.0 + out(r) * reach(r, 0));
+            let o1 = ground(e1.0 + out(r + 1) * reach(r + 1, 0));
+            let tooth = ground(
+                (e0.0 + e1.0) / 2.0
+                    + (out(r) + out(r + 1)).normalize_or_zero() * reach(r, 1) * 1.15,
+            );
+            for triangle in [[e0, e1, tooth], [e0, tooth, o0], [e1, o1, tooth]] {
+                let middle = (triangle[0].0 + triangle[1].0 + triangle[2].0) / 3.0;
+                let away = |p: Vec2| (p - middle).normalize_or_zero() * 0.02;
+                // Its corners on the band's edge stand on the line where
+                // a road's ground begins: looked at just inside.
+                if !off_limits(middle) && triangle.iter().all(|(p, _)| !off_limits(*p - away(*p))) {
+                    crate::drape::triangle(m, g, triangle, fringe_lift);
+                }
+            }
+        }
+    }
+    // Between the wheels of a track, grass, as on the route's; down the
+    // middle of a path, darker earth where it is worn, wandering a little
+    // from side to side.
+    let strip = match (way.kind, way.surface()) {
+        (Way::TRACK, Surface::Track) => {
+            Some((brighten(rgb(grass_of(route.climate)), 0.95), 0.5, 0.0))
+        }
+        (Way::PATH, Surface::Track | Surface::Path) if way.width >= 1.2 => {
+            Some((brighten(color, 0.84), 0.3, way.width / 2.0 - 0.3))
+        }
+        _ => None,
+    };
+    if let Some((worn, outer, wander)) = strip.filter(|_| detail == Detail::Middle) {
+        let across: Vec<[(Vec2, [f32; 4]); 3]> = shaped
+            .iter()
+            .zip(&rows)
+            .map(|(&(a, b, core), &(_, _, s))| {
+                let unit = (b - a).normalize_or_zero();
+                let middle = (a + b) / 2.0
+                    + unit * wander.max(0.0) * (2.0 * wave(s / 9.0, seed ^ 0x77) - 1.0) * 0.5;
+                [
+                    (middle - unit * outer, core),
+                    (middle, worn),
+                    (middle + unit * outer, core),
+                ]
+            })
+            .collect();
+        for pair in across.windows(2) {
+            let (here, next) = (pair[0], pair[1]);
+            for k in 0..2 {
+                crate::drape::quad(
+                    m,
+                    g,
+                    [here[k], here[k + 1], next[k + 1], next[k]],
+                    lift + 0.012,
+                );
+            }
+        }
+    }
+}
+
 /// What the side of a railway's bed that stands above the ground is: a
 /// bank of earth and grass down to it.
 pub(crate) const BANK: u32 = 0x7d8150;
 
 /// The other roads, the tracks, the paths and the streams, laid on the
-/// ground.
+/// ground, in summer.
+pub fn ways(route: &Route) -> FlatMesh {
+    ways_in(route, Look::default())
+}
+
+/// The other roads, the tracks, the paths and the streams, laid on the
+/// ground, the tracks' and the paths' edges fading into the ground as the
+/// season has it (`look`).
 ///
 /// None is drawn on the route's road: a road, a track or a path stops at
 /// the road's shoulder and goes on beyond it if it crosses; a stream goes
 /// under. A road that opens onto the route's gets a mouth: the route's
 /// asphalt, from the end of the side road's own band to the edge of the
 /// road, at the height of the road.
-pub fn ways(route: &Route) -> FlatMesh {
+pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
     let g = &route.grid;
+    let (near, close) = (
+        Within::of(route, PAINTED_NEAR_M),
+        Within::of(route, PAINTED_CLOSE_M),
+    );
     let road = Corridor::of(route);
     let line = Line::of(route);
     // The other roads on the ground: a track or a path stops at their
@@ -1940,7 +2545,6 @@ pub fn ways(route: &Route) -> FlatMesh {
         route.half_width_at(k) + route.shoulder_at(k) + more - d
     };
     let on_ground = |p: Vec2, lift: f32| Vec3::new(p.x, g.height(p.x, p.y) + lift, p.y);
-    let grass = brighten(rgb(grass_of(route.climate)), 0.95);
     // How high each way's ends are drawn, for the patches where they meet.
     let mut ends: HashMap<(usize, bool), f32> = HashMap::new();
     for (n, way) in route.ways.iter().enumerate() {
@@ -2081,7 +2685,55 @@ pub fn ways(route: &Route) -> FlatMesh {
                     }
                 }
             }
+            // A track, a path or a road of stones or earth is painted on
+            // the ground, its edges fading into it: not where a road is,
+            // nor on the water.
+            if painted(way) {
+                let off_limits = |p: Vec2| {
+                    into(p, g.height(p.x, p.y)) || g.cover_at(p.x, p.y) == Some(Cover::Water)
+                };
+                let seed = (n as u32).wrapping_mul(0x9e37) ^ (count as u32);
+                // In detail as near the route's road as it comes, from one
+                // piece of it to the next.
+                let detail_at = |k: usize| {
+                    let p = stretch[k];
+                    if close.has(p.x, p.z) {
+                        Detail::Middle
+                    } else if near.has(p.x, p.z) {
+                        Detail::Edges
+                    } else {
+                        Detail::Plain
+                    }
+                };
+                let pieces: Vec<Detail> = (0..count - 1)
+                    .map(|k| detail_at(k).max(detail_at(k + 1)))
+                    .collect();
+                let (mut start, mut from) = (0, 0.0);
+                for k in 1..=pieces.len() {
+                    if k < pieces.len() && pieces[k] == pieces[start] {
+                        continue;
+                    }
+                    paint_way(
+                        &mut m,
+                        route,
+                        look,
+                        way,
+                        seed,
+                        &edges[start..=k],
+                        from,
+                        pieces[start],
+                        &off_limits,
+                    );
+                    from += (start..k)
+                        .map(|j| ground_of(stretch[j]).distance(ground_of(stretch[j + 1])))
+                        .sum::<f32>();
+                    start = k;
+                }
+            }
             for (k, pair) in edges.windows(2).enumerate() {
+                if painted(way) {
+                    break;
+                }
                 // A stream goes under the road, never over it; under a
                 // bridge, it is seen.
                 let middle = (ground_of(stretch[k]) + ground_of(stretch[k + 1])) / 2.0;
@@ -2107,28 +2759,19 @@ pub fn ways(route: &Route) -> FlatMesh {
                         let at = Vec2::new(p.x, p.z) + out * side * 1.2;
                         on_ground(at, -0.02)
                     };
-                    m.quad_facing(
-                        a,
-                        b,
-                        foot(b, outward[k + 1]),
-                        foot(a, outward[k]),
-                        Vec3::Y,
-                        bank,
+                    // Grown over as the ground at its foot is.
+                    let (foot_a, foot_b) = (foot(a, outward[k]), foot(b, outward[k + 1]));
+                    let ground = |p: Vec3| ground_at(route, look, Vec2::new(p.x, p.z));
+                    quad_shaded(
+                        &mut m,
+                        [a, b, foot_b, foot_a],
+                        [
+                            mix(bank, ground(foot_a), 0.5),
+                            mix(bank, ground(foot_b), 0.5),
+                            ground(foot_b),
+                            ground(foot_a),
+                        ],
                     );
-                }
-            }
-            // Between the wheels of a track, grass, as on the route's.
-            if way.kind == Way::TRACK && way.surface() == Surface::Track {
-                let strip: Vec<(Vec3, Vec3)> = edges
-                    .iter()
-                    .map(|(l, r)| {
-                        let middle = (*l + *r) / 2.0 + Vec3::Y * 0.015;
-                        let across = (*r - *l).normalize_or_zero() * 0.3;
-                        (middle - across, middle + across)
-                    })
-                    .collect();
-                for pair in strip.windows(2) {
-                    m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, grass);
                 }
             }
             if way.kind != Way::ROAD && !path_like {
@@ -2383,6 +3026,22 @@ pub fn patches(m: &mut FlatMesh, route: &Route, ends_at: &HashMap<(usize, bool),
             }
             let (radius, lift) = (way.width / 2.0, lift_of(way.kind));
             let color = way_color(way);
+            if painted(way) {
+                // Painted on the ground, as they are.
+                let around = |k: usize| {
+                    let turn = k as f32 / 8.0 * std::f32::consts::TAU;
+                    (here + Vec2::new(turn.cos(), turn.sin()) * radius, color)
+                };
+                for k in 0..8 {
+                    crate::drape::triangle(
+                        m,
+                        g,
+                        [(here, color), around(k), around((k + 1) % 8)],
+                        lift,
+                    );
+                }
+                continue;
+            }
             let y = ends_at
                 .get(&(n, last))
                 .copied()
@@ -3844,6 +4503,7 @@ pub fn fallen_leaves(route: &Route, look: Look) -> FlatMesh {
         }
         let lift = lift_of(way.kind) + 0.02;
         let points = way_line(route, way);
+        let g = &route.grid;
         for (j, pair) in points.windows(2).enumerate() {
             if m.triangle_count() >= 2 * FALLEN_MAX {
                 break;
@@ -3863,6 +4523,8 @@ pub fn fallen_leaves(route: &Route, look: Look) -> FlatMesh {
                     .wrapping_add(piece);
                 let at = a.lerp(b, (piece as f32 + chance(seed, 6)) / pieces as f32)
                     + across * (chance(seed, 7) * 2.0 - 1.0) * way.width * 0.5;
+                // On the ground, as the way is painted on it.
+                let at = at.with_y(g.height(at.x, at.z));
                 lay(&mut m, at + Vec3::Y * lift, seed);
             }
         }
@@ -4265,10 +4927,16 @@ impl World {
         }
         let (ground, water) = terrain_parts(route, slabs, look);
         let water_triangles = water.triangle_count();
+        let undergrowth = crate::undergrowth::undergrowth(route, look);
+        let [boulders, fallen, _, flowers, ferns, mushrooms] = undergrowth.counts;
+        info!(
+            "by the road: {boulders} boulders, {fallen} fallen trunks and stumps, \
+             {flowers} clumps of flowers, {ferns} ferns, {mushrooms} rings of mushrooms"
+        );
         let parts = [
             ("ground", ground),
-            ("road", road(route)),
-            ("ways", ways(route)),
+            ("road", road_in(route, look)),
+            ("ways", ways_in(route, look)),
             ("bridges", crate::bridge::bridges(route)),
             ("railways", crate::railway::railways(route)),
             ("cemeteries", crate::cemetery::cemeteries(route)),
@@ -4280,6 +4948,8 @@ impl World {
             ("buildings", houses),
             ("trees", trees_in(route, look)),
             ("fallen leaves", fallen_leaves(route, look)),
+            ("boulders and trunks", undergrowth.large),
+            ("undergrowth", undergrowth.small),
             ("landmarks", landmarks(route)),
             ("lamps", lamp_posts),
             ("life", crate::life::still(route)),
@@ -4543,7 +5213,7 @@ pub mod tests {
     }
 
     /// The cells of the made-up route's ground, east-west and north-south.
-    const MADE_UP: (usize, usize) = (12, 8);
+    pub const MADE_UP: (usize, usize) = (12, 8);
 
     /// The same again, on a ground covered as said, cell by cell.
     fn made_up_on(more: &str, cover: &[u8], detail: &[u8]) -> Route {
@@ -4552,7 +5222,7 @@ pub mod tests {
 
     /// And again, on cells of `cell` metres whose nodes are as high as
     /// `height` says, in decimetres.
-    fn made_up_ground(
+    pub fn made_up_ground(
         more: &str,
         cover: &[u8],
         detail: &[u8],
@@ -4759,6 +5429,44 @@ pub mod tests {
 
     fn same(a: [f32; 4], b: [f32; 4]) -> bool {
         (0..3).all(|c| (a[c] - b[c]).abs() < 1e-4)
+    }
+
+    /// Whether a way of `kind` paints a face `lifted` above the ground:
+    /// its band, the line down its middle, its edges.
+    fn painted_at(kind: u8, lifted: f32) -> bool {
+        let fringe = fringe_of(kind).1;
+        [lift_of(kind), lift_of(kind) + 0.012]
+            .iter()
+            .any(|l| (lifted - l).abs() < 1e-3)
+            || (fringe - 1e-3..=fringe + FRINGES_APART_M + 1e-3).contains(&lifted)
+    }
+
+    /// The corners of the faces painted on the ground (`drape`) as a way
+    /// of `kind` is: its band, the line down its middle and its edges, by
+    /// how high above the ground every corner of each lies.
+    fn painted_corners(route: &Route, m: &FlatMesh, kind: u8) -> Vec<Vec3> {
+        let above = |p: Vec3| p.y - route.grid.height(p.x, p.z);
+        m.faces()
+            .filter(|(corners, _)| {
+                let lifted = above(corners[0]);
+                painted_at(kind, lifted)
+                    && corners.iter().all(|c| (above(*c) - lifted).abs() < 1e-3)
+            })
+            .flat_map(|(corners, _)| corners)
+            .collect()
+    }
+
+    /// The same, of its band alone.
+    fn band_corners(route: &Route, m: &FlatMesh, kind: u8) -> Vec<Vec3> {
+        let above = |p: Vec3| p.y - route.grid.height(p.x, p.z);
+        m.faces()
+            .filter(|(corners, _)| {
+                corners
+                    .iter()
+                    .all(|c| (above(*c) - lift_of(kind)).abs() < 1e-3)
+            })
+            .flat_map(|(corners, _)| corners)
+            .collect()
     }
 
     #[test]
@@ -5223,13 +5931,9 @@ pub mod tests {
             way(Way::TRACK, 3.0, vec![[20.0, 15.0], [45.0, 40.0]]),
         ];
         let m = ways(&route);
-        let corners = |color: u32| -> Vec<Vec3> {
-            m.faces()
-                .filter(|(_, c)| same(*c, rgb(color)))
-                .flat_map(|(corners, _)| corners)
-                .collect()
-        };
-        let path = corners(EARTH);
+        // Nothing of the path on the road, its edges fading into the
+        // ground included.
+        let path = painted_corners(&route, &m, Way::PATH);
         assert!(path.iter().any(|p| p.z < 59.0) && path.iter().any(|p| p.z > 65.0));
         for p in &path {
             assert!((p.z - 62.0).abs() >= 2.7, "the path on the road at {p}");
@@ -5237,7 +5941,7 @@ pub mod tests {
         // Nothing of the track on the route's road or its shoulder: it
         // stops square to their edge.
         let line = Line::of(&route);
-        let track = corners(EARTH);
+        let track = painted_corners(&route, &m, Way::TRACK);
         assert!(!track.is_empty());
         for p in &track {
             let (d, k, _) = line.off(p.x, p.z).unwrap();
@@ -5247,8 +5951,8 @@ pub mod tests {
                 "the track {d} m from the road's middle at {p}"
             );
         }
-        // And it reaches that edge on both its sides.
-        let nearest = track
+        // And its band reaches that edge on both its sides.
+        let nearest = band_corners(&route, &m, Way::TRACK)
             .iter()
             .map(|p| line.off(p.x, p.z).unwrap().0)
             .fold(f32::MAX, f32::min);
@@ -5308,23 +6012,25 @@ pub mod tests {
     #[test]
     fn a_side_road_is_level_across_even_along_and_never_under_the_ground() {
         // Bumpy ground: up to a metre and a half from one node of ten
-        // metres to the next.
+        // metres to the next, and a road across it.
         let (nx, nz) = MADE_UP;
         let grass = vec![0u8; nx * nz];
         let bumpy = |i: usize, j: usize| ((i * 7 + j * 3) % 5 * 4) as i16;
-        let route = made_up_ground("", &grass, &grass, 10, &bumpy);
-        let track = route
-            .ways
-            .iter()
-            .find(|way| way.kind == Way::TRACK)
-            .unwrap();
-        let line = way_line(&route, track);
+        let route = made_up_ground(
+            r#""roads":[{"kind":0,"width":4,"points":[[5,70],[60,75],[115,60]]}],"#,
+            &grass,
+            &grass,
+            10,
+            &bumpy,
+        );
+        let road = &route.ways[0];
+        let line = way_line(&route, road);
         assert!(line.len() > 20);
-        let half = track.width / 2.0;
+        let half = road.width / 2.0;
         for pair in line.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let along = Vec2::new(b.x - a.x, b.z - a.z);
-            // No step from one point to the next: a track, not stairs.
+            // No step from one point to the next: a road, not stairs.
             assert!((b.y - a.y).abs() / along.length() < 0.25, "{a} to {b}");
             // Nowhere across it, nor halfway, is the ground above it.
             let across = along.perp().normalize() * half;
@@ -5341,12 +6047,13 @@ pub mod tests {
             }
         }
         // The band is drawn level across, at those heights, with banks
-        // where it stands above the ground.
+        // where it stands above the ground, grown over as the ground at
+        // their foot is.
         let drawn = ways(&route);
-        let track_color = rgb(EARTH);
+        let asphalt = rgb(ASPHALT);
         let mut level = 0;
         for (corners, color) in drawn.faces() {
-            if same(color, track_color) {
+            if same(color, asphalt) {
                 level += 1;
                 assert!(
                     corners
@@ -5356,8 +6063,122 @@ pub mod tests {
             }
         }
         assert!(level > 0);
-        let bank = way_bank(track, route.climate);
-        assert!(drawn.faces().any(|(_, color)| same(color, bank)));
+        let ground = ground_at(&route, Look::default(), Vec2::new(60.0, 75.0));
+        let feet = drawn
+            .faces()
+            .filter(|(corners, color)| {
+                same(*color, mix(way_bank(road, route.climate), ground, 0.5))
+                    || corners
+                        .iter()
+                        .any(|c| (c.y - route.grid.height(c.x, c.z) + 0.02).abs() < 1e-3)
+            })
+            .count();
+        assert!(feet > 0);
+    }
+
+    #[test]
+    fn a_cliff_is_bare_rock_whatever_grows_above_and_below_it() {
+        // Meadow on ground that rises gently, then 14 m a cell (54°).
+        let (nx, nz) = MADE_UP;
+        let meadow = vec![2u8; nx * nz];
+        let rising = |i: usize, _: usize| (if i < 6 { i * 5 } else { 30 + (i - 6) * 140 }) as i16;
+        let route = made_up_ground("", &meadow, &meadow, 10, &rising);
+        let look = Look::default();
+        let (cover, tint, shade) = route.grid.cover(2, 3);
+        assert!(same(
+            cell_color(&route, look, 2, 3),
+            ground_color_in(cover, tint, shade, 2, 3, route.climate, look)
+        ));
+        let cliff = cell_color(&route, look, 8, 3);
+        let grass = ground_color_in(cover, tint, shade, 8, 3, route.climate, look);
+        // Grey: as much red as green in it, where grass has more green.
+        assert!(
+            cliff[1] / cliff[0] < 1.1 && grass[1] / grass[0] > 1.3,
+            "{cliff:?}"
+        );
+        // Snow lies on the meadow, not on the cliff.
+        let snowy = Look {
+            season: Season::Winter,
+            snow: true,
+        };
+        assert!(same(cell_color(&route, snowy, 8, 3), cliff));
+        assert!(cell_color(&route, snowy, 2, 3)[2] > 0.8);
+    }
+
+    #[test]
+    fn a_track_is_painted_on_the_ground_its_edges_fading_into_it() {
+        // The same bumpy ground, and a track across it.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let bumpy = |i: usize, j: usize| ((i * 7 + j * 3) % 5 * 4) as i16;
+        let route = made_up_ground("", &grass, &grass, 10, &bumpy);
+        let track = route
+            .ways
+            .iter()
+            .find(|way| way.kind == Way::TRACK)
+            .unwrap();
+        assert!(painted(track));
+        // Its line is the ground's: what walks and rides on it does so on
+        // the ground.
+        for p in way_line(&route, track) {
+            assert!((p.y - route.grid.height(p.x, p.z)).abs() < 1e-3, "{p}");
+        }
+        // Every piece of it lies on the ground, a few centimetres above,
+        // wherever the ground rises or falls: nothing stands above it, no
+        // bank goes down from it.
+        let drawn = ways(&route);
+        let (lift, (_, fade)) = (lift_of(Way::TRACK), fringe_of(Way::TRACK));
+        let above = |p: Vec3| p.y - route.grid.height(p.x, p.z);
+        let (mut band, mut edges) = (0, 0);
+        let ground = |p: Vec3| ground_at(&route, Look::default(), Vec2::new(p.x, p.z));
+        // Its faces: those near it (not the bridge nor the stream).
+        let near_it = |p: Vec3| {
+            track.points.windows(2).any(|pair| {
+                to_segment(
+                    Vec2::new(p.x, p.z),
+                    Vec2::from(pair[0]),
+                    Vec2::from(pair[1]),
+                ) < track.width / 2.0 + 1.5
+            })
+        };
+        for (corners, _) in drawn.faces() {
+            let middle = (corners[0] + corners[1] + corners[2]) / 3.0;
+            if !near_it(middle) {
+                continue;
+            }
+            let lifted = above(corners[0]);
+            assert!(painted_at(Way::TRACK, lifted), "{middle} {lifted}");
+            for c in corners {
+                assert!((above(c) - lifted).abs() < 1e-3, "{c}");
+            }
+            let stray = crate::drape::STRAY_M + 1e-3;
+            assert!((above(middle) - lifted).abs() < stray, "{middle}");
+            if (lifted - lift).abs() < 1e-3 {
+                band += 1;
+            } else if (fade - 1e-3..=fade + FRINGES_APART_M + 1e-3).contains(&lifted) {
+                edges += 1;
+            }
+        }
+        assert!(band > 20 && edges > 20, "{band} {edges}");
+        // Its edges go from its earth to the ground's own colour.
+        let in_ground = drawn
+            .positions()
+            .iter()
+            .zip(drawn.colors())
+            .filter(|(p, color)| {
+                let p = Vec3::from_array(**p);
+                (fade - 1e-3..=fade + FRINGES_APART_M + 1e-3).contains(&above(p))
+                    && same(**color, ground(p))
+            })
+            .count();
+        assert!(in_ground > 20, "{in_ground}");
+        // Far from the road, a plain band.
+        let mut far = route.clone();
+        for p in &mut far.line {
+            p[1] += 2_000.0;
+        }
+        let plain = ways(&far);
+        assert!(plain.triangle_count() < drawn.triangle_count() / 2);
     }
 
     #[test]
@@ -5425,13 +6246,11 @@ pub mod tests {
         // sides, and not between.
         let route = village();
         let drawn = ways(&route);
-        let closest = |color: u32, x: f32| {
-            drawn
-                .faces()
-                .filter(|(corners, face)| {
-                    same(*face, rgb(color)) && corners.iter().all(|p| (p.x - x).abs() < 3.0)
-                })
-                .flat_map(|(corners, _)| corners.into_iter().map(|p| p.z))
+        let closest = |kind: u8, x: f32| {
+            band_corners(&route, &drawn, kind)
+                .into_iter()
+                .filter(|p| (p.x - x).abs() < 3.0)
+                .map(|p| p.z)
                 .fold((f32::MAX, f32::MAX), |(north, south), z| {
                     if z < 0.0 {
                         (north.min(-z), south)
@@ -5444,12 +6263,12 @@ pub mod tests {
             let k = at_x(&route, x);
             route.half_width_at(k) + route.shoulder_at(k)
         };
-        let (north, south) = closest(EARTH, 60.0);
+        let (north, south) = closest(Way::PATH, 60.0);
         assert_eq!(north, f32::MAX);
         assert!((south - kept(60.0)).abs() < 0.05, "{south}");
         assert!((kept(60.0) - rustine_world::WALLS_M).abs() < 0.02);
         let bend = route.line[at_x(&route, -250.0)][1];
-        let (north, south) = closest(EARTH, -250.0);
+        let (north, south) = closest(Way::TRACK, -250.0);
         assert!((north + bend - kept(-250.0)).abs() < 0.3, "{north}");
         assert!((south - bend - kept(-250.0)).abs() < 0.3, "{south}");
     }
@@ -5505,12 +6324,30 @@ pub mod tests {
                 .fold(0.0f32, f32::max)
         };
         assert!((widest(&paved) - (ROAD_HALF_WIDTH + SHOULDER_M)).abs() < 1e-3);
-        // The same road as a path all the way.
+        // The same road as a path all the way: narrow, its edges fading
+        // into the ground beside it over a metre at most.
         let narrow = made_up_with(r#""surfaces":[[0,3]],"#);
         let drawn = road(&narrow);
-        assert!(widest(&drawn) < 1.2, "{}", widest(&drawn));
-        // No lines, no dashes: fewer triangles than the paved road has.
-        assert!(drawn.triangle_count() < paved.triangle_count());
+        let on_the_ground = |corners: &[Vec3; 3]| {
+            corners
+                .iter()
+                .all(|c| (c.y - narrow.grid.height(c.x, c.z) - FADE_LIFT_M).abs() < 1e-3)
+        };
+        let mut band = FlatMesh::new();
+        let mut fading = 0;
+        for (corners, color) in drawn.faces() {
+            if on_the_ground(&corners) {
+                fading += 1;
+            } else {
+                band.tri(corners[0], corners[1], corners[2], color);
+            }
+        }
+        assert!(widest(&band) < 1.2, "{}", widest(&band));
+        assert!(fading > 20, "{fading}");
+        assert!(widest(&drawn) > 1.2 && widest(&drawn) < 1.2 + 0.8 * 1.2);
+        // No lines, no dashes.
+        let paint = |m: &FlatMesh| m.faces().any(|(_, c)| same(c, rgb(0xe8e2d2)));
+        assert!(paint(&paved) && !paint(&drawn));
         // A rider keeps to it: from one edge of the path to the other,
         // where a road leaves metres.
         let (low, high) = lines(&narrow, 40.0);
@@ -5520,7 +6357,9 @@ pub mod tests {
         // Half way, the road turns into a track: grass in its middle.
         route = made_up_with(r#""surfaces":[[12,2]],"#);
         let mixed = road(&route);
-        assert!(mixed.triangle_count() > drawn.triangle_count());
+        let grass = brighten(rgb(grass_of(route.climate)), 0.95);
+        let grassy = |m: &FlatMesh| m.faces().any(|(_, c)| same(c, grass));
+        assert!(grassy(&mixed) && !grassy(&drawn));
         assert_eq!(route.surface(20.0), Surface::Paved);
         assert_eq!(route.surface(80.0), Surface::Track);
     }

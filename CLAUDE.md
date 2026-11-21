@@ -559,6 +559,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   fire is lit (most in winter, some in spring and autumn, none in
   summer), the nearest ten drawn as plumes that drift with the ride's
   wind (`crates/godot`'s `smoke.rs`, Godot's particles).
+  `undergrowth.rs` is what lies and grows on the ground by the road, as
+  the season has it: boulders (where the ground is rock or steep, in the
+  scrub, now and then in the woods, mossy there, and the grass), flowers
+  at their feet and in the meadows and verges (spring and summer in the
+  north, the wet months in the south), ferns in the woods (rust in
+  autumn), mushrooms in autumn, fallen trunks and stumps; one thing at
+  most in a square of 3 m, drawn from its position, never on a road, a
+  way, what lies beside the road, in a house, the water, a pool, a
+  pitch, a cemetery or a roundabout, by a railway, against a wall or a
+  trunk. The ground where it is as steep as a cliff is bare rock
+  (`route::cell_color`), which snow does not hold to.
   `life.rs` puts life around the road and the track (people, some
   running, under an umbrella when it rains, out on the paths and tracks
   at night with a torch, a runner a lamp on its forehead, which light the
@@ -585,13 +596,24 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   pixels across. A car parked on a slope leans as the road and the verge
   do; none is parked where the ground under it falls away or rises into
   it.
-  The other roads, tracks and paths (`route::ways`) are drawn as roads
-  are made, on a profile of their own (`way_line`: level across, the
-  ground's height smoothed along, never under the ground, and brought to
-  the road's height over the last 25 m where they open onto it: roads
-  meet on the level), with a bank where they stand above it; cars and
-  riders on them follow the same profile. So does the route's road
-  where it stands above the ground beside it. Where the route turns off
+  The other roads of asphalt (`route::ways`) are drawn as roads are made, on a
+  profile of their own (`way_line`: level across, the ground's height
+  smoothed along, never under the ground, and brought to the road's
+  height over the last 25 m where they open onto it: roads meet on the
+  level), with a bank where they stand above it, grown over as the
+  ground at its foot is; cars on them follow the same profile. So does
+  the route's road where it stands above the ground beside it. The
+  tracks, the paths and the roads of stones or earth are painted on the
+  ground (`paint_way`, laid by
+  `drape.rs` on the ground's triangles as they are drawn, cut only where
+  the ground bends under them): nothing of them stands above the ground
+  beside them, and what walks or rides on them goes on the ground. Within
+  150 m of the route (`PAINTED_NEAR_M`) their edges are a little uneven
+  and fade, ragged, into the ground's own colour (`ground_at`, under
+  every way's band), and within 60 m a track keeps grass between its
+  wheels and a path a darker worn line; further, a plain band. Beyond the shoulders of the
+  route's own road of stones or earth, its colour fades into the ground
+  the same way. Where the route turns off
   a road whose lines go on along another way, or onto one, the lines are
   that road's and the route's own stop at the mouth (`turning_off`). A track or a path stops at the edge of the route's road and of
   the other roads, square to the edge, and goes on beyond them; nothing

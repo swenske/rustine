@@ -1,3 +1,3 @@
-Nouveau : ton profil, en cliquant sur ton nom (photo, nom et prénom, région, pays, poids, lien Strava) ; les membres voient ta fiche depuis la Communauté et les meilleurs temps. L'accueil montre ce que tous les membres ont roulé.
-Les meilleurs temps comptent aussi tes sorties d'avant, le home-trainer suivant la pente à 50 % au moins ; tu es prévenu quand on te prend la première place, et chaque lundi un mail dit ce qui est nouveau.
+Nouveau : les chemins et les pistes sont peints dans le sol, leurs bords se fondent dans l'herbe ; au bord des routes, rochers, fleurs, fougères, champignons, troncs couchés et falaises de roche nue.
+Aussi : ton profil en cliquant sur ton nom, que les membres voient ; l'accueil montre ce que tous ont roulé ; les meilleurs temps comptent tes sorties d'avant (home-trainer à 50 % de la pente au moins), tu es prévenu si on te prend la première place, et chaque lundi un mail dit ce qui est nouveau.
 Corrigé : Administration et Paramètres de retour à droite de la barre, le graphique d'une sortie sur toute la largeur, des profils de parcours lisses.

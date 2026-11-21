@@ -114,6 +114,28 @@ impl FlatMesh {
         }
     }
 
+    /// Adds a triangle facing `toward`, a colour in each corner that the
+    /// face blends from one to the next: still flat, its light the same
+    /// all over, but its colour fading, as where a path's earth gives way
+    /// to the grass beside it.
+    pub fn tri_shaded(&mut self, corners: [(Vec3, [f32; 4]); 3], toward: Vec3) {
+        let [(a, ca), (b, cb), (c, cc)] = corners;
+        let (b, cb, c, cc) = if (b - a).cross(c - a).dot(toward) >= 0.0 {
+            (b, cb, c, cc)
+        } else {
+            (c, cc, b, cb)
+        };
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        if n == Vec3::ZERO {
+            return;
+        }
+        for (p, color) in [(a, ca), (b, cb), (c, cc)] {
+            self.positions.push(p.to_array());
+            self.normals.push(n.to_array());
+            self.colors.push(color);
+        }
+    }
+
     /// Adds a triangle facing away from `inside` (a point).
     pub fn tri_outward(&mut self, a: Vec3, b: Vec3, c: Vec3, inside: Vec3, color: [f32; 4]) {
         let centroid = (a + b + c) / 3.0;

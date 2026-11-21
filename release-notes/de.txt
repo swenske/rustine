@@ -1,3 +1,3 @@
-Neu: dein Profil, mit einem Klick auf deinen Namen (Bild, Vor- und Nachname, Region, Land, Gewicht, Strava-Link); Mitglieder sehen deine Karte in der Community und bei den Bestzeiten. Die Startseite zeigt, was alle Mitglieder gefahren sind.
-Die Bestzeiten zählen jetzt auch frühere Fahrten, wenn der Rollentrainer mindestens 50 % der Steigung folgt; du erfährst, wenn dir jemand den ersten Platz abnimmt, und jeden Montag sagt eine Mail, was neu ist.
+Neu: Feld- und Waldwege sind in den Boden gemalt, ihre Ränder verlaufen ins Gras; an den Straßen Felsbrocken, Blumen, Farne, Pilze, umgestürzte Stämme und kahle Felswände.
+Außerdem: dein Profil per Klick auf deinen Namen, das die Mitglieder sehen; die Startseite zeigt, was alle gefahren sind; die Bestzeiten zählen frühere Fahrten (Rollentrainer folgt mindestens 50 % der Steigung), du erfährst, wenn dir jemand den ersten Platz abnimmt, und jeden Montag sagt eine Mail, was neu ist.
 Behoben: Verwaltung und Einstellungen wieder rechts in der Leiste, das Diagramm einer Fahrt über die ganze Breite, glatte Streckenprofile.
