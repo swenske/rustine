@@ -1,2 +1,1 @@
-Paramètres > Vidéo : « Afficher les FPS » montre dans un coin les images par seconde et la carte graphique qui les dessine.
-Corrigé : le jeu ne plante plus en se fermant, et dans les mails de Rustine le message est sur une page claire entre les collines du site, et non plus sur un grand fond beige.
+Paramètres > Vidéo : choisis la carte graphique du jeu sur un ordinateur qui en a deux, et « Afficher les FPS » montre dans un coin les images par seconde et la carte qui les dessine.

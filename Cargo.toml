@@ -44,6 +44,10 @@ serde_json = "1.0.154"
 glam = "0.33.12"
 # The game in Godot (`crates/godot`): Godot 4.7's API.
 godot = { version = "0.5.5", features = ["api-4-7"] }
+# The graphics cards of the computer, as Vulkan lists them, for the
+# game's choice of one (`crates/godot`'s `gpus.rs`): only the loader,
+# loaded when the game starts, as Godot's own.
+ash = { version = "0.38.0", default-features = false, features = ["loaded", "std"] }
 # The menus' fonts: egui's, which the menus have had since the first one.
 epaint_default_fonts = "0.36.2"
 sha2 = "0.11.1"

@@ -11,6 +11,7 @@
 //! (`--demo`, `--simulate-power`); what is asked of the trainer is
 //! `rustine_game::trainer::wish`'s to say.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
@@ -26,9 +27,9 @@ use godot::classes::os::SystemDir;
 use godot::classes::sub_viewport::UpdateMode;
 use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::{
-    Camera3D, FileDialog, INode3D, Input as Keyboard, InputEvent, InputEventAction, InputEventKey,
-    InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D, Os,
-    RenderingServer, StandardMaterial3D, SubViewport,
+    Camera3D, Engine, FileDialog, INode3D, Input as Keyboard, InputEvent, InputEventAction,
+    InputEventKey, InputEventMouseButton, InputEventMouseMotion, InputMap, MeshInstance3D, Node3D,
+    Os, RenderingServer, StandardMaterial3D, SubViewport,
 };
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
@@ -36,6 +37,7 @@ use rustine_game::args::Args;
 use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
+use rustine_game::gpu::{self, Cards};
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
 use rustine_game::lap_board::{LapBoard, laps_done};
@@ -208,6 +210,10 @@ pub struct RustineGame {
     gpu: String,
     /// The frames a second, in a corner, when the settings say so.
     fps: Option<FpsView>,
+    /// The computer's graphics cards, to choose the one to draw with.
+    cards: Cards,
+    /// Frames were drawn: a trial of a card is over.
+    drawn: bool,
     /// The photo mode of a route looked over, while it is on, its panel,
     /// what was asked of it since the last frame, what it last said, and
     /// a picture on its way (`photo.rs`).
@@ -321,6 +327,8 @@ impl INode3D for RustineGame {
             pointer_hidden: false,
             gpu: String::new(),
             fps: None,
+            cards: Cards::default(),
+            drawn: false,
             photo: None,
             photo_view: None,
             photo_asks: Vec::new(),
@@ -345,6 +353,7 @@ impl INode3D for RustineGame {
             .get_video_adapter_name()
             .to_string();
         info!("graphics: {}", self.gpu);
+        self.list_cards();
         self.args = command_line();
         // Space is the brake: braking never presses what has the focus
         // (the end of a ride, when it is asked).
@@ -707,6 +716,13 @@ impl INode3D for RustineGame {
     fn process(&mut self, delta: f64) {
         let dt = (delta as f32).min(0.1);
         self.seconds += delta as f32;
+        // The card the settings name has drawn: its trial is over.
+        if !self.drawn && Engine::singleton().get_frames_drawn() >= 3 {
+            self.drawn = true;
+            if let Some(card) = gpu::end_trial() {
+                info!("graphics card: {card} draws, as the settings say");
+            }
+        }
         let now = f64::from(self.seconds);
         // A mouse left alone: its pointer goes, until it moves again.
         if !self.pointer_hidden && self.seconds - self.mouse_at > POINTER_HIDES_AFTER_S {
@@ -1333,6 +1349,8 @@ impl INode3D for RustineGame {
                 waiting: self.recorder.waiting.load(Ordering::SeqCst),
                 screen: screen_size(),
                 gpu: self.gpu.clone(),
+                cards: &self.cards,
+                gpu_undone: crate::start::started().undone.as_deref(),
                 low_forced: self.args.low,
                 updater: &self.updater,
                 now: rustine_game::clock::now(),
@@ -1350,6 +1368,31 @@ impl INode3D for RustineGame {
 }
 
 impl RustineGame {
+    /// The computer's graphics cards, said in the log, with what happened
+    /// before the window (`start.rs`).
+    fn list_cards(&mut self) {
+        if let Some(said) = &crate::start::started().said {
+            warn!("graphics card: {said}");
+        }
+        let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+        if gpu::named(&args) {
+            info!("graphics card: named on the command line");
+        }
+        match crate::gpus::list() {
+            Ok(list) => {
+                let said: Vec<String> = list
+                    .iter()
+                    .enumerate()
+                    .map(|(k, card)| format!("#{k} {} ({:?})", card.name, card.kind))
+                    .collect();
+                info!("graphics cards: {}", said.join(", "));
+                let drawing = (!gpu::named(&args)).then_some(self.gpu.as_str());
+                self.cards = Cards::new(list, drawing);
+            }
+            Err(why) => warn!("the graphics cards could not be listed: {why}"),
+        }
+    }
+
     /// `--preview`: a screen that otherwise takes a server and an account
     /// in the right state to reach (development builds only).
     fn preview(&mut self) -> bool {
@@ -2126,6 +2169,16 @@ impl RustineGame {
             }
             Action::Later => self.updater.later(),
             Action::UpdateAgain => self.updater.offer_again(),
+            Action::RestartOnGpu => {
+                info!("the game again on the graphics card the settings name, by its button");
+                match gpu::start_again() {
+                    Ok(()) => self.quit(),
+                    Err(why) => {
+                        warn!("the game could not start again: {why}");
+                        self.menus.error = Some(i18n::t("video.gpu_restart_failed").to_string());
+                    }
+                }
+            }
             Action::Restart => {
                 info!("the new game is asked for, by its button");
                 // The new game starts; this one has done its time.

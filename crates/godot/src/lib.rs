@@ -15,6 +15,7 @@ mod course;
 mod flags;
 mod fps;
 mod game;
+mod gpus;
 mod hud;
 mod lake;
 mod lap_board;
@@ -28,6 +29,7 @@ mod photo;
 mod rider;
 mod sky;
 mod smoke;
+mod start;
 mod together;
 mod traffic;
 mod video;
@@ -43,5 +45,17 @@ mod entry {
     struct Rustine;
 
     #[gdextension]
-    unsafe impl ExtensionLibrary for Rustine {}
+    unsafe impl ExtensionLibrary for Rustine {
+        /// From Godot's first steps, before its window and what draws in
+        /// it: the graphics card is chosen then (`start.rs`).
+        fn min_level() -> InitLevel {
+            InitLevel::Core
+        }
+
+        fn on_stage_init(stage: InitStage) {
+            if stage == InitStage::Core {
+                crate::start::at_core();
+            }
+        }
+    }
 }

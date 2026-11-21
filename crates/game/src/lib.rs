@@ -16,6 +16,7 @@ pub mod devices;
 pub mod drape;
 pub mod environment;
 pub mod geometry;
+pub mod gpu;
 pub mod heritage;
 pub mod hud;
 pub mod i18n;

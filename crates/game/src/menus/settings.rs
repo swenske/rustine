@@ -20,6 +20,7 @@ use rustine_hub::control::Protocol;
 
 use crate::config::{AntiAliasing, Config, SeasonChoice, WeatherChoice};
 use crate::devices::Devices;
+use crate::gpu::GpuId;
 use crate::i18n::t;
 use crate::tr;
 use crate::trainer::Gear;
@@ -172,6 +173,8 @@ pub enum Change {
     Bloom(bool),
     /// The frames a second, in a corner.
     Fps(bool),
+    /// The graphics card, from the next start; none is Godot's choice.
+    Gpu(Option<GpuId>),
     StartHour(f32),
     TimePasses(bool),
     Weather(WeatherChoice),
@@ -199,6 +202,7 @@ impl Change {
             Self::Sharpening(on) => video.sharpening = on,
             Self::Bloom(on) => video.bloom = on,
             Self::Fps(on) => video.fps = on,
+            Self::Gpu(card) => video.gpu = card,
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
             Self::Weather(choice) => config.ambiance.weather = choice,
@@ -214,6 +218,7 @@ impl Change {
         !matches!(
             self,
             Self::Fps(_)
+                | Self::Gpu(_)
                 | Self::StartHour(_)
                 | Self::TimePasses(_)
                 | Self::Weather(_)
@@ -407,8 +412,11 @@ mod tests {
         Change::Season(SeasonChoice::Autumn).apply(&mut config);
         Change::Fps(true).apply(&mut config);
         assert!(!config.trainer.resistance && config.low_graphics);
-        // The frames counted change nothing of the picture.
+        // The frames counted and the card change nothing of the picture
+        // now.
         assert!(config.video.fps && !Change::Fps(false).video());
+        Change::Gpu(None).apply(&mut config);
+        assert!(config.video.gpu.is_none() && !Change::Gpu(None).video());
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);

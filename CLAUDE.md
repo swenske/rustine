@@ -512,7 +512,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   them holds, the light mode first; "Show FPS", `Video::fps`, puts the
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
-  `fps.rs`), and the trainer's (its resistance,
+  `fps.rs`; where the computer has two graphics cards, the one to draw
+  with, `Video::gpu`, none being Godot's choice, a dedicated card first:
+  from the next start or at once with "Restart the game now",
+  `rustine_game::gpu`; a game started on a card is a trial, marked
+  beside the settings until it has drawn, and one that never drew
+  undoes the choice, the page saying so), and the trainer's (its resistance,
   how much of the grade, and whether the Ride's paddles brake: on at
   first, `config::Trainer::brakes`). A new setting is
   a field whose default is what a first start has; a file written by an
@@ -783,7 +788,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Space is taken out of `ui_accept` (it is the brake); the hidden
   `--moves down,a,…` plays moves as if from a Ride. The crate
   denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
-  says the library is an extension, may use it. `godot/` is the Godot
+  says the library is an extension, and `gpus.rs`, which asks Vulkan
+  (ash) for the graphics cards, may use it (the owner's choice of
+  2026-11-21). The extension starts at Godot's Core level, before its
+  window: there `start.rs` starts the game again on the card the
+  settings name (Godot takes one only from `--gpu-index`, its place in
+  Vulkan's list) and waits for it. `godot/` is the Godot
   project in text files (`project.godot`, scenes, `export_presets.cfg`,
   the icons): the game runs with `godot --path godot -- <the game's
   options>` once `cargo build -p rustine-godot` has built the library

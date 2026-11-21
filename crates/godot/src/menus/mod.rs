@@ -183,6 +183,8 @@ pub enum Action {
     Later,
     Restart,
     UpdateAgain,
+    /// The game again, on the graphics card the settings now name.
+    RestartOnGpu,
 }
 
 impl Action {

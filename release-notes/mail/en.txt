@@ -1,2 +1,2 @@
 ⚙️ In Settings > Video, "Show FPS" puts the frames a second in a corner, with the graphics card that draws them: a way to see how the game runs on your computer.
-🔧 Fixed: the game no longer crashes as it closes, and in Rustine's mails the message sits on a light page between the website's hills instead of on a wide beige background.
+⚙️ On a computer with two graphics cards (often a laptop), Settings > Video lets you choose the one the game runs on: by default the most powerful. If the game cannot start on the one chosen, it goes back to the other by itself.

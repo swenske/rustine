@@ -28,6 +28,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::api::is_unencrypted;
 use rustine_game::config::Config;
 use rustine_game::devices::Devices;
+use rustine_game::gpu::Cards;
 use rustine_game::i18n::{self, Lang, t};
 use rustine_game::menus::settings::Tab;
 use rustine_game::menus::{Menus, Screen};
@@ -59,6 +60,10 @@ pub struct Context<'a> {
     pub screen: Option<(u32, u32)>,
     /// The graphics card, as its driver names it.
     pub gpu: String,
+    /// The computer's cards, to choose the one to draw with.
+    pub cards: &'a Cards,
+    /// The card the settings named, which could not draw: let go.
+    pub gpu_undone: Option<&'a str>,
     /// `--low`: the light mode, whatever the settings say.
     pub low_forced: bool,
     pub updater: &'a Updater,

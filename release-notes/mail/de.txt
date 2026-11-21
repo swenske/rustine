@@ -1,2 +1,2 @@
 ⚙️ Unter Einstellungen > Video zeigt „FPS anzeigen“ in einer Ecke die Bilder pro Sekunde mit der Grafikkarte, die sie zeichnet: So siehst du, wie das Spiel auf deinem Computer läuft.
-🔧 Behoben: Das Spiel stürzt beim Schließen nicht mehr ab, und in den Mails von Rustine steht die Nachricht auf einer hellen Seite zwischen den Hügeln der Website statt auf einer großen beigen Fläche.
+⚙️ Auf einem Computer mit zwei Grafikkarten (oft ein Laptop) lässt dich Einstellungen > Video wählen, auf welcher das Spiel läuft: standardmäßig die leistungsstärkste. Startet das Spiel auf der gewählten nicht, kehrt es von selbst zur anderen zurück.

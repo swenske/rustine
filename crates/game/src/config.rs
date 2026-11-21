@@ -9,6 +9,7 @@ use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
+use crate::gpu::GpuId;
 use crate::season::Season;
 
 /// The weight assumed until the cyclist gives theirs, kg.
@@ -91,6 +92,9 @@ pub struct Video {
     /// The frames drawn a second, in a corner, with the graphics card
     /// that draws them.
     pub fps: bool,
+    /// The graphics card the game draws with; none is Godot's choice, a
+    /// dedicated card first (`gpu.rs`).
+    pub gpu: Option<GpuId>,
 }
 
 impl Default for Video {
@@ -108,6 +112,7 @@ impl Default for Video {
             light_shafts: true,
             fine_shadows: true,
             fps: false,
+            gpu: None,
         }
     }
 }
@@ -374,19 +379,24 @@ mod tests {
         let video = Video::default();
         assert!(video.fullscreen && video.size.is_none() && video.vsync);
         assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
-        // No frames counted in a corner.
-        assert!(!video.fps);
+        // No frames counted in a corner, the card Godot takes.
+        assert!(!video.fps && video.gpu.is_none());
     }
 
     #[test]
     fn what_a_file_says_of_the_video_is_kept_and_the_rest_is_a_first_starts() {
         let config: Config = serde_json::from_str(
-            r#"{"video":{"fullscreen":true,"size":[1920,1080],"anti_aliasing":"multisample","bokeh":false,"fps":true}}"#,
+            r#"{"video":{"fullscreen":true,"size":[1920,1080],"anti_aliasing":"multisample","bokeh":false,"fps":true,"gpu":{"vendor":4098,"device":5390}}}"#,
         )
         .unwrap();
         let video = config.video;
         assert!(video.fullscreen && !video.bokeh && video.ambient_occlusion);
         assert!(video.fps);
+        let amd = GpuId {
+            vendor: 0x1002,
+            device: 0x150e,
+        };
+        assert_eq!(video.gpu, Some(amd));
         assert_eq!(video.size, Some((1920, 1080)));
         assert_eq!(video.anti_aliasing, AntiAliasing::Multisample);
         // It comes back as it was written.

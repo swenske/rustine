@@ -60,9 +60,25 @@ pub const FPS: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The graphics card to draw with, on the video page of a computer that
+/// has two (0.52).
+pub const GPU: New = New {
+    key: "gpu",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 6] = [COUNTRY, COMMUNITY, BRAKES, ROUTE_BOARDS, TELEMETRY, FPS];
+pub const NEWS: [New; 7] = [
+    COUNTRY,
+    COMMUNITY,
+    BRAKES,
+    ROUTE_BOARDS,
+    TELEMETRY,
+    FPS,
+    GPU,
+];
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {
@@ -132,7 +148,7 @@ mod tests {
         assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Trainer));
         assert!(on_page(&config, Tab::Video));
         assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Video)));
-        assert!(!on_page(&config, Tab::Video) && !is_new(&config, FPS));
+        assert!(!on_page(&config, Tab::Video) && !is_new(&config, FPS) && !is_new(&config, GPU));
         assert!(is_new(&config, BRAKES));
         assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Trainer)));
         assert!(!on_page(&config, Tab::Trainer));

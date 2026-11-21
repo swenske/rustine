@@ -237,6 +237,13 @@ season_summer = "Sommer"
 season_autumn = "Herbst"
 season_winter = "Winter"
 gpu = "Grafikkarte: {gpu}"
+gpu_choice = "Grafikkarte"
+gpu_default = "{gpu} (Standard)"
+gpu_hint = "Die Karte, die das Spiel zeichnet. Standardmäßig die leistungsstärkste; eine bescheidenere zeigt, wie das Spiel auf einem einfacheren Computer läuft."
+gpu_next_start = "Das Spiel läuft noch auf {gpu}: Die gewählte Karte zeichnet ab dem nächsten Start."
+gpu_restart = "Spiel jetzt neu starten"
+gpu_restart_failed = "Das Spiel konnte nicht neu starten: Beende es und starte es erneut."
+gpu_undone = "Das Spiel konnte nicht auf {gpu} starten: Es nutzt wieder die Standardkarte."
 
 [devices]
 title = "Ausrüstung"

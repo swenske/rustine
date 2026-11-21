@@ -6,6 +6,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{CenterContainer, CheckBox, HSlider, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{AntiAliasing, SeasonChoice, WeatherChoice};
+use rustine_game::gpu::GpuId;
 use rustine_game::i18n::t;
 use rustine_game::menus::privacy::Kind;
 use rustine_game::menus::settings::{
@@ -62,6 +63,59 @@ fn tick(
     let mut box_ = check(caption, on, actions, move |on| Action::Change(change(on)));
     box_.set_disabled(!enabled);
     box_
+}
+
+/// The graphics card to draw with, where the computer has two to choose
+/// from; else the one it has. Chosen, it draws from the next start, or at
+/// once if the game starts again.
+fn gpu_choice(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let cards = context.cards;
+    let choosable = cards.choosable();
+    if choosable.len() < 2 {
+        if !context.gpu.is_empty() {
+            muted(b, &tr!("video.gpu", gpu = context.gpu));
+        }
+    } else {
+        let options: Vec<(Option<GpuId>, String)> = choosable
+            .iter()
+            .map(|(k, card)| match cards.kept(*k) {
+                None => (None, tr!("video.gpu_default", gpu = card.name)),
+                kept => (kept, card.name.clone()),
+            })
+            .collect();
+        let chosen = cards.chosen(context.config.video.gpu);
+        let current = chosen.and_then(|k| cards.kept(k));
+        let mut r = row();
+        r.add_child(&word(t("video.gpu_choice"), 18, TEXT));
+        let mut picker = choice(&options, current, true, actions, |card| {
+            Action::Change(Change::Gpu(card))
+        });
+        picker.set_tooltip_text(t("video.gpu_hint"));
+        r.add_child(&picker);
+        if news::is_new(context.config, news::GPU) {
+            let mut dot = CenterContainer::new_alloc();
+            dot.add_child(&badge(None));
+            r.add_child(&dot);
+        }
+        b.add_child(&r);
+        // Another card than the one drawing: from the next start, or now.
+        let wanted = chosen.and_then(|k| cards.list.get(k));
+        if wanted.is_some_and(|card| card.name != context.gpu) {
+            muted(b, &tr!("video.gpu_next_start", gpu = context.gpu));
+            let mut r = row();
+            r.add_child(&button(
+                t("video.gpu_restart"),
+                true,
+                actions,
+                Action::RestartOnGpu,
+            ));
+            b.add_child(&r);
+            error(b, &context.menus.error);
+        }
+    }
+    if let Some(card) = context.gpu_undone {
+        muted(b, &tr!("video.gpu_undone", gpu = card));
+    }
 }
 
 /// What the settings say of the page up.
@@ -187,6 +241,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
+            gpu_choice(b, context, actions);
             title(b, t("video.picture"));
             let low = config.low_graphics || context.low_forced;
             b.add_child(&tick(
@@ -310,9 +365,6 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 |choice| Action::Change(Change::Season(choice)),
             ));
             b.add_child(&r);
-            if !context.gpu.is_empty() {
-                muted(b, &tr!("video.gpu", gpu = context.gpu));
-            }
         }
         Tab::Trainer => {
             let trainer = &config.trainer;
