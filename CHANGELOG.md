@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.50.0...v0.51.0) (2026-11-21)
+
+### Features
+
+* cars of seven kinds, motorbikes and scooters, in far more detail ([09fdc6e](https://gitlab.sw-servers.net/swenske/rustine/commit/09fdc6e68ddabf0554a4f2b6068838d8023b6c1b))
+* tracks and paths painted on the ground; boulders, flowers, ferns and cliffs by the road ([141dc76](https://gitlab.sw-servers.net/swenske/rustine/commit/141dc766ac692920af61c37c97d01ba73aac7f61))
+
 ## [0.50.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.49.0...v0.50.0) (2026-11-20)
 
 ### Features
