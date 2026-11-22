@@ -1462,6 +1462,9 @@ for first, number in (stretches(decked) if any(decked) else []):
     # may stop on the slope of a gully that its deck crosses at the top of).
     ends = (max(sample(MNT, *pts[wrap(first + lo - j)]) for j in range(4)),
             max(sample(MNT, *pts[wrap(first + hi + j)]) for j in range(4)))
+    # A road that starts or ends on a bridge has no bank at that end: there, the deck is as high as at the other.
+    if not closed and at[0] == 0: ends = (ends[1], ends[1])
+    if not closed and at[-1] == count_pts - 1: ends = (ends[0], ends[0])
     heights, real, clears, source = deck_of([pts[i] for i in at], ends, own_ends=(sample(MNT, *pts[at[0]]), sample(MNT, *pts[at[-1]])))
     span = (len(at) - 1) * step
     if not real:
