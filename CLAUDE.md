@@ -1015,3 +1015,13 @@ more slowly).
 - Dependencies are declared once in the root `Cargo.toml`
   (`[workspace.dependencies]`) and lints in `[workspace.lints]`.
 - Default rustfmt settings.
+- Every route the website shows has its travel poster, in the series
+  "Les parcours de Rustine" (the owner's wish of 2026-11-22): a new route
+  gets the next number, on the series' template (its name large at the
+  top, the place drawn below in flat low-poly shapes with the sun and a
+  rider in coral, an ink band with where it goes, a line of what it is,
+  its distance and climb as the website says them, its real profile, its
+  line seen from above in the logo's patch, and "rustine" with the
+  website's address small in orange, bottom right). The posters are not
+  in the repository; `CLAUDE.local.md` says where they are and how a
+  route's profile and line come out of its file.
