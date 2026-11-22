@@ -1,0 +1,249 @@
+"""English copies of the poster artboards: NAME.dc.html -> NAME-en.dc.html.
+
+Usage: python3 english.py assets/posters/project crates/game/src/lap_board.rs
+Every French string is replaced by its English one (the website's and the
+game's own English where they exist); a string that is not found is an
+error, so a change to a French artboard shows up here. The lap board's
+lights are written again for what the game shows in English ("LAPS 3"),
+from lap_board.rs' own font."""
+import re, sys, os
+
+GLYPHS_SRC = sys.argv[2]  # crates/game/src/lap_board.rs
+PROJECT = sys.argv[1]
+
+def glyphs():
+    src = open(GLYPHS_SRC).read()
+    out = {}
+    for m in re.finditer(r"'(.)' => \[\s*((?:\"[.#]{5}\",\s*){7})\]", src):
+        out[m.group(1)] = re.findall(r'"([.#]{5})"', m.group(2))
+    return out
+
+def lit_dots(text, columns=41):
+    g = glyphs()
+    letters = list(text.upper())
+    wide = len(letters) * 6 - 1
+    first = (columns - wide) // 2
+    on = []
+    for n, c in enumerate(letters):
+        for row, line in enumerate(g.get(c, ['.....'] * 7)):
+            for col, ch in enumerate(line):
+                if ch == '#':
+                    on.append((first + n * 6 + col, row))
+    return on
+
+OPEN = 'Open-source indoor cycling game'
+TAG = 'Indoor cycling, only prettier.'
+
+def kicker(n):
+    return [(f'LES PARCOURS DE RUSTINE · N° {n}', f'THE ROUTES OF RUSTINE · NO. {n}'),
+            (f'<title>Rustine · N° {n} ·', f'<title>Rustine · No. {n} ·')]
+
+def climb(fr_km, m):
+    return [(f'{fr_km} km · {m} m de dénivelé', f'{fr_km.replace(",", ".")} km · {m} m of climbing')]
+
+T = {
+ 'Voyage-01-Selva': kicker('01') + climb('43,8', 513) + [
+    ('font-size: 165px; line-height: 0.82', 'font-size: 158px; line-height: 0.82'),
+    ('<span style="display: block">PORT DE</span>', '<span style="display: block">EL PORT DE</span>'),
+    ('Port de la Selva</title>', 'El Port de la Selva</title>'),
+    ('>LA CÔTE CATALANE<', '>THE CATALAN COAST<'),
+    ('De Llançà au Port de la Selva', 'From Llançà to El Port de la Selva')],
+ 'Voyage-02-Cretes': kicker('02') + climb('16,7', 194) + [
+    ('>LES COTEAUX DE LA SEINE<', '>ABOVE THE SEINE<'),
+    ('La Roche-Guyon et Haute-Isle', 'La Roche-Guyon and Haute-Isle')],
+ 'Voyage-03-Montgri': kicker('03') + climb('21,8', 344) + [
+    (">L'ESTARTIT ET LE MONTGRÍ<", ">ABOVE L'ESTARTIT<"),
+    ('En partie sur les chemins', 'Partly on tracks')],
+ 'Voyage-04-Montgo': kicker('04') + climb('4,1', 120) + [
+    (">L'ESCALA ET SA CALA<", ">L'ESCALA AND ITS CALA<"),
+    ('Une montée au-dessus de la mer', 'A climb above the sea')],
+ 'Voyage-05-Viosne': kicker('05') + climb('21,9', 288) + [
+    ('font-size: 158px; line-height: 0.82', 'font-size: 150px; line-height: 0.82'),
+    ('<span style="display: block">VALLÉE DE</span><span style="display: block">LA VIOSNE</span>',
+     '<span style="display: block">THE VIOSNE</span><span style="display: block">VALLEY</span>'),
+    ('Vallée de la Viosne</title>', 'The Viosne valley</title>'),
+    (">D'OSNY À CHARS<", '>FROM OSNY TO CHARS<'),
+    ('De village en village, dans le Vexin', 'Village after village, in the Vexin')],
+ 'Voyage-06-Andelys': kicker('06') + climb('25,4', 322) + [
+    ('>AU BORD DE LA SEINE<', '>BY THE SEINE<'),
+    ('Une boucle, de la rivière aux coteaux', 'A loop, from the river up to the slopes')],
+ 'Voyage-07-Conflans': kicker('07') + climb('25,3', 128) + [
+    ('>LES BORDS DE SEINE<', '>ALONG THE SEINE<'),
+    ("Ses ponts et ses péniches, jusqu'à Maisons-Laffitte", 'Its bridges and barges, down to Maisons-Laffitte')],
+ 'Voyage-08-Cesar': kicker('08') + climb('30,7', 316) + [
+    ('>LA VOIE ROMAINE<', '>THE ROMAN ROAD<'),
+    ('À travers le plateau du Vexin', 'Across the Vexin plateau')],
+ 'Voyage-09-Lac': kicker('09') + climb('2,2', 12) + [
+    ('<span style="display: block">LE TOUR</span><span style="display: block">DU LAC</span>',
+     '<span style="display: block">ROUND</span><span style="display: block">THE LAKE</span>'),
+    ('Le tour du lac</title>', 'Round the lake</title>'),
+    ('Un petit tour en gravel autour du lac', 'A short gravel ride round the lake')],
+ 'Voyage-10-Fluvia': kicker('10') + climb('19,4', 65) + [
+    ('font-size: 172px; line-height: 0.82', 'font-size: 156px; line-height: 0.82'),
+    ('>LE FLUVIÀ</h1>', '>THE FLUVIÀ</h1>'),
+    ('Le Fluvià</title>', 'The Fluvià</title>'),
+    ('>SUR LA DIGUE, EN GRAVEL<', '>GRAVEL ON THE DYKE<'),
+    ("De L'Escala à Sant Pere Pescador", "From L'Escala to Sant Pere Pescador")],
+ 'Voyage-11-RocheGuyon': kicker('11') + climb('38,3', 203) + [
+    ('>LA VALLÉE DE LA SEINE<', '>THE SEINE VALLEY<'),
+    ('De La Roche-Guyon aux Andelys', 'From La Roche-Guyon to Les Andelys')],
+ 'Voyage-12-CoteFleurie': kicker('12') + climb('39,2', 229) + [
+    (">D'OUISTREHAM À TROUVILLE<", '>THE NORMANDY COAST<'),
+    ('Entre la mer et les coteaux', 'From Ouistreham to Trouville')],
+ 'Velodrome': [
+    ('Rustine · Le vélodrome</title>', 'Rustine · The velodrome</title>'),
+    ('font-size: 142px; line-height: 0.82', 'font-size: 140px; line-height: 0.82'),
+    ('<span style="display: block">LE</span><span style="display: block">VÉLODROME</span>',
+     '<span style="display: block">THE</span><span style="display: block">VELODROME</span>'),
+    ('>À LURENBERG<', '>IN LURENBERG<'),
+    ("S'échauffer, ou tourner entre copains", 'Warm up, or go round with your friends'),
+    ('250 m le tour · virages relevés à 42°', '250 m a lap · bends banked at 42°'),
+    ('aria-label="Le vélodrome de Rustine vu de haut : la piste de bois et ses virages relevés, la bande bleue, la tribune aux sièges de couleur, des sapins et des montagnes au loin, trois cyclistes en file sur la ligne droite."',
+     'aria-label="Rustine\'s velodrome seen from above: the wooden track and its banked bends, the blue band, the stand with its coloured seats, fir trees and mountains in the distance, three riders in a line on the straight."')],
+ 'Main': [
+    ('<title>Rustine · Le Col</title>', '<title>Rustine · The Col</title>'),
+    ('LE HOME TRAINER, EN PLUS JOLI.', 'INDOOR CYCLING, ONLY PRETTIER.'),
+    ('25 km de montée régulière à 5 % · Listenbourg', '25 km of steady climbing at 5 % · Listenbourg'),
+    ("Jeu de vélo d'intérieur libre", OPEN),
+    ('"options":["été","automne","hiver"],"default":"été"', '"options":["summer","autumn","winter"],"default":"summer"'),
+    ("'été': {", "'summer': {"), ("'automne': {", "'autumn': {"), ("'hiver': {", "'winter': {"),
+    ("ramps[this.props.season ?? 'été'] ?? ramps['été']", "ramps[this.props.season ?? 'summer'] ?? ramps['summer']")],
+ 'Nuit': [
+    ('LE JOUR ET LA NUIT', 'DAY AND NIGHT'),
+    ('>Le soleil<', '>The sun<'), ('>se couche.<', '>goes down.<'), ('>Pas toi.<', ">You don't.<"),
+    ("Une journée entière en deux heures de selle : l'aube, le grand soleil, une averse et son arc-en-ciel, puis la nuit, ses fenêtres allumées et ses étoiles filantes.",
+     'A whole day in two hours in the saddle: dawn, full sun, a shower and its rainbow, then the night, its lit windows and its shooting stars.'),
+    ("Jeu de vélo d'intérieur libre", OPEN)],
+ 'Rustine': [
+    ('/ʁys.tin/ · nom féminin', '/ʁys.tin/ · French, feminine noun'),
+    ('Logiciel libre · GPL-3.0', 'Free software · GPL-3.0'),
+    ("Petite pièce de caoutchouc que l'on colle sur une chambre à air crevée, pour repartir.",
+     'A small rubber patch you stick on a punctured inner tube, to get going again.'),
+    ("Jeu de vélo d'intérieur libre : ton home trainer, de vraies routes, et tes amis sur le même parcours.",
+     'An open-source indoor cycling game: your smart trainer, real roads, and your friends on the same route.'),
+    ('>De vraies routes<', '>Real roads<'),
+    ('Une trace GPX et les données publiques : le relief, les maisons, les ponts, les cafés au bord de la route.',
+     'A GPX track and public data: the relief, the houses, the bridges, the cafés by the road.'),
+    ('>Ton home trainer<', '>Your smart trainer<'),
+    ('Il suit la pente (Wahoo KICKR, tout appareil FTMS) ; les manettes Zwift Ride passent les vitesses.',
+     'It follows the gradient (Wahoo KICKR, any FTMS device); the Zwift Ride controllers change gear.'),
+    ('>À plusieurs<', '>Together<'),
+    ('Roule avec tes amis, compare tes temps sur chaque parcours, envoie tes sorties à Strava.',
+     'Ride with your friends, compare your times on every route, send your rides to Strava.'),
+    ('>Un monde vivant<', '>A living world<'),
+    ('Le jour, la nuit, la météo, les saisons ; des promeneurs, des animaux, des péniches sur les fleuves.',
+     'Day and night, the weather, the seasons; walkers, animals, barges on the rivers.')],
+ 'Jaquette': [
+    ('Ton home trainer, de vraies routes.', 'Your smart trainer, real roads.'),
+    ("Rustine est un jeu de vélo d'intérieur libre. Branche ton home trainer, choisis une route de France ou d'Espagne, ses lacets, ses villages, ses ponts, et roule : seul, ou avec tes amis sur le même parcours.",
+     'Rustine is an open-source indoor cycling game. Connect your smart trainer, pick a road in France or Spain, its hairpins, its villages, its bridges, and ride: alone, or with your friends on the same route.'),
+    ('>Les coteaux de la Seine<', '>The slopes above the Seine<'),
+    ('>La côte catalane<', '>The Catalan coast<'),
+    ('>Le vélodrome<', '>The velodrome<'),
+    ("De vraies routes de France et d'Espagne", 'Real roads in France and Spain'),
+    ('La pente envoyée au home trainer', 'The gradient sent to your trainer'),
+    ('24 vitesses virtuelles aux manettes Zwift Ride', '24 virtual gears on the Zwift Ride controllers'),
+    ('Le jour, la nuit, la météo et les saisons', 'Day and night, the weather and the seasons'),
+    ('Tes sorties sur Strava, ta FTP et tes zones', 'Your rides on Strava, your FTP and your zones'),
+    ('Pour rouler : un home trainer connecté en Bluetooth (FTMS, Wahoo KICKR…) ou un capteur de puissance ; une ceinture cardio si tu veux.',
+     'To ride: a Bluetooth smart trainer (FTMS, Wahoo KICKR…) or a power meter; a heart-rate strap if you like.'),
+    ('Logiciel libre · GPL-3.0 · Linux · Windows', 'Free software · GPL-3.0 · Linux · Windows'),
+    ('Le home trainer, en plus joli.', TAG),
+    ("Jeu de vélo d'intérieur libre · Linux · Windows", OPEN + ' · Linux · Windows'),
+    ('alt="Une route au pied d\'un coteau boisé aux couleurs d\'automne, la Seine au loin."',
+     'alt="A road at the foot of a wooded slope in autumn colours, the Seine in the distance."'),
+    ('alt="La route descend vers un village aux toits rouges au bord de la mer."',
+     'alt="The road goes down to a village of red roofs by the sea."'),
+    ('alt="Le vélodrome en plein air, vu d\'en haut."', 'alt="The open-air velodrome, seen from above."'),
+    ('"Coteaux de la Seine"', '"Seine slopes"'), ("'Coteaux de la Seine'", "'Seine slopes'"),
+    ('alt: "Un cycliste en low-poly sur une route de montagne qui serpente au-dessus du Port de la Selva."',
+     'alt: "A low-poly cyclist on a mountain road winding above El Port de la Selva."'),
+    ('alt: "Une route au pied d\'un coteau boisé aux couleurs d\'automne."', 'alt: "A road at the foot of a wooded slope in autumn colours."'),
+    ('alt: "Une route en lacet au-dessus des toits rouges de L\'Escala, la mer au loin."', 'alt: "A winding road above the red roofs of L\'Escala, the sea in the distance."'),
+    ('alt: "Une route qui tourne entre les arbres d\'automne vers un village du Vexin."', 'alt: "A road winding between autumn trees towards a village of the Vexin."')],
+ 'Capsule': [
+    ('Le home trainer, en plus joli.', TAG),
+    ("Jeu de vélo d'intérieur libre · Linux · Windows", OPEN + ' · Linux · Windows'),
+    ("alt=\"Un cycliste en low-poly sur une route de montagne qui serpente au-dessus du Port de la Selva, les collines vertes dans la lumière de l'après-midi.\"",
+     'alt="A low-poly cyclist on a mountain road winding above El Port de la Selva, green hills in the afternoon light."'),
+    ('"options":["corail","encre","vert"],"default":"corail"', '"options":["coral","ink","green"],"default":"coral"'),
+    ("'corail': {", "'coral': {"), ("'encre': {", "'ink': {"), ("'vert': {", "'green': {"),
+    ("bands[this.props.bandeau ?? 'corail'] ?? bands['corail']", "bands[this.props.bandeau ?? 'coral'] ?? bands['coral']")],
+ 'Banniere': [
+    ('Le home trainer, en plus joli.', TAG),
+    ("Jeu de vélo d'intérieur libre", OPEN),
+    ('Seine et Méditerranée', 'Seine and Mediterranean'), ('Vexin et Catalogne', 'Vexin and Catalonia'),
+    ('alt: "Une route au pied d\'un coteau boisé aux couleurs d\'automne, la Seine au loin."', 'alt: "A road at the foot of a wooded slope in autumn colours, the Seine in the distance."'),
+    ('alt: "Une route en lacet au-dessus des toits rouges de L\'Escala, la mer au loin."', 'alt: "A winding road above the red roofs of L\'Escala, the sea in the distance."'),
+    ('alt: "Une route qui tourne entre les arbres d\'automne vers un village du Vexin."', 'alt: "A road winding between autumn trees towards a village of the Vexin."'),
+    ('alt: "La route descend vers un village aux toits rouges au bord de la mer."', 'alt: "The road goes down to a village of red roofs by the sea."')],
+ 'Topo': [
+    ('LES PARCOURS DE RUSTINE · LA CARTE', 'THE ROUTES OF RUSTINE · THE MAP'),
+    ('1:25 000, imprimée en A4', '1:25,000, printed on A4'),
+    ('1616 m · Refuge', '1616 m · Mountain hut'),
+    ('Route L 7 : 25 km à 5 %, bornée à chaque kilomètre', 'Road L 7: 25 km at 5 %, a marker at every kilometre'),
+    ('Courbes de niveau tous les 20 m', 'Contour lines every 20 m'),
+    ('aria-label="La route du col, en lacets, de Lurenbach au Col du Lurenberg"', 'aria-label="The pass road, in hairpins, from Lurenbach to the Col du Lurenberg"'),
+    ('aria-label="Nord"', 'aria-label="North"')],
+ 'Ftp': [
+    ('LE TEST FTP DE RUSTINE', "RUSTINE'S FTP TEST"),
+    ('<span style="display: block">minutes,</span><span style="display: block">le plus fort</span><span style="display: block">que tu peux</span><span style="display: block">tenir.</span>',
+     '<span style="display: block">minutes,</span><span style="display: block">as hard as</span><span style="display: block">you can</span><span style="display: block">hold.</span>'),
+    ("Le protocole d'Allen et Coggan · 65 minutes", "Allen and Coggan's protocol · 65 minutes"),
+    ('>5 min à fond<', '>5 min all out<'),
+    ('>LE TEST<', '>THE TEST<'),
+    ('20 minutes, 105 % de ta FTP', '20 minutes at 105 % of your FTP'),
+    ('Échauffement · 20 min', 'Warm-up · 20 min'),
+    ('dont trois minutes à 100 tr/min', 'with three minutes at 100 rpm'),
+    ('>10 min faciles<', '>10 min easy<'),
+    ('Retour au calme · 10 min', 'Cool-down · 10 min'),
+    ('Ta FTP = 95 % de ta moyenne sur ces vingt minutes.', 'Your FTP = 95 % of your average over those twenty minutes.'),
+    ("La puissance que tu peux tenir environ une heure. Elle découpe tes 7 zones, dont la couleur s'affiche sur tes watts pendant que tu roules.",
+     'The power you can hold for about an hour. It sets your 7 zones, whose colour shows on your watts as you ride.'),
+    ('>Récupération<', '>Recovery<'), ('>Seuil<', '>Thresh­old<'), ('>Anaérobie<', '>Anaerobic<'), ('>Neuromusculaire<', '>Neuromuscular<'),
+    ('Sur le Col du Lurenberg · 25 km à 5 %', 'On the Col du Lurenberg · 25 km at 5 %'),
+    ("aria-label=\"Les phases du test : vingt minutes d'échauffement avec trois accélérations, cinq minutes à fond, dix minutes faciles, vingt minutes au plus fort, dix minutes de retour au calme\"",
+     'aria-label="The phases of the test: twenty minutes of warm-up with three spins, five minutes all out, ten easy minutes, twenty minutes as hard as you can, ten minutes of cool-down"')],
+ 'Tours': [
+    ('Encore un tour.', 'One more lap.'),
+    ('Sur chaque boucle, un portique au-dessus de la route compte tes tours. Ses lumières orange brillent de jour comme de nuit.',
+     'On every loop, a gantry over the road counts your laps. Its orange lights glow by day as by night.')],
+ 'Photo': [
+    ('LE MODE PHOTO', 'PHOTO MODE'),
+    ('Fais-en une carte postale.', 'Make it a postcard.'),
+    ("La caméra libre autour du cycliste, une vraie focale et sa profondeur de champ, l'heure, la météo et la saison de ton choix.",
+     'A free camera around the rider, a real focal length and its depth of field, the time of day, the weather and the season of your choice.'),
+    ('>Focale</span>', '>Focal length</span>'), ('>Ouverture</span> f/2,8', '>Aperture</span> f/2.8'),
+    ('>Mise au point</span> sur le cycliste', '>Focus</span> on the rider'), ('>Taille</span>', '>Size</span>'),
+    ('"options":["Les lacets","Le village"],"default":"Les lacets"', '"options":["The hairpins","The village"],"default":"The hairpins"'),
+    ("'Les lacets': {", "'The hairpins': {"), ("'Le village': {", "'The village': {"),
+    ("shots[this.props.capture ?? 'Les lacets'] ?? shots['Les lacets']", "shots[this.props.capture ?? 'The hairpins'] ?? shots['The hairpins']"),
+    ('alt: "Un cycliste en low-poly dans un lacet du Col du Lurenberg, entre les sapins et les arbres d\'automne."',
+     'alt: "A low-poly cyclist in a hairpin of the Col du Lurenberg, among fir trees and autumn trees."'),
+    ('alt: "Un cycliste en low-poly entre les maisons blanches de Lurenbach, au pied du col."',
+     'alt: "A low-poly cyclist between the white houses of Lurenbach, at the foot of the pass."')],
+}
+
+def tours_dots(s):
+    on = lit_dots('LAPS 3')
+    pos = lambda c, r: (26.75 + c * 15.5, 23.75 + r * 15.5)
+    glow = ''.join('<circle cx="%g" cy="%g" r="10"></circle>' % pos(c, r) for c, r in on)
+    lamp = ''.join('<circle cx="%g" cy="%g" r="5.6"></circle>' % pos(c, r) for c, r in on)
+    s, n1 = re.subn(r'(<g fill="#ff9a3c" opacity="0.22">)(.*?)(</g>)', lambda m: m.group(1) + glow + m.group(3), s, count=1)
+    s, n2 = re.subn(r'(<g fill="#ffb066">)(.*?)(</g>)', lambda m: m.group(1) + lamp + m.group(3), s, count=1)
+    assert n1 == n2 == 1
+    return s, len(on)
+
+for name, pairs in T.items():
+    s = open(os.path.join(PROJECT, name + '.dc.html')).read()
+    for fr, en in pairs:
+        n = s.count(fr)
+        if n == 0:
+            sys.exit(f'{name}: not found: {fr[:70]}')
+        s = s.replace(fr, en)
+    s = s.replace('<html lang="fr">', '<html lang="en">', 1)
+    if name == 'Tours':
+        s, n = tours_dots(s)
+        print('Tours: LAPS 3 lights', n)
+    open(os.path.join(PROJECT, name + '-en.dc.html'), 'w').write(s)
+    print('ok', name)

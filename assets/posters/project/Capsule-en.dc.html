@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rustine · Vignette verticale</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Ubuntu:wght@400;500;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2b2d42}a:hover{color:#2b2d42}
+.logo-ring{fill:none;stroke:#fbf5ea;stroke-width:15}
+</style>
+</helmet>
+<div style="width: 600px; height: 900px; position: relative; overflow: hidden; background: #2b2d42; font-family: Ubuntu, 'Segoe UI', system-ui, sans-serif">
+<img src="/_blob/f0c952ac5e0e2b5685edb2eb2a985b3a" alt="A low-poly cyclist on a mountain road winding above El Port de la Selva, green hills in the afternoon light." style="position: absolute; left: 0; top: 0; width: 600px; height: 600px; object-fit: cover; object-position: 57% 50%; display: block">
+<div style="position: absolute; left: 0; right: 0; top: 520px; bottom: 0; box-sizing: border-box; padding: 92px 44px 44px; clip-path: polygon(0 64px, 100% 0, 100% 100%, 0 100%); background: {{band.bg}}; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px">
+<div style="display: flex; align-items: center; gap: 18px">
+<svg viewBox="0 0 256 256" width="92" height="92" aria-hidden="true"><rect x="12" y="12" width="232" height="232" rx="58" fill="#e76f51"></rect><rect x="50" y="50" width="156" height="156" rx="36" fill="#2b2d42"></rect><circle class="logo-ring" cx="128" cy="128" r="45"></circle><circle cx="128" cy="128" r="10" fill="#fbf5ea"></circle></svg>
+<h1 style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 62%; font-weight: 900; font-size: 132px; line-height: 0.8; letter-spacing: 0.01em; color: {{band.fg}}">RUSTINE</h1>
+</div>
+<p style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 75%; font-weight: 800; font-size: 36px; line-height: 1.05; color: {{band.fg}}">Indoor cycling, only prettier.</p>
+<p style="margin: 0; font-size: 19px; font-weight: 700; color: {{band.fg}}">Open-source indoor cycling game · Linux · Windows</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"bandeau":{"editor":"enum","options":["coral","ink","green"],"default":"coral"},"$preview":{"width":600,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const bands = {
+      'coral': { bg: '#e76f51', fg: '#2b2d42' },
+      'ink': { bg: '#2b2d42', fg: '#fbf5ea' },
+      'green': { bg: '#2a9d8f', fg: '#1d1f30' }
+    };
+    return { band: bands[this.props.bandeau ?? 'coral'] ?? bands['coral'] };
+  }
+}
+</script>
+</body>
+</html>

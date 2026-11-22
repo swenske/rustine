@@ -1,0 +1,76 @@
+# Rustine's posters
+
+Posters, a box sleeve and a few visuals of the game, in French and in
+English, kept as their sources: they can still be changed.
+
+| Board | What it is |
+| --- | --- |
+| A `Main` | Le Col: the Col du Lurenberg, a travel poster (a tweak picks the season) |
+| B `Nuit` | The sun goes down: day and night (tweaks: a shooting star, eyes in the woods) |
+| C `Rustine` | The word "rustine", as in a dictionary |
+| K `Velodrome` | The velodrome, a travel poster, drawn from `velodrome.rs` |
+| D `Jaquette` | A box sleeve: back, spine, front (a tweak picks the cover) |
+| E `Capsule` | A 2:3 vignette (a tweak picks the band's colour) |
+| F `Banniere` | A 1200×630 banner (a tweak picks the pair of pictures) |
+| N° 01–12 `Voyage-NN-…` | "Les parcours de Rustine": a travel poster for each route the website shows |
+| G `Topo` | The Col du Lurenberg as a topographic map, 1:25,000 on A4 |
+| H `Ftp` | Twenty minutes: the FTP test |
+| I `Tours` | One more lap: the lap board, in the game's own font of lights |
+| J `Photo` | Photo mode (a tweak picks the picture) |
+
+`NAME-en.dc.html` is the English copy of `NAME.dc.html`.
+
+## The format
+
+They are the files of a Design canvas on claude.ai: `project/canvas.json`
+says where each board stands, its title and the notes between them, and
+each board is a `.dc.html` file: HTML inside `<x-dc>` (its fonts and
+classes in `<helmet>`), and at the bottom a small component whose
+`renderVals()` gives what a `{{hole}}` shows, from the tweaks declared in
+`data-props`. They are A4 at 96 dpi (794×1123) unless said otherwise.
+
+To see them and change them on a canvas, publish the `project/` folder
+into a Design artifact: the type brings its viewer (`support.js`, which is
+not part of this repository). As text, they change like any HTML page.
+
+## Images
+
+A board names a picture by where the canvas keeps it, `/_blob/<id>`:
+
+| id | File |
+| --- | --- |
+| `f0c952ac5e0e2b5685edb2eb2a985b3a` | `crates/server/web/img/parcours-col-selva.webp` |
+| `501c1702c601b81a5895eebad54c4377` | `crates/server/web/img/parcours-cretes.webp` |
+| `929c5c00573fb5a8cbb5f6b0647d9593` | `crates/server/web/img/parcours-port-de-la-selva.webp` |
+| `54a0ca0497c1e8ffdc8276a78c06f436` | `crates/server/web/img/parcours-montgo.webp` |
+| `451448319299f98ff8dd878f94d24986` | `crates/server/web/img/parcours-viosne.webp` |
+| `77871c676c831364f408eb566ddbf42c` | `crates/server/web/img/velodrome.webp` |
+| `cc1649076c80c3743cefe63233b4d238` | `images/relief.webp` |
+| `818a74752491a878f02406dc3aa43b12` | `images/contours.svg` |
+| `6e766555e4cb62b08a0de201e671b716` | `images/col-hairpin.webp` |
+| `c3c18f0ce343714c73e6c3186f17933d` | `images/col-village.webp` |
+
+On another canvas, upload them and put their new ids in the boards.
+`col-hairpin` and `col-village` are pictures of the photo mode on the
+Col du Lurenberg.
+
+## What draws them
+
+The scripts are in `scripts/posters/`:
+
+- `shapes.py ROUTE.json…`: a route's profile and its line seen from
+  above, as the SVG paths of a travel poster's band (a box of 300×56 and
+  one of 100×100). A route's distance and climb are the website's
+  (`crates/server/locales/*.toml`, `[web.home]`).
+- `topo.py ROUTE.json OUT`: the Col du Lurenberg's map (`relief`,
+  `contours.svg`, and the road and places the board draws), from the
+  route file the game writes into its data directory's `generated/`.
+- `velodrome.py` and `velodrome-poster.py OUT`: the velodrome in
+  perspective, from the numbers of `crates/game/src/velodrome.rs`, and
+  its board.
+- `english.py project crates/game/src/lap_board.rs`: the English copies,
+  all written again from the French boards (the `-en` files are not
+  edited by hand; a French text changed is changed in its table there).
+
+A new route gets the next number of the series, on the same template
+(`CLAUDE.md`, Conventions).

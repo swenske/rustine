@@ -1,0 +1,455 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "Banniere.dc.html": {
+      "h": 630,
+      "title": "F · Bannière 1200×630",
+      "w": 1200,
+      "x": 1792,
+      "y": 1543
+    },
+    "Capsule.dc.html": {
+      "h": 900,
+      "title": "E · Vignette verticale 2:3",
+      "w": 600,
+      "x": 1112,
+      "y": 1543
+    },
+    "Jaquette.dc.html": {
+      "h": 692,
+      "title": "D · Jaquette de boîtier (dos, tranche, face)",
+      "w": 1032,
+      "x": 0,
+      "y": 1543
+    },
+    "Main.dc.html": {
+      "h": 1123,
+      "title": "A · Le Col (affiche de voyage)",
+      "w": 794,
+      "x": 0,
+      "y": 0
+    },
+    "Nuit.dc.html": {
+      "h": 1123,
+      "title": "B · Le soleil se couche (affiche)",
+      "w": 794,
+      "x": 874,
+      "y": 0
+    },
+    "Rustine.dc.html": {
+      "h": 1123,
+      "title": "C · La rustine (affiche typographique)",
+      "w": 794,
+      "x": 1748,
+      "y": 0
+    },
+    "Voyage-01-Selva.dc.html": {
+      "x": 0,
+      "y": 2863,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 01 · Port de la Selva"
+    },
+    "Voyage-02-Cretes.dc.html": {
+      "x": 874,
+      "y": 2863,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 02 · Route des Crêtes"
+    },
+    "Voyage-03-Montgri.dc.html": {
+      "x": 1748,
+      "y": 2863,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 03 · Montgrí"
+    },
+    "Voyage-04-Montgo.dc.html": {
+      "x": 2622,
+      "y": 2863,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 04 · Cala Montgó"
+    },
+    "Voyage-05-Viosne.dc.html": {
+      "x": 3496,
+      "y": 2863,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 05 · Vallée de la Viosne"
+    },
+    "Voyage-06-Andelys.dc.html": {
+      "x": 4370,
+      "y": 2863,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 06 · Les Andelys"
+    },
+    "Voyage-07-Conflans.dc.html": {
+      "x": 0,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 07 · Conflans"
+    },
+    "Voyage-08-Cesar.dc.html": {
+      "x": 874,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 08 · Chaussée Jules-César"
+    },
+    "Voyage-09-Lac.dc.html": {
+      "x": 1748,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 09 · Le tour du lac"
+    },
+    "Voyage-10-Fluvia.dc.html": {
+      "x": 2622,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 10 · Le Fluvià"
+    },
+    "Voyage-11-RocheGuyon.dc.html": {
+      "x": 3496,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 11 · La Roche-Guyon"
+    },
+    "Voyage-12-CoteFleurie.dc.html": {
+      "x": 4370,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 12 · Côte Fleurie"
+    },
+    "Topo.dc.html": {
+      "x": 0,
+      "y": 5649,
+      "w": 794,
+      "h": 1123,
+      "title": "G · Carte du Col du Lurenberg"
+    },
+    "Ftp.dc.html": {
+      "x": 874,
+      "y": 5649,
+      "w": 794,
+      "h": 1123,
+      "title": "H · Vingt minutes (test FTP)"
+    },
+    "Tours.dc.html": {
+      "x": 1748,
+      "y": 5649,
+      "w": 794,
+      "h": 1123,
+      "title": "I · Encore un tour (panneau lumineux)"
+    },
+    "Photo.dc.html": {
+      "x": 2622,
+      "y": 5649,
+      "w": 1123,
+      "h": 794,
+      "title": "J · Le mode photo"
+    },
+    "Velodrome.dc.html": {
+      "x": 2622,
+      "y": 0,
+      "w": 794,
+      "h": 1123,
+      "title": "K · Le vélodrome (affiche de voyage)"
+    },
+    "Main-en.dc.html": {
+      "h": 1123,
+      "title": "A · Le Col (affiche de voyage) (EN)",
+      "w": 794,
+      "x": 0,
+      "y": 7700
+    },
+    "Nuit-en.dc.html": {
+      "h": 1123,
+      "title": "B · Le soleil se couche (affiche) (EN)",
+      "w": 794,
+      "x": 874,
+      "y": 7700
+    },
+    "Rustine-en.dc.html": {
+      "h": 1123,
+      "title": "C · La rustine (affiche typographique) (EN)",
+      "w": 794,
+      "x": 1748,
+      "y": 7700
+    },
+    "Velodrome-en.dc.html": {
+      "x": 2622,
+      "y": 7700,
+      "w": 794,
+      "h": 1123,
+      "title": "K · Le vélodrome (affiche de voyage) (EN)"
+    },
+    "Jaquette-en.dc.html": {
+      "h": 692,
+      "title": "D · Jaquette de boîtier (dos, tranche, face) (EN)",
+      "w": 1032,
+      "x": 0,
+      "y": 9243
+    },
+    "Capsule-en.dc.html": {
+      "h": 900,
+      "title": "E · Vignette verticale 2:3 (EN)",
+      "w": 600,
+      "x": 1112,
+      "y": 9243
+    },
+    "Banniere-en.dc.html": {
+      "h": 630,
+      "title": "F · Bannière 1200×630 (EN)",
+      "w": 1200,
+      "x": 1792,
+      "y": 9243
+    },
+    "Voyage-01-Selva-en.dc.html": {
+      "x": 0,
+      "y": 10563,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 01 · Port de la Selva (EN)"
+    },
+    "Voyage-02-Cretes-en.dc.html": {
+      "x": 874,
+      "y": 10563,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 02 · Route des Crêtes (EN)"
+    },
+    "Voyage-03-Montgri-en.dc.html": {
+      "x": 1748,
+      "y": 10563,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 03 · Montgrí (EN)"
+    },
+    "Voyage-04-Montgo-en.dc.html": {
+      "x": 2622,
+      "y": 10563,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 04 · Cala Montgó (EN)"
+    },
+    "Voyage-05-Viosne-en.dc.html": {
+      "x": 3496,
+      "y": 10563,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 05 · Vallée de la Viosne (EN)"
+    },
+    "Voyage-06-Andelys-en.dc.html": {
+      "x": 4370,
+      "y": 10563,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 06 · Les Andelys (EN)"
+    },
+    "Voyage-07-Conflans-en.dc.html": {
+      "x": 0,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 07 · Conflans (EN)"
+    },
+    "Voyage-08-Cesar-en.dc.html": {
+      "x": 874,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 08 · Chaussée Jules-César (EN)"
+    },
+    "Voyage-09-Lac-en.dc.html": {
+      "x": 1748,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 09 · Le tour du lac (EN)"
+    },
+    "Voyage-10-Fluvia-en.dc.html": {
+      "x": 2622,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 10 · Le Fluvià (EN)"
+    },
+    "Voyage-11-RocheGuyon-en.dc.html": {
+      "x": 3496,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 11 · La Roche-Guyon (EN)"
+    },
+    "Voyage-12-CoteFleurie-en.dc.html": {
+      "x": 4370,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 12 · Côte Fleurie (EN)"
+    },
+    "Topo-en.dc.html": {
+      "x": 0,
+      "y": 13349,
+      "w": 794,
+      "h": 1123,
+      "title": "G · Carte du Col du Lurenberg (EN)"
+    },
+    "Ftp-en.dc.html": {
+      "x": 874,
+      "y": 13349,
+      "w": 794,
+      "h": 1123,
+      "title": "H · Vingt minutes (test FTP) (EN)"
+    },
+    "Tours-en.dc.html": {
+      "x": 1748,
+      "y": 13349,
+      "w": 794,
+      "h": 1123,
+      "title": "I · Encore un tour (panneau lumineux) (EN)"
+    },
+    "Photo-en.dc.html": {
+      "x": 2622,
+      "y": 13349,
+      "w": 1123,
+      "h": 794,
+      "title": "J · Le mode photo (EN)"
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-21T22:30:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "affiches": {
+      "kind": "title1",
+      "maxW": 3416,
+      "text": "Affiches · format A (A4, A3, A2…)",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "jaquettes": {
+      "kind": "title1",
+      "maxW": 2992,
+      "text": "Jaquette et visuels du jeu",
+      "w": 240,
+      "x": 0,
+      "y": 1243
+    },
+    "voyage": {
+      "x": 0,
+      "y": 2563,
+      "text": "Les parcours de Rustine · une affiche de voyage par route",
+      "kind": "title1",
+      "maxW": 5164
+    },
+    "serie2": {
+      "x": 0,
+      "y": 5349,
+      "text": "Deuxième série",
+      "kind": "title1",
+      "maxW": 3745
+    },
+    "affiches-en": {
+      "kind": "title1",
+      "maxW": 3416,
+      "text": "Posters · A sizes (A4, A3, A2…)",
+      "w": 240,
+      "x": 0,
+      "y": 7400
+    },
+    "jaquettes-en": {
+      "kind": "title1",
+      "maxW": 2992,
+      "text": "Box sleeve and game visuals",
+      "w": 240,
+      "x": 0,
+      "y": 8943
+    },
+    "voyage-en": {
+      "x": 0,
+      "y": 10263,
+      "text": "The routes of Rustine · a travel poster per route",
+      "kind": "title1",
+      "maxW": 5164
+    },
+    "serie2-en": {
+      "x": 0,
+      "y": 13049,
+      "text": "Second series",
+      "kind": "title1",
+      "maxW": 3745
+    },
+    "english": {
+      "kind": "title1",
+      "text": "English · les mêmes affiches en anglais",
+      "x": 0,
+      "y": 7100,
+      "maxW": 5164
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Nuit.dc.html",
+    "Rustine.dc.html",
+    "Velodrome.dc.html",
+    "Jaquette.dc.html",
+    "Capsule.dc.html",
+    "Banniere.dc.html",
+    "Voyage-01-Selva.dc.html",
+    "Voyage-02-Cretes.dc.html",
+    "Voyage-03-Montgri.dc.html",
+    "Voyage-04-Montgo.dc.html",
+    "Voyage-05-Viosne.dc.html",
+    "Voyage-06-Andelys.dc.html",
+    "Voyage-07-Conflans.dc.html",
+    "Voyage-08-Cesar.dc.html",
+    "Voyage-09-Lac.dc.html",
+    "Voyage-10-Fluvia.dc.html",
+    "Voyage-11-RocheGuyon.dc.html",
+    "Voyage-12-CoteFleurie.dc.html",
+    "Topo.dc.html",
+    "Ftp.dc.html",
+    "Tours.dc.html",
+    "Photo.dc.html",
+    "Main-en.dc.html",
+    "Nuit-en.dc.html",
+    "Rustine-en.dc.html",
+    "Velodrome-en.dc.html",
+    "Jaquette-en.dc.html",
+    "Capsule-en.dc.html",
+    "Banniere-en.dc.html",
+    "Voyage-01-Selva-en.dc.html",
+    "Voyage-02-Cretes-en.dc.html",
+    "Voyage-03-Montgri-en.dc.html",
+    "Voyage-04-Montgo-en.dc.html",
+    "Voyage-05-Viosne-en.dc.html",
+    "Voyage-06-Andelys-en.dc.html",
+    "Voyage-07-Conflans-en.dc.html",
+    "Voyage-08-Cesar-en.dc.html",
+    "Voyage-09-Lac-en.dc.html",
+    "Voyage-10-Fluvia-en.dc.html",
+    "Voyage-11-RocheGuyon-en.dc.html",
+    "Voyage-12-CoteFleurie-en.dc.html",
+    "Topo-en.dc.html",
+    "Ftp-en.dc.html",
+    "Tours-en.dc.html",
+    "Photo-en.dc.html"
+  ],
+  "pages": [],
+  "title": "Rustine — affiches et jaquettes"
+}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rustine · Bannière</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Ubuntu:wght@400;500;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#c4553a}a:hover{color:#2b2d42}
+.logo-ring{fill:none;stroke:#fbf5ea;stroke-width:15}
+</style>
+</helmet>
+<div style="width: 1200px; height: 630px; position: relative; overflow: hidden; background: #f2dcb3; font-family: Ubuntu, 'Segoe UI', system-ui, sans-serif; color: #2b2d42">
+<svg viewBox="0 0 1200 630" width="1200" height="630" style="position: absolute; left: 0; top: 0; display: block" aria-hidden="true">
+<polygon points="444,96 422,134 378,134 356,96 378,58 422,58" fill="#f8ecd2"></polygon>
+<polygon points="0,520 150,478 300,512 430,470 560,500 560,630 0,630" fill="#c9cfa4"></polygon>
+<polygon points="0,560 190,526 360,556 560,528 560,630 0,630" fill="#93b48b"></polygon>
+<polygon points="0,596 260,566 470,592 560,584 560,630 0,630" fill="#2a9d8f"></polygon>
+<polygon points="0,622 560,606 560,630 0,630" fill="#264653"></polygon>
+</svg>
+<div style="position: absolute; inset: 0; clip-path: polygon(480px 0, 850px 0, 790px 630px, 420px 630px)">
+<img src="{{left.src}}" alt="{{left.alt}}" style="position: absolute; left: 380px; top: 0; width: 520px; height: 630px; object-fit: cover; object-position: {{left.pos}}; display: block">
+</div>
+<div style="position: absolute; inset: 0; clip-path: polygon(856px 0, 1200px 0, 1200px 630px, 796px 630px)">
+<img src="{{right.src}}" alt="{{right.alt}}" style="position: absolute; left: 760px; top: 0; width: 440px; height: 630px; object-fit: cover; object-position: {{right.pos}}; display: block">
+</div>
+<div style="position: absolute; left: 64px; top: 58px; width: 360px; display: flex; flex-direction: column; gap: 14px">
+<svg viewBox="0 0 256 256" width="76" height="76" aria-hidden="true"><rect x="12" y="12" width="232" height="232" rx="58" fill="#e76f51"></rect><rect x="50" y="50" width="156" height="156" rx="36" fill="#2b2d42"></rect><circle class="logo-ring" cx="128" cy="128" r="45"></circle><circle cx="128" cy="128" r="10" fill="#fbf5ea"></circle></svg>
+<h1 style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 62%; font-weight: 900; font-size: 116px; line-height: 0.82; letter-spacing: 0.015em; color: #2b2d42">RUSTINE</h1>
+<p style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 75%; font-weight: 800; font-size: 38px; line-height: 1.05; color: #2b2d42">Le home trainer, en plus joli.</p>
+<p style="margin: 0; font-size: 19px; font-weight: 500; line-height: 1.4; color: #2b2d42">Jeu de vélo d'intérieur libre<br>Linux · Windows</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"paire":{"editor":"enum","options":["Seine et Méditerranée","Vexin et Catalogne"],"default":"Seine et Méditerranée"},"$preview":{"width":1200,"height":630}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const shots = {
+      cretes: { src: '/_blob/501c1702c601b81a5895eebad54c4377', pos: '50% 50%', alt: "Une route au pied d'un coteau boisé aux couleurs d'automne, la Seine au loin." },
+      montgo: { src: '/_blob/54a0ca0497c1e8ffdc8276a78c06f436', pos: '62% 50%', alt: "Une route en lacet au-dessus des toits rouges de L'Escala, la mer au loin." },
+      viosne: { src: '/_blob/451448319299f98ff8dd878f94d24986', pos: '50% 50%', alt: "Une route qui tourne entre les arbres d'automne vers un village du Vexin." },
+      selva: { src: '/_blob/929c5c00573fb5a8cbb5f6b0647d9593', pos: '52% 50%', alt: "La route descend vers un village aux toits rouges au bord de la mer." }
+    };
+    const pairs = {
+      'Seine et Méditerranée': { left: shots.cretes, right: shots.montgo },
+      'Vexin et Catalogne': { left: shots.viosne, right: shots.selva }
+    };
+    return pairs[this.props.paire ?? 'Seine et Méditerranée'] ?? pairs['Seine et Méditerranée'];
+  }
+}
+</script>
+</body>
+</html>

@@ -182,7 +182,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   it from `Summary::unpaved`, a server's route once its overview is
   read). `crates/game`'s `map.rs` fits a route's line in a square (north
   up), for the menus and the HUD's map. A route made from someone's
-  track is personal data: never in the repository, nor in a test.
+  track is personal data: never in the repository, nor in a test (but
+  the simplified line and profile on its poster, see Conventions).
   Reading a route also puts right what a file says that is not to be
   drawn as said (trees on a way, in water or in a house, `tidy.rs`, the
   importer keeping them off the same; side roads that
@@ -1024,6 +1025,10 @@ more slowly).
   line seen from above in the logo's patch, and "rustine" with the
   website's address small in orange, bottom right). The game's own
   places in Listenbourg (the Col du Lurenberg, the velodrome) have their
-  posters too, outside the series and its numbers. The posters are not
-  in the repository; `CLAUDE.local.md` says where they are and how a
-  route's profile and line come out of its file.
+  posters too, outside the series and its numbers. Every poster has its
+  English copy. Their sources are in `assets/posters/` (its README says
+  how they are seen and changed), the English ones written by
+  `scripts/posters/english.py`, and what draws their data in
+  `scripts/posters/`. A route's line and profile on its poster,
+  simplified, with no coordinates nor scale, are the one thing of a track
+  the repository holds (the owner's choice of 2026-11-22).

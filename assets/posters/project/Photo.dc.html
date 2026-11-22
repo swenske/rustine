@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rustine · Le mode photo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Ubuntu:wght@400;500;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#f4a261}a:hover{color:#fbf5ea}
+.third{stroke:#fbf5ea;stroke-width:1;opacity:.55}
+.corner{fill:none;stroke:#fbf5ea;stroke-width:3;stroke-linecap:square}
+.focus{fill:none;stroke:#f4a261;stroke-width:2.5}
+.logo-ring{fill:none;stroke:#fbf5ea;stroke-width:15}
+</style>
+</helmet>
+<div style="width: 1123px; height: 794px; position: relative; overflow: hidden; background: #2b2d42; font-family: Ubuntu, 'Segoe UI', system-ui, sans-serif; color: #fbf5ea">
+<img src="{{shot.src}}" alt="{{shot.alt}}" style="position: absolute; left: 0; top: 0; width: 1123px; height: 794px; object-fit: cover; object-position: {{shot.pos}}; display: block">
+<svg viewBox="0 0 1123 794" width="1123" height="794" style="position: absolute; left: 0; top: 0; display: block" aria-hidden="true">
+<line class="third" x1="374.3" y1="0" x2="374.3" y2="794"></line>
+<line class="third" x1="748.7" y1="0" x2="748.7" y2="794"></line>
+<line class="third" x1="0" y1="264.7" x2="1123" y2="264.7"></line>
+<line class="third" x1="0" y1="529.3" x2="1123" y2="529.3"></line>
+<polyline class="corner" points="28,64 28,28 64,28"></polyline>
+<polyline class="corner" points="1059,28 1095,28 1095,64"></polyline>
+<polyline class="corner" points="28,730 28,766 64,766"></polyline>
+<polyline class="corner" points="1059,766 1095,766 1095,730"></polyline>
+<polyline class="focus" points="{{focus.tl}}"></polyline>
+<polyline class="focus" points="{{focus.tr}}"></polyline>
+<polyline class="focus" points="{{focus.bl}}"></polyline>
+<polyline class="focus" points="{{focus.br}}"></polyline>
+</svg>
+<div style="position: absolute; left: 56px; top: 56px; max-width: 520px; display: flex; flex-direction: column; gap: 10px; padding: 18px 22px; border-radius: 14px; background: rgb(43 45 66 / 80%)">
+<p style="margin: 0; font-size: 14px; font-weight: 500; letter-spacing: 0.22em; color: #f4a261">LE MODE PHOTO</p>
+<h1 style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 75%; font-weight: 800; font-size: 56px; line-height: 0.98; color: #fbf5ea">Fais-en une carte postale.</h1>
+<p style="margin: 0; font-size: 17px; line-height: 1.45; color: #f2dcb3; text-wrap: pretty">La caméra libre autour du cycliste, une vraie focale et sa profondeur de champ, l'heure, la météo et la saison de ton choix.</p>
+</div>
+<div style="position: absolute; left: 56px; right: 56px; bottom: 56px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<p style="margin: 0; padding: 8px 12px; border-radius: 10px; background: rgb(43 45 66 / 82%); font-size: 14px"><span style="color: #f2dcb3">Focale</span> 85 mm</p>
+<p style="margin: 0; padding: 8px 12px; border-radius: 10px; background: rgb(43 45 66 / 82%); font-size: 14px"><span style="color: #f2dcb3">Ouverture</span> f/2,8</p>
+<p style="margin: 0; padding: 8px 12px; border-radius: 10px; background: rgb(43 45 66 / 82%); font-size: 14px"><span style="color: #f2dcb3">Mise au point</span> sur le cycliste</p>
+<p style="margin: 0; padding: 8px 12px; border-radius: 10px; background: rgb(43 45 66 / 82%); font-size: 14px"><span style="color: #f2dcb3">Taille</span> 2× · 3200 × 1800</p>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; border-radius: 12px; background: rgb(43 45 66 / 82%)">
+<svg viewBox="0 0 256 256" width="34" height="34" aria-hidden="true"><rect x="12" y="12" width="232" height="232" rx="58" fill="#e76f51"></rect><rect x="50" y="50" width="156" height="156" rx="36" fill="#2b2d42"></rect><circle class="logo-ring" cx="128" cy="128" r="45"></circle><circle cx="128" cy="128" r="10" fill="#fbf5ea"></circle></svg>
+<p style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 62%; font-weight: 900; font-size: 26px; line-height: 1; letter-spacing: 0.02em; color: #fbf5ea">RUSTINE</p>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"capture":{"editor":"enum","options":["Les lacets","Le village"],"default":"Les lacets"},"$preview":{"width":1123,"height":794}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const shots = {
+      'Les lacets': { src: '/_blob/6e766555e4cb62b08a0de201e671b716', pos: '50% 50%', alt: "Un cycliste en low-poly dans un lacet du Col du Lurenberg, entre les sapins et les arbres d'automne.", cx: 590, cy: 530 },
+      'Le village': { src: '/_blob/c3c18f0ce343714c73e6c3186f17933d', pos: '50% 50%', alt: "Un cycliste en low-poly entre les maisons blanches de Lurenbach, au pied du col.", cx: 590, cy: 520 }
+    };
+    const shot = shots[this.props.capture ?? 'Les lacets'] ?? shots['Les lacets'];
+    const w = 44, h = 64, l = 16;
+    const x0 = shot.cx - w, x1 = shot.cx + w, y0 = shot.cy - h, y1 = shot.cy + h;
+    const focus = {
+      tl: `${x0},${y0 + l} ${x0},${y0} ${x0 + l},${y0}`,
+      tr: `${x1 - l},${y0} ${x1},${y0} ${x1},${y0 + l}`,
+      bl: `${x0},${y1 - l} ${x0},${y1} ${x0 + l},${y1}`,
+      br: `${x1 - l},${y1} ${x1},${y1} ${x1},${y1 - l}`
+    };
+    return { shot, focus };
+  }
+}
+</script>
+</body>
+</html>
