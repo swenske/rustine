@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.57.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.56.0...v0.57.0) (2026-11-22)
+
+### Features
+
+* campsites, with their tents, caravans and mobile homes ([010a34a](https://gitlab.sw-servers.net/swenske/rustine/commit/010a34a104eb68c07322492813d0af46ec63ecd8))
+* cyclists met and overtaken on the greenways ([d530e8d](https://gitlab.sw-servers.net/swenske/rustine/commit/d530e8ddec690c5c55eed1a9f8f4ddfe2e8a8c0a))
+* old bridges of stone arches, a sign before each, the rest of a bridge a route starts on ([5e93c26](https://gitlab.sw-servers.net/swenske/rustine/commit/5e93c26baf33010bc386fa329556c58288028c3b))
+* paragliders over the mountainsides ([e2af0c0](https://gitlab.sw-servers.net/swenske/rustine/commit/e2af0c0ebc4fdc5e8cdf463c6b250942888b0467))
+* routes go through their tunnels ([9e8acab](https://gitlab.sw-servers.net/swenske/rustine/commit/9e8acabaa6b44ec53e340d10715d7432ee6303fb))
+* shop windows, and what each shop's trade shows ([b0a100f](https://gitlab.sw-servers.net/swenske/rustine/commit/b0a100f6f4d966df3de6cfa01ee30cafa5f9d22b))
+* the Dolce Via on the website, with its travel poster N° 13 ([494f6d7](https://gitlab.sw-servers.net/swenske/rustine/commit/494f6d7a7e341dcab364440fa6b4bad4bc3df7f8))
+* the rider drinks from the bottle on their frame ([68f6668](https://gitlab.sw-servers.net/swenske/rustine/commit/68f66682098ce31ca1cbbb4c6130c6777cc12093))
+* thunderstorms, now and then, in the rain ([9d01f74](https://gitlab.sw-servers.net/swenske/rustine/commit/9d01f74b1c5ed4df46739fc8b96847fe79c12f7b))
+* tunnels dark inside, and those and the bridges the data leave out ([ec485b7](https://gitlab.sw-servers.net/swenske/rustine/commit/ec485b7ffc418bb48c153e085035da0a1e92fef1))
+
+### Bug Fixes
+
+* a route that starts or ends on a bridge has its deck level there ([905d204](https://gitlab.sw-servers.net/swenske/rustine/commit/905d204dbc6e20eb29e865fa79ab2d64df36eb08))
+* no grass over a bridge's deck where it meets its banks ([b623879](https://gitlab.sw-servers.net/swenske/rustine/commit/b62387926ebe70b75b413c19b252867e38c58d9c))
+
 ## [0.56.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.55.0...v0.56.0) (2026-11-22)
 
 ### Features
