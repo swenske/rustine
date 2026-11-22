@@ -37,10 +37,40 @@ function proof(v, password, salt, costs) {
   }
 }
 
-self.onmessage = async (event) => {
-  const { id, password, salt, costs } = event.data;
+// A new password for an account whose vault's key the old one wraps: both
+// proofs, and the key wrapped by the new one (with `nonce`); null when the
+// old password does not open it.
+function rekey(v, ask) {
+  const encode = (text) => new TextEncoder().encode(text);
+  const [old, next, account] = [encode(ask.old), encode(ask.next), encode(ask.account)];
+  const outLen = 86 + ask.wrapped.length;
+  const lent = [
+    [lend(v, old), old.length], [lend(v, ask.oldSalt), ask.oldSalt.length],
+    [lend(v, next), next.length], [lend(v, ask.newSalt), ask.newSalt.length],
+    [lend(v, account), account.length], [lend(v, ask.wrapped), ask.wrapped.length],
+    [lend(v, ask.nonce), ask.nonce.length], [lend(v, new Uint8Array(outLen)), outLen],
+  ];
+  const at = (k) => lent[k][0];
   try {
-    self.postMessage({ id, proof: proof(await loaded(), password, salt, costs) });
+    const done = v.rekey(at(0), old.length, at(1), at(2), next.length, at(3), ask.oldSalt.length,
+      at(4), account.length, at(5), ask.wrapped.length, at(6),
+      ask.costs.memory_kib, ask.costs.iterations, ask.costs.parallelism, at(7));
+    if (done === -3) return null;
+    if (done !== 0) throw new Error("vault: " + done);
+    const out = new Uint8Array(v.memory.buffer, at(7), outLen).slice();
+    const text = new TextDecoder();
+    return { oldProof: text.decode(out.slice(0, 43)), newProof: text.decode(out.slice(43, 86)), wrapped: out.slice(86) };
+  } finally {
+    for (const [where, len] of lent) v.release(where, len);
+  }
+}
+
+self.onmessage = async (event) => {
+  const { id, op, password, salt, costs } = event.data;
+  try {
+    const v = await loaded();
+    if (op === "rekey") self.postMessage({ id, rekeyed: rekey(v, event.data) });
+    else self.postMessage({ id, proof: proof(v, password, salt, costs) });
   } catch (error) {
     self.postMessage({ id, error: String(error) });
   }

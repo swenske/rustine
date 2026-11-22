@@ -10,6 +10,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rustine_net::proof::{Costs, KdfAsk, NewPassword, SALT_LEN};
+use rustine_vault::Key;
 use rustine_vault::password::{KdfParams, MasterKey};
 
 use crate::api::{ApiError, Client};
@@ -22,6 +23,9 @@ pub struct Proven {
     pub proof: Option<String>,
     /// For one that still takes its password: its keys from now on.
     pub migrate: Option<NewPassword>,
+    /// The key the password gives, which never leaves this computer: it
+    /// opens the vault (`crate::vault`).
+    pub kek: Option<Key>,
 }
 
 fn params(costs: Costs) -> KdfParams {
@@ -35,15 +39,21 @@ fn params(costs: Costs) -> KdfParams {
 
 /// A password's keys, with a salt drawn here.
 pub fn new_password(password: &str) -> Result<NewPassword, ApiError> {
+    new_keys(password).map(|(new, _)| new)
+}
+
+/// The same, with the key it gives for the vault.
+pub fn new_keys(password: &str) -> Result<(NewPassword, Key), ApiError> {
     let mut salt = [0u8; SALT_LEN];
     getrandom::fill(&mut salt).map_err(|e| ApiError::Network(e.to_string()))?;
     let master = MasterKey::derive(password, &salt, params(Costs::V1))
         .map_err(|_| ApiError::Withheld("error.weak_kdf"))?;
-    Ok(NewPassword {
+    let new = NewPassword {
         costs: Costs::V1,
         salt: URL_SAFE_NO_PAD.encode(salt),
         proof: master.auth_proof(),
-    })
+    };
+    Ok((new, master.kek()))
 }
 
 /// What to send for `password` of `username` on `server`.
@@ -60,9 +70,11 @@ pub fn prove(
         if trust::proves(server, username) {
             return Err(ApiError::Withheld("error.downgrade"));
         }
+        let (new, kek) = new_keys(password)?;
         return Ok(Proven {
             proof: None,
-            migrate: Some(new_password(password)?),
+            migrate: Some(new),
+            kek: Some(kek),
         });
     }
     // Weaker than the game makes them, the server could guess the
@@ -80,6 +92,7 @@ pub fn prove(
     Ok(Proven {
         proof: Some(master.auth_proof()),
         migrate: None,
+        kek: Some(master.kek()),
     })
 }
 
@@ -126,11 +139,26 @@ mod tests {
             }
             panic!("no answer");
         };
+        // Until the vault, opened on the side, is.
+        let vault_open = |m: &mut Menus, config: &mut Config| {
+            for _ in 0..600 {
+                m.receive(config, &Recorder::default(), &mut Updater::default());
+                if m.sealed.open.is_some() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the vault did not open");
+        };
         m.start(&mut config, Some(&server));
         wait(&mut m, &mut config);
         assert!(m.proves(), "the server takes proofs");
-        assert!(!trust::proves(&server, &user));
-        for _ in 0..2 {
+        // `E2E_VAULT=made`: the vault was made before (by this test), its
+        // password changed since (on the website): it opens all the same,
+        // its weight over this computer's.
+        let made_before = std::env::var("E2E_VAULT").is_ok_and(|v| v == "made");
+        config.weight_kg = Some(if made_before { 50.0 } else { 71.5 });
+        for round in 0..2 {
             config.token = None;
             m.username = user.clone();
             m.password = password.clone();
@@ -139,6 +167,23 @@ mod tests {
             assert_eq!(m.error, None);
             assert!(config.token.is_some(), "signed in");
             assert!(trust::proves(&server, &user));
+            vault_open(&mut m, &mut config);
+            // The server asks for a second factor first: later.
+            if m.screen == crate::menus::Screen::Enrol {
+                m.enrol_later(&config);
+                m.receive(&mut config, &Recorder::default(), &mut Updater::default());
+            }
+            if round == 0 && !made_before {
+                // Made: its recovery key shown once, the weight in it.
+                assert_eq!(m.screen, crate::menus::Screen::RecoveryKey);
+                assert!(m.sealed.recovery.is_some());
+                m.recovery_noted();
+                config.weight_kg = Some(60.0);
+            } else {
+                // Opened: the vault's weight wins over this computer's.
+                assert_eq!(m.screen, crate::menus::Screen::Menu);
+                assert_eq!(config.weight_kg, Some(71.5));
+            }
         }
     }
 }

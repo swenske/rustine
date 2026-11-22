@@ -307,6 +307,7 @@ account_look = "Die Farben deines Fahrers, das Land und die Region, die du angib
 account_fitness = "Wenn du sie angibst, dein Geburtsjahr, dein Geschlecht, deine FTP und deine maximale Herzfrequenz, mit ihrem Verlauf (wann und wie du sie angegeben hast). Aus jeder deiner Fahrten ermittelt der Server außerdem ihre besten Leistungen: die beste Leistung über einige Dauern, von 5 Sekunden bis zu einer Stunde, und die höchste gehaltene Herzfrequenz. Damit schlägt er dir deine FTP und deine maximale Herzfrequenz vor, und er merkt sich die, die du abgelehnt hast, um sie dir nicht gleich wieder vorzuschlagen. All das wird nur dir gezeigt."
 account_journal = "Das Sicherheitsprotokoll deines Kontos: was ihm Wichtiges geschehen ist (Passwort geändert oder zurückgesetzt, Link zum Zurücksetzen vom Betreiber des Servers erstellt, Adresse geändert, viele falsche Passwörter ausprobiert, Konto deaktiviert oder wieder aktiviert, Bild entfernt, Strava verbunden oder getrennt), wann, wer es getan hat (der Name des Administrators, wenn es einer war) und von welcher IP-Adresse. Du siehst es unter „Mein Konto“; jedes Ereignis wird nach einem Jahr gelöscht. Manches wird dir auch sofort per E-Mail geschrieben."
 account_mfa = "Wenn du die Zwei-Schritt-Verifizierung aktivierst: das Geheimnis deiner Authenticator-App, verschlüsselt mit einem Schlüssel, den nur der Server hat (außerhalb der Datenbank und ihrer Kopien); die Sicherheitsschlüssel und Passkeys, die du hinzufügst (ihr öffentlicher Schlüssel, nichts Geheimes, ihr Name, wann sie benutzt wurden); ein Fingerabdruck deiner Wiederherstellungscodes und wann jeder benutzt wurde; die vertrauenswürdigen Computer und Browser, mit ihrem Namen (das System und der Browser, oder der Name, den das Spiel ihnen gibt), wann sie hinzugefügt und benutzt wurden, und ein Fingerabdruck ihres Tokens, gelöscht nach 30 Tagen (Browser) oder 90 Tagen (Spiel) oder wenn du sie entfernst."
+account_vault = "Deine verschlüsselten Daten: dein Gewicht, vom Spiel mit einem auf deinem Computer zufällig gezogenen Schlüssel verschlüsselt, den der Server zweifach verpackt aufbewahrt, mit einem aus deinem Passwort abgeleiteten Schlüssel und mit deinem Wiederherstellungsschlüssel, ohne ihn öffnen oder lesen zu können, was er verschlüsselt. Der Server kann dein Gewicht allerdings aus Leistung, Geschwindigkeit und Steigung deiner Fahrten schätzen, die er liest. Das Gewicht, das ältere Versionen des Spiels mit ihren Einstellungen schickten, wird gelöscht."
 connections = "Deine Verbindungen"
 connections_sessions = "Für jede Anmeldung ein Hash ihres Tokens und ihr Datum; eine Anmeldung endet nach 30 Tagen."
 connections_log = "Das Protokoll des Servers hält IP-Adresse und Uhrzeit der Anfragen fest, für seinen Betrieb und seine Sicherheit."
@@ -447,6 +448,11 @@ mfa_reset_done = "Zwei-Schritt-Verifizierung entfernt"
 passkey_added = "Sicherheitsschlüssel hinzugefügt"
 passkey_removed = "Sicherheitsschlüssel entfernt"
 password_shielded = "Passwort geschützt: Der Server sieht es nicht mehr"
+vault_created = "Verschlüsselte Daten angelegt: Der Server kann sie nicht lesen"
+vault_locked = "Verschlüsselte Daten durch das neue Passwort gesperrt: Der Wiederherstellungsschlüssel öffnet sie wieder"
+vault_unlocked = "Verschlüsselte Daten wieder geöffnet"
+recovery_key_renewed = "Neuer Wiederherstellungsschlüssel"
+vault_deleted = "Verschlüsselte Daten gelöscht"
 
 [js.account.by]
 owner = "durch dich"
@@ -875,6 +881,28 @@ Hallo {name},
 zu deinem Konto wurde gerade ein Sicherheitsschlüssel oder ein Passkey hinzugefügt: „{device}“. Er loggt dich jetzt ein, nach deinem Passwort.
 
 Wenn du es nicht warst, hat sich jemand in dein Konto eingeloggt: Entferne ihn auf der Seite „Mein Konto“, wähle ein neues Passwort und sag den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.recovery_key_renewed]
+subject = "{instance}: Ein neuer Wiederherstellungsschlüssel"
+body = """
+Hallo {name},
+
+das Spiel hat dir gerade einen neuen Wiederherstellungsschlüssel für deine verschlüsselten Daten gegeben. Der alte öffnet nichts mehr: Bewahre den neuen sicher auf.
+
+Wenn du es nicht warst, hat sich jemand in dein Konto eingeloggt: Wähle auf der Seite „Mein Konto“ ein neues Passwort und sag den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.vault_deleted]
+subject = "{instance}: Deine verschlüsselten Daten wurden gelöscht"
+body = """
+Hallo {name},
+
+die verschlüsselten Daten deines Kontos (dein Gewicht, deine verschlüsselt gespeicherten Fahrten) wurden gerade im Spiel gelöscht, weil weder Passwort noch Wiederherstellungsschlüssel sie öffnen konnten. Das Spiel beginnt sie neu.
+
+Wenn du es nicht warst, hat sich jemand in dein Konto eingeloggt: Wähle auf der Seite „Mein Konto“ ein neues Passwort und sag den Administratoren des Servers Bescheid.
 
 Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
 

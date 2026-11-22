@@ -1030,3 +1030,37 @@ YT = "Mayotte"
 ZA = "South Africa"
 ZM = "Zambia"
 ZW = "Zimbabwe"
+
+[vault]
+key_title = "Your recovery key"
+key_text = "Your data (your weight, and soon your rides) is now encrypted on the server with a key it does not have: only your password opens it. If you forget it, this recovery key is the only way to get it back. Write it down and keep it somewhere safe: it is shown only once."
+key_copy = "Copy"
+key_copied = "Key copied."
+key_save = "Save in a file…"
+key_saved = "Key saved in {path}."
+key_not_saved = "The key could not be saved: write it down."
+key_noted = "I wrote it down"
+file = """
+Rustine recovery key of {username} on {server}:
+
+{key}
+
+Keep it somewhere safe: it alone opens your encrypted data again if you forget your password.
+"""
+file_name = "rustine-recovery-key.txt"
+filter = "Text file"
+locked_title = "Your encrypted data is locked"
+locked_text = "Your password was reset, and the new one does not open your encrypted data yet. Give the recovery key the game showed you when it created it."
+locked_key = "Recovery key"
+open = "Open my data"
+wrong_key = "This key does not open your data. Check it, group by group."
+lost = "I lost my recovery key"
+start_again_warning = "Without it, your encrypted data is lost for good: the game starts it anew, with the weight kept on this computer. Click again to confirm."
+start_again = "Start again without my data"
+later = "Later"
+shield_title = "Protect your data"
+shield_text = "To encrypt your data on the server with a key it does not have, the game needs your password, once, on this computer."
+shield_go = "Protect my data"
+section = "Encrypted data"
+section_text = "Your weight is encrypted on the server: only your password, or your recovery key, opens it."
+renew = "New recovery key"

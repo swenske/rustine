@@ -131,6 +131,9 @@ pub struct ServerInfo {
     /// Whether it proves who it is (`/identity`, `crate::identity`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub identity: bool,
+    /// Whether it keeps players' vaults (`/me/vault`, `crate::vault`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vault: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -260,6 +263,11 @@ pub struct PasswordChange {
     pub current_proof: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_password: Option<NewPassword>,
+    /// The vault's data key wrapped by the new password's key
+    /// (`crate::vault`), for an account that has one: kept with the new
+    /// password, or the vault is locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_password: Option<String>,
 }
 
 /// A new address for the account; it takes effect once verified.
@@ -579,6 +587,12 @@ pub enum ErrorCode {
     /// The server asks for a second factor, and its deadline passed: the
     /// session can only add one.
     MfaRequired,
+    /// Not what a vault takes (`crate::vault`): too long, or not base64url.
+    InvalidVault,
+    /// The account has a vault already.
+    VaultExists,
+    /// An item of the vault changed since it was read: read it again.
+    StaleRevision,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

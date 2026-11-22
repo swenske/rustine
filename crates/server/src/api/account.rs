@@ -244,11 +244,19 @@ pub async fn change_password(
     let happened = Happened::by_owner(EventKind::PasswordChanged, Some(ip));
     // Its keys: the account takes proofs from now on, if it did not.
     if let Some(new) = &req.new_password {
+        let rewrapped = req
+            .by_password
+            .as_deref()
+            .map(super::vault::wrapped)
+            .transpose()?;
         let moving = Moving::of(&state, new).await?;
         confirm_password(&state, &auth.user, current).await?;
-        // Every other session ends; this one goes on.
+        // Every other session ends; this one goes on. The vault's key
+        // wrapped anew goes with the password, else the vault is locked
+        // until its recovery key opens it.
         let conn = state.db();
         moving.take(&conn, &state, &auth.user, Some(&auth.token_hash), happened)?;
+        super::vault::follow_password(&conn, &state, &auth.user, rewrapped.as_deref(), Some(ip))?;
         return Ok(StatusCode::NO_CONTENT);
     }
     // The password itself, from a game before proofs: for an account that
@@ -269,6 +277,7 @@ pub async fn change_password(
     db::set_password(&conn, auth.user.id, &phc)?;
     db::delete_sessions(&conn, auth.user.id, Some(&auth.token_hash))?;
     security::record(&conn, &state, &auth.user, happened)?;
+    super::vault::follow_password(&conn, &state, &auth.user, None, Some(ip))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

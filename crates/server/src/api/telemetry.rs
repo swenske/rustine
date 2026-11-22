@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use rustine_net::api::ErrorCode;
 use rustine_net::telemetry::{
-    Consent, Device, Kept, MAX_DEVICES, MAX_SETTINGS, Report, System, valid_computer,
+    Consent, Device, Kept, MAX_DEVICES, MAX_SETTINGS, Report, System, UNKEPT, valid_computer,
 };
 
 use super::clean;
@@ -129,7 +129,9 @@ pub async fn report(
             .iter()
             .take(MAX_SETTINGS)
             .map(|(k, v)| (word(k), word(v)))
-            .filter(|(k, _)| !k.is_empty())
+            // The weight is the player's vault's (`rustine_net::vault`),
+            // not something a server keeps: older games told it.
+            .filter(|(k, _)| !k.is_empty() && !UNKEPT.contains(&k.as_str()))
             .collect();
         json(&settings)
     });

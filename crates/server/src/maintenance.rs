@@ -45,6 +45,13 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     }
     db::purge_expired_tokens(&state.db())?;
     db::purge_old_events(&state.db(), now)?;
+    let forgotten = db::forget_unkept_settings(&state.db())?;
+    if forgotten > 0 {
+        tracing::info!(
+            forgotten,
+            "weights older games told erased from their reports"
+        );
+    }
     run_mfa(state, now)?;
     let forgotten = db::purge_unverified(&state.db(), crate::api::UNVERIFIED_SECONDS)?;
     if forgotten > 0 {

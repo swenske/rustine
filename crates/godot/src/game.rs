@@ -1992,6 +1992,7 @@ impl RustineGame {
                     step.code = text;
                 }
             }
+            Action::Typed(Field::RecoveryKey, text) => m.sealed.typed = text,
             Action::Typed(field, text) => {
                 let slot = match field {
                     Field::Server => &mut m.server,
@@ -2011,7 +2012,7 @@ impl RustineGame {
                     Field::Region => &mut m.profile.region,
                     Field::StravaUrl => &mut m.profile.strava_url,
                     // Above.
-                    Field::MfaCode => return,
+                    Field::MfaCode | Field::RecoveryKey => return,
                 };
                 *slot = text;
             }
@@ -2069,6 +2070,63 @@ impl RustineGame {
             Action::StopKey => m.stop_key(),
             Action::OpenAccountPage => open_page(&m.page("/compte")),
             Action::EnrolLater => m.enrol_later(&self.config),
+            Action::RecoveryNoted => {
+                m.notice = None;
+                m.recovery_noted();
+            }
+            Action::CopyRecovery => {
+                if let Some(shown) = &m.sealed.recovery {
+                    godot::classes::DisplayServer::singleton().clipboard_set(shown.0.as_str());
+                    m.notice = Some(i18n::t("vault.key_copied").to_string());
+                }
+            }
+            Action::SaveRecoveryAsk => self.save_recovery(),
+            Action::SaveRecovery(path) => {
+                let saved = match (&m.sealed.recovery, &self.config.username) {
+                    (Some(shown), Some(username)) => {
+                        let words = rustine_game::tr!(
+                            "vault.file",
+                            username = username,
+                            server = rustine_game::api::normalize_server(&m.server),
+                            key = shown.0.as_str()
+                        );
+                        std::fs::write(&path, words.as_bytes()).map_err(|e| e.to_string())
+                    }
+                    _ => Err("nothing to save".to_string()),
+                };
+                match saved {
+                    Ok(()) => {
+                        m.error = None;
+                        m.notice =
+                            Some(rustine_game::tr!("vault.key_saved", path = path.display()));
+                    }
+                    Err(e) => {
+                        warn!("vault: the recovery key not saved ({e})");
+                        m.error = Some(i18n::t("vault.key_not_saved").to_string());
+                    }
+                }
+            }
+            Action::RenewRecovery => {
+                if !m.busy() {
+                    m.renew_recovery(&self.config);
+                }
+            }
+            Action::UnlockVault => {
+                if !m.busy() {
+                    m.unlock_vault(&self.config);
+                }
+            }
+            Action::StartVaultAgain => {
+                if !m.busy() {
+                    m.start_vault_again(&self.config);
+                }
+            }
+            Action::VaultLater => m.vault_later(),
+            Action::Shield => {
+                if !m.busy() && !m.password.is_empty() {
+                    m.shield(&self.config);
+                }
+            }
             Action::EnrolCheck => {
                 if !m.busy() {
                     m.enrol_check(&self.config);
@@ -2195,7 +2253,11 @@ impl RustineGame {
                     body.recolor(&Colors::from(&look));
                 }
             }
-            Action::Weight(kg) => self.config.weight_kg = Some(kg),
+            Action::Weight(kg) => {
+                self.config.weight_kg = Some(kg);
+                // A moment after the last change, into the vault.
+                m.weight_changed();
+            }
             Action::RiderCountry(code) => self.menus.choose_country(code),
             Action::SearchRiders => {
                 if let Some(token) = self.config.token.clone() {
@@ -2938,6 +3000,46 @@ impl RustineGame {
                 actions
                     .borrow_mut()
                     .push(Action::AvatarFile(PathBuf::from(path.to_string())));
+                chosen.queue_free();
+            });
+        let mut left = dialog.clone();
+        dialog
+            .signals()
+            .canceled()
+            .connect(move || left.queue_free());
+        self.base_mut().add_child(&dialog);
+        dialog.popup_file_dialog();
+    }
+
+    /// Where to save the vault's recovery key: the system's own window,
+    /// in the documents.
+    fn save_recovery(&mut self) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let mut dialog = FileDialog::new_alloc();
+        dialog.set_file_mode(FileMode::SAVE_FILE);
+        dialog.set_access(Access::FILESYSTEM);
+        dialog.set_use_native_dialog(true);
+        dialog.set_title(i18n::t("vault.key_save"));
+        dialog.set_current_file(i18n::t("vault.file_name"));
+        dialog
+            .add_filter_ex("*.txt")
+            .description(i18n::t("vault.filter"))
+            .done();
+        let documents = Os::singleton().get_system_dir(SystemDir::DOCUMENTS);
+        if !documents.is_empty() {
+            dialog.set_current_dir(&documents);
+        }
+        let actions = view.actions.clone();
+        let mut chosen = dialog.clone();
+        dialog
+            .signals()
+            .file_selected()
+            .connect(move |path: GString| {
+                actions
+                    .borrow_mut()
+                    .push(Action::SaveRecovery(PathBuf::from(path.to_string())));
                 chosen.queue_free();
             });
         let mut left = dialog.clone();

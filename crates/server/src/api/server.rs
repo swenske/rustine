@@ -48,6 +48,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
             passkeys: state.passkeys().is_some(),
         }),
         identity: settings.public_url.is_some(),
+        vault: true,
     }))
 }
 

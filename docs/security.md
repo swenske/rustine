@@ -77,6 +77,43 @@ not leave the player's computer:
   be changed that way. And the proof crosses the network as a password
   did, inside TLS.
 
+## The vault
+
+What a player keeps on their server sealed with a key the server never has
+(`rustine_net::vault`, `crates/game`'s `vault.rs`), where the server says
+`vault`:
+
+- The game draws the vault's data key (32 random bytes) at the first
+  sign-in that gives the password, and keeps it twice on the server,
+  wrapped (XChaCha20-Poly1305, the account's name as associated data): by
+  the key the password gives (`rustine/v1/kek`, which never leaves the
+  computer) and by a **recovery key** of 128 random bits, shown once to the
+  player (26 symbols of Crockford's base32), to be noted, copied or saved
+  in a file of their choice. The game keeps the data key with its other
+  secrets (the system's store), so that a remembered session opens the
+  vault without the password, and forgets it when the player logs out.
+- Items are sealed with the data key, each under a context naming its
+  account and kind (`rustine/v1/item|<user>|<kind>`), and kept by
+  revision (a change names the revision it replaces: two computers do not
+  undo each other's). What it holds today: the weight. The server keeps
+  them as they come, a few kilobytes each, 32 at most, and cannot open
+  them.
+- **A new password** wraps the data key anew in the same request (the
+  game, or the website with the game's code in WebAssembly): nothing else
+  is sealed again. A password changed without it, and **a reset**, which
+  cannot do it, lock the vault: the next sign-in asks for the recovery
+  key, unless the computer still holds the data key, which it then wraps
+  with the new password itself. Without either, the player may give the
+  vault up (`DELETE /me/vault`, mailed): what it held is lost, and the
+  game starts a new one with the weight it kept.
+- A new recovery key can be drawn from the game's settings (mailed); the
+  old one opens nothing any more.
+- The weight older games told with their settings (telemetry) is no
+  longer kept, and erased from what was (`telemetry::UNKEPT`, hourly).
+- **The limit**: the server reads every ride as it comes (its power, speed
+  and grade), from which it could estimate a weight. And the website's
+  scripts are the server's, as for passwords.
+
 ## Guessing
 
 - Logins are limited for each address they come from (30 in ten
@@ -240,6 +277,8 @@ a year. It notes:
 | ten wrong second factors in an hour | the server | yes |
 | second factors asked to go, kept, gone | the operator, the owner | yes |
 | password proven from then on (a game's sign-in) | the owner | no |
+| vault made, locked by a new password, opened again | the owner | no |
+| new recovery key; vault given up | the owner | yes |
 
 The log says the same, without anything secret: no password, no token,
 no code. `rustine-server reset-link` refuses to make a link it cannot
@@ -247,5 +286,6 @@ note in the account's journal.
 
 ## What comes next
 
-Players' data the server keeps without being able to read it: it will
-be described here as it comes.
+Rides kept sealed in the vault: the server reads a ride as it comes (its
+summary, its best lap, its best efforts) and keeps only the game's sealed
+copy of its samples. It will be described here as it comes.

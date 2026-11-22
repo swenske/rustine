@@ -504,6 +504,8 @@ impl Texts<'_> {
                 | EventKind::MfaResetKept
                 | EventKind::MfaResetDone
                 | EventKind::PasskeyAdded
+                | EventKind::RecoveryKeyRenewed
+                | EventKind::VaultDeleted
         );
         if !mailed {
             return None;

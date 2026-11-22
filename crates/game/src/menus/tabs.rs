@@ -171,7 +171,10 @@ impl Menus {
                 self.error = None;
                 self.screen = Screen::Connect;
             }
-            Screen::Connect | Screen::Menu => {}
+            // The vault waits; its recovery key, shown once, is to be
+            // said noted.
+            Screen::VaultLocked | Screen::Shield => self.vault_later(),
+            Screen::Connect | Screen::Menu | Screen::RecoveryKey => {}
         }
         Back::Done
     }

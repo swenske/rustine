@@ -2967,6 +2967,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "windows-native-keyring-store",
+ "zeroize",
 ]
 
 [[package]]

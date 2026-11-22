@@ -17,6 +17,7 @@ use rustine_net::proof::{Kdf, KdfAsk};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use rustine_net::telemetry::{Consent, Report as TelemetryReport};
+use rustine_net::vault::{Item, NewRecovery, NewVault, PutItem, Rewrapped, Vault};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -288,6 +289,86 @@ impl Client {
     /// How an account's password is stretched (`rustine_net::proof`).
     pub fn kdf(&self, req: &KdfAsk) -> Result<Kdf, ApiError> {
         self.post("/sign-in/kdf", req)
+    }
+
+    /// Sends `body` as the logged-in player, with `method`.
+    fn send_as<B: Serialize>(
+        &self,
+        method: &str,
+        path: &str,
+        token: &str,
+        body: Option<&B>,
+    ) -> Result<ureq::http::Response<ureq::Body>, ApiError> {
+        let url = self.url(path);
+        let bearer = format!("Bearer {token}");
+        let json = body
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        let sent = match (method, json) {
+            ("POST", Some(json)) => self
+                .agent
+                .post(&url)
+                .header("Authorization", &bearer)
+                .header("Content-Type", "application/json")
+                .send(json),
+            ("PUT", Some(json)) => self
+                .agent
+                .put(&url)
+                .header("Authorization", &bearer)
+                .header("Content-Type", "application/json")
+                .send(json),
+            ("DELETE", _) => self
+                .agent
+                .delete(&url)
+                .header("Authorization", &bearer)
+                .call(),
+            _ => self.agent.get(&url).header("Authorization", &bearer).call(),
+        };
+        sent.map_err(|e| ApiError::Network(e.to_string()))
+    }
+
+    /// An answer that says nothing but that it was done.
+    fn done(resp: ureq::http::Response<ureq::Body>) -> Result<(), ApiError> {
+        if (200..300).contains(&resp.status().as_u16()) {
+            Ok(())
+        } else {
+            Self::answer::<serde_json::Value>(resp).map(|_| ())
+        }
+    }
+
+    /// The player's vault (`rustine_net::vault`), if they have one.
+    pub fn vault(&self, token: &str) -> Result<Option<Vault>, ApiError> {
+        match self.get("/me/vault", Some(token)) {
+            Ok(vault) => Ok(Some(vault)),
+            Err(ApiError::Refused { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn create_vault(&self, token: &str, req: &NewVault) -> Result<Vault, ApiError> {
+        Self::answer(self.send_as("POST", "/me/vault", token, Some(req))?)
+    }
+
+    pub fn recover_vault(&self, token: &str, req: &Rewrapped) -> Result<(), ApiError> {
+        Self::done(self.send_as("POST", "/me/vault/recover", token, Some(req))?)
+    }
+
+    pub fn renew_recovery(&self, token: &str, req: &NewRecovery) -> Result<(), ApiError> {
+        Self::done(self.send_as("PUT", "/me/vault/recovery", token, Some(req))?)
+    }
+
+    pub fn delete_vault(&self, token: &str) -> Result<(), ApiError> {
+        Self::done(self.send_as::<()>("DELETE", "/me/vault", token, None)?)
+    }
+
+    pub fn vault_items(&self, token: &str) -> Result<Vec<Item>, ApiError> {
+        self.get("/me/vault/items", Some(token))
+    }
+
+    pub fn put_item(&self, token: &str, kind: &str, req: &PutItem) -> Result<Item, ApiError> {
+        let path = format!("/me/vault/items/{kind}");
+        Self::answer(self.send_as("PUT", &path, token, Some(req))?)
     }
 
     /// The second factor of a sign-in.

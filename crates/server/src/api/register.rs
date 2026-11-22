@@ -369,5 +369,8 @@ pub async fn reset(
         }
         (None, None) => unreachable!("a password or its keys"),
     }
+    // The new password knows nothing of the vault's key: it waits for the
+    // recovery key, or a computer that still holds it.
+    super::vault::follow_password(&conn, &state, &user, None, Some(ip))?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -18,6 +18,7 @@ pub mod rules;
 pub mod security;
 pub mod social;
 pub mod telemetry;
+pub mod vault;
 pub mod version;
 
 /// Port a Rustine server listens on unless told otherwise.

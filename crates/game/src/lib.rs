@@ -64,6 +64,7 @@ pub mod trust;
 pub mod tunnel;
 pub mod undergrowth;
 pub mod update;
+pub mod vault;
 pub mod vehicles;
 pub mod velodrome;
 pub mod vines;

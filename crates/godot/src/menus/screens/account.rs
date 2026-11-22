@@ -625,3 +625,119 @@ pub fn account(context: &Context, actions: &Actions) -> Panel {
         }
     }
 }
+
+/// The vault's recovery key, shown once: noted, copied or saved, before
+/// the menu.
+pub fn recovery_key(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let mut panel = Panel::new(t("vault.key_title"), "");
+    let b = &mut panel.body;
+    b.add_child(&text(t("vault.key_text"), 18, TEXT));
+    if let Some(shown) = &m.sealed.recovery {
+        b.add_child(&text(&shown.0, 24, ACCENT));
+    }
+    let mut r = row();
+    r.add_child(&button(
+        t("vault.key_copy"),
+        true,
+        actions,
+        Action::CopyRecovery,
+    ));
+    r.add_child(&button(
+        t("vault.key_save"),
+        true,
+        actions,
+        Action::SaveRecoveryAsk,
+    ));
+    b.add_child(&r);
+    if let Some(notice) = &m.notice {
+        b.add_child(&text(notice, 16, FOUND));
+    }
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("vault.key_noted"),
+        true,
+        actions,
+        Action::RecoveryNoted,
+    ));
+    panel
+}
+
+/// A vault a reset locked: its recovery key opens it again; without it,
+/// once warned, it starts again empty.
+pub fn vault_locked(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(t("vault.locked_title"), "");
+    let b = &mut panel.body;
+    b.add_child(&text(t("vault.locked_text"), 18, TEXT));
+    input(
+        b,
+        actions,
+        Field::RecoveryKey,
+        t("vault.locked_key"),
+        &m.sealed.typed,
+        false,
+        "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX",
+        Some(Action::UnlockVault),
+    );
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("vault.open"),
+        !busy && !m.sealed.typed.trim().is_empty(),
+        actions,
+        Action::UnlockVault,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    if m.sealed.start_again_asked {
+        b.add_child(&text(t("vault.start_again_warning"), 18, ACCENT));
+        b.add_child(&button(
+            t("vault.start_again"),
+            !busy,
+            actions,
+            Action::StartVaultAgain,
+        ));
+    } else {
+        b.add_child(&link(t("vault.lost"), 18, actions, Action::StartVaultAgain));
+    }
+    let mut r = row();
+    r.add_child(&link(t("vault.later"), 18, actions, Action::VaultLater));
+    b.add_child(&r);
+    panel
+}
+
+/// The password asked for again, for the vault, where nothing on this
+/// computer opens it.
+pub fn shield(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(t("vault.shield_title"), "");
+    let b = &mut panel.body;
+    b.add_child(&text(t("vault.shield_text"), 18, TEXT));
+    input(
+        b,
+        actions,
+        Field::Password,
+        t("common.password"),
+        &m.password,
+        true,
+        "",
+        Some(Action::Shield),
+    );
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("vault.shield_go"),
+        !busy && !m.password.is_empty(),
+        actions,
+        Action::Shield,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    let mut r = row();
+    r.add_child(&link(t("vault.later"), 18, actions, Action::VaultLater));
+    b.add_child(&r);
+    panel
+}

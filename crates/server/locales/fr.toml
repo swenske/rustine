@@ -313,6 +313,7 @@ account_look = "Les couleurs de ton coureur, le pays et la région que tu indiqu
 account_fitness = "Si tu les indiques, ton année de naissance, ton sexe, ta FTP et ta fréquence cardiaque maximale, avec leur historique (quand et comment tu les as donnés). Le serveur tire aussi de chacune de tes sorties ses meilleurs efforts : sa meilleure puissance sur quelques durées, de 5 secondes à une heure, et la plus haute fréquence cardiaque tenue. Il s'en sert pour te proposer ta FTP et ta fréquence cardiaque maximale, et garde celles que tu as refusées pour ne pas te les reproposer aussitôt. Tout cela n'est montré qu'à toi."
 account_journal = "Le journal de sécurité de ton compte : ce qui lui est arrivé d'important (mot de passe changé ou réinitialisé, lien de réinitialisation créé par l'exploitant du serveur, adresse changée, beaucoup de mots de passe faux essayés, compte désactivé ou réactivé, photo retirée, Strava relié ou délié), quand, qui l'a fait (le nom de l'administrateur quand c'en est un) et depuis quelle adresse IP. Tu le vois sur Mon compte ; chaque événement est effacé au bout d'un an. Certains te sont aussi écrits par mail, aussitôt."
 account_mfa = "Si tu actives la vérification en deux étapes : le secret de ton application d'authentification, chiffré avec une clé que seul le serveur détient (hors de la base et de ses copies) ; les clés de sécurité et passkeys que tu ajoutes (leur clé publique, rien de secret, leur nom, quand elles ont servi) ; une empreinte de tes codes de récupération, et quand chacun a servi ; les ordinateurs et navigateurs de confiance, avec leur nom (le système et le navigateur, ou le nom que leur donne le jeu), quand ils ont été ajoutés et utilisés, et une empreinte de leur jeton, effacés au bout de 30 jours (navigateur) ou 90 jours (jeu) ou quand tu les retires."
+account_vault = "Tes données chiffrées : ton poids, chiffré par le jeu avec une clé tirée au hasard sur ton ordinateur, que le serveur garde deux fois enveloppée, par une clé tirée de ton mot de passe et par ta clé de récupération, sans pouvoir l'ouvrir ni lire ce qu'elle chiffre. Le serveur peut toutefois estimer ton poids d'après la puissance, la vitesse et la pente de tes sorties, qu'il lit. Le poids que d'anciennes versions du jeu envoyaient avec leurs réglages est effacé."
 connections = "Tes connexions"
 connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa date ; une connexion s'éteint au bout de 30 jours."
 connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, pour son exploitation et sa sécurité."
@@ -453,6 +454,11 @@ mfa_reset_done = "Vérification en deux étapes retirée"
 passkey_added = "Clé de sécurité ajoutée"
 passkey_removed = "Clé de sécurité retirée"
 password_shielded = "Mot de passe protégé : le serveur ne le voit plus"
+vault_created = "Données chiffrées créées : le serveur ne peut pas les lire"
+vault_locked = "Données chiffrées verrouillées par le nouveau mot de passe : la clé de récupération les rouvre"
+vault_unlocked = "Données chiffrées rouvertes"
+recovery_key_renewed = "Nouvelle clé de récupération"
+vault_deleted = "Données chiffrées effacées"
 
 [js.account.by]
 owner = "par toi"
@@ -881,6 +887,28 @@ Bonjour {name},
 Une clé de sécurité ou une passkey vient d'être ajoutée à ton compte : « {device} ». Elle te connecte désormais, après ton mot de passe.
 
 Si ce n'est pas toi, quelqu'un s'est connecté à ton compte : retire-la depuis la page Mon compte, choisis un nouveau mot de passe et préviens les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.recovery_key_renewed]
+subject = "{instance} : une nouvelle clé de récupération"
+body = """
+Bonjour {name},
+
+Le jeu vient de te donner une nouvelle clé de récupération pour tes données chiffrées. L'ancienne n'ouvre plus rien : garde la nouvelle en lieu sûr.
+
+Si ce n'est pas toi, quelqu'un s'est connecté à ton compte : choisis un nouveau mot de passe depuis la page Mon compte et préviens les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.vault_deleted]
+subject = "{instance} : tes données chiffrées ont été effacées"
+body = """
+Bonjour {name},
+
+Les données chiffrées de ton compte (ton poids, tes sorties gardées chiffrées) viennent d'être effacées depuis le jeu, faute de mot de passe ou de clé de récupération pour les ouvrir. Le jeu en recommence de nouvelles.
+
+Si ce n'est pas toi, quelqu'un s'est connecté à ton compte : choisis un nouveau mot de passe depuis la page Mon compte et préviens les administrateurs du serveur.
 
 Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
 

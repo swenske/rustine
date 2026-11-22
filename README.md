@@ -199,7 +199,8 @@ Without an account, "Try without an account" on the first screens starts a
 ride at once, with the trainer if one is found and the keyboard otherwise.
 With one, the menu's locker room is where the rider gets its colours (kept
 with the account: others will see them) and the cyclist their weight (kept
-on the computer, and what the physics moves, with the bike). A ride started
+on the computer and, encrypted with a key the server never has, on the
+server; what the physics moves, with the bike). A ride started
 from that menu is shared: the riders of the same server see each other on
 the track, with their names, and the list of who is there says how far
 ahead or behind each one is. The server only relays positions; each game

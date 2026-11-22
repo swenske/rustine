@@ -26,6 +26,9 @@ use crate::social::Rider;
 pub const MAX_DEVICES: usize = 16;
 /// As many settings as a report names.
 pub const MAX_SETTINGS: usize = 64;
+/// Settings a server never keeps, whatever a game tells: the weight is the
+/// player's vault's (`crate::vault`). Games before 0.58 told it.
+pub const UNKEPT: [&str; 1] = ["weight_kg"];
 
 /// What a player lets their game tell, kind by kind.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

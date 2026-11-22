@@ -508,6 +508,28 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN auth_verifier TEXT;
     ALTER TABLE sign_ins ADD COLUMN moving TEXT;
 ",
+    // Vaults (`rustine_net::vault`): an account's data key wrapped by its
+    // password's key and by its recovery key, and the items sealed with it,
+    // which the server keeps as they come and cannot open.
+    r"
+    CREATE TABLE vaults (
+        user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        version     INTEGER NOT NULL,
+        by_password BLOB NOT NULL,
+        by_recovery BLOB NOT NULL,
+        locked      INTEGER NOT NULL DEFAULT 0,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+    );
+    CREATE TABLE vault_items (
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        revision   INTEGER NOT NULL,
+        envelope   BLOB NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, kind)
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -672,6 +694,34 @@ pub fn open(path: &Path, backups: &Path) -> Result<Connection> {
 pub fn open_existing(path: &Path) -> Result<Connection> {
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .with_context(|| format!("cannot open {}", path.display()))
+}
+
+#[cfg(test)]
+mod unkept_tests {
+    use super::*;
+
+    #[test]
+    fn the_weight_older_games_told_is_forgotten() {
+        let conn = open_in_memory().unwrap();
+        let lea = crate::testutil::user(&conn, "lea");
+        conn.execute(
+            "INSERT INTO telemetry (user_id, computer, version, settings, first_at, updated_at)
+             VALUES (?1, 'c1', '0.57.0', '{\"trainer.brakes\":\"on\",\"weight_kg\":\"72\"}', 1, 1),
+                    (?1, 'c2', '0.57.0', NULL, 1, 1)",
+            [lea],
+        )
+        .unwrap();
+        assert_eq!(forget_unkept_settings(&conn).unwrap(), 1);
+        let settings: String = conn
+            .query_row(
+                "SELECT settings FROM telemetry WHERE computer = 'c1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(settings, "{\"trainer.brakes\":\"on\"}");
+        assert_eq!(forget_unkept_settings(&conn).unwrap(), 0);
+    }
 }
 
 #[cfg(test)]
@@ -881,6 +931,186 @@ pub fn set_state(conn: &Connection, id: i64, state: AccountState) -> Result<()> 
         params![id, state_str(state), now()],
     )?;
     Ok(())
+}
+
+/// Erases from what games told the settings a server never keeps
+/// (`rustine_net::telemetry::UNKEPT`), which older games told: how many
+/// reports had some.
+pub fn forget_unkept_settings(conn: &Connection) -> Result<usize> {
+    let mut forgotten = 0;
+    for name in rustine_net::telemetry::UNKEPT {
+        let path = format!("$.\"{name}\"");
+        forgotten += conn.execute(
+            "UPDATE telemetry SET settings = json_remove(settings, ?1)
+             WHERE settings IS NOT NULL AND json_valid(settings)
+               AND json_type(settings, ?1) IS NOT NULL",
+            [&path],
+        )?;
+    }
+    Ok(forgotten)
+}
+
+/// An account's vault, as kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultRow {
+    pub version: u32,
+    pub by_password: Vec<u8>,
+    pub by_recovery: Vec<u8>,
+    pub locked: bool,
+    pub created_at: i64,
+}
+
+pub fn vault(conn: &Connection, user_id: i64) -> Result<Option<VaultRow>> {
+    Ok(conn
+        .query_row(
+            "SELECT version, by_password, by_recovery, locked, created_at
+             FROM vaults WHERE user_id = ?1",
+            [user_id],
+            |r| {
+                Ok(VaultRow {
+                    version: r.get(0)?,
+                    by_password: r.get(1)?,
+                    by_recovery: r.get(2)?,
+                    locked: r.get(3)?,
+                    created_at: r.get(4)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Makes the account's vault; false when it has one already.
+pub fn create_vault(
+    conn: &Connection,
+    user_id: i64,
+    version: u32,
+    by_password: &[u8],
+    by_recovery: &[u8],
+    now: i64,
+) -> Result<bool> {
+    Ok(conn.execute(
+        "INSERT INTO vaults (user_id, version, by_password, by_recovery, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5) ON CONFLICT (user_id) DO NOTHING",
+        params![user_id, version, by_password, by_recovery, now],
+    )? == 1)
+}
+
+/// The data key wrapped by the password's key, which opens the vault
+/// again; false when there is no vault.
+pub fn rewrap_vault(conn: &Connection, user_id: i64, by_password: &[u8], now: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE vaults SET by_password = ?2, locked = 0, updated_at = ?3 WHERE user_id = ?1",
+        params![user_id, by_password, now],
+    )? == 1)
+}
+
+/// The data key wrapped by a new recovery key.
+pub fn set_recovery(conn: &Connection, user_id: i64, by_recovery: &[u8], now: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE vaults SET by_recovery = ?2, updated_at = ?3 WHERE user_id = ?1",
+        params![user_id, by_recovery, now],
+    )? == 1)
+}
+
+/// The password no longer opens the vault: true when it was open.
+pub fn lock_vault(conn: &Connection, user_id: i64, now: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE vaults SET locked = 1, updated_at = ?2 WHERE user_id = ?1 AND locked = 0",
+        params![user_id, now],
+    )? == 1)
+}
+
+/// The vault and what it held; false when there was none.
+pub fn delete_vault(conn: &Connection, user_id: i64) -> Result<bool> {
+    conn.execute("DELETE FROM vault_items WHERE user_id = ?1", [user_id])?;
+    Ok(conn.execute("DELETE FROM vaults WHERE user_id = ?1", [user_id])? == 1)
+}
+
+/// An item of a vault, as kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemRow {
+    pub kind: String,
+    pub revision: i64,
+    pub envelope: Vec<u8>,
+    pub updated_at: i64,
+}
+
+fn item_from(r: &Row<'_>) -> rusqlite::Result<ItemRow> {
+    Ok(ItemRow {
+        kind: r.get(0)?,
+        revision: r.get(1)?,
+        envelope: r.get(2)?,
+        updated_at: r.get(3)?,
+    })
+}
+
+pub fn vault_items(conn: &Connection, user_id: i64) -> Result<Vec<ItemRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT kind, revision, envelope, updated_at FROM vault_items
+         WHERE user_id = ?1 ORDER BY kind",
+    )?;
+    let rows = stmt.query_map([user_id], item_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What putting an item came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Put {
+    Kept(ItemRow),
+    /// Not the revision it said it replaced: the one kept.
+    Stale(Option<ItemRow>),
+    /// The account keeps as many as it may.
+    Full,
+}
+
+/// Keeps `envelope` as the account's `kind`, if `revision` is the one it
+/// has (0: none).
+pub fn put_item(
+    conn: &Connection,
+    user_id: i64,
+    kind: &str,
+    revision: i64,
+    envelope: &[u8],
+    max_items: usize,
+    now: i64,
+) -> Result<Put> {
+    let current = conn
+        .query_row(
+            "SELECT kind, revision, envelope, updated_at FROM vault_items
+             WHERE user_id = ?1 AND kind = ?2",
+            params![user_id, kind],
+            item_from,
+        )
+        .optional()?;
+    let had = current.as_ref().map_or(0, |item| item.revision);
+    if had != revision {
+        return Ok(Put::Stale(current));
+    }
+    if current.is_none() {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM vault_items WHERE user_id = ?1",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        if count as usize >= max_items {
+            return Ok(Put::Full);
+        }
+    }
+    let item = ItemRow {
+        kind: kind.to_string(),
+        revision: revision + 1,
+        envelope: envelope.to_vec(),
+        updated_at: now,
+    };
+    conn.execute(
+        "INSERT INTO vault_items (user_id, kind, revision, envelope, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (user_id, kind) DO UPDATE SET
+             revision = excluded.revision, envelope = excluded.envelope,
+             updated_at = excluded.updated_at",
+        params![user_id, kind, item.revision, item.envelope, now],
+    )?;
+    Ok(Put::Kept(item))
 }
 
 /// The account takes this password (its hash) again, not proofs.

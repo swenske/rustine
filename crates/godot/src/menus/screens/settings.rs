@@ -459,6 +459,17 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 }
             }
             muted(b, t("privacy.erased"));
+            // The vault, once open: a new recovery key.
+            if m.sealed.open.is_some() {
+                title(b, t("vault.section"));
+                muted(b, t("vault.section_text"));
+                b.add_child(&button(
+                    t("vault.renew"),
+                    !m.busy(),
+                    actions,
+                    Action::RenewRecovery,
+                ));
+            }
         }
         Tab::Rides => {
             let offered = m.server_info.as_ref().is_some_and(|info| info.strava);

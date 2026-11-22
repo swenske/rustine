@@ -66,6 +66,17 @@ pub enum EventKind {
     /// The account's password is proven from now on, never sent: the
     /// server does not see it any more.
     PasswordShielded,
+    /// The account's vault was made: its data sealed from now on.
+    VaultCreated,
+    /// A password set without the vault's key (a reset): the vault waits
+    /// for the recovery key.
+    VaultLocked,
+    /// Opened again, by the recovery key or a computer that held its key.
+    VaultUnlocked,
+    /// A new recovery key: the old one opens nothing any more.
+    RecoveryKeyRenewed,
+    /// The vault was given up, and what it held deleted.
+    VaultDeleted,
     /// Something a newer server knows of.
     #[serde(other)]
     Unknown,
@@ -73,7 +84,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind this version knows, `Unknown` aside.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 28] = [
         Self::PasswordChanged,
         Self::PasswordReset,
         Self::ResetLinkMade,
@@ -97,6 +108,11 @@ impl EventKind {
         Self::PasskeyAdded,
         Self::PasskeyRemoved,
         Self::PasswordShielded,
+        Self::VaultCreated,
+        Self::VaultLocked,
+        Self::VaultUnlocked,
+        Self::RecoveryKeyRenewed,
+        Self::VaultDeleted,
     ];
 
     /// Its name, as stored and sent.
@@ -125,6 +141,11 @@ impl EventKind {
             Self::PasskeyAdded => "passkey_added",
             Self::PasskeyRemoved => "passkey_removed",
             Self::PasswordShielded => "password_shielded",
+            Self::VaultCreated => "vault_created",
+            Self::VaultLocked => "vault_locked",
+            Self::VaultUnlocked => "vault_unlocked",
+            Self::RecoveryKeyRenewed => "recovery_key_renewed",
+            Self::VaultDeleted => "vault_deleted",
             Self::Unknown => "unknown",
         }
     }

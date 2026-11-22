@@ -42,6 +42,9 @@ mod strava_flows;
 mod telemetry;
 #[cfg(test)]
 mod telemetry_flows;
+mod vault;
+#[cfg(test)]
+mod vault_flows;
 
 pub(crate) use activities::read as read_activity;
 pub(crate) use activities::{measure_old_rides, place_old_rides};
@@ -105,6 +108,14 @@ pub fn router() -> Router<AppState> {
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
+        .route(
+            "/me/vault",
+            get(vault::get).post(vault::create).delete(vault::delete),
+        )
+        .route("/me/vault/recover", post(vault::recover))
+        .route("/me/vault/recovery", put(vault::renew_recovery))
+        .route("/me/vault/items", get(vault::items))
+        .route("/me/vault/items/{kind}", put(vault::put_item))
         .route("/me/fitness", get(fitness::get).put(fitness::set))
         .route("/me/fitness/decline", post(fitness::decline))
         .route(

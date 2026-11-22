@@ -1030,3 +1030,37 @@ YT = "Mayotte"
 ZA = "Südafrika"
 ZM = "Sambia"
 ZW = "Simbabwe"
+
+[vault]
+key_title = "Dein Wiederherstellungsschlüssel"
+key_text = "Deine Daten (dein Gewicht, und bald deine Fahrten) sind jetzt auf dem Server mit einem Schlüssel verschlüsselt, den er nicht hat: Nur dein Passwort öffnet sie. Wenn du es vergisst, ist dieser Wiederherstellungsschlüssel der einzige Weg, sie zurückzubekommen. Schreib ihn auf und bewahre ihn sicher auf: Er wird nur einmal gezeigt."
+key_copy = "Kopieren"
+key_copied = "Schlüssel kopiert."
+key_save = "In einer Datei speichern…"
+key_saved = "Schlüssel gespeichert in {path}."
+key_not_saved = "Der Schlüssel konnte nicht gespeichert werden: Schreib ihn auf."
+key_noted = "Ich habe ihn aufgeschrieben"
+file = """
+Rustine-Wiederherstellungsschlüssel von {username} auf {server}:
+
+{key}
+
+Bewahre ihn sicher auf: Nur er öffnet deine verschlüsselten Daten wieder, wenn du dein Passwort vergisst.
+"""
+file_name = "rustine-wiederherstellungsschluessel.txt"
+filter = "Textdatei"
+locked_title = "Deine verschlüsselten Daten sind gesperrt"
+locked_text = "Dein Passwort wurde zurückgesetzt, und das neue öffnet deine verschlüsselten Daten noch nicht. Gib den Wiederherstellungsschlüssel ein, den das Spiel dir gezeigt hat, als es sie angelegt hat."
+locked_key = "Wiederherstellungsschlüssel"
+open = "Meine Daten öffnen"
+wrong_key = "Dieser Schlüssel öffnet deine Daten nicht. Prüfe ihn, Gruppe für Gruppe."
+lost = "Ich habe meinen Wiederherstellungsschlüssel verloren"
+start_again_warning = "Ohne ihn sind deine verschlüsselten Daten endgültig verloren: Das Spiel beginnt sie neu, mit dem auf diesem Computer gespeicherten Gewicht. Klicke noch einmal, um es zu bestätigen."
+start_again = "Ohne meine Daten neu beginnen"
+later = "Später"
+shield_title = "Schütze deine Daten"
+shield_text = "Um deine Daten auf dem Server mit einem Schlüssel zu verschlüsseln, den er nicht hat, braucht das Spiel einmal dein Passwort auf diesem Computer."
+shield_go = "Meine Daten schützen"
+section = "Verschlüsselte Daten"
+section_text = "Dein Gewicht ist auf dem Server verschlüsselt: Nur dein Passwort, oder dein Wiederherstellungsschlüssel, öffnet es."
+renew = "Neuer Wiederherstellungsschlüssel"

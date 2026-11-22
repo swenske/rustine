@@ -315,8 +315,9 @@ accountForm("password", async (form) => {
   if (form.get("new") !== form.get("again")) return t("passwords_differ");
   const problem = passwordProblem(form.get("new"));
   if (problem) return problem;
-  // The new one as its keys: from now on the account takes proofs.
-  const body = await typed(form, "current", { new_password: await newPassword(form.get("new")) });
+  // The new one as its keys (from now on the account takes proofs), and
+  // the key of its vault wrapped by it.
+  const body = await passwordChange(username, form.get("current"), form.get("new"));
   const answer = await api("POST", "/me/password", body);
   return answer.status === 204 ? null : refusal(answer);
 });

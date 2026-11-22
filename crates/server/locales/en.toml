@@ -307,6 +307,7 @@ account_look = "Your rider's colours, the country and region you give, the link 
 account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. All of this is shown to you alone."
 account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled or enabled again, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
 account_mfa = "If you turn on two-step verification: the secret of your authenticator app, encrypted with a key only the server holds (out of the database and its copies); the security keys and passkeys you add (their public key, nothing secret, their name, when they were used); a fingerprint of your recovery codes, and when each was used; the trusted computers and browsers, with their name (the system and the browser, or the name the game gives them), when they were added and used, and a fingerprint of their token, erased after 30 days (browser) or 90 days (game) or when you take them back."
+account_vault = "Your encrypted data: your weight, encrypted by the game with a key drawn at random on your computer, which the server keeps wrapped twice, by a key drawn from your password and by your recovery key, without being able to open it nor read what it encrypts. The server can, however, estimate your weight from the power, speed and grade of your rides, which it reads. The weight older versions of the game sent with their settings is erased."
 connections = "Your connections"
 connections_sessions = "For each connection, a hash of its token and its date; a connection ends after 30 days."
 connections_log = "The server's log notes the IP address and the time of requests, for running it and keeping it safe."
@@ -447,6 +448,11 @@ mfa_reset_done = "Two-step verification taken away"
 passkey_added = "Security key added"
 passkey_removed = "Security key taken away"
 password_shielded = "Password shielded: the server no longer sees it"
+vault_created = "Encrypted data created: the server cannot read it"
+vault_locked = "Encrypted data locked by the new password: the recovery key opens it again"
+vault_unlocked = "Encrypted data opened again"
+recovery_key_renewed = "New recovery key"
+vault_deleted = "Encrypted data erased"
 
 [js.account.by]
 owner = "by you"
@@ -875,6 +881,28 @@ Hello {name},
 A security key or a passkey was just added to your account: “{device}”. It now logs you in, after your password.
 
 If it was not you, someone logged in to your account: take it back from the My account page, choose a new password and tell the server's administrators.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.recovery_key_renewed]
+subject = "{instance}: a new recovery key"
+body = """
+Hello {name},
+
+The game just gave you a new recovery key for your encrypted data. The old one no longer opens anything: keep the new one somewhere safe.
+
+If it was not you, someone logged in to your account: choose a new password from the My account page and tell the server's administrators.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.vault_deleted]
+subject = "{instance}: your encrypted data was erased"
+body = """
+Hello {name},
+
+Your account's encrypted data (your weight, your rides kept encrypted) was just erased from the game, for want of a password or a recovery key to open it. The game starts it anew.
+
+If it was not you, someone logged in to your account: choose a new password from the My account page and tell the server's administrators.
 
 Everything that happens to your account is noted on the My account page: {account}"""
 

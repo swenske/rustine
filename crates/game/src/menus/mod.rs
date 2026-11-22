@@ -19,13 +19,14 @@ pub mod profile;
 pub mod proposals;
 pub mod rides;
 pub mod routes;
+pub mod sealed;
 pub mod settings;
 pub mod tabs;
 pub mod update;
 
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 
 use rustine_net::activity::{ActivityDetail, ActivitySummary};
 use rustine_net::api::{
@@ -76,6 +77,12 @@ pub enum Screen {
     SecondFactor,
     /// What the server asks of an account without a second factor.
     Enrol,
+    /// The vault's recovery key, shown once (`sealed.rs`).
+    RecoveryKey,
+    /// A vault a reset locked: its recovery key is asked for.
+    VaultLocked,
+    /// The password asked for again, for the vault.
+    Shield,
     /// Asking for an account.
     Register,
     /// Where an account that cannot log in yet stands.
@@ -127,6 +134,8 @@ pub enum Reply {
     ToBrowser(Result<BrowserApproval, ApiError>),
     /// Something done that says nothing back.
     Nothing,
+    /// About the vault (`sealed.rs`).
+    Sealed(sealed::Answer),
     Me(Result<UserInfo, ApiError>),
     LoggedOut,
     /// An account was asked for.
@@ -208,6 +217,8 @@ pub enum Reply {
 /// What the menus remember while the player types.
 #[derive(Default)]
 pub struct Menus {
+    /// The player's vault (`sealed.rs`).
+    pub sealed: sealed::Sealed,
     /// The screen that is up.
     pub screen: Screen,
     pub server: String,
@@ -392,12 +403,13 @@ impl Menus {
             .server_info
             .as_ref()
             .is_some_and(|info| info.sign_in >= 2);
+        let slot = Arc::clone(&self.sealed.slot);
         self.run(move || {
             let url = normalize_server(&server);
             let client = Client::new(&server);
             let trusted = secrets::get(&secrets::device_key(&url, &username));
             // Where the server takes proofs, the password is stretched here.
-            let proven = if proves {
+            let mut proven = if proves {
                 match proven::prove(&client, &url, &username, &password) {
                     Ok(proven) => proven,
                     Err(e) => return Reply::SignedIn(username, Err(e)),
@@ -405,6 +417,10 @@ impl Menus {
             } else {
                 proven::Proven::default()
             };
+            // The key that opens the vault, for the session to come.
+            if let (Some(kek), Ok(mut slot)) = (proven.kek.take(), slot.lock()) {
+                *slot = Some(kek);
+            }
             let req = SignIn {
                 username: username.clone(),
                 password: if proven.proof.is_some() {
@@ -479,13 +495,17 @@ impl Menus {
             email: Some(address).filter(|a| !a.is_empty()),
         };
         let proves = self.proves();
+        let slot = Arc::clone(&self.sealed.slot);
         self.run(move || {
             // Where the server takes proofs, it never sees the password.
             if proves {
-                match proven::new_password(&req.password) {
-                    Ok(new) => {
+                match proven::new_keys(&req.password) {
+                    Ok((new, kek)) => {
                         req.new_password = Some(new);
                         req.password.clear();
+                        if let Ok(mut slot) = slot.lock() {
+                            *slot = Some(kek);
+                        }
                     }
                     Err(e) => return Reply::Session(Err(e)),
                 }
@@ -738,6 +758,8 @@ impl Menus {
         for reply in replies {
             self.answer(reply, config, recorder, updater);
         }
+        self.keep_weight(config);
+        self.vault_screen();
         self.offer_problems();
         // A ride reached the server: the list on the menu is no longer
         // the latest.
@@ -817,6 +839,7 @@ impl Menus {
         if is_admin {
             self.count_requests(session.token);
         }
+        self.open_vault(config);
     }
 
     /// What an answer of the server leads to.
@@ -946,6 +969,7 @@ impl Menus {
                 None => self.error = Some(e.message()),
             },
             Reply::Nothing => {}
+            Reply::Sealed(answer) => self.sealed_answer(answer, config),
             Reply::Session(Err(e)) => match e.account_state() {
                 // The password is right: say where the account stands
                 // rather than refuse.
@@ -973,6 +997,9 @@ impl Menus {
                     self.rides_of_the_session(config, recorder);
                     if let Some(token) = config.token.clone().filter(|_| is_admin) {
                         self.count_requests(token);
+                    }
+                    if self.sealed.open.is_none() {
+                        self.open_vault(config);
                     }
                 }
             }
@@ -1117,6 +1144,7 @@ impl Menus {
                 }
             }
             Reply::LoggedOut => {
+                self.close_vault(config);
                 config.token = None;
                 // The zones were that account's.
                 config.zones = crate::zones::Zones::default();
@@ -1421,6 +1449,25 @@ impl Menus {
                         expires_at: 0,
                     });
                 }
+            }
+            "recovery-key" | "vault-locked" | "vault-start-again" | "shield" => {
+                self.server = EXAMPLE_SERVER.to_string();
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.screen = match screen {
+                    "recovery-key" => {
+                        let key = rustine_vault::password::RecoveryKey::from_bytes([0x5a; 16]);
+                        self.sealed.recovery = Some(sealed::Shown(key.display()));
+                        Screen::RecoveryKey
+                    }
+                    "shield" => Screen::Shield,
+                    _ => {
+                        self.sealed.start_again_asked = screen == "vault-start-again";
+                        Screen::VaultLocked
+                    }
+                };
             }
             "identity-changed" | "identity-impostor" => {
                 self.server = EXAMPLE_SERVER.to_string();

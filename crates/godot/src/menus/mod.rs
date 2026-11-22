@@ -40,6 +40,8 @@ pub enum Field {
     PasswordAgain,
     /// The code of a sign-in's second factor.
     MfaCode,
+    /// The vault's recovery key, typed.
+    RecoveryKey,
     Message,
     /// What is typed to look for a rider.
     RiderSearch,
@@ -86,6 +88,20 @@ pub enum Action {
     OpenAccountPage,
     EnrolLater,
     EnrolCheck,
+    /// The vault's recovery key: noted, copied, to be saved in a file
+    /// (the system's window), saved there; a new one.
+    RecoveryNoted,
+    CopyRecovery,
+    SaveRecoveryAsk,
+    SaveRecovery(PathBuf),
+    RenewRecovery,
+    /// A locked vault: opened by its recovery key, started again without
+    /// what it held, left for later.
+    UnlockVault,
+    StartVaultAgain,
+    VaultLater,
+    /// The password given again, for the vault.
+    Shield,
     Setup,
     Register,
     Resend,

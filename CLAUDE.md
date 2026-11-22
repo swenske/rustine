@@ -495,7 +495,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   picture (chosen in the system's own window, a square from its middle
   made a PNG by `crates/godot`, so that nothing else of the photo leaves
   the computer), names, the name others see, where they ride, their
-  Strava page, the language, the country and the weight (kept here; the
+  Strava page, the language, the country and the weight (kept here and,
+  sealed, in the vault, which wins: `vault.rs`, `menus/sealed.rs`; the
   Vestiaire keeps the colours); and another rider's card, over the page,
   from their name in the Community and the best times. The pictures of
   the riders a page shows are asked for once a session each, drawn round

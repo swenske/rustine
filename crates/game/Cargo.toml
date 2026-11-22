@@ -31,6 +31,7 @@ rustine-net.workspace = true
 rustine-proto.workspace = true
 rustine-sim.workspace = true
 rustine-vault.workspace = true
+zeroize.workspace = true
 rustine-world.workspace = true
 rustls.workspace = true
 serde.workspace = true

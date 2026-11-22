@@ -1,3 +1,3 @@
 Tu peux activer la vérification en deux étapes : en plus du mot de passe, une clé de sécurité, une passkey ou un code de l'application de ton téléphone ; tes ordinateurs et navigateurs de confiance s'en passent.
 Ton compte a son activité de sécurité, sur la page Mon compte du site : mot de passe ou adresse changés, beaucoup de mots de passe faux essayés, ce qu'un administrateur y a fait ; le plus important t'arrive aussi par mail.
-Ton mot de passe ne quitte plus ton ordinateur : le jeu et le site n'envoient au serveur qu'une preuve tirée de lui ; ta prochaine connexion depuis le jeu protège ainsi ton compte.
+Ton mot de passe ne quitte plus ton ordinateur et ton poids est chiffré sur le serveur avec une clé qu'il n'a pas : note bien la clé de récupération que le jeu te montre une seule fois.

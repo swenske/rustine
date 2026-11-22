@@ -18,11 +18,11 @@ use crate::testutil::{TestServer, parse};
 
 /// A made-up proof, as a game would send what it stretched from a
 /// password.
-fn proof(of: char) -> String {
+pub(super) fn proof(of: char) -> String {
     of.to_string().repeat(PROOF_CHARS)
 }
 
-fn keys(of: char) -> NewPassword {
+pub(super) fn keys(of: char) -> NewPassword {
     NewPassword {
         costs: Costs::V1,
         salt: of.to_string().repeat(SALT_CHARS),
@@ -30,7 +30,7 @@ fn keys(of: char) -> NewPassword {
     }
 }
 
-async fn kdf(server: &TestServer, name: &str) -> Kdf {
+pub(super) async fn kdf(server: &TestServer, name: &str) -> Kdf {
     let (status, kdf) = server
         .call(
             "POST",
@@ -62,7 +62,7 @@ async fn journal(server: &TestServer, session: &Session) -> Vec<EventKind> {
 }
 
 /// The administrator, made with keys from the start.
-async fn admin_with_keys(server: &TestServer) -> Session {
+pub(super) async fn admin_with_keys(server: &TestServer) -> Session {
     let body = json!({ "code": server.code, "username": "seb", "new_password": keys('s'), "email": "seb@example.org" });
     let (status, session) = server.call("POST", "/setup", None, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED);
