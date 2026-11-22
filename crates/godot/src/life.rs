@@ -263,6 +263,10 @@ enum Living {
         body: Box<Body>,
         traveller: Traveller,
         rig: Rig,
+        /// How far to its right it keeps, and on the shoulder (one going
+        /// the rider's way, who pulls over for it).
+        keeps: f32,
+        aside: Option<f32>,
     },
     Tractor {
         root: Gd<Node3D>,
@@ -433,8 +437,12 @@ impl Life {
                 path,
                 s,
                 speed,
+                right,
+                scale,
+                aside,
             } => {
-                let body = Body::new(&rider_colors(seed), material);
+                let mut body = Body::new(&rider_colors(seed), material);
+                body.root.set_scale(vector(Vec3::splat(scale)));
                 self.root.add_child(&body.root);
                 self.living.push(Living::Cyclist {
                     body: Box::new(body),
@@ -442,9 +450,11 @@ impl Life {
                         path: Arc::new(path),
                         s,
                         speed,
-                        right: 0.5,
+                        right,
                     },
                     rig: Rig::default(),
+                    keeps: right,
+                    aside,
                 });
             }
             Mover::Tractor { n, path, s, speed } => {
@@ -689,7 +699,23 @@ impl Life {
                     body,
                     traveller,
                     rig,
+                    keeps,
+                    aside,
                 } => {
+                    // Going the rider's way: onto the shoulder while the
+                    // rider comes up behind and goes by, then back.
+                    if let Some(aside) = aside {
+                        let (here, along) = traveller.path.sample(traveller.s);
+                        let ahead = (here - rider).dot(along.normalize_or(Vec3::X));
+                        let wanted = if (-4.0..25.0).contains(&ahead) && here.distance(rider) < 26.0
+                        {
+                            *aside
+                        } else {
+                            *keeps
+                        };
+                        let step = 1.2 * dt;
+                        traveller.right += (wanted - traveller.right).clamp(-step, step);
+                    }
                     let (at, turn) = traveller.step(dt);
                     (rig.crank_angle, rig.wheel_angle) =
                         motion::pedal(rig.crank_angle, rig.wheel_angle, traveller.speed, dt);

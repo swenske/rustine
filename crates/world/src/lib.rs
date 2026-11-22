@@ -641,6 +641,21 @@ impl Tunnel {
     }
 }
 
+/// A stretch of the route's road on a greenway, a cycle path or a track
+/// no car takes, from a point of its line to another: where cyclists ride.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Greenway {
+    pub from: usize,
+    pub to: usize,
+}
+
+impl Greenway {
+    /// The points of a line of `count` that are on it, in order.
+    pub fn points(&self, count: usize) -> impl Iterator<Item = usize> {
+        stretch(self.from, self.to, count)
+    }
+}
+
 /// The points from `from` to `to` of a line of `count`, round the start
 /// of a loop when `to` comes before `from`.
 fn stretch(from: usize, to: usize, count: usize) -> impl Iterator<Item = usize> {
@@ -838,6 +853,9 @@ struct File {
     /// Where it goes through a tunnel.
     #[serde(default)]
     tunnels: Vec<Tunnel>,
+    /// Where it runs on a greenway.
+    #[serde(default)]
+    greenways: Vec<Greenway>,
     grid: GridFile,
     #[serde(default)]
     buildings: Vec<Building>,
@@ -1097,6 +1115,8 @@ pub struct Route {
     /// Where it goes through a tunnel, the same way.
     pub tunnels: Vec<Tunnel>,
     bores: Vec<bool>,
+    /// Where it runs on a greenway, the same way.
+    pub greenways: Vec<Greenway>,
     pub grid: Grid,
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
@@ -1337,6 +1357,11 @@ impl Route {
             decks,
             tunnels,
             bores,
+            greenways: file
+                .greenways
+                .into_iter()
+                .filter(|g| g.from < count && g.to < count && (file.closed || g.from <= g.to))
+                .collect(),
             grid: Grid {
                 x0: g.x0,
                 z0: g.z0,

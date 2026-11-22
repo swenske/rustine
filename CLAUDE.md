@@ -152,7 +152,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   PNOA's orthophotos', put right as in France. Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain),
   and so do the campsites within 300 m (`campsites`; in Spain fetched
-  once, `osm-camps.json`).
+  once, `osm-camps.json`). Where the route runs on a greenway, a cycle
+  path or a track no car takes (the BD TOPO's access and kind of way,
+  OpenStreetMap's `highway` and `motor_vehicle`), 200 m at least, the file
+  says so (`greenways`).
   Within 60 m of the road in France, the trees are those the LiDAR HD
   saw (its height of what stands on the ground, a metre a pixel, in
   squares of 250 m in the cache's `lidar/`): a crown each, 4 m up at
@@ -688,7 +691,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   birds of prey, squirrels, rabbits, other cyclists on the tracks, an
   airliner that crosses the sky the camera shows; in the mountains,
   paragliders turning in thermals over the slopes 150 m or more above
-  the road, by day in fair weather, `paragliders`): placed from what a
+  the road, by day in fair weather, `paragliders`; on the route's
+  greenways, cyclists met and overtaken, a family now and then, those
+  going the rider's way slower and pulling over onto the shoulder for
+  the rider who comes up behind them, `greenway_cyclists`): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so
   the same at every ride and on every machine. What does not move goes
   into the world's own meshes (`life::still`), what moves is drawn from a

@@ -2031,13 +2031,19 @@ pub enum Mover {
     /// Someone out for a walk, up and down a path, from a number of theirs;
     /// `afield`, out in the country (with a torch at night).
     Walker { seed: u32, path: Path, afield: bool },
-    /// A cyclist on a track: how far along it starts, metres, and how fast
-    /// it rides, m/s, negative the other way.
+    /// A cyclist on a track, or on the route's greenway: how far along it
+    /// starts, metres, how fast it rides, m/s, negative the other way, how
+    /// far to its right of the line it keeps, how large it is (a child's
+    /// smaller), and whether it pulls over onto the shoulder for the rider
+    /// who comes up behind it, keeping `aside` to its right then.
     Cyclist {
         seed: u32,
         path: Path,
         s: f32,
         speed: f32,
+        right: f32,
+        scale: f32,
+        aside: Option<f32>,
     },
     /// The `n`th tractor at work, up and down its field.
     Tractor {
@@ -2238,9 +2244,15 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             s: dice(seed, 122) * path.length(),
             path,
             speed: if dice(seed, 123) < 0.5 { speed } else { -speed },
+            right: 0.5,
+            scale: 1.0,
+            aside: None,
         });
         cyclists += 1;
     }
+    let met = greenway_cyclists(route);
+    let greenway_riders = met.len();
+    out.extend(met);
 
     // And on the verge where there are houses: a village.
     for (k, seed, path) in strolls(route, &roadside, &built, 34 - walkers) {
@@ -2464,12 +2476,73 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         "life on {}: {walkers} walkers (on the paths from km {first_ramble:.1?}, in a village \
          from km {first_stroll:.1?}), \
          {tractors} tractors (km {first_tractor:.1?}), {flights} flights of birds, {squirrels} \
-         squirrels (km {first_squirrel:.1?}), {cyclists} cyclists, {raptors} birds of prey, \
+         squirrels (km {first_squirrel:.1?}), {cyclists} cyclists ({greenway_riders} on the \
+         route's greenways), {raptors} birds of prey, \
          {rabbits} rabbits (km {first_rabbit:.1?}), {eyes} pairs of eyes in the woods (km \
          {first_eyes:.1?}), placed in {} ms",
         route.name,
         started.elapsed().as_millis()
     );
+    out
+}
+
+/// The cyclists a rider meets on the route's greenways and overtakes:
+/// one every 350 m or so, more than half of them coming the other way,
+/// a family now and then (a grown-up and a child or two behind, smaller).
+/// Those going the rider's way ride slower than most riders, and pull over
+/// onto the shoulder when one comes up behind them; all keep to their
+/// right. Twelve on a greenway at most, forty on a route.
+pub fn greenway_cyclists(route: &Route) -> Vec<Mover> {
+    let count = route.line.len();
+    let mut out = Vec::new();
+    for (g, greenway) in route.greenways.iter().enumerate() {
+        let at: Vec<usize> = greenway.points(count).collect();
+        let points: Vec<Vec3> = at
+            .iter()
+            .map(|&k| Vec3::new(route.line[k][0], route.line[k][2], route.line[k][1]))
+            .collect();
+        let Some(path) = Path::new(points) else {
+            continue;
+        };
+        let length = path.length();
+        if length < 300.0 {
+            continue;
+        }
+        let half = route.half_width_at(at[at.len() / 2]);
+        let (right, aside) = ((half - 0.55).max(0.35), half + 0.45);
+        for n in 0..((length / 350.0).ceil() as usize).min(12) {
+            if out.len() >= 40 {
+                break;
+            }
+            let seed = (g as u32).wrapping_mul(4099) ^ (n as u32).wrapping_mul(7177) ^ 0x6e3e;
+            let s = dice(seed, 181) * length;
+            let ours = dice(seed, 182) < 0.45;
+            let speed = if ours {
+                3.6 + 1.6 * dice(seed, 183)
+            } else {
+                -(4.5 + 2.5 * dice(seed, 183))
+            };
+            // A family: a grown-up, then a child or two behind, slower.
+            let family = dice(seed, 184) < 0.2;
+            let (riders, speed) = if family {
+                (2 + usize::from(dice(seed, 185) < 0.5), speed * 0.75)
+            } else {
+                (1, speed)
+            };
+            for r in 0..riders {
+                let behind = r as f32 * 3.5 * speed.signum();
+                out.push(Mover::Cyclist {
+                    seed: seed ^ (r as u32) << 9,
+                    path: path.clone(),
+                    s: (s - behind).clamp(0.0, length),
+                    speed,
+                    right,
+                    scale: if r == 0 { 1.0 } else { 0.72 },
+                    aside: ours.then_some(aside),
+                });
+            }
+        }
+    }
     out
 }
 
@@ -2562,6 +2635,36 @@ pub fn in_the_sky(pitch: f32, half_fov: f32, ahead: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn on_a_greenway_cyclists_come_and_go_and_pull_over() {
+        let mut route = crate::route::tests::village();
+        assert!(greenway_cyclists(&route).is_empty(), "no greenway, nobody");
+        let last = route.line.len() - 1;
+        route.greenways = vec![rustine_world::Greenway { from: 0, to: last }];
+        let met = greenway_cyclists(&route);
+        assert!(met.len() >= 2, "{}", met.len());
+        for mover in &met {
+            let Mover::Cyclist {
+                speed,
+                right,
+                aside,
+                scale,
+                ..
+            } = mover
+            else {
+                panic!("{mover:?}");
+            };
+            // Keeping to their right, on the road; those going the rider's
+            // way slower than a rider, and pulling over for one.
+            assert!(*right > 0.0 && *right < route.half_width_at(last / 2));
+            assert_eq!(aside.is_some(), *speed > 0.0);
+            if *speed > 0.0 {
+                assert!(*speed < 5.3 && aside.unwrap() > route.half_width_at(last / 2));
+            }
+            assert!(*scale == 1.0 || *scale < 0.8);
+        }
+    }
 
     #[test]
     fn fences_go_in_whole_runs() {

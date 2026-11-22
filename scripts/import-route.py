@@ -292,6 +292,8 @@ class France:
              "LUZ": 8}                                                                                      # alfalfa
     MEADOWS = {"PPH", "PRL", "PTR", "SPH", "SPL", "BOR", "MLG"}
     VINES = {"VRC", "VRT", "VRN", "RVI"}                  # vines for wine and for the table, young ones, replanted
+    # The roads no car goes along but those of the people who live there: where cyclists ride (`greenways`).
+    QUIET = {"Piste cyclable", "Sentier", "Chemin", "Route empierrée", "Escalier"}
     BEACHES = {"Baignade surveillée", "Plage"}           # zones d'activité ou d'intérêt that are beaches
     BEACH_M = 22.0                                        # how far a beach marked by a point reaches
     FLOWING = {"Cours d'eau", "Ecoulement naturel", "Ecoulement canalisé", "Canal"}
@@ -416,7 +418,9 @@ class France:
                    "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
                    "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED,
                    "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre")),
-                   "ring": p.get("nature") == "Rond-point", "importance": int(p.get("importance") or 6) if str(p.get("importance") or "").isdigit() else 6}
+                   "ring": p.get("nature") == "Rond-point", "importance": int(p.get("importance") or 6) if str(p.get("importance") or "").isdigit() else 6,
+                   "greenway": p.get("itineraire_vert") is True or p.get("nature") in self.QUIET or
+                               p.get("acces_vehicule_leger") in ("Physiquement impossible", "Restreint aux ayants droit", "Interdit")}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -840,7 +844,9 @@ class Spain:
                    "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
                    "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED,
                    "number": tags.get("ref"), "cycle": (), "ring": tags.get("junction") in ("roundabout", "circular"),
-                   "importance": self.IMPORTANCE.get(highway, 6), "bridge": bridge_said(tags) if own > 0 else None}
+                   "importance": self.IMPORTANCE.get(highway, 6), "bridge": bridge_said(tags) if own > 0 else None,
+                   "greenway": highway in ("cycleway", "track", "path", "footway", "bridleway") or
+                               tags.get("motor_vehicle") == "no" or tags.get("access") == "no"}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -3133,6 +3139,15 @@ def said_of_bridge(first, last):
 if bridges: route["bridges"] = [said_of_bridge(first, last) for first, last in bridges]
 # Where it goes through a tunnel, the same way; the ground over it is the hill's.
 if tunnels: route["tunnels"] = [{"from": at[0], "to": at[-1]} for at, _, _ in tunnels]
+# Where it runs on a greenway, a cycle path or a track no car takes, 200 m at least (a few metres of road between
+# two are none): where cyclists ride, the same way.
+quiet = [along_road[i] is not None and bool(roads_known[along_road[i]].get("greenway")) for i in range(count_pts)]
+for first, number in (stretches([not q for q in quiet]) if any(quiet) else []):
+    if number <= 10 and not (not closed and (first == 0 or first + number == count_pts)):
+        for j in range(number): quiet[(first + j) % count_pts] = True
+greenways = [(first, (first + number - 1) % count_pts) for first, number in (stretches(quiet) if any(quiet) else [])
+             if number * step >= 200.0 and number < count_pts]
+if greenways: route["greenways"] = [{"from": first, "to": last} for first, last in greenways]
 if railways: route["railways"] = railways
 # What is known of each building's looks, building by building (crates/world, Style); nothing when nothing is.
 if any(style != [0, 0, 0, 0, -1] for style in styles): route["styles"] = styles
