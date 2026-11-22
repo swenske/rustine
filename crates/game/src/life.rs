@@ -34,6 +34,7 @@ use tracing::{debug, info};
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::lake::{self, Lake, Still};
 use crate::poi::{self, Lettering};
+use crate::route::brighten;
 use crate::season::Season;
 use crate::vehicles::{self, Vehicle};
 use crate::velodrome;
@@ -485,6 +486,101 @@ pub fn wing(color: [f32; 4]) -> FlatMesh {
     let (root_front, root_back) = (Vec3::new(0.0, 0.0, -0.14), Vec3::new(0.0, 0.0, 0.12));
     let (tip_front, tip_back) = (Vec3::new(0.62, 0.0, -0.02), Vec3::new(0.56, 0.0, 0.1));
     m.quad_both(root_front, tip_front, tip_back, root_back, Vec3::Y, color);
+    m
+}
+
+/// How many looks a paraglider has: the colours of its wing.
+pub const PARAGLIDER_LOOKS: [[u32; 2]; 4] = [
+    [0xe63946, 0xf6f1e7],
+    [0x1d3557, 0xf4a261],
+    [0x2a9d8f, 0xe9c46a],
+    [0xff7f11, 0x3a86ff],
+];
+
+/// A paraglider, facing -Z: its wing, an arc of cells in two colours eleven
+/// metres across, a little curved from front to back; its lines down to
+/// its pilot, sitting in a harness seven metres below, its legs ahead. The
+/// pilot is at the origin.
+pub fn paraglider(colors: [u32; 2], k: u32) -> FlatMesh {
+    const SPAN: f32 = 11.0;
+    const CHORD: f32 = 2.8;
+    const DROP: f32 = 7.0;
+    const CELLS: usize = 12;
+    let mut m = FlatMesh::new();
+    let r = SPAN / 2.0 / 62f32.to_radians().sin();
+    // A point of the wing: so far across (0 to CELLS), so far back (0 at
+    // its leading edge, 1 at its trailing one), on its top or under.
+    let point = |i: f32, back: f32, top: bool| {
+        let a = (-62.0 + 124.0 * i / CELLS as f32).to_radians();
+        let camber = if top {
+            0.32 * (std::f32::consts::PI * back.clamp(0.0, 1.0)).sin()
+        } else {
+            0.0
+        };
+        let thin = 1.0 - 0.35 * (i / CELLS as f32 * 2.0 - 1.0).abs();
+        Vec3::new(
+            r * a.sin(),
+            DROP + r * (a.cos() - 1.0) + camber * thin,
+            -CHORD * 0.35 * thin + CHORD * thin * back,
+        )
+    };
+    for i in 0..CELLS {
+        let color = rgb(colors[i % 2]);
+        let (i0, i1) = (i as f32, i as f32 + 1.0);
+        for (from, to) in [(0.0f32, 0.5f32), (0.5, 1.0)] {
+            m.quad_both(
+                point(i0, from, true),
+                point(i1, from, true),
+                point(i1, to, true),
+                point(i0, to, true),
+                Vec3::Y,
+                color,
+            );
+        }
+        m.quad_both(
+            point(i0, 0.0, false),
+            point(i1, 0.0, false),
+            point(i1, 1.0, false),
+            point(i0, 1.0, false),
+            Vec3::NEG_Y,
+            brighten(color, 0.8),
+        );
+    }
+    // Its lines, from under the wing down to the harness's two risers.
+    let line = rgb(0x3a3a3a);
+    for i in [1.0f32, 3.5, 6.0, 8.5, 11.0] {
+        for back in [0.1f32, 0.5] {
+            let from = point(i, back, false);
+            let riser = Vec3::new(0.25 * from.x.signum(), 1.0, 0.0);
+            m.beam(from, riser, 0.012, line);
+        }
+    }
+    // Its pilot, in a harness, legs ahead.
+    let (suit, harness) = (
+        pick(&[0x2b2d42, 0xd94f3d, 0x2f6fb5, 0x3c6e47], k, 151),
+        rgb(0x22252b),
+    );
+    let mut p = pen(&mut m, Vec3::ZERO, 0.0);
+    p.block(
+        Vec3::new(0.0, 0.35, 0.1),
+        Vec3::new(0.24, 0.22, 0.32),
+        harness,
+    );
+    p.block(
+        Vec3::new(0.0, 0.75, 0.05),
+        Vec3::new(0.19, 0.28, 0.12),
+        suit,
+    );
+    p.block(
+        Vec3::new(0.0, 1.13, 0.02),
+        Vec3::new(0.11, 0.12, 0.11),
+        pick(&[0xf4f2ec, 0xd94f3d, 0x1f2a36], k, 152),
+    );
+    p.block(
+        Vec3::new(0.0, 0.42, -0.45),
+        Vec3::new(0.16, 0.08, 0.32),
+        suit,
+    );
     m
 }
 
@@ -1959,6 +2055,9 @@ pub enum Mover {
     },
     /// A bird of prey, turning slowly high over the fields.
     Raptor { centre: Vec3, seed: u32 },
+    /// A paraglider turning in a thermal over a mountainside, by day in
+    /// fair weather ([`paraglider`], `motion::paraglider`).
+    Paraglider { centre: Vec3, seed: u32 },
     /// A rabbit in the open, waiting at `from` to cross the road to its
     /// burrow at `to` ([`Dasher`]), facing it (radians), over the ground
     /// `over` says ([`across`]).
@@ -2340,6 +2439,9 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         }
     }
     out.extend(lakes.into_iter().map(Mover::Lake));
+    let gliders = paragliders(route);
+    info!("life on {}: {} paragliders", route.name, gliders.len());
+    out.extend(gliders);
     // The points of interest: the names over the shop fronts, and the
     // people on the terraces.
     let placed = poi::place(route);
@@ -2368,6 +2470,38 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         route.name,
         started.elapsed().as_millis()
     );
+    out
+}
+
+/// Where the route runs in the mountains: paragliders turning in thermals
+/// over the slopes above it, 150 m or more above the road, a few hundred
+/// metres to a kilometre and a half from it; four at most, two kilometres
+/// apart along the road at least. The same at every ride.
+pub fn paragliders(route: &Route) -> Vec<Mover> {
+    let step = route.step().max(0.5);
+    let every = (400.0 / step).round().max(1.0) as usize;
+    let mut out = Vec::new();
+    let mut last: Option<usize> = None;
+    for k in (0..route.line.len()).step_by(every) {
+        let seed = k as u32 ^ 0x9a7a;
+        if out.len() >= 4 || last.is_some_and(|l| (k - l) as f32 * step < 2000.0) {
+            continue;
+        }
+        let side = if dice(seed, 161) < 0.5 { 1.0 } else { -1.0 };
+        let away = 300.0 + dice(seed, 162) * 1200.0;
+        let p = Vec2::new(route.line[k][0], route.line[k][1])
+            + right_of(heading_at(route, k)) * side * away;
+        if route.grid.cell_at(p.x, p.y).is_none() {
+            continue;
+        }
+        let ground = route.grid.height(p.x, p.y);
+        if ground - route.line[k][2] < 150.0 || dice(seed, 163) > 0.6 {
+            continue;
+        }
+        let centre = Vec3::new(p.x, ground + 120.0 + dice(seed, 164) * 180.0, p.y);
+        out.push(Mover::Paraglider { centre, seed });
+        last = Some(k);
+    }
     out
 }
 

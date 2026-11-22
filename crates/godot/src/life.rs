@@ -17,9 +17,10 @@ use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMateria
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
-    Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, Pen, TORCH_LENS, TRACTORS, WALKER_HALF_M,
-    Watcher, airliner, bird_body, burrow, dog_body, dog_legs, eye, eyes_shine, holding, leg,
-    light_aircraft, pen, rabbit, rider_colors, squirrel, strobe, tractor, trail, wing,
+    Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, PARAGLIDER_LOOKS, Pen, TORCH_LENS, TRACTORS,
+    WALKER_HALF_M, Watcher, airliner, bird_body, burrow, dog_body, dog_legs, eye, eyes_shine,
+    holding, leg, light_aircraft, paraglider, pen, rabbit, rider_colors, squirrel, strobe, tractor,
+    trail, wing,
 };
 use rustine_game::motion::{
     self, Bird, Crossing, DOG_LOOKS, Flap, Swing, Traveller, WALKER_LOOKS, Walker,
@@ -45,6 +46,8 @@ pub struct Models {
     tractors: Vec<Gd<ArrayMesh>>,
     /// A body and a wing, dark birds then white ones.
     birds: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
+    /// A paraglider of each look (`PARAGLIDER_LOOKS`).
+    paragliders: Vec<Gd<ArrayMesh>>,
     squirrel: Gd<ArrayMesh>,
     burrow: Gd<ArrayMesh>,
     /// An eye in the woods at night, and what each kind's shine with
@@ -141,6 +144,11 @@ impl Models {
                 (array_mesh(&bird_body(dark)), array_mesh(&wing(dark))),
                 (array_mesh(&bird_body(white)), array_mesh(&wing(white))),
             ],
+            paragliders: PARAGLIDER_LOOKS
+                .iter()
+                .enumerate()
+                .map(|(k, colors)| array_mesh(&paraglider(*colors, k as u32)))
+                .collect(),
             squirrel: array_mesh(&squirrel()),
             burrow: array_mesh(&burrow()),
             eye: array_mesh(&eye()),
@@ -230,6 +238,12 @@ fn written(lettering: &Lettering) -> Gd<Label3D> {
 
 /// Something alive, and what moves of it.
 enum Living {
+    /// A paraglider in its thermal, and whether it is out.
+    Glider {
+        root: Gd<Node3D>,
+        circling: motion::Circling,
+        shown: bool,
+    },
     Walker {
         root: Gd<Node3D>,
         traveller: Traveller,
@@ -462,6 +476,23 @@ impl Life {
                 }
             }
             Mover::Raptor { centre, seed } => self.bird(models, 0, motion::raptor(seed, centre)),
+            Mover::Paraglider { centre, seed } => {
+                let mut root = Node3D::new_alloc();
+                let look = seed as usize % models.paragliders.len();
+                part(
+                    &mut root,
+                    &models.paragliders[look],
+                    &models.material,
+                    false,
+                );
+                root.set_visible(false);
+                self.root.add_child(&root);
+                self.living.push(Living::Glider {
+                    root,
+                    circling: motion::paraglider(seed, centre),
+                    shown: false,
+                });
+            }
             Mover::Rabbit {
                 from,
                 to,
@@ -668,6 +699,24 @@ impl Life {
                     let (at, turn) = traveller.step(dt);
                     root.set_position(vector(at));
                     root.set_quaternion(quaternion(turn));
+                }
+                Living::Glider {
+                    root,
+                    circling,
+                    shown,
+                } => {
+                    // By day, in fair weather.
+                    let now = night < 0.25 && rain < 0.05;
+                    if now != *shown {
+                        *shown = now;
+                        root.set_visible(now);
+                    }
+                    if now {
+                        let (at, turn) = circling.at(t);
+                        let rise = 12.0 * (t * 0.045 + circling.phase).sin();
+                        root.set_position(vector(at + Vec3::Y * rise));
+                        root.set_quaternion(quaternion(turn));
+                    }
                 }
                 Living::Bird { root, bird, wings } => {
                     let (at, turn) = bird.circling.at(t);

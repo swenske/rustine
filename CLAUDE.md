@@ -118,7 +118,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   points of interest by the road come from OpenStreetMap in both
   countries (`pois`: benches, picnic tables, drinking water within 120 m,
   cafés, restaurants, bars, bakeries and shops within 70 m, with their
-  names; `rustine_world::Poi`, a kind a game does not know is let go),
+  names and a shop's trade, `grocery`, `butcher`, `fashion`, `flowers`,
+  `books` or `beauty` from its kind of shop; `rustine_world::Poi`, a kind
+  a game does not know is let go),
   and a route that has some credits it in its `sources`. So do the small
   things of a village within 150 m (the BD TOPO's calvaries, statues
   of the Virgin, which it files as crosses, wash houses and fountains,
@@ -682,7 +684,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   at night with a torch, a runner a lamp on its forehead, which light the
   ground as the night's lights do; dogs, cows, sheep, horses, roe deer, cars, tractors, birds and
   birds of prey, squirrels, rabbits, other cyclists on the tracks, an
-  airliner that crosses the sky the camera shows): placed from what a
+  airliner that crosses the sky the camera shows; in the mountains,
+  paragliders turning in thermals over the slopes 150 m or more above
+  the road, by day in fair weather, `paragliders`): placed from what a
   route says of its land, with numbers drawn from positions (`dice`), so
   the same at every ride and on every machine. What does not move goes
   into the world's own meshes (`life::still`), what moves is drawn from a
@@ -814,7 +818,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a bakery or a shop on the route's street has its front on the wall of
   its house that faces the road (an awning over the pavement, never over
   the road; its name on a board, `Lettering`, written by the game
-  shell), and one that serves a terrace where the pavement leaves room
+  shell; under it, its window and its door, and what shows its trade,
+  `shop_window`: a bakery's loaves, a curtain and a slate on the pavement
+  for what serves, a grocer's crates and a florist's buckets out on the
+  pavement where there is room, a boutique's figures, a butcher's, a
+  bookshop's, a hairdresser's window), and one that serves a terrace
+  where the pavement leaves room
   beyond the strips beside the road (its people by day in fair weather,
   but in winter).
   `wall.rs` puts up the walls: where one would stand on the pavement, the

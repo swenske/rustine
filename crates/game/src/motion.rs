@@ -239,6 +239,17 @@ pub fn raptor(k: u32, centre: Vec3) -> Bird {
     }
 }
 
+/// A paraglider in a thermal: round a wide circle, slowly, banked, rising
+/// and sinking by some fifteen metres over a couple of minutes.
+pub fn paraglider(k: u32, centre: Vec3) -> Circling {
+    Circling {
+        centre: centre + Vec3::Y * 15.0 * (dice(k, 171) - 0.5),
+        radius: 55.0 + dice(k, 172) * 55.0,
+        turn: if dice(k, 173) < 0.5 { 0.07 } else { -0.07 },
+        phase: dice(k, 174) * TAU,
+    }
+}
+
 /// A cyclist of the country turns its cranks and wheels as it goes:
 /// `(crank, wheel)` angles, `dt` seconds later.
 pub fn pedal(crank: f32, wheel: f32, speed: f32, dt: f32) -> (f32, f32) {
