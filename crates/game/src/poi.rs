@@ -23,6 +23,7 @@ use crate::geometry::{FlatMesh, rgb};
 use crate::heritage;
 use crate::lake::Still;
 use crate::life::{cover_at, dice, facing, pen, person, pick};
+use crate::route::brighten;
 use crate::tr;
 
 /// Up to how far from the road's middle a shop front is looked for, and
@@ -160,6 +161,306 @@ const BOARDS: [u32; 4] = [0x22303f, 0x3a2a22, 0x1f3b2d, 0x4a1f28];
 const CHAIRS: [u32; 4] = [0x3b3f45, 0x8a5a34, 0xd8d5cf, 0x2f6b4f];
 const CANVAS: [u32; 4] = [0xf2efe6, 0xb23a3a, 0x2f6b4f, 0xe9c46a];
 
+/// A shop's window and door, on its wall under the awning: a glass framed
+/// in its awning's colour, a door at one end; and what shows its trade. A
+/// bakery's loaves on their shelves; behind a café's, a restaurant's or a
+/// bar's glass, a curtain halfway up, and a slate on the pavement; a
+/// grocer's crates of fruit and vegetables out on the pavement, a
+/// florist's buckets of flowers, a boutique's figures in its window, a
+/// butcher's and a bookshop's goods on display, a hairdresser's chairs.
+/// `pavement`: how much room lies between the wall and what people walk on.
+#[allow(clippy::too_many_arguments)]
+fn shop_window(
+    m: &mut FlatMesh,
+    at: &dyn Fn(f32, f32, f32) -> Vec3,
+    wide: f32,
+    k: u32,
+    poi: &Poi,
+    along: Vec2,
+    out: Vec2,
+    pavement: f32,
+) {
+    let out3 = Vec3::new(out.x, 0.0, out.y);
+    let frame = pick(&AWNINGS, k, 1);
+    let (glass, door_wide) = (rgb(0x3a4652), 0.95);
+    let (left, right) = (-wide / 2.0 + 0.15, wide / 2.0 - 0.15);
+    // The door at one end, the window the rest.
+    let door_left = dice(k, 21) < 0.5;
+    let (door, window) = if door_left {
+        ((left, left + door_wide), (left + door_wide + 0.15, right))
+    } else {
+        ((right - door_wide, right), (left, right - door_wide - 0.15))
+    };
+    let (sill, head) = (0.55, 2.35);
+    let pane =
+        |m: &mut FlatMesh, from: f32, to: f32, bottom: f32, top: f32, off: f32, color: [f32; 4]| {
+            m.quad_facing(
+                at(from, off, bottom),
+                at(to, off, bottom),
+                at(to, off, top),
+                at(from, off, top),
+                out3,
+                color,
+            );
+        };
+    // The frames, then the glass and the door in them.
+    pane(
+        m,
+        window.0 - 0.1,
+        window.1 + 0.1,
+        0.0,
+        head + 0.12,
+        0.03,
+        frame,
+    );
+    pane(m, door.0 - 0.1, door.1 + 0.1, 0.0, head + 0.12, 0.03, frame);
+    pane(m, window.0, window.1, sill, head, 0.045, glass);
+    pane(m, door.0, door.1, 0.05, head, 0.045, brighten(glass, 1.15));
+    pane(
+        m,
+        door.1 - 0.16,
+        door.1 - 0.08,
+        1.0,
+        1.2,
+        0.06,
+        rgb(0xc9b25a),
+    );
+    if window.1 - window.0 < 0.6 {
+        return;
+    }
+    let turn = facing(-out);
+    let wide_window = window.1 - window.0;
+    // Something in the window, a little behind its glass (drawn on it).
+    let shown = |m: &mut FlatMesh, s: f32, up: f32, half: Vec3, color: [f32; 4]| {
+        m.cuboid(
+            at(s, 0.05 + half.z, up),
+            half,
+            Quat::from_rotation_y(turn),
+            color,
+        );
+    };
+    let trade = poi.trade.as_deref();
+    match (poi.kind, trade) {
+        (PoiKind::Bakery, _) => {
+            // Loaves and baguettes on two shelves.
+            for (row, up) in [0.95f32, 1.5].into_iter().enumerate() {
+                shown(
+                    m,
+                    (window.0 + window.1) / 2.0,
+                    up - 0.06,
+                    Vec3::new(wide_window / 2.0 - 0.1, 0.02, 0.06),
+                    rgb(0x8a6a48),
+                );
+                let loaves = (wide_window / 0.32) as usize;
+                for n in 0..loaves {
+                    let s = window.0
+                        + 0.2
+                        + n as f32 * (wide_window - 0.4)
+                            / loaves.max(2).saturating_sub(1).max(1) as f32;
+                    let crust = pick(
+                        &[0xc98a3a, 0xb06f2a, 0xd9a25a],
+                        k ^ (row as u32 * 31 + n as u32),
+                        22,
+                    );
+                    let half = if (n + row) % 3 == 0 {
+                        Vec3::new(0.13, 0.05, 0.06)
+                    } else {
+                        Vec3::new(0.08, 0.06, 0.06)
+                    };
+                    shown(m, s, up, half, crust);
+                }
+            }
+        }
+        (PoiKind::Cafe | PoiKind::Restaurant | PoiKind::Bar, _) => {
+            // A curtain halfway up the window.
+            let cloth = pick(&[0xf2efe6, 0xe8d9b5, 0xb23a3a], k, 23);
+            pane(
+                m,
+                window.0 + 0.03,
+                window.1 - 0.03,
+                sill + 0.02,
+                1.35,
+                0.06,
+                cloth,
+            );
+            slate(
+                m,
+                at(
+                    door.0 - 0.6 * if door_left { -1.0 } else { 1.0 },
+                    (pavement - 0.4).clamp(0.4, 0.9),
+                    0.0,
+                ),
+                facing(along),
+            );
+        }
+        (_, Some("grocery")) => {
+            // Crates of fruit and vegetables on a stand on the pavement,
+            // where there is room; posters in the window.
+            for n in 0..2 {
+                let s = window.0 + (n as f32 + 0.5) * wide_window / 2.0;
+                shown(
+                    m,
+                    s,
+                    1.55,
+                    Vec3::new(0.25, 0.35, 0.01),
+                    pick(&[0xe63946, 0xf4a261, 0x2a9d8f, 0xe9c46a], k ^ n, 24),
+                );
+            }
+            if pavement > 1.2 {
+                let crates = ((wide_window / 0.55) as usize).clamp(1, 5);
+                for n in 0..crates {
+                    let s = window.0 + 0.3 + n as f32 * 0.55;
+                    let mut p = pen(m, at(s, 0.45, 0.0), turn);
+                    p.block(
+                        Vec3::new(0.0, 0.3, 0.0),
+                        Vec3::new(0.24, 0.3, 0.18),
+                        rgb(0x6e4e32),
+                    );
+                    p.block(
+                        Vec3::new(0.0, 0.62, 0.0),
+                        Vec3::new(0.25, 0.04, 0.19),
+                        rgb(0xb98a56),
+                    );
+                    let fruit = pick(
+                        &[0xd62828, 0xf77f00, 0x80b918, 0xfcbf49, 0x6a994e, 0x9d0208],
+                        k ^ n as u32,
+                        25,
+                    );
+                    p.block(Vec3::new(0.0, 0.7, 0.0), Vec3::new(0.21, 0.05, 0.15), fruit);
+                }
+            }
+        }
+        (_, Some("flowers")) => {
+            if pavement > 1.0 {
+                let buckets = ((wide_window / 0.45) as usize).clamp(1, 6);
+                for n in 0..buckets {
+                    let s = window.0 + 0.25 + n as f32 * 0.45;
+                    let mut p = pen(m, at(s, 0.35, 0.0), turn);
+                    p.block(
+                        Vec3::new(0.0, 0.2, 0.0),
+                        Vec3::new(0.15, 0.2, 0.15),
+                        rgb(0x2f4f3a),
+                    );
+                    p.block(
+                        Vec3::new(0.0, 0.48, 0.0),
+                        Vec3::new(0.12, 0.1, 0.12),
+                        rgb(0x4f7a4c),
+                    );
+                    let bloom = pick(
+                        &[0xe63973, 0xf4d35e, 0xf6f1e7, 0xd62828, 0x9b5de5],
+                        k ^ n as u32,
+                        26,
+                    );
+                    p.block(
+                        Vec3::new(0.0, 0.62, 0.0),
+                        Vec3::new(0.14, 0.07, 0.14),
+                        bloom,
+                    );
+                }
+            }
+        }
+        (_, Some("fashion")) => {
+            // Two figures in the window, dressed.
+            for n in 0..2u32 {
+                let s = window.0 + (n as f32 + 0.5) * wide_window / 2.0;
+                let dress = pick(
+                    &[0x22223b, 0x9a031e, 0xe9c46a, 0x2a9d8f, 0xf2efe6],
+                    k ^ n,
+                    27,
+                );
+                shown(m, s, 1.15, Vec3::new(0.18, 0.42, 0.08), dress);
+                shown(m, s, 1.72, Vec3::new(0.08, 0.1, 0.07), rgb(0xe8e2d6));
+                shown(m, s, 0.66, Vec3::new(0.05, 0.1, 0.05), rgb(0x8c8c8c));
+            }
+        }
+        (_, Some("butcher")) => {
+            shown(
+                m,
+                (window.0 + window.1) / 2.0,
+                0.95,
+                Vec3::new(wide_window / 2.0 - 0.1, 0.08, 0.1),
+                rgb(0xf2efe6),
+            );
+            for n in 0..(wide_window / 0.35) as u32 {
+                let s = window.0 + 0.2 + n as f32 * 0.35;
+                shown(
+                    m,
+                    s,
+                    1.08,
+                    Vec3::new(0.12, 0.04, 0.08),
+                    pick(&[0xa4161a, 0xc75146, 0xe5989b], k ^ n, 28),
+                );
+            }
+        }
+        (_, Some("books")) => {
+            for row in 0..2u32 {
+                for n in 0..(wide_window / 0.2) as u32 {
+                    let s = window.0 + 0.12 + n as f32 * 0.2;
+                    let cover = pick(
+                        &[0x264653, 0x2a9d8f, 0xe9c46a, 0xf4a261, 0xe76f51, 0x6d597a],
+                        k ^ (n * 7 + row),
+                        29,
+                    );
+                    shown(
+                        m,
+                        s,
+                        1.0 + row as f32 * 0.5,
+                        Vec3::new(0.07, 0.11, 0.02),
+                        cover,
+                    );
+                }
+            }
+        }
+        (_, Some("beauty")) => {
+            // A chair facing a mirror, and a mirror.
+            shown(
+                m,
+                (window.0 + window.1) / 2.0,
+                1.45,
+                Vec3::new(0.35, 0.4, 0.01),
+                rgb(0xc7d3d9),
+            );
+            shown(
+                m,
+                (window.0 + window.1) / 2.0,
+                0.85,
+                Vec3::new(0.25, 0.3, 0.2),
+                rgb(0x2b2d42),
+            );
+        }
+        _ => {
+            // Goods on a shelf, whatever they are.
+            for n in 0..(wide_window / 0.4) as u32 {
+                let s = window.0 + 0.2 + n as f32 * 0.4;
+                shown(
+                    m,
+                    s,
+                    1.05,
+                    Vec3::new(0.14, 0.12, 0.06),
+                    pick(&[0x8d99ae, 0xedf2f4, 0xef233c, 0x2b2d42], k ^ n, 30),
+                );
+            }
+        }
+    }
+}
+
+/// A slate on the pavement, its menu chalked on it: an A of wood.
+fn slate(m: &mut FlatMesh, at: Vec3, turn: f32) {
+    let mut p = pen(m, at, turn);
+    for side in [-1.0f32, 1.0] {
+        p.block(
+            Vec3::new(0.0, 0.5, side * 0.15),
+            Vec3::new(0.3, 0.45, 0.02),
+            rgb(0x6e4e32),
+        );
+        p.block(
+            Vec3::new(0.0, 0.55, side * 0.17),
+            Vec3::new(0.24, 0.33, 0.005),
+            rgb(0x2b3a32),
+        );
+    }
+}
+
 /// A shop front: its awning, the board with its name, and its terrace.
 fn shop_front(route: &Route, poi: &Poi, front: &Front, placed: &mut Placed) {
     let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
@@ -232,6 +533,18 @@ fn shop_front(route: &Route, poi: &Poi, front: &Front, placed: &mut Placed) {
             ink: CREAM,
         });
     }
+    // Its window and its door, under the awning, and what the window and
+    // the pavement show of its trade.
+    let beside = route.beside(front.k);
+    let pavement = front.d
+        - [
+            beside.edge + route.shoulder_at(front.k),
+            beside.walk.1,
+            beside.park.map_or(0.0, |park| park.1),
+        ]
+        .into_iter()
+        .fold(0.0, f32::max);
+    shop_window(m, &at, wide, k, poi, along, front.out, pavement);
     if !poi.serves() {
         return;
     }
@@ -724,6 +1037,33 @@ mod tests {
             );
             assert!(d < FRONT_M);
         }
+    }
+
+    #[test]
+    fn a_shop_front_has_its_window_its_door_and_its_trade() {
+        // The café, the bakery, the hairdresser and the restaurant: a
+        // window and a door each, in their frames; the bakery's loaves,
+        // the hairdresser's mirror, the café's and the restaurant's
+        // curtains and slates.
+        let route = village();
+        let placed = place(&route);
+        let count = |color: u32| {
+            placed
+                .still
+                .faces()
+                .filter(|(_, c)| {
+                    (c[0] - rgb(color)[0]).abs() < 1e-4 && (c[2] - rgb(color)[2]).abs() < 1e-4
+                })
+                .count()
+        };
+        assert!(count(0x3a4652) >= 4 * 2, "{}", count(0x3a4652));
+        assert!(count(0xc7d3d9) >= 2, "the hairdresser's mirror");
+        assert!(count(0x2b3a32) >= 2 * 2, "the slates");
+        let loaves = [0xc98a3a, 0xb06f2a, 0xd9a25a]
+            .map(count)
+            .iter()
+            .sum::<usize>();
+        assert!(loaves > 12, "{loaves}");
     }
 
     #[test]

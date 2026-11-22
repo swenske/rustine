@@ -2849,6 +2849,16 @@ def poi_kind(tags):
     if shop in ("bakery", "pastry"): return "bakery"
     if shop and shop not in ("vacant", "no"): return "shop"
     return None
+# What a shop sells, as its front shows it (crates/world, Poi::trade): OpenStreetMap's kinds of shop, in a few trades.
+TRADES = {"grocery": ("convenience", "supermarket", "greengrocer", "deli", "general", "farm", "organic", "wine", "alcohol",
+                      "beverages", "frozen_food", "health_food"),
+          "butcher": ("butcher", "cheese", "seafood"),
+          "fashion": ("clothes", "shoes", "boutique", "fashion", "bag", "jewelry", "accessories", "fabric"),
+          "flowers": ("florist", "garden_centre"),
+          "books": ("books", "newsagent", "stationery", "tobacco", "kiosk", "gift"),
+          "beauty": ("hairdresser", "beauty", "cosmetics", "perfumery", "chemist")}
+def trade_of(tags):
+    return next((trade for trade, shops in TRADES.items() if tags.get("shop") in shops), None)
 pois_path = f"{cache}/osm-pois.json"
 if not os.path.exists(pois_path):
     lat_pad = 400 / 111_000
@@ -2870,6 +2880,7 @@ for element in json.load(open(pois_path))["elements"]:
     poi = {"kind": kind, "x": round(x, 1), "z": round(z, 1)}
     called = " ".join((tags.get("name") or "").split())
     if called and kind not in ("bench", "picnic", "water"): poi["name"] = called[:40]
+    if kind == "shop" and trade_of(tags): poi["trade"] = trade_of(tags)
     pois.append(poi)
 pois.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 print(f"points of interest: {len(pois)} by the road, {sorted((k, sum(1 for p in pois if p['kind'] == k)) for k in set(p['kind'] for p in pois))}")
