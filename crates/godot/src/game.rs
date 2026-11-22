@@ -1225,8 +1225,16 @@ impl INode3D for RustineGame {
         };
         self.eye = Some(eye);
         self.fallen = (self.fallen + world_dt * RAIN_FALLS) % RAIN_BOX.y;
+        // Nothing falls in a tunnel.
+        let sheltered = route
+            .as_ref()
+            .is_some_and(|route| on_road && rustine_game::tunnel::under(route, eye));
         if let Some((rain, streaks)) = &mut self.rain {
-            let falling = weather::falling(conditions.rain);
+            let falling = if sheltered {
+                0
+            } else {
+                weather::falling(conditions.rain)
+            };
             for (layer, node) in rain.iter_mut().enumerate() {
                 let shown = layer < falling;
                 if node.is_visible() != shown {
@@ -1242,7 +1250,11 @@ impl INode3D for RustineGame {
         }
         self.flaked = (self.flaked + world_dt * SNOW_FALLS) % RAIN_BOX.y;
         if let Some((snow, flakes)) = &mut self.snow {
-            let falling = weather::falling(conditions.snow);
+            let falling = if sheltered {
+                0
+            } else {
+                weather::falling(conditions.snow)
+            };
             // Drifting a little as it falls.
             let drift = Vec3::new(
                 (self.world_seconds * 0.4).sin(),

@@ -1,1 +1,1 @@
-🔧 Behoben: Im Fotomodus war die Liste „Brennweite“ beim Öffnen leer; sie zeigt jetzt das Objektiv, mit dem das Foto aufgenommen wird, zu Beginn 28 mm.
+🗺️ Strecken führen durch Tunnel: Wo die Straße unter einem Hügel hindurchführt, fährt man unter einem Steingewölbe hindurch, Tag und Nacht beleuchtet, zwischen zwei Portalen, statt darüber zu klettern; drinnen regnet es nicht.

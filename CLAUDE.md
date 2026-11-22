@@ -67,7 +67,20 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   over something well below its ends (over a stream in a pipe it is a
   road); its deck is the surface model's where that sees it, else as high
   as clears what it crosses (`deck_of`), and the road is moved near its
-  ends to meet it gently; a tunnel is never taken for a bridge. A
+  ends to meet it gently (a route that starts or ends on one has its
+  deck as high there as at its other end); a tunnel is never taken for
+  a bridge. Where the route goes through a tunnel the data have, one the
+  ground stands 8 m or more over (above the line from the ground at one
+  end to the ground at the other; less, a road that dips under a
+  crossing, is taken at the ground's height as ever), the road goes on
+  that line under the hill left as it is, which is raised over the bore
+  where it would come into it (`TUNNEL_OVER_M`); the file says where
+  (`tunnels`, `Tunnel`), and what stands on the ground knows the road is
+  not there, nor beyond the tunnel's first point (the importer's
+  `off_the_line`, crates/world's `Line`): no bench, verge, bank or fine
+  ground moved to the road, no tree, house, way or stream moved or cut
+  over it, no street, no crossing on the level, no sign in it
+  (`build(tunnel=True)`, kept as `village-tunnel.route.json`). A
   motorway never crosses a road on the level: where the route meets one
   (`Type autoroutier`, OSM's `motorway`; not their slip roads, which
   meet roundabouts on the level) that is neither in a tunnel nor on a
@@ -209,7 +222,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   there. On a bridge (`Route::bridges`, `on_bridge`) the
   road has a kerb and a footway up to a parapet (`deck_half_width_at`),
   nowhere to park nor to pull over, no tree near it, and nothing opens
-  onto it. A route may say where its railways run (`Railway`: tracks,
+  onto it; in a tunnel (`Route::tunnels`, `in_tunnel`), a kerb and a
+  walkway up to its wall (`bore_half_width_at`), and nothing on the
+  ground is near it (`Line`). A route may say where its railways run (`Railway`: tracks,
   electrified, heights on a bridge; `Rails` keeps trees, fields and
   animals off them, `Route::by_a_railway`) and its cemeteries' outlines.
   A way says what it is made of where its kind does not (`Way::surface`:
@@ -707,7 +722,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   ground (`approaches`); nothing is placed by the road there, and what
   passes under (a stream, a towpath) is drawn under it. Another road's
   bridge (a way with heights) gets a lighter one. Every pier is known
-  (`piers_of`): what goes on the water keeps clear of them. `railway.rs` lays a
+  (`piers_of`): what goes on the water keeps clear of them.
+  `tunnel.rs` draws the route's tunnels: the bore from mouth to mouth
+  (walls of stone up to a vault, sooty at its crown; its kerbs and
+  walkways are the road's), lamps under its crown lit day and night, and
+  at each mouth a portal of stone: the ground, one sheet of heights,
+  cannot go both over the bore and down to the road in front of it, so
+  the few triangles that would climb across the mouth are left out
+  (`Mouth::opens`) and the portal's block, with an apron at the road's
+  level, stands where they were. No rain nor snow falls in it
+  (`tunnel::under`), and nothing by the road is placed in it.
+  `railway.rs` lays a
   railway on a profile of its own (gentler than a road's): ballast,
   sleepers near the route, rails, the masts and wires of an electrified
   line (never on a road or a way), its bridges; where it crosses the

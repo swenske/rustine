@@ -47,6 +47,17 @@ pub const FOOTWAY_M: f32 = 1.1;
 pub const PARAPET_M: f32 = 0.3;
 pub const CLEAR_M: f32 = 1.45;
 
+/// A tunnel's bore: its walls this far beyond the edge of the road (a
+/// walkway), its vault's crown this high over the road's middle, its
+/// walls and vault this thick. The importer keeps the hill over it at
+/// least `TUNNEL_OVER_M` above the road, up to `TUNNEL_BESIDE_M` from the
+/// road's middle and a square of the ground beyond.
+pub const TUNNEL_WALKWAY_M: f32 = 1.0;
+pub const TUNNEL_CROWN_M: f32 = 5.6;
+pub const TUNNEL_LINING_M: f32 = 0.6;
+pub const TUNNEL_OVER_M: f32 = 6.8;
+pub const TUNNEL_BESIDE_M: f32 = 5.5;
+
 /// The code of the country the velodrome is in: Listenbourg, which is on
 /// no map. Routes carry the code of theirs (`FR`, `ES`, `ES-CT`…).
 pub const LISTENBOURG: &str = "XL";
@@ -590,14 +601,35 @@ pub struct Bridge {
 impl Bridge {
     /// The points of a line of `count` that are on it, in order.
     pub fn points(&self, count: usize) -> impl Iterator<Item = usize> {
-        let (from, to) = (self.from, self.to);
-        let length = if to >= from {
-            to - from
-        } else {
-            to + count - from
-        };
-        (0..=length).map(move |k| (from + k) % count)
+        stretch(self.from, self.to, count)
     }
+}
+
+/// A stretch of the route's road in a tunnel, from a point of its line to
+/// another, both in it (its mouths): the ground over it is the hill's, and
+/// nothing on the ground is near its road (`Line`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Tunnel {
+    pub from: usize,
+    pub to: usize,
+}
+
+impl Tunnel {
+    /// The points of a line of `count` that are in it, in order.
+    pub fn points(&self, count: usize) -> impl Iterator<Item = usize> {
+        stretch(self.from, self.to, count)
+    }
+}
+
+/// The points from `from` to `to` of a line of `count`, round the start
+/// of a loop when `to` comes before `from`.
+fn stretch(from: usize, to: usize, count: usize) -> impl Iterator<Item = usize> {
+    let length = if to >= from {
+        to - from
+    } else {
+        to + count - from
+    };
+    (0..=length).map(move |k| (from + k) % count)
 }
 
 /// Something that stands out: `pylon`, `water_tower`, `steeple`, `cross`,
@@ -779,6 +811,9 @@ struct File {
     /// Where the road is on a bridge.
     #[serde(default)]
     bridges: Vec<Bridge>,
+    /// Where it goes through a tunnel.
+    #[serde(default)]
+    tunnels: Vec<Tunnel>,
     grid: GridFile,
     #[serde(default)]
     buildings: Vec<Building>,
@@ -1033,6 +1068,9 @@ pub struct Route {
     /// fit the line, and each point of the line, whether it is on one.
     pub bridges: Vec<Bridge>,
     decks: Vec<bool>,
+    /// Where it goes through a tunnel, the same way.
+    pub tunnels: Vec<Tunnel>,
+    bores: Vec<bool>,
     pub grid: Grid,
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
@@ -1223,6 +1261,18 @@ impl Route {
                 decks[k] = true;
             }
         }
+        let tunnels: Vec<Tunnel> = file
+            .tunnels
+            .into_iter()
+            .filter(|t| t.from < count && t.to < count && (file.closed || t.from <= t.to))
+            .filter(|t| t.points(count).all(|k| !decks[k]))
+            .collect();
+        let mut bores = vec![false; count];
+        for tunnel in &tunnels {
+            for k in tunnel.points(count) {
+                bores[k] = true;
+            }
+        }
         let mut buildings = file.buildings;
         if file.styles.len() == buildings.len() {
             for (building, said) in buildings.iter_mut().zip(&file.styles) {
@@ -1256,6 +1306,8 @@ impl Route {
             widths,
             bridges,
             decks,
+            tunnels,
+            bores,
             grid: Grid {
                 x0: g.x0,
                 z0: g.z0,
@@ -1460,6 +1512,21 @@ impl Route {
         }]
     }
 
+    /// Whether a point of the line is in a tunnel.
+    pub fn in_tunnel(&self, index: usize) -> bool {
+        self.bores[if self.closed {
+            index % self.bores.len()
+        } else {
+            index.min(self.bores.len() - 1)
+        }]
+    }
+
+    /// Half the width of a tunnel's bore at a point of the line, up to the
+    /// face of its wall: the road and a walkway.
+    pub fn bore_half_width_at(&self, index: usize) -> f32 {
+        self.half_width_at(index) + TUNNEL_WALKWAY_M
+    }
+
     /// Half the width of a bridge's deck at a point of the line, up to the
     /// inner face of its parapet: the road, its kerb and its footway.
     pub fn deck_half_width_at(&self, index: usize) -> f32 {
@@ -1469,11 +1536,14 @@ impl Route {
     /// How wide what lies between the road's edge and the country is at a
     /// point of the line. A shoulder: a third of half the road, no more
     /// than an asphalt road's. In a street, the kerb and the pavement; on
-    /// a bridge, the kerb and the footway.
+    /// a bridge, the kerb and the footway; in a tunnel, the kerb and the
+    /// walkway up to the wall.
     pub fn shoulder_at(&self, index: usize) -> f32 {
         let half = self.half_width_at(index);
         if self.on_bridge(index) {
             FOOTWAY_M
+        } else if self.in_tunnel(index) {
+            TUNNEL_WALKWAY_M
         } else if self.street_at(index) {
             KERB_M + (WALLS_M - KERB_M - half).min(1.5)
         } else {
@@ -1508,9 +1578,20 @@ impl Route {
     }
 
     /// What lies beside the road at a point of the line, on either side.
-    /// On a bridge, its footway, and nowhere to park nor to pull over.
+    /// On a bridge, its footway, and nowhere to park nor to pull over; in a
+    /// tunnel, its walkway along the wall.
     pub fn beside(&self, index: usize) -> Beside {
         let edge = self.half_width_at(index);
+        if self.in_tunnel(index) {
+            let walk = edge + (TUNNEL_WALKWAY_M - Beside::WALK_M) / 2.0;
+            return Beside {
+                edge,
+                pass: edge,
+                walk: (walk, walk + Beside::WALK_M),
+                raised: 0.0,
+                park: None,
+            };
+        }
         if self.on_bridge(index) {
             let walk = edge + KERB_M + 0.15;
             return Beside {
@@ -2025,6 +2106,49 @@ mod tests {
         let plain = square();
         assert!(plain.bridges.is_empty());
         assert!((0..100).all(|k| !plain.on_bridge(k)));
+    }
+
+    #[test]
+    fn a_route_says_where_its_tunnels_are() {
+        // The square's road goes through a tunnel from its 30th point to
+        // its 45th; one on a bridge, or past the end of the line, is none.
+        let route = square_with(
+            r#""bridges":[{"from":10,"to":20}],"tunnels":[{"from":30,"to":45},{"from":15,"to":25},{"from":99,"to":120}],"#,
+            "[]",
+        );
+        assert_eq!(route.tunnels, [Tunnel { from: 30, to: 45 }]);
+        let inside: Vec<usize> = (0..100).filter(|&k| route.in_tunnel(k)).collect();
+        assert_eq!(inside, (30..=45).collect::<Vec<_>>());
+        let plain = square();
+        assert!(plain.tunnels.is_empty() && (0..100).all(|k| !plain.in_tunnel(k)));
+    }
+
+    #[test]
+    fn nothing_on_the_ground_is_near_a_road_in_a_tunnel() {
+        let (route, plain) = (
+            square_with(r#""tunnels":[{"from":30,"to":45}],"#, "[]"),
+            square(),
+        );
+        let (line, open) = (Line::of(&route), Line::of(&plain));
+        // Over the tunnel, by its road: far from any road, as it was not.
+        assert!(line.off(103.0, 50.0).is_none());
+        assert!(
+            open.off(103.0, 50.0)
+                .is_some_and(|(d, ..)| (d - 3.0).abs() < 1e-3)
+        );
+        // By the road before the tunnel's mouth, near it; just beyond the
+        // mouth, over the tunnel, far.
+        assert!(
+            line.off(103.0, 10.0)
+                .is_some_and(|(d, k, _)| (d - 3.0).abs() < 1e-3 && k < 30)
+        );
+        assert!(line.off(102.0, 23.0).is_none(), "beyond the mouth");
+        // In it, a walkway along the wall, and nowhere to park nor to pull
+        // over.
+        let beside = route.beside(38);
+        assert!(beside.park.is_none() && beside.pass == beside.edge);
+        assert!(beside.walk.0 >= beside.edge && beside.walk.1 <= route.bore_half_width_at(38));
+        assert_eq!(route.beside(10), plain.beside(10));
     }
 
     #[test]

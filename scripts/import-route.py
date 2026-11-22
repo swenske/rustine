@@ -1400,22 +1400,37 @@ def beside(i):
         if closed: yield a % len(pts), b % len(pts)
         elif a >= 0 and b < len(pts): yield a, b
 
-def off_the_line(x, z, reach=1):
+# The route's points in a tunnel (found below, with the bridges): the road there is under the hill.
+tube = [False] * len(pts)
+
+def off_the_line(x, z, reach=1, ground=True):
     """How far (x, z) is from the route's line, the nearest of the route's points, the way from the line to
-    (x, z), and the side of the road it is on (1 or -1)."""
+    (x, z), and the side of the road it is on (1 or -1). On the ground (`ground`), where everything else is, the
+    road in a tunnel is not there: what lies over it, or beyond the mouth of the tunnel, is far from the road."""
     near = (1e9, -1)
     for i in route_hash.near(x, z, reach):
+        if ground and tube[i]: continue
         d = math.hypot(pts[i][0] - x, pts[i][1] - z)
         if d < near[0]: near = (d, i)
     if near[1] < 0: return 1e9, -1, 0.0, 0.0, 1
-    d, px, pz, a, b = min(to_segment(x, z, pts[a], pts[b]) + (a, b) for a, b in beside(near[1]))
+    sides = [(a, b) for a, b in beside(near[1]) if not ground or not (tube[a] or tube[b])]
+    if ground and len(sides) < len(list(beside(near[1]))):
+        # At a tunnel's mouth (its first point, q): beyond it, over the tunnel, is far.
+        m = near[1]
+        q = next(b if a == m else a for a, b in beside(m) if tube[a] or tube[b])
+        if (x - pts[q][0]) * (pts[q][0] - pts[m][0]) + (z - pts[q][1]) * (pts[q][1] - pts[m][1]) > 0: return 1e9, -1, 0.0, 0.0, 1
+        if not sides:
+            d = near[0]
+            if d < 1e-6: return 0.0, m, 1.0, 0.0, -1
+            return d, m, (x - pts[m][0]) / d, (z - pts[m][1]) / d, 1
+    d, px, pz, a, b = min(to_segment(x, z, pts[a], pts[b]) + (a, b) for a, b in sides)
     dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
     if d > 1e-6: return d, near[1], (x - px) / d, (z - pz) / d, (1 if dx * (z - pz) - dz * (x - px) >= 0 else -1)
     l = math.hypot(dx, dz) or 1.0                                     # on the line itself: say, to one side
     return 0.0, near[1], dz / l, -dx / l, -1
 
-def route_distance(x, z, reach=1):
-    return off_the_line(x, z, reach)[:2]
+def route_distance(x, z, reach=1, ground=True):
+    return off_the_line(x, z, reach, ground)[:2]
 
 # The route's bridges: where it was snapped onto one of the data's, whole. A few points off it (the track
 # wandering onto the bridge beside it) do not cut it in two, and it reaches the ends of the data's bridge,
@@ -1473,10 +1488,52 @@ for first, number in (stretches(decked) if any(decked) else []):
     bridges.append((at[0], at[-1]))
     for i, h in zip(at, heights): bridge_at[i] = h
     spans_said.append((at, span, clears, source, ends))
+# The route's tunnels: where it was snapped onto a road the data put in a tunnel, as far as that tunnel goes along
+# the route. Where the ground stands TUNNEL_COVER or more over the line from the ground at one end to the ground at
+# the other, the road goes through on that line, under the hill left as it is (crates/world, Tunnel), and what
+# stands on the ground knows it is not there (`off_the_line`). A road that dips under a crossing, the ground hardly
+# over it, is taken at the ground's height as ever.
+TUNNEL_COVER, TUNNEL_SHORTEST = 8.0, 30.0
+spans_in = []                                        # (first, last) of each, unwrapped round a loop's start
+for n in sorted({r for r in along_road if r is not None and roads_known[r]["above"] < 0}):
+    # As far as the data's tunnel goes along the route, from a point that was snapped onto it.
+    r0 = along_road.index(n)
+    lo, hi = 0, 0
+    along = densify([p[:2] for p in roads_known[n]["points"]], 4.0)
+    for x, z in along:
+        d, k = route_distance(x, z)
+        if k < 0 or d > 8.0: continue
+        off = k - r0
+        if closed: off = (off + count_pts // 2) % count_pts - count_pts // 2
+        if abs(off) > len(along) + 15: continue      # the route by it again, elsewhere
+        lo, hi = min(lo, off), max(hi, off)
+    spans_in.append((r0 + lo, r0 + hi))
+merged = []
+for first, last in sorted(spans_in):                 # pieces of one tunnel, a few metres apart at most, are one
+    if merged and first <= merged[-1][1] + 6: merged[-1] = (merged[-1][0], max(merged[-1][1], last))
+    else: merged.append((first, last))
+tunnels = []                                         # (its points, the ground at its ends, the most ground over it)
+for first, last in merged:
+    if not closed: first, last = max(first, 0), min(last, count_pts - 1)
+    at = [wrap(i) for i in range(first, last + 1)]
+    span = (len(at) - 1) * step
+    if len(at) < 2 or any(bridge_at[i] is not None for i in at): continue
+    # Its ends: the floor of the cutting before each mouth, the lowest of the ground a few metres out.
+    ends = (min(sample(MNT, *pts[wrap(at[0] - j)]) for j in range(1, 4)),
+            min(sample(MNT, *pts[wrap(at[-1] + j)]) for j in range(1, 4)))
+    over = max(sample(MNT, *pts[i]) - (ends[0] + (ends[1] - ends[0]) * j / (len(at) - 1)) for j, i in enumerate(at))
+    if over < TUNNEL_COVER or span < TUNNEL_SHORTEST:
+        print(f"a road in a tunnel at km {at[0] * step / 1000:.2f}, {span:.0f} m: {over:.1f} m of ground over it at most, taken at the ground's height")
+        continue
+    tunnels.append((at, ends, over))
+    for i in at: tube[i] = True
 # Heights: the terrain's, smoothed, as a road is, twice over some forty metres each way: a road has no kinks. Over
-# a bridge, from the bank at one end to the bank at the other, as if the road went on along the banks.
+# a bridge, from the bank at one end to the bank at the other, as if the road went on along the banks; through a
+# tunnel, from the ground at one end to the ground at the other.
 raw_y = [sample(MNT, x, z) for x, z in pts]
 for at, _, _, _, ends in spans_said:
+    for j, i in enumerate(at): raw_y[i] = ends[0] + (ends[1] - ends[0]) * j / (len(at) - 1)
+for at, ends, _ in tunnels:
     for j, i in enumerate(at): raw_y[i] = ends[0] + (ends[1] - ends[0]) * j / (len(at) - 1)
 ys = [v[0] for v in smooth(smooth([(y,) for y in raw_y], 9, closed), 9, closed)]
 # A deck is as it was worked out, and the road as it was smoothed is moved up or down near each of its ends to
@@ -1511,6 +1568,11 @@ for at, span, clears, source, _ in spans_said:
     near = [wrap(at[0] + j) for j in range(-30, len(at) + 30)]
     steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
     print(f"bridge at km {at[0] * step / 1000:.2f}, {span:.0f} m: {clears:.1f} m above what it crosses, heights from the {source}; "
+          f"{steepest * 100:.1f} % at most within 120 m")
+for at, _, over in tunnels:
+    near = [wrap(at[0] + j) for j in range(-30, len(at) + 30)]
+    steepest = max(abs(ys[wrap(i + 1)] - ys[wrap(i - 1)]) / (2 * step) for i in near)
+    print(f"tunnel at km {at[0] * step / 1000:.2f}, {(len(at) - 1) * step:.0f} m: under {over:.1f} m of ground at most; "
           f"{steepest * 100:.1f} % at most within 120 m")
 # Under a motorway: one never meets another road on the level. Where the route crosses one (its carriageways, not
 # the slip roads, which meet roundabouts on the level) that the data neither put in a tunnel nor on a bridge the
@@ -1664,7 +1726,7 @@ def banks():
     if not hasattr(SRC, "lidar_ground"): return banked
     rises = {1: [False] * count_pts, -1: [False] * count_pts}
     for i, (x, z) in enumerate(pts):
-        if bridge_at[i] is not None or i in level_at: continue
+        if bridge_at[i] is not None or i in level_at or tube[i]: continue
         (a, b) = next(beside(i))
         dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
         l = math.hypot(dx, dz) or 1.0
@@ -1714,6 +1776,23 @@ for j, i in close_to_the_route(BLEND, NX + 1, NZ + 1):
         t = t * t * (3 - 2 * t)
         heights[j * (NX + 1) + i] = (ys[k] - 0.12) * (1 - t) + heights[j * (NX + 1) + i] * t
         benched += 1
+# Over a tunnel, the hill as it is, but nowhere lower than TUNNEL_OVER above the road over its vault and its walls
+# (TUNNEL_BESIDE from the road's middle, as crates/world builds them, and a cell more): no triangle of the ground
+# comes down into it. The game opens the ground at its mouths.
+TUNNEL_OVER, TUNNEL_BESIDE = 6.8, 5.5
+def over_a_tunnel(x, z, beyond):
+    """How high the ground has to be at least at (x, z) to cover a tunnel, metres; None away from any."""
+    d, k, _, _, _ = off_the_line(x, z, 2, ground=False)
+    return ys[k] + TUNNEL_OVER if k >= 0 and tube[k] and d < TUNNEL_BESIDE + beyond else None
+raised, covering = 0, set()                         # nodes over a tunnel, which nothing lowers again
+for j, i in (close_to_the_route(TUNNEL_BESIDE + CELL, NX + 1, NZ + 1) if tunnels else []):
+    least = over_a_tunnel(X0 + i * CELL, Z0 + j * CELL, CELL)
+    if least is None: continue
+    covering.add(j * (NX + 1) + i)
+    if heights[j * (NX + 1) + i] < least:
+        heights[j * (NX + 1) + i] = least
+        raised += 1
+if raised: print(f"tunnels: {raised} nodes of the ground raised over them")
 
 # The ground is stored to the decimetre; and nowhere does it stand above the road, whatever the data say
 # (a bridge the terrain model knows nothing of, a bank steeper than the bench).
@@ -1728,6 +1807,7 @@ carved = 0
 for _ in range(8):
     again = False
     for i, (x, z) in enumerate(pts):
+        if tube[i]: continue
         (a, b) = next(beside(i))
         dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
         l = math.hypot(dx, dz) or 1.0
@@ -1737,7 +1817,9 @@ for _ in range(8):
             if over > 1e-6:
                 ci, cj = min(max(int((px - X0) / CELL), 0), NX - 1), min(max(int((pz - Z0) / CELL), 0), NZ - 1)
                 drop = math.ceil(over * 10) / 10
-                for k in (cj * (NX + 1) + ci, cj * (NX + 1) + ci + 1, (cj + 1) * (NX + 1) + ci, (cj + 1) * (NX + 1) + ci + 1):
+                corners = (cj * (NX + 1) + ci, cj * (NX + 1) + ci + 1, (cj + 1) * (NX + 1) + ci, (cj + 1) * (NX + 1) + ci + 1)
+                if covering.intersection(corners): continue          # a cell over a tunnel's mouth: the game opens it
+                for k in corners:
                     heights[k] -= drop
                 carved += 1; again = True
     if not again: break
@@ -2520,6 +2602,7 @@ wires = [[[round(x, 1), round(z, 1)] for x, z in wire] for wire in SRC.wires()]
 # ---------------------------------------------------------------- names: where the route enters a place
 signs, current = [], None
 for i, (x, z) in enumerate(pts):
+    if tube[i]: continue                             # in a tunnel, the sign is at its mouth
     here = SRC.place_at(x, z)
     if here != current and here is not None and (not signs or signs[-1]["name"] != here or i * step - signs[-1]["at"] > 2500):
         signs.append({"at": round(i * step, 1), "name": here})
@@ -2543,7 +2626,7 @@ def kind_of(i):
     if along_road[i] is None: return None
     road = roads_known[along_road[i]]
     lanes, width = road["lanes"], road["measured"]
-    if road["street"] is not False and sum(1 for hx, hz in houses.near(*pts[i]) if math.hypot(hx - pts[i][0], hz - pts[i][1]) < 50.0) >= 5:
+    if road["street"] is not False and not tube[i] and sum(1 for hx, hz in houses.near(*pts[i]) if math.hypot(hx - pts[i][0], hz - pts[i][1]) < 50.0) >= 5:
         return STREET, width
     if lanes == 1 and (width is None or width < 5.0): return SINGLE, width
     if width is not None and width < 4.5: return SINGLE, width
@@ -2699,6 +2782,7 @@ for keep in (False, True):
         if not keep and j - i < 10 and i > 0: cycle[i:j] = [cycle[i - 1]] * (j - i)
         elif keep and cycle[i] and (j - i) * step >= 200:
             for at in range(i + int(30 / step), j - int(100 / step), int(2000 / step)):
+                if tube[at]: continue
                 more.append({"kind": "cycle_route", "x": by_the_road(at)[0], "z": by_the_road(at)[1], "name": " ".join(cycle[i])})
         i = j
 more.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
@@ -2741,7 +2825,7 @@ def fine_ground():
     # How far the route's road was moved from the one the ground has, along it.
     moved = [None] * count_pts
     for i, (x, z) in enumerate(pts):
-        if bridge_at[i] is not None or i in level_at: continue
+        if bridge_at[i] is not None or i in level_at or tube[i]: continue
         (a, b) = next(beside(i))
         dx, dz = pts[b][0] - pts[a][0], pts[b][1] - pts[a][1]
         l = math.hypot(dx, dz) or 1.0
@@ -2759,7 +2843,7 @@ def fine_ground():
     steps = {}
     for j, i in close_to_the_route(FINE_FAR + CELL, NX, NZ):
         if cover[j * NX + i] == WATER: continue
-        d, _ = route_distance(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL, 3)
+        d, _ = route_distance(X0 + (i + 0.5) * CELL, Z0 + (j + 0.5) * CELL, 3, ground=False)
         if d > FINE_FAR: continue
         s = near if d <= FINE_NEAR else per // 2
         if all(seen(i * per + a * (per // s), j * per + b * (per // s)) is not None for a in range(s + 1) for b in range(s + 1)):
@@ -2782,6 +2866,9 @@ def fine_ground():
             else:
                 d, k = route_distance(x, z, 2)
                 if k >= 0 and d < MOVED_FAR: value += moved[k] * min(max((MOVED_FAR - d) / (MOVED_FAR - MOVED_NEAR), 0.0), 1.0)
+            if tunnels:
+                least = over_a_tunnel(x, z, FINE_EVERY)
+                if least is not None: value = max(value, least - BASE)
         lattice[(I, J)] = value
         return value
     return steps, at
@@ -2840,6 +2927,8 @@ if any(profile): route["profiles"] = [[i, k] for i, k in enumerate(profile) if i
 if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway) if i == 0 or w != carriageway[i - 1]]
 # Where the road is on a bridge: from a point of the line to another (to one before it, round the start of a loop).
 if bridges: route["bridges"] = [{"from": first, "to": last} for first, last in bridges]
+# Where it goes through a tunnel, the same way; the ground over it is the hill's.
+if tunnels: route["tunnels"] = [{"from": at[0], "to": at[-1]} for at, _, _ in tunnels]
 if railways: route["railways"] = railways
 # What is known of each building's looks, building by building (crates/world, Style); nothing when nothing is.
 if any(style != [0, 0, 0, 0, -1] for style in styles): route["styles"] = styles

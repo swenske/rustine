@@ -75,7 +75,9 @@ pub fn to_segment(x: f32, z: f32, a: [f32; 2], b: [f32; 2]) -> (f32, [f32; 2]) {
     (((x - px).powi(2) + (z - pz).powi(2)).sqrt(), [px, pz])
 }
 
-/// The middle of the road, to measure from.
+/// The middle of the road, to measure from: the road on the ground, where
+/// everything else is. In a tunnel it is under the hill, and what stands
+/// over it, or beyond the tunnel's mouth, is far from any road.
 pub struct Line<'a> {
     route: &'a Route,
     points: Near<usize>,
@@ -85,7 +87,9 @@ impl<'a> Line<'a> {
     pub fn of(route: &'a Route) -> Self {
         let mut points = Near::new();
         for (k, p) in route.line.iter().enumerate() {
-            points.add(p[0], p[1], k);
+            if !route.in_tunnel(k) {
+                points.add(p[0], p[1], k);
+            }
         }
         Self { route, points }
     }
@@ -104,16 +108,42 @@ impl<'a> Line<'a> {
             (nearest.checked_sub(1), Some(nearest)),
             (Some(nearest), (nearest < last).then_some(nearest + 1)),
         ];
-        let around = segments.into_iter().filter_map(|pair| match pair {
-            (Some(a), Some(b)) => Some((a, b)),
-            // A loop's last point is followed by its first.
-            (None, Some(b)) if self.route.closed => Some((last, b)),
-            (Some(a), None) if self.route.closed => Some((a, 0)),
-            _ => None,
-        });
-        let (d, foot) = around
-            .map(|(a, b)| to_segment(x, z, [line[a][0], line[a][1]], [line[b][0], line[b][1]]))
-            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let around: Vec<(usize, usize)> = segments
+            .into_iter()
+            .filter_map(|pair| match pair {
+                (Some(a), Some(b)) => Some((a, b)),
+                // A loop's last point is followed by its first.
+                (None, Some(b)) if self.route.closed => Some((last, b)),
+                (Some(a), None) if self.route.closed => Some((a, 0)),
+                _ => None,
+            })
+            .collect();
+        let on_ground: Vec<(usize, usize)> = around
+            .iter()
+            .copied()
+            .filter(|&(a, b)| !self.route.in_tunnel(a) && !self.route.in_tunnel(b))
+            .collect();
+        // At a tunnel's mouth (its first point), what lies beyond it is
+        // over the tunnel.
+        if let Some(&(a, b)) = around.iter().find(|pair| !on_ground.contains(pair)) {
+            let inner = if a == nearest { b } else { a };
+            let (m, q) = (line[nearest], line[inner]);
+            if (x - q[0]) * (q[0] - m[0]) + (z - q[1]) * (q[1] - m[1]) > 0.0 {
+                return None;
+            }
+        }
+        let (d, foot) = if on_ground.is_empty() {
+            let m = line[nearest];
+            (
+                ((x - m[0]).powi(2) + (z - m[1]).powi(2)).sqrt(),
+                [m[0], m[1]],
+            )
+        } else {
+            on_ground
+                .into_iter()
+                .map(|(a, b)| to_segment(x, z, [line[a][0], line[a][1]], [line[b][0], line[b][1]]))
+                .min_by(|a, b| a.0.total_cmp(&b.0))?
+        };
         let away = if d > 1e-6 {
             [(x - foot[0]) / d, (z - foot[1]) / d]
         } else {

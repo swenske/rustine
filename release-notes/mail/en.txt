@@ -1,1 +1,1 @@
-🔧 Fixed: in photo mode, the "Focal length" list was empty when it opened; it now shows the lens the picture will be taken with, 28 mm to begin with.
+🗺️ Routes go through tunnels: where the road goes under a hill, it goes through under a stone vault, lit day and night, between two portals, instead of climbing over it; no rain falls in there.

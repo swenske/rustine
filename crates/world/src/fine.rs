@@ -454,7 +454,8 @@ fn seal_the_band(route: &Route, grid: &Grid, line: &Line, parks: &[bool], fine: 
     for _ in 0..8 {
         let mut lowered = false;
         for k in 0..segments {
-            if route.on_bridge(k) {
+            // On a bridge, or into a tunnel: the ground is not under it.
+            if route.on_bridge(k) || route.in_tunnel(k) || route.in_tunnel((k + 1) % points.len()) {
                 continue;
             }
             let (p, q) = (points[k], points[(k + 1) % points.len()]);

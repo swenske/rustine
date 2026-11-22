@@ -257,7 +257,7 @@ impl LapBoard {
                 && line.off(at.x, at.y).is_none_or(|(d, _, _)| d >= out - 0.3)
         };
         (first..=last).find_map(|k| {
-            if route.on_bridge(k) || mouth_near(k) {
+            if route.on_bridge(k) || route.in_tunnel(k) || mouth_near(k) {
                 return None;
             }
             let beside = route.beside(k);

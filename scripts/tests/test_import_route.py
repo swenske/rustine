@@ -9,7 +9,9 @@ file moved; scripts/route-diff.py says more), then:
 
     UPDATE_GOLDEN=1 python3 -m unittest discover -s scripts/tests
 
-The village is a route like any other: `rustine --demo --route scripts/tests/village.route.json` rides it.
+The village is a route like any other: `rustine --demo --route scripts/tests/village.route.json` rides it. The one
+whose single lane goes through a ridge, village-tunnel.route.json, is kept the same way (the game's tests draw its
+tunnel).
 """
 import base64, json, math, os, struct, subprocess, sys, tempfile, unittest
 
@@ -18,6 +20,8 @@ import village
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN = os.path.join(HERE, "village.route.json")
+# The village whose single lane goes through a ridge (`ThroughATunnel`), kept too: the game's tests draw its tunnel.
+TUNNEL_GOLDEN = os.path.join(HERE, "village-tunnel.route.json")
 ROAD, MOTORWAY, TRACK, PATH, STREAM = range(5)
 GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD = range(7)
 VINEYARD = 11
@@ -26,12 +30,13 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported(motorway=False, spur=False, sunken=False, embankment=False, roundabout=False):
+def imported(motorway=False, spur=False, sunken=False, embankment=False, roundabout=False, tunnel=False):
     """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
     `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once; with
-    `sunken`, the village whose single lane is a sunken lane; with `roundabout`, with a roundabout by it."""
+    `sunken`, the village whose single lane is a sunken lane; with `roundabout`, with a roundabout by it; with
+    `tunnel`, the village whose single lane goes through a ridge in a tunnel."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory, motorway, spur, sunken, embankment, roundabout)
+        gpx, cache = village.build(directory, motorway, spur, sunken, embankment, roundabout, tunnel)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -583,6 +588,78 @@ class InASunkenLane(unittest.TestCase):
         for x in range(-350, 200, 10):
             for z in (-30.0, -12.0, 12.0, 30.0):
                 self.assertAlmostEqual(mine(x, village.road_z(x) + z), theirs(x, village.road_z(x) + z), delta=0.05)
+
+
+class ThroughATunnel(unittest.TestCase):
+    """The village whose single lane goes through a ridge fifteen metres high in a tunnel: the road goes through on
+    a line from one end to the other, under the ridge left as it is, and the file says where."""
+    @classmethod
+    def setUpClass(cls):
+        cls.bytes, cls.log = imported(tunnel=True)
+        cls.route = json.loads(cls.bytes)
+        line = cls.route["line"]
+        [tunnel] = cls.route["tunnels"]
+        cls.inside = range(tunnel["from"], tunnel["to"] + 1)
+        cls.mouths = (line[tunnel["from"]][0], line[tunnel["to"]][0])
+
+    def test_the_tunnel_village_is_pinned(self):
+        if os.environ.get("UPDATE_GOLDEN"):
+            with open(TUNNEL_GOLDEN, "wb") as kept: kept.write(self.bytes)
+        with open(TUNNEL_GOLDEN, "rb") as kept: golden = kept.read()
+        if golden != self.bytes:
+            self.fail("the importer no longer writes scripts/tests/village-tunnel.route.json as it is kept:\n  "
+                      + "\n  ".join(differences(json.loads(golden), self.route) or ["(the same values, written differently)"])
+                      + "\nmeant? UPDATE_GOLDEN=1 writes the new one")
+
+    def test_the_tunnel_is_where_the_data_put_it(self):
+        self.assertAlmostEqual(self.mouths[0], village.TUNNEL[0], delta=4.5)
+        self.assertAlmostEqual(self.mouths[1], village.TUNNEL[1], delta=4.5)
+        self.assertRegex(self.log, r"tunnel at km 0\.\d\d, [56]\d m: under 1\d\.\d m of ground at most")
+        with open(GOLDEN) as golden: self.assertNotIn("tunnels", json.load(golden))
+
+    def test_the_road_goes_through_and_not_over(self):
+        line, base = self.route["line"], self.route["base"]
+        heights = [y for _, _, y in line]
+        inside = [heights[k] for k in self.inside]
+        # No hump: never more than half a metre over the higher of its ends, and gentle.
+        self.assertLess(max(inside), max(inside[0], inside[-1]) + 0.5)
+        for k in self.inside:
+            self.assertLess(abs(heights[k + 1] - heights[k - 1]) / 8.0, 0.05)
+        # The ridge stands over it, as it was.
+        ground = ground_of(self.route)
+        x, z, y = line[self.inside[len(self.inside) // 2]]
+        self.assertGreater(ground(x, z) - (y + base), village.RIDGE_HIGH - 4.0)
+        self.assertAlmostEqual(ground(x, z), village.ground(x, z) + village.ridge(x, z), delta=0.6)
+
+    def test_no_ground_comes_down_into_it(self):
+        line, base = self.route["line"], self.route["base"]
+        # Away from the mouths, where the game opens the ground: by a square of 2.5 m, or a cell of 10 m of the grid.
+        for fine, away in ((True, 2), (False, 4)):
+            ground = ground_of(self.route, fine)
+            for k in list(self.inside)[away:-away]:
+                (x, z, y), (a, b) = line[k], (line[k - 1], line[k + 1])
+                l = math.hypot(b[0] - a[0], b[1] - a[1])
+                ux, uz = -(b[1] - a[1]) / l, (b[0] - a[0]) / l
+                for across in (-5.0, -2.5, 0.0, 2.5, 5.0):
+                    self.assertGreater(ground(x + ux * across, z + uz * across) - (y + base), 6.5,
+                                       f"the ground over the tunnel at x = {x:.0f}, {across} m across ({'fine' if fine else 'coarse'})")
+
+    def test_what_crosses_the_ridge_stays_on_it(self):
+        # The road that leaves at a shallow angle climbs over the ridge, and is not cut over the tunnel; the
+        # single track crosses over it, not on the level.
+        shallow = [way for way in self.route["roads"] if way["kind"] == ROAD and any(x > 370 and z < -100 for x, z in way["points"])]
+        self.assertTrue(shallow)
+        self.assertNotRegex(self.log, r"under a railway")
+
+    def test_the_rest_is_as_it_was(self):
+        with open(GOLDEN, encoding="utf-8") as kept: golden = json.load(kept)
+        mine, theirs = ground_of(self.route), ground_of(golden)
+        for x in range(-350, 200, 10):
+            for z in (-30.0, -12.0, 12.0, 30.0):
+                self.assertAlmostEqual(mine(x, village.road_z(x) + z), theirs(x, village.road_z(x) + z), delta=0.05)
+        line, gold = self.route["line"], golden["line"]
+        for k in range(0, self.inside[0] - 40):
+            self.assertAlmostEqual(line[k][2] + self.route["base"], gold[k][2] + golden["base"], delta=0.05)
 
 
 class UnderARailway(unittest.TestCase):

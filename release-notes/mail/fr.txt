@@ -1,1 +1,1 @@
-🔧 Corrigé : dans le mode photo, la liste « Focale » était vide à l'ouverture ; elle montre maintenant l'objectif avec lequel la photo sera prise, 28 mm au départ.
+🗺️ Les parcours passent dans les tunnels : là où la route passe sous une colline, elle la traverse sous une voûte de pierre, éclairée jour et nuit, entre deux têtes de tunnel, au lieu de grimper par-dessus ; il n'y pleut pas.

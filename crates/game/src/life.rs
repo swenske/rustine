@@ -1425,6 +1425,7 @@ pub fn by_the_road(
 ) -> bool {
     let beside = route.beside(k);
     !route.on_bridge(k)
+        && !route.in_tunnel(k)
         && line
             .off(p.x, p.y)
             .is_none_or(|(d, ..)| d >= beside.walk.1 + 0.2)

@@ -738,6 +738,9 @@ pub fn terrain_parts(route: &Route, slabs: bool, look: Look) -> (FlatMesh, FlatM
         }
     }
     w.append(sea_beyond(route, look));
+    // At a tunnel's mouth, the ground opens where its portal stands.
+    crate::tunnel::open_the_ground(route, &mut m);
+    crate::tunnel::open_the_ground(route, &mut w);
     (m, w)
 }
 
@@ -1571,9 +1574,10 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
     let kind = |k: usize| route.profiles[k.min(route.profiles.len() - 1)];
     let street = |k: usize| route.street_at(k);
-    // A street has a kerb and a pavement, and a bridge a kerb and a footway
-    // up to its parapet (`bridge::deck`).
-    let walkway = |k: usize| street(k) || route.on_bridge(k);
+    // A street has a kerb and a pavement, a bridge a kerb and a footway
+    // up to its parapet (`bridge::deck`), and a tunnel a kerb and a
+    // walkway up to its wall (`tunnel::tunnels`).
+    let walkway = |k: usize| street(k) || route.on_bridge(k) || route.in_tunnel(k);
     // Where another road opens onto this one, from a point of the line
     // to the next: its mouth takes the place of what lies beside the
     // road and of the edge line (`ways` draws it). So does a track's or
@@ -1705,7 +1709,10 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
             lifts(PAVEMENT_UP_M, -0.1),
             |k, p| again.clear(k, p),
             None,
-            |k| (here(k) && !route.on_bridge(k)).then_some(brighten(pavement, 0.9)),
+            |k| {
+                (here(k) && !route.on_bridge(k) && !route.in_tunnel(k))
+                    .then_some(brighten(pavement, 0.9))
+            },
         );
     }
     // Beyond the shoulders of stones or earth, the road's colour fades on
@@ -1814,7 +1821,10 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         for k in 0..segments {
             let l = (k + 1) % count;
             let banked = |k: usize| {
-                !route.on_bridge(k) && !walled.contains(&(k, side as i8)) && !open(k, side)
+                !route.on_bridge(k)
+                    && !route.in_tunnel(k)
+                    && !walled.contains(&(k, side as i8))
+                    && !open(k, side)
             };
             if !banked(k) || !banked(l) {
                 continue;
@@ -3073,7 +3083,10 @@ pub fn street_lamps(route: &Route) -> (FlatMesh, FlatMesh, Vec<Vec3>) {
     let (grey, last) = (rgb(0x5a5e64), route.line.len() - 1);
     for (n, k) in (0..route.line.len()).step_by(every).enumerate() {
         let side = if n % 2 == 0 { 1.0 } else { -1.0 };
-        if !route.street_at(k) || (k.saturating_sub(2)..=k + 2).any(|at| route.in_mouth(at, side)) {
+        if !route.street_at(k)
+            || route.in_tunnel(k)
+            || (k.saturating_sub(2)..=k + 2).any(|at| route.in_mouth(at, side))
+        {
             continue;
         }
         let (a, b) = (
@@ -4464,6 +4477,7 @@ pub fn fallen_leaves(route: &Route, look: Look) -> FlatMesh {
     for k in 0..route.line.len() {
         if route.surfaces[k] == Surface::Paved
             || route.on_bridge(k)
+            || route.in_tunnel(k)
             || m.triangle_count() >= 2 * FALLEN_MAX
         {
             continue;
@@ -4919,7 +4933,7 @@ impl World {
         };
         let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
         let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
-        let (lamp_posts, lamp_heads, lamp_lights) = street_lamps(route);
+        let (lamp_posts, lamp_heads, mut lamp_lights) = street_lamps(route);
         // Where their light falls, at night.
         let mut window_lights = Vec::new();
         for (windows, from) in [(&lit, EVENING), (&late, LATE)] {
@@ -4928,6 +4942,8 @@ impl World {
         let (ground, water) = terrain_parts(route, slabs, look);
         let water_triangles = water.triangle_count();
         let undergrowth = crate::undergrowth::undergrowth(route, look);
+        let tunnels = crate::tunnel::tunnels(route);
+        lamp_lights.extend(&tunnels.lights);
         let [boulders, fallen, _, flowers, ferns, mushrooms] = undergrowth.counts;
         info!(
             "by the road: {boulders} boulders, {fallen} fallen trunks and stumps, \
@@ -4938,6 +4954,7 @@ impl World {
             ("road", road_in(route, look)),
             ("ways", ways_in(route, look)),
             ("bridges", crate::bridge::bridges(route)),
+            ("tunnels", tunnels.stone),
             ("railways", crate::railway::railways(route)),
             ("cemeteries", crate::cemetery::cemeteries(route)),
             ("walls", crate::wall::walls(route)),
@@ -4962,7 +4979,13 @@ impl World {
         }
         let triangles = whole.triangle_count() + water_triangles;
         let mut glowing = Vec::new();
-        for (lights, from) in [(lit, EVENING), (late, LATE), (lamp_heads, EVENING)] {
+        // A tunnel's lamps are lit day and night.
+        for (lights, from) in [
+            (lit, EVENING),
+            (late, LATE),
+            (lamp_heads, EVENING),
+            (tunnels.lamps, 0.0),
+        ] {
             glowing.extend(lights.tiles(TILE_M).into_iter().map(|tile| (tile, from)));
         }
         Self {
@@ -5192,6 +5215,16 @@ pub mod tests {
     /// that crosses it at x = -250.
     pub fn village() -> Route {
         Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap()
+    }
+
+    /// The same village, but for a ridge fifteen metres high across its
+    /// east end, which its single lane goes through in a tunnel of some
+    /// sixty metres from x = 300 (`scripts/tests`, `build(tunnel=True)`).
+    pub fn through_a_ridge() -> Route {
+        Route::parse(include_str!(
+            "../../../scripts/tests/village-tunnel.route.json"
+        ))
+        .unwrap()
     }
 
     /// A small made-up route: a straight road climbing east across a

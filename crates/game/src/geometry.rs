@@ -105,6 +105,25 @@ impl FlatMesh {
         }
     }
 
+    /// Keeps only the triangles `keep` says yes to, given their corners.
+    pub fn retain(&mut self, keep: impl Fn([Vec3; 3]) -> bool) {
+        let mut kept = 0;
+        for k in (0..self.positions.len()).step_by(3) {
+            let corners = [0, 1, 2].map(|c| Vec3::from_array(self.positions[k + c]));
+            if keep(corners) {
+                for c in 0..3 {
+                    self.positions[kept + c] = self.positions[k + c];
+                    self.normals[kept + c] = self.normals[k + c];
+                    self.colors[kept + c] = self.colors[k + c];
+                }
+                kept += 3;
+            }
+        }
+        self.positions.truncate(kept);
+        self.normals.truncate(kept);
+        self.colors.truncate(kept);
+    }
+
     /// Adds a triangle facing `toward` (a direction).
     pub fn tri_facing(&mut self, a: Vec3, b: Vec3, c: Vec3, toward: Vec3, color: [f32; 4]) {
         if (b - a).cross(c - a).dot(toward) >= 0.0 {

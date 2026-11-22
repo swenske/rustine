@@ -417,7 +417,10 @@ fn road_sign(
     let step = route.step().max(0.5);
     for shift in [0.0f32, 3.0, -3.0, 6.0, -6.0, 10.0, -10.0, 15.0, -15.0] {
         let at = index(k as isize + (shift / step).round() as isize);
-        if (-8..=8).any(|j| route.on_bridge(index(at as isize + j))) {
+        if (-8..=8).any(|j| {
+            let near = index(at as isize + j);
+            route.on_bridge(near) || route.in_tunnel(near)
+        }) {
             continue;
         }
         let beside = route.beside(at);
