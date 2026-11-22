@@ -41,6 +41,24 @@ subtitle = "Sur « {name} »"
 create_account = "Créer un compte"
 forgot = "Mot de passe oublié ?"
 
+[second]
+title = "Vérification en deux étapes"
+subtitle = "Ton compte demande un second facteur"
+code = "Code de ton application, ou un code de récupération"
+trust = "Faire confiance à cet ordinateur (90 jours)"
+lost = "Plus de téléphone ni de codes de récupération ? L'exploitant du serveur peut retirer la vérification de ton compte : tu en seras prévenu par mail."
+expired = "Cette connexion a expiré : redonne ton mot de passe."
+
+[enrol]
+title = "Vérification en deux étapes"
+recommended = "Protège ton compte : active la vérification en deux étapes."
+required_by = "Ce serveur exigera la vérification en deux étapes à partir du {date} : active-la dès maintenant."
+required_now = "Ce serveur exige la vérification en deux étapes : active-la pour continuer."
+how = "Elle s'active sur la page Mon compte du site, avec l'application d'authentification de ton téléphone. Ton mot de passe ne suffit alors plus : il faut aussi un code de l'application."
+open = "Ouvrir Mon compte sur le site"
+later = "Plus tard"
+done = "C'est fait"
+
 [menu]
 hello = "Salut {name} !"
 ride = "Rouler"
@@ -488,6 +506,10 @@ strava_unavailable = "Ce serveur n'a pas d'application chez Strava."
 strava_refused = "Strava n'a pas voulu relier ce compte."
 missing_permission = "Chez Strava, il faut laisser cochée la case qui permet d'ajouter des activités."
 not_linked = "Ce compte n'est pas relié à Strava."
+update_required = "Il faut une version plus récente du jeu pour cela."
+wrong_code = "Ce code n'est pas le bon, ou il a déjà servi."
+mfa_required = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur le site."
+invalid_token = "Cette demande a expiré : recommence."
 
 [trainer]
 subtitle = "La résistance de ton home-trainer, et ses vitesses virtuelles."

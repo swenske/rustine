@@ -317,6 +317,10 @@ pub struct Config {
 }
 
 fn path() -> Option<PathBuf> {
+    // Tests never touch the computer's own configuration.
+    if cfg!(test) {
+        return None;
+    }
     ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("config.json"))
 }
 

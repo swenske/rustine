@@ -8,7 +8,7 @@ use godot::classes::control::SizeFlags;
 use godot::obj::Gd;
 use rustine_game::i18n::t;
 use rustine_game::menus::privacy::Kind;
-use rustine_game::menus::{EXAMPLE_SERVER, Screen};
+use rustine_game::menus::{EXAMPLE_SERVER, Screen, mfa};
 use rustine_game::tr;
 use rustine_net::api::AccountState;
 
@@ -252,6 +252,91 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
         actions,
         Action::Show(Screen::Connect),
     ));
+    b.add_child(&r);
+    panel
+}
+
+/// The second factor of a sign-in: a code of the account's app, or one of
+/// its recovery codes; and whether to trust this computer from now on.
+pub fn second_factor(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(t("second.title"), t("second.subtitle"));
+    let b = &mut panel.body;
+    let (code, trust, ready) = m
+        .second
+        .as_ref()
+        .map_or((String::new(), true, false), |step| {
+            (step.code.clone(), step.trust, step.ready())
+        });
+    input(
+        b,
+        actions,
+        Field::MfaCode,
+        t("second.code"),
+        &code,
+        false,
+        "123456",
+        Some(Action::GiveCode),
+    );
+    b.add_child(&check(
+        t("second.trust"),
+        trust,
+        actions,
+        Action::TrustComputer,
+    ));
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("common.log_in"),
+        ready && !busy,
+        actions,
+        Action::GiveCode,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    muted(b, t("second.lost"));
+    let mut r = row();
+    r.add_child(&link(
+        t("common.back"),
+        18,
+        actions,
+        Action::Show(Screen::Login),
+    ));
+    b.add_child(&r);
+    panel
+}
+
+/// What the server asks of an account without a second factor: it is
+/// added on the website's account page; later, unless the account may do
+/// nothing else.
+pub fn enrol(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(t("enrol.title"), "");
+    let b = &mut panel.body;
+    let restricted = m.enrol.as_ref().is_some_and(|enrol| enrol.restricted);
+    if let Some(enrol) = &m.enrol {
+        b.add_child(&text(&mfa::asked(enrol), 20, TEXT));
+    }
+    muted(b, t("enrol.how"));
+    error(b, &m.error);
+    b.add_child(&primary(
+        t("enrol.open"),
+        true,
+        actions,
+        Action::OpenAccountPage,
+    ));
+    if busy {
+        spinner(b, "");
+    }
+    let mut r = row();
+    if restricted {
+        r.add_child(&button(t("enrol.done"), !busy, actions, Action::EnrolCheck));
+        r.add_child(&link(t("menu.log_out"), 18, actions, Action::LogOut));
+    } else {
+        r.add_child(&button(t("enrol.later"), true, actions, Action::EnrolLater));
+    }
     b.add_child(&r);
     panel
 }

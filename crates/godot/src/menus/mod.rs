@@ -38,6 +38,8 @@ pub enum Field {
     Email,
     Password,
     PasswordAgain,
+    /// The code of a sign-in's second factor.
+    MfaCode,
     Message,
     /// What is typed to look for a rider.
     RiderSearch,
@@ -70,6 +72,15 @@ pub enum Action {
     TryWithoutAccount,
     Show(Screen),
     Login,
+    /// The code typed for a sign-in's second factor; whether to trust
+    /// this computer from now on.
+    GiveCode,
+    TrustComputer(bool),
+    /// A second factor to add: the website's account page, where it is
+    /// added; not now; added, look again.
+    OpenAccountPage,
+    EnrolLater,
+    EnrolCheck,
     Setup,
     Register,
     Resend,

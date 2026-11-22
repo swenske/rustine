@@ -22,6 +22,7 @@ base64 = { workspace = true, optional = true }
 directories.workspace = true
 flate2.workspace = true
 glam.workspace = true
+keyring-core.workspace = true
 minisign-verify.workspace = true
 rustine-hub.workspace = true
 rustine-i18n.workspace = true
@@ -37,6 +38,12 @@ sys-locale.workspace = true
 tracing.workspace = true
 tungstenite.workspace = true
 ureq.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus-secret-service-keyring-store.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store.workspace = true
 
 [dev-dependencies]
 base64.workspace = true

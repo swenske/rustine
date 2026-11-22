@@ -75,6 +75,17 @@ Signing in is versioned (`ServerInfo::sign_in`): games that know it use
 account with a second factor, or that needs one now, telling them to
 update: no older game gets round it.
 
+The game signs in the same way where the server says it can: the
+password, then a code (`Screen::SecondFactor`), the computer trusted
+unless the box is unticked. Its token goes to the system's own store
+(Windows' Credential Manager, a Linux desktop's Secret Service) or,
+where there is none, to `secrets.json` in the game's configuration
+folder, readable by its user only (`crates/game/src/secrets.rs`); a
+demo, a capture or a preview keeps it in memory. It is never in
+`config.json` nor in the log. An app is added on the website's account
+page, which the game opens when the server asks for one
+(`Screen::Enrol`).
+
 What is asked of accounts without a second factor is the operator's
 choice (`--mfa`): offered only, recommended at sign-in (put off a month
 at a time), or required from a day on (`--mfa-deadline`). Before that

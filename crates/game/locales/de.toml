@@ -40,6 +40,24 @@ subtitle = "Auf „{name}“"
 create_account = "Konto anlegen"
 forgot = "Passwort vergessen?"
 
+[second]
+title = "Zwei-Schritt-Verifizierung"
+subtitle = "Dein Konto verlangt einen zweiten Faktor"
+code = "Code deiner App oder ein Wiederherstellungscode"
+trust = "Diesem Computer vertrauen (90 Tage)"
+lost = "Kein Telefon und keine Wiederherstellungscodes mehr? Der Betreiber des Servers kann die Verifizierung von deinem Konto entfernen: Du wirst per E-Mail benachrichtigt."
+expired = "Diese Anmeldung ist abgelaufen: Gib dein Passwort noch einmal ein."
+
+[enrol]
+title = "Zwei-Schritt-Verifizierung"
+recommended = "Schütze dein Konto: Aktiviere die Zwei-Schritt-Verifizierung."
+required_by = "Dieser Server verlangt die Zwei-Schritt-Verifizierung ab dem {date}: Aktiviere sie jetzt."
+required_now = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie, um weiterzumachen."
+how = "Sie wird auf der Seite „Mein Konto“ der Website aktiviert, mit der Authenticator-App deines Telefons. Dein Passwort reicht dann nicht mehr: Zum Einloggen braucht es auch einen Code der App."
+open = "„Mein Konto“ auf der Website öffnen"
+later = "Später"
+done = "Erledigt"
+
 [menu]
 hello = "Hallo {name}!"
 ride = "Fahren"
@@ -487,6 +505,10 @@ strava_unavailable = "Dieser Server hat keine Anwendung bei Strava."
 strava_refused = "Strava wollte dieses Konto nicht verknüpfen."
 missing_permission = "Bei Strava muss das Häkchen gesetzt bleiben, das das Hinzufügen von Aktivitäten erlaubt."
 not_linked = "Dieses Konto ist nicht mit Strava verknüpft."
+update_required = "Dafür braucht es eine neuere Version des Spiels."
+wrong_code = "Dieser Code stimmt nicht, oder er wurde schon benutzt."
+mfa_required = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst auf der Website."
+invalid_token = "Diese Anfrage ist abgelaufen: Fang noch einmal an."
 
 [trainer]
 subtitle = "Der Widerstand deines Rollentrainers und seine virtuellen Gänge."

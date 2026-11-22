@@ -150,6 +150,19 @@ impl Menus {
                 self.error = None;
                 self.screen = Screen::Login;
             }
+            Screen::SecondFactor => {
+                self.error = None;
+                self.second = None;
+                self.screen = Screen::Login;
+            }
+            // Asked to add a second factor: on to the menu, unless the
+            // account may do nothing else.
+            Screen::Enrol => {
+                if !self.enrol.as_ref().is_some_and(|enrol| enrol.restricted) {
+                    self.enrol = None;
+                    self.screen = Screen::Menu;
+                }
+            }
             Screen::Login | Screen::Setup => {
                 self.error = None;
                 self.screen = Screen::Connect;

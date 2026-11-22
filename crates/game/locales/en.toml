@@ -40,6 +40,24 @@ subtitle = "On “{name}”"
 create_account = "Create an account"
 forgot = "Forgot your password?"
 
+[second]
+title = "Two-step verification"
+subtitle = "Your account asks for a second factor"
+code = "Code from your app, or a recovery code"
+trust = "Trust this computer (90 days)"
+lost = "No phone and no recovery codes any more? Whoever runs the server can take verification off your account: you will be told by mail."
+expired = "This login expired: give your password again."
+
+[enrol]
+title = "Two-step verification"
+recommended = "Protect your account: turn on two-step verification."
+required_by = "This server will require two-step verification from {date}: turn it on now."
+required_now = "This server requires two-step verification: turn it on to go on."
+how = "It is turned on on the website's My account page, with the authenticator app on your phone. Your password is then not enough: logging in also takes a code from the app."
+open = "Open My account on the website"
+later = "Later"
+done = "Done"
+
 [menu]
 hello = "Hi {name}!"
 ride = "Ride"
@@ -487,6 +505,10 @@ strava_unavailable = "This server has no application at Strava."
 strava_refused = "Strava would not link this account."
 missing_permission = "At Strava, the box that lets activities be added must stay ticked."
 not_linked = "This account is not linked with Strava."
+update_required = "This needs a newer version of the game."
+wrong_code = "That code is not the right one, or it was already used."
+mfa_required = "This server requires two-step verification: turn it on on the website first."
+invalid_token = "This request expired: start again."
 
 [trainer]
 subtitle = "Your trainer's resistance, and its virtual gears."

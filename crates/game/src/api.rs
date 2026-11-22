@@ -11,6 +11,7 @@ use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStar
 use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::NewReport;
 use rustine_net::fitness::{Decline, Fitness, SetFitness};
+use rustine_net::mfa::{Code, SignIn, SignedIn};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use rustine_net::telemetry::{Consent, Report as TelemetryReport};
@@ -110,6 +111,10 @@ impl ApiError {
                 (Some(ErrorCode::TooSoon), _) => t("error.too_soon").to_string(),
                 (Some(ErrorCode::InvalidAvatar), _) => t("error.invalid_avatar").to_string(),
                 (Some(ErrorCode::InvalidFitness), _) => t("error.invalid_fitness").to_string(),
+                (Some(ErrorCode::UpdateRequired), _) => t("error.update_required").to_string(),
+                (Some(ErrorCode::WrongCode), _) => t("error.wrong_code").to_string(),
+                (Some(ErrorCode::MfaRequired), _) => t("error.mfa_required").to_string(),
+                (Some(ErrorCode::InvalidToken), _) => t("error.invalid_token").to_string(),
                 (Some(ErrorCode::NotFound), _) | (None, 404) => Self::NotRustine.message(),
                 _ => tr!("error.refused", message = message),
             },
@@ -265,6 +270,35 @@ impl Client {
 
     pub fn login(&self, req: &LoginRequest) -> Result<Session, ApiError> {
         self.post("/login", req)
+    }
+
+    /// Signing in, on a server that says `sign_in`: the password, then
+    /// a session or a second factor to give.
+    pub fn sign_in(&self, req: &SignIn) -> Result<SignedIn, ApiError> {
+        self.post("/sign-in", req)
+    }
+
+    /// The second factor of a sign-in.
+    pub fn sign_in_code(&self, req: &Code) -> Result<SignedIn, ApiError> {
+        self.post("/sign-in/code", req)
+    }
+
+    /// "Not now": the server asks no more for a month.
+    pub fn mfa_later(&self, token: &str) -> Result<(), ApiError> {
+        let resp = self
+            .agent
+            .post(&self.url("/me/mfa/later"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .send_empty()
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        match resp.status().as_u16() {
+            200..300 => Ok(()),
+            status => Err(ApiError::Refused {
+                status,
+                code: None,
+                message: String::new(),
+            }),
+        }
     }
 
     pub fn me(&self, token: &str) -> Result<UserInfo, ApiError> {

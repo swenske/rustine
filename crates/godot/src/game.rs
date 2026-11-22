@@ -510,6 +510,11 @@ impl INode3D for RustineGame {
         // A demo rides at once (after the choice of a road where there are
         // routes and none was named); else the menus open on what the
         // remembered server allows.
+        // A demo, a capture or a look at a screen keeps no secret
+        // anywhere but in memory.
+        if self.args.demo || self.args.screenshot.is_some() || self.args.preview.is_some() {
+            rustine_game::secrets::in_memory();
+        }
         if self.args.demo {
             self.chosen = self
                 .args
@@ -1976,6 +1981,11 @@ impl RustineGame {
         let m = &mut self.menus;
         match action {
             Action::Photo(ask) => self.photo_asks.push(ask),
+            Action::Typed(Field::MfaCode, text) => {
+                if let Some(step) = m.second.as_mut() {
+                    step.code = text;
+                }
+            }
             Action::Typed(field, text) => {
                 let slot = match field {
                     Field::Server => &mut m.server,
@@ -1994,6 +2004,8 @@ impl RustineGame {
                     Field::ProfileName => &mut m.profile.display_name,
                     Field::Region => &mut m.profile.region,
                     Field::StravaUrl => &mut m.profile.strava_url,
+                    // Above.
+                    Field::MfaCode => return,
                 };
                 *slot = text;
             }
@@ -2026,6 +2038,23 @@ impl RustineGame {
             Action::Login => {
                 if !m.busy() {
                     m.login();
+                }
+            }
+            Action::GiveCode => {
+                if !m.busy() && m.second.as_ref().is_some_and(|step| step.ready()) {
+                    m.give_code();
+                }
+            }
+            Action::TrustComputer(trust) => {
+                if let Some(step) = m.second.as_mut() {
+                    step.trust = trust;
+                }
+            }
+            Action::OpenAccountPage => open_page(&m.page("/compte")),
+            Action::EnrolLater => m.enrol_later(&self.config),
+            Action::EnrolCheck => {
+                if !m.busy() {
+                    m.enrol_check(&self.config);
                 }
             }
             Action::Setup => m.setup(),

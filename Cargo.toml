@@ -59,6 +59,13 @@ chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["
 hkdf = "0.13.0"
 hmac = "0.13.0"
 zeroize = "1.9.2"
+# The secrets the game keeps for its player (`crates/game`'s
+# `secrets.rs`): in the system's own store, Windows' Credential Manager or
+# the Secret Service of a Linux desktop (over the D-Bus the Bluetooth
+# already takes).
+keyring-core = "1.1.0"
+dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
+windows-native-keyring-store = { version = "1.1.0", default-features = false }
 # Two-step verification: the codes of an authenticator app (RFC 6238),
 # and the QR code that gives it its secret.
 totp-rs = { version = "6.0.0", default-features = false, features = ["alloc"] }

@@ -53,6 +53,7 @@ pub mod roundabout;
 pub mod route;
 pub mod screenshot;
 pub mod season;
+pub mod secrets;
 pub mod shared_routes;
 pub mod smoke;
 pub mod telemetry;

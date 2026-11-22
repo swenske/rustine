@@ -11,6 +11,7 @@ pub mod boards;
 pub mod feedback;
 pub mod fitness;
 pub mod locker;
+pub mod mfa;
 pub mod people;
 pub mod privacy;
 pub mod profile;
@@ -27,11 +28,12 @@ use std::sync::mpsc;
 
 use rustine_net::activity::{ActivityDetail, ActivitySummary};
 use rustine_net::api::{
-    AccountState, AccountStatus, LoginRequest, Registration, ServerInfo, Session, SetupRequest,
-    UserInfo,
+    AccountState, AccountStatus, ErrorCode, LoginRequest, Registration, ServerInfo, Session,
+    SetupRequest, UserInfo,
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{Instance, validate_url};
+use rustine_net::mfa::{Code, Enrol, Policy, SignIn, SignedIn};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::social::{self, Bravos, Circle, FeedRide};
 use rustine_net::version::Version;
@@ -42,6 +44,7 @@ use crate::config::Config;
 use crate::i18n::{self, t};
 use crate::recorder::Recorder;
 use crate::route::Found;
+use crate::secrets;
 use crate::tr;
 use crate::update::Updater;
 
@@ -64,6 +67,10 @@ pub enum Screen {
     Connect,
     Setup,
     Login,
+    /// The second factor of a sign-in (`mfa.rs`).
+    SecondFactor,
+    /// What the server asks of an account without a second factor.
+    Enrol,
     /// Asking for an account.
     Register,
     /// Where an account that cannot log in yet stands.
@@ -109,6 +116,10 @@ pub struct Loading {
 pub enum Reply {
     Server(String, Result<ServerInfo, ApiError>),
     Session(Result<Session, ApiError>),
+    /// A step of signing in, for the account of this user name.
+    SignedIn(String, Result<SignedIn, ApiError>),
+    /// Something done that says nothing back.
+    Nothing,
     Me(Result<UserInfo, ApiError>),
     LoggedOut,
     /// An account was asked for.
@@ -211,6 +222,10 @@ pub struct Menus {
     pub country: Option<String>,
     /// Where the account stands, when it cannot log in yet.
     pub account_state: Option<AccountState>,
+    /// A sign-in waiting for its second factor.
+    pub second: Option<mfa::SecondStep>,
+    /// What the server asks of the account, without a second factor.
+    pub enrol: Option<Enrol>,
     /// Accounts waiting for this administrator.
     pub requests: usize,
     /// The instances to choose from, once the directory answered.
@@ -339,14 +354,77 @@ impl Menus {
         self.check_server();
     }
 
-    /// Logs in with what was typed.
+    /// Logs in with what was typed: on a server that knows two-step
+    /// verification, the password first, with the token this computer
+    /// was trusted with, if any; else as games always did.
     pub fn login(&mut self) {
         let server = self.server.clone();
-        let req = LoginRequest {
-            username: self.username.trim().to_lowercase(),
-            password: self.password.clone(),
+        let username = self.username.trim().to_lowercase();
+        let password = self.password.clone();
+        let signs_in = self
+            .server_info
+            .as_ref()
+            .is_some_and(|info| info.sign_in >= 1);
+        if !signs_in {
+            let req = LoginRequest { username, password };
+            self.run(move || Reply::Session(Client::new(&server).login(&req)));
+            return;
+        }
+        self.run(move || {
+            let trusted = secrets::get(&secrets::device_key(&normalize_server(&server), &username));
+            let req = SignIn {
+                username: username.clone(),
+                password,
+                device: mfa::computer_name(),
+                trusted,
+                client: Some(env!("CARGO_PKG_VERSION").to_string()),
+            };
+            Reply::SignedIn(username, Client::new(&server).sign_in(&req))
+        });
+    }
+
+    /// Gives the code typed for the sign-in that waits for one.
+    pub fn give_code(&mut self) {
+        let Some(step) = self.second.as_ref() else {
+            return;
         };
-        self.run(move || Reply::Session(Client::new(&server).login(&req)));
+        let server = self.server.clone();
+        let username = step.username.clone();
+        let req = Code {
+            challenge: step.challenge.clone(),
+            code: step.code.trim().to_string(),
+            remember: step.trust,
+        };
+        self.run(move || Reply::SignedIn(username, Client::new(&server).sign_in_code(&req)));
+    }
+
+    /// "Later": a recommendation is not made again for a month; what is
+    /// required before a day is asked again at the next sign-in.
+    pub fn enrol_later(&mut self, config: &Config) {
+        let recommended = self
+            .enrol
+            .as_ref()
+            .is_some_and(|enrol| enrol.policy == Policy::Recommended);
+        if let (true, Some(token)) = (recommended, config.token.clone()) {
+            let server = self.server.clone();
+            self.run_quietly(move || {
+                if let Err(e) = Client::new(&server).mfa_later(&token) {
+                    warn!("mfa: not put off: {}", e.message());
+                }
+                Reply::Nothing
+            });
+        }
+        self.enrol = None;
+        self.screen = Screen::Menu;
+    }
+
+    /// Back from the website, where a second factor was perhaps added:
+    /// what the account is now.
+    pub fn enrol_check(&mut self, config: &Config) {
+        if let Some(token) = config.token.clone() {
+            let server = self.server.clone();
+            self.run(move || Reply::Me(Client::new(&server).me(&token)));
+        }
     }
 
     /// Makes the first account, the administrator's, with the setup code.
@@ -642,6 +720,28 @@ impl Menus {
         self.fetch_fitness(token.clone(), false);
     }
 
+    /// A session opened: the account's menu, and what comes with it.
+    fn opened(&mut self, session: Session, config: &mut Config, recorder: &Recorder) {
+        config.token = Some(session.token.clone());
+        config.username = Some(session.user.username.clone());
+        let _ = config.save();
+        let is_admin = session.user.is_admin;
+        wear(config, &session.user);
+        self.forget_session();
+        self.country = session.user.country.clone();
+        self.user = Some(session.user);
+        self.password.clear();
+        self.password_again.clear();
+        self.code.clear();
+        self.message.clear();
+        self.account_state = None;
+        self.screen = Screen::Menu;
+        self.rides_of_the_session(config, recorder);
+        if is_admin {
+            self.count_requests(session.token);
+        }
+    }
+
     /// What an answer of the server leads to.
     pub fn answer(
         &mut self,
@@ -694,26 +794,54 @@ impl Menus {
                 // The address can still be typed.
                 warn!("directory: {}", e.message());
             }
-            Reply::Session(Ok(session)) => {
-                config.token = Some(session.token.clone());
-                config.username = Some(session.user.username.clone());
-                let _ = config.save();
-                let is_admin = session.user.is_admin;
-                wear(config, &session.user);
-                self.forget_session();
-                self.country = session.user.country.clone();
-                self.user = Some(session.user);
-                self.password.clear();
-                self.password_again.clear();
-                self.code.clear();
-                self.message.clear();
-                self.account_state = None;
-                self.screen = Screen::Menu;
-                self.rides_of_the_session(config, recorder);
-                if is_admin {
-                    self.count_requests(session.token);
+            Reply::Session(Ok(session)) => self.opened(session, config, recorder),
+            Reply::SignedIn(username, Ok(SignedIn::Session(session))) => {
+                if let Some(grant) = session.trusted.clone() {
+                    // Off the thread that draws: the system's store may
+                    // take a moment.
+                    let key = secrets::device_key(&normalize_server(&self.server), &username);
+                    std::thread::spawn(move || secrets::set(&key, &grant.token));
+                }
+                self.second = None;
+                let enrol = session.enrol.clone();
+                self.opened(*session, config, recorder);
+                if let Some(enrol) = enrol {
+                    self.enrol = Some(enrol);
+                    self.screen = Screen::Enrol;
                 }
             }
+            Reply::SignedIn(username, Ok(SignedIn::SecondFactor(challenge))) => {
+                self.password.clear();
+                self.second = Some(mfa::SecondStep::new(challenge.challenge, username));
+                self.screen = Screen::SecondFactor;
+            }
+            Reply::SignedIn(_, Err(e)) if self.screen == Screen::SecondFactor => {
+                if matches!(
+                    e,
+                    ApiError::Refused {
+                        code: Some(ErrorCode::InvalidToken),
+                        ..
+                    }
+                ) {
+                    // Too old, or tried too often: the password again.
+                    self.second = None;
+                    self.screen = Screen::Login;
+                    self.error = Some(t("second.expired").to_string());
+                } else {
+                    if let Some(step) = self.second.as_mut() {
+                        step.code.clear();
+                    }
+                    self.error = Some(e.message());
+                }
+            }
+            Reply::SignedIn(_, Err(e)) => match e.account_state() {
+                Some(state) => {
+                    self.account_state = Some(state);
+                    self.screen = Screen::Account;
+                }
+                None => self.error = Some(e.message()),
+            },
+            Reply::Nothing => {}
             Reply::Session(Err(e)) => match e.account_state() {
                 // The password is right: say where the account stands
                 // rather than refuse.
@@ -728,11 +856,20 @@ impl Menus {
                 wear(config, &user);
                 self.forget_session();
                 self.country = user.country.clone();
+                // An account the server holds to adding a second factor
+                // can do nothing else: it is asked to.
+                self.enrol = user.enrol.clone().filter(|enrol| enrol.restricted);
+                self.screen = if self.enrol.is_some() {
+                    Screen::Enrol
+                } else {
+                    Screen::Menu
+                };
                 self.user = Some(user);
-                self.screen = Screen::Menu;
-                self.rides_of_the_session(config, recorder);
-                if let Some(token) = config.token.clone().filter(|_| is_admin) {
-                    self.count_requests(token);
+                if self.enrol.is_none() {
+                    self.rides_of_the_session(config, recorder);
+                    if let Some(token) = config.token.clone().filter(|_| is_admin) {
+                        self.count_requests(token);
+                    }
                 }
             }
             Reply::Registered(Ok(status)) => {
@@ -899,7 +1036,8 @@ impl Menus {
 /// `community` (a community route), `community-empty`, `propose` (a track
 /// to propose), `privacy` (what the game may tell), `fitness` (the FTP and
 /// the heart), `fitness-offer` (a rise offered after a ride),
-/// `fitness-tested` (what a test said).
+/// `fitness-tested` (what a test said), `second-factor` (a sign-in's
+/// code), `enrol` and `enrol-required` (a second factor asked for).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -1162,6 +1300,32 @@ impl Menus {
                     }));
                     self.feedback.details = true;
                 }
+            }
+            "second-factor" => {
+                self.server = EXAMPLE_SERVER.to_string();
+                self.second = Some(mfa::SecondStep::new("c".into(), "lea".into()));
+                self.screen = Screen::SecondFactor;
+            }
+            "enrol" | "enrol-required" => {
+                self.server = EXAMPLE_SERVER.to_string();
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.enrol = Some(if screen == "enrol" {
+                    Enrol {
+                        policy: Policy::Recommended,
+                        deadline: None,
+                        restricted: false,
+                    }
+                } else {
+                    Enrol {
+                        policy: Policy::Required,
+                        deadline: Some(1_801_353_600),
+                        restricted: true,
+                    }
+                });
+                self.screen = Screen::Enrol;
             }
             "directory" => {
                 let instance = |handle: &str, name: &str, description: &str| Instance {
