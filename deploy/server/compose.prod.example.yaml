@@ -50,6 +50,10 @@ services:
       # it keeps a directory of instances (/annuaire).
       # RUSTINE_HANDLE: example
       # RUSTINE_DIRECTORY: "true"
+      # The key the directory signs its list with, made once by
+      # `rustine-server directory-key /data/keys/directory.key`, which prints
+      # its public key: the one games are built with (RUSTINE_DIRECTORY_KEYS).
+      # RUSTINE_DIRECTORY_KEY: /data/keys/directory.key
       # This server's own application at Strava, so that players can have
       # their rides sent there (docs/strava.md). Both come from a .env file
       # next to this one, readable by you alone: the secret has no place

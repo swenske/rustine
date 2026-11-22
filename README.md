@@ -148,6 +148,19 @@ and those its players propose and its administrators accept. A game built
 with `RUSTINE_DIRECTORY_URL` offers that list instead of asking for an
 address.
 
+Every server has an identity, an Ed25519 key it makes at its first start
+(`data/keys/instance.key`: back it up), and proves it to the games that
+reach it by signing a challenge they draw (`rustine_net::identity`).
+`rustine-server identity` prints it, with the listing to give a
+directory so that it lists the server with its key; `identity rotate`
+replaces it, the old key signing the new. A directory signs each entry
+and its list with a key of its own (`--directory-key FILE`, made by
+`rustine-server directory-key FILE`, which prints the public key games
+are built with, `RUSTINE_DIRECTORY_KEYS`); its administrators can revoke
+an instance's key. A game says whether a server is the directory's, not
+in it (usable, said so), or not who it should be (a warning, before
+anything of the player's is sent): [docs/security.md](docs/security.md).
+
 With an application of its own at Strava (`--strava-client-id`,
 `--strava-client-secret`), the server lets its players link their Strava
 account and sends their rides there: [docs/strava.md](docs/strava.md).

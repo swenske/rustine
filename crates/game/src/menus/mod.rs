@@ -10,6 +10,7 @@ pub mod account;
 pub mod boards;
 pub mod feedback;
 pub mod fitness;
+pub mod identity;
 pub mod locker;
 pub mod mfa;
 pub mod people;
@@ -33,6 +34,7 @@ use rustine_net::api::{
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{Instance, validate_url};
+use rustine_net::identity::{DirectoryList, Standing};
 use rustine_net::mfa::{BrowserApproval, Code, Enrol, Policy, SignIn, SignedIn};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::social::{self, Bravos, Circle, FeedRide};
@@ -67,6 +69,8 @@ pub enum Screen {
     Connect,
     Setup,
     Login,
+    /// A server that did not prove who it should be (`identity.rs`).
+    Identity,
     /// The second factor of a sign-in (`mfa.rs`).
     SecondFactor,
     /// What the server asks of an account without a second factor.
@@ -114,7 +118,7 @@ pub struct Loading {
 
 /// Answers from background calls.
 pub enum Reply {
-    Server(String, Result<ServerInfo, ApiError>),
+    Server(String, Result<Box<identity::Reached>, ApiError>),
     Session(Result<Session, ApiError>),
     /// A step of signing in, for the account of this user name.
     SignedIn(String, Result<SignedIn, ApiError>),
@@ -130,8 +134,8 @@ pub enum Reply {
     Resent(Result<(), ApiError>),
     /// How many accounts wait for this administrator.
     Requests(Result<usize, ApiError>),
-    /// The instances the directory lists.
-    Directory(Result<Vec<Instance>, ApiError>),
+    /// The instances the directory lists, and its list as it signed it.
+    Directory(Result<(Vec<Instance>, Option<DirectoryList>), ApiError>),
     /// The rider's colours were saved with the account.
     Profile(Result<UserInfo, ApiError>),
     /// The rider's latest rides.
@@ -224,6 +228,12 @@ pub struct Menus {
     pub country: Option<String>,
     /// Where the account stands, when it cannot log in yet.
     pub account_state: Option<AccountState>,
+    /// What the game made of the server, once it answered.
+    pub standing: Option<Standing>,
+    /// The directory's list, as it signed it.
+    pub signed: Option<DirectoryList>,
+    /// The key the server proved, until the player decides about it.
+    held_key: Option<String>,
     /// A sign-in waiting for its second factor.
     pub second: Option<mfa::SecondStep>,
     /// What the server asks of the account, without a second factor.
@@ -335,9 +345,10 @@ impl Menus {
     /// Asks the server typed or picked who it is.
     pub fn check_server(&mut self) {
         let server = self.server.clone();
+        self.standing = None;
         self.run(move || {
-            let info = Client::new(&server).server_info();
-            Reply::Server(server, info)
+            let reached = identity::reach(&server).map(Box::new);
+            Reply::Server(server, reached)
         });
     }
 
@@ -345,7 +356,7 @@ impl Menus {
     pub fn ask_directory(&mut self) {
         if let Some(directory) = DIRECTORY.filter(|_| !self.directory_asked && !self.busy()) {
             self.directory_asked = true;
-            self.run(move || Reply::Directory(Client::new(directory).directory()));
+            self.run(move || Reply::Directory(identity::read_directory(directory)));
         }
     }
 
@@ -722,6 +733,23 @@ impl Menus {
         self.fetch_fitness(token.clone(), false);
     }
 
+    /// On with the server that answered: its first account, the session
+    /// remembered, or the login.
+    pub(super) fn proceed(&mut self, config: &Config) {
+        let initialized = self
+            .server_info
+            .as_ref()
+            .is_some_and(|info| info.initialized);
+        if !initialized {
+            self.screen = Screen::Setup;
+        } else if let Some(token) = config.token.clone() {
+            let server = self.server.clone();
+            self.run(move || Reply::Me(Client::new(&server).me(&token)));
+        } else {
+            self.screen = Screen::Login;
+        }
+    }
+
     /// A session opened: the account's menu, and what comes with it.
     fn opened(&mut self, session: Session, config: &mut Config, recorder: &Recorder) {
         config.token = Some(session.token.clone());
@@ -753,20 +781,27 @@ impl Menus {
         updater: &mut Updater,
     ) {
         match reply {
-            Reply::Server(server, Ok(info)) => {
+            Reply::Server(server, Ok(reached)) => {
                 // A session belongs to the server that gave it: never show
                 // its token to another one.
                 if config.server.as_deref() != Some(server.as_str()) {
                     config.token = None;
                 }
                 config.server = Some(server.clone());
+                let goes_on = self.judge_server(&server, &reached);
+                let info = reached.info;
                 // Its short name: the directory's word for it, else its
                 // own.
-                config.handle = self.picked.take().or_else(|| info.handle.clone());
+                config.handle = match &self.standing {
+                    Some(Standing::Official { handle } | Standing::Listed { handle }) => {
+                        Some(handle.clone())
+                    }
+                    _ => self.picked.take().or_else(|| info.handle.clone()),
+                };
+                self.picked = None;
                 let _ = config.save();
                 let ours = env!("CARGO_PKG_VERSION");
                 let needed = newer_game_needed(&info, ours);
-                let initialized = info.initialized;
                 self.server_info = Some(info);
                 if let Some(needed) = needed {
                     self.error = Some(tr!("connect.too_old", ours = ours, needed = needed));
@@ -774,12 +809,11 @@ impl Menus {
                     // An update that was put off is what this server asks
                     // for.
                     updater.require(needed);
-                } else if !initialized {
-                    self.screen = Screen::Setup;
-                } else if let Some(token) = config.token.clone() {
-                    self.run(move || Reply::Me(Client::new(&server).me(&token)));
+                } else if goes_on {
+                    self.proceed(config);
                 } else {
-                    self.screen = Screen::Login;
+                    // Nothing of the player's goes to it before they say.
+                    self.screen = Screen::Identity;
                 }
             }
             Reply::Server(_, Err(e)) => {
@@ -789,8 +823,9 @@ impl Menus {
             }
             Reply::Profile(Ok(user)) => self.profile_saved(user),
             Reply::Profile(Err(e)) => self.error = Some(e.message()),
-            Reply::Directory(Ok(instances)) => {
+            Reply::Directory(Ok((instances, signed))) => {
                 self.directory = usable(instances);
+                self.signed = signed;
             }
             Reply::Directory(Err(e)) => {
                 // The address can still be typed.
@@ -1055,7 +1090,9 @@ impl Menus {
 /// the heart), `fitness-offer` (a rise offered after a ride),
 /// `fitness-tested` (what a test said), `second-factor` (a sign-in's
 /// code), `second-factor-key` (a security key in the browser), `enrol`
-/// and `enrol-required` (a second factor asked for).
+/// and `enrol-required` (a second factor asked for), `identity-changed`
+/// and `identity-impostor` (a server that does not prove who it should
+/// be).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -1333,6 +1370,15 @@ impl Menus {
                     });
                 }
             }
+            "identity-changed" | "identity-impostor" => {
+                self.server = EXAMPLE_SERVER.to_string();
+                self.standing = Some(if screen == "identity-changed" {
+                    Standing::KeyChanged
+                } else {
+                    Standing::Impostor
+                });
+                self.screen = Screen::Identity;
+            }
             "enrol" | "enrol-required" => {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.user = serde_json::from_str(
@@ -1360,6 +1406,7 @@ impl Menus {
                     name: name.to_string(),
                     url: format!("https://{handle}.example.org"),
                     description: description.to_string(),
+                    ..Instance::default()
                 };
                 self.directory = vec![
                     instance("rustine", "Rustine", "Le serveur du projet."),

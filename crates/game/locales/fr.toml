@@ -41,6 +41,18 @@ subtitle = "Sur « {name} »"
 create_account = "Créer un compte"
 forgot = "Mot de passe oublié ?"
 
+[identity]
+official = "✓ Serveur officiel de l'annuaire : @{handle}"
+unofficial = "Serveur non officiel : il n'est pas dans l'annuaire de Rustine. Ne t'y connecte que si tu sais qui le tient."
+unverified = "Ce serveur ne prouve pas qui il est (une version ancienne) : ne t'y connecte que si tu sais qui le tient."
+impostor_title = "Ce serveur n'est pas celui qu'il dit"
+impostor_text = "L'annuaire de Rustine connaît cette adresse, mais le serveur qui répond ne prouve pas être celui qu'il liste. Quelqu'un se fait peut-être passer pour lui : rien ne lui a été envoyé, ni ton mot de passe, ni ta session."
+changed_title = "L'identité de ce serveur a changé"
+changed_text = "Ce serveur ne prouve plus être celui que tu as rencontré la dernière fois : sa clé a changé, et l'ancienne ne l'a pas annoncé. Son exploitant l'a peut-être remplacée, ou quelqu'un se fait passer pour lui : rien ne lui a été envoyé. Demande à son exploitant avant de continuer."
+leave = "Ne pas continuer"
+go_on = "Continuer quand même"
+trust_new = "Je sais qu'elle a changé : continuer"
+
 [second]
 title = "Vérification en deux étapes"
 subtitle = "Ton compte demande un second facteur"

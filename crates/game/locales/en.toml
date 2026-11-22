@@ -40,6 +40,18 @@ subtitle = "On “{name}”"
 create_account = "Create an account"
 forgot = "Forgot your password?"
 
+[identity]
+official = "✓ Official server of the directory: @{handle}"
+unofficial = "Unofficial server: it is not in Rustine's directory. Only log in if you know who runs it."
+unverified = "This server does not prove who it is (an older version): only log in if you know who runs it."
+impostor_title = "This server is not who it says"
+impostor_text = "Rustine's directory knows this address, but the server that answers does not prove to be the one it lists. Someone may be passing for it: nothing was sent to it, neither your password nor your session."
+changed_title = "This server's identity changed"
+changed_text = "This server no longer proves to be the one you met last time: its key changed, and the old one did not announce it. Whoever runs it may have replaced it, or someone may be passing for it: nothing was sent to it. Ask whoever runs it before going on."
+leave = "Do not go on"
+go_on = "Go on anyway"
+trust_new = "I know it changed: go on"
+
 [second]
 title = "Two-step verification"
 subtitle = "Your account asks for a second factor"

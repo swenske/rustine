@@ -1,12 +1,16 @@
 //! What the server says about itself.
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Query, State};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rustine_net::api::ErrorCode;
 use rustine_net::api::{ServerInfo, ServerStats};
+use rustine_net::identity::{CHALLENGE_LEN, InstanceProof};
 
 use crate::db;
-use crate::error::ApiResult;
-use crate::extract::Auth;
+use crate::error::{ApiError, ApiResult};
+use crate::extract::{Auth, ClientIp};
 use crate::state::AppState;
 
 /// What all the members rode, added up, for a member.
@@ -43,6 +47,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
             deadline: settings.mfa.deadline,
             passkeys: state.passkeys().is_some(),
         }),
+        identity: settings.public_url.is_some(),
     }))
 }
 
@@ -80,4 +85,43 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(parse::<ErrorBody>(err).code, Some(ErrorCode::NotFound));
     }
+}
+
+#[derive(serde::Deserialize)]
+pub struct Asked {
+    challenge: String,
+}
+
+/// Who this server is: its key, proven by signing the challenge a game
+/// drew, with the keys it had before. Only for a server that says where
+/// it is reached.
+pub async fn identity(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Query(asked): Query<Asked>,
+) -> ApiResult<Json<InstanceProof>> {
+    state.limit("identity", &ip.to_string(), 120, 600)?;
+    let site = state
+        .settings()
+        .public_url
+        .clone()
+        .ok_or_else(ApiError::not_found)?;
+    let challenge = URL_SAFE_NO_PAD
+        .decode(asked.challenge.trim())
+        .ok()
+        .filter(|c| c.len() == CHALLENGE_LEN)
+        .ok_or_else(|| {
+            ApiError::bad_request(
+                ErrorCode::InvalidToken,
+                "a challenge is 32 bytes, base64url",
+            )
+        })?;
+    let mut proof = state.keys().instance().prove(
+        &site.to_ascii_lowercase(),
+        state.settings().handle.as_deref(),
+        &challenge,
+        db::now(),
+    );
+    proof.rotations = db::rotations(&state.db())?;
+    Ok(Json(proof))
 }

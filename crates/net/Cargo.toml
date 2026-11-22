@@ -9,12 +9,12 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+base64.workspace = true
+ring.workspace = true
 rustine-proto.workspace = true
 serde.workspace = true
-sha2.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

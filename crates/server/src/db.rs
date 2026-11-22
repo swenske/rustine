@@ -13,6 +13,7 @@ use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, Report, ReportKind};
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
+use rustine_net::identity::Rotation;
 use rustine_net::mfa::{self, DeviceKind};
 use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
 use rustine_net::security::{self, Actor, Event, EventKind};
@@ -477,6 +478,23 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sign_ins ADD COLUMN approval_attempts INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE sign_ins ADD COLUMN approved_at INTEGER;
     ALTER TABLE sign_ins ADD COLUMN remember INTEGER NOT NULL DEFAULT 0;
+",
+    // Who a server is (`rustine_net::identity`): the keys it had, each
+    // signing the next; a directory's entries with their instance's key,
+    // and the keys it revoked.
+    r"
+    CREATE TABLE identity_rotations (
+        id        INTEGER PRIMARY KEY,
+        from_key  TEXT NOT NULL,
+        to_key    TEXT NOT NULL,
+        at        INTEGER NOT NULL,
+        signature TEXT NOT NULL
+    );
+    ALTER TABLE directory_instances ADD COLUMN key TEXT;
+    CREATE TABLE directory_revoked (
+        key TEXT PRIMARY KEY,
+        at  INTEGER NOT NULL
+    );
 ",
 ];
 
@@ -2364,7 +2382,7 @@ fn listing_state_str(state: ListingState) -> &'static str {
 }
 
 const LISTING_COLUMNS: &str =
-    "d.id, d.handle, d.name, d.url, d.description, d.state, u.username, d.created_at";
+    "d.id, d.handle, d.name, d.url, d.description, d.state, u.username, d.created_at, d.key";
 
 fn listing_from(row: &Row<'_>) -> rusqlite::Result<Listing> {
     let state = match row.get::<_, String>(5)?.as_str() {
@@ -2380,6 +2398,8 @@ fn listing_from(row: &Row<'_>) -> rusqlite::Result<Listing> {
             name: row.get(2)?,
             url: row.get(3)?,
             description: row.get(4)?,
+            key: row.get(8)?,
+            listing: None,
         },
         state,
         proposed_by: row.get(6)?,
@@ -2437,32 +2457,91 @@ pub fn pending_listings_of(conn: &Connection, owner_id: i64) -> Result<i64> {
 /// Records an instance proposed by a user: it waits for an administrator.
 pub fn propose_instance(conn: &Connection, instance: &Instance, owner_id: i64) -> Result<i64> {
     conn.execute(
-        "INSERT INTO directory_instances (handle, name, url, description, owner_id, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+        "INSERT INTO directory_instances (handle, name, url, description, owner_id, state, created_at, key)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
         params![
             instance.handle,
             instance.name,
             instance.url,
             instance.description,
             owner_id,
-            now()
+            now(),
+            instance.key
         ],
     )?;
     Ok(conn.last_insert_rowid())
 }
 
+/// The key an entry of the directory is listed with; none, its address.
+pub fn set_listing_key(conn: &Connection, id: i64, key: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE directory_instances SET key = ?2 WHERE id = ?1",
+        params![id, key],
+    )?;
+    Ok(())
+}
+
+/// The directory revokes `key`: games refuse a server proving it.
+pub fn revoke_key(conn: &Connection, key: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO directory_revoked (key, at) VALUES (?1, ?2)",
+        params![key, now],
+    )?;
+    conn.execute(
+        "UPDATE directory_instances SET key = NULL WHERE key = ?1",
+        [key],
+    )?;
+    Ok(())
+}
+
+pub fn revoked_keys(conn: &Connection) -> Result<Vec<String>> {
+    let mut query = conn.prepare("SELECT key FROM directory_revoked ORDER BY at, key")?;
+    let keys = query
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(keys)
+}
+
+/// This server's identity gave way to another.
+pub fn add_rotation(conn: &Connection, rotation: &Rotation) -> Result<()> {
+    conn.execute(
+        "INSERT INTO identity_rotations (from_key, to_key, at, signature) VALUES (?1, ?2, ?3, ?4)",
+        params![rotation.from, rotation.to, rotation.at, rotation.signature],
+    )?;
+    Ok(())
+}
+
+/// The keys this server had, each signing the next, the oldest first.
+pub fn rotations(conn: &Connection) -> Result<Vec<Rotation>> {
+    let mut query =
+        conn.prepare("SELECT from_key, to_key, at, signature FROM identity_rotations ORDER BY id")?;
+    let rotations = query
+        .query_map([], |row| {
+            Ok(Rotation {
+                from: row.get(0)?,
+                to: row.get(1)?,
+                at: row.get(2)?,
+                signature: row.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rotations)
+}
+
 /// Lists the server's own instance, or brings its entry up to date.
 pub fn list_own_instance(conn: &Connection, instance: &Instance) -> Result<()> {
     conn.execute(
-        "INSERT INTO directory_instances (handle, name, url, description, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, 'listed', ?5)
-         ON CONFLICT(handle) DO UPDATE SET name = ?2, url = ?3, description = ?4, state = 'listed'",
+        "INSERT INTO directory_instances (handle, name, url, description, state, created_at, key)
+         VALUES (?1, ?2, ?3, ?4, 'listed', ?5, ?6)
+         ON CONFLICT(handle) DO UPDATE SET name = ?2, url = ?3, description = ?4, state = 'listed',
+             key = ?6",
         params![
             instance.handle,
             instance.name,
             instance.url,
             instance.description,
-            now()
+            now(),
+            instance.key
         ],
     )
     .with_context(|| format!("cannot list this server as @{}", instance.handle))?;

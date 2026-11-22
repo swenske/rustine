@@ -2925,6 +2925,7 @@ dependencies = [
  "dbus-secret-service-keyring-store",
  "directories",
  "flate2",
+ "getrandom 0.4.3",
  "glam 0.33.12",
  "keyring-core",
  "minisign-verify",
@@ -2986,6 +2987,8 @@ dependencies = [
 name = "rustine-net"
 version = "0.57.0"
 dependencies = [
+ "base64 0.23.1",
+ "ring",
  "rustine-proto",
  "serde",
  "serde_json",

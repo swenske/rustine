@@ -41,6 +41,26 @@ pub enum Command {
     /// them and their recovery codes: they are told by mail at once, and
     /// can keep them until then. Needs an SMTP server.
     MfaReset { username: String },
+    /// This server's identity: its key, and what a directory is given to
+    /// list it with that key (needs --public-url and --handle).
+    Identity {
+        #[command(subcommand)]
+        action: Option<IdentityAction>,
+    },
+    /// Make the key a directory signs its list with, at FILE (kept there,
+    /// out of the database), or read it, and print its public key: the
+    /// one games are built with (RUSTINE_DIRECTORY_KEYS).
+    DirectoryKey { file: PathBuf },
+}
+
+#[derive(Subcommand)]
+pub enum IdentityAction {
+    /// Print the key and the listing (what `identity` alone does).
+    Show,
+    /// Replace the key with a new one, which the old one signs: games that
+    /// met the server follow; a directory has to be given the new
+    /// listing. The server must not be running.
+    Rotate,
 }
 
 /// What is asked of the accounts without a second factor.
@@ -154,6 +174,11 @@ pub struct Options {
     /// needs a second factor. Until then it is asked for at each sign-in.
     #[arg(long, env = "RUSTINE_MFA_DEADLINE", global = true)]
     pub mfa_deadline: Option<String>,
+    /// With --directory: the file of the key its list is signed with (see
+    /// `rustine-server directory-key`). Without it, the list is not
+    /// signed.
+    #[arg(long, env = "RUSTINE_DIRECTORY_KEY", global = true)]
+    pub directory_key: Option<PathBuf>,
     /// The short name of this instance, as in lea@rustine: lowercase
     /// letters, digits, ".", "_" and "-".
     #[arg(long, env = "RUSTINE_HANDLE", global = true)]

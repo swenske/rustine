@@ -125,6 +125,52 @@ cannot be read again: the server refuses to start without it once the
 database holds anything sealed with it. Back it up with the data, apart
 from the database's copies.
 
+## Who a server is
+
+Every server has an identity: an Ed25519 key it makes at its first start
+(`data/keys/instance.key`, readable by its user only; back it up, lost,
+the server is another one to the games that met it). It is the key
+federation will sign the messages between servers with too; the keys
+that sign the game's updates (minisign) and a directory's list are
+others. Every signature says what it is for (`rustine/<purpose>/v1`),
+then each field with its length (`rustine_net::identity`).
+
+- **Proof.** A game reaching a server draws 32 random bytes and asks it to
+  sign them with its address, its handle and the time
+  (`GET /api/v1/identity?challenge=`): a recorded answer serves nobody
+  else. With the proof come the server's earlier keys, each signing the
+  next (`rustine-server identity rotate`).
+- **The directory.** A directory (`--directory`) signs each instance it
+  lists (handle, address, key, until when: 90 days) and its whole list
+  (a week, with the keys it revoked) with a key of its own
+  (`--directory-key`), never fetching an instance's address: an instance
+  is listed with its key from the listing its server prints and signs
+  (`rustine-server identity`), pasted in the proposal. Games carry the
+  directory's public keys (`RUSTINE_DIRECTORY_KEYS`: one in use, one put
+  aside), check the list before reading it, and leave out what it did
+  not vouch for.
+- **What a game makes of it** (`judge`). At an address the directory
+  lists with a key, the server must prove that key, or one it rotated to
+  from it: it is official. Not listed (an address typed, a server on a
+  local network), it is unofficial, said on the login screen, and its
+  key is remembered (`trust.json`, beside the game's configuration). A
+  key that changes without the old one having signed the new, a server
+  that is not the one the directory lists, a key the directory revoked:
+  the game stops on a warning before anything of the player's (their
+  session, their password) is sent, and goes on only if they say so. A
+  server older than identities proves nothing: it is said, and works as
+  it did.
+- **Rotation and revocation.** A key rotated is followed by the games
+  that met the server; a directory listing it needs its new listing. A
+  key stolen is revoked by the directory's administrators: games refuse
+  any server proving it. A server outside the directory whose key is
+  stolen can only rotate, and the thief could too: what a directory
+  adds.
+
+The proof is not bound to the TLS connection: it shows that whoever
+answers at that address holds the key, which catches another server
+put in its place, not one that relays to it. TLS does the rest.
+
 ## The security journal
 
 Each account has a journal (`security_events`, `rustine_net::security`)
@@ -157,6 +203,5 @@ note in the account's journal.
 
 ## What comes next
 
-Players' data the server keeps without being able to read it, and
-servers that prove who they are: each part will be described here as it
-comes.
+Players' data the server keeps without being able to read it: it will
+be described here as it comes.

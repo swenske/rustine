@@ -7,12 +7,15 @@
 //! | Method | Path                               | Body           | Answer              |
 //! |--------|------------------------------------|----------------|---------------------|
 //! | GET    | `/instances`                       | –              | `[`[`Instance`]`]`  |
+//! | GET    | `/signed`                          | –              | `crate::identity::SignedDirectory` |
 //! | POST   | `/instances`                       | [`Instance`]   | 201 [`Listing`] (session) |
 //! | GET    | `/admin/instances`                 | –              | `[`[`Listing`]`]` (administrator) |
 //! | POST   | `/admin/instances/{id}/{accept,reject,suspend}` | – | [`Listing`] (administrator) |
 //! | DELETE | `/admin/instances/{id}`            | –              | 204 (administrator) |
 
 use serde::{Deserialize, Serialize};
+
+use crate::identity::ListingProof;
 
 pub const PREFIX: &str = "/directory/v1";
 
@@ -21,7 +24,7 @@ pub const DESCRIPTION_MAX_CHARS: usize = 300;
 pub const URL_MAX_BYTES: usize = 200;
 
 /// An instance, as the directory shows it, and as one is proposed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Instance {
     /// Its short name, unique in the directory: `rustine` in `lea@rustine`.
     /// Same rules as a user name.
@@ -32,6 +35,13 @@ pub struct Instance {
     pub url: String,
     #[serde(default)]
     pub description: String,
+    /// Its key (`crate::identity`), once its listing proved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// In a proposal: what the instance gives to be listed with its key
+    /// (`rustine-server identity`), signed by that key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listing: Option<ListingProof>,
 }
 
 /// Where a proposed instance stands.
@@ -130,7 +140,7 @@ mod tests {
                 handle: "rustine".into(),
                 name: "Rustine".into(),
                 url: "https://rustine.example.org".into(),
-                description: String::new(),
+                ..Instance::default()
             },
             state: ListingState::Listed,
             proposed_by: None,

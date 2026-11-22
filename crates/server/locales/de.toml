@@ -210,6 +210,8 @@ url = "Seine Adresse"
 description_field = "In einem Satz (optional)"
 propose = "Diesen Server vorschlagen"
 proposed = "Vorschlag gesendet: Dieser Server erscheint hier, sobald ein Administrator ihn angenommen hat."
+listing_field = "Nachweis der Instanz (freiwillig)"
+listing_note = "Auf dem Server der Instanz zeigt rustine-server identity eine Zeile „listing: …“: Füge sie hier ein, und die Instanz wird mit ihrem Schlüssel gelistet, den die Spiele prüfen. Ohne sie wird sie nur über ihre Adresse gelistet."
 
 [web.admin]
 title = "Verwaltung"
@@ -383,6 +385,9 @@ update_required = "Dafür braucht es eine neuere Version des Spiels."
 wrong_code = "Dieser Code stimmt nicht, oder er wurde schon benutzt."
 mfa_required = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst unter „Mein Konto“."
 
+[js.directory]
+listing_bad = "Das ist nicht die Zeile, die rustine-server identity anzeigt."
+
 [js.download]
 megabytes = "{n} MB"
 button = "Rustine {version} herunterladen ({size})"
@@ -505,6 +510,12 @@ telemetry_hardware = "Hardware {version}"
 telemetry_usage = { one = "{riding} h gefahren, {menus} h in den Menüs · {n} Fahrt", other = "{riding} h gefahren, {menus} h in den Menüs · {n} Fahrten" }
 telemetry_settings = "Genutzte Einstellungen"
 mfa_on = "Zwei-Schritt-Verifizierung"
+listing_key = "Schlüssel {key}"
+listing_no_key = "ohne Schlüssel: über ihre Adresse gelistet"
+revoke_key = "Schlüssel widerrufen"
+confirm_revoke_key = "Den Schlüssel von {name} widerrufen? Spiele lehnen jeden Server ab, der ihn nachweist, bis zu einem neuen Nachweis."
+new_listing = "Neuer Nachweis…"
+paste_listing = "Die Zeile „listing: …“, die rustine-server identity auf dem Server von {name} anzeigt:"
 
 [js.admin.report]
 problem = "Problem"

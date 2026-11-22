@@ -52,6 +52,8 @@ fn main() -> Result<()> {
         Some(Command::MailTest { address }) => mail_test(&cli.options, &address),
         Some(Command::ResetLink { username }) => reset_link(&cli.options, &username),
         Some(Command::MfaReset { username }) => mfa_reset(&cli.options, &username),
+        Some(Command::Identity { action }) => identity(&cli.options, action),
+        Some(Command::DirectoryKey { file }) => directory_key(&file),
     }
 }
 
@@ -114,6 +116,8 @@ async fn serve(options: Options) -> Result<()> {
         }
         None => None,
     };
+    let mut keys = keys::Keys::load(&options.data, db::has_sealed_secrets(&conn)?)?;
+    tracing::info!(key = %keys.instance().key(), "this server's identity");
     if options.directory {
         // A directory lists at least the server that keeps it.
         let (Some(handle), Some(site)) = (&handle, &site) else {
@@ -123,10 +127,22 @@ async fn serve(options: Options) -> Result<()> {
             handle: handle.clone(),
             name: options.name.clone(),
             url: site.to_ascii_lowercase(),
-            description: String::new(),
+            key: Some(keys.instance().key()),
+            ..Default::default()
         };
         db::list_own_instance(&conn, &own)?;
         tracing::info!(%handle, "directory of instances kept here");
+        match &options.directory_key {
+            Some(path) => {
+                keys = keys.with_directory(path)?;
+                let key = keys.directory().map(|k| k.key()).unwrap_or_default();
+                tracing::info!(%key, "the directory's list is signed");
+            }
+            None => tracing::warn!(
+                "no --directory-key: the directory's list is not signed, and games built with \
+                 RUSTINE_DIRECTORY_KEYS will not take it"
+            ),
+        }
     }
 
     let mfa = options.mfa_settings()?;
@@ -139,7 +155,6 @@ async fn serve(options: Options) -> Result<()> {
             "two-step verification required of every account from the deadline"
         );
     }
-    let keys = keys::Keys::load(&options.data, db::has_sealed_secrets(&conn)?)?;
 
     let strava = options.strava()?;
     if strava.is_some() && site.is_none() {
@@ -362,6 +377,47 @@ async fn mfa_reset(options: &Options, username: &str) -> Result<()> {
         "{username}'s second factors go in {} days, unless they keep them; they were told by mail",
         mfa::RESET_DELAY_S / 86_400
     );
+    Ok(())
+}
+
+/// This server's identity: its key, and what a directory is given to list
+/// it with that key; or a new key, which the old one signs.
+fn identity(options: &Options, action: Option<cli::IdentityAction>) -> Result<()> {
+    let path = keys::Keys::instance_path(&options.data);
+    match action.unwrap_or(cli::IdentityAction::Show) {
+        cli::IdentityAction::Show => {
+            let signer = keys::seed_of(&path, false)
+                .context("no identity yet: the server makes it at its first start")?;
+            println!("key: {}", signer.key());
+            match (options.site()?, options.handle.as_deref()) {
+                (Some(site), Some(handle)) => {
+                    let listing = signer.listing(&site.to_ascii_lowercase(), handle, db::now());
+                    println!("listing: {}", serde_json::to_string(&listing)?);
+                    println!("(what a directory's form takes to list this server with its key)");
+                }
+                _ => println!(
+                    "no listing: --public-url and --handle say where and who this server is"
+                ),
+            }
+        }
+        cli::IdentityAction::Rotate => {
+            let conn = db::open_existing(&options.database())?;
+            let rotation = keys::rotate_instance(&options.data, db::now(), |rotation| {
+                db::add_rotation(&conn, rotation)
+            })?;
+            println!("new key: {}", rotation.to);
+            println!("the old one signed it: games that met this server follow");
+            println!("a directory listing it needs the new listing: rustine-server identity");
+        }
+    }
+    Ok(())
+}
+
+/// The key a directory signs its list with, made at `file` if missing:
+/// its public key is what games are built with.
+fn directory_key(file: &Path) -> Result<()> {
+    let signer = keys::seed_of(file, true)?;
+    println!("{}", signer.key());
     Ok(())
 }
 

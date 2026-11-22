@@ -11,6 +11,7 @@ use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStar
 use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::NewReport;
 use rustine_net::fitness::{Decline, Fitness, SetFitness};
+use rustine_net::identity::{InstanceProof, SignedDirectory};
 use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
@@ -421,6 +422,24 @@ impl Client {
                 .call()
                 .map_err(|e| ApiError::Network(e.to_string()))?,
         )
+    }
+
+    /// The directory's list as it signed it.
+    pub fn signed_directory(&self) -> Result<SignedDirectory, ApiError> {
+        let url = format!("{}{}/signed", self.base, directory::PREFIX);
+        Self::answer(
+            self.agent
+                .get(&url)
+                .call()
+                .map_err(|e| ApiError::Network(e.to_string()))?,
+        )
+    }
+
+    /// The server's proof of who it is, for `challenge`.
+    pub fn identity(&self, challenge: &[u8]) -> Result<InstanceProof, ApiError> {
+        use base64::Engine;
+        let asked = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(challenge);
+        self.get(&format!("/identity?challenge={asked}"), None)
     }
 
     /// The accounts waiting for an administrator.

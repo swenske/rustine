@@ -334,6 +334,10 @@ async function instances() {
     item.append(title);
     const by = listing.proposed_by ? t("admin.proposed_by", { name: listing.proposed_by }) : t("admin.this_server");
     item.append(element("p", "meta", `${listing.url} · ${by} · ${named("admin.listing.", listing.state)}`));
+    // Its key, which its listing proved, or none: vouched for by its
+    // address alone.
+    const key = listing.key ? t("admin.listing_key", { key: listing.key }) : t("admin.listing_no_key");
+    item.append(element("p", "meta", key));
     if (listing.description) item.append(element("p", "message", listing.description));
     const row = [];
     if (listing.state !== "listed") row.push(listingAction(t("admin.accept"), "button", listing, "POST", "/accept"));
@@ -341,6 +345,20 @@ async function instances() {
     if (listing.state === "listed") {
       row.push(listingAction(t("admin.suspend"), "button quiet", listing, "POST", "/suspend", t("admin.confirm_suspend", { name: `@${listing.handle}` })));
     }
+    if (listing.key) {
+      row.push(listingAction(t("admin.revoke_key"), "button quiet", listing, "DELETE", "/key", t("admin.confirm_revoke_key", { name: `@${listing.handle}` })));
+    }
+    row.push(button(t("admin.new_listing"), "button quiet", `@${listing.handle}`, () => {
+      const pasted = prompt(t("admin.paste_listing", { name: `@${listing.handle}` }));
+      if (!pasted) return Promise.resolve({ status: 204 });
+      let body;
+      try {
+        body = JSON.parse(pasted.trim().replace(/^listing:\s*/, ""));
+      } catch {
+        return Promise.resolve({ status: 400, body: { code: "invalid_url" } });
+      }
+      return directory("POST", `/admin/instances/${listing.id}/key`, body);
+    }));
     row.push(listingAction(t("admin.delete"), "button quiet", listing, "DELETE", "", t("admin.confirm_delete_listing", { name: `@${listing.handle}` })));
     item.append(buttons(...row));
     list.append(item);

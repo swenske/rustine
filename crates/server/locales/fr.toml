@@ -216,6 +216,8 @@ url = "Son adresse"
 description_field = "En une phrase (facultatif)"
 propose = "Proposer ce serveur"
 proposed = "Proposition envoyée : ce serveur apparaîtra ici quand un administrateur l'aura accepté."
+listing_field = "Preuve de l'instance (facultatif)"
+listing_note = "Sur le serveur de l'instance, rustine-server identity affiche une ligne « listing: … » : colle-la ici, et l'instance sera listée avec sa clé, que les jeux vérifient. Sans elle, elle ne l'est que par son adresse."
 
 [web.admin]
 title = "Administration"
@@ -389,6 +391,9 @@ update_required = "Il faut une version plus récente du jeu pour cela."
 wrong_code = "Ce code n'est pas le bon, ou il a déjà servi."
 mfa_required = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur Mon compte."
 
+[js.directory]
+listing_bad = "Ce n'est pas la ligne que rustine-server identity affiche."
+
 [js.download]
 megabytes = "{n} Mo"
 button = "Télécharger Rustine {version} ({size})"
@@ -511,6 +516,12 @@ telemetry_hardware = "matériel {version}"
 telemetry_usage = { one = "{riding} h à rouler, {menus} h dans les menus · {n} sortie", other = "{riding} h à rouler, {menus} h dans les menus · {n} sorties" }
 telemetry_settings = "Réglages utilisés"
 mfa_on = "vérification en deux étapes"
+listing_key = "clé {key}"
+listing_no_key = "sans clé : listée par son adresse"
+revoke_key = "Révoquer la clé"
+confirm_revoke_key = "Révoquer la clé de {name} ? Les jeux refuseront tout serveur qui la prouve, jusqu'à une nouvelle preuve."
+new_listing = "Nouvelle preuve…"
+paste_listing = "La ligne « listing: … » que rustine-server identity affiche sur le serveur de {name} :"
 
 [js.admin.report]
 problem = "problème"

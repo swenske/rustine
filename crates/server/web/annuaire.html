@@ -38,6 +38,10 @@
         <label>{{directory.description_field}}
           <input name="description" maxlength="300">
         </label>
+        <label>{{directory.listing_field}}
+          <textarea name="listing" rows="3" spellcheck="false" placeholder='{"url":"https://…","handle":"…","key":"…","at":…,"signature":"…"}'></textarea>
+        </label>
+        <p class="note">{{directory.listing_note}}</p>
         <p class="error" hidden></p>
         <p><button class="button" type="submit">{{directory.propose}}</button></p>
       </form>

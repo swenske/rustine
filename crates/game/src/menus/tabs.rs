@@ -150,6 +150,10 @@ impl Menus {
                 self.error = None;
                 self.screen = Screen::Login;
             }
+            Screen::Identity => {
+                self.error = None;
+                self.screen = Screen::Connect;
+            }
             Screen::SecondFactor => {
                 self.error = None;
                 self.second = None;

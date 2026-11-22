@@ -72,6 +72,8 @@ pub enum Action {
     TryWithoutAccount,
     Show(Screen),
     Login,
+    /// On with a server that did not prove who it should be.
+    TrustAnyway,
     /// The code typed for a sign-in's second factor; whether to trust
     /// this computer from now on.
     GiveCode,

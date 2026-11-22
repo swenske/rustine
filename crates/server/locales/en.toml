@@ -210,6 +210,8 @@ url = "Its address"
 description_field = "In one sentence (optional)"
 propose = "Propose this server"
 proposed = "Proposal sent: this server will show here once an administrator has accepted it."
+listing_field = "The instance's proof (optional)"
+listing_note = "On the instance's server, rustine-server identity prints a line “listing: …”: paste it here, and the instance will be listed with its key, which games check. Without it, it is listed by its address alone."
 
 [web.admin]
 title = "Administration"
@@ -383,6 +385,9 @@ update_required = "This needs a newer version of the game."
 wrong_code = "That code is not the right one, or it was already used."
 mfa_required = "This server requires two-step verification: turn it on first on My account."
 
+[js.directory]
+listing_bad = "That is not the line rustine-server identity prints."
+
 [js.download]
 megabytes = "{n} MB"
 button = "Download Rustine {version} ({size})"
@@ -505,6 +510,12 @@ telemetry_hardware = "hardware {version}"
 telemetry_usage = { one = "{riding} h riding, {menus} h in the menus · {n} ride", other = "{riding} h riding, {menus} h in the menus · {n} rides" }
 telemetry_settings = "Settings in use"
 mfa_on = "two-step verification"
+listing_key = "key {key}"
+listing_no_key = "no key: listed by its address"
+revoke_key = "Revoke the key"
+confirm_revoke_key = "Revoke the key of {name}? Games will refuse any server proving it, until a new proof."
+new_listing = "New proof…"
+paste_listing = "The line “listing: …” that rustine-server identity prints on the server of {name}:"
 
 [js.admin.report]
 problem = "problem"

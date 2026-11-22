@@ -6,13 +6,17 @@ use godot::builtin::Vector2;
 use godot::classes::VBoxContainer;
 use godot::classes::control::SizeFlags;
 use godot::obj::Gd;
+use rustine_game::api::normalize_server;
 use rustine_game::i18n::t;
 use rustine_game::menus::privacy::Kind;
 use rustine_game::menus::{EXAMPLE_SERVER, Screen, mfa};
 use rustine_game::tr;
 use rustine_net::api::AccountState;
+use rustine_net::identity::Standing;
 
-use super::super::ui::{Actions, Panel, SOFT, TEXT, button, check, link, primary, row, text};
+use super::super::ui::{
+    ACCENT, Actions, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, text,
+};
 use super::super::{Action, Field};
 use super::{Context, error, heading, input, muted, notice, spinner, unencrypted};
 
@@ -217,6 +221,7 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
         Some(Action::Login),
     );
     unencrypted(b, &m.server);
+    standing(b, context);
     error(b, &m.error);
     let ready = !m.username.trim().is_empty() && !m.password.is_empty();
     b.add_child(&primary(
@@ -254,6 +259,52 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
     ));
     b.add_child(&r);
     panel
+}
+
+/// A server that did not prove who it should be: not the one the
+/// directory lists at its address, or another key than the last time.
+/// Nothing of the player's has gone to it; theirs to decide.
+pub fn identity(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let changed = m.standing == Some(Standing::KeyChanged);
+    let (title, words, go_on) = if changed {
+        (
+            "identity.changed_title",
+            "identity.changed_text",
+            "identity.trust_new",
+        )
+    } else {
+        (
+            "identity.impostor_title",
+            "identity.impostor_text",
+            "identity.go_on",
+        )
+    };
+    let mut panel = Panel::new(t(title), &normalize_server(&m.server));
+    let b = &mut panel.body;
+    b.add_child(&text(t(words), 18, TEXT));
+    b.add_child(&primary(
+        t("identity.leave"),
+        true,
+        actions,
+        Action::Show(Screen::Connect),
+    ));
+    let mut r = row();
+    r.add_child(&link(t(go_on), 18, actions, Action::TrustAnyway));
+    b.add_child(&r);
+    panel
+}
+
+/// Where the server stands, under what the screen asks: official, not in
+/// the directory, an older one that proves nothing.
+fn standing(b: &mut Gd<VBoxContainer>, context: &Context) {
+    if let Some(line) = context.menus.standing_line() {
+        let official = matches!(
+            context.menus.standing,
+            Some(Standing::Official { .. } | Standing::Listed { .. })
+        );
+        b.add_child(&text(&line, 16, if official { FOUND } else { ACCENT }));
+    }
 }
 
 /// The second factor of a sign-in: a code of the account's app, or one of

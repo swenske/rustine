@@ -735,6 +735,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         Screen::Setup => account::setup(context, actions),
         Screen::Login => account::login(context, actions),
         Screen::SecondFactor => account::second_factor(context, actions),
+        Screen::Identity => account::identity(context, actions),
         Screen::Enrol => account::enrol(context, actions),
         Screen::Register => account::register(context, actions),
         Screen::Account => account::account(context, actions),

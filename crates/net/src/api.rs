@@ -127,6 +127,9 @@ pub struct ServerInfo {
     /// What it asks of two-step verification, when it offers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mfa: Option<MfaInfo>,
+    /// Whether it proves who it is (`/identity`, `crate::identity`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub identity: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

@@ -1,0 +1,254 @@
+//! Who a server is (`rustine_net::identity`): when the game reaches one, it
+//! asks it to sign a challenge it drew, and judges it against the
+//! directory's signed list (where the game carries the directory's keys,
+//! `RUSTINE_DIRECTORY_KEYS`) and against the key remembered of it
+//! (`crate::trust`). An official server, one that is not in the directory
+//! (said so, usable), an older one that proves nothing go on; one that is
+//! not who the directory says, or whose key changed, stops on a warning
+//! (`Screen::Identity`), the player's to decide: nothing of theirs is sent
+//! to it before.
+
+use rustine_net::api::ServerInfo;
+use rustine_net::directory::Instance;
+use rustine_net::identity::{CHALLENGE_LEN, DirectoryList, InstanceProof, Standing, judge};
+use tracing::warn;
+
+use super::{Menus, Screen};
+use crate::api::{ApiError, Client, normalize_server};
+use crate::config::Config;
+use crate::i18n::t;
+use crate::{tr, trust};
+
+/// The keys the directory signs with, as the game was built (spaces
+/// between them): one in use, one put aside to replace it.
+pub const DIRECTORY_KEYS: Option<&str> = option_env!("RUSTINE_DIRECTORY_KEYS");
+
+fn directory_keys() -> Vec<&'static str> {
+    DIRECTORY_KEYS
+        .map(|keys| keys.split_whitespace().collect())
+        .unwrap_or_default()
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default()
+}
+
+/// A server reached: what it says of itself, and its proof of who it is
+/// for the challenge drawn (none from a server older than identities).
+#[derive(Debug, Clone)]
+pub struct Reached {
+    pub info: ServerInfo,
+    pub challenge: Vec<u8>,
+    pub proof: Option<InstanceProof>,
+}
+
+/// Asks `server` what it is, and to prove who.
+pub fn reach(server: &str) -> Result<Reached, ApiError> {
+    let client = Client::new(server);
+    let info = client.server_info()?;
+    let mut challenge = vec![0u8; CHALLENGE_LEN];
+    getrandom::fill(&mut challenge).map_err(|e| ApiError::Network(e.to_string()))?;
+    let proof = if info.identity {
+        client
+            .identity(&challenge)
+            .map_err(|e| warn!("identity: {}", e.message()))
+            .ok()
+    } else {
+        None
+    };
+    Ok(Reached {
+        info,
+        challenge,
+        proof,
+    })
+}
+
+/// The directory's instances: its signed list, where the game carries
+/// its keys and the directory signs; else its list as it always was.
+pub fn read_directory(directory: &str) -> Result<(Vec<Instance>, Option<DirectoryList>), ApiError> {
+    let client = Client::new(directory);
+    let keys = directory_keys();
+    if !keys.is_empty() {
+        match client.signed_directory() {
+            Ok(signed) => match signed.open(&keys, now()) {
+                Some(list) => {
+                    let instances = list
+                        .entries
+                        .iter()
+                        .map(|signed| Instance {
+                            handle: signed.entry.handle.clone(),
+                            name: signed.entry.name.clone(),
+                            url: signed.entry.url.clone(),
+                            description: signed.entry.description.clone(),
+                            key: signed.entry.key.clone(),
+                            listing: None,
+                        })
+                        .collect();
+                    return Ok((instances, Some(list)));
+                }
+                None => warn!("directory: its list is not signed with a key this game knows"),
+            },
+            Err(e) => warn!("directory: no signed list ({})", e.message()),
+        }
+    }
+    Ok((client.directory()?, None))
+}
+
+impl Menus {
+    /// What the game makes of the server it reached at `server`: whether
+    /// it may go on with it.
+    pub(super) fn judge_server(&mut self, server: &str, reached: &Reached) -> bool {
+        let url = normalize_server(server);
+        let remembered = trust::key_of(&url);
+        let standing = judge(
+            &url,
+            reached.proof.as_ref(),
+            &reached.challenge,
+            self.signed.as_ref(),
+            remembered.as_deref(),
+            now(),
+        );
+        let key = reached.proof.as_ref().map(|proof| proof.key.clone());
+        if let (Standing::Official { .. } | Standing::Unofficial { .. }, Some(key)) =
+            (&standing, &key)
+        {
+            trust::remember(&url, key, now());
+        }
+        let goes_on = !matches!(standing, Standing::Impostor | Standing::KeyChanged);
+        if !goes_on {
+            warn!(server = %url, ?standing, "a server that does not prove who it should be");
+        }
+        self.held_key = key;
+        self.standing = Some(standing);
+        goes_on
+    }
+
+    /// The player goes on with a server that did not prove who it should
+    /// be: a key that changed is trusted from now on.
+    pub fn trust_anyway(&mut self, config: &mut Config) {
+        let url = normalize_server(&self.server);
+        if let (Some(Standing::KeyChanged), Some(key)) = (&self.standing, &self.held_key) {
+            trust::remember(&url, key, now());
+            self.standing = Some(Standing::Unofficial { first: false });
+        }
+        self.proceed(config);
+    }
+
+    /// What the screens say of the server, when there is something to
+    /// say: official, not in the directory (where the game knows one), an
+    /// older one that proves nothing.
+    pub fn standing_line(&self) -> Option<String> {
+        match self.standing.as_ref()? {
+            Standing::Official { handle } | Standing::Listed { handle } => {
+                Some(tr!("identity.official", handle = handle))
+            }
+            Standing::Unofficial { .. } if !directory_keys().is_empty() => {
+                Some(t("identity.unofficial").to_string())
+            }
+            Standing::Unverified if !directory_keys().is_empty() => {
+                Some(t("identity.unverified").to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the screen up is the warning of a server that did not prove
+    /// who it should be.
+    pub fn warned(&self) -> bool {
+        self.screen == Screen::Identity
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustine_net::identity::{Entry, Signer};
+
+    use super::*;
+    use crate::menus::Reply;
+    use crate::recorder::Recorder;
+    use crate::update::Updater;
+
+    fn reached(url: &str, signer: &Signer) -> Reached {
+        let challenge = vec![5u8; CHALLENGE_LEN];
+        let info: ServerInfo = serde_json::from_str(
+            r#"{"name":"R","version":"0.58.0","initialized":true,"identity":true}"#,
+        )
+        .unwrap();
+        Reached {
+            proof: Some(signer.prove(url, Some("ident"), &challenge, now())),
+            info,
+            challenge,
+        }
+    }
+
+    fn answered(m: &mut Menus, config: &mut Config, url: &str, reached: Reached) {
+        m.server = url.into();
+        let reply = Reply::Server(url.into(), Ok(Box::new(reached)));
+        m.answer(reply, config, &Recorder::default(), &mut Updater::default());
+    }
+
+    #[test]
+    fn a_server_met_again_with_another_key_stops_on_a_warning() {
+        let (mut m, mut config) = (Menus::default(), Config::default());
+        const URL: &str = "https://met-again.example.org";
+        let first = Signer::from_seed(&[1; 32]).unwrap();
+        answered(&mut m, &mut config, URL, reached(URL, &first));
+        assert_eq!(m.standing, Some(Standing::Unofficial { first: true }));
+        assert_eq!(m.screen, Screen::Login);
+        answered(&mut m, &mut config, URL, reached(URL, &first));
+        assert_eq!(m.standing, Some(Standing::Unofficial { first: false }));
+
+        // Another key: a warning; nothing goes on without the player.
+        let other = Signer::from_seed(&[2; 32]).unwrap();
+        config.token = Some("a session".into());
+        config.server = Some(URL.into());
+        answered(&mut m, &mut config, URL, reached(URL, &other));
+        assert_eq!(m.standing, Some(Standing::KeyChanged));
+        assert!(m.warned());
+        assert!(!m.busy(), "the session was not shown to it");
+        // Trusted from now on, once the player said so.
+        m.trust_anyway(&mut config);
+        assert!(m.busy());
+        assert_eq!(trust::key_of(URL), Some(other.key()));
+    }
+
+    #[test]
+    fn the_directory_says_who_is_official() {
+        let (mut m, mut config) = (Menus::default(), Config::default());
+        const URL: &str = "https://official.example.org";
+        let real = Signer::from_seed(&[3; 32]).unwrap();
+        let directory = Signer::from_seed(&[9; 32]).unwrap();
+        let entry = Entry {
+            handle: "ident".into(),
+            name: "Ident".into(),
+            url: URL.into(),
+            description: String::new(),
+            key: Some(real.key()),
+            not_after: now() + 3600,
+        };
+        m.signed = Some(DirectoryList {
+            issued_at: now(),
+            expires_at: now() + 3600,
+            entries: vec![directory.vouch(entry)],
+            revoked: vec![],
+        });
+        answered(&mut m, &mut config, URL, reached(URL, &real));
+        assert_eq!(
+            m.standing,
+            Some(Standing::Official {
+                handle: "ident".into()
+            })
+        );
+        assert_eq!(
+            m.standing_line(),
+            Some(tr!("identity.official", handle = "ident"))
+        );
+        let impostor = Signer::from_seed(&[4; 32]).unwrap();
+        answered(&mut m, &mut config, URL, reached(URL, &impostor));
+        assert_eq!(m.standing, Some(Standing::Impostor));
+        assert!(m.warned());
+    }
+}

@@ -514,6 +514,7 @@ impl INode3D for RustineGame {
         // anywhere but in memory.
         if self.args.demo || self.args.screenshot.is_some() || self.args.preview.is_some() {
             rustine_game::secrets::in_memory();
+            rustine_game::trust::in_memory();
         }
         if self.args.demo {
             self.chosen = self
@@ -2053,6 +2054,11 @@ impl RustineGame {
             Action::TrustComputer(trust) => {
                 if let Some(step) = m.second.as_mut() {
                     step.trust = trust;
+                }
+            }
+            Action::TrustAnyway => {
+                if !m.busy() {
+                    m.trust_anyway(&mut self.config);
                 }
             }
             Action::UseKey => {

@@ -7,16 +7,28 @@
 //! Lost, what it sealed cannot be read again: the server refuses to start
 //! without it while the database holds anything it sealed, rather than
 //! make another that opens nothing.
+//!
+//! Beside it, `instance.key`: the server's identity
+//! (`rustine_net::identity`), the Ed25519 key it proves who it is with,
+//! and that a directory lists it with. Lost, the server is another one to
+//! the games that met it, which say so: back it up too. `rustine-server
+//! identity rotate` replaces it, the old key signing the new. A directory
+//! signs its list with a key of its own (`--directory-key`).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use rustine_net::identity::{Rotation, Signer};
 use rustine_vault::{KEY_LEN, Key};
 
 use crate::auth;
 
 pub struct Keys {
     root: Key,
+    /// Who this server is.
+    instance: Signer,
+    /// What its directory signs with, when it keeps one and was given it.
+    directory: Option<Signer>,
 }
 
 impl Keys {
@@ -25,15 +37,18 @@ impl Keys {
         data.join("keys").join("secrets.key")
     }
 
-    /// The key of `data`, made if there is none yet and nothing needs it.
+    /// Where its identity is.
+    pub fn instance_path(data: &Path) -> PathBuf {
+        data.join("keys").join("instance.key")
+    }
+
+    /// The keys of `data`, made if there are none yet; the secret key only
+    /// if nothing needs it.
     pub fn load(data: &Path, needed: bool) -> Result<Self> {
         let path = Self::path(data);
-        match std::fs::read(&path) {
-            Ok(bytes) => {
-                let root = Key::from_slice(&bytes)
-                    .with_context(|| format!("{} is not a key of 32 bytes", path.display()))?;
-                Ok(Self { root })
-            }
+        let root = match std::fs::read(&path) {
+            Ok(bytes) => Key::from_slice(&bytes)
+                .with_context(|| format!("{} is not a key of 32 bytes", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if needed {
                     bail!(
@@ -42,20 +57,56 @@ impl Keys {
                         path.display()
                     );
                 }
-                let keys = Self::random()?;
-                write_new(&path, keys.root.expose())?;
+                let root = Key::from_bytes(auth::random_bytes::<KEY_LEN>()?);
+                write_new(&path, root.expose())?;
                 tracing::info!(path = %path.display(), "secret key made");
-                Ok(keys)
+                root
             }
-            Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
-        }
+            Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+        };
+        let instance = seed_of(&Self::instance_path(data), true)?;
+        Ok(Self {
+            root,
+            instance,
+            directory: None,
+        })
     }
 
-    /// A key that lives in memory only: for tests.
+    /// Keys that live in memory only: for tests.
+    #[cfg(test)]
     pub fn random() -> Result<Self> {
         Ok(Self {
             root: Key::from_bytes(auth::random_bytes::<KEY_LEN>()?),
+            instance: random_signer()?,
+            directory: None,
         })
+    }
+
+    /// With the directory's key, read from `path` (made there if missing).
+    pub fn with_directory(self, path: &Path) -> Result<Self> {
+        Ok(Self {
+            directory: Some(seed_of(path, true)?),
+            ..self
+        })
+    }
+
+    /// With a directory's key that lives in memory only: for tests.
+    #[cfg(test)]
+    pub fn with_random_directory(self) -> Result<Self> {
+        Ok(Self {
+            directory: Some(random_signer()?),
+            ..self
+        })
+    }
+
+    /// Who this server is.
+    pub fn instance(&self) -> &Signer {
+        &self.instance
+    }
+
+    /// What its directory signs with.
+    pub fn directory(&self) -> Option<&Signer> {
+        self.directory.as_ref()
     }
 
     /// What seals the secrets of authenticator apps.
@@ -73,6 +124,57 @@ impl Keys {
     pub fn webauthn(&self) -> Key {
         self.root.derive("rustine/server/webauthn-user/v1")
     }
+}
+
+#[cfg(test)]
+fn random_signer() -> Result<Signer> {
+    Signer::from_seed(&auth::random_bytes::<32>()?).context("no Ed25519 key")
+}
+
+/// The Ed25519 key whose seed is at `path`, made there if it is missing
+/// and `make` says so.
+pub fn seed_of(path: &Path, make: bool) -> Result<Signer> {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let seed: [u8; 32] = bytes
+                .as_slice()
+                .try_into()
+                .with_context(|| format!("{} is not a key of 32 bytes", path.display()))?;
+            Signer::from_seed(&seed).with_context(|| format!("{} is not a key", path.display()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && make => {
+            let seed = auth::random_bytes::<32>()?;
+            write_new(path, &seed)?;
+            tracing::info!(path = %path.display(), "key made");
+            Signer::from_seed(&seed).context("no Ed25519 key")
+        }
+        Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
+    }
+}
+
+/// Replaces the identity of the server keeping its data in `data`: a new
+/// key, which the old one signs; `record` keeps that rotation before the
+/// new key takes the old one's place (the old one kept beside it, named
+/// for when it went).
+pub fn rotate_instance(
+    data: &Path,
+    now: i64,
+    record: impl FnOnce(&Rotation) -> Result<()>,
+) -> Result<Rotation> {
+    let path = Keys::instance_path(data);
+    let old = seed_of(&path, false)?;
+    let seed = auth::random_bytes::<32>()?;
+    let new = Signer::from_seed(&seed).context("no Ed25519 key")?;
+    let rotation = old.rotate_to(&new.key(), now);
+    record(&rotation)?;
+    let next = path.with_extension("key.new");
+    if next.exists() {
+        std::fs::remove_file(&next)?;
+    }
+    write_new(&next, &seed)?;
+    std::fs::rename(&path, path.with_extension(format!("key.{now}.old")))?;
+    std::fs::rename(&next, &path)?;
+    Ok(rotation)
 }
 
 /// Writes a new file only the server's user can read.
@@ -113,6 +215,18 @@ mod tests {
         let again = Keys::load(&data, true).unwrap();
         assert_eq!(first.totp().expose(), again.totp().expose());
         assert_ne!(first.totp().expose(), first.recovery().expose());
+        // Its identity too, rotated: the old key signs the new.
+        assert_eq!(first.instance().key(), again.instance().key());
+        let rotation = rotate_instance(&data, 1000, |_| Ok(())).unwrap();
+        let rotated = Keys::load(&data, true).unwrap();
+        assert_eq!(rotation.from, first.instance().key());
+        assert_eq!(rotation.to, rotated.instance().key());
+        assert_ne!(rotation.from, rotation.to);
+        assert!(
+            Keys::instance_path(&data)
+                .with_extension("key.1000.old")
+                .exists()
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -123,6 +237,9 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         std::fs::write(Keys::path(&data), b"short").unwrap();
+        assert!(Keys::load(&data, false).is_err());
+        std::fs::write(Keys::path(&data), [7u8; 32]).unwrap();
+        std::fs::write(Keys::instance_path(&data), b"short").unwrap();
         assert!(Keys::load(&data, false).is_err());
         std::fs::remove_dir_all(data).unwrap();
     }

@@ -56,10 +56,14 @@ impl TestServer {
     /// A fresh server: empty database, no administrator yet, no delay
     /// after failures unless the settings ask for one.
     pub fn with(settings: Settings) -> Self {
+        Self::with_keys(settings, crate::keys::Keys::random().unwrap())
+    }
+
+    /// The same, with these keys.
+    pub fn with_keys(settings: Settings, keys: crate::keys::Keys) -> Self {
         let code = SetupCode::generate().unwrap();
         let shown = code.display();
         let (mailer, mails) = Mailer::capture();
-        let keys = crate::keys::Keys::random().unwrap();
         let state = AppState::new(
             db::open_in_memory().unwrap(),
             Some(code),

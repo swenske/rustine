@@ -29,12 +29,27 @@ async function start() {
   show(me.status === 200 ? "propose" : "need-login");
 }
 
+// The listing an instance's server prints (`rustine-server identity`),
+// as pasted: with or without its "listing:" in front.
+function listingOf(text) {
+  const json = text.trim().replace(/^listing:\s*/, "");
+  if (!json) return { listing: null };
+  try {
+    return { listing: JSON.parse(json) };
+  } catch {
+    return { problem: t("directory.listing_bad") };
+  }
+}
+
 onSubmit(document.getElementById("propose"), async (form) => {
+  const { listing, problem } = listingOf(form.get("listing"));
+  if (problem) return problem;
   const answer = await directory("POST", "/instances", {
     handle: form.get("handle").trim().toLowerCase(),
     name: form.get("name").trim(),
     url: form.get("url").trim().replace(/\/+$/, ""),
     description: form.get("description").trim(),
+    listing,
   });
   if (answer.status !== 201) return refusal(answer);
   hide("propose");

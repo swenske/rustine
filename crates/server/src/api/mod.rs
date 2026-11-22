@@ -60,6 +60,7 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/server", get(server::info))
+        .route("/identity", get(server::identity))
         .route("/stats", get(server::stats))
         .route("/setup", post(session::setup))
         .route("/login", post(session::login))

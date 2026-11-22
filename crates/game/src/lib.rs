@@ -59,6 +59,7 @@ pub mod smoke;
 pub mod telemetry;
 pub mod traffic;
 pub mod trainer;
+pub mod trust;
 pub mod tunnel;
 pub mod undergrowth;
 pub mod update;

@@ -228,6 +228,7 @@ game:
     - export RUSTINE_DIRECTORY_URL="$INSTANCE_URL"
     - export RUSTINE_UPDATE_URL="$INSTANCE_URL/download"
     - export RUSTINE_UPDATE_KEYS="$UPDATE_PUBLIC_KEYS"
+    - export RUSTINE_DIRECTORY_KEYS="${DIRECTORY_PUBLIC_KEYS:-}"
     - make test-installer
     - make linux-archive
   artifacts:

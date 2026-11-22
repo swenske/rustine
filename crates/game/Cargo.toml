@@ -12,15 +12,16 @@ license.workspace = true
 # What the game shells' tests need of this crate (their dev-dependency on
 # it turns it on): texts in French, as tests read them, and the routes
 # made for tests (`route::tests`).
-testing = ["dep:base64"]
+testing = []
 
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
 clap.workspace = true
-base64 = { workspace = true, optional = true }
+base64.workspace = true
 directories.workspace = true
 flate2.workspace = true
+getrandom.workspace = true
 glam.workspace = true
 keyring-core.workspace = true
 minisign-verify.workspace = true
@@ -46,7 +47,6 @@ dbus-secret-service-keyring-store.workspace = true
 windows-native-keyring-store.workspace = true
 
 [dev-dependencies]
-base64.workspace = true
 
 [lints]
 workspace = true

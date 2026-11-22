@@ -41,6 +41,7 @@ instance's:
 | `RUSTINE_UPDATE_URL` | where releases are announced, e.g. `https://rustine.example.org/download` |
 | `RUSTINE_UPDATE_KEYS` | the public keys releases may be signed with (the last line of each `.pub` file) |
 | `RUSTINE_DIRECTORY_URL` | the server whose directory of instances the game offers to choose from, e.g. `https://rustine.example.org` (a server started with `--directory`) |
+| `RUSTINE_DIRECTORY_KEYS` | the public keys the directory signs its list with (`rustine-server directory-key FILE` prints one), separated by spaces: the one its `--directory-key` holds, and a spare kept offline. Without them, the game takes the directory's list unsigned and says no server is unofficial. In the pipeline, the variable `DIRECTORY_PUBLIC_KEYS` |
 
 ```sh
 make check
