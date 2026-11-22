@@ -10,8 +10,10 @@ mod directory;
 mod error;
 mod extract;
 mod i18n;
+mod keys;
 mod mail;
 mod maintenance;
+mod mfa;
 mod news;
 mod notices;
 mod presence;
@@ -48,6 +50,7 @@ fn main() -> Result<()> {
         Some(Command::Backup { file }) => backup(&cli.options.database(), &file),
         Some(Command::MailTest { address }) => mail_test(&cli.options, &address),
         Some(Command::ResetLink { username }) => reset_link(&cli.options, &username),
+        Some(Command::MfaReset { username }) => mfa_reset(&cli.options, &username),
     }
 }
 
@@ -125,6 +128,18 @@ async fn serve(options: Options) -> Result<()> {
         tracing::info!(%handle, "directory of instances kept here");
     }
 
+    let mfa = options.mfa_settings()?;
+    if let Some(deadline) = mfa
+        .deadline
+        .filter(|_| mfa.policy == rustine_net::mfa::Policy::Required)
+    {
+        tracing::info!(
+            deadline,
+            "two-step verification required of every account from the deadline"
+        );
+    }
+    let keys = keys::Keys::load(&options.data, db::has_sealed_secrets(&conn)?)?;
+
     let strava = options.strava()?;
     if strava.is_some() && site.is_none() {
         bail!("an application at Strava needs --public-url: Strava sends players back to it");
@@ -146,8 +161,9 @@ async fn serve(options: Options) -> Result<()> {
         directory: options.directory,
         strava,
         routes_dir: Some(options.data.join("routes")),
+        mfa,
     };
-    let state = AppState::new(conn, setup, settings, mailer)?;
+    let state = AppState::new(conn, setup, settings, mailer, keys)?;
     // What this version brought, for the next Monday's mail.
     news::keep_this_release(&state, db::now())?;
     maintenance::spawn(state.clone(), backups);
@@ -292,6 +308,59 @@ async fn reset_link(options: &Options, username: &str) -> Result<()> {
         (Some(_), None) => println!("no SMTP server: {} is not told by mail", user.username),
         (None, _) => println!("{} has no address: not told by mail", user.username),
     }
+    Ok(())
+}
+
+/// Asks for USER's second factors to go in a few days, for someone who
+/// lost them with their recovery codes. Never in silence: they are told by
+/// mail first (no mail, nothing is asked), can keep them until then, and
+/// their journal keeps it.
+#[tokio::main]
+async fn mfa_reset(options: &Options, username: &str) -> Result<()> {
+    let Some(site) = options.site()? else {
+        bail!("the mail links to the website: --public-url");
+    };
+    let Some((url, from)) = smtp(options)? else {
+        bail!(
+            "the account's owner is told by mail first, which needs an SMTP server: \
+             --smtp-url and --mail-from"
+        );
+    };
+    let conn = db::open_existing(&options.database())?;
+    let Some((user, _)) = db::find_user(&conn, username)? else {
+        bail!("no account named {username}");
+    };
+    if !db::has_second_factor(&conn, user.id)? {
+        bail!("{username} has no second factor");
+    }
+    let Some(to) = user.email.clone() else {
+        bail!("{username} has no address to be told at");
+    };
+    let now = db::now();
+    let token = auth::new_token()?;
+    let texts = mail::Texts {
+        instance: &options.name,
+        site: &site,
+        lang: i18n::fallback(),
+    };
+    let told = texts
+        .speaking(user.lang)
+        .mfa_reset_asked(&to, &user.display_name, &token);
+    mail::send_now(url, from, &options.hello()?, &told)
+        .await
+        .context("the mail to the account's owner was not sent: nothing was asked")?;
+    db::ask_mfa_reset(
+        &conn,
+        user.id,
+        now + mfa::RESET_DELAY_S,
+        &auth::token_hash(&token),
+    )?;
+    let happened = Happened::by_operator(EventKind::MfaResetAsked);
+    security::write(&conn, texts, &user, happened, now)?;
+    println!(
+        "{username}'s second factors go in {} days, unless they keep them; they were told by mail",
+        mfa::RESET_DELAY_S / 86_400
+    );
     Ok(())
 }
 

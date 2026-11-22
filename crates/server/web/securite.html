@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="{{lang}}" data-base="{{base}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{keep.title}} · Rustine</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
+  <script src="/securite.js" defer></script>
+</head>
+<body>
+{{>nav}}
+  <main class="card">
+    <h1>{{keep.title}}</h1>
+    <form id="ask" hidden>
+      <p>{{keep.intro}}</p>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{keep.keep}}</button></p>
+    </form>
+    <p class="note" id="missing" hidden>{{keep.missing}}</p>
+    <p class="note good" id="kept" hidden>{{keep.kept}}</p>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
+  </main>
+{{>footer}}
+</body>
+</html>

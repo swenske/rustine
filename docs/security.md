@@ -46,6 +46,63 @@ the server they chose, beyond telling them what happens to their account.
   deleting the account) is limited to ten tries an hour, and the setup
   code to ten tries an hour from one address.
 
+## Two-step verification
+
+An account may ask for a second factor after its password
+(`rustine_net::mfa`, `crates/server/src/mfa.rs`):
+
+- **An authenticator app's codes** (RFC 6238: SHA-1, six digits, 30
+  seconds, one step either side). Its secret is drawn by the server,
+  shown once as a QR code and a key to type, and kept sealed
+  (XChaCha20-Poly1305) with a key of the server's own,
+  `data/keys/secrets.key`: never in the database, so never in its daily
+  copies. A code serves once: the last step used is kept, and an older or
+  equal one is refused.
+- **Recovery codes**: ten, of twelve symbols each (about 54 bits), shown
+  once when the app is added or when new ones are asked for (the old
+  ones then serve no more), kept as HMAC-SHA256 tags under the server's
+  key, each good once.
+- **Trusted devices**: a computer (90 days) or a browser (30 days, in a
+  cookie scripts cannot read, `__Host-` over HTTPS) that gave a second
+  factor and asked to be trusted skips it, the password still asked
+  for. The database keeps the SHA-256 of their token, their name and
+  when they were used; their owner sees them on the account page and
+  takes them back, which ends the sessions they opened.
+
+Signing in is versioned (`ServerInfo::sign_in`): games that know it use
+`/sign-in`, then `/sign-in/code`; the website `/web/login`, then
+`/web/login/code`. Older games use `/login`, unchanged, which refuses an
+account with a second factor, or that needs one now, telling them to
+update: no older game gets round it.
+
+What is asked of accounts without a second factor is the operator's
+choice (`--mfa`): offered only, recommended at sign-in (put off a month
+at a time), or required from a day on (`--mfa-deadline`). Before that
+day it is asked for at each sign-in; after it, a session of an account
+without one can only add one (everything else answers `MfaRequired`):
+nobody is locked out, nor let in without it.
+
+Guessing goes nowhere: a sign-in waits five minutes for its second
+factor and takes five codes; ten wrong ones on an account in an hour,
+and it takes no more for the rest of the hour, its owner told that
+someone knows their password. Only whoever gave the right password
+gets that far, so nobody else can keep an account out this way.
+
+An administrator cannot take a player's second factors away: the
+website has no way to. Whoever runs the server can, from its command
+line, for someone who lost their phone and their codes: `rustine-server
+mfa-reset USER` mails the account's owner first (without an SMTP
+server, nothing is asked), and the factors go three days later, every
+session with them, unless the owner keeps them, from the mail's link,
+their account page, or by signing in with a second factor meanwhile.
+Each step is in the journal and mailed.
+
+`data/keys/secrets.key` is made at the first start, readable by the
+server's user only. Lost, the apps' secrets and the recovery codes
+cannot be read again: the server refuses to start without it once the
+database holds anything sealed with it. Back it up with the data, apart
+from the database's copies.
+
 ## The security journal
 
 Each account has a journal (`security_events`, `rustine_net::security`)
@@ -63,6 +120,12 @@ a year. It notes:
 | twenty wrong passwords in an hour | the server | yes, once a day at most |
 | account disabled, enabled again, picture taken away | an administrator, named | no |
 | Strava linked or unlinked | the owner | no |
+| two-step verification on, off; new recovery codes | the owner | yes |
+| a recovery code used | the owner | yes |
+| a device trusted | the owner | yes, with its name |
+| a device taken back | the owner | no |
+| ten wrong second factors in an hour | the server | yes |
+| second factors asked to go, kept, gone | the operator, the owner | yes |
 
 The log says the same, without anything secret: no password, no token,
 no code. `rustine-server reset-link` refuses to make a link it cannot
@@ -70,7 +133,6 @@ note in the account's journal.
 
 ## What comes next
 
-Two-step verification (an app's codes, security keys, recovery codes),
-trusted browsers and computers, players' data the server keeps without
+Security keys and passkeys, players' data the server keeps without
 being able to read it, and servers that prove who they are: each part
 will be described here as it comes.

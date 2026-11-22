@@ -17,12 +17,19 @@ use super::{clean, confirm_password, email, password};
 use crate::auth;
 use crate::db::{self, Purpose};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Auth, ClientIp};
+use crate::extract::{Auth, ClientIp, Enrolling};
 use crate::security::{self, Happened};
 use crate::state::AppState;
 
-pub async fn me(auth: Auth) -> Json<UserInfo> {
-    Json(auth.user.info())
+/// Who is logged in, and what the server asks of them; a session that can
+/// only add a second factor learns it here.
+pub async fn me(
+    State(state): State<AppState>,
+    Enrolling(auth): Enrolling,
+) -> ApiResult<Json<UserInfo>> {
+    let mut info = auth.user.info();
+    info.enrol = state.enrol_of(&state.db(), &auth.user)?;
+    Ok(Json(info))
 }
 
 fn invalid_profile(what: &str) -> ApiError {
@@ -250,7 +257,7 @@ pub async fn change_password(
 /// The account's security journal, the latest first.
 pub async fn security_events(
     State(state): State<AppState>,
-    auth: Auth,
+    Enrolling(auth): Enrolling,
 ) -> ApiResult<Json<Vec<Event>>> {
     Ok(Json(db::security_events(&state.db(), auth.user.id)?))
 }

@@ -52,8 +52,17 @@ impl TestServer {
         self.call("POST", "/login", None, Some(body)).await
     }
 
-    /// Asks for an account, verifies its address and has it approved.
+    /// Asks for an account, verifies its address and has it approved,
+    /// then logs in as games before two-step verification do.
     pub(super) async fn player(&self, admin: &Session, username: &str) -> Session {
+        self.approved(admin, username).await;
+        let (status, session) = self.login(username, PASSWORD).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(session)
+    }
+
+    /// Asks for an account, verifies its address and has it approved.
+    pub(super) async fn approved(&self, admin: &Session, username: &str) {
         let (status, _) = self
             .register(username, &format!("{username}@example.org"))
             .await;
@@ -79,9 +88,6 @@ impl TestServer {
             .await;
         assert_eq!(status, StatusCode::OK);
         self.new_mails();
-        let (status, session) = self.login(username, PASSWORD).await;
-        assert_eq!(status, StatusCode::OK);
-        parse(session)
     }
 
     async fn users(&self, admin: &Session, filter: &str) -> Vec<AdminUser> {
@@ -865,9 +871,10 @@ async fn the_website_logs_in_with_a_cookie_its_own_pages_only_can_use() {
         assert!(set.contains(attribute), "{set} lacks {attribute}");
     }
     // The page learns who is logged in, never the token.
-    let (_, user) = answer.into_parts();
-    assert!(user.get("token").is_none());
-    assert_eq!(parse::<UserInfo>(user).username, "seb");
+    let (_, signed_in) = answer.into_parts();
+    assert!(signed_in.get("token").is_none());
+    assert_eq!(signed_in["step"], "session");
+    assert_eq!(parse::<UserInfo>(signed_in["user"].clone()).username, "seb");
     let cookie = set.split(';').next().unwrap().to_string();
     let with_cookie = ("cookie", cookie.as_str());
 

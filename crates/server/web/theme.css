@@ -173,6 +173,12 @@ h2 {
   font-weight: 500;
 }
 
+h3 {
+  margin: 18px 0 6px;
+  font-size: 17px;
+  font-weight: 500;
+}
+
 ul {
   margin: 12px 0;
   padding-left: 20px;
@@ -618,4 +624,35 @@ img.avatar {
   border-radius: 50%;
   vertical-align: middle;
   margin-right: 10px;
+}
+
+/* Two-step verification: an app's QR code, and the codes to keep */
+img.qr {
+  display: block;
+  margin: 0 auto;
+  padding: 12px;
+  background: #ffffff;
+  border-radius: 10px;
+}
+
+.codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  padding: 12px;
+  list-style: none;
+  background: var(--panel);
+  border-radius: 10px;
+  font-family: ui-monospace, "Ubuntu Mono", Menlo, Consolas, monospace;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+}
+
+#mfa-secret {
+  word-break: break-all;
+}
+
+div.note p:last-child {
+  margin-bottom: 0;
 }

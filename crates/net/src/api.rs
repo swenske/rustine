@@ -43,6 +43,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::Appearance;
+use crate::mfa::{DeviceGrant, Enrol, MfaInfo};
 
 pub const PREFIX: &str = "/api/v1";
 
@@ -119,6 +120,17 @@ pub struct ServerInfo {
     /// their rides say of them (`crate::fitness`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fitness: bool,
+    /// The version of signing in it speaks (`crate::mfa`): 0, only
+    /// `/login`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sign_in: u32,
+    /// What it asks of two-step verification, when it offers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mfa: Option<MfaInfo>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// What all the members of a server rode, added up.
@@ -256,6 +268,9 @@ pub struct AdminUser {
     /// When their picture was last changed, if they have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<i64>,
+    /// Whether the account has a second factor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mfa: bool,
 }
 
 /// Creates the administrator account on a fresh server.
@@ -323,6 +338,10 @@ pub struct UserInfo {
     pub birth_year: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sex: Option<String>,
+    /// What the server asks of the account, which has no second factor
+    /// yet: told to its owner only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrol: Option<Enrol>,
 }
 
 /// A rider may choose another display name once in so many days.
@@ -402,12 +421,29 @@ pub struct Profile {
 }
 
 /// Answer to a successful setup or login.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub token: String,
     /// Unix time the token stops working.
     pub expires_at: i64,
     pub user: UserInfo,
+    /// What this computer keeps, when it was just trusted to skip the
+    /// second factor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted: Option<DeviceGrant>,
+    /// What the server asks of an account without a second factor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrol: Option<Enrol>,
+}
+
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("expires_at", &self.expires_at)
+            .field("user", &self.user.username)
+            .field("enrol", &self.enrol)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Why a call was refused, for the client to word in the player's language.
@@ -491,6 +527,15 @@ pub enum ErrorCode {
     /// Not an FTP, a heart rate, a year of birth or a sex a rider may
     /// have ([`crate::fitness`]).
     InvalidFitness,
+    /// What is asked needs a newer game: one that knows two-step
+    /// verification, say.
+    UpdateRequired,
+    /// Not the code of the account's app, nor one of its recovery codes,
+    /// or one already used.
+    WrongCode,
+    /// The server asks for a second factor, and its deadline passed: the
+    /// session can only add one.
+    MfaRequired,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

@@ -13,6 +13,7 @@ use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, Report, ReportKind};
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
+use rustine_net::mfa::{self, DeviceKind};
 use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
 use rustine_net::security::{self, Actor, Event, EventKind};
 use rustine_net::social::{
@@ -402,6 +403,59 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX security_events_user ON security_events(user_id, at DESC, id DESC);
 ",
+    // Two-step verification (`rustine_net::mfa`): an authenticator app's
+    // secret, sealed with the server's key (`keys.rs`), and the last step
+    // whose code served (none serves twice), confirmed once its first code
+    // came; recovery codes, as tags under that key, each used once; the
+    // sign-ins waiting for their second factor; the computers and
+    // browsers trusted to skip it, which take their sessions along when
+    // they go; when an account was last asked to add one, and when its
+    // factors go, whoever runs the server having asked (unless it keeps
+    // them, with the link mailed: `mfa_keep`).
+    r"
+    CREATE TABLE mfa_totp (
+        user_id      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        secret       BLOB NOT NULL,
+        last_step    INTEGER NOT NULL DEFAULT 0,
+        confirmed_at INTEGER,
+        created_at   INTEGER NOT NULL
+    );
+    CREATE TABLE mfa_recovery (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        tag     BLOB NOT NULL,
+        used_at INTEGER,
+        PRIMARY KEY (user_id, tag)
+    );
+    CREATE TABLE sign_ins (
+        id_hash    TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        device     TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        attempts   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE trusted_devices (
+        id           INTEGER PRIMARY KEY,
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind         TEXT NOT NULL,
+        name         TEXT NOT NULL,
+        token_hash   TEXT NOT NULL UNIQUE,
+        created_at   INTEGER NOT NULL,
+        last_used_at INTEGER,
+        expires_at   INTEGER NOT NULL
+    );
+    CREATE INDEX trusted_devices_user ON trusted_devices(user_id);
+    ALTER TABLE sessions ADD COLUMN device_id INTEGER
+        REFERENCES trusted_devices(id) ON DELETE CASCADE;
+    ALTER TABLE users ADD COLUMN mfa_prompted_at INTEGER;
+    ALTER TABLE users ADD COLUMN mfa_reset_at INTEGER;
+    CREATE TABLE mfa_keep (
+        token_hash TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -451,6 +505,7 @@ impl User {
             rename_from: self.rename_from(now()),
             birth_year: self.birth_year,
             sex: self.sex.clone(),
+            enrol: None,
         }
     }
 
@@ -2157,7 +2212,8 @@ pub fn export_of(conn: &Connection, activity_id: i64) -> Result<Option<Export>> 
 }
 
 const ADMIN_COLUMNS: &str = "id, username, display_name, email, state, is_admin, created_at, \
-     signup_message, first_name, last_name, (SELECT at FROM avatars WHERE user_id = users.id)";
+     signup_message, first_name, last_name, (SELECT at FROM avatars WHERE user_id = users.id), \
+     EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)";
 
 fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
     Ok(AdminUser {
@@ -2172,6 +2228,7 @@ fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
         first_name: row.get(8)?,
         last_name: row.get(9)?,
         avatar: row.get(10)?,
+        mfa: row.get(11)?,
     })
 }
 
@@ -2402,11 +2459,19 @@ pub fn delete_listing(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn create_session(conn: &Connection, token_hash: &str, user_id: i64) -> Result<()> {
+/// A new session of `user_id`, opened through the trusted `device` if
+/// one: it ends when the device is taken back.
+pub fn create_session(
+    conn: &Connection,
+    token_hash: &str,
+    user_id: i64,
+    device: Option<i64>,
+) -> Result<()> {
     let now = now();
     conn.execute(
-        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-        params![token_hash, user_id, now, now + SESSION_SECONDS],
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, device_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![token_hash, user_id, now, now + SESSION_SECONDS, device],
     )?;
     Ok(())
 }
@@ -2442,6 +2507,344 @@ pub fn delete_sessions(conn: &Connection, user_id: i64, except: Option<&str>) ->
 
 pub fn purge_expired_sessions(conn: &Connection) -> Result<usize> {
     Ok(conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now()])?)
+}
+
+/// An account's authenticator app: its sealed secret, whether its first
+/// code came.
+pub struct TotpRow {
+    pub secret: Vec<u8>,
+    pub confirmed: bool,
+}
+
+pub fn totp(conn: &Connection, user_id: i64) -> Result<Option<TotpRow>> {
+    Ok(conn
+        .query_row(
+            "SELECT secret, confirmed_at IS NOT NULL FROM mfa_totp WHERE user_id = ?1",
+            [user_id],
+            |row| {
+                Ok(TotpRow {
+                    secret: row.get(0)?,
+                    confirmed: row.get(1)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// An app to add, its secret sealed: replaces one not confirmed yet.
+pub fn put_pending_totp(conn: &Connection, user_id: i64, sealed: &[u8], now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO mfa_totp (user_id, secret, created_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (user_id) DO UPDATE SET secret = ?2, last_step = 0, created_at = ?3
+         WHERE confirmed_at IS NULL",
+        params![user_id, sealed, now],
+    )?;
+    Ok(())
+}
+
+/// Takes the code of `step` as served: false if a code of that step, or of
+/// a later one, already did. Confirms the app with its first code.
+pub fn serve_totp_step(conn: &Connection, user_id: i64, step: i64, now: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE mfa_totp SET last_step = ?2, confirmed_at = IFNULL(confirmed_at, ?3)
+         WHERE user_id = ?1 AND last_step < ?2",
+        params![user_id, step, now],
+    )? == 1)
+}
+
+/// Whether the account has a second factor.
+pub fn has_second_factor(conn: &Connection, user_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = ?1 AND confirmed_at IS NOT NULL)",
+        [user_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Whether the database holds anything sealed with the server's key.
+pub fn has_sealed_secrets(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mfa_totp) OR EXISTS (SELECT 1 FROM mfa_recovery)",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// New recovery codes, as their tags: the old ones are good no more.
+pub fn set_recovery_codes(conn: &Connection, user_id: i64, tags: &[[u8; 32]]) -> Result<()> {
+    conn.execute("DELETE FROM mfa_recovery WHERE user_id = ?1", [user_id])?;
+    for tag in tags {
+        conn.execute(
+            "INSERT OR IGNORE INTO mfa_recovery (user_id, tag) VALUES (?1, ?2)",
+            params![user_id, tag.as_slice()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Uses the recovery code of this tag: false if it is none of the
+/// account's, or was used.
+pub fn use_recovery_code(
+    conn: &Connection,
+    user_id: i64,
+    tag: &[u8; 32],
+    now: i64,
+) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE mfa_recovery SET used_at = ?3
+         WHERE user_id = ?1 AND tag = ?2 AND used_at IS NULL",
+        params![user_id, tag.as_slice(), now],
+    )? == 1)
+}
+
+pub fn recovery_codes_left(conn: &Connection, user_id: i64) -> Result<u32> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM mfa_recovery WHERE user_id = ?1 AND used_at IS NULL",
+        [user_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Keeps a session opened through a trusted device when the device goes.
+pub fn detach_session(conn: &Connection, token_hash: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE sessions SET device_id = NULL WHERE token_hash = ?1",
+        [token_hash],
+    )?;
+    Ok(())
+}
+
+/// Takes every second factor of the account away, the recovery codes,
+/// the trusted devices and the sign-ins waiting with them.
+pub fn remove_second_factors(conn: &Connection, user_id: i64) -> Result<()> {
+    for table in [
+        "mfa_totp",
+        "mfa_recovery",
+        "trusted_devices",
+        "sign_ins",
+        "mfa_keep",
+    ] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE user_id = ?1"),
+            [user_id],
+        )?;
+    }
+    conn.execute(
+        "UPDATE users SET mfa_reset_at = NULL WHERE id = ?1",
+        [user_id],
+    )?;
+    Ok(())
+}
+
+/// A sign-in waiting for its second factor.
+pub struct WaitingSignIn {
+    pub user_id: i64,
+    pub kind: String,
+    pub device: Option<String>,
+    pub attempts: u32,
+}
+
+pub fn create_sign_in(
+    conn: &Connection,
+    id_hash: &str,
+    user_id: i64,
+    kind: &str,
+    device: Option<&str>,
+    now: i64,
+    expires_at: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sign_ins (id_hash, user_id, kind, device, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id_hash, user_id, kind, device, now, expires_at],
+    )?;
+    Ok(())
+}
+
+/// The sign-in of this hash, if it still waits; counts an attempt at it.
+pub fn attempt_sign_in(
+    conn: &Connection,
+    id_hash: &str,
+    now: i64,
+) -> Result<Option<WaitingSignIn>> {
+    let updated = conn.execute(
+        "UPDATE sign_ins SET attempts = attempts + 1 WHERE id_hash = ?1 AND expires_at > ?2",
+        params![id_hash, now],
+    )?;
+    if updated == 0 {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT user_id, kind, device, attempts FROM sign_ins WHERE id_hash = ?1",
+            [id_hash],
+            |row| {
+                Ok(WaitingSignIn {
+                    user_id: row.get(0)?,
+                    kind: row.get(1)?,
+                    device: row.get(2)?,
+                    attempts: row.get(3)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+pub fn delete_sign_in(conn: &Connection, id_hash: &str) -> Result<()> {
+    conn.execute("DELETE FROM sign_ins WHERE id_hash = ?1", [id_hash])?;
+    Ok(())
+}
+
+/// Trusts a device of `user_id` until `expires_at`; its id.
+pub fn trust_device(
+    conn: &Connection,
+    user_id: i64,
+    kind: DeviceKind,
+    name: &str,
+    token_hash: &str,
+    now: i64,
+    expires_at: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO trusted_devices (user_id, kind, name, token_hash, created_at, last_used_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+        params![user_id, kind.code(), name, token_hash, now, expires_at],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// The trusted device of this token, if it belongs to `user_id` and has
+/// not expired; marked as used.
+pub fn trusted_device(
+    conn: &Connection,
+    token_hash: &str,
+    user_id: i64,
+    now: i64,
+) -> Result<Option<i64>> {
+    let id: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM trusted_devices WHERE token_hash = ?1 AND user_id = ?2 AND expires_at > ?3",
+            params![token_hash, user_id, now],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = id {
+        conn.execute(
+            "UPDATE trusted_devices SET last_used_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+    }
+    Ok(id)
+}
+
+/// The devices `user_id` trusts, the latest first.
+pub fn trusted_devices(conn: &Connection, user_id: i64, now: i64) -> Result<Vec<mfa::Device>> {
+    let mut query = conn.prepare(
+        "SELECT id, kind, name, created_at, last_used_at, expires_at FROM trusted_devices
+         WHERE user_id = ?1 AND expires_at > ?2 ORDER BY created_at DESC, id DESC",
+    )?;
+    let devices = query
+        .query_map(params![user_id, now], |row| {
+            Ok(mfa::Device {
+                id: row.get(0)?,
+                kind: DeviceKind::from_code(&row.get::<_, String>(1)?),
+                name: row.get(2)?,
+                created_at: row.get(3)?,
+                last_used_at: row.get(4)?,
+                expires_at: row.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(devices)
+}
+
+/// Takes back a device `user_id` trusted, and the sessions it opened.
+pub fn forget_device(conn: &Connection, user_id: i64, id: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM trusted_devices WHERE id = ?1 AND user_id = ?2",
+        params![id, user_id],
+    )? == 1)
+}
+
+/// Forgets the sign-ins and the trusted devices whose time is over.
+pub fn purge_mfa(conn: &Connection, now: i64) -> Result<()> {
+    conn.execute("DELETE FROM sign_ins WHERE expires_at <= ?1", [now])?;
+    conn.execute("DELETE FROM trusted_devices WHERE expires_at <= ?1", [now])?;
+    conn.execute("DELETE FROM mfa_keep WHERE expires_at <= ?1", [now])?;
+    Ok(())
+}
+
+/// When the account was last asked to add a second factor.
+pub fn mfa_prompted_at(conn: &Connection, user_id: i64) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT mfa_prompted_at FROM users WHERE id = ?1",
+        [user_id],
+        |row| row.get(0),
+    )?)
+}
+
+pub fn set_mfa_prompted(conn: &Connection, user_id: i64, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET mfa_prompted_at = ?2 WHERE id = ?1",
+        params![user_id, now],
+    )?;
+    Ok(())
+}
+
+/// When the account's second factors go, as whoever runs the server
+/// asked; none, they stay.
+pub fn mfa_reset_at(conn: &Connection, user_id: i64) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT mfa_reset_at FROM users WHERE id = ?1",
+        [user_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Asks for the account's second factors to go at `at`, its owner able to
+/// keep them with the token of `keep_hash` until then.
+pub fn ask_mfa_reset(conn: &Connection, user_id: i64, at: i64, keep_hash: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET mfa_reset_at = ?2 WHERE id = ?1",
+        params![user_id, at],
+    )?;
+    conn.execute("DELETE FROM mfa_keep WHERE user_id = ?1", [user_id])?;
+    conn.execute(
+        "INSERT INTO mfa_keep (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        params![keep_hash, user_id, at],
+    )?;
+    Ok(())
+}
+
+/// The account keeps its second factors: whatever was asked is off.
+/// Whether something was.
+pub fn keep_second_factors(conn: &Connection, user_id: i64) -> Result<bool> {
+    conn.execute("DELETE FROM mfa_keep WHERE user_id = ?1", [user_id])?;
+    Ok(conn.execute(
+        "UPDATE users SET mfa_reset_at = NULL WHERE id = ?1 AND mfa_reset_at IS NOT NULL",
+        [user_id],
+    )? == 1)
+}
+
+/// The account a mailed "keep them" token stands for, if it still does.
+pub fn keeping(conn: &Connection, keep_hash: &str, now: i64) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT user_id FROM mfa_keep WHERE token_hash = ?1 AND expires_at > ?2",
+            params![keep_hash, now],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// The accounts whose second factors go now.
+pub fn mfa_resets_due(conn: &Connection, now: i64) -> Result<Vec<i64>> {
+    let mut query =
+        conn.prepare("SELECT id FROM users WHERE mfa_reset_at IS NOT NULL AND mfa_reset_at <= ?1")?;
+    let ids = query
+        .query_map([now], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
 }
 
 /// Writes an event in `user_id`'s security journal.
@@ -3074,7 +3477,7 @@ mod tests {
         assert_eq!(list_users(&conn, None).unwrap().len(), 3);
 
         // Only an active account has sessions that count.
-        create_session(&conn, "h", lea.id).unwrap();
+        create_session(&conn, "h", lea.id, None).unwrap();
         assert_eq!(session_user(&conn, "h").unwrap(), None);
         set_state(&conn, lea.id, AccountState::Active).unwrap();
         assert_eq!(
@@ -3163,6 +3566,54 @@ mod tests {
     }
 
     #[test]
+    fn accounts_of_0_57_keep_their_sessions_and_get_no_second_factor() {
+        // What 0.57 wrote, before the security journal and two-step
+        // verification: a player, an administrator, their sessions.
+        let dir = crate::testutil::temp_dir("mfa-migration");
+        let path = dir.join("rustine.db");
+        let before = MIGRATIONS.len() - 2;
+        let conn = prepare(
+            Connection::open(&path).unwrap(),
+            &MIGRATIONS[..before],
+            None,
+        )
+        .unwrap();
+        let lea = create_user(&conn, &plain("lea", false)).unwrap();
+        let seb = create_user(&conn, &plain("seb", true)).unwrap();
+        for (hash, id) in [("h-lea", lea.id), ("h-seb", seb.id)] {
+            conn.execute(
+                "INSERT INTO sessions (token_hash, user_id, created_at, expires_at)
+                 VALUES (?1, ?2, 100, 99999999999)",
+                params![hash, id],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let conn = open(&path, &dir.join("backups")).unwrap();
+        // Copied before, as every migration is.
+        let copies: Vec<_> = std::fs::read_dir(dir.join("backups"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert!(
+            copies[0].starts_with(&format!("rustine-schema{before}-")),
+            "{copies:?}"
+        );
+        for (hash, user) in [("h-lea", &lea), ("h-seb", &seb)] {
+            assert_eq!(session_user(&conn, hash).unwrap().unwrap().id, user.id);
+            assert!(!has_second_factor(&conn, user.id).unwrap());
+            assert_eq!(recovery_codes_left(&conn, user.id).unwrap(), 0);
+            assert!(security_events(&conn, user.id).unwrap().is_empty());
+            assert_eq!(mfa_reset_at(&conn, user.id).unwrap(), None);
+        }
+        assert!(!has_sealed_secrets(&conn).unwrap());
+        drop(conn);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn notices_from_before_digests_are_never_mailed_again() {
         // What 0.40 wrote: notices mailed as soon as they were told (the
         // twelfth migration brought digests).
@@ -3222,7 +3673,7 @@ mod tests {
         assert_eq!(phc, "phc");
         assert!(find_user(&conn, "nobody").unwrap().is_none());
 
-        create_session(&conn, "h1", admin.id).unwrap();
+        create_session(&conn, "h1", admin.id, None).unwrap();
         assert_eq!(session_user(&conn, "h1").unwrap(), Some(admin));
         assert_eq!(session_user(&conn, "h2").unwrap(), None);
         delete_session(&conn, "h1").unwrap();
@@ -3233,8 +3684,11 @@ mod tests {
     fn expired_sessions_do_not_count() {
         let conn = open_in_memory().unwrap();
         let user = create_user(&conn, &plain("seb", false)).unwrap();
-        conn.execute("INSERT INTO sessions VALUES ('old', ?1, 0, 1)", [user.id])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ('old', ?1, 0, 1)",
+            [user.id],
+        )
+        .unwrap();
         assert_eq!(session_user(&conn, "old").unwrap(), None);
         assert_eq!(purge_expired_sessions(&conn).unwrap(), 1);
     }

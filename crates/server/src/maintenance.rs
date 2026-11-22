@@ -9,8 +9,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use rustine_net::security::EventKind;
 
 use crate::db;
+use crate::security::{self, Happened};
 use crate::state::AppState;
 
 const EVERY: Duration = Duration::from_secs(3600);
@@ -43,6 +45,7 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     }
     db::purge_expired_tokens(&state.db())?;
     db::purge_old_events(&state.db(), now)?;
+    run_mfa(state, now)?;
     let forgotten = db::purge_unverified(&state.db(), crate::api::UNVERIFIED_SECONDS)?;
     if forgotten > 0 {
         tracing::info!(forgotten, "accounts asked for and never verified removed");
@@ -95,6 +98,24 @@ fn is_daily_copy(name: &str) -> bool {
     name.strip_prefix("rustine-")
         .and_then(|rest| rest.strip_suffix(".db"))
         .is_some_and(|date| date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Sign-ins and trusted devices whose time is over go; so do the second
+/// factors whose owners did not keep them, three days after whoever runs
+/// the server asked for them to go, with the trusted devices and every
+/// session: their owners are told.
+pub(crate) fn run_mfa(state: &AppState, now: i64) -> Result<()> {
+    let conn = state.db();
+    db::purge_mfa(&conn, now)?;
+    for id in db::mfa_resets_due(&conn, now)? {
+        db::remove_second_factors(&conn, id)?;
+        db::delete_sessions(&conn, id, None)?;
+        if let Some(user) = db::user_by_id(&conn, id)? {
+            let happened = Happened::by_operator(EventKind::MfaResetDone);
+            security::record(&conn, state, &user, happened)?;
+        }
+    }
+    Ok(())
 }
 
 /// The UTC date of a Unix time, as `YYYYMMDD`.

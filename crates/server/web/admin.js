@@ -357,6 +357,7 @@ function person(user) {
   const names = [user.first_name, user.last_name].filter(Boolean).join(" ");
   if (names) item.append(element("p", "meta", names));
   const details = [user.email || t("admin.no_email"), t("admin.asked_on", { date: when(user.created_at) })];
+  if (user.mfa) details.push(t("admin.mfa_on"));
   item.append(element("p", "meta", details.join(" · ")));
   if (user.message) item.append(element("p", "message", user.message));
   return item;
@@ -430,10 +431,13 @@ async function lists() {
 
 // Shows the login form, the refusal or the lists, from who is logged in.
 async function start() {
-  hide("login", "denied", "panel");
+  hide("login", "code-form", "denied", "enrol-first", "panel");
   const me = await api("GET", "/me");
   if (me.status !== 200) return show("login");
   if (!me.body.is_admin) return show("denied");
+  // The server requires a second factor, and this account has none yet:
+  // nothing but adding one, on the account page.
+  if (me.body.enrol && me.body.enrol.restricted) return show("enrol-first");
   document.getElementById("who").textContent = me.body.username;
   show("panel");
   await lists();
@@ -443,16 +447,7 @@ async function start() {
   if (at) document.getElementById(at).scrollIntoView();
 }
 
-onSubmit(document.getElementById("login"), async (form) => {
-  const answer = await api("POST", "/web/login", {
-    username: form.get("username").trim().toLowerCase(),
-    password: form.get("password"),
-  });
-  if (answer.status !== 200) return refusal(answer);
-  document.getElementById("login").reset();
-  await start();
-  return null;
-});
+loginForms(document.getElementById("login"), document.getElementById("code-form"), start);
 
 document.getElementById("logout").addEventListener("click", async () => {
   await api("POST", "/web/logout");

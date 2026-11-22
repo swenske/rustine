@@ -1,1 +1,2 @@
+You can turn on two-step verification: besides the password, a code from the authenticator app on your phone, or a recovery code; your trusted computers and browsers do without it.
 Your account has its security activity, on the website's My account page: password or address changed, many wrong passwords tried, what an administrator did to it; the most important also reaches you by mail.

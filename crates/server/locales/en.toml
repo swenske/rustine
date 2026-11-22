@@ -21,6 +21,9 @@ email = "E-mail address"
 new_password = "New password (at least 10 characters)"
 change_password = "Change my password"
 username_hint = "lower-case letters, digits, “.”, “_”, “-”"
+code_intro = "Your account asks for a second factor: the 6-digit code of your app, or one of your recovery codes."
+code = "Code"
+remember_browser = "Trust this browser for 30 days"
 
 [web.home]
 description = "Rustine: a free and open-source indoor cycling game, for Linux and Windows, on real roads."
@@ -159,6 +162,27 @@ my_proposals = "My proposals"
 security_heading = "Security activity"
 security_intro = "What important happened to your account over the past year: who did it, when, and from which address. If something was not you, change your password and tell the server's administrators."
 no_events = "Nothing so far."
+mfa_heading = "Two-step verification"
+mfa_intro = "With two-step verification, your password is not enough: logging in also takes a code from the authenticator app on your phone (Aegis, Google Authenticator, 2FAS, your password manager's…). Someone who found out your password could not log in."
+mfa_keep = "Keep my two-step verification"
+mfa_turn_on = "Turn on"
+mfa_scan = "In your app, add an account by scanning this code, or by typing the key below. Then give the code it shows."
+mfa_qr_alt = "The QR code to scan with your app"
+mfa_secret = "Key:"
+mfa_first_code = "Code shown by the app"
+mfa_confirm = "Turn on verification"
+mfa_codes_intro = "Two-step verification is on. Here are your recovery codes: each one logs you in once if you no longer have your phone. Write them down or print them, and keep them somewhere safe: they will not be shown again."
+mfa_codes_done = "I wrote them down"
+mfa_is_on = "Two-step verification is on."
+mfa_renew_heading = "New recovery codes"
+mfa_renew_text = "If you lost your codes, or have few left: new codes replace the old ones."
+mfa_renew = "Make new codes"
+mfa_off_heading = "Turn off"
+mfa_off_text = "Your password alone will log you in again; your recovery codes and your trusted devices will be of no more use."
+mfa_turn_off = "Turn off verification"
+devices_heading = "Trusted devices"
+devices_intro = "These computers and browsers log in without a second factor, with your password. Take back those you do not recognise or no longer use."
+no_devices = "None so far."
 
 [web.directory]
 title = "Directory"
@@ -199,6 +223,7 @@ no_proposals = "No proposal."
 telemetry = "What the games tell"
 telemetry_intro = "What the players let their game tell, one computer at a time: its system, the equipment used, the play time and the settings. Only what each consented to; what they take back is erased."
 no_telemetry = "Nothing yet."
+enrol_first = "This server requires two-step verification: turn it on first on My account."
 
 [web.reset]
 title = "Password"
@@ -208,6 +233,13 @@ send = "Send me the link"
 sent = "If this address has an account, a message was just sent to it. The link in it works for one hour."
 choose_heading = "New password"
 done = "Password changed. You can log in to the game with the new one."
+
+[web.keep]
+title = "Two-step verification"
+intro = "Whoever runs the server asked for two-step verification to be taken away from your account in a few days. If you did not ask for it, keep it."
+keep = "Keep it"
+missing = "Open this page with the link of the mail you received."
+kept = "Done: your two-step verification stays. Tell whoever runs the server that you had asked for nothing."
 
 [web.verify]
 title = "Confirm your address"
@@ -249,11 +281,12 @@ account_message = "The word you wrote for the administrator when asking for your
 account_look = "Your rider's colours, the country and region you give, the link to your Strava page and your profile picture if you give them (the game makes it a square picture, without what the photo says of itself, such as where it was taken), which the other members see on your card, and the language the server writes to you in. An administrator may take a picture away."
 account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. All of this is shown to you alone."
 account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled or enabled again, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
+account_mfa = "If you turn on two-step verification: the secret of your authenticator app, encrypted with a key only the server holds (out of the database and its copies); a fingerprint of your recovery codes, and when each was used; the trusted computers and browsers, with their name (the system and the browser, or the name the game gives them), when they were added and used, and a fingerprint of their token, erased after 30 days (browser) or 90 days (game) or when you take them back."
 connections = "Your connections"
 connections_sessions = "For each connection, a hash of its token and its date; a connection ends after 30 days."
 connections_log = "The server's log notes the IP address and the time of requests, for running it and keeping it safe."
 connections_ride = "While riding together, your rider's position is passed on to the other players present; it is not kept."
-connections_cookie = "The site sets one cookie only, when you log in to it: your session's. No script can read it."
+connections_cookie = "The site only sets cookies when you log in to it: your session's, and a second one if you trust your browser for two-step verification. No script can read them."
 connections_nothing_else = "No tracker, no advertising, nothing loaded from another site."
 rides = "Your rides"
 rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route."
@@ -281,6 +314,9 @@ who_text = '''The person who runs this server: see the <a href="{base}/mentions-
 [js]
 passwords_differ = "The two passwords differ."
 no_answer = "The server does not answer. Try again in a moment."
+
+[js.login]
+again = "This login expired: give your password again."
 
 [js.strava]
 whose = "Link Strava with the Rustine account of {name} ({username})?"
@@ -313,6 +349,9 @@ invalid_route = "This file is not a route the game can read."
 invalid_track = "This file is not a GPX track a route can be made of (1 km at least)."
 too_many_proposals = "You already have five proposals waiting: wait for an administrator to look at them."
 already_decided = "This proposal was already dealt with: reload the page."
+update_required = "This needs a newer version of the game."
+wrong_code = "That code is not the right one, or it was already used."
+mfa_required = "This server requires two-step verification: turn it on first on My account."
 
 [js.download]
 megabytes = "{n} MB"
@@ -328,6 +367,23 @@ proposal_route = "route “{name}”"
 propose_choose = "Choose a GPX track first."
 by_administrator = "by the administrator {name}"
 event_from = "from {ip}"
+mfa_required_now = "This server requires two-step verification: turn it on to use your account."
+mfa_required_by = "This server will require two-step verification from {date}: turn it on now."
+mfa_recommended = "Protect your account: turn on two-step verification."
+mfa_reset_asked = "Whoever runs the server asked for your two-step verification to be taken away on {date}. If you did not ask for it, keep it."
+confirm_mfa_off = "Turn off two-step verification?"
+device_since = "since {date}"
+device_used = "used on {date}"
+device_forget = "Take back"
+
+[js.account.mfa_codes_left]
+one = "You have {n} recovery code left."
+other = "You have {n} recovery codes left."
+
+[js.account.device]
+game = "Rustine game"
+browser = "Browser"
+unknown = "Device"
 
 [js.account.event]
 password_changed = "Password changed"
@@ -341,6 +397,16 @@ avatar_removed = "Profile picture taken away"
 strava_linked = "Account linked to Strava"
 strava_unlinked = "Account unlinked from Strava"
 unknown = "Another event"
+mfa_enabled = "Two-step verification turned on"
+mfa_disabled = "Two-step verification turned off"
+recovery_codes_renewed = "New recovery codes"
+recovery_code_used = "Recovery code used"
+device_trusted = "New trusted device"
+device_forgotten = "Trusted device taken back"
+second_factor_failures = "Many wrong codes tried after the right password"
+mfa_reset_asked = "Removal of two-step verification asked for by whoever runs the server"
+mfa_reset_kept = "Two-step verification kept"
+mfa_reset_done = "Two-step verification taken away"
 
 [js.account.by]
 owner = "by you"
@@ -404,6 +470,7 @@ telemetry_firmware = "firmware {version}"
 telemetry_hardware = "hardware {version}"
 telemetry_usage = { one = "{riding} h riding, {menus} h in the menus · {n} ride", other = "{riding} h riding, {menus} h in the menus · {n} rides" }
 telemetry_settings = "Settings in use"
+mfa_on = "two-step verification"
 
 [js.admin.report]
 problem = "problem"
@@ -644,6 +711,115 @@ If it was not you, someone is looking for your password: take a long one that yo
 {reset}
 
 Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.mfa_enabled]
+subject = "{instance}: two-step verification turned on"
+body = """
+Hello {name},
+
+Two-step verification is on for your account: logging in now takes your password and a code from your app. Your other sessions have ended.
+
+Keep your recovery codes somewhere safe: they log you in if you lose your phone.
+
+If it was not you, someone logged in to your account: tell the server's administrators right away.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.mfa_disabled]
+subject = "{instance}: two-step verification turned off"
+body = """
+Hello {name},
+
+Two-step verification was just turned off for your account: your password alone logs you in again, and your recovery codes and trusted devices are of no more use.
+
+If it was not you, choose a new password right away from this page, and tell the server's administrators:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.recovery_codes_renewed]
+subject = "{instance}: new recovery codes"
+body = """
+Hello {name},
+
+New recovery codes were just made for your account: the old ones are of no more use.
+
+If it was not you, someone logged in to your account with your password and your second factor: tell the server's administrators right away.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.recovery_code_used]
+subject = "{instance}: a recovery code was used"
+body = """
+Hello {name},
+
+One of your recovery codes was just used to log in. It will not work again; if you have few left, make new ones from the My account page.
+
+If it was not you, someone has your password and your codes: choose a new password right away from this page, and tell the server's administrators:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.device_trusted]
+subject = "{instance}: a new trusted device"
+body = """
+Hello {name},
+
+A device was just added to those that log in to your account without a second factor: “{device}”. You can take it back from the My account page.
+
+If it was not you, take it back, choose a new password and tell the server's administrators.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.second_factor_failures]
+subject = "{instance}: someone knows your password"
+body = """
+Hello {name},
+
+Someone just tried many wrong codes to log in to your account, after giving the right password. Two-step verification stopped them, but they know your password.
+
+If it was not you, choose a new one right away, from this page, with your e-mail address:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.mfa_reset_kept]
+subject = "{instance}: your two-step verification stays"
+body = """
+Hello {name},
+
+You kept your two-step verification: what whoever runs the server had asked is off, nothing changes on your account.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.mfa_reset_done]
+subject = "{instance}: your two-step verification was taken away"
+body = """
+Hello {name},
+
+As whoever runs the server asked a few days ago, two-step verification was taken away from your account: your password alone logs you in again, and all your sessions have ended. Remember to turn it on again from the My account page.
+
+If you had asked for nothing, choose a new password right away from this page, and tell the server's administrators:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.mfa_reset_asked]
+subject = "{instance}: your two-step verification is to be taken away"
+body = """
+Hello {name},
+
+Whoever runs the server asked for two-step verification to be taken away from your account, in {days} days. They do so when someone asks them because they lost their phone and their recovery codes.
+
+If you asked for it, there is nothing to do. If not, keep it by opening this link, then tell them:
+
+{link}
+
+Logging in with your second factor before then keeps it too."""
 
 [mail.instance_proposed]
 subject = "{instance}: @{handle} asks to enter the directory"

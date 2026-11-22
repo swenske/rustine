@@ -38,6 +38,27 @@ pub enum EventKind {
     StravaLinked,
     /// The link to Strava was taken back.
     StravaUnlinked,
+    /// Two-step verification was turned on: an authenticator app added.
+    MfaEnabled,
+    /// It was turned off.
+    MfaDisabled,
+    /// New recovery codes were made; the old ones are good no more.
+    RecoveryCodesRenewed,
+    /// A recovery code served to sign in.
+    RecoveryCodeUsed,
+    /// A computer or a browser was trusted to skip the second factor.
+    DeviceTrusted,
+    /// One was taken back.
+    DeviceForgotten,
+    /// Many wrong second factors were tried, after the right password.
+    SecondFactorFailures,
+    /// Whoever runs the server asked for the account's second factors to
+    /// go, in a few days.
+    MfaResetAsked,
+    /// Its owner kept them.
+    MfaResetKept,
+    /// They went.
+    MfaResetDone,
     /// Something a newer server knows of.
     #[serde(other)]
     Unknown,
@@ -45,7 +66,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind this version knows, `Unknown` aside.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 20] = [
         Self::PasswordChanged,
         Self::PasswordReset,
         Self::ResetLinkMade,
@@ -56,6 +77,16 @@ impl EventKind {
         Self::AvatarRemoved,
         Self::StravaLinked,
         Self::StravaUnlinked,
+        Self::MfaEnabled,
+        Self::MfaDisabled,
+        Self::RecoveryCodesRenewed,
+        Self::RecoveryCodeUsed,
+        Self::DeviceTrusted,
+        Self::DeviceForgotten,
+        Self::SecondFactorFailures,
+        Self::MfaResetAsked,
+        Self::MfaResetKept,
+        Self::MfaResetDone,
     ];
 
     /// Its name, as stored and sent.
@@ -71,6 +102,16 @@ impl EventKind {
             Self::AvatarRemoved => "avatar_removed",
             Self::StravaLinked => "strava_linked",
             Self::StravaUnlinked => "strava_unlinked",
+            Self::MfaEnabled => "mfa_enabled",
+            Self::MfaDisabled => "mfa_disabled",
+            Self::RecoveryCodesRenewed => "recovery_codes_renewed",
+            Self::RecoveryCodeUsed => "recovery_code_used",
+            Self::DeviceTrusted => "device_trusted",
+            Self::DeviceForgotten => "device_forgotten",
+            Self::SecondFactorFailures => "second_factor_failures",
+            Self::MfaResetAsked => "mfa_reset_asked",
+            Self::MfaResetKept => "mfa_reset_kept",
+            Self::MfaResetDone => "mfa_reset_done",
             Self::Unknown => "unknown",
         }
     }
@@ -162,7 +203,7 @@ mod tests {
     #[test]
     fn a_newer_servers_events_are_still_read() {
         let event: Event =
-            serde_json::from_str(r#"{"at":1,"kind":"mfa_enabled","by":"robot","extra":true}"#)
+            serde_json::from_str(r#"{"at":1,"kind":"hologram","by":"robot","extra":true}"#)
                 .unwrap();
         assert_eq!(event.kind, EventKind::Unknown);
         assert_eq!(event.by, Actor::Unknown);

@@ -59,8 +59,15 @@ impl TestServer {
         let code = SetupCode::generate().unwrap();
         let shown = code.display();
         let (mailer, mails) = Mailer::capture();
-        let state =
-            AppState::new(db::open_in_memory().unwrap(), Some(code), settings, mailer).unwrap();
+        let keys = crate::keys::Keys::random().unwrap();
+        let state = AppState::new(
+            db::open_in_memory().unwrap(),
+            Some(code),
+            settings,
+            mailer,
+            keys,
+        )
+        .unwrap();
         let peer: SocketAddr = "203.0.113.9:40000".parse().unwrap();
         Self {
             app: app(state.clone()).layer(MockConnectInfo(peer)),
@@ -181,4 +188,24 @@ pub fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rustine-test-{name}-{}", &token[..12]));
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// An active account named `name`, straight into the database; its id.
+pub fn user(conn: &rusqlite::Connection, name: &str) -> i64 {
+    let email = format!("{name}@example.org");
+    crate::db::create_user(
+        conn,
+        &crate::db::NewUser {
+            username: name,
+            display_name: name,
+            password_hash: "",
+            is_admin: false,
+            email: Some(&email),
+            state: rustine_net::api::AccountState::Active,
+            message: None,
+            lang: None,
+        },
+    )
+    .unwrap()
+    .id
 }

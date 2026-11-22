@@ -47,47 +47,69 @@ pub fn token_hash(token: &str) -> String {
 const CODE_ALPHABET: &[u8] = b"34679ACDEFGHJKMNPQRTWXY";
 const CODE_LEN: usize = 12;
 
+/// `len` symbols of [`CODE_ALPHABET`], drawn at random, each as likely.
+pub fn random_code(len: usize) -> Result<String> {
+    let mut code = String::with_capacity(len);
+    while code.len() < len {
+        let mut byte = [0u8; 1];
+        getrandom::fill(&mut byte).map_err(|e| anyhow!("no randomness: {e}"))?;
+        // Rejection sampling keeps every symbol equally likely.
+        let limit = 256 - 256 % CODE_ALPHABET.len();
+        if usize::from(byte[0]) < limit {
+            code.push(char::from(
+                CODE_ALPHABET[usize::from(byte[0]) % CODE_ALPHABET.len()],
+            ));
+        }
+    }
+    Ok(code)
+}
+
+/// A code as typed, made comparable: upper case, without its dashes and
+/// spaces.
+pub fn normalized_code(input: &str) -> String {
+    input
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' '))
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// `XXXX-XXXX-XXXX`, as printed or shown.
+pub fn grouped_code(code: &str) -> String {
+    code.as_bytes()
+        .chunks(4)
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
 /// The one-time code that turns the first account into the administrator.
 /// It only lives in memory and in the server's log.
 pub struct SetupCode(String);
 
 impl SetupCode {
     pub fn generate() -> Result<Self> {
-        let mut code = String::with_capacity(CODE_LEN);
-        while code.len() < CODE_LEN {
-            let mut byte = [0u8; 1];
-            getrandom::fill(&mut byte).map_err(|e| anyhow!("no randomness: {e}"))?;
-            // Rejection sampling keeps every symbol equally likely.
-            let limit = 256 - 256 % CODE_ALPHABET.len();
-            if usize::from(byte[0]) < limit {
-                code.push(char::from(
-                    CODE_ALPHABET[usize::from(byte[0]) % CODE_ALPHABET.len()],
-                ));
-            }
-        }
-        Ok(Self(code))
+        Ok(Self(random_code(CODE_LEN)?))
     }
 
     /// `XXXX-XXXX-XXXX`, as printed in the log.
     pub fn display(&self) -> String {
-        self.0
-            .as_bytes()
-            .chunks(4)
-            .map(|c| String::from_utf8_lossy(c).into_owned())
-            .collect::<Vec<_>>()
-            .join("-")
+        grouped_code(&self.0)
     }
 
     /// Compares in constant time, ignoring case, dashes and spaces.
     pub fn matches(&self, input: &str) -> bool {
-        let normalized: String = input
-            .chars()
-            .filter(|c| !matches!(c, '-' | ' '))
-            .map(|c| c.to_ascii_uppercase())
-            .collect();
+        let normalized = normalized_code(input);
         normalized.len() == self.0.len()
             && bool::from(normalized.as_bytes().ct_eq(self.0.as_bytes()))
     }
+}
+
+/// `N` random bytes.
+pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).map_err(|e| anyhow!("no randomness: {e}"))?;
+    Ok(bytes)
 }
 
 #[cfg(test)]

@@ -6,7 +6,8 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, Method, header};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use rustine_net::api::ErrorCode;
 
 use crate::auth;
 use crate::db::{self, User};
@@ -27,30 +28,57 @@ pub struct Auth {
 impl FromRequestParts<AppState> for Auth {
     type Rejection = ApiError;
 
+    /// Refuses a session that can only add a second factor (the server
+    /// requires one, and its deadline passed): only `Enrolling` takes it.
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let by_cookie = bearer(&parts.headers).is_none();
-        let token = match bearer(&parts.headers) {
-            Some(token) => token.to_string(),
-            None => {
-                let token = cookie(&parts.headers, state.session_cookie())
-                    .ok_or_else(ApiError::not_logged_in)?;
-                // A browser sends its cookie with whatever page asks: only
-                // this site's own pages may change anything with it.
-                if !is_read(&parts.method) && !same_origin(&parts.headers, state) {
-                    return Err(ApiError::forbidden());
-                }
-                token.to_string()
-            }
-        };
-        let token_hash = auth::token_hash(&token);
-        let user =
-            db::session_user(&state.db(), &token_hash)?.ok_or_else(ApiError::not_logged_in)?;
-        Ok(Self {
-            user,
-            token_hash,
-            by_cookie,
-        })
+        let auth = session(parts, state)?;
+        if state.mfa().restricting(db::now()) && !db::has_second_factor(&state.db(), auth.user.id)?
+        {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                ErrorCode::MfaRequired,
+                "this server requires two-step verification: add a second factor first",
+            ));
+        }
+        Ok(auth)
     }
+}
+
+/// A logged-in user, even one whose session can only add a second factor:
+/// for what adding one takes (`/me`, `/me/mfa`, logging out).
+pub struct Enrolling(pub Auth);
+
+impl FromRequestParts<AppState> for Enrolling {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        Ok(Self(session(parts, state)?))
+    }
+}
+
+/// The session a request carries, whatever it may do.
+fn session(parts: &Parts, state: &AppState) -> Result<Auth, ApiError> {
+    let by_cookie = bearer(&parts.headers).is_none();
+    let token = match bearer(&parts.headers) {
+        Some(token) => token.to_string(),
+        None => {
+            let token = cookie(&parts.headers, state.session_cookie())
+                .ok_or_else(ApiError::not_logged_in)?;
+            // A browser sends its cookie with whatever page asks: only
+            // this site's own pages may change anything with it.
+            if !is_read(&parts.method) && !same_origin(&parts.headers, state) {
+                return Err(ApiError::forbidden());
+            }
+            token.to_string()
+        }
+    };
+    let token_hash = auth::token_hash(&token);
+    let user = db::session_user(&state.db(), &token_hash)?.ok_or_else(ApiError::not_logged_in)?;
+    Ok(Auth {
+        user,
+        token_hash,
+        by_cookie,
+    })
 }
 
 /// The language a request asks for (`Accept-Language`), among ours: the

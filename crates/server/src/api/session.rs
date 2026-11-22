@@ -7,16 +7,22 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use rustine_net::api::{AccountState, ErrorCode, LoginRequest, Session, SetupRequest};
+use rustine_net::api::{AccountState, ErrorCode, LoginRequest, Session, SetupRequest, UserInfo};
+use rustine_net::mfa::{
+    BROWSER_TRUST_DAYS, Challenge, Code, DEVICE_NAME_CHARS, DeviceGrant, DeviceKind, Enrol,
+    GAME_TRUST_DAYS, Method, SignIn, SignedIn,
+};
 use rustine_net::rules;
 use rustine_net::security::EventKind;
+use serde::Serialize;
 
 use super::{display_name, email, password, username, wrong_credentials};
 use crate::auth;
 use crate::db::{self, NewUser, User};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Auth, ClientIp, Language, asked_language, cookie, same_origin};
+use crate::extract::{ClientIp, Enrolling, Language, asked_language, cookie, same_origin};
 use crate::i18n::Lang;
+use crate::mfa;
 use crate::security::{self, Happened};
 use crate::state::AppState;
 
@@ -88,7 +94,7 @@ pub async fn setup(
         user
     };
     tracing::info!(username = %user.username, %ip, "administrator account created, setup is over");
-    Ok((StatusCode::CREATED, Json(state.new_session(&user)?)))
+    Ok((StatusCode::CREATED, Json(state.new_session(&user, None)?)))
 }
 
 /// Why an account with the right password still cannot log in.
@@ -173,13 +179,18 @@ pub(super) async fn credentials(
 }
 
 /// The same, for an account that may log in.
-async fn active_user(state: &AppState, ip: IpAddr, req: LoginRequest) -> ApiResult<User> {
-    let user = credentials(state, ip, &req.username, req.password).await?;
+async fn active_user(
+    state: &AppState,
+    ip: IpAddr,
+    name: &str,
+    password: String,
+) -> ApiResult<User> {
+    let user = credentials(state, ip, name, password).await?;
     if user.state != AccountState::Active {
         tracing::info!(username = %user.username, %ip, state = ?user.state, "login refused");
         return Err(not_active(user.state));
     }
-    tracing::info!(username = %user.username, %ip, "login");
+    tracing::info!(username = %user.username, %ip, "password checked");
     Ok(user)
 }
 
@@ -192,18 +203,284 @@ fn speaks(state: &AppState, user: &User, lang: Option<Lang>) -> ApiResult<()> {
     Ok(())
 }
 
+/// How long a sign-in waits for its second factor.
+const SECOND_STEP_S: i64 = 5 * 60;
+/// Codes tried on one sign-in before it is over: the password again.
+const CODE_ATTEMPTS: u32 = 5;
+/// Wrong second factors on one account within an hour before it takes no
+/// more for the rest of the hour, and its owner is told. Only whoever
+/// knows the password gets this far.
+const ACCOUNT_CODE_FAILURES: u32 = 10;
+
+/// Where a sign-in comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Through {
+    Game,
+    Web,
+}
+
+impl Through {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Game => "game",
+            Self::Web => "web",
+        }
+    }
+
+    fn device(self) -> DeviceKind {
+        match self {
+            Self::Game => DeviceKind::Game,
+            Self::Web => DeviceKind::Browser,
+        }
+    }
+
+    fn trust_days(self) -> i64 {
+        match self {
+            Self::Game => GAME_TRUST_DAYS,
+            Self::Web => BROWSER_TRUST_DAYS,
+        }
+    }
+}
+
+/// After the password: a session, through the trusted device it may come
+/// from, or a second factor to ask for.
+enum Step {
+    Session {
+        user: Box<User>,
+        device: Option<i64>,
+    },
+    Challenge(Challenge),
+}
+
+/// The first step of signing in: the password, then whether a second
+/// factor is needed. A device trusted by the account skips it.
+async fn first_step(
+    state: &AppState,
+    ip: IpAddr,
+    name: &str,
+    password: String,
+    device: Option<String>,
+    trusted: Option<&str>,
+    through: Through,
+) -> ApiResult<Step> {
+    let user = active_user(state, ip, name, password).await?;
+    let now = db::now();
+    let conn = state.db();
+    if !db::has_second_factor(&conn, user.id)? {
+        return Ok(Step::Session {
+            user: Box::new(user),
+            device: None,
+        });
+    }
+    let known = match trusted {
+        Some(token) => db::trusted_device(&conn, &auth::token_hash(token.trim()), user.id, now)?,
+        None => None,
+    };
+    if let Some(device) = known {
+        tracing::info!(username = %user.username, %ip, device, "trusted device, no second factor");
+        return Ok(Step::Session {
+            user: Box::new(user),
+            device: Some(device),
+        });
+    }
+    let challenge = auth::new_token()?;
+    let expires_at = now + SECOND_STEP_S;
+    db::create_sign_in(
+        &conn,
+        &auth::token_hash(&challenge),
+        user.id,
+        through.code(),
+        device.as_deref(),
+        now,
+        expires_at,
+    )?;
+    Ok(Step::Challenge(Challenge {
+        challenge,
+        methods: vec![Method::Totp, Method::Recovery],
+        expires_at,
+    }))
+}
+
+/// What a second step gives: the account, and the device it trusts from
+/// now on, if it was asked to.
+struct Passed {
+    user: User,
+    trusted: Option<(i64, DeviceGrant)>,
+}
+
+/// The second step: a code for a sign-in that waits for one.
+async fn second_step(
+    state: &AppState,
+    ip: IpAddr,
+    code: &Code,
+    through: Through,
+) -> ApiResult<Passed> {
+    state.limit("second-factor", &ip.to_string(), 30, 600)?;
+    let now = db::now();
+    let hash = auth::token_hash(code.challenge.trim());
+    let outcome = {
+        let conn = state.db();
+        let waiting = db::attempt_sign_in(&conn, &hash, now)?
+            .filter(|waiting| waiting.kind == through.code())
+            .ok_or_else(ApiError::invalid_token)?;
+        let user = db::user_by_id(&conn, waiting.user_id)?
+            .filter(|user| user.state == AccountState::Active)
+            .ok_or_else(ApiError::invalid_token)?;
+        if waiting.attempts > CODE_ATTEMPTS {
+            db::delete_sign_in(&conn, &hash)?;
+            return Err(ApiError::invalid_token());
+        }
+        if state.exhausted(
+            "second-factor-account",
+            &user.username,
+            ACCOUNT_CODE_FAILURES,
+            3600,
+        ) {
+            return Err(ApiError::rate_limited());
+        }
+        match mfa::use_code(&conn, state.keys(), user.id, &code.code, now)? {
+            Some(method) => {
+                db::delete_sign_in(&conn, &hash)?;
+                let by_owner = |kind| Happened::by_owner(kind, Some(ip));
+                if db::keep_second_factors(&conn, user.id)? {
+                    security::record(&conn, state, &user, by_owner(EventKind::MfaResetKept))?;
+                }
+                if method == Method::Recovery {
+                    security::record(&conn, state, &user, by_owner(EventKind::RecoveryCodeUsed))?;
+                }
+                let trusted = if code.remember {
+                    let token = auth::new_token()?;
+                    let expires_at = now + through.trust_days() * 24 * 3600;
+                    let name = waiting.device.unwrap_or_default();
+                    let id = db::trust_device(
+                        &conn,
+                        user.id,
+                        through.device(),
+                        &name,
+                        &auth::token_hash(&token),
+                        now,
+                        expires_at,
+                    )?;
+                    let happened = by_owner(EventKind::DeviceTrusted).with_detail(&name);
+                    security::record(&conn, state, &user, happened)?;
+                    Some((id, DeviceGrant { token, expires_at }))
+                } else {
+                    None
+                };
+                tracing::info!(username = %user.username, %ip, ?method, "second factor");
+                Ok(Passed { user, trusted })
+            }
+            None => {
+                tracing::warn!(username = %user.username, %ip, "wrong second factor");
+                let within = state.count(
+                    "second-factor-account",
+                    &user.username,
+                    ACCOUNT_CODE_FAILURES,
+                    3600,
+                );
+                let reached = within
+                    && state.exhausted(
+                        "second-factor-account",
+                        &user.username,
+                        ACCOUNT_CODE_FAILURES,
+                        3600,
+                    );
+                if reached {
+                    let happened = Happened::by_server(EventKind::SecondFactorFailures, Some(ip));
+                    security::record(&conn, state, &user, happened)?;
+                }
+                Err(wrong_code())
+            }
+        }
+    };
+    if outcome.is_err() {
+        state.fail_slowly().await;
+    }
+    outcome
+}
+
+fn wrong_code() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        ErrorCode::WrongCode,
+        "not a code of this account's second factor",
+    )
+}
+
+fn update_required(what: &str) -> ApiError {
+    ApiError::new(StatusCode::FORBIDDEN, ErrorCode::UpdateRequired, what)
+}
+
+/// Logging in, as games before two-step verification do: refused to an
+/// account with a second factor, or that needs one now, which they could
+/// not give.
 pub async fn login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Language(lang): Language,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<Session>> {
-    let user = active_user(&state, ip, req).await?;
+    let user = active_user(&state, ip, &req.username, req.password).await?;
+    let has_factor = db::has_second_factor(&state.db(), user.id)?;
+    if has_factor {
+        return Err(update_required(
+            "this account uses two-step verification: update your game to log in",
+        ));
+    }
+    if state.mfa().restricting(db::now()) {
+        return Err(update_required(
+            "this server requires two-step verification: update your game to log in",
+        ));
+    }
     speaks(&state, &user, lang)?;
-    Ok(Json(state.new_session(&user)?))
+    Ok(Json(state.new_session(&user, None)?))
 }
 
-pub async fn logout(State(state): State<AppState>, auth: Auth) -> ApiResult<StatusCode> {
+/// Signing in from the game, first step.
+pub async fn sign_in(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Language(lang): Language,
+    Json(req): Json<SignIn>,
+) -> ApiResult<Json<SignedIn>> {
+    let device = super::clean(req.device.as_deref(), DEVICE_NAME_CHARS);
+    let step = first_step(
+        &state,
+        ip,
+        &req.username,
+        req.password,
+        device,
+        req.trusted.as_deref(),
+        Through::Game,
+    )
+    .await?;
+    Ok(Json(match step {
+        Step::Session { user, device } => {
+            speaks(&state, &user, lang)?;
+            SignedIn::Session(Box::new(state.new_session(&user, device)?))
+        }
+        Step::Challenge(challenge) => SignedIn::SecondFactor(challenge),
+    }))
+}
+
+/// Signing in from the game, second step.
+pub async fn sign_in_code(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Language(lang): Language,
+    Json(code): Json<Code>,
+) -> ApiResult<Json<SignedIn>> {
+    let passed = second_step(&state, ip, &code, Through::Game).await?;
+    speaks(&state, &passed.user, lang)?;
+    let mut session = state.new_session(&passed.user, passed.trusted.as_ref().map(|t| t.0))?;
+    session.trusted = passed.trusted.map(|t| t.1);
+    Ok(Json(SignedIn::Session(Box::new(session))))
+}
+
+pub async fn logout(
+    State(state): State<AppState>,
+    Enrolling(auth): Enrolling,
+) -> ApiResult<StatusCode> {
     db::delete_session(&state.db(), &auth.token_hash)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -217,16 +494,59 @@ fn session_cookie(state: &AppState, token: &str) -> HeaderValue {
     } else {
         db::SESSION_SECONDS
     };
+    cookie_of(state, state.session_cookie(), token, age)
+}
+
+/// The cookie of a trusted browser: what it skips the second factor with.
+fn trusted_cookie(state: &AppState, grant: &DeviceGrant) -> HeaderValue {
+    let age = BROWSER_TRUST_DAYS * 24 * 3600;
+    cookie_of(state, state.trusted_cookie(), &grant.token, age)
+}
+
+fn cookie_of(state: &AppState, name: &str, value: &str, age: i64) -> HeaderValue {
     let secure = if state.https() { "; Secure" } else { "" };
-    let cookie = format!(
-        "{}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}",
-        state.session_cookie()
-    );
+    let cookie =
+        format!("{name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
-/// Logging in from the website: the session goes into a cookie, and the
-/// page only learns who is logged in.
+/// What the website learns of a sign-in: never a token, which goes into a
+/// cookie.
+#[derive(Serialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+enum WebSignedIn {
+    Session {
+        user: Box<UserInfo>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        enrol: Option<Enrol>,
+    },
+    SecondFactor(Challenge),
+}
+
+/// The session of a sign-in done on the website, in its cookie.
+fn web_session(
+    state: &AppState,
+    user: &User,
+    device: Option<i64>,
+    trusted: Option<&DeviceGrant>,
+) -> ApiResult<Response> {
+    let session = state.new_session(user, device)?;
+    let mut headers = HeaderMap::new();
+    headers.append(header::SET_COOKIE, session_cookie(state, &session.token));
+    if let Some(grant) = trusted {
+        headers.append(header::SET_COOKIE, trusted_cookie(state, grant));
+    }
+    let body = WebSignedIn::Session {
+        user: Box::new(session.user),
+        enrol: session.enrol,
+    };
+    Ok((headers, Json(body)).into_response())
+}
+
+/// Logging in from the website: the password, then, for an account with a
+/// second factor, its code (`web_login_code`), unless this browser is
+/// trusted. The session goes into a cookie, and the page only learns who
+/// is logged in.
 pub async fn web_login(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -236,11 +556,49 @@ pub async fn web_login(
     if !same_origin(&headers, &state) {
         return Err(ApiError::forbidden());
     }
-    let user = active_user(&state, ip, req).await?;
-    speaks(&state, &user, asked_language(&headers))?;
-    let session = state.new_session(&user)?;
-    let cookie = session_cookie(&state, &session.token);
-    Ok(([(header::SET_COOKIE, cookie)], Json(session.user)).into_response())
+    let browser = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .map(mfa::browser_name);
+    let trusted = cookie(&headers, state.trusted_cookie());
+    let step = first_step(
+        &state,
+        ip,
+        &req.username,
+        req.password,
+        browser,
+        trusted,
+        Through::Web,
+    )
+    .await?;
+    match step {
+        Step::Session { user, device } => {
+            speaks(&state, &user, asked_language(&headers))?;
+            web_session(&state, &user, device, None)
+        }
+        Step::Challenge(challenge) => {
+            Ok(Json(WebSignedIn::SecondFactor(challenge)).into_response())
+        }
+    }
+}
+
+/// The website's second step.
+pub async fn web_login_code(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    Json(code): Json<Code>,
+) -> ApiResult<Response> {
+    if !same_origin(&headers, &state) {
+        return Err(ApiError::forbidden());
+    }
+    let passed = second_step(&state, ip, &code, Through::Web).await?;
+    speaks(&state, &passed.user, asked_language(&headers))?;
+    let (device, grant) = match &passed.trusted {
+        Some((id, grant)) => (Some(*id), Some(grant)),
+        None => (None, None),
+    };
+    web_session(&state, &passed.user, device, grant)
 }
 
 pub async fn web_logout(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Response> {

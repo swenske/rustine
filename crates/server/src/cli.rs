@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use rustine_net::api::Registration;
+use rustine_net::mfa::Policy;
 use rustine_net::version::Version;
 
 #[derive(Parser)]
@@ -33,8 +34,35 @@ pub enum Command {
     /// answer.
     MailTest { address: String },
     /// Print a link that lets USER choose a new password, valid for an
-    /// hour: for an account whose mail does not arrive.
+    /// hour: for an account whose mail does not arrive. Its owner is told
+    /// by mail, and its journal keeps it.
     ResetLink { username: String },
+    /// Take USER's second factors away in three days, for someone who lost
+    /// them and their recovery codes: they are told by mail at once, and
+    /// can keep them until then. Needs an SMTP server.
+    MfaReset { username: String },
+}
+
+/// What is asked of the accounts without a second factor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum MfaArg {
+    /// Offered; never asked for.
+    Optional,
+    /// Asked for at sign-in; it can be put off a month.
+    Recommended,
+    /// Asked for until --mfa-deadline; after it, an account without one
+    /// can only add one.
+    Required,
+}
+
+impl From<MfaArg> for Policy {
+    fn from(arg: MfaArg) -> Self {
+        match arg {
+            MfaArg::Optional => Self::Optional,
+            MfaArg::Recommended => Self::Recommended,
+            MfaArg::Required => Self::Required,
+        }
+    }
 }
 
 /// Whether accounts can be asked for.
@@ -112,6 +140,20 @@ pub struct Options {
         global = true
     )]
     pub registration: RegistrationArg,
+    /// What is asked of the accounts without a second factor (two-step
+    /// verification).
+    #[arg(
+        long,
+        env = "RUSTINE_MFA",
+        value_enum,
+        default_value = "recommended",
+        global = true
+    )]
+    pub mfa: MfaArg,
+    /// With --mfa required: the day (YYYY-MM-DD, UTC) from which an account
+    /// needs a second factor. Until then it is asked for at each sign-in.
+    #[arg(long, env = "RUSTINE_MFA_DEADLINE", global = true)]
+    pub mfa_deadline: Option<String>,
     /// The short name of this instance, as in lea@rustine: lowercase
     /// letters, digits, ".", "_" and "-".
     #[arg(long, env = "RUSTINE_HANDLE", global = true)]
@@ -172,6 +214,24 @@ impl Options {
         Ok(Some(url.to_string()))
     }
 
+    /// What is asked of the accounts without a second factor.
+    pub fn mfa_settings(&self) -> anyhow::Result<crate::mfa::Settings> {
+        let policy = Policy::from(self.mfa);
+        let deadline = match self.mfa_deadline.as_deref().map(str::trim) {
+            Some(day) => Some(midnight_utc(day).ok_or_else(|| {
+                anyhow::anyhow!("--mfa-deadline is a day such as 2027-01-31, not {day}")
+            })?),
+            None => None,
+        };
+        if policy == Policy::Required && deadline.is_none() {
+            anyhow::bail!(
+                "--mfa required needs --mfa-deadline: the day from which accounts need a \
+                 second factor, so that nobody is locked out without warning"
+            );
+        }
+        Ok(crate::mfa::Settings { policy, deadline })
+    }
+
     /// This server's application at Strava, when both halves of it are
     /// given.
     pub fn strava(&self) -> anyhow::Result<Option<crate::strava::App>> {
@@ -206,6 +266,25 @@ impl Options {
         let host = site.split("://").nth(1).unwrap_or("localhost");
         Ok(host.split(':').next().unwrap_or(host).to_string())
     }
+}
+
+/// The Unix time of 00:00 UTC on `day` (`YYYY-MM-DD`).
+fn midnight_utc(day: &str) -> Option<i64> {
+    let mut parts = day.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let date: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&date) {
+        return None;
+    }
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + date - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146_097 + doe - 719_468) * 86_400)
 }
 
 #[cfg(test)]
@@ -299,5 +378,33 @@ mod tests {
         // An empty variable, as a compose file leaves it, is no application.
         let empty = with(&["--strava-client-id", "", "--strava-client-secret", ""]);
         assert_eq!(empty.strava().unwrap(), None);
+    }
+
+    #[test]
+    fn days_are_read_as_utc_midnights() {
+        assert_eq!(midnight_utc("1970-01-01"), Some(0));
+        assert_eq!(midnight_utc("2000-03-01"), Some(951_868_800));
+        assert_eq!(midnight_utc("2027-01-31"), Some(1_801_353_600));
+        for wrong in ["2027-13-01", "2027-01", "tomorrow", "2027-01-01-01"] {
+            assert_eq!(midnight_utc(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn requiring_needs_a_deadline() {
+        let cli =
+            |args: &[&str]| Cli::parse_from(["rustine-server"].iter().chain(args).copied()).options;
+        assert_eq!(
+            cli(&[]).mfa_settings().unwrap(),
+            crate::mfa::Settings {
+                policy: Policy::Recommended,
+                deadline: None
+            }
+        );
+        assert!(cli(&["--mfa", "required"]).mfa_settings().is_err());
+        let required = cli(&["--mfa", "required", "--mfa-deadline", "2027-01-31"])
+            .mfa_settings()
+            .unwrap();
+        assert_eq!(required.deadline, Some(1_801_353_600));
     }
 }

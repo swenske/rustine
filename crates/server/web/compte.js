@@ -7,7 +7,7 @@ const section = (id) => document.getElementById(id);
 
 // Shows the login form or the account, from who is logged in.
 async function start() {
-  hide("login", "account", "deleted");
+  hide("login", "code-form", "account", "deleted");
   const me = await api("GET", "/me");
   if (me.status !== 200) return show("login");
   section("name").textContent = me.body.display_name;
@@ -15,7 +15,119 @@ async function start() {
   section("address").textContent = me.body.email || t("account.no_email");
   section("admin").hidden = !me.body.is_admin;
   show("account");
-  await Promise.all([proposals(), events()]);
+  await Promise.all([proposals(), events(), mfa()]);
+}
+
+// Two-step verification: off, being added, or on with what goes with it.
+async function mfa() {
+  hide("mfa-asked", "mfa-reset", "mfa-off", "mfa-setup", "mfa-codes", "mfa-on");
+  const answer = await api("GET", "/me/mfa");
+  if (answer.status !== 200) return;
+  const status = answer.body;
+  if (status.enrol) {
+    const asked = section("mfa-asked");
+    const deadline = status.enrol.deadline && day(status.enrol.deadline);
+    asked.textContent = status.enrol.restricted
+      ? t("account.mfa_required_now")
+      : deadline
+        ? t("account.mfa_required_by", { date: deadline })
+        : t("account.mfa_recommended");
+    asked.hidden = false;
+  }
+  if (status.reset_at) {
+    section("mfa-reset-text").textContent = t("account.mfa_reset_asked", { date: moment(status.reset_at) });
+    show("mfa-reset");
+  }
+  if (!status.totp) return show("mfa-off");
+  section("mfa-left").textContent = t("account.mfa_codes_left", { n: status.recovery_left });
+  show("mfa-on");
+  await devices();
+}
+
+const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(LOCALE, { dateStyle: "long" });
+const moment = (seconds) => new Date(seconds * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+
+// The codes to keep, shown this once.
+function showCodes(codes) {
+  const list = section("mfa-code-list");
+  list.replaceChildren(...codes.map((code) => element("li", null, code)));
+  hide("mfa-asked", "mfa-setup", "mfa-on", "mfa-off");
+  show("mfa-codes");
+}
+
+section("mfa-start").addEventListener("click", async () => {
+  const answer = await api("POST", "/me/mfa/totp");
+  if (answer.status !== 200) return;
+  section("mfa-secret").textContent = answer.body.secret.replace(/(.{4})/g, "$1 ").trim();
+  section("mfa-qr").src = "/api/v1/me/mfa/totp/qr.svg?at=" + Date.now();
+  hide("mfa-off");
+  show("mfa-setup");
+  section("mfa-confirm").querySelector("input").focus();
+});
+
+onSubmit(section("mfa-confirm"), async (form) => {
+  const answer = await api("POST", "/me/mfa/totp/confirm", { code: form.get("code").trim() });
+  if (answer.status !== 200) return refusal(answer);
+  section("mfa-confirm").reset();
+  if (answer.body.codes.length) showCodes(answer.body.codes);
+  else await mfa();
+  await events();
+  return null;
+});
+
+section("mfa-codes-done").addEventListener("click", async () => {
+  section("mfa-code-list").replaceChildren();
+  await mfa();
+});
+
+section("mfa-keep").addEventListener("click", async () => {
+  await api("POST", "/me/mfa/reset/cancel");
+  await Promise.all([mfa(), events()]);
+});
+
+onSubmit(section("mfa-renew"), async (form) => {
+  const answer = await api("POST", "/me/mfa/recovery", { password: form.get("password"), code: form.get("code").trim() });
+  if (answer.status !== 200) return refusal(answer);
+  section("mfa-renew").reset();
+  showCodes(answer.body.codes);
+  await events();
+  return null;
+});
+
+onSubmit(section("mfa-remove"), async (form) => {
+  if (!confirm(t("account.confirm_mfa_off"))) return null;
+  const answer = await api("POST", "/me/mfa/totp/remove", { password: form.get("password"), code: form.get("code").trim() });
+  if (answer.status !== 204) return refusal(answer);
+  section("mfa-remove").reset();
+  await Promise.all([mfa(), events()]);
+  return null;
+});
+
+// The computers and browsers trusted to skip the second factor, each to
+// take back.
+async function devices() {
+  const answer = await api("GET", "/me/devices");
+  const list = section("devices");
+  list.replaceChildren();
+  for (const device of answer.status === 200 ? answer.body : []) {
+    const item = element("li");
+    const kind = "account.device." + device.kind;
+    item.append(element("p", "who", device.name || t(kind)));
+    const facts = [t(kind), t("account.device_since", { date: day(device.created_at) })];
+    if (device.last_used_at) facts.push(t("account.device_used", { date: moment(device.last_used_at) }));
+    item.append(element("p", "meta", facts.join(" · ")));
+    const forget = element("button", "button quiet", t("account.device_forget"));
+    forget.type = "button";
+    forget.addEventListener("click", async () => {
+      await api("DELETE", "/me/devices/" + device.id);
+      await Promise.all([devices(), events()]);
+    });
+    const row = element("p", "actions");
+    row.append(forget);
+    item.append(row);
+    list.append(item);
+  }
+  section("no-devices").hidden = list.children.length > 0;
 }
 
 // The account's security journal, the latest first: what happened, when,
@@ -101,16 +213,7 @@ function accountForm(id, action) {
   });
 }
 
-onSubmit(section("login"), async (form) => {
-  const answer = await api("POST", "/web/login", {
-    username: form.get("username").trim().toLowerCase(),
-    password: form.get("password"),
-  });
-  if (answer.status !== 200) return refusal(answer);
-  section("login").reset();
-  await start();
-  return null;
-});
+loginForms(section("login"), section("code-form"), start);
 
 section("logout").addEventListener("click", async () => {
   await api("POST", "/web/logout");

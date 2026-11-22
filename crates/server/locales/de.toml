@@ -21,6 +21,9 @@ email = "E-Mail-Adresse"
 new_password = "Neues Passwort (mindestens 10 Zeichen)"
 change_password = "Mein Passwort ändern"
 username_hint = "Kleinbuchstaben, Ziffern, „.“, „_“, „-“"
+code_intro = "Dein Konto verlangt einen zweiten Faktor: den 6-stelligen Code deiner App oder einen deiner Wiederherstellungscodes."
+code = "Code"
+remember_browser = "Diesem Browser 30 Tage lang vertrauen"
 
 [web.home]
 description = "Rustine: ein freies Indoor-Cycling-Spiel für Linux und Windows, auf echten Straßen."
@@ -159,6 +162,27 @@ my_proposals = "Meine Vorschläge"
 security_heading = "Sicherheitsaktivität"
 security_intro = "Was deinem Konto im letzten Jahr Wichtiges geschehen ist: wer es getan hat, wann und von welcher Adresse. Wenn etwas nicht von dir kam, ändere dein Passwort und sag den Administratoren des Servers Bescheid."
 no_events = "Bisher nichts."
+mfa_heading = "Zwei-Schritt-Verifizierung"
+mfa_intro = "Mit der Zwei-Schritt-Verifizierung reicht dein Passwort nicht mehr: Zum Einloggen braucht es auch einen Code der Authenticator-App deines Telefons (Aegis, Google Authenticator, 2FAS, die deines Passwort-Managers…). Wer dein Passwort herausfände, könnte sich nicht einloggen."
+mfa_keep = "Meine Zwei-Schritt-Verifizierung behalten"
+mfa_turn_on = "Aktivieren"
+mfa_scan = "Füge in deiner App ein Konto hinzu, indem du diesen Code scannst oder den Schlüssel darunter eintippst. Gib dann den Code ein, den sie anzeigt."
+mfa_qr_alt = "Der QR-Code, den du mit deiner App scannst"
+mfa_secret = "Schlüssel:"
+mfa_first_code = "Von der App angezeigter Code"
+mfa_confirm = "Verifizierung aktivieren"
+mfa_codes_intro = "Die Zwei-Schritt-Verifizierung ist aktiviert. Hier sind deine Wiederherstellungscodes: Jeder loggt dich einmal ein, wenn du dein Telefon nicht mehr hast. Schreib sie auf oder drucke sie aus und bewahre sie sicher auf: Sie werden nicht noch einmal angezeigt."
+mfa_codes_done = "Ich habe sie notiert"
+mfa_is_on = "Die Zwei-Schritt-Verifizierung ist aktiviert."
+mfa_renew_heading = "Neue Wiederherstellungscodes"
+mfa_renew_text = "Wenn du deine Codes verloren hast oder nur noch wenige übrig sind: Neue Codes ersetzen die alten."
+mfa_renew = "Neue Codes erstellen"
+mfa_off_heading = "Deaktivieren"
+mfa_off_text = "Dein Passwort allein reicht dann wieder zum Einloggen; deine Wiederherstellungscodes und vertrauenswürdigen Geräte gelten nicht mehr."
+mfa_turn_off = "Verifizierung deaktivieren"
+devices_heading = "Vertrauenswürdige Geräte"
+devices_intro = "Diese Computer und Browser loggen sich ohne zweiten Faktor ein, mit deinem Passwort. Entferne die, die du nicht kennst oder nicht mehr benutzt."
+no_devices = "Bisher keine."
 
 [web.directory]
 title = "Verzeichnis"
@@ -199,6 +223,7 @@ no_proposals = "Kein Vorschlag."
 telemetry = "Was die Spiele mitteilen"
 telemetry_intro = "Was die Spieler ihr Spiel mitteilen lassen, ein Computer nach dem anderen: sein System, die genutzten Geräte, die Spielzeit und die Einstellungen. Nur, wozu jeder eingewilligt hat; was er zurücknimmt, wird gelöscht."
 no_telemetry = "Noch nichts."
+enrol_first = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst unter „Mein Konto“."
 
 [web.reset]
 title = "Passwort"
@@ -208,6 +233,13 @@ send = "Link zusenden"
 sent = "Wenn diese Adresse ein Konto hat, wurde ihr gerade eine Nachricht geschickt. Der Link darin gilt eine Stunde."
 choose_heading = "Neues Passwort"
 done = "Passwort geändert. Du kannst dich im Spiel mit dem neuen anmelden."
+
+[web.keep]
+title = "Zwei-Schritt-Verifizierung"
+intro = "Der Betreiber des Servers hat beantragt, die Zwei-Schritt-Verifizierung in einigen Tagen von deinem Konto zu entfernen. Wenn du nicht darum gebeten hast, behalte sie."
+keep = "Behalten"
+missing = "Öffne diese Seite mit dem Link aus der E-Mail, die du bekommen hast."
+kept = "Erledigt: Deine Zwei-Schritt-Verifizierung bleibt. Sag dem Betreiber des Servers, dass du nichts beantragt hattest."
 
 [web.verify]
 title = "Deine Adresse bestätigen"
@@ -249,11 +281,12 @@ account_message = "Das Wort, das du dem Administrator bei deiner Kontoanfrage ge
 account_look = "Die Farben deines Fahrers, das Land und die Region, die du angibst, der Link zu deiner Strava-Seite und dein Profilbild, wenn du sie angibst (das Spiel macht daraus ein quadratisches Bild, ohne das, was das Foto über sich selbst sagt, etwa wo es aufgenommen wurde), die die anderen Mitglieder auf deiner Karte sehen, und die Sprache, in der der Server dir schreibt. Ein Administrator kann ein Bild entfernen."
 account_fitness = "Wenn du sie angibst, dein Geburtsjahr, dein Geschlecht, deine FTP und deine maximale Herzfrequenz, mit ihrem Verlauf (wann und wie du sie angegeben hast). Aus jeder deiner Fahrten ermittelt der Server außerdem ihre besten Leistungen: die beste Leistung über einige Dauern, von 5 Sekunden bis zu einer Stunde, und die höchste gehaltene Herzfrequenz. Damit schlägt er dir deine FTP und deine maximale Herzfrequenz vor, und er merkt sich die, die du abgelehnt hast, um sie dir nicht gleich wieder vorzuschlagen. All das wird nur dir gezeigt."
 account_journal = "Das Sicherheitsprotokoll deines Kontos: was ihm Wichtiges geschehen ist (Passwort geändert oder zurückgesetzt, Link zum Zurücksetzen vom Betreiber des Servers erstellt, Adresse geändert, viele falsche Passwörter ausprobiert, Konto deaktiviert oder wieder aktiviert, Bild entfernt, Strava verbunden oder getrennt), wann, wer es getan hat (der Name des Administrators, wenn es einer war) und von welcher IP-Adresse. Du siehst es unter „Mein Konto“; jedes Ereignis wird nach einem Jahr gelöscht. Manches wird dir auch sofort per E-Mail geschrieben."
+account_mfa = "Wenn du die Zwei-Schritt-Verifizierung aktivierst: das Geheimnis deiner Authenticator-App, verschlüsselt mit einem Schlüssel, den nur der Server hat (außerhalb der Datenbank und ihrer Kopien); ein Fingerabdruck deiner Wiederherstellungscodes und wann jeder benutzt wurde; die vertrauenswürdigen Computer und Browser, mit ihrem Namen (das System und der Browser, oder der Name, den das Spiel ihnen gibt), wann sie hinzugefügt und benutzt wurden, und ein Fingerabdruck ihres Tokens, gelöscht nach 30 Tagen (Browser) oder 90 Tagen (Spiel) oder wenn du sie entfernst."
 connections = "Deine Verbindungen"
 connections_sessions = "Für jede Anmeldung ein Hash ihres Tokens und ihr Datum; eine Anmeldung endet nach 30 Tagen."
 connections_log = "Das Protokoll des Servers hält IP-Adresse und Uhrzeit der Anfragen fest, für seinen Betrieb und seine Sicherheit."
 connections_ride = "Beim gemeinsamen Fahren wird die Position deines Fahrers an die anderen anwesenden Spieler weitergegeben; sie wird nicht gespeichert."
-connections_cookie = "Die Website setzt nur ein Cookie, wenn du dich dort anmeldest: das deiner Sitzung. Kein Skript kann es lesen."
+connections_cookie = "Die Website setzt nur Cookies, wenn du dich dort anmeldest: das deiner Sitzung, und ein zweites, wenn du deinem Browser für die Zwei-Schritt-Verifizierung vertraust. Kein Skript kann sie lesen."
 connections_nothing_else = "Kein Tracker, keine Werbung, nichts, was von einer anderen Website geladen wird."
 rides = "Deine Fahrten"
 rides_what = "Wenn eine Fahrt endet, schickt dein Spiel sie an den Server, der sie aufbewahrt: ihr Datum, die Strecke und für jede Sekunde die Distanz, die Geschwindigkeit, die Leistung, die Trittfrequenz, die Herzfrequenz, wenn du einen Brustgurt trägst, die Höhe und die Position auf der Strecke."
@@ -281,6 +314,9 @@ who_text = '''Die Person, die diesen Server betreibt: siehe <a href="{base}/ment
 [js]
 passwords_differ = "Die beiden Passwörter sind verschieden."
 no_answer = "Der Server antwortet nicht. Versuch es gleich noch einmal."
+
+[js.login]
+again = "Diese Anmeldung ist abgelaufen: Gib dein Passwort noch einmal ein."
 
 [js.strava]
 whose = "Strava mit dem Rustine-Konto von {name} ({username}) verknüpfen?"
@@ -313,6 +349,9 @@ invalid_route = "Diese Datei ist keine Strecke, die das Spiel lesen kann."
 invalid_track = "Diese Datei ist keine GPX-Aufzeichnung, aus der sich eine Strecke machen lässt (mindestens 1 km)."
 too_many_proposals = "Du hast schon fünf wartende Vorschläge: Warte, bis ein Administrator sie ansieht."
 already_decided = "Dieser Vorschlag wurde schon bearbeitet: Lade die Seite neu."
+update_required = "Dafür braucht es eine neuere Version des Spiels."
+wrong_code = "Dieser Code stimmt nicht, oder er wurde schon benutzt."
+mfa_required = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst unter „Mein Konto“."
 
 [js.download]
 megabytes = "{n} MB"
@@ -328,6 +367,23 @@ proposal_route = "Strecke „{name}“"
 propose_choose = "Wähle zuerst eine GPX-Aufzeichnung."
 by_administrator = "durch den Administrator {name}"
 event_from = "von {ip}"
+mfa_required_now = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie, um dein Konto zu nutzen."
+mfa_required_by = "Dieser Server verlangt die Zwei-Schritt-Verifizierung ab dem {date}: Aktiviere sie jetzt."
+mfa_recommended = "Schütze dein Konto: Aktiviere die Zwei-Schritt-Verifizierung."
+mfa_reset_asked = "Der Betreiber des Servers hat beantragt, deine Zwei-Schritt-Verifizierung am {date} zu entfernen. Wenn du nicht darum gebeten hast, behalte sie."
+confirm_mfa_off = "Zwei-Schritt-Verifizierung deaktivieren?"
+device_since = "seit dem {date}"
+device_used = "benutzt am {date}"
+device_forget = "Entfernen"
+
+[js.account.mfa_codes_left]
+one = "Dir bleibt {n} Wiederherstellungscode."
+other = "Dir bleiben {n} Wiederherstellungscodes."
+
+[js.account.device]
+game = "Rustine-Spiel"
+browser = "Browser"
+unknown = "Gerät"
 
 [js.account.event]
 password_changed = "Passwort geändert"
@@ -341,6 +397,16 @@ avatar_removed = "Profilbild entfernt"
 strava_linked = "Konto mit Strava verbunden"
 strava_unlinked = "Konto von Strava getrennt"
 unknown = "Anderes Ereignis"
+mfa_enabled = "Zwei-Schritt-Verifizierung aktiviert"
+mfa_disabled = "Zwei-Schritt-Verifizierung deaktiviert"
+recovery_codes_renewed = "Neue Wiederherstellungscodes"
+recovery_code_used = "Wiederherstellungscode benutzt"
+device_trusted = "Neues vertrauenswürdiges Gerät"
+device_forgotten = "Vertrauenswürdiges Gerät entfernt"
+second_factor_failures = "Viele falsche Codes nach dem richtigen Passwort ausprobiert"
+mfa_reset_asked = "Entfernen der Zwei-Schritt-Verifizierung vom Betreiber des Servers beantragt"
+mfa_reset_kept = "Zwei-Schritt-Verifizierung behalten"
+mfa_reset_done = "Zwei-Schritt-Verifizierung entfernt"
 
 [js.account.by]
 owner = "durch dich"
@@ -404,6 +470,7 @@ telemetry_firmware = "Firmware {version}"
 telemetry_hardware = "Hardware {version}"
 telemetry_usage = { one = "{riding} h gefahren, {menus} h in den Menüs · {n} Fahrt", other = "{riding} h gefahren, {menus} h in den Menüs · {n} Fahrten" }
 telemetry_settings = "Genutzte Einstellungen"
+mfa_on = "Zwei-Schritt-Verifizierung"
 
 [js.admin.report]
 problem = "Problem"
@@ -644,6 +711,115 @@ Wenn du es nicht warst, sucht jemand dein Passwort: Nimm ein langes, das du nirg
 {reset}
 
 Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.mfa_enabled]
+subject = "{instance}: Zwei-Schritt-Verifizierung aktiviert"
+body = """
+Hallo {name},
+
+die Zwei-Schritt-Verifizierung ist für dein Konto aktiviert: Zum Einloggen brauchst du jetzt dein Passwort und einen Code deiner App. Deine anderen Sitzungen sind beendet.
+
+Bewahre deine Wiederherstellungscodes sicher auf: Mit ihnen kommst du hinein, wenn du dein Telefon verlierst.
+
+Wenn du es nicht warst, hat sich jemand in dein Konto eingeloggt: Sag sofort den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.mfa_disabled]
+subject = "{instance}: Zwei-Schritt-Verifizierung deaktiviert"
+body = """
+Hallo {name},
+
+die Zwei-Schritt-Verifizierung wurde gerade für dein Konto deaktiviert: Dein Passwort allein reicht wieder zum Einloggen, und deine Wiederherstellungscodes und vertrauenswürdigen Geräte gelten nicht mehr.
+
+Wenn du es nicht warst, wähle sofort auf dieser Seite ein neues Passwort und sag den Administratoren des Servers Bescheid:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.recovery_codes_renewed]
+subject = "{instance}: Neue Wiederherstellungscodes"
+body = """
+Hallo {name},
+
+für dein Konto wurden gerade neue Wiederherstellungscodes erstellt: Die alten gelten nicht mehr.
+
+Wenn du es nicht warst, hat sich jemand mit deinem Passwort und deinem zweiten Faktor in dein Konto eingeloggt: Sag sofort den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.recovery_code_used]
+subject = "{instance}: Ein Wiederherstellungscode wurde benutzt"
+body = """
+Hallo {name},
+
+einer deiner Wiederherstellungscodes wurde gerade zum Einloggen benutzt. Er gilt nicht mehr; wenn dir nur noch wenige bleiben, erstelle neue auf der Seite „Mein Konto“.
+
+Wenn du es nicht warst, hat jemand dein Passwort und deine Codes: Wähle sofort auf dieser Seite ein neues Passwort und sag den Administratoren des Servers Bescheid:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.device_trusted]
+subject = "{instance}: Ein neues vertrauenswürdiges Gerät"
+body = """
+Hallo {name},
+
+ein Gerät wurde gerade zu denen hinzugefügt, die sich ohne zweiten Faktor in dein Konto einloggen: „{device}“. Du kannst es auf der Seite „Mein Konto“ entfernen.
+
+Wenn du es nicht warst, entferne es, wähle ein neues Passwort und sag den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.second_factor_failures]
+subject = "{instance}: Jemand kennt dein Passwort"
+body = """
+Hallo {name},
+
+jemand hat gerade viele falsche Codes ausprobiert, um sich in dein Konto einzuloggen, nachdem er das richtige Passwort angegeben hatte. Die Zwei-Schritt-Verifizierung hat ihn aufgehalten, aber er kennt dein Passwort.
+
+Wenn du es nicht warst, wähle sofort ein neues, auf dieser Seite, mit deiner E-Mail-Adresse:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.mfa_reset_kept]
+subject = "{instance}: Deine Zwei-Schritt-Verifizierung bleibt"
+body = """
+Hallo {name},
+
+du hast deine Zwei-Schritt-Verifizierung behalten: Was der Betreiber des Servers beantragt hatte, ist aufgehoben, an deinem Konto ändert sich nichts.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.mfa_reset_done]
+subject = "{instance}: Deine Zwei-Schritt-Verifizierung wurde entfernt"
+body = """
+Hallo {name},
+
+wie der Betreiber des Servers vor einigen Tagen beantragt hat, wurde die Zwei-Schritt-Verifizierung von deinem Konto entfernt: Dein Passwort allein reicht wieder zum Einloggen, und alle deine Sitzungen sind beendet. Denk daran, sie auf der Seite „Mein Konto“ wieder zu aktivieren.
+
+Wenn du nichts beantragt hattest, wähle sofort auf dieser Seite ein neues Passwort und sag den Administratoren des Servers Bescheid:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.mfa_reset_asked]
+subject = "{instance}: Deine Zwei-Schritt-Verifizierung soll entfernt werden"
+body = """
+Hallo {name},
+
+der Betreiber des Servers hat beantragt, die Zwei-Schritt-Verifizierung in {days} Tagen von deinem Konto zu entfernen. Das geschieht, wenn jemand darum bittet, weil er sein Telefon und seine Wiederherstellungscodes verloren hat.
+
+Wenn du darum gebeten hast, ist nichts zu tun. Sonst behalte sie, indem du diesen Link öffnest, und sag ihm Bescheid:
+
+{link}
+
+Wenn du dich bis dahin mit deinem zweiten Faktor einloggst, bleibt sie auch."""
 
 [mail.instance_proposed]
 subject = "{instance}: @{handle} möchte ins Verzeichnis"

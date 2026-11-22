@@ -37,6 +37,12 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         stats: true,
         profiles: true,
         fitness: true,
+        sign_in: rustine_net::mfa::SIGN_IN,
+        mfa: Some(rustine_net::mfa::MfaInfo {
+            policy: settings.mfa.policy,
+            deadline: settings.mfa.deadline,
+            passkeys: false,
+        }),
     }))
 }
 

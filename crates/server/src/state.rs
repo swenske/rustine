@@ -14,6 +14,7 @@ use tokio::sync::{Notify, Semaphore};
 use crate::auth::{self, SetupCode};
 use crate::db::{self, User};
 use crate::error::{ApiError, ApiResult};
+use crate::keys::Keys;
 use crate::mail::{Mailer, Texts};
 use crate::presence::Room;
 use crate::ratelimit::Limiter;
@@ -52,6 +53,8 @@ pub struct Settings {
     /// Where the files of the routes shared with the members are; none
     /// shares no route.
     pub routes_dir: Option<PathBuf>,
+    /// What is asked of the accounts without a second factor.
+    pub mfa: crate::mfa::Settings,
 }
 
 #[derive(Clone)]
@@ -73,6 +76,8 @@ struct Inner {
     room: Room,
     /// Wakes what sends rides on when one is put on its way.
     exports: Notify,
+    /// The server's own secret key.
+    keys: Keys,
 }
 
 impl AppState {
@@ -81,6 +86,7 @@ impl AppState {
         setup: Option<SetupCode>,
         settings: Settings,
         mailer: Mailer,
+        keys: Keys,
     ) -> Result<Self> {
         Ok(Self {
             inner: Arc::new(Inner {
@@ -93,6 +99,7 @@ impl AppState {
                 limiter: Limiter::default(),
                 room: Room::default(),
                 exports: Notify::new(),
+                keys,
             }),
         })
     }
@@ -186,14 +193,54 @@ impl AppState {
         &self.inner.dummy_hash
     }
 
-    pub fn new_session(&self, user: &User) -> Result<Session> {
+    pub fn keys(&self) -> &Keys {
+        &self.inner.keys
+    }
+
+    /// What is asked of the accounts without a second factor.
+    pub fn mfa(&self) -> &crate::mfa::Settings {
+        &self.inner.settings.mfa
+    }
+
+    /// A new session of `user`, opened through the trusted `device` if
+    /// one; it says what is asked of the account at sign-in.
+    pub fn new_session(&self, user: &User, device: Option<i64>) -> Result<Session> {
         let token = auth::new_token()?;
-        db::create_session(&self.db(), &auth::token_hash(&token), user.id)?;
+        let now = db::now();
+        let enrol = {
+            let conn = self.db();
+            db::create_session(&conn, &auth::token_hash(&token), user.id, device)?;
+            let has_factor = db::has_second_factor(&conn, user.id)?;
+            let prompted = db::mfa_prompted_at(&conn, user.id)?;
+            self.mfa().prompt(has_factor, prompted, now)
+        };
         Ok(Session {
             token,
-            expires_at: db::now() + db::SESSION_SECONDS,
+            expires_at: now + db::SESSION_SECONDS,
             user: user.info(),
+            trusted: None,
+            enrol,
         })
+    }
+
+    /// What is asked of `user` now: their own `/me` says it.
+    pub fn enrol_of(
+        &self,
+        conn: &Connection,
+        user: &User,
+    ) -> Result<Option<rustine_net::mfa::Enrol>> {
+        let has_factor = db::has_second_factor(conn, user.id)?;
+        Ok(self.mfa().enrol(has_factor, db::now()))
+    }
+
+    /// The cookie of a trusted browser: like the session's, its name keeps
+    /// it to this very host over HTTPS.
+    pub fn trusted_cookie(&self) -> &'static str {
+        if self.https() {
+            "__Host-rustine_trusted"
+        } else {
+            "rustine_trusted"
+        }
     }
 
     pub async fn fail_slowly(&self) {

@@ -31,6 +31,16 @@
       </p>
     </form>
 
+    <form id="code-form" hidden>
+      <p>{{common.code_intro}}</p>
+      <label>{{common.code}}
+        <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+      </label>
+      <label class="tick"><input name="remember" type="checkbox"> {{common.remember_browser}}</label>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
+    </form>
+
     <div id="account" hidden>
       <p>
         <strong id="name"></strong> (<span id="username"></span>)<br>
@@ -69,6 +79,68 @@
         <p class="note good" hidden>{{account.email_sent}}</p>
         <p><button class="button quiet" type="submit">{{account.change_email}}</button></p>
       </form>
+
+      <section id="mfa">
+        <h2>{{account.mfa_heading}}</h2>
+        <p class="note" id="mfa-asked" hidden></p>
+        <div class="note" id="mfa-reset" hidden>
+          <p id="mfa-reset-text"></p>
+          <p><button class="button quiet" id="mfa-keep" type="button">{{account.mfa_keep}}</button></p>
+        </div>
+        <div id="mfa-off" hidden>
+          <p>{{account.mfa_intro}}</p>
+          <p><button class="button" id="mfa-start" type="button">{{account.mfa_turn_on}}</button></p>
+        </div>
+        <div id="mfa-setup" hidden>
+          <p>{{account.mfa_scan}}</p>
+          <p><img class="qr" id="mfa-qr" alt="{{account.mfa_qr_alt}}" width="232" height="232"></p>
+          <p class="meta">{{account.mfa_secret}} <code id="mfa-secret"></code></p>
+          <form id="mfa-confirm">
+            <label>{{account.mfa_first_code}}
+              <input name="code" autocomplete="one-time-code" inputmode="numeric" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button" type="submit">{{account.mfa_confirm}}</button></p>
+          </form>
+        </div>
+        <div id="mfa-codes" hidden>
+          <p>{{account.mfa_codes_intro}}</p>
+          <ul class="codes" id="mfa-code-list"></ul>
+          <p><button class="button quiet" id="mfa-codes-done" type="button">{{account.mfa_codes_done}}</button></p>
+        </div>
+        <div id="mfa-on" hidden>
+          <p class="note good">{{account.mfa_is_on}}</p>
+          <p class="meta" id="mfa-left"></p>
+          <form id="mfa-renew">
+            <h3>{{account.mfa_renew_heading}}</h3>
+            <p>{{account.mfa_renew_text}}</p>
+            <label>{{common.password}}
+              <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <label>{{common.code}}
+              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{account.mfa_renew}}</button></p>
+          </form>
+          <form id="mfa-remove">
+            <h3>{{account.mfa_off_heading}}</h3>
+            <p>{{account.mfa_off_text}}</p>
+            <label>{{common.password}}
+              <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <label>{{common.code}}
+              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{account.mfa_turn_off}}</button></p>
+          </form>
+          <h3>{{account.devices_heading}}</h3>
+          <p>{{account.devices_intro}}</p>
+          <ul class="people" id="devices"></ul>
+          <p class="meta" id="no-devices" hidden>{{account.no_devices}}</p>
+        </div>
+      </section>
 
       <div id="proposals" hidden>
         <form id="proposal">

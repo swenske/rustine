@@ -15,6 +15,9 @@ mod fitness;
 mod fitness_flows;
 #[cfg(test)]
 mod flows;
+mod mfa;
+#[cfg(test)]
+mod mfa_flows;
 #[cfg(test)]
 mod profile_flows;
 mod proposals;
@@ -60,7 +63,10 @@ pub fn router() -> Router<AppState> {
         .route("/setup", post(session::setup))
         .route("/login", post(session::login))
         .route("/logout", post(session::logout))
+        .route("/sign-in", post(session::sign_in))
+        .route("/sign-in/code", post(session::sign_in_code))
         .route("/web/login", post(session::web_login))
+        .route("/web/login/code", post(session::web_login_code))
         .route("/web/logout", post(session::web_logout))
         .route("/register", post(register::register))
         .route("/email/verify", post(register::verify))
@@ -70,6 +76,17 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(account::me))
         .route("/me/password", post(account::change_password))
         .route("/me/security", get(account::security_events))
+        .route("/me/mfa", get(mfa::status))
+        .route("/me/mfa/totp", post(mfa::start_totp))
+        .route("/me/mfa/totp/qr.svg", get(mfa::totp_qr))
+        .route("/me/mfa/totp/confirm", post(mfa::confirm_totp))
+        .route("/me/mfa/totp/remove", post(mfa::remove_totp))
+        .route("/me/mfa/recovery", post(mfa::renew_recovery))
+        .route("/me/mfa/later", post(mfa::later))
+        .route("/me/mfa/reset/cancel", post(mfa::keep))
+        .route("/mfa/reset/cancel", post(mfa::keep_by_mail))
+        .route("/me/devices", get(mfa::devices))
+        .route("/me/devices/{id}", delete(mfa::forget_device))
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))

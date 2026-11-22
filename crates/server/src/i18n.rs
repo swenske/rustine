@@ -243,6 +243,7 @@ mod tests {
             "js.account.proposal.",
             "js.account.event.",
             "js.account.by.",
+            "js.account.device.",
             "js.admin.device.",
         ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {

@@ -116,6 +116,21 @@ included: enough to try things out. `rustine-server mail-test ADDRESS`
 sends a test mail, and `rustine-server reset-link USER` prints a link to
 choose a new password, for someone whose mail does not arrive.
 
+Players can turn on two-step verification: after the password, a code
+of an authenticator app or one of the ten recovery codes given once, a
+computer or a browser trusted to skip it for 90 or 30 days. `--mfa`
+says what is asked of the accounts without it: `optional`,
+`recommended` (asked at sign-in, which can be put off a month: the
+default) or `required` from `--mfa-deadline` (a day; after it, an
+account without a second factor can only add one, and older games are
+asked to update). Its secrets are sealed with the key the server makes
+at its first start, `data/keys/secrets.key`: back it up with the data;
+the server refuses to start without it once something was sealed with
+it. `rustine-server mfa-reset USER`, for someone who lost their phone
+and their recovery codes, takes their second factors away in three
+days: they are told by mail at once (no SMTP server, no reset) and can
+keep them until then.
+
 Each account has a security journal, which its owner reads on the
 website's account page: a password changed or reset, a reset link made
 from the command line, an address replaced, many wrong passwords tried,

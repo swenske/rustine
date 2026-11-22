@@ -38,6 +38,14 @@ services:
       # RUSTINE_REGISTRATION: approval
       # RUSTINE_SMTP_URL: "smtp://mail.example.org:25"
       # RUSTINE_MAIL_FROM: "Rustine <rustine@example.org>"
+      # Two-step verification: optional, recommended (asked for at sign-in,
+      # which a player can put off a month) or required from a day on
+      # (asked for until then; after it, an account without a second
+      # factor can only add one). Its secrets are sealed with the key the
+      # server makes in data/keys/: back that up with the data, apart from
+      # the database's copies.
+      # RUSTINE_MFA: recommended
+      # RUSTINE_MFA_DEADLINE: "2027-03-01"
       # The instance's short name (its riders are name@handle), and whether
       # it keeps a directory of instances (/annuaire).
       # RUSTINE_HANDLE: example

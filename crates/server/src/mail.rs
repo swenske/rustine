@@ -495,12 +495,20 @@ impl Texts<'_> {
                 | EventKind::ResetLinkMade
                 | EventKind::EmailChanged
                 | EventKind::FailedLogins
+                | EventKind::MfaEnabled
+                | EventKind::MfaDisabled
+                | EventKind::RecoveryCodesRenewed
+                | EventKind::RecoveryCodeUsed
+                | EventKind::DeviceTrusted
+                | EventKind::SecondFactorFailures
+                | EventKind::MfaResetKept
+                | EventKind::MfaResetDone
         );
         if !mailed {
             return None;
         }
         let (reset, account) = (self.page("/reset"), self.page("/compte"));
-        let address = detail.unwrap_or_default();
+        let detail = detail.unwrap_or_default();
         Some(self.mail(
             to,
             kind.code(),
@@ -508,9 +516,26 @@ impl Texts<'_> {
                 value("name", &name),
                 value("reset", &reset),
                 value("account", &account),
-                value("address", &address),
+                value("address", &detail),
+                value("device", &detail),
             ],
         ))
+    }
+
+    /// Whoever runs the server asked for the reader's second factors to go
+    /// in a few days: the link keeps them.
+    pub fn mfa_reset_asked(&self, to: &str, name: &str, token: &str) -> Mail {
+        let link = format!("{}#token={token}", self.page("/securite"));
+        let days = crate::mfa::RESET_DELAY_S / 86_400;
+        self.mail(
+            to,
+            "mfa_reset_asked",
+            &[
+                value("name", &name),
+                value("link", &link),
+                value("days", &days),
+            ],
+        )
     }
 
     /// The link that proves a new address before it replaces the old one.
@@ -853,6 +878,7 @@ mod tests {
                 texts.follow_accepted(to, "Léa", "Tom"),
                 texts.bravo(to, "Léa", "Tom", "Tour du lac"),
                 texts.first_lost(to, "Léa", "Tom", "Tour du lac"),
+                texts.mfa_reset_asked(to, "Léa", "T"),
                 texts.news(
                     to,
                     "Léa",

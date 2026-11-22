@@ -119,3 +119,49 @@ function onSubmit(form, action) {
     button.disabled = false;
   });
 }
+
+// Logging in on this site, as its pages do: the password; then, for an
+// account with a second factor, a code of it in `codeForm` (an app's, or a
+// recovery code), unless this browser is trusted. `done` runs once logged
+// in. A sign-in too old, or tried too often, starts again from the
+// password.
+function loginForms(loginForm, codeForm, done) {
+  let challenge = null;
+  onSubmit(loginForm, async (form) => {
+    const answer = await api("POST", "/web/login", {
+      username: form.get("username").trim().toLowerCase(),
+      password: form.get("password"),
+    });
+    if (answer.status !== 200) return refusal(answer);
+    loginForm.reset();
+    if (answer.body.step === "second_factor") {
+      challenge = answer.body.challenge;
+      loginForm.hidden = true;
+      codeForm.hidden = false;
+      codeForm.querySelector("input[name=code]").focus();
+      return null;
+    }
+    await done();
+    return null;
+  });
+  onSubmit(codeForm, async (form) => {
+    const answer = await api("POST", "/web/login/code", {
+      challenge,
+      code: form.get("code").trim(),
+      remember: form.get("remember") === "on",
+    });
+    if (answer.status !== 200 && !(answer.body && answer.body.code === "invalid_token")) return refusal(answer);
+    codeForm.reset();
+    codeForm.hidden = true;
+    challenge = null;
+    if (answer.status !== 200) {
+      loginForm.hidden = false;
+      const error = loginForm.querySelector(".error");
+      error.textContent = t("login.again");
+      error.hidden = false;
+      return null;
+    }
+    await done();
+    return null;
+  });
+}

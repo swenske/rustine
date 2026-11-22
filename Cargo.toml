@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault"]
 
 [workspace.package]
 version = "0.57.0"
@@ -18,6 +18,7 @@ rustine-net = { path = "crates/net" }
 rustine-i18n = { path = "crates/i18n" }
 rustine-world = { path = "crates/world" }
 rustine-game = { path = "crates/game" }
+rustine-vault = { path = "crates/vault" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws"] }
@@ -51,6 +52,17 @@ ash = { version = "0.38.0", default-features = false, features = ["loaded", "std
 # The menus' fonts: egui's, which the menus have had since the first one.
 epaint_default_fonts = "0.36.2"
 sha2 = "0.11.1"
+# Sealing secrets (`crates/vault`): XChaCha20-Poly1305, keys made from
+# keys with HKDF, tags with HMAC, all RustCrypto's; the randomness comes
+# from whoever calls.
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+hkdf = "0.13.0"
+hmac = "0.13.0"
+zeroize = "1.9.2"
+# Two-step verification: the codes of an authenticator app (RFC 6238),
+# and the QR code that gives it its secret.
+totp-rs = { version = "6.0.0", default-features = false, features = ["alloc"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 # The computer's language, for the game's own.
 sys-locale = "0.3.2"
 subtle = "2.6.1"

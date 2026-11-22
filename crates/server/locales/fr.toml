@@ -27,6 +27,9 @@ email = "Adresse e-mail"
 new_password = "Nouveau mot de passe (10 caractères au moins)"
 change_password = "Changer mon mot de passe"
 username_hint = "minuscules, chiffres, « . », « _ », « - »"
+code_intro = "Ton compte demande un second facteur : le code à 6 chiffres de ton application, ou un de tes codes de récupération."
+code = "Code"
+remember_browser = "Faire confiance à ce navigateur pendant 30 jours"
 
 [web.home]
 description = "Rustine : un jeu de home trainer libre, pour Linux et Windows, sur de vraies routes."
@@ -165,6 +168,27 @@ my_proposals = "Mes propositions"
 security_heading = "Activité de sécurité"
 security_intro = "Ce qui est arrivé d'important à ton compte, depuis un an : qui l'a fait, quand, et depuis quelle adresse. Si quelque chose ne vient pas de toi, change ton mot de passe et préviens les administrateurs du serveur."
 no_events = "Rien pour l'instant."
+mfa_heading = "Vérification en deux étapes"
+mfa_keep = "Garder ma vérification en deux étapes"
+mfa_intro = "Avec la vérification en deux étapes, ton mot de passe ne suffit plus : il faut aussi un code de l'application d'authentification de ton téléphone (Aegis, Google Authenticator, 2FAS, celle de ton gestionnaire de mots de passe…). Quelqu'un qui découvrirait ton mot de passe ne pourrait pas se connecter."
+mfa_turn_on = "Activer"
+mfa_scan = "Dans ton application, ajoute un compte en scannant ce code, ou en tapant la clé en dessous. Puis donne le code qu'elle affiche."
+mfa_qr_alt = "Le code QR à scanner avec ton application"
+mfa_secret = "Clé :"
+mfa_first_code = "Code affiché par l'application"
+mfa_confirm = "Activer la vérification"
+mfa_codes_intro = "La vérification en deux étapes est activée. Voici tes codes de récupération : chacun te connecte une fois si tu n'as plus ton téléphone. Note-les ou imprime-les, et garde-les en lieu sûr : ils ne seront plus affichés."
+mfa_codes_done = "Je les ai notés"
+mfa_is_on = "La vérification en deux étapes est activée."
+mfa_renew_heading = "Nouveaux codes de récupération"
+mfa_renew_text = "Si tu as perdu tes codes, ou qu'il ne t'en reste que peu : de nouveaux codes remplacent les anciens."
+mfa_renew = "Créer de nouveaux codes"
+mfa_off_heading = "Désactiver"
+mfa_off_text = "Ton mot de passe suffira de nouveau pour te connecter ; tes codes de récupération et tes appareils de confiance ne serviront plus."
+mfa_turn_off = "Désactiver la vérification"
+devices_heading = "Appareils de confiance"
+devices_intro = "Ces ordinateurs et ces navigateurs se connectent sans second facteur, avec ton mot de passe. Retire ceux que tu ne reconnais pas ou n'utilises plus."
+no_devices = "Aucun pour l'instant."
 
 [web.directory]
 title = "Annuaire"
@@ -205,6 +229,7 @@ no_proposals = "Aucune proposition."
 telemetry = "Ce que les jeux disent"
 telemetry_intro = "Ce que les joueurs laissent leur jeu dire, un ordinateur à chaque fois : son système, le matériel utilisé, le temps de jeu et les réglages. Seulement ce à quoi chacun a consenti ; ce qu'il retire est effacé."
 no_telemetry = "Rien pour l'instant."
+enrol_first = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur Mon compte."
 
 [web.reset]
 title = "Mot de passe"
@@ -214,6 +239,13 @@ send = "Recevoir le lien"
 sent = "Si cette adresse a un compte, un message vient de lui être envoyé. Le lien qu'il contient est valable une heure."
 choose_heading = "Nouveau mot de passe"
 done = "Mot de passe changé. Tu peux te connecter dans le jeu avec le nouveau."
+
+[web.keep]
+title = "Vérification en deux étapes"
+intro = "L'exploitant du serveur a demandé que la vérification en deux étapes soit retirée de ton compte dans quelques jours. Si ce n'est pas toi qui l'as demandé, garde-la."
+keep = "La garder"
+missing = "Ouvre cette page avec le lien du message reçu par mail."
+kept = "C'est fait : ta vérification en deux étapes reste. Préviens l'exploitant du serveur que tu n'avais rien demandé."
 
 [web.verify]
 title = "Confirmer ton adresse"
@@ -255,11 +287,12 @@ account_message = "Le mot que tu as écrit pour l'administrateur en demandant to
 account_look = "Les couleurs de ton coureur, le pays et la région que tu indiques, le lien vers ta page Strava et ta photo de profil si tu en donnes (le jeu en fait une image carrée, sans ce que la photo dit d'elle-même, comme l'endroit où elle a été prise), que les autres membres voient sur ta fiche, et la langue dans laquelle le serveur t'écrit. Un administrateur peut retirer une photo."
 account_fitness = "Si tu les indiques, ton année de naissance, ton sexe, ta FTP et ta fréquence cardiaque maximale, avec leur historique (quand et comment tu les as donnés). Le serveur tire aussi de chacune de tes sorties ses meilleurs efforts : sa meilleure puissance sur quelques durées, de 5 secondes à une heure, et la plus haute fréquence cardiaque tenue. Il s'en sert pour te proposer ta FTP et ta fréquence cardiaque maximale, et garde celles que tu as refusées pour ne pas te les reproposer aussitôt. Tout cela n'est montré qu'à toi."
 account_journal = "Le journal de sécurité de ton compte : ce qui lui est arrivé d'important (mot de passe changé ou réinitialisé, lien de réinitialisation créé par l'exploitant du serveur, adresse changée, beaucoup de mots de passe faux essayés, compte désactivé ou réactivé, photo retirée, Strava relié ou délié), quand, qui l'a fait (le nom de l'administrateur quand c'en est un) et depuis quelle adresse IP. Tu le vois sur Mon compte ; chaque événement est effacé au bout d'un an. Certains te sont aussi écrits par mail, aussitôt."
+account_mfa = "Si tu actives la vérification en deux étapes : le secret de ton application d'authentification, chiffré avec une clé que seul le serveur détient (hors de la base et de ses copies) ; une empreinte de tes codes de récupération, et quand chacun a servi ; les ordinateurs et navigateurs de confiance, avec leur nom (le système et le navigateur, ou le nom que leur donne le jeu), quand ils ont été ajoutés et utilisés, et une empreinte de leur jeton, effacés au bout de 30 jours (navigateur) ou 90 jours (jeu) ou quand tu les retires."
 connections = "Tes connexions"
 connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa date ; une connexion s'éteint au bout de 30 jours."
 connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, pour son exploitation et sa sécurité."
 connections_ride = "Pendant une sortie à plusieurs, la position de ton coureur est transmise aux autres joueurs présents ; elle n'est pas conservée."
-connections_cookie = "Le site ne dépose qu'un cookie, quand tu t'y connectes : celui de ta session. Aucun script ne peut le lire."
+connections_cookie = "Le site ne dépose de cookie que quand tu t'y connectes : celui de ta session, et un second si tu fais confiance à ton navigateur pour la vérification en deux étapes. Aucun script ne peut les lire."
 connections_nothing_else = "Aucun traceur, aucune publicité, rien de chargé depuis un autre site."
 rides = "Tes sorties"
 rides_what = "Quand une sortie se termine, ton jeu l'envoie au serveur, qui la garde : sa date, le parcours, et pour chaque seconde la distance, la vitesse, la puissance, la cadence, la fréquence cardiaque si tu portes une ceinture, l'altitude et la position sur le parcours."
@@ -287,6 +320,9 @@ who_text = '''La personne qui exploite ce serveur : voir les <a href="{base}/men
 [js]
 passwords_differ = "Les deux mots de passe diffèrent."
 no_answer = "Le serveur ne répond pas. Réessaie dans un instant."
+
+[js.login]
+again = "Cette connexion a expiré : redonne ton mot de passe."
 
 [js.strava]
 whose = "Relier Strava au compte Rustine de {name} ({username}) ?"
@@ -319,6 +355,9 @@ invalid_route = "Ce fichier n'est pas un parcours que le jeu sait lire."
 invalid_track = "Ce fichier n'est pas une trace GPX dont on peut faire un parcours (1 km au moins)."
 too_many_proposals = "Tu as déjà cinq propositions en attente : attends qu'un administrateur les regarde."
 already_decided = "Cette proposition a déjà été traitée : recharge la page."
+update_required = "Il faut une version plus récente du jeu pour cela."
+wrong_code = "Ce code n'est pas le bon, ou il a déjà servi."
+mfa_required = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur Mon compte."
 
 [js.download]
 megabytes = "{n} Mo"
@@ -334,6 +373,23 @@ proposal_route = "parcours « {name} »"
 propose_choose = "Choisis d'abord une trace GPX."
 by_administrator = "par l'administrateur {name}"
 event_from = "depuis {ip}"
+mfa_required_now = "Ce serveur exige la vérification en deux étapes : active-la pour utiliser ton compte."
+mfa_required_by = "Ce serveur exigera la vérification en deux étapes à partir du {date} : active-la dès maintenant."
+mfa_recommended = "Protège ton compte : active la vérification en deux étapes."
+mfa_reset_asked = "L'exploitant du serveur a demandé que ta vérification en deux étapes soit retirée le {date}. Si ce n'est pas toi qui l'as demandé, garde-la."
+confirm_mfa_off = "Désactiver la vérification en deux étapes ?"
+device_since = "depuis le {date}"
+device_used = "utilisé le {date}"
+device_forget = "Retirer"
+
+[js.account.mfa_codes_left]
+one = "Il te reste {n} code de récupération."
+other = "Il te reste {n} codes de récupération."
+
+[js.account.device]
+game = "Jeu Rustine"
+browser = "Navigateur"
+unknown = "Appareil"
 
 [js.account.event]
 password_changed = "Mot de passe changé"
@@ -347,6 +403,16 @@ avatar_removed = "Photo de profil retirée"
 strava_linked = "Compte relié à Strava"
 strava_unlinked = "Compte délié de Strava"
 unknown = "Autre événement"
+mfa_enabled = "Vérification en deux étapes activée"
+mfa_disabled = "Vérification en deux étapes désactivée"
+recovery_codes_renewed = "Nouveaux codes de récupération"
+recovery_code_used = "Code de récupération utilisé"
+device_trusted = "Nouvel appareil de confiance"
+device_forgotten = "Appareil de confiance retiré"
+second_factor_failures = "Beaucoup de codes faux essayés après le bon mot de passe"
+mfa_reset_asked = "Retrait de la vérification en deux étapes demandé par l'exploitant du serveur"
+mfa_reset_kept = "Vérification en deux étapes gardée"
+mfa_reset_done = "Vérification en deux étapes retirée"
 
 [js.account.by]
 owner = "par toi"
@@ -410,6 +476,7 @@ telemetry_firmware = "firmware {version}"
 telemetry_hardware = "matériel {version}"
 telemetry_usage = { one = "{riding} h à rouler, {menus} h dans les menus · {n} sortie", other = "{riding} h à rouler, {menus} h dans les menus · {n} sorties" }
 telemetry_settings = "Réglages utilisés"
+mfa_on = "vérification en deux étapes"
 
 [js.admin.report]
 problem = "problème"
@@ -650,6 +717,115 @@ Si ce n'était pas toi, quelqu'un cherche ton mot de passe : prends-en un long, 
 {reset}
 
 Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.mfa_enabled]
+subject = "{instance} : vérification en deux étapes activée"
+body = """
+Bonjour {name},
+
+La vérification en deux étapes est activée sur ton compte : pour te connecter, il faudra désormais ton mot de passe et un code de ton application. Tes autres sessions sont terminées.
+
+Garde tes codes de récupération en lieu sûr : ils te connectent si tu perds ton téléphone.
+
+Si ce n'est pas toi, quelqu'un s'est connecté à ton compte : préviens tout de suite les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.mfa_disabled]
+subject = "{instance} : vérification en deux étapes désactivée"
+body = """
+Bonjour {name},
+
+La vérification en deux étapes vient d'être désactivée sur ton compte : ton mot de passe suffit de nouveau pour te connecter, et tes codes de récupération comme les appareils de confiance ne servent plus.
+
+Si ce n'est pas toi, choisis tout de suite un nouveau mot de passe depuis cette page, et préviens les administrateurs du serveur :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.recovery_codes_renewed]
+subject = "{instance} : nouveaux codes de récupération"
+body = """
+Bonjour {name},
+
+De nouveaux codes de récupération viennent d'être créés pour ton compte : les anciens ne servent plus.
+
+Si ce n'est pas toi, quelqu'un s'est connecté à ton compte avec ton mot de passe et ton second facteur : préviens tout de suite les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.recovery_code_used]
+subject = "{instance} : un code de récupération a servi"
+body = """
+Bonjour {name},
+
+Un de tes codes de récupération vient de servir à te connecter. Il ne servira plus ; s'il ne t'en reste que peu, crée-en de nouveaux depuis la page Mon compte.
+
+Si ce n'est pas toi, quelqu'un a ton mot de passe et tes codes : choisis tout de suite un nouveau mot de passe depuis cette page, et préviens les administrateurs du serveur :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.device_trusted]
+subject = "{instance} : un nouvel appareil de confiance"
+body = """
+Bonjour {name},
+
+Un appareil vient d'être ajouté à ceux qui se connectent à ton compte sans second facteur : « {device} ». Tu peux le retirer depuis la page Mon compte.
+
+Si ce n'est pas toi, retire-le, choisis un nouveau mot de passe et préviens les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.second_factor_failures]
+subject = "{instance} : quelqu'un connaît ton mot de passe"
+body = """
+Bonjour {name},
+
+Quelqu'un vient d'essayer beaucoup de codes faux pour se connecter à ton compte, après avoir donné le bon mot de passe. La vérification en deux étapes l'a arrêté, mais il connaît ton mot de passe.
+
+Si ce n'était pas toi, choisis-en un nouveau tout de suite, depuis cette page, avec ton adresse e-mail :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.mfa_reset_kept]
+subject = "{instance} : ta vérification en deux étapes reste"
+body = """
+Bonjour {name},
+
+Tu as gardé ta vérification en deux étapes : ce que l'exploitant du serveur avait demandé est annulé, rien ne change sur ton compte.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.mfa_reset_done]
+subject = "{instance} : ta vérification en deux étapes est retirée"
+body = """
+Bonjour {name},
+
+Comme l'exploitant du serveur l'avait demandé il y a quelques jours, la vérification en deux étapes est retirée de ton compte : ton mot de passe suffit de nouveau pour te connecter, et toutes tes sessions sont terminées. Pense à la réactiver depuis la page Mon compte.
+
+Si tu n'avais rien demandé, choisis tout de suite un nouveau mot de passe depuis cette page, et préviens les administrateurs du serveur :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.mfa_reset_asked]
+subject = "{instance} : ta vérification en deux étapes va être retirée"
+body = """
+Bonjour {name},
+
+L'exploitant du serveur a demandé que la vérification en deux étapes soit retirée de ton compte, dans {days} jours. Il le fait quand quelqu'un le lui demande, parce qu'il a perdu son téléphone et ses codes de récupération.
+
+Si c'est toi qui l'as demandé, il n'y a rien à faire. Sinon, garde-la en ouvrant ce lien, puis préviens-le :
+
+{link}
+
+Te connecter avec ton second facteur d'ici là la garde aussi."""
 
 [mail.instance_proposed]
 subject = "{instance} : @{handle} demande à entrer dans l'annuaire"
