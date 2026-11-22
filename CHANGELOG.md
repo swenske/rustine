@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.54.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.53.0...v0.54.0) (2026-11-22)
+
+### Features
+
+* the routes' travel posters on the website's home page ([47ef9c2](https://gitlab.sw-servers.net/swenske/rustine/commit/47ef9c264dfdc7fcb263cb7406ceeb6ee576ef2d))
+
 ## [0.53.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.52.0...v0.53.0) (2026-11-21)
 
 ### Features
