@@ -110,6 +110,9 @@ pub struct Args {
     /// bridge from the bank.
     #[arg(long, hide = true)]
     pub aside: bool,
+    /// A rain of this run is a storm: to see its lightning.
+    #[arg(long, hide = true)]
+    pub storm: bool,
     /// Look down at the road from just above the rider: to see how the
     /// other ways meet it.
     #[arg(long, hide = true)]

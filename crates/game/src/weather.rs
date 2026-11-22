@@ -338,6 +338,105 @@ impl Weather {
     }
 }
 
+/// How often a rain is a storm, and how long apart its strikes are at
+/// most, seconds, as hard as it rains.
+const STORMY: f32 = 0.35;
+const STRIKES_EVERY_S: f32 = 18.0;
+
+impl Weather {
+    /// How stormy it is, 0 to 1: a rain now and then (always, `stormy`),
+    /// as hard as it rains (never snow).
+    pub fn storm(&self, stormy: bool) -> f32 {
+        if stormy || dice(self.roll, 93) < STORMY {
+            self.conditions.rain
+        } else {
+            0.0
+        }
+    }
+}
+
+/// A stroke of lightning: the way it is from the camera (radians round
+/// from +X), how far, metres, and which of the bolts' shapes it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bolt {
+    pub bearing: f32,
+    pub far_m: f32,
+    pub shape: u32,
+}
+
+/// How bright the lightning is `t` seconds into a ride (0 dark, 1 a full
+/// flash), in a storm this hard (`Weather::storm`), its dice `roll`, and
+/// the bolt it comes from while it shines: a strike now and then, up to
+/// every `STRIKES_EVERY_S` (more often as it storms harder), in one to
+/// three flashes in under half a second.
+pub fn lightning(roll: u32, t: f32, storm: f32) -> (f32, Option<Bolt>) {
+    if storm < 0.2 || t < 0.0 {
+        return (0.0, None);
+    }
+    let n = (t / STRIKES_EVERY_S).floor() as u32;
+    let seed = roll ^ n.wrapping_mul(2_654_435_761);
+    if dice(seed, 94) > storm {
+        return (0.0, None);
+    }
+    let into = t - n as f32 * STRIKES_EVERY_S - dice(seed, 95) * (STRIKES_EVERY_S - 1.0);
+    let flashes = 1 + (dice(seed, 96) * 3.0) as usize;
+    let bright = [1.0, 0.55, 0.85];
+    let shine = (0..flashes)
+        .map(|k| {
+            let from = [0.0, 0.14, 0.32][k];
+            if (from..from + 0.07).contains(&into) {
+                bright[k]
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0f32, f32::max);
+    if shine <= 0.0 {
+        return (0.0, None);
+    }
+    let bolt = Bolt {
+        bearing: dice(seed, 97) * std::f32::consts::TAU,
+        far_m: 900.0 + dice(seed, 98) * 1600.0,
+        shape: (dice(seed, 99) * BOLTS as f32) as u32 % BOLTS,
+    };
+    (shine, Some(bolt))
+}
+
+/// How many shapes of bolts there are.
+pub const BOLTS: u32 = 4;
+
+/// A bolt of lightning, its foot at the origin, 900 m high: a crooked line
+/// down from the clouds, a branch or two off it. Glowing.
+pub fn bolt(shape: u32) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let white = [1.0, 1.0, 1.0, 1.0];
+    let stroke = |m: &mut FlatMesh, from: Vec3, down: f32, steps: u32, salt: u32, wide: f32| {
+        let mut at = from;
+        for k in 0..steps {
+            let next = at
+                + Vec3::new(
+                    (dice(shape ^ salt, k * 2) - 0.5) * 60.0,
+                    -down / steps as f32 * (0.6 + 0.8 * dice(shape ^ salt, k * 3 + 7)),
+                    (dice(shape ^ salt, k * 2 + 1) - 0.5) * 60.0,
+                );
+            m.beam(at, next, wide, white);
+            at = next;
+        }
+        at
+    };
+    // The stroke down, then its branches from where it passed.
+    let mut passed = Vec::new();
+    let mut at = Vec3::new(0.0, 900.0, 0.0);
+    for k in 0..4 {
+        at = stroke(&mut m, at, 225.0, 6, k, 7.0);
+        passed.push(at);
+    }
+    for branch in 0..2 {
+        stroke(&mut m, passed[branch as usize], 260.0, 5, 100 + branch, 4.0);
+    }
+    m
+}
+
 /// The weather the player holds, if any: the command line's (`--weather`),
 /// else the settings'.
 pub fn held(asked: Option<WeatherChoice>, settings: WeatherChoice) -> Option<Kind> {
@@ -465,6 +564,35 @@ mod tests {
     /// From grey weather into a shower and out of it, a second at a time:
     /// the weather each second for twelve minutes, before any other
     /// weather turns.
+    #[test]
+    fn a_storm_strikes_now_and_then_in_short_flashes() {
+        // Over ten minutes of a hard storm: strikes, each a few flashes of
+        // well under a second; nothing in fair weather.
+        let (mut lit, mut strikes, mut was) = (0usize, 0usize, false);
+        for step in 0..(600 * 50) {
+            let t = step as f32 / 50.0;
+            let (shine, bolt) = lightning(7, t, 1.0);
+            assert_eq!(shine > 0.0, bolt.is_some());
+            if shine > 0.0 {
+                lit += 1;
+                if !was {
+                    strikes += 1;
+                }
+            }
+            was = shine > 0.0;
+            assert_eq!(lightning(7, t, 0.1), (0.0, None));
+        }
+        assert!((15..=100).contains(&strikes), "{strikes}");
+        assert!((lit as f32 / 50.0) < 15.0, "{lit}");
+        // A rain is stormy now and then, never another weather.
+        let stormy = (0..100)
+            .filter(|roll| Weather::of(Kind::Rain, *roll).storm(false) > 0.0)
+            .count();
+        assert!((15..60).contains(&stormy), "{stormy}");
+        assert!((0..100).all(|roll| Weather::of(Kind::Fine, roll).storm(true) == 0.0));
+        assert!(bolt(1).triangle_count() > 50);
+    }
+
     fn a_shower(roll: u32) -> Vec<Weather> {
         let mut weather = Weather::of(Kind::Overcast, roll);
         weather.turning = Some((Kind::Rain, 0.0));

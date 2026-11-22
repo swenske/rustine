@@ -176,6 +176,8 @@ pub struct RustineGame {
     rain: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
     /// The snow, the same way.
     snow: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
+    /// The bolts of lightning, one of each shape, shown while one strikes.
+    bolts: Vec<Gd<MeshInstance3D>>,
     flaked: f32,
     /// What the next ride is in: its weather as it starts and how its
     /// world looks, decided before it loads (snow lies or not).
@@ -315,6 +317,7 @@ impl INode3D for RustineGame {
             signs: Signs::default(),
             rain: None,
             snow: None,
+            bolts: Vec::new(),
             flaked: 0.0,
             ride_weather: None,
             ride_look: Look::default(),
@@ -433,6 +436,21 @@ impl INode3D for RustineGame {
             })
             .collect();
         self.snow = Some((snow, flakes));
+        // A storm's bolts of lightning, glowing, far off.
+        // Seen through the rain's haze.
+        let (mut glow, _) = crate::mesh::glowing([0.85, 0.9, 1.0, 1.0], [16.0, 17.0, 20.0]);
+        glow.set_flag(Flags::DISABLE_FOG, true);
+        self.bolts = (0..weather::BOLTS)
+            .map(|shape| {
+                let mut node = MeshInstance3D::new_alloc();
+                node.set_mesh(&array_mesh(&weather::bolt(shape)));
+                node.set_material_override(&glow);
+                node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+                node.set_visible(false);
+                self.base_mut().add_child(&node);
+                node
+            })
+            .collect();
         let look = self.config.appearance.unwrap_or_default();
         let body = Body::new(&Colors::from(&look), &material);
         self.base_mut().add_child(&body.root);
@@ -1262,6 +1280,32 @@ impl INode3D for RustineGame {
                 }
             }
             streaks.set_albedo(Color::from_rgb(dim, dim, dim));
+        }
+        // In a storm, now and then a flash over everything and its bolt far
+        // off; not seen from a tunnel.
+        let (shine, bolt) = weather::lightning(
+            self.weather.roll,
+            self.world_seconds,
+            self.weather.storm(self.args.storm),
+        );
+        // Nor held when the world stands still (paused, a photo).
+        let shine = if sheltered || world_dt <= 0.0 {
+            0.0
+        } else {
+            shine
+        };
+        if let Some(light) = &mut self.light {
+            light.flash(shine);
+        }
+        for (shape, node) in self.bolts.iter_mut().enumerate() {
+            let shown = shine > 0.0 && bolt.is_some_and(|bolt| bolt.shape as usize == shape);
+            if shown && let Some(bolt) = bolt {
+                let away = Vec3::new(bolt.bearing.cos(), 0.0, bolt.bearing.sin()) * bolt.far_m;
+                node.set_position(vector(eye + away - Vec3::Y * 120.0));
+            }
+            if node.is_visible() != shown {
+                node.set_visible(shown);
+            }
         }
         self.flaked = (self.flaked + world_dt * SNOW_FALLS) % RAIN_BOX.y;
         if let Some((snow, flakes)) = &mut self.snow {

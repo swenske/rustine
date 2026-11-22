@@ -82,7 +82,22 @@ pub struct Light {
     ambient: f32,
     haze_light: f32,
     dark: f32,
+    /// A flash of lightning, 0 to 1: the light around for a moment.
+    flash: f32,
+    /// The colours of the light around and of the haze, as the hour has
+    /// them: a flash whitens them.
+    ambient_color: [f32; 4],
+    horizon: [f32; 4],
 }
+
+/// The colour of a flash of lightning.
+const FLASH_COLOR: [f32; 4] = [0.82, 0.86, 1.0, 1.0];
+
+/// How much a flash of lightning lights everything, as a share of a fine
+/// day's light around.
+const FLASH: f32 = 2.5;
+/// And the haze, as a share of its own light.
+const HAZE_FLASH: f32 = 1.6;
 
 /// How much of the sky's light a tunnel shuts out, well inside it.
 const TUNNEL_SHUTS: f32 = 0.92;
@@ -134,7 +149,19 @@ impl Light {
             ambient: 0.0,
             haze_light: 0.0,
             dark: 0.0,
+            flash: 0.0,
+            ambient_color: [1.0; 4],
+            horizon: [1.0; 4],
         }
+    }
+
+    /// A flash of lightning, `shine` of a full one (0 none).
+    pub fn flash(&mut self, shine: f32) {
+        if (shine - self.flash).abs() < 0.01 {
+            return;
+        }
+        self.flash = shine;
+        self.shaded();
     }
 
     /// In a tunnel, `dark` of the way in (0 outside, 1 well inside): the
@@ -149,10 +176,21 @@ impl Light {
     }
 
     fn shaded(&mut self) {
+        let flash = FLASH * day() * self.flash * (1.0 - self.dark);
+        // As bright by night as by day, and as white.
+        let whiter = |c: [f32; 4]| -> [f32; 4] {
+            std::array::from_fn(|k| c[k] + (FLASH_COLOR[k] - c[k]) * self.flash)
+        };
         self.environment
-            .set_ambient_light_energy(self.ambient * (1.0 - TUNNEL_SHUTS * self.dark));
+            .set_ambient_light_color(srgb(whiter(self.ambient_color)));
         self.environment
-            .set_fog_light_energy(self.haze_light * (1.0 - self.dark));
+            .set_fog_light_color(srgb(whiter(self.horizon)));
+        self.environment
+            .set_ambient_light_energy(self.ambient * (1.0 - TUNNEL_SHUTS * self.dark) + flash);
+        // The haze, which a rain thickens, lights up whole.
+        self.environment.set_fog_light_energy(
+            self.haze_light * (1.0 - self.dark) * (1.0 + HAZE_FLASH * self.flash),
+        );
     }
 
     /// What of the picture is the light's: the glow, the darkened
@@ -254,8 +292,7 @@ impl Light {
         // light gets; the Bevy game's light falls on a face as lux over pi.
         self.sun
             .set_param(Param::ENERGY, daylight.illuminance * day() / PI);
-        self.environment
-            .set_ambient_light_color(srgb(daylight.ambient_color));
+        self.ambient_color = daylight.ambient_color;
         self.ambient = daylight.ambient * day();
         self.exposure
             .set_exposure_multiplier(opens(daylight) * self.more_light);
@@ -270,7 +307,7 @@ impl Light {
         self.backdrop.set_ground_energy_multiplier(dim);
         self.environment.set_fog_depth_begin(haze.0);
         self.environment.set_fog_depth_end(haze.1);
-        self.environment.set_fog_light_color(srgb(daylight.horizon));
+        self.horizon = daylight.horizon;
         self.haze_light = dim;
         self.shaded();
         // The haze glows towards the sun, by day.

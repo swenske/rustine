@@ -665,7 +665,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   shown, `weather::falling`), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
   shows the rain around the camera (in winter, snow), all blended,
-  through `daylight.rs`. When a shower gives way to the sun, a rainbow
+  through `daylight.rs`. A rain is now and then a storm
+  (`Weather::storm`, `--storm` always): a strike every quarter of a
+  minute or so as hard as it rains, one to three flashes in under half a
+  second that light everything and the haze (`light.rs`' `flash`) and a
+  bolt far off (`weather::lightning`, `bolt`); none in a tunnel nor while
+  the world stands still. When a shower gives way to the sun, a rainbow
   stands opposite it for a couple of minutes, with its second bow, if the
   sun is low enough (`rainbow.rs`, added to the sky by `sky.rs`).
   `smoke.rs` is the chimneys' smoke (`route::building` gives the top of
