@@ -1118,6 +1118,7 @@ impl INode3D for RustineGame {
             wheel_angle: self.session.wheel_angle,
             stand: self.session.stand,
             stance,
+            drink: self.session.drink,
         };
         let braking = self.session.brake > 0.05;
         if let Some(body) = &mut self.body {

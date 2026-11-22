@@ -31,16 +31,18 @@ pub enum Part {
     Frame,
     Wheels,
     Skin,
+    Bottle,
 }
 
 impl Part {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Jersey,
         Self::Sleeves,
         Self::Shorts,
         Self::Helmet,
         Self::Frame,
         Self::Wheels,
+        Self::Bottle,
         Self::Skin,
     ];
 
@@ -54,6 +56,7 @@ impl Part {
             Self::Frame => "locker.frame",
             Self::Wheels => "locker.wheels",
             Self::Skin => "locker.skin",
+            Self::Bottle => "locker.bottle",
         })
     }
 
@@ -75,6 +78,7 @@ impl Part {
             Self::Frame => &mut look.frame,
             Self::Wheels => &mut look.wheels,
             Self::Skin => &mut look.skin,
+            Self::Bottle => &mut look.bottle,
         }
     }
 }
@@ -140,6 +144,7 @@ mod tests {
             look.helmet,
             look.frame,
             look.wheels,
+            look.bottle,
             look.skin,
         ];
         for (n, colour) in all.iter().enumerate() {

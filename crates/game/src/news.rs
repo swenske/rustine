@@ -76,9 +76,16 @@ pub const FITNESS: New = New {
     tab: None,
 };
 
+/// The colour of the bottle the rider drinks from, in the locker (0.57).
+pub const BOTTLE: New = New {
+    key: "bottle",
+    screen: Screen::Locker,
+    tab: None,
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 8] = [
+pub const NEWS: [New; 9] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -87,6 +94,7 @@ pub const NEWS: [New; 8] = [
     FPS,
     GPU,
     FITNESS,
+    BOTTLE,
 ];
 
 /// Whether the player has not seen it yet.

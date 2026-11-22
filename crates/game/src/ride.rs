@@ -101,7 +101,17 @@ pub struct RideSession {
     /// How dark the picture is, from 0 to 1: at the end of a road that is
     /// not a loop, on the way back to its start.
     pub dark: f32,
+    /// How far through a drink from the bottle the rider is (0 none, see
+    /// [`RideSession::drink_on`]), the work done since the last one,
+    /// joules, and how many there were.
+    pub drink: f32,
+    pub worked_j: f32,
+    pub drinks: u32,
 }
+
+/// A rider drinks every so much work, joules: about every four kilometres
+/// at 200 W, more often as the effort is harder.
+pub const DRINK_EVERY_J: f32 = 100_000.0;
 
 impl Default for RideSession {
     fn default() -> Self {
@@ -133,6 +143,9 @@ impl Default for RideSession {
             pass_from_m: 0.0,
             back_since_s: None,
             dark: 0.0,
+            drink: 0.0,
+            worked_j: 0.0,
+            drinks: 0,
         }
     }
 }
@@ -330,6 +343,39 @@ impl RideSession {
         }
         self.lean_on(route.filter(|_| riding), dt);
         self.animate(riding, dt);
+        if riding {
+            self.drink_on(dt);
+        }
+    }
+
+    /// The rider drinks now and then, `dt` seconds later: once so much work
+    /// is done (`DRINK_EVERY_J`, give or take a fifth), as soon as the
+    /// riding is easy enough to let go of the bars with a hand (on the
+    /// saddle, neither too slow nor too fast, not braking, not hard up a
+    /// climb nor in a sharp bend), it bends down to the bottle in its
+    /// cage on the down tube, drinks and puts it back (`rider::DRINK_S`).
+    pub fn drink_on(&mut self, dt: f32) {
+        self.worked_j += self.power_w.max(0.0) * dt;
+        if self.drink > 0.0 {
+            self.drink += dt / rider::DRINK_S;
+            if self.drink >= 1.0 {
+                self.drink = 0.0;
+            }
+            return;
+        }
+        let due = DRINK_EVERY_J * (0.8 + 0.4 * crate::life::dice(self.drinks, 77));
+        let speed = self.motion.speed_mps;
+        let easy = (3.5..15.0).contains(&speed)
+            && self.brake < 0.05
+            && self.stand < 0.05
+            && self.grade.abs() < 0.07
+            && self.lean.abs() < 0.12
+            && self.power_smooth_w < 400.0;
+        if self.worked_j >= due && easy {
+            self.worked_j = 0.0;
+            self.drinks += 1;
+            self.drink = 1e-3;
+        }
     }
 
     /// The bike leans into the bends of `route`'s road (none on the
@@ -656,6 +702,34 @@ pub fn road_point(route: &rustine_world::Route, distance: f64, across: f32, up: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rider_drinks_now_and_then_as_hard_as_it_rides() {
+        let drinks = |power: f32, brake: f32| {
+            let mut ride = RideSession {
+                power_w: power,
+                power_smooth_w: power,
+                brake,
+                ..RideSession::default()
+            };
+            ride.motion.speed_mps = 8.0;
+            let (mut started, mut was) = (0, 0.0);
+            for _ in 0..(3600 * 10) {
+                ride.drink_on(0.1);
+                if ride.drink > 0.0 && was == 0.0 {
+                    started += 1;
+                }
+                was = ride.drink;
+            }
+            started
+        };
+        // An hour at 200 W: every eight minutes or so; harder, more often;
+        // never while braking.
+        let easy = drinks(200.0, 0.0);
+        assert!((5..=9).contains(&easy), "{easy}");
+        assert!(drinks(300.0, 0.0) > easy);
+        assert_eq!(drinks(200.0, 1.0), 0);
+    }
 
     #[test]
     fn the_end_of_a_road_leads_back_to_its_start_in_the_dark() {

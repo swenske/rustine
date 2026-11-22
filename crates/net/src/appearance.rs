@@ -54,6 +54,8 @@ pub struct Appearance {
     pub shorts: Rgb,
     pub helmet: Rgb,
     pub skin: Rgb,
+    /// The bottle in its cage on the down tube.
+    pub bottle: Rgb,
 }
 
 impl Default for Appearance {
@@ -66,6 +68,7 @@ impl Default for Appearance {
             shorts: Rgb(0x2b2d42),
             helmet: Rgb(0xf4f1de),
             skin: Rgb(0xe9c4a6),
+            bottle: Rgb(0x3a86ff),
         }
     }
 }

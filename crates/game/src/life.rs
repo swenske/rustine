@@ -2020,6 +2020,7 @@ pub fn rider_colors(k: u32) -> crate::rider::Colors {
         shorts: rgb(0x1c1d21),
         skin: pick(&SKIN, 133),
         helmet: pick(&[0xf4f2ec, 0x1f2a36, 0xd94f3d, 0x2f6fb5], 134),
+        bottle: pick(&[0xf4f2ec, 0x2f6fb5, 0xd94f3d, 0x1f2a36, 0x80b918], 135),
     }
 }
 

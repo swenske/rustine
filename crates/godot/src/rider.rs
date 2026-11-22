@@ -9,9 +9,9 @@ use godot::classes::{MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::rider::{
-    BOTTOM_BRACKET, Colors, Placed, Stance, WHEEL_RADIUS, WHEELBASE_HALF, crank_mesh, forearm_mesh,
-    frame_mesh, head_mesh, hips_mesh, posed, shin_mesh, thigh_mesh, torso_mesh, upper_arm_mesh,
-    wheel_mesh,
+    BOTTOM_BRACKET, Colors, Placed, Stance, WHEEL_RADIUS, WHEELBASE_HALF, bottle_mesh, crank_mesh,
+    forearm_mesh, frame_mesh, head_mesh, hips_mesh, posed, shin_mesh, thigh_mesh, torso_mesh,
+    upper_arm_mesh, wheel_mesh,
 };
 
 use crate::convert::{quaternion, vector};
@@ -26,6 +26,8 @@ pub struct Rig {
     pub stand: f32,
     /// On the saddle, but for a photo.
     pub stance: Stance,
+    /// How far through a drink from the bottle (0 none).
+    pub drink: f32,
 }
 
 pub struct Body {
@@ -42,6 +44,7 @@ pub struct Body {
     head: Gd<MeshInstance3D>,
     legs: [Gd<MeshInstance3D>; 4],
     arms: [Gd<MeshInstance3D>; 4],
+    bottle: Gd<MeshInstance3D>,
     /// The bike's lamps (in front, behind, and the brake lamp): each node,
     /// its glow and how strong it is in the Bevy game.
     lamps: [(Gd<MeshInstance3D>, Gd<StandardMaterial3D>, f32); 3],
@@ -80,6 +83,7 @@ impl Body {
         let legs = [&thigh, &shin, &thigh, &shin].map(&mut piece);
         let (upper, fore) = (upper_arm_mesh(colors), forearm_mesh(colors));
         let arms = [&upper, &fore, &upper, &fore].map(&mut piece);
+        let bottle = piece(&bottle_mesh(colors));
         // Under the bars, and on the seat post under the saddle, glowing.
         let lamps = [
             ((0.0, 0.86, -0.53), (0.03, 0.022, 0.03), [7.0, 7.0, 6.5]),
@@ -112,6 +116,7 @@ impl Body {
             head,
             legs,
             arms,
+            bottle,
             lamps,
         }
     }
@@ -141,6 +146,7 @@ impl Body {
         for (k, node) in self.arms.iter_mut().enumerate() {
             node.set_mesh(if k % 2 == 0 { &upper } else { &fore });
         }
+        self.bottle.set_mesh(&array_mesh(&bottle_mesh(colors)));
     }
 
     /// The lamps at night (`lit`), the brake lamp while braking, as
@@ -161,7 +167,7 @@ impl Body {
     pub fn place(&mut self, position: Vec3, rotation: Quat, rig: Rig) {
         self.root.set_position(vector(position));
         self.root.set_quaternion(quaternion(rotation));
-        let posed = posed(rig.stance, rig.crank_angle, rig.stand);
+        let posed = posed(rig.stance, rig.crank_angle, rig.stand, rig.drink);
         self.bike.set_position(vector(posed.bike.0));
         self.bike.set_quaternion(quaternion(posed.bike.1));
         for (_, wheel) in &mut self.wheels {
@@ -172,7 +178,11 @@ impl Body {
         self.crank
             .set_quaternion(quaternion(Quat::from_rotation_x(-posed.crank_angle)));
         put(&mut self.torso, posed.torso);
-        for (node, (at, turn)) in [(&mut self.hips, posed.hips), (&mut self.head, posed.head)] {
+        for (node, (at, turn)) in [
+            (&mut self.hips, posed.hips),
+            (&mut self.head, posed.head),
+            (&mut self.bottle, posed.bottle),
+        ] {
             node.set_position(vector(at));
             node.set_quaternion(quaternion(turn));
         }

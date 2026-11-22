@@ -440,7 +440,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`geometry::FlatMesh`, one colour per face, and the builders: no art
   assets), what lives in it and the traffic, the hour and the weather,
   the ride (`RideSession::step`), the rider (`rider.rs`: its meshes and
-  how its parts move, from its own `Rig`; there can be several), the
+  how its parts move, from its own `Rig`; there can be several; now and
+  then, every 100 kJ or so of work and when the riding is easy, it
+  bends down to the bottle in its cage on the down tube and drinks,
+  `RideSession::drink_on` and
+  `posed`'s `drink`, the bottle in the colour the locker gives it), the
   devices, what is asked of the trainer (`trainer::wish`, where the
   hardware rule below is kept), riding together, the menus' model
   (`menus/`: which screen is up, what it holds, what it asks the

@@ -3,13 +3,16 @@
 //! rider turns on the right, in the world, not blurred.
 
 use godot::builtin::Vector2;
-use godot::classes::{HFlowContainer, StyleBoxFlat};
+use godot::classes::{CenterContainer, HFlowContainer, StyleBoxFlat};
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::i18n::t;
 use rustine_game::menus::locker::Part;
+use rustine_game::news;
 
 use super::super::Action;
-use super::super::ui::{Actions, PAPER, SOFT, Shell, TEXT, button, link, primary, rgb, row, word};
+use super::super::ui::{
+    Actions, PAPER, SOFT, Shell, TEXT, badge, button, link, primary, rgb, row, word,
+};
 use super::{Context, card, error, muted, spinner};
 
 /// A row of colours to pick one from: each a round swatch, the one worn
@@ -44,7 +47,17 @@ pub fn locker(context: &Context, actions: &Actions) -> Shell {
     let b = &mut inside;
     b.add_child(&word(t("locker.subtitle"), 17, SOFT));
     for part in Part::ALL {
-        muted(b, part.label());
+        if part == Part::Bottle && news::is_new(context.config, news::BOTTLE) {
+            // New: its name with a red dot.
+            let mut r = row();
+            r.add_child(&word(part.label(), 14, SOFT));
+            let mut dot = CenterContainer::new_alloc();
+            dot.add_child(&badge(None));
+            r.add_child(&dot);
+            b.add_child(&r);
+        } else {
+            muted(b, part.label());
+        }
         b.add_child(&swatches(part, part.of(&mut look).0, actions));
     }
     // The weight and the country are the profile's.
