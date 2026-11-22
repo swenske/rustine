@@ -13,6 +13,8 @@
 
 use std::fmt;
 
+pub mod password;
+
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;

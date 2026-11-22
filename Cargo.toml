@@ -20,7 +20,10 @@ rustine-world = { path = "crates/world" }
 rustine-game = { path = "crates/game" }
 rustine-vault = { path = "crates/vault" }
 anyhow = "1.0.104"
-argon2 = "0.6.0"
+# Passwords: the server's hashes (its own features), and the keys a game
+# or a page derives from them (`crates/vault`, which runs in a browser
+# too: nothing drawn at random in it).
+argon2 = { version = "0.6.0", default-features = false }
 axum = { version = "0.8.9", features = ["ws"] }
 flate2 = "1.1.11"
 base64 = "0.23.1"
@@ -57,6 +60,8 @@ sha2 = "0.11.1"
 # from whoever calls.
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
 hkdf = "0.13.0"
+# A password typed on one computer or another is the same password.
+unicode-normalization = "0.1.26"
 hmac = "0.13.0"
 zeroize = "1.9.2"
 # The secrets the game keeps for its player (`crates/game`'s

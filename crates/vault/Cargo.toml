@@ -1,6 +1,6 @@
 [package]
 name = "rustine-vault"
-description = "Rustine's sealed secrets: authenticated encryption, keys made from keys, tags. No I/O."
+description = "Rustine's sealed secrets: authenticated encryption, keys made from keys and from passwords, tags. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,11 +9,14 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+argon2 = { workspace = true, features = ["alloc", "zeroize"] }
+base64.workspace = true
 chacha20poly1305.workspace = true
 hkdf.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 subtle.workspace = true
+unicode-normalization.workspace = true
 zeroize.workspace = true
 
 [lints]

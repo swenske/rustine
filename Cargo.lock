@@ -160,6 +160,7 @@ dependencies = [
  "blake2 0.11.0",
  "cpufeatures 0.3.1",
  "password-hash 0.6.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -3049,11 +3050,14 @@ version = "0.57.0"
 name = "rustine-vault"
 version = "0.57.0"
 dependencies = [
+ "argon2 0.6.0",
+ "base64 0.23.1",
  "chacha20poly1305",
  "hkdf 0.13.0",
  "hmac 0.13.0",
  "sha2 0.11.1",
  "subtle",
+ "unicode-normalization",
  "zeroize",
 ]
 
