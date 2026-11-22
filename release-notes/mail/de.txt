@@ -1,3 +1,4 @@
 🗺️ Auf der Startseite der Website laufen die Plakate der Strecken in einer Reihe durch, mit Pfeilen links und rechts, und ein Klick zeigt ein Plakat groß; ein neuer Abschnitt „Teste deine FTP“ zeigt den Col du Lurenberg und seinen geführten Test.
 🚴 Im Velodrom ist der Rundenzähler eine Tafel aus orangen Lichtern unter dem Rustine-Banner, wie die Portale der Rundkurse.
+🗺️ Das Velodrom lässt sich wie eine Strecke ansehen, mit seinem Fotomodus: Jahreszeit, Wetter, Tageszeit und Haltung des Fahrers.
 🔧 Behoben: Das Portal, das die Runden zählt, fehlte am Seerundweg, in Straßen, deren Gehweg direkt an der Fahrbahn liegt.

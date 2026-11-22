@@ -69,7 +69,7 @@ use rustine_game::update::{Stage, Updater};
 use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
-use rustine_game::{i18n, logfile, reports, tr, velodrome};
+use rustine_game::{environment, i18n, logfile, reports, tr, velodrome};
 use rustine_net::social::MailChange;
 use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
@@ -505,8 +505,8 @@ impl INode3D for RustineGame {
                     .warm_up
                     .filter(|_| self.chosen.is_some())
                     .map(WarmUp::new);
-                // `--inspect`: the route looked over.
-                if self.args.inspect && self.chosen.is_some() {
+                // `--inspect`: the route looked over, or the track.
+                if self.args.inspect {
                     self.warm_up = None;
                     self.inspection = Some(Inspection::default());
                 }
@@ -984,8 +984,8 @@ impl INode3D for RustineGame {
             grade,
             self.devices.gear,
         ));
-        let inspected = route.as_ref().filter(|_| riding);
-        if let (Some(look), Some(route)) = (&mut self.inspection, inspected) {
+        let inspected = self.inspection.as_mut().filter(|_| riding);
+        if let Some(look) = inspected {
             // The photo mode holds the rider as it was: riding on, its
             // pedals and its wheels still, or a foot on the ground.
             if self.photo.is_none() {
@@ -993,13 +993,19 @@ impl INode3D for RustineGame {
                     self.inspect_asks
                         .extend(hud.take_seek().map(|share| Ask::To(f64::from(share))));
                 }
-                let (length, closed) = (f64::from(route.length), route.closed);
+                // The track is a loop of its lap.
+                let (length, closed) = route
+                    .as_ref()
+                    .map_or((f64::from(velodrome::LAP_M), true), |route| {
+                        (f64::from(route.length), route.closed)
+                    });
                 let mut at = self.session.road_m();
                 for ask in std::mem::take(&mut self.inspect_asks) {
                     at = look.ask(ask, at, length, closed);
                 }
                 at = look.advance(at, length, closed, dt);
-                self.session.place(route, at, look.speed_mps(), dt);
+                self.session
+                    .place(route.as_deref(), at, look.speed_mps(), dt);
             }
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);
@@ -1141,6 +1147,9 @@ impl INode3D for RustineGame {
         let photo_view = match (&self.photo, route.as_ref()) {
             (Some(photo), Some(route)) if on_road => {
                 Some((photo.pivot, photo.eye_over(|x, z| route.grid.height(x, z))))
+            }
+            (Some(photo), None) if riding => {
+                Some((photo.pivot, photo.eye_over(environment::height)))
             }
             _ => None,
         };
@@ -1581,6 +1590,11 @@ impl RustineGame {
     /// The velodrome made again: another season.
     fn velodrome_again(&mut self) {
         let look = self.velodrome_look();
+        self.velodrome_in(look);
+    }
+
+    /// The velodrome made again in `look`.
+    fn velodrome_in(&mut self, look: Look) {
         let Some(material) = self.material.clone() else {
             return;
         };
@@ -1949,13 +1963,17 @@ impl RustineGame {
             Action::Administration => open_page(&m.page("/admin")),
             Action::Inspect(path) => {
                 self.test = None;
-                // As a ride, without a warm-up, to look the route over.
-                m.pick_road(Pick::Route(path.clone()), &self.found);
-                self.chosen = Some(path);
+                // As a ride, without a warm-up, to look the route (or the
+                // track) over.
+                let route = path.is_some();
+                let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);
+                m.pick_road(pick, &self.found);
+                self.chosen = path;
                 let page = self.menus.routes_page(self.args.demo);
                 self.warm_up = None;
                 self.inspection = Some(Inspection::default());
-                self.menus.ride(&page, true);
+                // A route loads; the track is there.
+                self.menus.ride(&page, route);
             }
             Action::Ride(path) => {
                 self.inspection = None;
@@ -2342,10 +2360,11 @@ impl RustineGame {
     /// mouse and the panel; the arrows held; a picture on its way; a
     /// season on its way. Only while a route is looked over.
     fn photo_frame(&mut self, dt: f32, delta: f32) {
+        // On a route once it is there, or on the track.
         let possible = self.inspection.is_some()
             && self.menus.screen == Screen::Ride
             && !self.menus.ending
-            && self.course.is_some();
+            && (self.course.is_some() || self.chosen.is_none());
         if !possible {
             self.leave_photo();
             self.photo_asks.clear();
@@ -2456,14 +2475,17 @@ impl RustineGame {
         if self.photo.is_some() {
             return;
         }
-        let Some(route) = self.course.as_ref().map(|course| course.route.clone()) else {
+        let route = self.course.as_ref().map(|course| course.route.clone());
+        if route.is_none() && self.chosen.is_some() {
             return;
-        };
+        }
         if let Some(look) = &mut self.inspection {
             look.playing = false;
         }
         self.rider_was = (self.session.stand, self.session.lean, self.session.heading);
-        let (_, _, pose) = self.session.pose(Some(&route), true, self.world_seconds);
+        let (_, _, pose) = self
+            .session
+            .pose(route.as_deref(), true, self.world_seconds);
         let pivot = pose.position + Vec3::Y;
         let eye = self
             .eye
@@ -2580,11 +2602,10 @@ impl RustineGame {
         self.base_mut().add_child(&viewport);
         lens.make_current();
         RenderingServer::singleton().directional_shadow_atlas_set_size(8192, true);
-        let route = self
-            .course
-            .as_ref()
-            .map(|course| course.route.name.clone())
-            .unwrap_or_default();
+        let route = self.course.as_ref().map_or_else(
+            || i18n::t("routes.velodrome").to_string(),
+            |course| course.route.name.clone(),
+        );
         let path = self
             .photos_dir()
             .join(photo::file_name(&route, rustine_game::clock::now()));
@@ -2641,6 +2662,12 @@ impl RustineGame {
         self.clock.season = look.season;
         self.weather.season = look.season;
         self.since_painted = PAINT_EVERY_S;
+        if self.course.is_none() {
+            // The velodrome: made again at once, small as it is.
+            self.velodrome_in(look);
+            self.ride_look = look;
+            return;
+        }
         if look == self.ride_look {
             self.reseason = None;
             return;

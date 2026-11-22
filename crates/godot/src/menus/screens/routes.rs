@@ -644,7 +644,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
         return shell;
     };
     let looked_over = match &ride {
-        Action::Ride(Some(path)) => Some(path.clone()),
+        Action::Ride(path) => Some(path.clone()),
         _ => None,
     };
     d.add_child(&primary(t("menu.ride"), true, actions, ride));

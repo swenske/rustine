@@ -341,10 +341,10 @@ impl RideSession {
         self.lean = ease_lean(self.lean, wanted, dt);
     }
 
-    /// Looking the route over (`crate::inspect`): the rider set `at`
-    /// metres along it, going at `speed_mps` (pedalling as if it were
-    /// ridden there), with no power, no physics and no dark.
-    pub fn place(&mut self, route: &Route, at: f64, speed_mps: f32, dt: f32) {
+    /// Looking a route or the track over (`crate::inspect`): the rider
+    /// set `at` metres along it, going at `speed_mps` (pedalling as if it
+    /// were ridden there), with no power, no physics and no dark.
+    pub fn place(&mut self, route: Option<&Route>, at: f64, speed_mps: f32, dt: f32) {
         self.pass_from_m = 0.0;
         self.back_since_s = None;
         self.dark = 0.0;
@@ -353,11 +353,17 @@ impl RideSession {
         self.power_w = 0.0;
         self.brake = 0.0;
         self.cadence_rpm = if speed_mps > 0.5 { 85.0 } else { 0.0 };
-        self.grade = route.along(at).grade;
-        self.surface = route.surface(at);
-        let (low, high) = route::lines(route, at);
-        self.lateral_m = self.lateral_m.clamp(low, high);
-        self.lean_on(Some(route), dt);
+        if let Some(route) = route {
+            self.grade = route.along(at).grade;
+            self.surface = route.surface(at);
+            let (low, high) = route::lines(route, at);
+            self.lateral_m = self.lateral_m.clamp(low, high);
+        } else {
+            // The track: level along, its boards.
+            self.grade = 0.0;
+            self.surface = Surface::Paved;
+        }
+        self.lean_on(route, dt);
         self.animate(true, dt);
     }
 
@@ -798,6 +804,26 @@ mod tests {
             "{turned}"
         );
         assert!(fastest < 0.15 && jolt < 0.06, "{fastest} {jolt}");
+    }
+
+    #[test]
+    fn the_track_is_looked_over_as_a_road_is() {
+        // Set along the track, pedalling at the pace asked, level, with no
+        // power, and it is there that the rider stands.
+        let mut ride = RideSession::start(Rider::default(), Some(70.0), None, 0.0);
+        ride.power_w = 220.0;
+        ride.place(None, 120.0, 6.0, 1.0 / 60.0);
+        assert_eq!(ride.motion.distance_m, 120.0);
+        assert_eq!(ride.motion.speed_mps, 6.0);
+        assert_eq!(ride.power_w, 0.0);
+        assert_eq!(ride.grade, 0.0);
+        assert!(ride.cadence_rpm > 0.0);
+        let (at, _, _) = ride.pose(None, true, 0.0);
+        let (there, _, _) = on_track(ride.track_m(), ride.lateral_m, ride.heading);
+        assert!(at.distance(there) < 0.5, "{at} {there}");
+        // Paused, the legs stop.
+        ride.place(None, 120.0, 0.0, 1.0 / 60.0);
+        assert_eq!(ride.cadence_rpm, 0.0);
     }
 
     #[test]

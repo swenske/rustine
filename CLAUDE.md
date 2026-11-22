@@ -471,9 +471,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   others: the ride recorded, and ridden with those who ride it, is the
   route's. `--demo --route F --warm-up
   N` shows it.
-  `inspect.rs` looks a route over rather than riding it ("Inspecter le
-  parcours" under "Rouler"): the rider set along the road
-  (`RideSession::place`), played at a chosen pace or paused, moved ten
+  `inspect.rs` looks a route (or the velodrome's track, a loop of its
+  lap) over rather than riding it ("Inspecter le parcours" under
+  "Rouler"): the rider set along the road (`RideSession::place`), played
+  at a chosen pace or paused, moved ten
   or a hundred metres by the arrows or to any place by a click on the
   HUD's profile, the distance in metres; nothing kept, nobody met, the
   trainer left alone as in a demo. `--demo --route F --inspect` shows

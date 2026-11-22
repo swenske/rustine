@@ -1,3 +1,4 @@
 🗺️ Sur la page d'accueil du site, les affiches des parcours défilent sur une ligne, avec des flèches à gauche et à droite, et un clic sur une affiche l'affiche en grand ; une nouvelle section « Teste ta FTP » présente le Col du Lurenberg et son test guidé.
 🚴 Au vélodrome, le compteur de tours est un panneau de lumières orange sous la bannière Rustine, comme les portiques des boucles.
+🗺️ Le vélodrome s'inspecte aussi comme un parcours, avec son mode photo : la saison, la météo, l'heure et la position du cycliste.
 🔧 Corrigé : le portique qui compte les tours avait disparu du Tour du lac, dans les rues où le trottoir longe la chaussée.
