@@ -34,6 +34,49 @@ the server they chose, beyond telling them what happens to their account.
 - A stranger never learns whether an address has an account: the same
   answer either way, and a mail to the address's owner.
 
+## Passwords the server never sees
+
+Where a server says `sign_in` 2 (`rustine_net::proof`), the password does
+not leave the player's computer:
+
+- The game, or the website's pages, stretch it with Argon2id (64 MiB,
+  three passes, the password in Unicode NFC) and a salt of the account's
+  own, 16 random bytes; HKDF-SHA256 then draws from the result a **proof**
+  (`rustine/v1/auth`), which is sent instead of the password, and another
+  key (`rustine/v1/kek`) that never leaves the computer: the key the
+  player's data will be sealed with (`crates/vault`'s `password.rs`).
+- The server keeps the salt, the costs, and an Argon2id hash of the
+  proof (`users.kdf`, `users.auth_verifier`), as it kept the password's.
+  The proof is as good as a password to sign in with: whoever holds a
+  copy of the database learns no more than before, and the password, which
+  players use elsewhere too, is never seen nor logged.
+- `POST /api/v1/sign-in/kdf` tells anyone the salt and costs of a name: a
+  name that is no account gets a salt of its own all the same, drawn from
+  the server's key, the same each time. User names are no secret here.
+- The game refuses costs lower than those it makes accounts with: a
+  server asking less would guess passwords more easily from what it keeps.
+- The website's pages do the same with the same code, compiled to
+  WebAssembly (`crates/vault-wasm`, `scripts/make-vault-wasm.sh`,
+  `web/vault.wasm`, run in a worker by `vault.js`): a test of the server
+  runs that file against the game's code, so a stale one fails the checks.
+  Its content security policy allows `'wasm-unsafe-eval'` for it.
+- **An account made before** keeps its password until a game that knows
+  proofs signs in to it: the game sends the password one last time with
+  its new keys, which the server takes once the sign-in is over (after
+  the second factor, if the account has one: whoever knows the password
+  alone cannot change it this way). The password's hash is then replaced
+  by a hash of random bytes, every other session ends, and the journal
+  says so (`password_shielded`). A password chosen from then on on the
+  website (a new one, a reset) is set as its keys too.
+- From then on, a game too old for proofs is told to update
+  (`update_required`), at login and wherever it would send a password. A
+  game that saw an account take proofs remembers it (`trust.json`) and
+  never sends that password to that server again, whatever it asks.
+- **The limit**: the website's scripts are the server's. Whoever runs it
+  could serve others that send the password away; the game, signed, cannot
+  be changed that way. And the proof crosses the network as a password
+  did, inside TLS.
+
 ## Guessing
 
 - Logins are limited for each address they come from (30 in ten
@@ -196,6 +239,7 @@ a year. It notes:
 | a security key taken away | the owner | no |
 | ten wrong second factors in an hour | the server | yes |
 | second factors asked to go, kept, gone | the operator, the owner | yes |
+| password proven from then on (a game's sign-in) | the owner | no |
 
 The log says the same, without anything secret: no password, no token,
 no code. `rustine-server reset-link` refuses to make a link it cannot

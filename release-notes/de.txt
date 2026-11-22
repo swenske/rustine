@@ -1,2 +1,3 @@
 Du kannst die Zwei-Schritt-Verifizierung aktivieren: neben dem Passwort ein Sicherheitsschlüssel, ein Passkey oder ein Code der App deines Telefons; deine vertrauenswürdigen Computer und Browser kommen ohne aus.
 Dein Konto hat seine Sicherheitsaktivität, auf der Seite „Mein Konto“ der Website: Passwort oder Adresse geändert, viele falsche Passwörter ausprobiert, was ein Administrator daran getan hat; das Wichtigste bekommst du auch per E-Mail.
+Dein Passwort verlässt deinen Computer nicht mehr: Spiel und Website senden dem Server nur einen daraus abgeleiteten Nachweis; deine nächste Anmeldung im Spiel schützt dein Konto so.

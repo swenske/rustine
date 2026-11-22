@@ -43,6 +43,7 @@ pub mod poi;
 pub mod pool;
 pub mod prepare;
 pub mod presence;
+pub mod proven;
 pub mod railway;
 pub mod rainbow;
 pub mod recorder;

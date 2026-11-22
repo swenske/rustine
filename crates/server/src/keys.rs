@@ -119,6 +119,12 @@ impl Keys {
         self.root.derive("rustine/server/recovery/v1")
     }
 
+    /// What makes the salt `/sign-in/kdf` answers for a name that is no
+    /// account: the same every time, like a real one's.
+    pub fn fake_salt(&self) -> Key {
+        self.root.derive("rustine/server/fake-salt/v1")
+    }
+
     /// What makes an account's WebAuthn handle (`passkeys.rs`), the same
     /// every time, saying nothing of the account to whoever sees it.
     pub fn webauthn(&self) -> Key {

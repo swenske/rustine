@@ -13,8 +13,9 @@ use rustine_net::countries::is_country;
 use rustine_net::security::{Event, EventKind};
 
 use super::register::VERIFY_SECONDS;
+use super::session::Moving;
 use super::{clean, confirm_password, email, password};
-use crate::auth;
+use crate::auth::{self, Secret};
 use crate::db::{self, Purpose};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Auth, ClientIp, Enrolling};
@@ -239,17 +240,34 @@ pub async fn change_password(
     auth: Auth,
     Json(req): Json<PasswordChange>,
 ) -> ApiResult<StatusCode> {
+    let current = Secret::of(req.current, req.current_proof);
+    let happened = Happened::by_owner(EventKind::PasswordChanged, Some(ip));
+    // Its keys: the account takes proofs from now on, if it did not.
+    if let Some(new) = &req.new_password {
+        let moving = Moving::of(&state, new).await?;
+        confirm_password(&state, &auth.user, current).await?;
+        // Every other session ends; this one goes on.
+        let conn = state.db();
+        moving.take(&conn, &state, &auth.user, Some(&auth.token_hash), happened)?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    // The password itself, from a game before proofs: for an account that
+    // still takes it.
     password(&req.new)?;
-    confirm_password(&state, &auth.user, req.current).await?;
+    if matches!(current, Secret::Proof(_)) {
+        return Err(ApiError::bad_request(
+            ErrorCode::InvalidPassword,
+            "a proven password changes for another proven one",
+        ));
+    }
+    confirm_password(&state, &auth.user, current).await?;
     let secret = req.new;
     let phc = state
         .hashing(move || auth::hash_password(&secret))
         .await??;
     let conn = state.db();
     db::set_password(&conn, auth.user.id, &phc)?;
-    // Every other session ends; this one goes on.
     db::delete_sessions(&conn, auth.user.id, Some(&auth.token_hash))?;
-    let happened = Happened::by_owner(EventKind::PasswordChanged, Some(ip));
     security::record(&conn, &state, &auth.user, happened)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -270,7 +288,7 @@ pub async fn change_email(
     Json(req): Json<EmailChange>,
 ) -> ApiResult<StatusCode> {
     let address = email(&req.email)?;
-    confirm_password(&state, &auth.user, req.password).await?;
+    confirm_password(&state, &auth.user, Secret::of(req.password, req.proof)).await?;
     let texts = state.texts().speaking(auth.user.lang);
     let mail = {
         let conn = state.db();
@@ -301,7 +319,7 @@ pub async fn delete(
     auth: Auth,
     Json(req): Json<DeleteAccount>,
 ) -> ApiResult<StatusCode> {
-    confirm_password(&state, &auth.user, req.password).await?;
+    confirm_password(&state, &auth.user, Secret::of(req.password, req.proof)).await?;
     if auth.user.is_admin && db::active_admins(&state.db())? <= 1 {
         return Err(last_admin());
     }

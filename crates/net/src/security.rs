@@ -63,6 +63,9 @@ pub enum EventKind {
     PasskeyAdded,
     /// One was taken away.
     PasskeyRemoved,
+    /// The account's password is proven from now on, never sent: the
+    /// server does not see it any more.
+    PasswordShielded,
     /// Something a newer server knows of.
     #[serde(other)]
     Unknown,
@@ -70,7 +73,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind this version knows, `Unknown` aside.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::PasswordChanged,
         Self::PasswordReset,
         Self::ResetLinkMade,
@@ -93,6 +96,7 @@ impl EventKind {
         Self::MfaResetDone,
         Self::PasskeyAdded,
         Self::PasskeyRemoved,
+        Self::PasswordShielded,
     ];
 
     /// Its name, as stored and sent.
@@ -120,6 +124,7 @@ impl EventKind {
             Self::MfaResetDone => "mfa_reset_done",
             Self::PasskeyAdded => "passkey_added",
             Self::PasskeyRemoved => "passkey_removed",
+            Self::PasswordShielded => "password_shielded",
             Self::Unknown => "unknown",
         }
     }

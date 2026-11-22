@@ -190,10 +190,10 @@ function loginForms(loginForm, codeForm, done) {
     });
   }
   onSubmit(loginForm, async (form) => {
-    const answer = await api("POST", "/web/login", {
-      username: form.get("username").trim().toLowerCase(),
-      password: form.get("password"),
-    });
+    const username = form.get("username").trim().toLowerCase();
+    // Its proof, for an account that takes one (vault.js).
+    const secret = await secretOf(username, form.get("password"));
+    const answer = await api("POST", "/web/login", { username, ...secret });
     if (answer.status !== 200) return refusal(answer);
     loginForm.reset();
     if (answer.body.step === "second_factor") {

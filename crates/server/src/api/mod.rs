@@ -21,6 +21,8 @@ mod mfa_flows;
 mod passkeys;
 #[cfg(test)]
 mod profile_flows;
+#[cfg(test)]
+mod proof_flows;
 mod proposals;
 #[cfg(test)]
 mod proposals_flows;
@@ -67,6 +69,7 @@ pub fn router() -> Router<AppState> {
         .route("/logout", post(session::logout))
         .route("/sign-in", post(session::sign_in))
         .route("/sign-in/code", post(session::sign_in_code))
+        .route("/sign-in/kdf", post(session::kdf))
         .route("/web/login", post(session::web_login))
         .route("/web/login/code", post(session::web_login_code))
         .route("/web/logout", post(session::web_logout))
@@ -263,20 +266,26 @@ fn wrong_credentials() -> ApiError {
     )
 }
 
-/// Checks the logged-in user's own password again, before something that
-/// cannot be undone by whoever merely found the session open: a few
-/// tries an hour, not a way to guess it.
-async fn confirm_password(state: &AppState, user: &User, password: String) -> ApiResult<()> {
+/// Checks the logged-in user's own password (or its proof) again, before
+/// something that cannot be undone by whoever merely found the session
+/// open: a few tries an hour, not a way to guess it.
+async fn confirm_password(state: &AppState, user: &User, secret: auth::Secret) -> ApiResult<()> {
     state.limit("confirm", &user.username, 10, 3600)?;
-    let phc = crate::db::password_hash(&state.db(), user.id)?;
-    let valid = state
-        .hashing(move || auth::verify_password(&password, &phc))
+    let creds = crate::db::credentials(&state.db(), user.id)?;
+    let checked = state
+        .hashing(move || auth::check(&secret, &creds.phc, creds.verifier.as_deref()))
         .await?;
-    if valid {
-        Ok(())
-    } else {
-        state.fail_slowly().await;
-        Err(wrong_credentials())
+    match checked {
+        auth::Checked::Right => Ok(()),
+        auth::Checked::OlderGame => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            ErrorCode::UpdateRequired,
+            "this account no longer takes its password this way: update your game",
+        )),
+        auth::Checked::Wrong => {
+            state.fail_slowly().await;
+            Err(wrong_credentials())
+        }
     }
 }
 

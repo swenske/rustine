@@ -5,8 +5,9 @@ use rustine_net::api::{RegisterRequest, ResendRequest};
 use rustine_net::rules;
 
 use super::{Menus, Reply, password_problem, username_problem};
-use crate::api::Client;
+use crate::api::{Client, normalize_server};
 use crate::i18n::t;
+use crate::proven;
 
 pub fn email_problem(email: &str) -> Option<&'static str> {
     rules::validate_email(email).err().map(|_| t("error.email"))
@@ -62,9 +63,10 @@ impl Menus {
     pub fn register(&mut self) {
         let server = self.server.clone();
         let optional = |text: &str| Some(text.trim().to_string()).filter(|t| !t.is_empty());
-        let req = RegisterRequest {
+        let mut req = RegisterRequest {
             username: self.username.trim().to_string(),
             password: self.password.clone(),
+            new_password: None,
             email: self.email.trim().to_string(),
             display_name: optional(&self.display_name),
             first_name: optional(&self.profile.first_name).filter(|_| self.names_asked()),
@@ -74,7 +76,20 @@ impl Menus {
             // it.
             telemetry: Some(self.privacy.asked).filter(|consent| consent.any()),
         };
-        self.run(move || Reply::Registered(Client::new(&server).register(&req)));
+        let proves = self.proves();
+        self.run(move || {
+            // Where the server takes proofs, it never sees the password.
+            if proves {
+                match proven::new_password(&req.password) {
+                    Ok(new) => {
+                        req.new_password = Some(new);
+                        req.password.clear();
+                    }
+                    Err(e) => return Reply::Registered(Err(e)),
+                }
+            }
+            Reply::Registered(Client::new(&server).register(&req))
+        });
     }
 
     /// Whether the verification mail can be asked for again: to the
@@ -88,12 +103,31 @@ impl Menus {
     pub fn resend(&mut self) {
         let server = self.server.clone();
         let address = self.email.trim().to_string();
-        let req = ResendRequest {
+        let mut req = ResendRequest {
             username: self.username.trim().to_lowercase(),
             password: self.password.clone(),
+            proof: None,
             email: Some(address).filter(|a| !a.is_empty()),
         };
-        self.run(move || Reply::Resent(Client::new(&server).resend(&req)));
+        let proves = self.proves();
+        self.run(move || {
+            let client = Client::new(&server);
+            if proves {
+                let url = normalize_server(&server);
+                match proven::prove(&client, &url, &req.username, &req.password) {
+                    // An account made before proofs still takes its
+                    // password here: it gets its keys at its first
+                    // sign-in.
+                    Ok(proven) if proven.proof.is_some() => {
+                        req.proof = proven.proof;
+                        req.password.clear();
+                    }
+                    Ok(_) => {}
+                    Err(e) => return Reply::Resent(Err(e)),
+                }
+            }
+            Reply::Resent(client.resend(&req))
+        });
     }
 }
 

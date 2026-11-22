@@ -13,6 +13,7 @@ use rustine_net::feedback::NewReport;
 use rustine_net::fitness::{Decline, Fitness, SetFitness};
 use rustine_net::identity::{InstanceProof, SignedDirectory};
 use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
+use rustine_net::proof::{Kdf, KdfAsk};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use rustine_net::telemetry::{Consent, Report as TelemetryReport};
@@ -29,6 +30,10 @@ pub enum ApiError {
     Network(String),
     /// Something answered, but not the way a Rustine server does.
     NotRustine,
+    /// The game did not send what it was asked for, and says why (the key
+    /// of a text): a server asking for a password in a way that would
+    /// give it away.
+    Withheld(&'static str),
     /// The server answered with an error.
     Refused {
         status: u16,
@@ -64,6 +69,7 @@ impl ApiError {
         match self {
             Self::Network(e) => tr!("error.network", detail = e),
             Self::NotRustine => t("error.not_rustine").to_string(),
+            Self::Withheld(key) => t(key).to_string(),
             // Worded from the code; from the status for servers that send
             // none.
             Self::Refused {
@@ -277,6 +283,11 @@ impl Client {
     /// a session or a second factor to give.
     pub fn sign_in(&self, req: &SignIn) -> Result<SignedIn, ApiError> {
         self.post("/sign-in", req)
+    }
+
+    /// How an account's password is stretched (`rustine_net::proof`).
+    pub fn kdf(&self, req: &KdfAsk) -> Result<Kdf, ApiError> {
+        self.post("/sign-in/kdf", req)
     }
 
     /// The second factor of a sign-in.

@@ -16,7 +16,7 @@ use rustine_net::mfa::{
 use rustine_net::security::EventKind;
 
 use super::confirm_password;
-use crate::auth;
+use crate::auth::{self, Secret};
 use crate::db::{self, User};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, Enrolling};
@@ -149,7 +149,7 @@ pub(super) async fn proven(
     proof: Proof,
     ip: std::net::IpAddr,
 ) -> ApiResult<()> {
-    confirm_password(state, user, proof.password).await?;
+    confirm_password(state, user, Secret::of(proof.password, proof.proof)).await?;
     let used = {
         let conn = state.db();
         let used = mfa::use_code(&conn, state.keys(), user.id, &proof.code, db::now())?;

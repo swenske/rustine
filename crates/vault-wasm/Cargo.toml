@@ -1,0 +1,24 @@
+[package]
+name = "rustine-vault-wasm"
+description = "The vault's password keys for the website's pages: rustine-vault built for WebAssembly (crates/server/web/vault.wasm)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rustine-vault.workspace = true
+
+# Its exports take pointers into the module's memory: the one thing the
+# page cannot do without `unsafe` (the owner's choice of 2026-11-22, as
+# for crates/godot). Everything else forbids it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

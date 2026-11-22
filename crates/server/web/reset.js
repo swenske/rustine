@@ -16,7 +16,10 @@ onSubmit(document.getElementById("choose"), async (form) => {
   if (form.get("password") !== form.get("again")) {
     return t("passwords_differ");
   }
-  const answer = await api("POST", "/password/reset", { token, password: form.get("password") });
+  const problem = passwordProblem(form.get("password"));
+  if (problem) return problem;
+  // Its keys: the server never sees it (vault.js).
+  const answer = await api("POST", "/password/reset", { token, new_password: await newPassword(form.get("password")) });
   if (answer.status !== 204) return refusal(answer);
   token = null;
   forgetToken();

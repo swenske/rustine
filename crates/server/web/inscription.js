@@ -13,13 +13,16 @@ onSubmit(document.getElementById("ask"), async (form) => {
   if (form.get("password") !== form.get("again")) {
     return t("passwords_differ");
   }
+  const problem = passwordProblem(form.get("password"));
+  if (problem) return problem;
   // A field people never see: whatever fills it in is not a person, and
   // is told what a person would be.
   if (!form.get("website")) {
     const optional = (name) => form.get(name).trim() || undefined;
     const answer = await api("POST", "/register", {
       username: form.get("username").trim().toLowerCase(),
-      password: form.get("password"),
+      // Its keys: the server never sees it (vault.js).
+      new_password: await newPassword(form.get("password")),
       email: form.get("email").trim(),
       first_name: form.get("first_name").trim(),
       last_name: form.get("last_name").trim(),

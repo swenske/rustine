@@ -11,6 +11,7 @@ pub mod feedback;
 pub mod fitness;
 pub mod identity;
 pub mod mfa;
+pub mod proof;
 pub mod ride;
 pub mod routes;
 pub mod rules;

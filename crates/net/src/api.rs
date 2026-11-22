@@ -44,6 +44,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::Appearance;
 use crate::mfa::{DeviceGrant, Enrol, MfaInfo};
+use crate::proof::NewPassword;
 
 pub const PREFIX: &str = "/api/v1";
 
@@ -182,7 +183,13 @@ pub enum AccountState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisterRequest {
     pub username: String,
+    /// Empty with `new_password`.
+    #[serde(default)]
     pub password: String,
+    /// The password as its keys (`crate::proof`), where the server says
+    /// `sign_in` 2: the server never sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_password: Option<NewPassword>,
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
@@ -217,7 +224,11 @@ pub struct TokenRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResendRequest {
     pub username: String,
+    #[serde(default)]
     pub password: String,
+    /// Its proof instead (`crate::proof`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
 }
@@ -230,25 +241,45 @@ pub struct ForgotRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResetRequest {
     pub token: String,
+    #[serde(default)]
     pub password: String,
+    /// The new password as its keys (`crate::proof`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_password: Option<NewPassword>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PasswordChange {
+    #[serde(default)]
     pub current: String,
+    #[serde(default)]
     pub new: String,
+    /// The current password's proof, and the new one as its keys
+    /// (`crate::proof`), for an account that takes proofs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_proof: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_password: Option<NewPassword>,
 }
 
 /// A new address for the account; it takes effect once verified.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EmailChange {
+    #[serde(default)]
     pub password: String,
     pub email: String,
+    /// The password's proof instead (`crate::proof`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeleteAccount {
+    #[serde(default)]
     pub password: String,
+    /// The password's proof instead (`crate::proof`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 /// An account, as its administrators see it.
@@ -282,7 +313,11 @@ pub struct SetupRequest {
     /// One-time code from the server's log (`XXXX-XXXX-XXXX`).
     pub code: String,
     pub username: String,
+    #[serde(default)]
     pub password: String,
+    /// The password as its keys (`crate::proof`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_password: Option<NewPassword>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
     /// Where to tell the administrator about accounts asked for.
@@ -293,7 +328,12 @@ pub struct SetupRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginRequest {
     pub username: String,
+    #[serde(default)]
     pub password: String,
+    /// Its proof instead (`crate::proof`): the website's, for an account
+    /// that takes proofs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

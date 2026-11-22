@@ -278,9 +278,29 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   soon as a ride shows it, a fall only from three hard rides, the heart
   at 93 % of its highest, against an FTP six weeks old; an offer
   declined comes again a month later, or further).
+- `crates/vault`: the keys of what is kept sealed (`rustine_vault`): a
+  versioned envelope (XChaCha20-Poly1305), keys derived and tags (HKDF,
+  HMAC-SHA256), and in `password.rs` what a password gives (Argon2id with
+  the account's salt: a proof the server keeps a hash of, a key it never
+  sees; a data key wrapped by it and by a recovery key). No I/O and
+  nothing drawn at random (the caller gives it); it builds for
+  WebAssembly. Secrets are zeroized and their `Debug` says nothing.
+- `crates/vault-wasm`: `password.rs` for the website's pages,
+  `crates/server/web/vault.wasm`, made by `scripts/make-vault-wasm.sh`
+  and committed (again after a change to `crates/vault`: a test of the
+  server runs the file against the game's code with wasmi, and fails on a
+  stale one). Its exports take pointers into its memory: with
+  `crates/godot`, the only crate where `unsafe` is allowed, on those
+  exports only (the owner's choice of 2026-11-22).
 - `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
   tokens are stored as SHA-256 hashes; the first account needs the one-time
-  setup code printed in the log. It also serves the website from
+  setup code printed in the log. A password is proven, never sent, where
+  the server says `sign_in` 2 (`rustine_net::proof`, `docs/security.md`):
+  the game or the page stretches it with the account's salt, the server
+  keeps a hash of the proof; an account made before gets its keys at a
+  game's sign-in (after its second factor), and older games are then told
+  to update; a game that saw it never sends that password again
+  (`crates/game`'s `proven.rs`, `trust.rs`). It also serves the website from
   `crates/server/web/` (built into the binary; no inline script or style,
   the content security policy forbids them), `/download/` and `/healthz`.
   Behind its pages, hills under a sky that turns from day to night with

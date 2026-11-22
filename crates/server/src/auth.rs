@@ -26,6 +26,77 @@ pub fn verify_password(password: &str, phc: &str) -> bool {
     })
 }
 
+/// What proves a password: the password itself, for an account that still
+/// takes it (and from older games), or its proof (`rustine_net::proof`).
+pub enum Secret {
+    Password(String),
+    Proof(String),
+}
+
+impl Secret {
+    /// From a request's fields: its proof if it has one.
+    pub fn of(password: String, proof: Option<String>) -> Self {
+        match proof.filter(|proof| !proof.is_empty()) {
+            Some(proof) => Self::Proof(proof),
+            None => Self::Password(password),
+        }
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Password(_) => "Password(…)",
+            Self::Proof(_) => "Proof(…)",
+        })
+    }
+}
+
+/// What a secret against an account's credentials says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Checked {
+    Right,
+    Wrong,
+    /// A password, for an account that takes proofs only: from a game too
+    /// old to know them.
+    OlderGame,
+}
+
+/// Checks `secret` against the account's credentials, in constant time
+/// where it matters (Argon2's own). Slow: off the async threads.
+pub fn check(secret: &Secret, phc: &str, verifier: Option<&str>) -> Checked {
+    match (secret, verifier) {
+        (Secret::Proof(proof), Some(verifier)) => {
+            if verify_password(proof, verifier) {
+                Checked::Right
+            } else {
+                Checked::Wrong
+            }
+        }
+        (Secret::Password(password), Some(_)) => {
+            // As slow either way.
+            let _ = verify_password(password, phc);
+            Checked::OlderGame
+        }
+        (Secret::Password(password), None) => {
+            if verify_password(password, phc) {
+                Checked::Right
+            } else {
+                Checked::Wrong
+            }
+        }
+        (Secret::Proof(proof), None) => {
+            let _ = verify_password(proof, phc);
+            Checked::Wrong
+        }
+    }
+}
+
+/// A password hash nothing matches: of 32 random bytes nobody knows.
+pub fn scrambled() -> Result<String> {
+    hash_password(&new_token()?)
+}
+
 /// A new session token: 32 random bytes, URL-safe base64.
 pub fn new_token() -> Result<String> {
     let mut bytes = [0u8; 32];

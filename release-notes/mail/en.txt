@@ -1,4 +1,5 @@
 ⚙️ Two-step verification protects your account: turn it on on the website's My account page, with the authenticator app on your phone, a security key or a passkey (in the game, the website opens to use it); ten recovery codes log you in if you lose it, and you can trust your computers and browsers so that they ask for no code.
 ⚙️ On the website's My account page, your account now has its security activity: what important happened to it over the past year, who did it, when and from which address.
 ⚙️ You are told by mail when your password changes, when your account's address changes (at the old address), when many wrong passwords are tried, and when whoever runs the server makes a link to change your password.
+⚙️ Your password no longer leaves your computer: the game, and the website in your browser, send the server only a proof made from it, which it cannot turn back into the password. Your next sign-in from the game protects your account this way; an older version of the game will then ask you to update it.
 ⚙️ The game checks the servers' identity: it warns you if one is not in the directory, or is no longer the one you knew, before sending it anything.

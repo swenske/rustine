@@ -49,6 +49,7 @@ use crate::route::Found;
 use crate::secrets;
 use crate::tr;
 use crate::update::Updater;
+use crate::{proven, trust};
 
 /// Shown as an example in the server field.
 pub const EXAMPLE_SERVER: &str = "rustine.example.org";
@@ -379,20 +380,45 @@ impl Menus {
             .as_ref()
             .is_some_and(|info| info.sign_in >= 1);
         if !signs_in {
-            let req = LoginRequest { username, password };
+            let req = LoginRequest {
+                username,
+                password,
+                proof: None,
+            };
             self.run(move || Reply::Session(Client::new(&server).login(&req)));
             return;
         }
+        let proves = self
+            .server_info
+            .as_ref()
+            .is_some_and(|info| info.sign_in >= 2);
         self.run(move || {
-            let trusted = secrets::get(&secrets::device_key(&normalize_server(&server), &username));
+            let url = normalize_server(&server);
+            let client = Client::new(&server);
+            let trusted = secrets::get(&secrets::device_key(&url, &username));
+            // Where the server takes proofs, the password is stretched here.
+            let proven = if proves {
+                match proven::prove(&client, &url, &username, &password) {
+                    Ok(proven) => proven,
+                    Err(e) => return Reply::SignedIn(username, Err(e)),
+                }
+            } else {
+                proven::Proven::default()
+            };
             let req = SignIn {
                 username: username.clone(),
-                password,
+                password: if proven.proof.is_some() {
+                    String::new()
+                } else {
+                    password
+                },
+                proof: proven.proof,
+                migrate: proven.migrate,
                 device: mfa::computer_name(),
                 trusted,
                 client: Some(env!("CARGO_PKG_VERSION").to_string()),
             };
-            Reply::SignedIn(username, Client::new(&server).sign_in(&req))
+            Reply::SignedIn(username, client.sign_in(&req))
         });
     }
 
@@ -444,14 +470,35 @@ impl Menus {
     pub fn setup(&mut self) {
         let server = self.server.clone();
         let address = self.email.trim().to_string();
-        let req = SetupRequest {
+        let mut req = SetupRequest {
             code: self.code.trim().to_string(),
             username: self.username.trim().to_string(),
             password: self.password.clone(),
+            new_password: None,
             display_name: Some(self.display_name.trim().to_string()).filter(|d| !d.is_empty()),
             email: Some(address).filter(|a| !a.is_empty()),
         };
-        self.run(move || Reply::Session(Client::new(&server).setup(&req)));
+        let proves = self.proves();
+        self.run(move || {
+            // Where the server takes proofs, it never sees the password.
+            if proves {
+                match proven::new_password(&req.password) {
+                    Ok(new) => {
+                        req.new_password = Some(new);
+                        req.password.clear();
+                    }
+                    Err(e) => return Reply::Session(Err(e)),
+                }
+            }
+            Reply::Session(Client::new(&server).setup(&req))
+        });
+    }
+
+    /// Whether the server takes proofs of passwords (`crate::proven`).
+    pub(crate) fn proves(&self) -> bool {
+        self.server_info
+            .as_ref()
+            .is_some_and(|info| info.sign_in >= 2)
     }
 
     /// Whether what was typed on the setup screen can be sent, and what
@@ -833,6 +880,11 @@ impl Menus {
             }
             Reply::Session(Ok(session)) => self.opened(session, config, recorder),
             Reply::SignedIn(username, Ok(SignedIn::Session(session))) => {
+                // Signed in by a proof, or by the password one last time
+                // with its keys: never the password again here.
+                if self.proves() {
+                    trust::proven(&normalize_server(&self.server), &username);
+                }
                 if let Some(grant) = session.trusted.clone() {
                     // Off the thread that draws: the system's store may
                     // take a moment.

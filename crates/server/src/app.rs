@@ -23,8 +23,11 @@ const MAX_BODY_BYTES: usize = 64 * 1024;
 /// `rustine-server healthcheck`.
 pub const HEALTH_PATH: &str = "/healthz";
 
-/// The website loads nothing from elsewhere and runs no inline script.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+/// The website loads nothing from elsewhere and runs no inline script;
+/// its own WebAssembly (`vault.wasm`) only, which no browser runs without
+/// `'wasm-unsafe-eval'`, and its own workers (`vault-worker.js`).
+const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
+     script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; \
      img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; \
      frame-ancestors 'none'; form-action 'self'";
 
@@ -120,10 +123,15 @@ mod tests {
             assert_eq!(page.header("x-frame-options"), "DENY", "{path}");
             assert!(
                 page.header("content-security-policy")
-                    .contains("script-src 'self'"),
+                    .contains("script-src 'self' 'wasm-unsafe-eval';"),
                 "{path}"
             );
         }
+        // The vault, as a browser compiles it while it streams in.
+        let vault = server.get("/vault.wasm").await;
+        assert_eq!(vault.status, StatusCode::OK);
+        assert_eq!(vault.header("content-type"), "application/wasm");
+        assert!(vault.body.starts_with(b"\0asm"));
     }
 
     #[tokio::test]

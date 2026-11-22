@@ -24,6 +24,8 @@ mod state;
 mod strava;
 #[cfg(test)]
 mod testutil;
+#[cfg(test)]
+mod vault_page;
 mod web;
 
 use std::io::{Read, Write};

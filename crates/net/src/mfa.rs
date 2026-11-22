@@ -11,6 +11,7 @@
 //! |--------|--------------------|---------------|--------------|
 //! | POST   | `/sign-in`         | [`SignIn`]    | [`SignedIn`] |
 //! | POST   | `/sign-in/code`    | [`Code`]      | [`SignedIn`] |
+//! | POST   | `/sign-in/kdf`     | `crate::proof::KdfAsk` | `crate::proof::Kdf` |
 //! | POST   | `/sign-in/browser` | [`ToBrowser`] | [`BrowserApproval`] |
 //! | POST   | `/sign-in/wait`    | [`Wait`]      | [`SignedIn`] |
 //!
@@ -37,8 +38,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::api::Session;
 
-/// The version of signing in this build speaks.
-pub const SIGN_IN: u32 = 1;
+/// The version of signing in this build speaks: 1, a second factor; 2,
+/// passwords proven, never sent (`crate::proof`).
+pub const SIGN_IN: u32 = 2;
 
 /// Digits of an authenticator app's codes.
 pub const TOTP_DIGITS: usize = 6;
@@ -94,7 +96,16 @@ pub struct Enrol {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignIn {
     pub username: String,
+    /// Empty when `proof` says it (`crate::proof`).
+    #[serde(default)]
     pub password: String,
+    /// The password's proof, for an account that takes proofs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
+    /// With the password, one last time: the account takes proofs from
+    /// now on, these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migrate: Option<crate::proof::NewPassword>,
     /// The computer this is, as its owner would know it again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
@@ -274,8 +285,12 @@ pub struct Confirm {
 /// asking for new recovery codes, takes.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proof {
+    #[serde(default)]
     pub password: String,
     pub code: String,
+    /// The password's proof instead (`crate::proof`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proof: Option<String>,
 }
 
 /// Recovery codes, shown once.
@@ -379,12 +394,15 @@ mod tests {
         let sign_in = SignIn {
             username: "lea".into(),
             password: "hunter2hunter2".into(),
+            proof: Some("proven".into()),
+            migrate: None,
             device: None,
             trusted: Some("tok".into()),
             client: None,
         };
         let printed = format!("{sign_in:?}");
         assert!(!printed.contains("hunter2") && !printed.contains("tok"));
+        assert!(!printed.contains("proven"));
         let code = Code {
             challenge: "ch".into(),
             code: "123456".into(),

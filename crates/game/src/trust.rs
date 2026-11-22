@@ -1,10 +1,12 @@
 //! What the game remembers of the servers it met, apart from
 //! `config.json` (which an older game would rewrite without what it does
 //! not know): the key each proved (`rustine_net::identity`), to see it
-//! change. In `trust.json` in the configuration's folder; a demo, a
-//! capture or a test remembers in memory only. Nothing secret: public keys.
+//! change, and the accounts whose password it proves there
+//! (`crate::proven`), never to send it again. In `trust.json` in the
+//! configuration's folder; a demo, a capture or a test remembers in memory
+//! only. Nothing secret: public keys and user names.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +18,10 @@ use tracing::warn;
 struct Trust {
     #[serde(default)]
     servers: BTreeMap<String, Known>,
+    /// Accounts that take proofs: their server's address, a space, their
+    /// name.
+    #[serde(default)]
+    proven: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,9 +74,29 @@ pub fn key_of(server: &str) -> Option<String> {
     })
 }
 
+/// Whether `username` on `server` was seen taking proofs of its password.
+pub fn proves(server: &str, username: &str) -> bool {
+    let account = account(server, username);
+    with(|trust| trust.proven.contains(&account))
+}
+
+fn account(server: &str, username: &str) -> String {
+    format!("{} {}", named(server), username.trim().to_lowercase())
+}
+
+/// Remembers that `username` on `server` takes proofs of its password.
+pub fn proven(server: &str, username: &str) {
+    let account = account(server, username);
+    if !proves(server, username) {
+        keep(|trust| {
+            trust.proven.insert(account);
+        });
+    }
+}
+
 /// Remembers the key `server` proved.
 pub fn remember(server: &str, key: &str, now: i64) {
-    let json = with(|trust| {
+    keep(|trust| {
         let known = trust.servers.entry(named(server)).or_insert_with(|| Known {
             key: key.to_string(),
             since: now,
@@ -81,6 +107,13 @@ pub fn remember(server: &str, key: &str, now: i64) {
                 since: now,
             };
         }
+    });
+}
+
+/// Changes what is remembered, and writes it.
+fn keep(change: impl FnOnce(&mut Trust)) {
+    let json = with(|trust| {
+        change(trust);
         serde_json::to_vec_pretty(trust)
     });
     let (Some(path), Ok(json)) = (path(), json) else {
@@ -108,5 +141,14 @@ mod tests {
         assert_eq!(key_of("https://trust.example.org").as_deref(), Some("k1"));
         remember("https://trust.example.org", "k2", 2);
         assert_eq!(key_of("https://trust.example.org/").as_deref(), Some("k2"));
+    }
+
+    #[test]
+    fn an_account_that_takes_proofs_is_remembered() {
+        assert!(!proves("https://proofs.example.org", "lea"));
+        proven("https://Proofs.example.org/", "Lea");
+        assert!(proves("https://proofs.example.org", "lea"));
+        assert!(!proves("https://proofs.example.org", "tom"));
+        assert!(!proves("https://other.example.org", "lea"));
     }
 }

@@ -5,6 +5,12 @@
 
 const section = (id) => document.getElementById(id);
 
+// Who is logged in: what a password typed again is proven for.
+let username = null;
+// The password typed in `form` (its field `name`), as the server takes it
+// for this account (vault.js), with what else goes with it.
+const typed = async (form, name, rest) => ({ ...(await secretOf(username, form.get(name), name === "password" ? null : name)), ...rest });
+
 // Shows the login form or the account, from who is logged in.
 async function start() {
   hide("login", "code-form", "account", "deleted");
@@ -12,6 +18,7 @@ async function start() {
   if (me.status !== 200) return show("login");
   section("name").textContent = me.body.display_name;
   section("username").textContent = me.body.username;
+  username = me.body.username;
   section("address").textContent = me.body.email || t("account.no_email");
   section("admin").hidden = !me.body.is_admin;
   show("account");
@@ -114,7 +121,7 @@ section("mfa-start").addEventListener("click", addApp);
 section("app-add").addEventListener("click", addApp);
 
 onSubmit(section("app-remove"), async (form) => {
-  const answer = await api("POST", "/me/mfa/totp/remove", { password: form.get("password"), code: form.get("code").trim() });
+  const answer = await api("POST", "/me/mfa/totp/remove", await typed(form, "password", { code: form.get("code").trim() }));
   if (answer.status !== 204) return refusal(answer);
   section("app-remove").reset();
   await Promise.all([mfa(), events()]);
@@ -140,7 +147,7 @@ onSubmit(section("key-add"), async (form) => {
 });
 
 onSubmit(section("key-remove"), async (form) => {
-  const body = { password: form.get("password"), code: form.get("code").trim() };
+  const body = await typed(form, "password", { code: form.get("code").trim() });
   const answer = await api("POST", `/me/mfa/passkeys/${removing}/remove`, body);
   if (answer.status !== 204) return refusal(answer);
   section("key-remove").reset();
@@ -170,7 +177,7 @@ section("mfa-keep").addEventListener("click", async () => {
 });
 
 onSubmit(section("mfa-renew"), async (form) => {
-  const answer = await api("POST", "/me/mfa/recovery", { password: form.get("password"), code: form.get("code").trim() });
+  const answer = await api("POST", "/me/mfa/recovery", await typed(form, "password", { code: form.get("code").trim() }));
   if (answer.status !== 200) return refusal(answer);
   section("mfa-renew").reset();
   showCodes(answer.body.codes);
@@ -180,7 +187,7 @@ onSubmit(section("mfa-renew"), async (form) => {
 
 onSubmit(section("mfa-remove"), async (form) => {
   if (!confirm(t("account.confirm_mfa_off"))) return null;
-  const answer = await api("POST", "/me/mfa/off", { password: form.get("password"), code: form.get("code").trim() });
+  const answer = await api("POST", "/me/mfa/off", await typed(form, "password", { code: form.get("code").trim() }));
   if (answer.status !== 204) return refusal(answer);
   section("mfa-remove").reset();
   await Promise.all([mfa(), events()]);
@@ -306,12 +313,16 @@ section("logout").addEventListener("click", async () => {
 
 accountForm("password", async (form) => {
   if (form.get("new") !== form.get("again")) return t("passwords_differ");
-  const answer = await api("POST", "/me/password", { current: form.get("current"), new: form.get("new") });
+  const problem = passwordProblem(form.get("new"));
+  if (problem) return problem;
+  // The new one as its keys: from now on the account takes proofs.
+  const body = await typed(form, "current", { new_password: await newPassword(form.get("new")) });
+  const answer = await api("POST", "/me/password", body);
   return answer.status === 204 ? null : refusal(answer);
 });
 
 accountForm("email", async (form) => {
-  const answer = await api("POST", "/me/email", { password: form.get("password"), email: form.get("email").trim() });
+  const answer = await api("POST", "/me/email", await typed(form, "password", { email: form.get("email").trim() }));
   return answer.status === 204 ? null : refusal(answer);
 });
 
@@ -330,7 +341,7 @@ accountForm("proposal", async (form) => {
 
 accountForm("delete", async (form) => {
   if (!confirm(t("account.confirm_delete"))) return null;
-  const answer = await api("POST", "/me/delete", { password: form.get("password") });
+  const answer = await api("POST", "/me/delete", await typed(form, "password"));
   if (answer.status !== 204) return refusal(answer);
   hide("account");
   show("deleted");

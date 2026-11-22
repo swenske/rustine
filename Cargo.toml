@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault", "crates/vault-wasm"]
 
 [workspace.package]
 version = "0.57.0"
@@ -78,6 +78,8 @@ ring = "0.17.14"
 # tests, a passkey in software.
 webauthn-rs = "0.6.2"
 webauthn-authenticator-rs = { version = "0.6.2", default-features = false, features = ["softpasskey"] }
+# The website's vault.wasm, run in the tests against the game's own code.
+wasmi = { version = "2.0.2", default-features = false, features = ["std", "validate", "auto-dispatch"] }
 # Two-step verification: the codes of an authenticator app (RFC 6238),
 # and the QR code that gives it its secret.
 totp-rs = { version = "6.0.0", default-features = false, features = ["alloc"] }

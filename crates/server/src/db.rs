@@ -496,6 +496,18 @@ const MIGRATIONS: &[&str] = &[
         at  INTEGER NOT NULL
     );
 ",
+    // Passwords the server never sees (`rustine_net::proof`): how an
+    // account's is stretched (costs and salt, JSON), and the hash of what
+    // proves it. An account without them still takes its password
+    // (`password_hash`); with them, `password_hash` is a hash of random
+    // bytes that nothing matches.
+    // `sign_ins.moving`: a game gave the password one last time with its
+    // keys; the account takes them once the second factor is given too.
+    r"
+    ALTER TABLE users ADD COLUMN kdf TEXT;
+    ALTER TABLE users ADD COLUMN auth_verifier TEXT;
+    ALTER TABLE sign_ins ADD COLUMN moving TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -776,13 +788,43 @@ pub fn create_user(conn: &Connection, new: &NewUser<'_>) -> Result<User> {
 }
 
 /// The user and their password hash.
-pub fn find_user(conn: &Connection, username: &str) -> Result<Option<(User, String)>> {
+/// What an account's password is checked against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Credentials {
+    /// The password's hash; for an account that takes proofs, a hash of
+    /// random bytes.
+    pub phc: String,
+    /// How its password is stretched (`rustine_net::proof::Kdf`, JSON),
+    /// and the hash of its proof: an account that takes proofs.
+    pub kdf: Option<String>,
+    pub verifier: Option<String>,
+}
+
+impl Credentials {
+    /// Whether the account takes proofs, never its password.
+    pub fn proves(&self) -> bool {
+        self.verifier.is_some()
+    }
+}
+
+fn credentials_from(r: &Row<'_>, at: usize) -> rusqlite::Result<Credentials> {
+    Ok(Credentials {
+        phc: r.get(at)?,
+        kdf: r.get(at + 1)?,
+        verifier: r.get(at + 2)?,
+    })
+}
+
+pub fn find_user(conn: &Connection, username: &str) -> Result<Option<(User, Credentials)>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {USER_COLUMNS}, u.password_hash FROM users u WHERE u.username = ?1"),
+            &format!(
+                "SELECT {USER_COLUMNS}, u.password_hash, u.kdf, u.auth_verifier
+                 FROM users u WHERE u.username = ?1"
+            ),
             [username],
-            // The hash comes after the user's own columns.
-            |r| Ok((user_from(r)?, r.get(USER_COLUMN_COUNT)?)),
+            // What checks it comes after the user's own columns.
+            |r| Ok((user_from(r)?, credentials_from(r, USER_COLUMN_COUNT)?)),
         )
         .optional()?)
 }
@@ -808,12 +850,29 @@ pub fn user_by_email(conn: &Connection, email: &str) -> Result<Option<User>> {
         .optional()?)
 }
 
-pub fn password_hash(conn: &Connection, id: i64) -> Result<String> {
-    Ok(
-        conn.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |r| {
-            r.get(0)
-        })?,
-    )
+pub fn credentials(conn: &Connection, id: i64) -> Result<Credentials> {
+    Ok(conn.query_row(
+        "SELECT password_hash, kdf, auth_verifier FROM users WHERE id = ?1",
+        [id],
+        |r| credentials_from(r, 0),
+    )?)
+}
+
+/// The account takes proofs from now on: how its password is stretched
+/// (`kdf`), the hash of its proof; its password's hash is replaced by one
+/// that nothing matches.
+pub fn set_proof(
+    conn: &Connection,
+    id: i64,
+    kdf: &str,
+    verifier: &str,
+    scrambled: &str,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET kdf = ?2, auth_verifier = ?3, password_hash = ?4 WHERE id = ?1",
+        params![id, kdf, verifier, scrambled],
+    )?;
+    Ok(())
 }
 
 pub fn set_state(conn: &Connection, id: i64, state: AccountState) -> Result<()> {
@@ -824,9 +883,10 @@ pub fn set_state(conn: &Connection, id: i64, state: AccountState) -> Result<()> 
     Ok(())
 }
 
+/// The account takes this password (its hash) again, not proofs.
 pub fn set_password(conn: &Connection, id: i64, password_hash: &str) -> Result<()> {
     conn.execute(
-        "UPDATE users SET password_hash = ?2 WHERE id = ?1",
+        "UPDATE users SET password_hash = ?2, kdf = NULL, auth_verifier = NULL WHERE id = ?1",
         params![id, password_hash],
     )?;
     Ok(())
@@ -2823,21 +2883,36 @@ pub struct WaitingSignIn {
     pub attempts: u32,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn create_sign_in(
     conn: &Connection,
     id_hash: &str,
     user_id: i64,
     kind: &str,
     device: Option<&str>,
+    moving: Option<&str>,
     now: i64,
     expires_at: i64,
 ) -> Result<()> {
     conn.execute(
-        "INSERT INTO sign_ins (id_hash, user_id, kind, device, created_at, expires_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![id_hash, user_id, kind, device, now, expires_at],
+        "INSERT INTO sign_ins (id_hash, user_id, kind, device, moving, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id_hash, user_id, kind, device, moving, now, expires_at],
     )?;
     Ok(())
+}
+
+/// The keys a sign-in's game gave with the password, to be taken once it
+/// is over.
+pub fn sign_in_moving(conn: &Connection, id_hash: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT moving FROM sign_ins WHERE id_hash = ?1",
+            [id_hash],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 /// The sign-in of this hash, if it still waits; counts an attempt at it.
@@ -3813,7 +3888,7 @@ mod tests {
 
         let conn = open(&path, &dir.join("backups")).unwrap();
         let (user, phc) = find_user(&conn, "seb").unwrap().unwrap();
-        assert_eq!(phc, "phc");
+        assert_eq!(phc.phc, "phc");
         assert!(user.is_admin);
         assert_eq!(user.state, AccountState::Active);
         assert_eq!(user.email, None);
@@ -3931,7 +4006,7 @@ mod tests {
 
         let (found, phc) = find_user(&conn, "seb").unwrap().unwrap();
         assert_eq!(found, admin);
-        assert_eq!(phc, "phc");
+        assert_eq!(phc.phc, "phc");
         assert!(find_user(&conn, "nobody").unwrap().is_none());
 
         create_session(&conn, "h1", admin.id, None).unwrap();

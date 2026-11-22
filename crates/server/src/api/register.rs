@@ -16,9 +16,9 @@ use rustine_net::api::{
 use rustine_net::rules;
 use rustine_net::security::EventKind;
 
-use super::session::credentials;
+use super::session::{Moving, credentials};
 use super::{clean, display_name, email, password, username};
-use crate::auth;
+use crate::auth::{self, Secret};
 use crate::db::{self, NewUser, Purpose};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, Language};
@@ -56,7 +56,10 @@ pub async fn register(
     }
     state.limit("register", &ip.to_string(), 5, 3600)?;
     let username = username(&req.username)?;
-    password(&req.password)?;
+    // The password itself (a game before proofs), or its keys.
+    if req.new_password.is_none() {
+        password(&req.password)?;
+    }
     let address = email(&req.email)?;
     // Names said: the name others see is made of them, unless one is
     // given; a game before 0.50 says none.
@@ -78,10 +81,19 @@ pub async fn register(
     let message = clean(req.message.as_deref(), rules::MESSAGE_MAX_CHARS);
 
     // Hashed whatever comes next, so that every answer takes as long.
-    let secret = req.password;
-    let phc = state
-        .hashing(move || auth::hash_password(&secret))
-        .await??;
+    let moving = match &req.new_password {
+        Some(new) => Some(Moving::of(&state, new).await?),
+        None => None,
+    };
+    let phc = match &moving {
+        Some(moving) => moving.scrambled().to_string(),
+        None => {
+            let secret = req.password;
+            state
+                .hashing(move || auth::hash_password(&secret))
+                .await??
+        }
+    };
 
     let created = {
         let conn = state.db();
@@ -116,6 +128,9 @@ pub async fn register(
                     lang,
                 },
             )?;
+            if let Some(moving) = &moving {
+                moving.keep(&conn, user.id)?;
+            }
             if let Some((first, last)) = &names {
                 db::set_names(&conn, user.id, first, last)?;
             }
@@ -219,7 +234,8 @@ pub async fn resend(
         Some(address) if !address.is_empty() => Some(email(address)?),
         _ => None,
     };
-    let user = credentials(&state, ip, &req.username, req.password).await?;
+    let secret = Secret::of(req.password, req.proof);
+    let (user, _) = credentials(&state, ip, &req.username, secret).await?;
     if user.state != AccountState::Unverified {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -314,21 +330,44 @@ pub async fn reset(
     Json(req): Json<ResetRequest>,
 ) -> ApiResult<StatusCode> {
     state.limit("token", &ip.to_string(), 30, 600)?;
-    password(&req.password)?;
-    let secret = req.password;
-    let phc = state
-        .hashing(move || auth::hash_password(&secret))
-        .await??;
+    // The new password as its keys; the password itself from a page
+    // loaded before proofs, which makes the account take its password
+    // again.
+    let moving = match &req.new_password {
+        Some(new) => Some(Moving::of(&state, new).await?),
+        None => {
+            password(&req.password)?;
+            None
+        }
+    };
+    let phc = match &moving {
+        Some(_) => None,
+        None => {
+            let secret = req.password;
+            Some(
+                state
+                    .hashing(move || auth::hash_password(&secret))
+                    .await??,
+            )
+        }
+    };
     let conn = state.db();
     let hash = auth::token_hash(req.token.trim());
     let (user_id, _) =
         db::take_token(&conn, &hash, Purpose::Reset)?.ok_or_else(ApiError::invalid_token)?;
-    db::set_password(&conn, user_id, &phc)?;
-    // Whoever was logged in with the old password is not any more.
-    db::delete_sessions(&conn, user_id, None)?;
-    if let Some(user) = db::user_by_id(&conn, user_id)? {
-        let happened = Happened::by_owner(EventKind::PasswordReset, Some(ip));
-        security::record(&conn, &state, &user, happened)?;
+    let Some(user) = db::user_by_id(&conn, user_id)? else {
+        return Err(ApiError::invalid_token());
+    };
+    let happened = Happened::by_owner(EventKind::PasswordReset, Some(ip));
+    match (&moving, &phc) {
+        // Whoever was logged in with the old password is not any more.
+        (Some(moving), _) => moving.take(&conn, &state, &user, None, happened)?,
+        (None, Some(phc)) => {
+            db::set_password(&conn, user_id, phc)?;
+            db::delete_sessions(&conn, user_id, None)?;
+            security::record(&conn, &state, &user, happened)?;
+        }
+        (None, None) => unreachable!("a password or its keys"),
     }
     Ok(StatusCode::NO_CONTENT)
 }

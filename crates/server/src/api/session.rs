@@ -12,13 +12,18 @@ use rustine_net::mfa::{
     BROWSER_TRUST_DAYS, Challenge, Code, DEVICE_NAME_CHARS, DeviceGrant, DeviceKind, Enrol,
     GAME_TRUST_DAYS, Method, SignIn, SignedIn,
 };
+use rustine_net::proof::{Costs, Kdf, KdfAsk, NewPassword, SALT_LEN};
 use rustine_net::rules;
 use rustine_net::security::EventKind;
 use serde::Serialize;
 
 use super::{display_name, email, password, username, wrong_credentials};
-use crate::auth;
-use crate::db::{self, NewUser, User};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::Deserialize;
+
+use crate::auth::{self, Checked, Secret};
+use crate::db::{self, Credentials, NewUser, User};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, Enrolling, Language, asked_language, cookie, same_origin};
 use crate::i18n::Lang;
@@ -56,7 +61,10 @@ pub async fn setup(
         ));
     }
     let username = username(&req.username)?;
-    password(&req.password)?;
+    // The password itself (a game before proofs), or its keys.
+    if req.new_password.is_none() {
+        password(&req.password)?;
+    }
     // Whoever holds the setup code runs the server: their address is
     // taken at their word.
     let address = match req.email.as_deref().map(str::trim) {
@@ -65,10 +73,19 @@ pub async fn setup(
     };
     let display_name = display_name(req.display_name.as_deref(), &username);
 
-    let secret = req.password;
-    let phc = state
-        .hashing(move || auth::hash_password(&secret))
-        .await??;
+    let moving = match &req.new_password {
+        Some(new) => Some(Moving::of(&state, new).await?),
+        None => None,
+    };
+    let phc = match &moving {
+        Some(moving) => moving.scrambled().to_string(),
+        None => {
+            let secret = req.password;
+            state
+                .hashing(move || auth::hash_password(&secret))
+                .await??
+        }
+    };
 
     // Take the code for good only now, so two concurrent setups cannot both
     // create an administrator.
@@ -90,6 +107,9 @@ pub async fn setup(
                 lang,
             },
         )?;
+        if let Some(moving) = &moving {
+            moving.keep(&state.db(), user.id)?;
+        }
         *code = None;
         user
     };
@@ -121,14 +141,14 @@ fn not_active(state: AccountState) -> ApiError {
 const ACCOUNT_FAILURES: u32 = 20;
 const ACCOUNT_WINDOW_S: i64 = 3600;
 
-/// Checks a user name and its password, whatever the account's state: the
-/// state is only told to whoever knows the password.
+/// Checks a user name and its password (or its proof), whatever the
+/// account's state: the state is only told to whoever knows the password.
 pub(super) async fn credentials(
     state: &AppState,
     ip: IpAddr,
     name: &str,
-    secret: String,
-) -> ApiResult<User> {
+    secret: Secret,
+) -> ApiResult<(User, Credentials)> {
     state.limit("login", &ip.to_string(), 30, 600)?;
     let username = name.trim().to_lowercase();
     // Only a well-formed name is looked up, and logged: people type all
@@ -139,16 +159,28 @@ pub(super) async fn credentials(
     } else {
         None
     };
-    let (user, phc) = match found {
-        Some((user, phc)) => (Some(user), phc),
-        None => (None, state.dummy_hash().to_string()),
+    let (user, creds) = match found {
+        Some((user, creds)) => (Some(user), creds),
+        // A name that is no account takes as long as one that is.
+        None => (
+            None,
+            Credentials {
+                phc: state.dummy_hash().to_string(),
+                kdf: None,
+                verifier: None,
+            },
+        ),
     };
-    let valid = state
-        .hashing(move || auth::verify_password(&secret, &phc))
+    let checking = creds.clone();
+    let checked = state
+        .hashing(move || auth::check(&secret, &checking.phc, checking.verifier.as_deref()))
         .await?;
-    match user {
-        Some(user) if valid => Ok(user),
-        user => {
+    match (user, checked) {
+        (Some(user), Checked::Right) => Ok((user, creds)),
+        (Some(_), Checked::OlderGame) => Err(update_required(
+            "this account no longer takes its password this way: update your game",
+        )),
+        (user, _) => {
             if well_formed {
                 tracing::warn!(%username, %ip, "failed login");
                 // Told once, when the count reaches its bound.
@@ -183,15 +215,116 @@ async fn active_user(
     state: &AppState,
     ip: IpAddr,
     name: &str,
-    password: String,
-) -> ApiResult<User> {
-    let user = credentials(state, ip, name, password).await?;
+    secret: Secret,
+) -> ApiResult<(User, Credentials)> {
+    let (user, creds) = credentials(state, ip, name, secret).await?;
     if user.state != AccountState::Active {
         tracing::info!(username = %user.username, %ip, state = ?user.state, "login refused");
         return Err(not_active(user.state));
     }
     tracing::info!(username = %user.username, %ip, "password checked");
-    Ok(user)
+    Ok((user, creds))
+}
+
+/// What the server keeps of a password set as its keys: how it is
+/// stretched, and the hash of its proof. Refused when it is not one.
+pub(super) async fn kept(state: &AppState, new: &NewPassword) -> ApiResult<(String, String)> {
+    if !new.well_formed() {
+        return Err(ApiError::bad_request(
+            ErrorCode::InvalidPassword,
+            "not a password's keys: costs too low, or a salt or a proof that is none",
+        ));
+    }
+    let kdf = serde_json::to_string(&Kdf {
+        costs: new.costs,
+        salt: new.salt.clone(),
+        legacy: false,
+    })
+    .map_err(anyhow::Error::from)?;
+    let proof = new.proof.clone();
+    let verifier = state.hashing(move || auth::hash_password(&proof)).await??;
+    Ok((kdf, verifier))
+}
+
+/// What an account keeps once it takes proofs: how its password is
+/// stretched, the hash of its proof, and a hash nothing matches in place
+/// of its password's. Hashes only: it may wait in a sign-in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Moving {
+    kdf: String,
+    verifier: String,
+    scrambled: String,
+}
+
+impl Moving {
+    /// Refused when `new` is not a password's keys.
+    pub(super) async fn of(state: &AppState, new: &NewPassword) -> ApiResult<Self> {
+        let (kdf, verifier) = kept(state, new).await?;
+        let scrambled = state.hashing(auth::scrambled).await??;
+        Ok(Self {
+            kdf,
+            verifier,
+            scrambled,
+        })
+    }
+
+    /// A hash nothing matches, for the account's password.
+    pub(super) fn scrambled(&self) -> &str {
+        &self.scrambled
+    }
+
+    /// Keeps them for an account made with them.
+    pub(super) fn keep(&self, conn: &rusqlite::Connection, user_id: i64) -> ApiResult<()> {
+        db::set_proof(conn, user_id, &self.kdf, &self.verifier, &self.scrambled)?;
+        Ok(())
+    }
+
+    /// The account takes these keys from now on: every session it had
+    /// ends but `keep` (the games too old for proofs among them, which are
+    /// told to update).
+    pub(super) fn take(
+        &self,
+        conn: &rusqlite::Connection,
+        state: &AppState,
+        user: &User,
+        keep: Option<&str>,
+        happened: Happened,
+    ) -> ApiResult<()> {
+        self.keep(conn, user.id)?;
+        db::delete_sessions(conn, user.id, keep)?;
+        security::record(conn, state, user, happened)?;
+        tracing::info!(username = %user.username, "the account's password is proven from now on");
+        Ok(())
+    }
+}
+
+/// How an account's password is stretched, for a game or a page to make
+/// its proof. A name that is no account, or an account that still takes
+/// its password, gets a salt of its own all the same, the same every time.
+pub async fn kdf(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<KdfAsk>,
+) -> ApiResult<Json<Kdf>> {
+    state.limit("kdf", &ip.to_string(), 60, 600)?;
+    let username = req.username.trim().to_lowercase();
+    let found = if rules::validate_username(&username).is_ok() {
+        db::find_user(&state.db(), &username)?
+    } else {
+        None
+    };
+    let kept = found
+        .as_ref()
+        .and_then(|(_, creds)| creds.kdf.as_deref())
+        .and_then(|kdf| serde_json::from_str::<Kdf>(kdf).ok());
+    Ok(Json(kept.unwrap_or_else(|| {
+        let tag = state.keys().fake_salt().tag(username.as_bytes());
+        Kdf {
+            costs: Costs::V1,
+            salt: URL_SAFE_NO_PAD.encode(&tag[..SALT_LEN]),
+            legacy: found.is_some(),
+        }
+    })))
 }
 
 /// Remembers the language a user's game or browser asks for: the one to
@@ -254,19 +387,31 @@ enum Step {
 
 /// The first step of signing in: the password, then whether a second
 /// factor is needed. A device trusted by the account skips it.
+#[allow(clippy::too_many_arguments)]
 async fn first_step(
     state: &AppState,
     ip: IpAddr,
     name: &str,
-    password: String,
+    secret: Secret,
+    migrate: Option<&NewPassword>,
     device: Option<String>,
     trusted: Option<&str>,
     through: Through,
 ) -> ApiResult<Step> {
-    let user = active_user(state, ip, name, password).await?;
+    let (user, creds) = active_user(state, ip, name, secret).await?;
+    // A game that knows proofs gave the password one last time: its keys
+    // are taken once the sign-in is over, the second factor given too.
+    let moving = match migrate.filter(|_| !creds.proves()) {
+        Some(new) => Some(Moving::of(state, new).await?),
+        None => None,
+    };
+    let shielded = || Happened::by_owner(EventKind::PasswordShielded, Some(ip));
     let now = db::now();
     let conn = state.db();
     if !db::has_second_factor(&conn, user.id)? {
+        if let Some(moving) = &moving {
+            moving.take(&conn, state, &user, None, shielded())?;
+        }
         return Ok(Step::Session {
             user: Box::new(user),
             device: None,
@@ -278,6 +423,9 @@ async fn first_step(
     };
     if let Some(device) = known {
         tracing::info!(username = %user.username, %ip, device, "trusted device, no second factor");
+        if let Some(moving) = &moving {
+            moving.take(&conn, state, &user, None, shielded())?;
+        }
         return Ok(Step::Session {
             user: Box::new(user),
             device: Some(device),
@@ -285,12 +433,17 @@ async fn first_step(
     }
     let challenge = auth::new_token()?;
     let expires_at = now + SECOND_STEP_S;
+    let moving = moving
+        .map(|moving| serde_json::to_string(&moving))
+        .transpose()
+        .map_err(anyhow::Error::from)?;
     db::create_sign_in(
         &conn,
         &auth::token_hash(&challenge),
         user.id,
         through.code(),
         device.as_deref(),
+        moving.as_deref(),
         now,
         expires_at,
     )?;
@@ -432,8 +585,19 @@ pub(super) fn passed(
     through: Through,
 ) -> ApiResult<Passed> {
     let now = db::now();
-    db::delete_sign_in(conn, hash)?;
     let by_owner = |kind| Happened::by_owner(kind, Some(ip));
+    let moving = db::sign_in_moving(conn, hash)?
+        .and_then(|moving| serde_json::from_str::<Moving>(&moving).ok());
+    db::delete_sign_in(conn, hash)?;
+    if let Some(moving) = moving {
+        moving.take(
+            conn,
+            state,
+            &user,
+            None,
+            by_owner(EventKind::PasswordShielded),
+        )?;
+    }
     if db::keep_second_factors(conn, user.id)? {
         security::record(conn, state, &user, by_owner(EventKind::MfaResetKept))?;
     }
@@ -484,7 +648,7 @@ pub async fn login(
     Language(lang): Language,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<Session>> {
-    let user = active_user(&state, ip, &req.username, req.password).await?;
+    let (user, _) = active_user(&state, ip, &req.username, Secret::Password(req.password)).await?;
     let has_factor = db::has_second_factor(&state.db(), user.id)?;
     if has_factor {
         return Err(update_required(
@@ -512,7 +676,8 @@ pub async fn sign_in(
         &state,
         ip,
         &req.username,
-        req.password,
+        Secret::of(req.password, req.proof),
+        req.migrate.as_ref(),
         device,
         req.trusted.as_deref(),
         Through::Game,
@@ -629,7 +794,8 @@ pub async fn web_login(
         &state,
         ip,
         &req.username,
-        req.password,
+        Secret::of(req.password, req.proof),
+        None,
         browser,
         trusted,
         Through::Web,

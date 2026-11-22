@@ -97,7 +97,7 @@ async fn an_app_then_its_codes_then_a_recovery_code() {
     let other: Session = parse(other);
     let (status, info) = server.call("GET", "/server", None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(info["sign_in"], 1);
+    assert_eq!(info["sign_in"], 2);
     assert_eq!(info["mfa"]["policy"], "recommended");
 
     // Not added yet: a sign-in needs no second factor, and is asked to.
