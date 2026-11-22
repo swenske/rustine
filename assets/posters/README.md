@@ -1,7 +1,8 @@
 # Rustine's posters
 
 Posters, a box sleeve and a few visuals of the game, in French and in
-English, kept as their sources: they can still be changed.
+English (the travel posters in German too), kept as their sources: they
+can still be changed.
 
 | Board | What it is |
 | --- | --- |
@@ -18,7 +19,8 @@ English, kept as their sources: they can still be changed.
 | I `Tours` | One more lap: the lap board, in the game's own font of lights |
 | J `Photo` | Photo mode (a tweak picks the picture) |
 
-`NAME-en.dc.html` is the English copy of `NAME.dc.html`.
+`NAME-en.dc.html` is the English copy of `NAME.dc.html`, and
+`Voyage-NN-…-de.dc.html` the German one of a travel poster.
 
 ## The format
 
@@ -35,15 +37,16 @@ not part of this repository). As text, they change like any HTML page.
 
 ## Images
 
-A board names a picture by where the canvas keeps it, `/_blob/<id>`:
+A board names a picture by where the canvas keeps it, `/_blob/<id>`;
+`images.json` says which file each one is:
 
 | id | File |
 | --- | --- |
 | `f0c952ac5e0e2b5685edb2eb2a985b3a` | `crates/server/web/img/parcours-col-selva.webp` |
-| `501c1702c601b81a5895eebad54c4377` | `crates/server/web/img/parcours-cretes.webp` |
-| `929c5c00573fb5a8cbb5f6b0647d9593` | `crates/server/web/img/parcours-port-de-la-selva.webp` |
-| `54a0ca0497c1e8ffdc8276a78c06f436` | `crates/server/web/img/parcours-montgo.webp` |
-| `451448319299f98ff8dd878f94d24986` | `crates/server/web/img/parcours-viosne.webp` |
+| `501c1702c601b81a5895eebad54c4377` | `images/parcours-cretes.webp` |
+| `929c5c00573fb5a8cbb5f6b0647d9593` | `images/parcours-port-de-la-selva.webp` |
+| `54a0ca0497c1e8ffdc8276a78c06f436` | `images/parcours-montgo.webp` |
+| `451448319299f98ff8dd878f94d24986` | `images/parcours-viosne.webp` |
 | `77871c676c831364f408eb566ddbf42c` | `crates/server/web/img/velodrome.webp` |
 | `cc1649076c80c3743cefe63233b4d238` | `images/relief.webp` |
 | `818a74752491a878f02406dc3aa43b12` | `images/contours.svg` |
@@ -51,8 +54,8 @@ A board names a picture by where the canvas keeps it, `/_blob/<id>`:
 | `c3c18f0ce343714c73e6c3186f17933d` | `images/col-village.webp` |
 
 On another canvas, upload them and put their new ids in the boards.
-`col-hairpin` and `col-village` are pictures of the photo mode on the
-Col du Lurenberg.
+The `parcours-…` pictures are the game's (`--clean`), `col-hairpin` and
+`col-village` too, on the Col du Lurenberg.
 
 ## What draws them
 
@@ -68,9 +71,31 @@ The scripts are in `scripts/posters/`:
 - `velodrome.py` and `velodrome-poster.py OUT`: the velodrome in
   perspective, from the numbers of `crates/game/src/velodrome.rs`, and
   its board.
-- `english.py project crates/game/src/lap_board.rs`: the English copies,
-  all written again from the French boards (the `-en` files are not
-  edited by hand; a French text changed is changed in its table there).
+- `translate.py LANG project crates/game/src/lap_board.rs`: the copies
+  in English (`en`, every board) and German (`de`, the travel posters),
+  all written again from the French boards (the `-en` and `-de` files are
+  not edited by hand; a French text changed is changed in its table
+  there).
+- `render.py` and `render.mjs`: the boards as pictures (below).
 
 A new route gets the next number of the series, on the same template
-(`CLAUDE.md`, Conventions).
+(`CLAUDE.md`, Conventions), and its poster goes on the website's home
+page.
+
+## Pictures
+
+`render.py html` writes each board as a plain page (its tweaks at their
+defaults, its fonts from files: Archivo's variable font and Ubuntu's
+Regular, Medium and Bold, from Google Fonts), which `render.mjs` draws
+in Playwright's Chromium at a scale:
+
+- for print, 6.2475: A2 at 300 dpi (4961×7016, the photo mode across),
+  with the Col's relief drawn finer (`topo.py ROUTE OUT 7`, given with
+  `--image`); the sleeve at its own size, 3.125 (273×183 mm at 300 dpi);
+  then `render.py dpi 300` says so in the PNGs;
+- for the website, 2, then made 660 pixels wide in WebP (quality 82):
+  `crates/server/web/img/affiches/<lang>/<route>.webp`, the travel
+  posters in the page's language.
+
+`col-hairpin` and `col-village` are 1600×900: the photo mode's poster
+comes out softer in A2 than the others.

@@ -1,15 +1,16 @@
-"""English copies of the poster artboards: NAME.dc.html -> NAME-en.dc.html.
+"""Copies of the poster artboards in another language: NAME.dc.html ->
+NAME-LANG.dc.html.
 
-Usage: python3 english.py assets/posters/project crates/game/src/lap_board.rs
-Every French string is replaced by its English one (the website's and the
-game's own English where they exist); a string that is not found is an
-error, so a change to a French artboard shows up here. The lap board's
+Usage: python3 translate.py LANG assets/posters/project crates/game/src/lap_board.rs
+LANG is en (every board) or de (the travel posters, which the website
+shows). Every French string is replaced by its translation (the website's
+and the game's own texts where they exist); a string that is not found is
+an error, so a change to a French artboard shows up here. The lap board's
 lights are written again for what the game shows in English ("LAPS 3"),
 from lap_board.rs' own font."""
 import re, sys, os
 
-GLYPHS_SRC = sys.argv[2]  # crates/game/src/lap_board.rs
-PROJECT = sys.argv[1]
+LANG, PROJECT, GLYPHS_SRC = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def glyphs():
     src = open(GLYPHS_SRC).read()
@@ -41,7 +42,7 @@ def kicker(n):
 def climb(fr_km, m):
     return [(f'{fr_km} km · {m} m de dénivelé', f'{fr_km.replace(",", ".")} km · {m} m of climbing')]
 
-T = {
+T_EN = {
  'Voyage-01-Selva': kicker('01') + climb('43,8', 513) + [
     ('font-size: 165px; line-height: 0.82', 'font-size: 158px; line-height: 0.82'),
     ('<span style="display: block">PORT DE</span>', '<span style="display: block">EL PORT DE</span>'),
@@ -69,7 +70,7 @@ T = {
     ('Une boucle, de la rivière aux coteaux', 'A loop, from the river up to the slopes')],
  'Voyage-07-Conflans': kicker('07') + climb('25,3', 128) + [
     ('>LES BORDS DE SEINE<', '>ALONG THE SEINE<'),
-    ("Ses ponts et ses péniches, jusqu'à Maisons-Laffitte", 'Its bridges and barges, down to Maisons-Laffitte')],
+    ("Ses ponts et ses péniches, jusqu'à ", 'Its bridges and barges, down to ')],
  'Voyage-08-Cesar': kicker('08') + climb('30,7', 316) + [
     ('>LA VOIE ROMAINE<', '>THE ROMAN ROAD<'),
     ('À travers le plateau du Vexin', 'Across the Vexin plateau')],
@@ -190,13 +191,13 @@ T = {
     ('<span style="display: block">minutes,</span><span style="display: block">le plus fort</span><span style="display: block">que tu peux</span><span style="display: block">tenir.</span>',
      '<span style="display: block">minutes,</span><span style="display: block">as hard as</span><span style="display: block">you can</span><span style="display: block">hold.</span>'),
     ("Le protocole d'Allen et Coggan · 65 minutes", "Allen and Coggan's protocol · 65 minutes"),
-    ('>5 min à fond<', '>5 min all out<'),
+    ('>5 min à fond<', '>5 min all out<'),
     ('>LE TEST<', '>THE TEST<'),
-    ('20 minutes, 105 % de ta FTP', '20 minutes at 105 % of your FTP'),
-    ('Échauffement · 20 min', 'Warm-up · 20 min'),
+    ('20 minutes, 105 % de ta FTP', '20 minutes at 105 % of your FTP'),
+    ('Échauffement · 20 min', 'Warm-up · 20 min'),
     ('dont trois minutes à 100 tr/min', 'with three minutes at 100 rpm'),
     ('>10 min faciles<', '>10 min easy<'),
-    ('Retour au calme · 10 min', 'Cool-down · 10 min'),
+    ('>Retour au calme</span>', '>Cool-down</span>'),
     ('Ta FTP = 95 % de ta moyenne sur ces vingt minutes.', 'Your FTP = 95 % of your average over those twenty minutes.'),
     ("La puissance que tu peux tenir environ une heure. Elle découpe tes 7 zones, dont la couleur s'affiche sur tes watts pendant que tu roules.",
      'The power you can hold for about an hour. It sets your 7 zones, whose colour shows on your watts as you ride.'),
@@ -224,6 +225,69 @@ T = {
      'alt: "A low-poly cyclist between the white houses of Lurenbach, at the foot of the pass."')],
 }
 
+
+def kicker_de(n):
+    return [(f'LES PARCOURS DE RUSTINE · N° {n}', f'DIE STRECKEN VON RUSTINE · NR. {n}'),
+            (f'<title>Rustine · N° {n} ·', f'<title>Rustine · Nr. {n} ·')]
+
+
+def climb_de(km, m):
+    return [(f'{km} km · {m} m de dénivelé', f'{km} km · {m} Höhenmeter')]
+
+
+BAND = 'line-height: 1; letter-spacing: 0.02em; color: #fbf5ea">'
+
+T_DE = {
+ 'Voyage-01-Selva': kicker_de('01') + climb_de('43,8', 513) + [
+    ('font-size: 165px; line-height: 0.82', 'font-size: 158px; line-height: 0.82'),
+    ('<span style="display: block">PORT DE</span>', '<span style="display: block">EL PORT DE</span>'),
+    ('Port de la Selva</title>', 'El Port de la Selva</title>'),
+    ('font-size: 36px; ' + BAND + 'LA CÔTE CATALANE<', 'font-size: 32px; ' + BAND + 'KATALANISCHE KÜSTE<'),
+    ('De Llançà au Port de la Selva', 'Von Llançà nach El Port de la Selva')],
+ 'Voyage-02-Cretes': kicker_de('02') + climb_de('16,7', 194) + [
+    ('>LES COTEAUX DE LA SEINE<', '>ÜBER DER SEINE<'),
+    ('La Roche-Guyon et Haute-Isle', 'La Roche-Guyon und Haute-Isle')],
+ 'Voyage-03-Montgri': kicker_de('03') + climb_de('21,8', 344) + [
+    (">L'ESTARTIT ET LE MONTGRÍ<", ">ÜBER L'ESTARTIT<"),
+    ('En partie sur les chemins', 'Teils auf Feldwegen')],
+ 'Voyage-04-Montgo': kicker_de('04') + climb_de('4,1', 120) + [
+    (">L'ESCALA ET SA CALA<", ">L'ESCALA UND IHRE CALA<"),
+    ('Une montée au-dessus de la mer', 'Ein Anstieg über dem Meer')],
+ 'Voyage-05-Viosne': kicker_de('05') + climb_de('21,9', 288) + [
+    ('font-size: 158px; line-height: 0.82', 'font-size: 150px; line-height: 0.82'),
+    ('<span style="display: block">VALLÉE DE</span><span style="display: block">LA VIOSNE</span>',
+     '<span style="display: block">DAS TAL</span><span style="display: block">DER VIOSNE</span>'),
+    ('Vallée de la Viosne</title>', 'Das Tal der Viosne</title>'),
+    ('font-size: 34px; ' + BAND + "D'OSNY À CHARS<", 'font-size: 32px; ' + BAND + 'VON OSNY NACH CHARS<'),
+    ('De village en village, dans le Vexin', 'Von Dorf zu Dorf, im Vexin')],
+ 'Voyage-06-Andelys': kicker_de('06') + climb_de('25,4', 322) + [
+    ('>AU BORD DE LA SEINE<', '>AN DER SEINE<'),
+    ('Une boucle, de la rivière aux coteaux', 'Eine Runde, vom Fluss zu den Hängen')],
+ 'Voyage-07-Conflans': kicker_de('07') + climb_de('25,3', 128) + [
+    ('>LES BORDS DE SEINE<', '>ENTLANG DER SEINE<'),
+    ("Ses ponts et ses péniches, jusqu'à ", 'Ihre Brücken und Lastkähne, bis ')],
+ 'Voyage-08-Cesar': kicker_de('08') + climb_de('30,7', 316) + [
+    ('>LA VOIE ROMAINE<', '>DIE RÖMERSTRASSE<'),
+    ('À travers le plateau du Vexin', 'Quer über die Hochebene des Vexin')],
+ 'Voyage-09-Lac': kicker_de('09') + climb_de('2,2', 12) + [
+    ('<span style="display: block">LE TOUR</span><span style="display: block">DU LAC</span>',
+     '<span style="display: block">RUND UM</span><span style="display: block">DEN SEE</span>'),
+    ('Le tour du lac</title>', 'Rund um den See</title>'),
+    ('Un petit tour en gravel autour du lac', 'Eine kurze Gravel-Runde um den See')],
+ 'Voyage-10-Fluvia': kicker_de('10') + climb_de('19,4', 65) + [
+    ('font-size: 172px; line-height: 0.82', 'font-size: 154px; line-height: 0.82'),
+    ('>LE FLUVIÀ</h1>', '>DER FLUVIÀ</h1>'),
+    ('Le Fluvià</title>', 'Der Fluvià</title>'),
+    ('>SUR LA DIGUE, EN GRAVEL<', '>GRAVEL AUF DEM DEICH<'),
+    ("De L'Escala à Sant Pere Pescador", "Von L'Escala nach Sant Pere Pescador")],
+ 'Voyage-11-RocheGuyon': kicker_de('11') + climb_de('38,3', 203) + [
+    ('>LA VALLÉE DE LA SEINE<', '>DAS SEINETAL<'),
+    ('De La Roche-Guyon aux Andelys', 'Von La Roche-Guyon nach Les Andelys')],
+ 'Voyage-12-CoteFleurie': kicker_de('12') + climb_de('39,2', 229) + [
+    (">D'OUISTREHAM À TROUVILLE<", '>NORMANNISCHE KÜSTE<'),
+    ('Entre la mer et les coteaux', 'Von Ouistreham nach Trouville')],
+}
+
 def tours_dots(s):
     on = lit_dots('LAPS 3')
     pos = lambda c, r: (26.75 + c * 15.5, 23.75 + r * 15.5)
@@ -234,16 +298,16 @@ def tours_dots(s):
     assert n1 == n2 == 1
     return s, len(on)
 
+T = {'en': T_EN, 'de': T_DE}[LANG]
 for name, pairs in T.items():
     s = open(os.path.join(PROJECT, name + '.dc.html')).read()
-    for fr, en in pairs:
-        n = s.count(fr)
-        if n == 0:
+    for fr, tr in pairs:
+        if s.count(fr) == 0:
             sys.exit(f'{name}: not found: {fr[:70]}')
-        s = s.replace(fr, en)
-    s = s.replace('<html lang="fr">', '<html lang="en">', 1)
+        s = s.replace(fr, tr)
+    s = s.replace('<html lang="fr">', f'<html lang="{LANG}">', 1)
     if name == 'Tours':
         s, n = tours_dots(s)
         print('Tours: LAPS 3 lights', n)
-    open(os.path.join(PROJECT, name + '-en.dc.html'), 'w').write(s)
-    print('ok', name)
+    open(os.path.join(PROJECT, f'{name}-{LANG}.dc.html'), 'w').write(s)
+    print('ok', name, LANG)

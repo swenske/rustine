@@ -413,19 +413,19 @@ ul.note {
   margin: 0;
 }
 
+/* Each route by its travel poster (assets/posters), A4 upright. */
 .gallery img {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  border-radius: 12px;
+  aspect-ratio: 660 / 933;
+  border-radius: 4px;
   box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
 }
 
-/* Nine routes of the gallery, drawn at random (index.js); the others
+/* Six routes of the gallery, drawn at random (index.js); the others
    a click away. */
-.gallery.some > li:nth-child(n + 10) {
+.gallery.some > li:nth-child(n + 7) {
   display: none;
 }
 

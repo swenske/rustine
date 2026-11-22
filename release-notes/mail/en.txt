@@ -1,5 +1,1 @@
-🗺️ New in Listenbourg, the Col du Lurenberg: 25 km of hairpins at a steady 5 %, from the village of Lurenbach to the refuge at the pass, at 1,616 m.
-🚴 While you ride, your watts take the colour of their power zone (7 zones, from recovery to sprint) and your heartbeats that of their heart rate zone (5 zones).
-🚴 Allen and Coggan's FTP test, guided by the HUD on the col: a warm-up, 5 minutes all out, then 20 minutes as hard as you can; at the end, the game offers to save your FTP (95 % of those 20 minutes).
-📊 In your profile, "Your fitness": your FTP and max heart rate, to give yourself or to take from your rides (or your age), with your zones and how your FTP went. When a ride shows better, the game offers to update them.
-📊 A VO2max estimated from your best power over 5 minutes and your weight, compared with cyclists of your age and sex.
+🗺️ On the website's home page, each route now has its travel poster, in your language: six at random, the others a click away.

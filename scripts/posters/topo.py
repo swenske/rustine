@@ -1,12 +1,13 @@
 """The Col du Lurenberg as a topographic map: a shaded raster and SVG paths.
 
-Usage: python3 topo.py ROUTE.json OUT_DIR
+Usage: python3 topo.py ROUTE.json OUT_DIR [SCALE]
 ROUTE.json is the file the game writes into its data directory's
 `generated/` (crates/game/src/listenbourg.rs). Writes OUT_DIR/relief.ppm
 (then `convert relief.ppm -quality 88 relief.webp`), OUT_DIR/contours.svg
 (the contour lines and the village's houses, laid over the relief) and
 OUT_DIR/topo.json (the road, its markers and the places, which the poster
-draws itself).
+draws itself). SCALE is the relief's pixels to the map's (2, the
+canvas's; 7 for an A2 print).
 """
 import base64
 import json
@@ -38,7 +39,7 @@ def to_svg(x, z):
 
 
 # --- The raster: cover tints, shaded by the relief (2x the map). ---
-R = 2
+R = int(sys.argv[3]) if len(sys.argv) > 3 else 2
 PW, PH = int(W * R), int(HT * R)
 px = (np.arange(PW) + 0.5) / (s * R) + wx0
 pz = (np.arange(PH) + 0.5) / (s * R) + wz0

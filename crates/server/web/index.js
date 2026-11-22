@@ -1,8 +1,8 @@
-// The home page: of the routes, nine shown, drawn at random each time the
-// page loads; all of them a click away.
+// The home page: of the routes' posters, six shown, drawn at random each
+// time the page loads; all of them a click away.
 "use strict";
 
-const SHOWN = 9;
+const SHOWN = 6;
 
 const gallery = document.querySelector(".gallery");
 const routes = [...gallery.children];

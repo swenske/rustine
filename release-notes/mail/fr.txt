@@ -1,5 +1,1 @@
-🗺️ Nouveau au Listenbourg, le Col du Lurenberg : 25 km de lacets à 5 % constants, du village de Lurenbach au refuge du col, à 1 616 m.
-🚴 Pendant que tu roules, tes watts prennent la couleur de leur zone de puissance (7 zones, de la récupération au sprint) et tes battements celle de leur zone cardiaque (5 zones).
-🚴 Le test de FTP d'Allen et Coggan, guidé dans le HUD sur le col : échauffement, 5 minutes à fond, puis 20 minutes le plus fort possible ; à la fin, le jeu propose d'enregistrer ta FTP (95 % de ces 20 minutes).
-📊 Dans ton profil, « Ta forme » : ta FTP et ta fréquence cardiaque maximale, à indiquer toi-même ou à tirer de tes sorties (ou de ton âge), avec tes zones et l'évolution de ta FTP. Quand une sortie montre mieux, le jeu propose de les mettre à jour.
-📊 Une VO2max estimée d'après ta meilleure puissance sur 5 minutes et ton poids, comparée aux cyclistes de ton âge et de ton sexe.
+🗺️ Sur la page d'accueil du site, chaque parcours a désormais son affiche de voyage, dans ta langue : six au hasard, les autres à un clic.

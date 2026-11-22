@@ -323,6 +323,90 @@
       "w": 1123,
       "h": 794,
       "title": "J · Le mode photo (EN)"
+    },
+    "Voyage-01-Selva-de.dc.html": {
+      "x": 0,
+      "y": 15600,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 01 · Port de la Selva (DE)"
+    },
+    "Voyage-02-Cretes-de.dc.html": {
+      "x": 874,
+      "y": 15600,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 02 · Route des Crêtes (DE)"
+    },
+    "Voyage-03-Montgri-de.dc.html": {
+      "x": 1748,
+      "y": 15600,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 03 · Montgrí (DE)"
+    },
+    "Voyage-04-Montgo-de.dc.html": {
+      "x": 2622,
+      "y": 15600,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 04 · Cala Montgó (DE)"
+    },
+    "Voyage-05-Viosne-de.dc.html": {
+      "x": 3496,
+      "y": 15600,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 05 · Vallée de la Viosne (DE)"
+    },
+    "Voyage-06-Andelys-de.dc.html": {
+      "x": 4370,
+      "y": 15600,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 06 · Les Andelys (DE)"
+    },
+    "Voyage-07-Conflans-de.dc.html": {
+      "x": 0,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 07 · Conflans (DE)"
+    },
+    "Voyage-08-Cesar-de.dc.html": {
+      "x": 874,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 08 · Chaussée Jules-César (DE)"
+    },
+    "Voyage-09-Lac-de.dc.html": {
+      "x": 1748,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 09 · Le tour du lac (DE)"
+    },
+    "Voyage-10-Fluvia-de.dc.html": {
+      "x": 2622,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 10 · Le Fluvià (DE)"
+    },
+    "Voyage-11-RocheGuyon-de.dc.html": {
+      "x": 3496,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 11 · La Roche-Guyon (DE)"
+    },
+    "Voyage-12-CoteFleurie-de.dc.html": {
+      "x": 4370,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 12 · Côte Fleurie (DE)"
     }
   },
   "createdOnFiles": {
@@ -400,6 +484,20 @@
       "x": 0,
       "y": 7100,
       "maxW": 5164
+    },
+    "deutsch": {
+      "kind": "title1",
+      "text": "Deutsch · les affiches de voyage en allemand, pour le site",
+      "x": 0,
+      "y": 15000,
+      "maxW": 5164
+    },
+    "voyage-de": {
+      "kind": "title1",
+      "text": "Die Strecken von Rustine · ein Reiseplakat für jede Strecke",
+      "x": 0,
+      "y": 15300,
+      "maxW": 5164
     }
   },
   "order": [
@@ -448,7 +546,19 @@
     "Topo-en.dc.html",
     "Ftp-en.dc.html",
     "Tours-en.dc.html",
-    "Photo-en.dc.html"
+    "Photo-en.dc.html",
+    "Voyage-01-Selva-de.dc.html",
+    "Voyage-02-Cretes-de.dc.html",
+    "Voyage-03-Montgri-de.dc.html",
+    "Voyage-04-Montgo-de.dc.html",
+    "Voyage-05-Viosne-de.dc.html",
+    "Voyage-06-Andelys-de.dc.html",
+    "Voyage-07-Conflans-de.dc.html",
+    "Voyage-08-Cesar-de.dc.html",
+    "Voyage-09-Lac-de.dc.html",
+    "Voyage-10-Fluvia-de.dc.html",
+    "Voyage-11-RocheGuyon-de.dc.html",
+    "Voyage-12-CoteFleurie-de.dc.html"
   ],
   "pages": [],
   "title": "Rustine — affiches et jaquettes"

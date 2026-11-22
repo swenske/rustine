@@ -1,2 +1,1 @@
-Profil > Ta forme : indique ta FTP et ta fréquence cardiaque maximale, ou laisse tes sorties les estimer ; pendant que tu roules, tes watts et tes battements prennent la couleur de leur zone.
-Nouveau au Listenbourg, le Col du Lurenberg : 25 km à 5 %, où passer un test de FTP guidé.
+Sur la page d'accueil du site, chaque parcours a désormais son affiche de voyage, dans ta langue.

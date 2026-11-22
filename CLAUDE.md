@@ -245,8 +245,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Behind its pages, hills under a sky that turns from day to night with
   cyclists riding along them (`sky.svg`, written by `scripts/make-sky.py`,
   animated by SVG alone), still (`hero.svg`) for a reader who asks for
-  less motion; the home page's pictures of routes are the game's own
-  (`--clean`).
+  less motion; the home page's opening and closing pictures are the
+  game's own (`--clean`), and its routes are shown by their travel
+  posters in the reader's language (`img/affiches/<lang>/`, six of them
+  at first, drawn at random), made from `assets/posters/` (its README).
   Its pages are templates rendered in the reader's language (`i18n.rs`:
   `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
   (`/de/compte`), else the browser's; `?lang=de` redirects there. A link
@@ -1026,9 +1028,11 @@ more slowly).
   website's address small in orange, bottom right). The game's own
   places in Listenbourg (the Col du Lurenberg, the velodrome) have their
   posters too, outside the series and its numbers. Every poster has its
-  English copy. Their sources are in `assets/posters/` (its README says
-  how they are seen and changed), the English ones written by
-  `scripts/posters/english.py`, and what draws their data in
-  `scripts/posters/`. A route's line and profile on its poster,
+  English copy, and the travel posters, which the website shows, their
+  German one. Their sources are in `assets/posters/` (its README says
+  how they are seen, changed and exported), the copies written by
+  `scripts/posters/translate.py`, and what draws their data and their
+  pictures in `scripts/posters/`; a new route's poster goes on the
+  website's home page too. A route's line and profile on its poster,
   simplified, with no coordinates nor scale, are the one thing of a track
   the repository holds (the owner's choice of 2026-11-22).
