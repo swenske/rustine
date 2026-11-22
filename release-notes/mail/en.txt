@@ -1,1 +1,3 @@
 🗺️ On the website's home page, the routes' posters scroll along a row, with arrows on the left and right, and a click on a poster shows it large; a new "Test your FTP" section shows the Col du Lurenberg and its guided test.
+🚴 At the velodrome, the lap counter is a panel of orange lights under the Rustine banner, like the loops' gantries.
+🔧 Fixed: the gantry that counts the laps had gone from the lake loop, in streets where the pavement runs along the road.

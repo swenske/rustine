@@ -1,1 +1,2 @@
 On the website, the routes' posters scroll sideways with arrows and open large with a click, and a "Test your FTP" section shows the Col du Lurenberg.
+At the velodrome, the lap counter lights up like the loops' gantries. Fixed: the gantry of the lake loop had gone.

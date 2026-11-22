@@ -503,11 +503,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the road a few metres after the start, its posts beyond what lies
   beside it where nothing else stands (houses, ways, water, trees,
   railways, bridges), on the edge of the pavements in a street lined
-  with houses; under a banner in Rustine's colours, a panel of orange
-  lights writes them in capitals (`lit`, a font of five by seven of
-  its own), glowing by night as by day; at the velodrome, a lap counter
-  at the edge of the infield after the finish line. A road with ends
-  has none.
+  with houses (just beyond them where they start at the kerb, short of
+  where cars park); under a banner in Rustine's colours, a panel of
+  orange lights writes them in capitals (`lit`, a font of five by seven
+  of its own), glowing by night as by day; at the velodrome, the same
+  panel and banner on two legs at the edge of the infield after the
+  finish line. A road with ends has none.
   `presence.rs` is riding together: a thread holds the connection during
   a ride, a game says where its rider is ten times a second and when on
   its own clock (`RiderState::at_s`), and each rider is carried from its

@@ -3,9 +3,9 @@
 //! beside the road, on the pavement's edge in a street where houses stand
 //! behind it) carrying a panel of orange lights that writes them in
 //! large letters, by night as by day, under a banner in Rustine's
-//! colours; at the velodrome, the scoreboard at the edge of its infield.
-//! A game shell writes the lap: on the panel, with the lights `dots`
-//! says; on the scoreboard, in its lit figures.
+//! colours; at the velodrome, a scoreboard at the edge of its infield
+//! with the same lights and banner. A game shell lights the lights `dots`
+//! says and writes the banner.
 
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Cover, Houses, Line, Rails, Route, Way, Ways};
@@ -33,6 +33,12 @@ const PANEL_HIGH_M: f32 = 1.35;
 const PANEL_WIDE_M: f32 = 6.0;
 /// The banner over the beam: how high it is.
 const BANNER_M: f32 = 1.0;
+/// The velodrome's scoreboard: its panel (as many lights as a gantry's,
+/// smaller), how high its middle stands, and its banner.
+const BOARD_WIDE_M: f32 = 4.0;
+const BOARD_HIGH_M: f32 = 0.75;
+const BOARD_AT_M: f32 = 1.45;
+const BOARD_BANNER_M: f32 = 0.5;
 /// How many lights the panel has across at least, and up (seven for a
 /// letter, one above and one under).
 const COLUMNS: usize = 48;
@@ -268,14 +274,28 @@ impl LapBoard {
                 beyond
             } else {
                 // A street: on the edge of its pavements, short of where
-                // people walk.
-                let kerb = beside.edge + ON_KERB_M;
-                let clear = !houses.within(post(kerb, 1.0).x, post(kerb, 1.0).y, 0.4)
-                    && !houses.within(post(kerb, -1.0).x, post(kerb, -1.0).y, 0.4);
-                if !route.street_at(k) || kerb + 0.15 > beside.walk.0 || !clear {
+                // people walk; or, where the pavement starts at the kerb,
+                // just beyond it, short of where cars park.
+                if !route.street_at(k) {
                     return None;
                 }
-                kerb
+                let clear = |out: f32| {
+                    [1.0, -1.0].into_iter().all(|side| {
+                        let at = post(out, side);
+                        !houses.within(at.x, at.y, 0.4) && cover_at(route, at) != Some(Cover::Water)
+                    })
+                };
+                let kerb = beside.edge + ON_KERB_M;
+                let past = beside.walk.1 + ON_KERB_M;
+                let room_past = beside.walk.1 > beside.walk.0
+                    && beside.park.is_none_or(|park| park.0 >= past + 0.3);
+                if kerb + 0.15 <= beside.walk.0 && clear(kerb) {
+                    kerb
+                } else if room_past && clear(past) {
+                    past
+                } else {
+                    return None;
+                }
             };
             let foot = |side: f32| {
                 let at = post(out, side);
@@ -295,33 +315,65 @@ impl LapBoard {
     }
 
     /// The velodrome's lap counter: at the edge of the infield a little
-    /// after the finish line, low, facing the riders who come along the
-    /// home straight.
+    /// after the finish line, clear of the blue band, low, facing the
+    /// riders who come along the home straight.
     pub fn velodrome() -> Self {
         // The finish line is in the middle of the home straight (x = 0),
         // which is ridden towards -x along z = -RADIUS_M.
         Self {
-            foot: Vec3::new(-6.0, 0.0, -RADIUS_M + 2.8),
+            foot: Vec3::new(-6.0, 0.0, -RADIUS_M + 1.4 + BOARD_WIDE_M / 2.0),
             turn: facing(Vec2::new(-1.0, 0.0)),
             kind: Kind::Scoreboard,
         }
     }
 
-    /// A gantry's panel: its middle (around the foot) and its half width;
-    /// its face looks to +z.
-    fn panel(&self) -> Option<(Vec3, f32)> {
-        let Kind::Gantry { left, right, .. } = self.kind else {
-            return None;
-        };
-        let half = ((left + right - 0.8) / 2.0).min(PANEL_WIDE_M / 2.0);
-        Some((
-            Vec3::new(
-                (right - left) / 2.0,
-                BEAM_M - PANEL_HIGH_M / 2.0 - 0.05,
-                0.0,
+    /// The panel of lights: its middle (around the foot), its half width
+    /// and its height; its face looks to +z.
+    fn panel(&self) -> (Vec3, f32, f32) {
+        match self.kind {
+            Kind::Gantry { left, right, .. } => (
+                Vec3::new(
+                    (right - left) / 2.0,
+                    BEAM_M - PANEL_HIGH_M / 2.0 - 0.05,
+                    0.0,
+                ),
+                ((left + right - 0.8) / 2.0).min(PANEL_WIDE_M / 2.0),
+                PANEL_HIGH_M,
             ),
-            half,
-        ))
+            Kind::Scoreboard => (
+                Vec3::new(0.0, BOARD_AT_M, 0.0),
+                BOARD_WIDE_M / 2.0,
+                BOARD_HIGH_M,
+            ),
+        }
+    }
+
+    /// The panel's box and its lights all out, around the foot.
+    fn panel_mesh(&self, m: &mut FlatMesh) {
+        let (centre, half, high) = self.panel();
+        m.cuboid(
+            centre,
+            Vec3::new(half + 0.08, high / 2.0 + 0.08, 0.15),
+            Quat::IDENTITY,
+            rgb(0x202226),
+        );
+        m.cuboid(
+            centre + Vec3::Z * 0.1,
+            Vec3::new(half, high / 2.0, 0.06),
+            Quat::IDENTITY,
+            rgb(0x0c0c0e),
+        );
+        let (columns, _) = lit("");
+        for (at, size) in self.dots_at(columns, &all_lights(columns)) {
+            m.quad_facing(
+                at + Vec3::new(-size, -size, 0.0),
+                at + Vec3::new(size, -size, 0.0),
+                at + Vec3::new(size, size, 0.0),
+                at + Vec3::new(-size, size, 0.0),
+                Vec3::Z,
+                rgb(0x2a1a14),
+            );
+        }
     }
 
     /// Its frame, around its foot, its face to +z: for a gantry its posts,
@@ -372,53 +424,26 @@ impl LapBoard {
                     0xe76f51,
                 );
                 // The panel, hung under the beam, and its lights out.
-                if let Some((centre, half)) = self.panel() {
-                    block(
-                        &mut m,
-                        centre,
-                        Vec3::new(half + 0.08, PANEL_HIGH_M / 2.0 + 0.08, 0.15),
-                        0x202226,
-                    );
-                    block(
-                        &mut m,
-                        centre + Vec3::Z * 0.1,
-                        Vec3::new(half, PANEL_HIGH_M / 2.0, 0.06),
-                        0x0c0c0e,
-                    );
-                    let (columns, _) = lit("");
-                    for (at, size) in self.dots_at(columns, &all_lights(columns)) {
-                        m.quad_facing(
-                            at + Vec3::new(-size, -size, 0.0),
-                            at + Vec3::new(size, -size, 0.0),
-                            at + Vec3::new(size, size, 0.0),
-                            at + Vec3::new(-size, size, 0.0),
-                            Vec3::Z,
-                            rgb(0x2a1a14),
-                        );
-                    }
-                }
+                self.panel_mesh(&mut m);
             }
             Kind::Scoreboard => {
-                for x in [-1.1, 1.1] {
+                // On two legs, the banner over the panel as on a gantry.
+                let top = BOARD_AT_M + BOARD_HIGH_M / 2.0 + 0.1 + BOARD_BANNER_M;
+                for x in [-BOARD_WIDE_M / 2.0 + 0.3, BOARD_WIDE_M / 2.0 - 0.3] {
                     block(
                         &mut m,
-                        Vec3::new(x, 0.4, -0.05),
-                        Vec3::new(0.08, 0.4, 0.08),
-                        0x6a6f78,
+                        Vec3::new(x, top / 2.0, -0.2),
+                        Vec3::new(0.08, top / 2.0, 0.08),
+                        0x3a3d44,
                     );
                 }
                 block(
                     &mut m,
-                    Vec3::new(0.0, 1.45, 0.0),
-                    Vec3::new(1.5, 0.7, 0.14),
-                    0x30333a,
+                    Vec3::new(0.0, top - BOARD_BANNER_M / 2.0, 0.0),
+                    Vec3::new(BOARD_WIDE_M / 2.0 + 0.08, BOARD_BANNER_M / 2.0, 0.06),
+                    0xe76f51,
                 );
-                block(
-                    &mut m,
-                    Vec3::new(0.0, 1.45, 0.06),
-                    Vec3::new(1.4, 0.6, 0.1),
-                    0x15161a,
-                );
+                self.panel_mesh(&mut m);
             }
         }
         m
@@ -427,10 +452,8 @@ impl LapBoard {
     /// Where the given lights of the panel are, around the foot, and half
     /// the side of each.
     fn dots_at(&self, columns: usize, on: &[(usize, usize)]) -> Vec<(Vec3, f32)> {
-        let Some((centre, half)) = self.panel() else {
-            return Vec::new();
-        };
-        let pitch = (2.0 * half / columns as f32).min(PANEL_HIGH_M / ROWS as f32);
+        let (centre, half, high) = self.panel();
+        let pitch = (2.0 * half / columns as f32).min(high / ROWS as f32);
         let size = pitch * 0.36;
         let corner = centre
             + Vec3::new(
@@ -448,8 +471,8 @@ impl LapBoard {
             .collect()
     }
 
-    /// The lights a gantry's panel has lit to say `text`, as a mesh around
-    /// its foot, their face to +z: the game shell draws it glowing.
+    /// The lights a panel has lit to say `text`, as a mesh around its
+    /// foot, their face to +z: the game shell draws it glowing.
     pub fn dots(&self, text: &str) -> FlatMesh {
         let mut m = FlatMesh::new();
         let (columns, on) = lit(text);
@@ -468,19 +491,23 @@ impl LapBoard {
     }
 
     /// Where the banner's words are written, around the foot, and how
-    /// high a letter is; none but on a gantry.
-    pub fn banner(&self) -> Option<(Vec3, f32)> {
-        let (centre, _) = self.panel()?;
-        Some((
-            Vec3::new(centre.x, BEAM_M + 0.35 + BANNER_M / 2.0, 0.07),
-            BANNER_M * 0.95,
-        ))
-    }
-
-    /// Where the scoreboard's words are written, around its foot, and how
-    /// high a letter is, metres.
-    pub fn face(&self) -> (Vec3, f32) {
-        (Vec3::new(0.0, 1.45, 0.17), 0.85)
+    /// high a letter is.
+    pub fn banner(&self) -> (Vec3, f32) {
+        let (centre, _, high) = self.panel();
+        match self.kind {
+            Kind::Gantry { .. } => (
+                Vec3::new(centre.x, BEAM_M + 0.35 + BANNER_M / 2.0, 0.07),
+                BANNER_M * 0.95,
+            ),
+            Kind::Scoreboard => (
+                Vec3::new(
+                    0.0,
+                    centre.y + high / 2.0 + 0.1 + BOARD_BANNER_M / 2.0,
+                    0.07,
+                ),
+                BOARD_BANNER_M * 0.95,
+            ),
+        }
     }
 }
 
@@ -521,9 +548,19 @@ mod tests {
         assert!(left > edge && right > edge, "{left} {right}");
         assert!(board.mesh().triangle_count() > 0);
         assert!(board.dots("Tour 2").triangle_count() > 0);
-        assert!(board.banner().is_some());
+        assert!(board.banner().0.y > BEAM_M);
         assert!(LapBoard::velodrome().mesh().triangle_count() > 0);
-        assert!(LapBoard::velodrome().banner().is_none());
+        // The velodrome's says them with lights too, under its banner, all
+        // of them on its panel.
+        let board = LapBoard::velodrome();
+        assert!(board.dots(&words(3)).triangle_count() > 0);
+        let (centre, half, high) = board.panel();
+        assert!(board.banner().0.y > centre.y + high / 2.0);
+        let (columns, on) = lit(&words(3));
+        for (at, size) in board.dots_at(columns, &on) {
+            assert!(at.x.abs() + size <= half, "{at}");
+            assert!((at.y - centre.y).abs() + size <= high / 2.0, "{at}");
+        }
     }
 
     #[test]

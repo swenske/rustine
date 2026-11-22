@@ -1,1 +1,2 @@
 Auf der Website laufen die Plakate der Strecken mit Pfeilen seitwärts durch und öffnen sich per Klick groß, und ein Abschnitt „Teste deine FTP“ zeigt den Col du Lurenberg.
+Im Velodrom leuchtet der Rundenzähler wie die Portale der Rundkurse. Behoben: Das Portal am Seerundweg war verschwunden.
