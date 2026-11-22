@@ -202,10 +202,12 @@ pub struct Photo {
 
 impl Photo {
     /// The photo mode from the camera as it was: at `eye`, looking at
-    /// `pivot`, its field of view `fov_deg` high.
+    /// `pivot`, its field of view `fov_deg` high, through the focal length
+    /// of `FOCALS_MM` nearest to it (the game's 45 degrees, 29 mm, are
+    /// 28 mm).
     pub fn from_view(eye: Vec3, pivot: Vec3, fov_deg: f32) -> Self {
         let (yaw, pitch, distance) = bearing(eye - pivot);
-        let focal_mm = focal_of(fov_deg);
+        let focal_mm = FOCALS_MM[nearest_focal(focal_of(fov_deg))];
         Self {
             pivot,
             yaw,
@@ -403,6 +405,17 @@ pub fn fov_of(focal_mm: f32) -> f32 {
     2.0 * (FRAME_MM / 2.0 / focal_mm).atan().to_degrees()
 }
 
+/// Which of `FOCALS_MM` is nearest to `focal_mm`.
+fn nearest_focal(focal_mm: f32) -> usize {
+    (0..FOCALS_MM.len())
+        .min_by(|a, b| {
+            (FOCALS_MM[*a] - focal_mm)
+                .abs()
+                .total_cmp(&(FOCALS_MM[*b] - focal_mm).abs())
+        })
+        .unwrap_or(0)
+}
+
 /// The way from the pivot to the camera, as its bearing, height and
 /// length.
 fn bearing(from_pivot: Vec3) -> (f32, f32, f32) {
@@ -490,17 +503,7 @@ pub fn script(text: &str) -> Result<Vec<Ask>, String> {
                 [right, ahead, up] => Ask::Slide(right, ahead, up),
                 _ => return Err(format!("slide=right,ahead,up: {item}")),
             },
-            "focal" => {
-                let mm = one(value)?;
-                let at = (0..FOCALS_MM.len())
-                    .min_by(|a, b| {
-                        (FOCALS_MM[*a] - mm)
-                            .abs()
-                            .total_cmp(&(FOCALS_MM[*b] - mm).abs())
-                    })
-                    .unwrap_or(0);
-                Ask::Focal(at)
-            }
+            "focal" => Ask::Focal(nearest_focal(one(value)?)),
             "aperture" if value == "none" => Ask::Aperture(None),
             "aperture" => {
                 let n = one(value)?;
@@ -656,7 +659,8 @@ mod tests {
         let (eye, pivot) = (Vec3::new(0.0, 4.4, -8.5), Vec3::new(0.0, 0.9, 0.0));
         let mut photo = Photo::from_view(eye, pivot, 45.0);
         assert!(photo.eye().distance(eye) < 1e-3, "{}", photo.eye());
-        assert!((photo.fov_deg() - 45.0).abs() < 1e-3);
+        // Through the list's 28 mm, nearly the game's 45 degrees.
+        assert!((photo.fov_deg() - 45.0).abs() < 1.5, "{}", photo.fov_deg());
         // Round it, as far from it.
         photo.turn(300.0, 0.0);
         assert!((photo.eye().distance(pivot) - eye.distance(pivot)).abs() < 1e-3);
@@ -703,19 +707,38 @@ mod tests {
     #[test]
     fn a_lens_goes_through_its_focal_lengths() {
         let mut photo = Photo::from_view(Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, 60.0);
-        // 60 degrees high: about 21 mm, between 18 and 24.
-        assert!((photo.focal_mm - 20.8).abs() < 0.2, "{}", photo.focal_mm);
+        // 60 degrees high: about 21 mm, nearer 18 than 24.
+        assert_eq!(photo.focal_mm, 18.0);
         photo.lens(1);
         assert_eq!(photo.focal_mm, 24.0);
         photo.lens(1);
         assert_eq!(photo.focal_mm, 28.0);
         photo.lens(-2);
         assert_eq!(photo.focal_mm, 18.0);
+        // A length off the list goes to the next one either way.
+        photo.focal_mm = 20.8;
+        photo.lens(1);
+        assert_eq!(photo.focal_mm, 24.0);
+        photo.focal_mm = 20.8;
+        photo.lens(-1);
+        assert_eq!(photo.focal_mm, 18.0);
         for _ in 0..20 {
             photo.lens(1);
         }
         assert_eq!(photo.focal_mm, 300.0);
         assert!(photo.fov_deg() < 5.0);
+    }
+
+    #[test]
+    fn the_mode_opens_on_a_focal_length_of_its_list() {
+        // The game's camera, 45 degrees high (29 mm): its list shows 28,
+        // and the reset comes back to it.
+        let mut photo = Photo::from_view(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO, 45.0);
+        assert_eq!(photo.focal_mm, 28.0);
+        photo.lens(1);
+        assert_eq!(photo.focal_mm, 35.0);
+        photo.reset();
+        assert_eq!(photo.focal_mm, 28.0);
     }
 
     #[test]

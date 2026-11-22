@@ -1,2 +1,1 @@
-On the website, the routes' posters scroll sideways with arrows and open large with a click, and a "Test your FTP" section shows the Col du Lurenberg.
-At the velodrome, the lap counter lights up like the loops' gantries. The velodrome can be looked over too, photo mode included. Fixed: the gantry of the lake loop had gone.
+Fixed: in photo mode, the "Focal length" list was empty when it opened.
