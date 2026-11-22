@@ -32,6 +32,7 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
 - a garden wall along the street that the side street goes through, a wall that holds up the ground of the country
   road's verge and that the track goes through, a wall across the single lane (as the data sometimes have one),
   and a bridge's parapet (which is not a wall: the bridge has its own);
+- a campsite south of the single lane;
 - a calvary at the village's west end, a statue of the Virgin at its east end, a wash house by the stream (which
   OpenStreetMap has too), a fountain by the drinking water (the same, twice), a war memorial in front of the
   church, a public pool and a pool in a garden, the tower of a transformer, the town hall (a house on the
@@ -331,6 +332,7 @@ WALLS = [("Mur", [(-48, -5), (-30, -5), (-10, -5), (8, -5)]),          # along t
 MARKERS = [("D914", "3", (-300, 0)), ("D914", "3", (-300, 1)), ("D915", "4", (-250, 40))]
 PASS = (330, 20)
 POOL, GARDEN_POOL = box(120, 25, 132, 33), box(-118, -30, -110, -24)
+CAMPSITE = box(140, 45, 195, 110)        # a campsite south of the single lane
 TENNIS, FOOTBALL = box(140, -60, 158, -24), box(-120, 150, -20, 215)
 TRANSFORMER, TOWN_HALL = (-100, -30), box(-60, -16, -50, -7)          # a tower by the side street; the house that is the town hall
 
@@ -416,7 +418,8 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "zone": [polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING),
                  polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING_POINT),
                  polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130)),
-                 polygon({"categorie": "Administratif ou militaire", "nature": "Mairie", "toponyme": "Mairie"}, TOWN_HALL)],
+                 polygon({"categorie": "Administratif ou militaire", "nature": "Mairie", "toponyme": "Mairie"}, TOWN_HALL),
+                 polygon({"categorie": "Culture et loisirs", "nature": "Camping", "toponyme": "Camping du Ru"}, CAMPSITE)],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW), polygon({"code_cultu": "VRC"}, VINES_FIELD)],
     }
 

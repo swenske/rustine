@@ -576,6 +576,11 @@ class France:
         for f in self.load("cimetiere"):
             for poly in self.rings_of(f): yield poly[0]
 
+    def campsites(self):
+        for f in self.load("zone"):
+            if f["properties"].get("nature") != "Camping": continue
+            for poly in self.rings_of(f): yield poly[0]
+
     def place_at(self, x, z):
         """The name of the place a point is in, if it is in one."""
         if not hasattr(self, "zones"):
@@ -984,6 +989,8 @@ class Spain:
             yield {"points": [(x, z, None) for x, z in points], "tracks": tracks,
                    "electric": tags.get("electrified", "no") not in ("no", ""), "narrow": tags.get("railway") == "narrow_gauge"
                    or tags.get("gauge", "1435") not in ("1435", "1668", "1435;1668", "1668;1435"), "above": above}
+
+    def campsites(self): return []
 
     def cemeteries(self):
         for way in self.osm("way", more=True):
@@ -2557,6 +2564,32 @@ def element_at(e):
     points = element_line(e)
     return (sum(x for x, _ in points) / len(points), sum(z for _, z in points) / len(points)) if points else None
 
+# The campsites within CAMPS_NEAR of the route: their outlines, which the game fills with tents, caravans and
+# mobile homes. The BD TOPO's in France; in Spain OpenStreetMap's, fetched once into the cache as its extras are.
+CAMPS_NEAR, CAMPS_PATH = 300.0, f"{cache}/osm-camps.json"
+def osm_camps():
+    if SRC.code == "fr": return []
+    if not os.path.exists(CAMPS_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        try: data = overpass(['nwr["tourism"~"^(camp_site|caravan_site)$"]'], around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no campsites this time")
+            return []
+        open(CAMPS_PATH, "wb").write(data)
+    rings = []
+    for e in json.load(open(CAMPS_PATH))["elements"]:
+        if e.get("type") == "way": rings.append(element_line(e))
+        elif e.get("type") == "relation":
+            rings += [[local(*SRC.project(p["lat"], p["lon"])) for p in m.get("geometry") or ()]
+                      for m in e.get("members", []) if m.get("role") == "outer"]
+    return [ring for ring in rings if len(ring) > 3 and math.dist(ring[0], ring[-1]) < 1.0]
+def polygon_area(ring): return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+campsites = [ring for ring in list(SRC.campsites()) + osm_camps()
+             if polygon_area(ring) >= 400.0 and any(route_distance(x, z, 13)[0] <= CAMPS_NEAR for x, z in densify(ring, 20.0))]
+print(f"campsites: {len(campsites)} near the route")
+
 # The route's bridges: their names, and whether each is of masonry arches. What OpenStreetMap says of a bridge (in
 # Spain its road says it, `bridge_said`; in France its bridges are fetched once into the cache, as its extras are, and
 # when it does not answer the route goes without and the next import asks again), or its name (a footbridge is a light
@@ -3109,6 +3142,8 @@ if any(roof >= 0 for roof in roofs): route["roofs"] = roofs
 # unknown (crates/world, Style::shape).
 if any(shape >= 0 for shape in shapes): route["roof_shapes"] = shapes
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
+# Campsites: their outlines (crates/world, `campsites`).
+if campsites: route["campsites"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in campsites]
 # Points of interest (crates/world, Poi): a kind, where, and the name of a café, a restaurant, a bar or a shop.
 if pois: route["pois"] = pois
 # Outdoor pools: their outlines (crates/world, `pools`).

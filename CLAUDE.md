@@ -150,7 +150,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's); its roof's colour is the
   PNOA's orthophotos', put right as in France. Railways in
-  service and cemeteries come from the BD TOPO (OpenStreetMap in Spain).
+  service and cemeteries come from the BD TOPO (OpenStreetMap in Spain),
+  and so do the campsites within 300 m (`campsites`; in Spain fetched
+  once, `osm-camps.json`).
   Within 60 m of the road in France, the trees are those the LiDAR HD
   saw (its height of what stands on the ground, a metre a pixel, in
   squares of 250 m in the cache's `lidar/`): a crown each, 4 m up at
@@ -773,7 +775,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   sleepers near the route, rails, the masts and wires of an electrified
   line (never on a road or a way), its bridges; where it crosses the
   route's road on the level, at the road's height, with the crossing's
-  boards and a St Andrew's cross on each side. `cemetery.rs` walls a
+  boards and a St Andrew's cross on each side. `camping.rs` fills a
+  campsite with its pitches, in rows along its longest side (a tent, a
+  family's tent, a caravan and its car, a camper van, a mobile home on
+  its deck), never on a house, a way, the water, a pool, the road nor
+  against a tree; fewer tents out of summer, none in winter.
+  `cemetery.rs` walls a
   cemetery, opens its gate towards the nearest road, puts a cross in its
   middle and graves in rows in those near the route.
   `lake.rs` is life on and by the water near the road (a body of water

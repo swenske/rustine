@@ -4957,6 +4957,7 @@ impl World {
             ("tunnels", tunnels.stone),
             ("railways", crate::railway::railways(route)),
             ("cemeteries", crate::cemetery::cemeteries(route)),
+            ("campsites", crate::camping::campsites(route, look.season)),
             ("walls", crate::wall::walls(route)),
             ("pools", crate::pool::pools(route)),
             ("pitches", crate::pitch::pitches(route)),

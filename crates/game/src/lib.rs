@@ -7,6 +7,7 @@
 pub mod api;
 pub mod args;
 pub mod bridge;
+pub mod camping;
 pub mod cemetery;
 pub mod clock;
 pub mod config;

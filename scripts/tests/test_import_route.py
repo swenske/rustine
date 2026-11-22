@@ -97,6 +97,12 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(ravine.get("style"), "arches")
         self.assertAlmostEqual(ravine["high"], village.RAVINE_DEEP, delta=3.0)
 
+    def test_a_campsite_near_the_road_is_kept(self):
+        [camp] = self.route["campsites"]
+        xs, zs = [x for x, _ in camp], [z for _, z in camp]
+        self.assertAlmostEqual(min(xs), village.CAMPSITE[0][0], delta=0.5)
+        self.assertAlmostEqual(max(zs), village.CAMPSITE[2][1], delta=0.5)
+
     def test_a_track_that_goes_out_and_back_goes_straight_on(self):
         written, log = imported(spur=True)
         route = json.loads(written)

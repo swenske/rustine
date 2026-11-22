@@ -856,6 +856,8 @@ struct File {
     /// The outlines of the cemeteries.
     #[serde(default)]
     cemeteries: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    campsites: Vec<Vec<[f32; 2]>>,
     /// What is known of each building's looks, building by building.
     #[serde(default)]
     styles: Vec<Vec<i32>>,
@@ -1107,6 +1109,9 @@ pub struct Route {
     pub railways: Vec<Railway>,
     /// The outlines of the cemeteries.
     pub cemeteries: Vec<Vec<[f32; 2]>>,
+    /// The campsites near the road: their outlines, which the game fills
+    /// with tents, caravans and mobile homes.
+    pub campsites: Vec<Vec<[f32; 2]>>,
     /// The points of interest by the road (those this build knows).
     pub pois: Vec<Poi>,
     /// The outlines of the outdoor pools.
@@ -1363,6 +1368,11 @@ impl Route {
                 .collect(),
             cemeteries: file
                 .cemeteries
+                .into_iter()
+                .filter(|ring| ring.len() >= 3)
+                .collect(),
+            campsites: file
+                .campsites
                 .into_iter()
                 .filter(|ring| ring.len() >= 3)
                 .collect(),
