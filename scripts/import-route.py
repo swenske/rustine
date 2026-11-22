@@ -1488,6 +1488,21 @@ for first, number in (stretches(decked) if any(decked) else []):
     bridges.append((at[0], at[-1]))
     for i, h in zip(at, heights): bridge_at[i] = h
     spans_said.append((at, span, clears, source, ends))
+ground_tiles = {}
+def lidar_ground_at(x, z):
+    """The LiDAR's ground at local (x, z), metres; None where it has not flown."""
+    side = SRC.LIDAR_M
+    e, n = x + E0, N0 - z
+    key = (int(e // side) * side, int(n // side) * side)
+    if key not in ground_tiles: ground_tiles[key] = SRC.lidar_ground(*key)
+    tile = ground_tiles[key]
+    if tile is None: return None
+    v = tile[(side - 1 - int(n - key[1])) * side + int(e - key[0])]
+    return v if v > -1000 else None
+def median_seen(values):
+    """The median of what was seen, if most of it was."""
+    seen = sorted(v for v in values if v is not None)
+    return seen[len(seen) // 2] if 2 * len(seen) > len(values) else None
 # The route's tunnels: where it was snapped onto a road the data put in a tunnel, as far as that tunnel goes along
 # the route. Where the ground stands TUNNEL_COVER or more over the line from the ground at one end to the ground at
 # the other, the road goes through on that line, under the hill left as it is (crates/world, Tunnel), and what
@@ -1508,6 +1523,66 @@ for n in sorted({r for r in along_road if r is not None and roads_known[r]["abov
         if abs(off) > len(along) + 15: continue      # the route by it again, elsewhere
         lo, hi = min(lo, off), max(hi, off)
     spans_in.append((r0 + lo, r0 + hi))
+
+# What the data do not say. Along a road of the BD TOPO, its own heights (measured along it, the bias of a metre or
+# two they may have against the relief taken out, the median of the difference over 200 m each way) are smooth where
+# the relief, which knows nothing of a tunnel and leaves a bridge out, is not: through a spur it goes up by many
+# metres and down again, over a gully down and up. Where it stands UNSAID_HUMP or more over the road's own line, and
+# the LiDAR's ground says so too where it has flown, the road goes through a tunnel there; where it lies UNSAID_DIP
+# or more under it, the LiDAR's too, and the surface model sees something at its level (the deck, or the trees over
+# the gully), the road is on a bridge, at its own heights. From where the relief leaves the road's line to where it
+# meets it again, UNSAID_LONGEST at most; and only where the road's own line is a road's, no steeper than
+# UNSAID_STEEPEST: heights of the data that leap up and down on flat ground are wrong, not a bridge.
+UNSAID_HUMP, UNSAID_DIP, UNSAID_LONGEST, UNSAID_MEETS, UNSAID_STEEPEST = TUNNEL_COVER, 5.0, 300.0, 1.5, 0.08
+def own_height(n, x, z):
+    """The height the data give road n at its point nearest (x, z); None where they give none."""
+    best = None
+    points = roads_known[n]["points"]
+    for a, b in zip(points, points[1:]):
+        if a[2] is None or b[2] is None: continue
+        d, px, pz = to_segment(x, z, a[:2], b[:2])
+        if best is None or d < best[0]:
+            t = math.dist(a[:2], (px, pz)) / (math.dist(a[:2], b[:2]) or 1.0)
+            best = (d, a[2] + (b[2] - a[2]) * t)
+    return best[1] if best is not None and best[0] < 8.0 else None
+measured = {n for n in set(along_road) - {None}
+            if roads_known[n]["above"] == 0 and any(p[2] is not None for p in roads_known[n]["points"])}
+unsaid_humps, unsaid_dips, expected = [], [], [None] * count_pts
+if measured:
+    relief = [sample(MNT, x, z) for x, z in pts]
+    own = [own_height(along_road[i], *pts[i]) if along_road[i] in measured and bridge_at[i] is None else None
+           for i in range(count_pts)]
+    apart = [relief[i] - own[i] if own[i] is not None else None for i in range(count_pts)]
+    for i in range(count_pts):
+        if own[i] is None: continue
+        around = sorted(v for v in (apart[wrap(i + j)] for j in range(-50, 51)) if v is not None)
+        if len(around) >= 20: expected[i] = own[i] + around[len(around) // 2]
+    off = [relief[i] - expected[i] if expected[i] is not None else 0.0 for i in range(count_pts)]
+    seen = lambda i: lidar_ground_at(*pts[i]) if hasattr(SRC, "lidar_ground") else None
+    for sign, least, found in ((1, UNSAID_HUMP, unsaid_humps), (-1, UNSAID_DIP, unsaid_dips)):
+        for first, number in stretches([sign * v >= least for v in off]):
+            core = [wrap(first + j) for j in range(number)]
+            lo, hi = first, first + number - 1
+            while (closed or lo > 0) and expected[wrap(lo - 1)] is not None and sign * off[wrap(lo - 1)] > UNSAID_MEETS and hi - lo < count_pts: lo -= 1
+            while (closed or hi < count_pts - 1) and expected[wrap(hi + 1)] is not None and sign * off[wrap(hi + 1)] > UNSAID_MEETS and hi - lo < count_pts: hi += 1
+            if (hi - lo) * step > UNSAID_LONGEST or any(expected[wrap(i)] is None for i in range(lo, hi + 1)): continue
+            line = [expected[wrap(i)] for i in range(lo - 3, hi + 4) if expected[wrap(i)] is not None]
+            if any(abs(b - a) > UNSAID_STEEPEST * 3 * step for a, b in zip(line, line[3:])): continue
+            lidar = median_seen([seen(i) for i in core])
+            if lidar is not None and sign * (lidar - max(expected[i] for i in core) * (sign > 0) - min(expected[i] for i in core) * (sign < 0)) < least / 2: continue
+            if sign < 0 and SURFACE:
+                def across(i):
+                    (a, b) = next(beside(i))
+                    l = math.dist(pts[a], pts[b]) or 1.0
+                    ux, uz = -(pts[b][1] - pts[a][1]) / l, (pts[b][0] - pts[a][0]) / l
+                    return max(sample(MNS, pts[i][0] + ux * o, pts[i][1] + uz * o) for o in (-1.5, 0.0, 1.5))
+                surface_seen = sorted(across(i) for i in core)
+                if surface_seen[len(surface_seen) // 2] < min(expected[i] for i in core) - 2.0: continue
+            found.append((lo, hi))
+    for lo, hi in unsaid_humps:
+        print(f"a tunnel the data do not say at km {wrap(lo) * step / 1000:.2f}, {(hi - lo) * step:.0f} m: the road's own heights under "
+              f"{max(off[wrap(i)] for i in range(lo, hi + 1)):.1f} m of the relief")
+    spans_in += unsaid_humps
 merged = []
 for first, last in sorted(spans_in):                 # pieces of one tunnel, a few metres apart at most, are one
     if merged and first <= merged[-1][1] + 6: merged[-1] = (merged[-1][0], max(merged[-1][1], last))
@@ -1527,6 +1602,17 @@ for first, last in merged:
         continue
     tunnels.append((at, ends, over))
     for i in at: tube[i] = True
+for lo, hi in unsaid_dips:
+    # A bridge the data do not say, at the road's own heights, as the data's are held up (`bridge.rs` of crates/game).
+    at = [wrap(i) for i in range(lo, hi + 1)]
+    if any(tube[i] or bridge_at[i] is not None for i in at): continue
+    deck = [expected[i] for i in at]
+    clears = max(deck[j] - sample(MNT, *pts[i]) for j, i in enumerate(at))
+    span = (len(at) - 1) * step
+    print(f"a bridge the data do not say at km {at[0] * step / 1000:.2f}, {span:.0f} m: the road's own heights {clears:.1f} m over the relief")
+    bridges.append((at[0], at[-1]))
+    for i, h in zip(at, deck): bridge_at[i] = h; decked[i] = True
+    spans_said.append((at, span, clears, "road's own heights", (deck[0], deck[-1])))
 # Heights: the terrain's, smoothed, as a road is, twice over some forty metres each way: a road has no kinks. Over
 # a bridge, from the bank at one end to the bank at the other, as if the road went on along the banks; through a
 # tunnel, from the ground at one end to the ground at the other.
@@ -1705,21 +1791,6 @@ def close_to_the_route(metres, across, down):
 # BANK_BLEND, and is not benched beyond. Where the LiDAR has not flown, the road is benched as ever.
 CUT_RISE, CUT_LONG, CUT_DEEPEST = 1.0, 30.0, 8.0
 BANK_FLAT, BANK_BLEND = ROAD_HALF + SHOULDER + 1.0, ROAD_HALF + 10.0
-ground_tiles = {}
-def lidar_ground_at(x, z):
-    """The LiDAR's ground at local (x, z), metres; None where it has not flown."""
-    side = SRC.LIDAR_M
-    e, n = x + E0, N0 - z
-    key = (int(e // side) * side, int(n // side) * side)
-    if key not in ground_tiles: ground_tiles[key] = SRC.lidar_ground(*key)
-    tile = ground_tiles[key]
-    if tile is None: return None
-    v = tile[(side - 1 - int(n - key[1])) * side + int(e - key[0])]
-    return v if v > -1000 else None
-def median_seen(values):
-    """The median of what was seen, if most of it was."""
-    seen = sorted(v for v in values if v is not None)
-    return seen[len(seen) // 2] if 2 * len(seen) > len(values) else None
 def banks():
     """Side of the road (1 or -1, as off_the_line says) -> the route's points with a bank on it."""
     banked = {1: set(), -1: set()}
@@ -1784,6 +1855,23 @@ def over_a_tunnel(x, z, beyond):
     """How high the ground has to be at least at (x, z) to cover a tunnel, metres; None away from any."""
     d, k, _, _, _ = off_the_line(x, z, 2, ground=False)
     return ys[k] + TUNNEL_OVER if k >= 0 and tube[k] and d < TUNNEL_BESIDE + beyond else None
+# Before a tunnel's mouth, its cutting: as wide as its portal, the ground no higher than the road for TUNNEL_FLOOR
+# metres, rising beyond at one in one.
+TUNNEL_FLOOR = 12.0
+mouths = []                                          # (its first point, the way into it)
+for at, _, _ in tunnels:
+    for first, second in ((at[0], at[1]), (at[-1], at[-2])):
+        dx, dz = pts[second][0] - pts[first][0], pts[second][1] - pts[first][1]
+        l = math.hypot(dx, dz) or 1.0
+        mouths.append((first, dx / l, dz / l))
+def before_a_mouth(x, z):
+    """How high the ground may be at most at (x, z), in the cutting before a tunnel's mouth; None elsewhere."""
+    for q, ux, uz in mouths:
+        along = (x - pts[q][0]) * ux + (z - pts[q][1]) * uz
+        across = abs((x - pts[q][0]) * -uz + (z - pts[q][1]) * ux)
+        if -TUNNEL_FLOOR <= along <= 0.0 and across <= TUNNEL_BESIDE + 6.0:
+            return ys[q] - 0.12 + max(0.0, across - TUNNEL_BESIDE)
+    return None
 raised, covering = 0, set()                         # nodes over a tunnel, which nothing lowers again
 for j, i in (close_to_the_route(TUNNEL_BESIDE + CELL, NX + 1, NZ + 1) if tunnels else []):
     least = over_a_tunnel(X0 + i * CELL, Z0 + j * CELL, CELL)
@@ -2867,8 +2955,9 @@ def fine_ground():
                 d, k = route_distance(x, z, 2)
                 if k >= 0 and d < MOVED_FAR: value += moved[k] * min(max((MOVED_FAR - d) / (MOVED_FAR - MOVED_NEAR), 0.0), 1.0)
             if tunnels:
-                least = over_a_tunnel(x, z, FINE_EVERY)
+                least, most = over_a_tunnel(x, z, FINE_EVERY), before_a_mouth(x, z)
                 if least is not None: value = max(value, least - BASE)
+                elif most is not None: value = min(value, most - BASE)
         lattice[(I, J)] = value
         return value
     return steps, at

@@ -76,7 +76,16 @@ pub struct Light {
     bokeh: bool,
     /// So much more light than the hour's: the photo mode's exposure.
     more_light: f32,
+    /// The sky's light that fills the shadows and the haze's, as the hour
+    /// has them; and how far into a tunnel the camera is, which shuts
+    /// them out (`shade`).
+    ambient: f32,
+    haze_light: f32,
+    dark: f32,
 }
+
+/// How much of the sky's light a tunnel shuts out, well inside it.
+const TUNNEL_SHUTS: f32 = 0.92;
 
 impl Light {
     pub fn new() -> Self {
@@ -122,7 +131,28 @@ impl Light {
             shafts: false,
             bokeh: false,
             more_light: 1.0,
+            ambient: 0.0,
+            haze_light: 0.0,
+            dark: 0.0,
         }
+    }
+
+    /// In a tunnel, `dark` of the way in (0 outside, 1 well inside): the
+    /// sky's light no longer fills its shadows, nor lights its haze; the
+    /// sun still lights the world outside, seen through its mouths.
+    pub fn shade(&mut self, dark: f32) {
+        if (dark - self.dark).abs() < 0.002 {
+            return;
+        }
+        self.dark = dark;
+        self.shaded();
+    }
+
+    fn shaded(&mut self) {
+        self.environment
+            .set_ambient_light_energy(self.ambient * (1.0 - TUNNEL_SHUTS * self.dark));
+        self.environment
+            .set_fog_light_energy(self.haze_light * (1.0 - self.dark));
     }
 
     /// What of the picture is the light's: the glow, the darkened
@@ -226,8 +256,7 @@ impl Light {
             .set_param(Param::ENERGY, daylight.illuminance * day() / PI);
         self.environment
             .set_ambient_light_color(srgb(daylight.ambient_color));
-        self.environment
-            .set_ambient_light_energy(daylight.ambient * day());
+        self.ambient = daylight.ambient * day();
         self.exposure
             .set_exposure_multiplier(opens(daylight) * self.more_light);
         // Painted, not lit: as bright whatever the camera does.
@@ -242,7 +271,8 @@ impl Light {
         self.environment.set_fog_depth_begin(haze.0);
         self.environment.set_fog_depth_end(haze.1);
         self.environment.set_fog_light_color(srgb(daylight.horizon));
-        self.environment.set_fog_light_energy(dim);
+        self.haze_light = dim;
+        self.shaded();
         // The haze glows towards the sun, by day.
         self.environment
             .set_fog_sun_scatter(0.35 * (1.0 - daylight.night));

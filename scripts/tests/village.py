@@ -50,7 +50,10 @@ between banks two metres high at the east end, as the LiDAR's metre pixels see i
 metres high, which the road goes under (the relief has the embankment over it, the data the railway on the ground).
 `build(directory, tunnel=True)` is the first village with a ridge fifteen metres high across its east end, which
 its single lane goes through in a tunnel of 56 m (whose heights the data do not know); the single track and a
-road cross the ridge over it.
+road cross the ridge over it. `build(directory, unsaid=True)` is the first village whose single lane goes through a
+spur fourteen metres high and over a gully twelve metres deep that the data say nothing of: their road runs on at
+its own heights, smoothly, which the relief and the LiDAR do not (the surface model sees the bridge's deck over the
+gully); and whose street's heights in the data leap fifteen metres up and down on flat ground, as data sometimes do.
 """
 import array, ast, json, math, os, struct
 
@@ -111,6 +114,33 @@ EMBANKMENT = 3.5                    # how high the single track's embankment is,
 
 RIDGE_X, RIDGE_HALF, RIDGE_HIGH = 328.0, 38.0, 15.0     # the fifth village's ridge, from north to south
 TUNNEL = (300, 356)                                     # where its single lane goes through it, x
+
+
+SPUR = (135.0, 25.0, 14.0)            # the sixth village's spur and gully across its single lane: x, half width, height
+GULLY = (230.0, 16.0, 12.0)
+
+
+WRONG = (-20.0, 15.0, 15.0)             # where the sixth village's street has heights the data got wrong: x, half width, how much
+
+
+def wrong(x):
+    """How much higher than the street the data say it is at x, in the sixth village."""
+    middle, half, high = WRONG
+    return high * math.cos(math.pi / 2 * (x - middle) / half) ** 2 if abs(x - middle) < half else 0.0
+
+
+def deck_seen(x, z):
+    """Whether the surface model sees the sixth village's unsaid bridge at (x, z): over the gully, on the road."""
+    middle, half, _ = GULLY
+    return abs(x - middle) < half and abs(z - road_z(x)) < 3.0
+
+
+def unsaid(x, z):
+    """How much higher (the spur) or lower (the gully) than the land the sixth village is at (x, z)."""
+    out = 0.0
+    for (middle, half, high), sign in ((SPUR, 1.0), (GULLY, -1.0)):
+        if abs(x - middle) < half: out += sign * high * math.cos(math.pi / 2 * (x - middle) / half) ** 2
+    return out
 
 
 def ridge(x, z):
@@ -346,11 +376,16 @@ def looks(n):
             "altitude_minimale_toit": gutter, "altitude_maximale_toit": round(gutter + rise, 1)}
 
 
-def layers(motorway=False, roundabout=False, tunnel=False):
+def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
     roads = [road for road in ROADS if not (tunnel and road[0] == "single beyond")] + (THROUGH_THE_RIDGE if tunnel else [])
+    if unsaid_:
+        # The street with its heights wrong, every five metres.
+        roads = [(name, nature, along_the_road(-135, 100, 5) if name == "village" else points, properties)
+                 for name, nature, points, properties in roads]
+    said = lambda name, x, z: HEIGHTS.get(name, round(ground(x, z) + (wrong(x) if unsaid_ and name == "village" else 0.0), 2))
     return {
         "route": [feature({"nature": nature, "etat_de_l_objet": "En service", "position_par_rapport_au_sol": "0", **properties},
-                          "LineString", [lambert(x, z) + [HEIGHTS.get(name, round(ground(x, z), 2))] for x, z in points])
+                          "LineString", [lambert(x, z) + [said(name, x, z)] for x, z in points])
                   for name, nature, points, properties in roads + (MOTORWAY if motorway else []) + (RING if roundabout else [])],
         "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height, **looks(n)}, ring)
                      for n, (ring, nature, usage, height) in enumerate(BUILDINGS)],
@@ -421,11 +456,13 @@ def orthophoto(e, n):
     return head + struct.pack("<I", 0) + bytes(pixels)
 
 
-def build(directory, motorway=False, spur=False, sunken=False, embankment_=False, roundabout=False, tunnel=False):
+def build(directory, motorway=False, spur=False, sunken=False, embankment_=False, roundabout=False, tunnel=False,
+          unsaid_=False):
     """Writes the track and the cache into `directory`; returns (gpx, cache). With `motorway`, the other village;
     with `spur`, the track goes out and back on itself once; with `sunken`, the single lane runs in a sunken lane;
     with `embankment_`, the single track runs on an embankment; with `roundabout`, a roundabout stands north of the
-    village's road; with `tunnel`, the single lane goes through a ridge in a tunnel."""
+    village's road; with `tunnel`, the single lane goes through a ridge in a tunnel; with `unsaid_`, through a spur
+    and over a gully the data say nothing of."""
     cache = os.path.join(directory, "cache")
     os.makedirs(cache, exist_ok=True)
     w, h = 2 * HALF_X // RES, 2 * HALF_Z // RES
@@ -433,13 +470,14 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         with open(os.path.join(cache, name), mode) as out: out.write(data)
     write("dem.json", json.dumps({"bbox": [E0 - HALF_X, N0 - HALF_Z, E0 + HALF_X, N0 + HALF_Z], "w": w, "h": h, "res": RES}))
     def land(x, z):
-        return ground(x, z) - (lane(x, z) if sunken else 0.0) + (embankment(x, z) if embankment_ else 0.0) + (ridge(x, z) if tunnel else 0.0)
+        return (ground(x, z) - (lane(x, z) if sunken else 0.0) + (embankment(x, z) if embankment_ else 0.0)
+                + (ridge(x, z) if tunnel else 0.0) + (unsaid(x, z) if unsaid_ else 0.0))
     mnt, mns = array.array("f"), array.array("f")
     for r in range(h):
         z = -HALF_Z + (r + 0.5) * RES
         for c in range(w):
             x = -HALF_X + (c + 0.5) * RES
-            mnt.append(land(x, z)); mns.append(land(x, z) + canopy(x, z))
+            mnt.append(land(x, z)); mns.append(max(land(x, z) + canopy(x, z), ground(x, z) if unsaid_ and deck_seen(x, z) else -1e9))
     write("mnt.bil", mnt.tobytes(), "wb")
     write("mns.bil", mns.tobytes(), "wb")
     # The LiDAR's squares of 250 m, a metre a pixel: what the surface model has, from one of its pixels to the
@@ -481,7 +519,7 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
                     x = e + c + 0.5 - E0
                     ground_seen.append(round(land(x, z), 2) if abs(x) < HALF_X and abs(z) < HALF_Z else -9999.0)
             write(os.path.join("lidar", f"mnt-{e}_{n}.bil"), ground_seen.tobytes(), "wb")
-    for name, features in layers(motorway, roundabout, tunnel).items(): write(f"{name}.json", json.dumps(features))
+    for name, features in layers(motorway, roundabout, tunnel, unsaid_).items(): write(f"{name}.json", json.dumps(features))
     os.makedirs(os.path.join(cache, "ortho"), exist_ok=True)
     for e, n in orthophoto_squares():
         with open(os.path.join(cache, "ortho", f"{e}_{n}.tif"), "wb") as out: out.write(orthophoto(e, n))

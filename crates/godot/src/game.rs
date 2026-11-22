@@ -182,6 +182,9 @@ pub struct RustineGame {
     ride_weather: Option<Weather>,
     ride_look: Look,
     fallen: f32,
+    /// How far into a tunnel the camera is, as eyes take it: 0 outside, 1
+    /// well inside (`tunnel::under`, eased).
+    tunnel_dark: f32,
     /// What the cars' lamps glow with.
     car_lamps: Option<[(Gd<StandardMaterial3D>, f32); 2]>,
     /// Seconds since the light and the sky were last made the hour's.
@@ -316,6 +319,7 @@ impl INode3D for RustineGame {
             ride_weather: None,
             ride_look: Look::default(),
             fallen: 0.0,
+            tunnel_dark: 0.0,
             car_lamps: None,
             since_painted: 0.0,
             devices: Devices::default(),
@@ -1066,6 +1070,16 @@ impl INode3D for RustineGame {
                 world_dt,
             );
         }
+        // In a tunnel, dark as at night, as the eyes get used to it.
+        let in_tunnel = route
+            .as_ref()
+            .zip(self.eye)
+            .is_some_and(|(route, eye)| rustine_game::tunnel::under(route, eye));
+        let target = if in_tunnel { 1.0 } else { 0.0 };
+        self.tunnel_dark += (target - self.tunnel_dark) * (1.0 - (-2.5 * dt).exp());
+        if let Some(light) = &mut self.light {
+            light.shade(self.tunnel_dark);
+        }
         // The light and the sky, the hour's, twice a second.
         self.since_painted += dt;
         if self.since_painted >= PAINT_EVERY_S {
@@ -1132,6 +1146,7 @@ impl INode3D for RustineGame {
             let lighting = Lighting::now(
                 &self.clock.daylight(),
                 conditions.grey,
+                self.tunnel_dark,
                 self.course
                     .as_ref()
                     .and_then(|course| course.drawn.nightscape.as_ref()),

@@ -80,7 +80,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `off_the_line`, crates/world's `Line`): no bench, verge, bank or fine
   ground moved to the road, no tree, house, way or stream moved or cut
   over it, no street, no crossing on the level, no sign in it
-  (`build(tunnel=True)`, kept as `village-tunnel.route.json`). A
+  (`build(tunnel=True)`, kept as `village-tunnel.route.json`); before
+  each mouth, its cutting, the ground no higher than the road for 12 m
+  as wide as its portal. What the
+  data do not say: a road of the BD TOPO has its own heights, smooth
+  (their bias against the relief taken out), where the relief, which
+  knows nothing of a tunnel and leaves a bridge out, rises and falls;
+  where it stands 8 m or more over them, the LiDAR's ground agreeing,
+  the road goes through a tunnel, where it lies 5 m or more under them
+  and the surface model sees something at their level, over a bridge at
+  those heights, 300 m long at most; never where the data's heights
+  leap (steeper than 8 %: they are wrong there, not a bridge)
+  (`build(unsaid_=True)`). A
   motorway never crosses a road on the level: where the route meets one
   (`Type autoroutier`, OSM's `motorway`; not their slip roads, which
   meet roundabouts on the level) that is neither in a tunnel nor on a
@@ -730,8 +741,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   cannot go both over the bore and down to the road in front of it, so
   the few triangles that would climb across the mouth are left out
   (`Mouth::opens`) and the portal's block, with an apron at the road's
-  level, stands where they were. No rain nor snow falls in it
-  (`tunnel::under`), and nothing by the road is placed in it.
+  level, stands where they were; its top follows the ground, column by
+  column, and its back is open on the bore as its face is. In it, dark
+  as at night as the eyes get used to it: the sky's light shut out of
+  its shadows and its haze (crates/godot's `light.rs`, `shade`), the
+  bike's lamps and its own lamps' lights on (`night::Lighting`, `dark`).
+  No rain nor snow falls in it (`tunnel::under`), and nothing by the
+  road is placed in it.
   `railway.rs` lays a
   railway on a profile of its own (gentler than a road's): ballast,
   sleepers near the route, rails, the masts and wires of an electrified

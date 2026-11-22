@@ -71,6 +71,9 @@ const BIKE_FRONT_LM: f32 = 600_000.0;
 const BIKE_REAR_LM: f32 = 1_500.0;
 const BRAKING_LM: f32 = 6_000.0;
 
+/// How much stronger the lights shine in a tunnel by day than at night.
+const TUNNEL_BY_DAY: f32 = 2.0;
+
 /// Where a car's headlights shine from, in its own frame: a game shell
 /// moves a car's place by as much as its own are elsewhere
 /// (`vehicles::Vehicle::headlight`).
@@ -78,8 +81,11 @@ pub const HEADLIGHTS_FROM: Vec3 = Vec3::new(0.0, 0.66, -2.2);
 
 /// What lights the night this frame.
 pub struct Lighting {
-    /// From 0, by day, to 1, at full night.
+    /// From 0, by day, to 1, at full night (or deep in a tunnel).
     strength: f32,
+    /// How much stronger than at night the lights shine: in a tunnel by
+    /// day, under a camera that has not opened up for the night.
+    boost: f32,
     lamps: Vec<Vec3>,
     windows: Vec<Vec3>,
     fire: Option<Vec3>,
@@ -99,13 +105,16 @@ fn forward(at: &Affine3A) -> Vec3 {
 
 impl Lighting {
     /// At this `hour`, under a sky this `grey` (`weather::Conditions`),
-    /// on a route that has its `nightscape` (none on the track), for a
-    /// bike placed `bike` that brakes or not, among `cars` (where each
-    /// is, and whether it is to be seen) and the `torches` lit (where
-    /// each shines from, its walker's way).
+    /// `dark` of the way into a tunnel (0 outside it, 1 well inside), on
+    /// a route that has its `nightscape` (none on the track), for a bike
+    /// placed `bike` that brakes or not, among `cars` (where each is, and
+    /// whether it is to be seen) and the `torches` lit (where each shines
+    /// from, its walker's way).
+    #[allow(clippy::too_many_arguments)]
     pub fn now(
         daylight: &Daylight,
         grey: f32,
+        dark: f32,
         nightscape: Option<&Nightscape>,
         bike: Affine3A,
         braking: bool,
@@ -115,7 +124,11 @@ impl Lighting {
         // As the lamps come on (`daylight::light_up`), and growing stronger
         // as it gets dark.
         let night = (daylight.night + 0.3 * grey).min(1.0);
-        let strength = ((night - EVENING) / 0.35).clamp(0.0, 1.0);
+        let by_night = ((night - EVENING) / 0.35).clamp(0.0, 1.0);
+        // In a tunnel, the bike's lamps come on and its lamps light it, as
+        // at night; by day, a camera set for the day sees them fainter.
+        let strength = by_night.max(dark);
+        let boost = 1.0 + TUNNEL_BY_DAY * (dark - by_night).max(0.0);
         let ahead = bike.transform_point3(Vec3::new(0.0, 0.0, -20.0));
         let (lamps, windows) = match nightscape {
             Some(scape) if strength > 0.0 => (
@@ -172,6 +185,7 @@ impl Lighting {
         };
         Self {
             strength,
+            boost,
             lamps,
             windows,
             fire,
@@ -223,7 +237,7 @@ impl Lighting {
                 },
             )),
         }?;
-        Some((at, look, lumens * self.strength))
+        Some((at, look, lumens * self.strength * self.boost))
     }
 }
 
@@ -254,13 +268,63 @@ mod tests {
             Vec3::new(10.0, 1.0, -20.0),
         );
         let bike = Affine3A::IDENTITY;
-        let lit = Lighting::now(&Daylight::at(1.0), 0.0, None, bike, false, &[], &[walker]);
+        let lit = Lighting::now(
+            &Daylight::at(1.0),
+            0.0,
+            0.0,
+            None,
+            bike,
+            false,
+            &[],
+            &[walker],
+        );
         let (at, look, lumens) = lit.wanted(Shines::Torch(0)).unwrap();
         assert_eq!(at, Vec3::new(10.0, 1.0, -20.0));
         assert!(look.y < 0.0 && lumens > 0.0);
         assert!(look.dot(forward(&walker)) > 0.8);
         assert!(lit.wanted(Shines::Torch(1)).is_none());
-        let day = Lighting::now(&Daylight::at(13.0), 0.0, None, bike, false, &[], &[walker]);
+        let day = Lighting::now(
+            &Daylight::at(13.0),
+            0.0,
+            0.0,
+            None,
+            bike,
+            false,
+            &[],
+            &[walker],
+        );
         assert!(day.wanted(Shines::Torch(0)).is_none());
+    }
+
+    #[test]
+    fn in_a_tunnel_by_day_the_lamps_light_as_at_night() {
+        let scape = Nightscape {
+            lamps: vec![Vec3::new(0.0, 5.0, -20.0)],
+            windows: Vec::new(),
+            fires: Vec::new(),
+        };
+        let bike = Affine3A::IDENTITY;
+        let noon = Daylight::at(13.0);
+        let outside = Lighting::now(&noon, 0.0, 0.0, Some(&scape), bike, false, &[], &[]);
+        assert!(outside.wanted(Shines::BikeFront).is_none());
+        assert!(outside.wanted(Shines::StreetLamp(0)).is_none());
+        let inside = Lighting::now(&noon, 0.0, 1.0, Some(&scape), bike, false, &[], &[]);
+        let night = Lighting::now(
+            &Daylight::at(1.0),
+            0.0,
+            0.0,
+            Some(&scape),
+            bike,
+            false,
+            &[],
+            &[],
+        );
+        for shines in [Shines::BikeFront, Shines::StreetLamp(0)] {
+            let (by_day, by_night) = (
+                inside.wanted(shines).unwrap().2,
+                night.wanted(shines).unwrap().2,
+            );
+            assert!(by_day > by_night, "{by_day} {by_night}");
+        }
     }
 }

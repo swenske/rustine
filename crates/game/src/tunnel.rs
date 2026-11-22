@@ -21,9 +21,9 @@ use crate::route::{brighten, chance, grass_of, heading};
 /// The stone of the walls and the vault, the portals', their arch and
 /// coping, and the soot of the old trains along the crown.
 const LINING: u32 = 0x6c675f;
-const PORTAL: u32 = 0x9a8e79;
-const ARCH: u32 = 0xb4a78e;
-const COPING: u32 = 0x8a7f6c;
+const PORTAL: u32 = 0x8a7863;
+const ARCH: u32 = 0xab977b;
+const COPING: u32 = 0x6d604f;
 const SOOT: u32 = 0x45423d;
 /// What the lamps glow with (the world's glowing material tints it).
 const LAMP: u32 = 0xfff1d6;
@@ -239,54 +239,96 @@ pub fn tunnels(route: &Route) -> Tunnels {
 }
 
 /// A tunnel's portal: a face of stone across the road with the bore's
-/// arch in it, a ring of lighter stones round the arch and a coping on
-/// top; behind it, a block as high as the ground it stands in for, grown
-/// over on top; in front, an apron at the road's level.
+/// arch in it, a ring of lighter stones round the arch and a coping along
+/// its top; behind it, a block as high as the ground it stands in for,
+/// column by column, so that it sits in the hillside, grown over on top;
+/// in front, an apron at the road's level.
 fn portal(route: &Route, mouth: &Mouth, m: &mut FlatMesh) {
     let (deep, side) = mouth.block();
-    // As high as the highest ground it stands in for, and over the vault.
-    let mut top = TUNNEL_CROWN_M + TUNNEL_LINING_M + 0.8;
-    let steps = (side * 4.0).ceil() as i32;
-    for a in -steps..=steps {
-        for b in 0..=(deep * 4.0).ceil() as i32 {
-            let p = mouth.point(a as f32 / 4.0, 0.0, b as f32 / 4.0);
-            top = top.max(route.grid.height(p.x, p.z) - mouth.at.y + PORTAL_OVER_M);
+    let spread = mouth.spread();
+    let least = TUNNEL_CROWN_M + TUNNEL_LINING_M + 0.8;
+    // How high it stands at so far across, over the road: over the
+    // highest ground it stands in for there, a square's width either side.
+    let top_at = |across: f32| {
+        let mut top = least;
+        let mut a = (across - spread).max(-side);
+        while a <= (across + spread).min(side) {
+            let mut b = 0.0;
+            while b <= deep {
+                let p = mouth.point(a, 0.0, b);
+                top = top.max(route.grid.height(p.x, p.z) - mouth.at.y + PORTAL_OVER_M);
+                b += 0.5;
+            }
+            a += 0.5;
         }
-    }
+        top
+    };
     let (stone, arch, coping) = (rgb(PORTAL), rgb(ARCH), rgb(COPING));
     let grass = rgb(grass_of(route.climate));
     let out = Vec3::new(-mouth.into.x, 0.0, -mouth.into.y);
     let foot = -0.4;
     let section = section(mouth.half);
-    // The face, either side of the arch, then over it piece by piece.
-    let pillar = |m: &mut FlatMesh, from: f32, to: f32| {
+    // The face's columns, across: where it stands on the ground beside the
+    // arch, and where the arch is under it.
+    let mut columns: Vec<(f32, f32)> = Vec::new();
+    let pillar = |from: f32, to: f32, columns: &mut Vec<(f32, f32)>| {
+        let steps = ((to - from) / 0.5).ceil().max(1.0) as usize;
+        for n in 0..=steps {
+            columns.push((from + (to - from) * n as f32 / steps as f32, foot));
+        }
+    };
+    pillar(-side, -mouth.half, &mut columns);
+    columns.extend(section[1..section.len() - 1].iter().map(|v| (v.x, v.y)));
+    pillar(mouth.half, side, &mut columns);
+    let tops: Vec<f32> = columns.iter().map(|&(u, _)| top_at(u)).collect();
+    for k in 0..columns.len() - 1 {
+        let ((u0, b0), (u1, b1), (t0, t1)) = (columns[k], columns[k + 1], (tops[k], tops[k + 1]));
+        if (u1 - u0).abs() < 1e-3 {
+            continue;
+        }
         m.quad_facing(
-            mouth.point(from, foot, 0.0),
-            mouth.point(to, foot, 0.0),
-            mouth.point(to, top, 0.0),
-            mouth.point(from, top, 0.0),
+            mouth.point(u0, b0, 0.0),
+            mouth.point(u1, b1, 0.0),
+            mouth.point(u1, t1, 0.0),
+            mouth.point(u0, t0, 0.0),
             out,
             stone,
         );
-    };
-    pillar(m, -side, -mouth.half);
-    pillar(m, mouth.half, side);
+        // The coping, along its top.
+        m.quad_facing(
+            mouth.point(u0, t0 - 0.1, -0.12),
+            mouth.point(u1, t1 - 0.1, -0.12),
+            mouth.point(u1, t1 + 0.2, -0.12),
+            mouth.point(u0, t0 + 0.2, -0.12),
+            out,
+            coping,
+        );
+        // Its top, grown over, and its back, open on the bore as its face
+        // is: the way out of the tunnel goes through it.
+        m.quad_facing(
+            mouth.point(u0, t0, 0.0),
+            mouth.point(u1, t1, 0.0),
+            mouth.point(u1, t1, deep),
+            mouth.point(u0, t0, deep),
+            Vec3::Y,
+            grass,
+        );
+        m.quad_facing(
+            mouth.point(u0, b0, deep),
+            mouth.point(u1, b1, deep),
+            mouth.point(u1, t1, deep),
+            mouth.point(u0, t0, deep),
+            -out,
+            stone,
+        );
+    }
+    // The ring of the arch, a little proud of the face.
+    let centre = Vec2::new(0.0, (TUNNEL_CROWN_M - mouth.half).max(1.5));
+    let ring =
+        |v: Vec2| centre + (v - centre).normalize_or(Vec2::Y) * ((v - centre).length() + 0.55);
     for pair in section[1..section.len() - 1].windows(2) {
         let (p, q) = (pair[0], pair[1]);
-        m.quad_facing(
-            mouth.point(p.x, p.y, 0.0),
-            mouth.point(q.x, q.y, 0.0),
-            mouth.point(q.x, top, 0.0),
-            mouth.point(p.x, top, 0.0),
-            out,
-            stone,
-        );
-        // The ring of the arch, a little proud of the face.
-        let ring = |v: Vec2, by: f32| {
-            let centre = Vec2::new(0.0, (TUNNEL_CROWN_M - mouth.half).max(1.5));
-            centre + (v - centre).normalize_or(Vec2::Y) * ((v - centre).length() + by)
-        };
-        let (pp, qq) = (ring(p, 0.55), ring(q, 0.55));
+        let (pp, qq) = (ring(p), ring(q));
         m.quad_facing(
             mouth.point(p.x, p.y, -0.06),
             mouth.point(q.x, q.y, -0.06),
@@ -296,16 +338,8 @@ fn portal(route: &Route, mouth: &Mouth, m: &mut FlatMesh) {
             arch,
         );
     }
-    // The coping along the top.
-    let turn = Quat::from_rotation_arc(Vec3::X, Vec3::new(mouth.across.x, 0.0, mouth.across.y));
-    m.cuboid(
-        mouth.point(0.0, top + 0.12, -0.1),
-        Vec3::new(side + 0.15, 0.14, 0.3),
-        turn,
-        coping,
-    );
-    // The block's sides, its top grown over, and its back.
-    for sign in [-1.0f32, 1.0] {
+    // The block's sides.
+    for (sign, top) in [(-1.0f32, tops[0]), (1.0, tops[tops.len() - 1])] {
         let x = side * sign;
         m.quad_facing(
             mouth.point(x, foot, 0.0),
@@ -316,22 +350,6 @@ fn portal(route: &Route, mouth: &Mouth, m: &mut FlatMesh) {
             stone,
         );
     }
-    m.quad_facing(
-        mouth.point(-side, top, 0.0),
-        mouth.point(side, top, 0.0),
-        mouth.point(side, top, deep),
-        mouth.point(-side, top, deep),
-        Vec3::Y,
-        grass,
-    );
-    m.quad_facing(
-        mouth.point(-side, foot, deep),
-        mouth.point(side, foot, deep),
-        mouth.point(side, top, deep),
-        mouth.point(-side, top, deep),
-        -out,
-        stone,
-    );
     // The apron, just under the road and its walkways.
     m.quad_facing(
         mouth.point(-side, -0.05, -deep),
@@ -437,6 +455,29 @@ mod tests {
             let (deep, side) = mouth.block();
             let (reach, half) = mouth.hole();
             assert!(deep >= reach + mouth.spread() && side >= half + mouth.spread());
+        }
+    }
+
+    #[test]
+    fn the_way_through_a_portal_is_open_both_ways() {
+        // From the middle of the bore, nothing of either portal stands
+        // across the road between the walkways, under the vault's crown.
+        let route = through_a_ridge();
+        let mut stone = FlatMesh::new();
+        for mouth in mouths(&route) {
+            portal(&route, &mouth, &mut stone);
+        }
+        for mouth in mouths(&route) {
+            for ([a, b, c], _) in stone.faces() {
+                let middle = (a + b + c) / 3.0;
+                let (along, across) = mouth.local(middle.x, middle.z);
+                let up = middle.y - mouth.at.y;
+                let inside = (0.05..8.0).contains(&along)
+                    && across.abs() < mouth.half - 0.3
+                    && up > 0.2
+                    && up < 2.5;
+                assert!(!inside, "a face across the bore at {middle}");
+            }
         }
     }
 

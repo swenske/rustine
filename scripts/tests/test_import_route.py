@@ -30,13 +30,14 @@ BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
 ROAD_HALF = 2.75
 
 
-def imported(motorway=False, spur=False, sunken=False, embankment=False, roundabout=False, tunnel=False):
+def imported(motorway=False, spur=False, sunken=False, embankment=False, roundabout=False, tunnel=False, unsaid=False):
     """The village's route as the importer writes it now: the bytes of the file, and what it printed. With
     `motorway`, the other village's; with `spur`, from a track that goes out and back on itself once; with
     `sunken`, the village whose single lane is a sunken lane; with `roundabout`, with a roundabout by it; with
-    `tunnel`, the village whose single lane goes through a ridge in a tunnel."""
+    `tunnel`, the village whose single lane goes through a ridge in a tunnel; with `unsaid`, through a spur and over
+    a gully the data say nothing of."""
     with tempfile.TemporaryDirectory() as directory:
-        gpx, cache = village.build(directory, motorway, spur, sunken, embankment, roundabout, tunnel)
+        gpx, cache = village.build(directory, motorway, spur, sunken, embankment, roundabout, tunnel, unsaid)
         out = os.path.join(directory, "village.route.json")
         run = subprocess.run([sys.executable, village.IMPORTER, gpx, out, cache], capture_output=True, text=True)
         if run.returncode != 0:
@@ -660,6 +661,40 @@ class ThroughATunnel(unittest.TestCase):
         line, gold = self.route["line"], golden["line"]
         for k in range(0, self.inside[0] - 40):
             self.assertAlmostEqual(line[k][2] + self.route["base"], gold[k][2] + golden["base"], delta=0.05)
+
+
+class WhatTheDataDoNotSay(unittest.TestCase):
+    """The village whose single lane goes through a spur and over a gully the data say nothing of: their road keeps
+    its own heights, smoothly, where the relief (and the LiDAR) rise fourteen metres and fall twelve. The road goes
+    through the one in a tunnel and over the other on a bridge, at its own heights."""
+    @classmethod
+    def setUpClass(cls):
+        written, cls.log = imported(unsaid=True)
+        cls.route = json.loads(written)
+
+    def test_the_road_keeps_its_own_heights(self):
+        self.assertRegex(self.log, r"a tunnel the data do not say at km 0\.5\d, [34]\d m: the road's own heights under 1\d\.\d m of the relief")
+        self.assertRegex(self.log, r"a bridge the data do not say at km 0\.[56]\d, [23]\d m: the road's own heights 1\d\.\d m over the relief")
+        line, base = self.route["line"], self.route["base"]
+        for x, z, y in line:
+            for middle, half, _ in (village.SPUR, village.GULLY):
+                if abs(x - middle) < half:
+                    self.assertAlmostEqual(y + base, village.ground(x, village.road_z(x)), delta=1.0, msg=f"at x = {x:.0f}")
+
+    def test_heights_the_data_got_wrong_are_no_bridge(self):
+        # The street, whose heights in the data leap up and down, stays on the ground.
+        line, base = self.route["line"], self.route["base"]
+        for x, z, y in line:
+            if abs(x - village.WRONG[0]) < village.WRONG[1]:
+                self.assertAlmostEqual(y + base, village.ground(x, village.road_z(x)), delta=1.0, msg=f"at x = {x:.0f}")
+        self.assertFalse(any(abs(line[s["from"]][0] - village.WRONG[0]) < 40 for s in self.route.get("bridges", [])))
+
+    def test_a_tunnel_and_a_bridge_are_where_they_are(self):
+        line = self.route["line"]
+        spans = lambda key: [(line[s["from"]][0], line[s["to"]][0]) for s in self.route.get(key, [])]
+        self.assertTrue(any(a < village.SPUR[0] < b for a, b in spans("tunnels")), spans("tunnels"))
+        self.assertTrue(any(a < village.GULLY[0] < b for a, b in spans("bridges")), spans("bridges"))
+        with open(GOLDEN) as golden: self.assertNotIn("tunnels", json.load(golden))
 
 
 class UnderARailway(unittest.TestCase):
