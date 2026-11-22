@@ -207,14 +207,17 @@ pub async fn export_state(
 
 /// Sends a ride to Strava: one that did not go by itself, or again one
 /// that failed. A ride on its way or there stays as it is.
+/// A sealed ride comes with its samples (`rustine_net::activity::ForExport`),
+/// which the server keeps only until Strava has them.
 pub async fn export(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<i64>,
+    body: axum::body::Bytes,
 ) -> ApiResult<(StatusCode, Json<Export>)> {
     app(&state)?;
     state.limit("export", &auth.user.username, 60, 3600)?;
-    let export = {
+    {
         let conn = state.db();
         if !db::owns_activity(&conn, auth.user.id, id)? {
             return Err(ApiError::not_found());
@@ -222,6 +225,10 @@ pub async fn export(
         db::strava_link(&conn, auth.user.id)?
             .filter(|row| !row.link.broken)
             .ok_or_else(not_linked)?;
+    }
+    super::activities::for_export(&state, id, &body)?;
+    let export = {
+        let conn = state.db();
         db::queue_export(&conn, id)?;
         db::export_of(&conn, id)?.unwrap_or(Export {
             state: ExportState::Queued,

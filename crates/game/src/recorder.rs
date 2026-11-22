@@ -141,6 +141,9 @@ pub struct Recorder {
     /// How many rides of the account logged in this computer still held
     /// when it last tried to send them: the menu says so.
     pub waiting: Arc<AtomicUsize>,
+    /// The vault of the account logged in, once open: rides go sealed in it
+    /// too (`crate::vault`).
+    pub sealing: Arc<Mutex<Option<crate::vault::Open>>>,
 }
 
 /// Where the journals are: `%LOCALAPPDATA%\Rustine\data\rides` on Windows,
@@ -237,6 +240,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         .max_by_key(|source| count(*source))
         .unwrap_or_default();
     let ride = NewActivity {
+        sealed: None,
         id: head.id.clone(),
         started_at: head.started_at,
         utc_offset_s: Some(head.utc_offset_s),
@@ -258,6 +262,7 @@ struct Errand {
     username: String,
     sent: Arc<AtomicUsize>,
     waiting: Arc<AtomicUsize>,
+    sealing: Arc<Mutex<Option<crate::vault::Open>>>,
 }
 
 /// Only one sending at a time: a ride that ends while the journals of the
@@ -356,6 +361,26 @@ impl Errand {
     fn run(self) {
         let client = Client::patient(&self.server);
         let pass = send_journals(&self.dir, &self.server, &self.username, |ride| {
+            // Sealed too, where the account's vault is open here: the
+            // server keeps only that.
+            let open = self
+                .sealing
+                .lock()
+                .ok()
+                .and_then(|open| open.clone())
+                .filter(|open| open.username == self.username);
+            let sealed = open.and_then(|open| {
+                crate::vault::seal_ride(&open, &ride.id, &ride.samples)
+                    .map_err(|e| warn!("{}", e.message()))
+                    .ok()
+            });
+            let ride = match sealed {
+                Some(sealed) => &NewActivity {
+                    sealed: Some(sealed),
+                    ..ride.clone()
+                },
+                None => ride,
+            };
             client.keep_activity(&self.token, ride).map(|kept| {
                 info!("ride kept by the server as number {}", kept.id);
             })
@@ -398,6 +423,7 @@ impl Recorder {
             username: username.to_string(),
             sent: self.sent.clone(),
             waiting: self.waiting.clone(),
+            sealing: self.sealing.clone(),
         };
         match NEXT.lock() {
             Ok(mut next) => *next = Some(errand),

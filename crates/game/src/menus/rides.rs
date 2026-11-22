@@ -571,12 +571,24 @@ impl Menus {
     /// Sends the ride looked at to Strava.
     pub fn send_to_strava(&mut self, config: &Config) {
         let session = config.server.clone().zip(config.token.clone());
-        let id = self.rides.shown.as_ref().map(|shown| shown.summary.id);
-        if let (Some(id), Some((server, token))) = (id, session) {
+        let Some(shown) = self.rides.shown.as_ref() else {
+            return;
+        };
+        let id = shown.summary.id;
+        // A sealed ride goes with its samples, opened here.
+        let samples = match (shown.summary.sealed, &shown.detail) {
+            (false, _) => None,
+            (true, Some(detail)) if !detail.samples.is_empty() => Some(detail.samples.clone()),
+            (true, _) => {
+                self.error = Some(t("vault.ride_locked").to_string());
+                return;
+            }
+        };
+        if let Some((server, token)) = session {
             self.run(move || Reply::Export {
                 id,
                 asked: true,
-                answer: Client::new(&server).export_to_strava(&token, id),
+                answer: Client::new(&server).export_to_strava(&token, id, samples.as_ref()),
             });
         }
     }
@@ -641,6 +653,7 @@ pub fn preview() -> Rides {
             has_position: samples.has_position(),
             strava: None,
             bravos: 0,
+            sealed: false,
         }
     };
     // Shorter ones, and one on the track: no hill there.
@@ -705,6 +718,8 @@ pub fn preview() -> Rides {
             detail: Some(ActivityDetail {
                 summary: hills.clone(),
                 samples,
+                client_id: None,
+                seal: None,
             }),
             ..Shown::new(hills)
         }),
@@ -739,6 +754,7 @@ mod tests {
             has_position: true,
             strava: None,
             bravos: 0,
+            sealed: false,
         }
     }
 

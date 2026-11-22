@@ -709,3 +709,80 @@ async fn a_server_without_an_application_links_nothing() {
     let kept = server.ride(&admin, 1, Source::Trainer).await;
     assert_eq!(kept.strava, None);
 }
+
+#[tokio::test]
+async fn a_sealed_ride_goes_on_to_strava_and_its_copy_then_goes() {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    let (fake, url) = Fake::start().await;
+    let server = linked_server(&url);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    server.link(&lea).await;
+
+    // Sent sealed: the server reads it, keeps the seal, and a copy as it
+    // came for Strava.
+    let mut new = ride(7, crate::db::now() - 3600, 120);
+    let envelope = URL_SAFE_NO_PAD.encode([7u8; 96]);
+    new.sealed = Some(envelope.clone());
+    let (status, kept) = server
+        .call("POST", "/activities", Some(&lea.token), sent(&new))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let kept: ActivitySummary = parse(kept);
+    assert!(kept.sealed && kept.avg_power_w == Some(200));
+    let copies = || -> i64 {
+        server
+            .state
+            .db()
+            .query_row("SELECT COUNT(*) FROM clear_samples", [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(copies(), 1);
+    for _ in 0..5 {
+        server.work().await;
+    }
+    assert_eq!(
+        server.export_of(&lea, kept.id).await.unwrap().state,
+        ExportState::Sent
+    );
+    // Strava has the ride as it came; the copy is gone.
+    let detail = ActivityDetail {
+        summary: kept.clone(),
+        samples: new.samples.clone(),
+        client_id: None,
+        seal: None,
+    };
+    assert!(contains(
+        &fake.uploads.lock().unwrap()[0].body,
+        &fit(&detail, true)
+    ));
+    assert_eq!(copies(), 0);
+
+    // Sent again on demand: its samples come with it, the ones sealed.
+    let path = format!("/activities/{}/exports/strava", kept.id);
+    let (status, answer) = server.call("POST", &path, Some(&lea.token), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(answer), Some(ErrorCode::UpdateRequired));
+    let mut other = new.samples.clone();
+    other.power_w[0] = 999;
+    let (status, _) = server
+        .call(
+            "POST",
+            &path,
+            Some(&lea.token),
+            Some(json!({ "samples": other })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = server
+        .call(
+            "POST",
+            &path,
+            Some(&lea.token),
+            Some(json!({ "samples": new.samples })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+}

@@ -373,7 +373,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   never learns which route), each hearing only those of its own.
   `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
   each ride itself, so one sent twice is kept once; the samples are
-  stored compressed beside what they add up to; a rider's rides are shown
+  stored compressed beside what they add up to, or, from a game whose
+  rider's vault is open, sealed in it (`NewActivity::sealed`, read once
+  as they came to work out what is kept, then only the seal kept, a copy
+  as they came for Strava until Strava has it; rides kept before sealed
+  again by the game, `PUT /activities/{id}/sealed`, once the server needs
+  them no more; a game asks for them sealed, `?sealed=1`, and opens them,
+  `crates/game`'s `vault.rs`); a rider's rides are shown
   to nobody else, administrators included (somebody else's is a 404),
   but to the followers they accepted, and to them only what each adds up
   to; and their fastest whole lap of a route on a trainer that

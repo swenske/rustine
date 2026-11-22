@@ -1,3 +1,3 @@
 Du kannst die Zwei-Schritt-Verifizierung aktivieren: neben dem Passwort ein Sicherheitsschlüssel, ein Passkey oder ein Code der App deines Telefons; deine vertrauenswürdigen Computer und Browser kommen ohne aus.
 Dein Konto hat seine Sicherheitsaktivität, auf der Seite „Mein Konto“ der Website: Passwort oder Adresse geändert, viele falsche Passwörter ausprobiert, was ein Administrator daran getan hat; das Wichtigste bekommst du auch per E-Mail.
-Dein Passwort verlässt deinen Computer nicht mehr und dein Gewicht ist auf dem Server mit einem Schlüssel verschlüsselt, den er nicht hat: Schreib den Wiederherstellungsschlüssel auf, den das Spiel dir nur einmal zeigt.
+Dein Passwort verlässt deinen Computer nicht mehr, und dein Gewicht und deine Fahrten sind auf dem Server mit einem Schlüssel verschlüsselt, den er nicht hat: Schreib den Wiederherstellungsschlüssel auf, den das Spiel dir nur einmal zeigt.

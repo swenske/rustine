@@ -284,8 +284,32 @@ The log says the same, without anything secret: no password, no token,
 no code. `rustine-server reset-link` refuses to make a link it cannot
 note in the account's journal.
 
-## What comes next
+## Rides, sealed
 
-Rides kept sealed in the vault: the server reads a ride as it comes (its
-summary, its best lap, its best efforts) and keeps only the game's sealed
-copy of its samples. It will be described here as it comes.
+A game whose vault is open sends a ride's samples twice
+(`NewActivity::sealed`): as they are, which the server reads once to
+work out what it keeps readable (what the ride adds up to, its best lap
+on its route's board, its best efforts: `crates/server`'s
+`api/activities.rs`), and sealed with the vault's data key under the
+ride's own context (`rustine/v1/ride|<user>|<ride>`, the samples' JSON
+compressed), which is all the server keeps of them, with the SHA-256 of
+what was sealed.
+
+- Strava needs the ride as it is: a ride that goes there by itself keeps
+  a copy as it came (`clear_samples`) until Strava has it or will not
+  take it; one sent there on demand comes with its samples, which must be
+  those sealed (their SHA-256).
+- Rides kept before are sealed by the game once its vault is open (a
+  hundred a session, the latest first): it reads one as it was kept,
+  seals it, and the server lets its copy go once the SHA-256 of the
+  samples sealed is that of its own, and once it needs it no more (a ride
+  of an older game whose route it may yet put it on the board of, a best
+  effort not worked out, a sending to Strava on its way).
+- What is deleted is overwritten (`secure_delete`). The daily copies keep
+  a ride as it was for 14 days; the copy made before a migration, 30.
+- A game too old to open a sealed ride is told to update
+  (`update_required`), and so is the FIT file asked of the server for
+  one: the game makes it itself.
+- **The limit**: the server reads every ride as it comes, and keeps what it
+  works out of it; whoever runs it could keep more. The seal protects the
+  samples kept from a copy of the database, not from the server itself.

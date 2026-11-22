@@ -6,12 +6,22 @@
 //! logs out. What it holds: the weight, which this computer keeps too (for
 //! when it is offline), the vault's word winning when both have one.
 //!
+//! Rides are sealed in it too (`rustine_net::activity::ride_context`): the
+//! game sends a ride's samples as they are, which the server reads once,
+//! and sealed, which is all it keeps ([`seal_ride`]); it opens them again
+//! to show a ride ([`open_ride`]), and seals those the server kept before
+//! ([`reseal_old`]).
+//!
 //! Everything here talks to the server: it runs on the menus' threads.
 
 use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+use rustine_net::activity::{Resealed, Samples, ride_context};
 use rustine_net::vault::{
     Item, NewRecovery, NewVault, ProfileItem, PutItem, Rewrapped, Vault, item_context, kinds,
 };
@@ -357,9 +367,132 @@ pub fn renew_recovery(
     Ok(recovery.display())
 }
 
+/// The largest a ride's samples are, opened: no ride is larger.
+const MAX_OPENED: u64 = 64 << 20;
+
+/// A ride's samples sealed in the vault: [`Samples::canonical`],
+/// compressed, sealed under the ride's own context; opened again here
+/// before it goes, so that nothing goes that would not open.
+pub fn seal_ride(open: &Open, client_id: &str, samples: &Samples) -> Result<String, ApiError> {
+    use std::io::Write;
+    let fail = |e: &dyn std::fmt::Display| ApiError::Network(format!("ride not sealed: {e}"));
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(&samples.canonical())
+        .map_err(|e| fail(&e))?;
+    let plain = Zeroizing::new(encoder.finish().map_err(|e| fail(&e))?);
+    let context = ride_context(&open.username, client_id);
+    let sealed = open
+        .dek
+        .key()
+        .seal(random::<NONCE_LEN>()?, &context, &plain);
+    let back = open_sealed(open, client_id, &sealed).map_err(|e| fail(&e))?;
+    if back.digest() != samples.digest() {
+        return Err(fail(&"it does not open as it was"));
+    }
+    Ok(URL_SAFE_NO_PAD.encode(sealed))
+}
+
+fn open_sealed(open: &Open, client_id: &str, sealed: &[u8]) -> Result<Samples, String> {
+    use std::io::Read;
+    let context = ride_context(&open.username, client_id);
+    let plain = open
+        .dek
+        .key()
+        .open(&context, sealed)
+        .map_err(|e| e.to_string())?;
+    let mut json = Zeroizing::new(Vec::new());
+    ZlibDecoder::new(plain.as_slice())
+        .take(MAX_OPENED)
+        .read_to_end(&mut json)
+        .map_err(|e| e.to_string())?;
+    serde_json::from_slice(&json).map_err(|e| e.to_string())
+}
+
+/// A sealed ride's samples, opened.
+pub fn open_ride(open: &Open, client_id: &str, sealed: &str) -> Result<Samples, ApiError> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(sealed)
+        .map_err(|_| ApiError::Withheld("vault.ride_unopened"))?;
+    open_sealed(open, client_id, &bytes).map_err(|e| {
+        warn!("vault: a ride does not open ({e})");
+        ApiError::Withheld("vault.ride_unopened")
+    })
+}
+
+/// How many rides kept before are sealed again in a session, at most.
+const RESEALED_AT_ONCE: usize = 100;
+
+/// Seals the rides the server kept as they came, once it needs them no
+/// more: how many. The latest first; a ride it still needs is left for
+/// another time.
+pub fn reseal_old(client: &Client, token: &str, open: &Open) -> Result<usize, ApiError> {
+    let mut resealed = 0;
+    let mut tried = 0;
+    let mut before = None;
+    loop {
+        let page = client.activities_before(token, 100, before)?;
+        let Some(last) = page.last() else {
+            return Ok(resealed);
+        };
+        before = Some(last.started_at);
+        for ride in page.iter().filter(|ride| !ride.sealed) {
+            if tried >= RESEALED_AT_ONCE {
+                return Ok(resealed);
+            }
+            tried += 1;
+            let detail = client.activity(token, ride.id)?;
+            let Some(client_id) = detail.client_id.as_deref() else {
+                // A server too old to name it.
+                return Ok(resealed);
+            };
+            let req = Resealed {
+                sealed: seal_ride(open, client_id, &detail.samples)?,
+                digest: URL_SAFE_NO_PAD.encode(detail.samples.digest()),
+            };
+            match client.reseal(token, ride.id, &req) {
+                Ok(()) => resealed += 1,
+                // Still needed as it came, or gone meanwhile.
+                Err(ApiError::Refused {
+                    status: 404 | 409, ..
+                }) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ride_is_sealed_for_its_rider_and_itself() {
+        let open = Open {
+            dek: Arc::new(Dek::from_bytes([6u8; KEY_LEN])),
+            username: "lea".into(),
+            profile_revision: 0,
+        };
+        let samples = Samples {
+            distance_dm: (1..=600).map(|k| k * 90).collect(),
+            speed_cms: vec![900; 600],
+            power_w: vec![200; 600],
+            cadence_rpm: vec![90; 600],
+            ..Samples::default()
+        };
+        let id = "0123456789abcdef0123456789abcdef";
+        let sealed = seal_ride(&open, id, &samples).unwrap();
+        assert_eq!(open_ride(&open, id, &sealed).unwrap(), samples);
+        // Not another ride's, nor another rider's.
+        assert!(open_ride(&open, "fedcba9876543210fedcba9876543210", &sealed).is_err());
+        let tom = Open {
+            username: "tom".into(),
+            ..open.clone()
+        };
+        assert!(open_ride(&tom, id, &sealed).is_err());
+        // Compressed: smaller than the samples' JSON.
+        assert!(sealed.len() < samples.canonical().len());
+    }
 
     #[test]
     fn the_profile_is_sealed_for_its_account_and_kind() {

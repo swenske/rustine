@@ -1,6 +1,14 @@
 //! A player's rides (`rustine_net::activity`): kept when a game sends
 //! them, listed, given back, as they are or as a file, and forgotten.
 //!
+//! A game that keeps its rider's vault (`rustine_net::vault`) sends a
+//! ride's samples twice: as they are, which the server reads once to work
+//! out what it keeps (what they add up to, the best lap, the best efforts),
+//! and sealed, which is all it keeps of them (`db::SAMPLES_SEALED`), with
+//! a copy as they came for Strava until Strava has it. Rides kept before
+//! are sealed again by the game once its vault is open (`reseal`), when
+//! the server no longer needs them as they are.
+//!
 //! A rider's rides are their own: nobody else, administrators included,
 //! reads them here, and somebody else's ride is not found. The followers
 //! they accepted see what each adds up to, and nothing more
@@ -13,11 +21,14 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
-    ActivityDetail, ActivitySummary, MAX_SAMPLES, NewActivity, Samples, Source, fit, valid_id,
+    ActivityDetail, ActivitySummary, ForExport, MAX_SAMPLES, MAX_SEALED_CHARS, NewActivity,
+    Resealed, Samples, Source, fit, valid_id,
 };
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::route_room;
@@ -30,8 +41,9 @@ use crate::extract::Auth;
 use crate::state::AppState;
 
 /// The largest body a ride is sent in: twelve hours of samples are some
-/// two megabytes of JSON.
-pub const MAX_BODY_BYTES: usize = 4 << 20;
+/// two megabytes of JSON, and their sealed copy (compressed) one more at
+/// most.
+pub const MAX_BODY_BYTES: usize = 6 << 20;
 /// As many rides as an account keeps.
 const MAX_RIDES: i64 = 5000;
 /// As many as a list gives at once.
@@ -47,6 +59,26 @@ fn compress(samples: &Samples) -> anyhow::Result<Vec<u8>> {
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(&serde_json::to_vec(samples)?)?;
     Ok(encoder.finish()?)
+}
+
+/// A sealed copy as sent, as bytes.
+fn sealed_bytes(text: &str) -> ApiResult<Vec<u8>> {
+    if text.len() > MAX_SEALED_CHARS {
+        return Err(invalid("too large a sealed ride"));
+    }
+    URL_SAFE_NO_PAD
+        .decode(text)
+        .ok()
+        .filter(|bytes| bytes.len() > rustine_vault::OVERHEAD)
+        .ok_or_else(|| invalid("a sealed ride that is none"))
+}
+
+fn sealed_ride() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        ErrorCode::UpdateRequired,
+        "this ride is sealed in its rider's vault: a recent game opens it",
+    )
 }
 
 fn expand(format: i64, data: &[u8]) -> anyhow::Result<Samples> {
@@ -213,16 +245,42 @@ pub async fn create(
             ));
         }
     }
+    let sealed = ride.sealed.as_deref().map(sealed_bytes).transpose()?;
+    // A ride on a trainer goes on to Strava by itself, for who linked
+    // their account and did not say otherwise. One on the keys, or made
+    // up by the game, only goes when asked.
+    let goes_on = state.settings().strava.is_some()
+        && ride.source == Source::Trainer
+        && db::strava_link(&state.db(), auth.user.id)?
+            .is_some_and(|row| row.link.auto && !row.link.broken);
     // Adding up and compressing a long ride takes a moment: not on a
     // thread that serves others, and not while holding the database.
-    let (ride, totals, lapped, bests, data) = tokio::task::spawn_blocking(move || {
+    let is_sealed = sealed.is_some();
+    let (ride, totals, lapped, bests, data, digest) = tokio::task::spawn_blocking(move || {
         let totals = ride.samples.totals();
         let lapped = lapped(&ride);
         let bests = ride.samples.bests(ride.source);
-        compress(&ride.samples).map(|data| (ride, totals, lapped, bests, data))
+        let digest = ride.samples.digest();
+        // As they came: kept, or for Strava only when sealed.
+        let data = if !is_sealed || goes_on {
+            Some(compress(&ride.samples)?)
+        } else {
+            None
+        };
+        anyhow::Ok((ride, totals, lapped, bests, data, digest))
     })
     .await
     .map_err(anyhow::Error::from)??;
+    let stored = match (&sealed, &data) {
+        (Some(envelope), _) => db::Stored::Sealed {
+            envelope,
+            digest,
+            for_strava: data.as_deref(),
+        },
+        (None, Some(data)) => db::Stored::Clear(data),
+        (None, None) => unreachable!("kept as it came when not sealed"),
+    };
+    let bytes = sealed.as_ref().or(data.as_ref()).map_or(0, Vec::len);
     let conn = state.db();
     // Two sendings of the same ride at once: the second finds the first.
     if let Some(known) = db::activity_sent(&conn, auth.user.id, &ride.id.to_lowercase())? {
@@ -233,7 +291,7 @@ pub async fn create(
         (Some(room), Some(_)) => Some(db::leaders(&conn, room, db::now())?),
         _ => None,
     };
-    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &bests, &data)?;
+    let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &bests, stored)?;
     if let (Some(before), Some(room), Some(route)) = (held, &lapped.room, ride.route.as_deref()) {
         let after = db::leaders(&conn, room, db::now())?;
         for lost in firsts_taken(before, after, auth.user.id) {
@@ -244,16 +302,10 @@ pub async fn create(
         user = %auth.user.username,
         id = kept.id,
         seconds = kept.elapsed_s,
-        bytes = data.len(),
+        bytes,
+        sealed = kept.sealed,
         "ride kept"
     );
-    // A ride on a trainer goes on to Strava by itself, for who linked
-    // their account and did not say otherwise. One on the keys, or made
-    // up by the game, only goes when asked.
-    let goes_on = state.settings().strava.is_some()
-        && kept.source == Source::Trainer
-        && db::strava_link(&conn, auth.user.id)?
-            .is_some_and(|row| row.link.auto && !row.link.broken);
     if goes_on {
         db::queue_export(&conn, kept.id)?;
         kept.strava = db::export_of(&conn, kept.id)?;
@@ -283,34 +335,141 @@ pub async fn list(
     )?))
 }
 
-/// One ride of a rider's, with its samples; none when it is not theirs.
-pub(crate) fn read(
-    state: &AppState,
-    user_id: i64,
-    id: i64,
-) -> anyhow::Result<Option<ActivityDetail>> {
+/// A ride as kept: its samples as they came, or sealed.
+pub(crate) enum Kept {
+    Clear(ActivityDetail),
+    Sealed(ActivityDetail),
+}
+
+/// One ride of a rider's; none when it is not theirs.
+fn kept(state: &AppState, user_id: i64, id: i64) -> anyhow::Result<Option<Kept>> {
     let Some((summary, format, data)) = db::activity(&state.db(), user_id, id)? else {
         return Ok(None);
     };
+    let client_id = db::client_id_of(&state.db(), id)?;
+    if format == db::SAMPLES_SEALED {
+        return Ok(Some(Kept::Sealed(ActivityDetail {
+            summary,
+            samples: Samples::default(),
+            client_id,
+            seal: Some(URL_SAFE_NO_PAD.encode(data)),
+        })));
+    }
     let samples = expand(format, &data)?;
     anyhow::ensure!(
         samples.len() <= MAX_SAMPLES,
         "ride {id} is longer than rides are"
     );
-    Ok(Some(ActivityDetail { summary, samples }))
+    Ok(Some(Kept::Clear(ActivityDetail {
+        summary,
+        samples,
+        client_id,
+        seal: None,
+    })))
+}
+
+/// One ride of a rider's with its samples, for Strava: as they came, or
+/// the copy kept of them for Strava; none when it is not theirs.
+pub(crate) fn read(
+    state: &AppState,
+    user_id: i64,
+    id: i64,
+) -> anyhow::Result<Option<ActivityDetail>> {
+    match kept(state, user_id, id)? {
+        None => Ok(None),
+        Some(Kept::Clear(detail)) => Ok(Some(detail)),
+        Some(Kept::Sealed(mut detail)) => {
+            let data = db::clear_samples(&state.db(), id)?
+                .ok_or_else(|| anyhow::anyhow!("ride {id} is sealed, and no copy is kept"))?;
+            detail.samples = expand(db::SAMPLES_ZLIB_JSON, &data)?;
+            detail.seal = None;
+            Ok(Some(detail))
+        }
+    }
 }
 
 /// One ride of the rider's own, with its samples.
 fn detail(state: &AppState, auth: &Auth, id: i64) -> ApiResult<ActivityDetail> {
-    read(state, auth.user.id, id)?.ok_or_else(ApiError::not_found)
+    match kept(state, auth.user.id, id)?.ok_or_else(ApiError::not_found)? {
+        Kept::Clear(detail) => Ok(detail),
+        Kept::Sealed(_) => Err(sealed_ride()),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Asking {
+    /// A game that opens sealed rides: given as they are kept.
+    #[serde(default)]
+    sealed: Option<u8>,
 }
 
 pub async fn one(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<i64>,
+    Query(asking): Query<Asking>,
 ) -> ApiResult<Json<ActivityDetail>> {
-    Ok(Json(detail(&state, &auth, id)?))
+    match kept(&state, auth.user.id, id)?.ok_or_else(ApiError::not_found)? {
+        Kept::Clear(detail) => Ok(Json(detail)),
+        Kept::Sealed(detail) if asking.sealed == Some(1) => Ok(Json(detail)),
+        Kept::Sealed(_) => Err(sealed_ride()),
+    }
+}
+
+/// A ride kept as it came, sealed by the game now: once its copy matches
+/// the samples sealed, and the server needs it no more (a route it may
+/// yet go on the board of, a sending to Strava on its way).
+pub async fn reseal(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(req): Json<Resealed>,
+) -> ApiResult<StatusCode> {
+    state.limit("reseal", &auth.user.username, 600, 3600)?;
+    let envelope = sealed_bytes(&req.sealed)?;
+    let digest: [u8; 32] = URL_SAFE_NO_PAD
+        .decode(&req.digest)
+        .ok()
+        .and_then(|digest| digest.try_into().ok())
+        .ok_or_else(|| invalid("a digest is 32 bytes"))?;
+    let Some(Kept::Clear(detail)) = kept(&state, auth.user.id, id)? else {
+        return Err(ApiError::not_found());
+    };
+    if db::needed_clear(&state.db(), id)? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::StaleRevision,
+            "this ride is still needed as it came",
+        ));
+    }
+    let ours = tokio::task::spawn_blocking(move || detail.samples.digest())
+        .await
+        .map_err(anyhow::Error::from)?;
+    if ours != digest {
+        return Err(invalid("not the samples kept"));
+    }
+    if !db::seal_samples(&state.db(), id, &envelope, &digest)? {
+        return Err(ApiError::not_found());
+    }
+    tracing::info!(user = %auth.user.username, id, "ride sealed again");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The samples of a sealed ride, given back for Strava (`connections.rs`):
+/// kept until Strava has them, once they are the ones sealed.
+pub(crate) fn for_export(state: &AppState, id: i64, body: &[u8]) -> ApiResult<()> {
+    let Some(sealed) = db::sealed_digest(&state.db(), id)? else {
+        // Kept as it came: nothing to give.
+        return Ok(());
+    };
+    let given: ForExport = serde_json::from_slice(body).map_err(|_| sealed_ride())?;
+    given.samples.check().map_err(invalid)?;
+    if given.samples.digest().as_slice() != sealed.as_slice() {
+        return Err(invalid("not the samples sealed"));
+    }
+    let data = compress(&given.samples)?;
+    db::keep_clear_samples(&state.db(), id, &data, db::now())?;
+    Ok(())
 }
 
 pub async fn delete(

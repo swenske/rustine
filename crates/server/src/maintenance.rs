@@ -19,6 +19,10 @@ const EVERY: Duration = Duration::from_secs(3600);
 
 /// Daily copies kept.
 const DAILY_COPIES: usize = 14;
+/// How long a copy made before a migration is kept: going back to the
+/// release before is for the days after an update, not for ever, and
+/// what was sealed since is still in it.
+const SCHEMA_COPY_S: i64 = 30 * 86_400;
 
 /// Runs the housekeeping now, then every hour, for as long as the server
 /// lives.
@@ -76,12 +80,33 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
         Ok(sent) => tracing::info!(sent, "what is new mailed"),
         Err(e) => tracing::error!("what is new not mailed: {e:#}"),
     }
-    prune(backups, DAILY_COPIES)
+    // Rides sent to Strava, or that will not be: their copy goes.
+    let pruned = db::prune_clear_samples(&state.db())?;
+    if pruned > 0 {
+        tracing::info!(pruned, "copies of sealed rides kept for Strava let go");
+    }
+    prune(backups, DAILY_COPIES, now)
 }
 
-/// Removes the oldest daily copies beyond `keep`. Other files, such as the
-/// copies made before a migration, are left alone.
-fn prune(backups: &Path, keep: usize) -> Result<()> {
+/// Removes the oldest daily copies beyond `keep`, and the copies made
+/// before a migration once they are a month old. Other files are left
+/// alone.
+fn prune(backups: &Path, keep: usize, now: i64) -> Result<()> {
+    for entry in std::fs::read_dir(backups)
+        .with_context(|| format!("cannot list {}", backups.display()))?
+        .flatten()
+    {
+        let path = entry.path();
+        let made = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(schema_copy_made);
+        if made.is_some_and(|made| now - made > SCHEMA_COPY_S) {
+            std::fs::remove_file(&path)
+                .with_context(|| format!("cannot remove {}", path.display()))?;
+            tracing::info!(file = %path.display(), "copy made before a migration removed");
+        }
+    }
     let mut daily: Vec<PathBuf> = std::fs::read_dir(backups)
         .with_context(|| format!("cannot list {}", backups.display()))?
         .filter_map(|entry| entry.ok().map(|e| e.path()))
@@ -99,6 +124,14 @@ fn prune(backups: &Path, keep: usize) -> Result<()> {
         tracing::info!(file = %old.display(), "old daily copy removed");
     }
     Ok(())
+}
+
+/// When a copy made before a migration was made: `rustine-schema<N>-<unix>.db`.
+fn schema_copy_made(name: &str) -> Option<i64> {
+    let rest = name.strip_prefix("rustine-schema")?.strip_suffix(".db")?;
+    let (version, made) = rest.split_once('-')?;
+    version.parse::<u32>().ok()?;
+    made.parse().ok()
 }
 
 fn is_daily_copy(name: &str) -> bool {
@@ -177,7 +210,9 @@ mod tests {
         let dir = temp_dir("backups");
         let day = 86_400;
         let start = 1_767_225_600; // 2026-01-01
-        std::fs::write(dir.join("rustine-schema1-1.db"), b"kept").unwrap();
+        // A copy made before a migration: kept a month, then let go.
+        std::fs::write(dir.join(format!("rustine-schema1-{}.db", start)), b"kept").unwrap();
+        std::fs::write(dir.join("rustine-schema1-1.db"), b"gone").unwrap();
         for n in 0..(DAILY_COPIES as i64 + 3) {
             run(&server.state, &dir, start + n * day).unwrap();
             // A second run the same day writes nothing more.
@@ -191,11 +226,14 @@ mod tests {
         assert_eq!(names.len(), DAILY_COPIES + 1);
         assert_eq!(names[0], "rustine-20260104.db");
         assert_eq!(names[DAILY_COPIES - 1], "rustine-20260117.db");
-        assert_eq!(names[DAILY_COPIES], "rustine-schema1-1.db");
+        assert_eq!(names[DAILY_COPIES], format!("rustine-schema1-{start}.db"));
         // A copy opens as a database of the current schema.
         let copy = db::open_existing(&dir.join(&names[0])).unwrap();
         assert!(!db::has_admin(&copy).unwrap());
         drop(copy);
+        // A month on, the copy made before a migration goes.
+        run(&server.state, &dir, start + 31 * day).unwrap();
+        assert!(!dir.join(format!("rustine-schema1-{start}.db")).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

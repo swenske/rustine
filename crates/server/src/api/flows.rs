@@ -1292,6 +1292,7 @@ async fn a_cookie_only_opens_the_track_to_this_sites_pages() {
 pub(super) fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
+        sealed: None,
         id: format!("{name:032x}"),
         started_at,
         utc_offset_s: Some(3600),
@@ -1510,7 +1511,7 @@ async fn a_long_ride_fits_where_nothing_else_that_large_does() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut heavy = ride(3, now, 120);
-    heavy.title = "x".repeat(5 << 20);
+    heavy.title = "x".repeat(7 << 20);
     let bearer = format!("Bearer {}", admin.token);
     let answer = server
         .request(

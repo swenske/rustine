@@ -185,5 +185,56 @@ mod tests {
                 assert_eq!(config.weight_kg, Some(71.5));
             }
         }
+
+        // A ride sent sealed comes back sealed, and opens here.
+        use rustine_net::activity::{NewActivity, Samples, Source};
+        let open = m.sealed.open.clone().unwrap();
+        let token = config.token.clone().unwrap();
+        let client = crate::api::Client::new(&server);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let ride = |n: u64, sealed: bool| {
+            let samples = Samples {
+                distance_dm: (1..=600).map(|k| k * 90).collect(),
+                speed_cms: vec![900; 600],
+                power_w: vec![210; 600],
+                cadence_rpm: vec![88; 600],
+                ..Samples::default()
+            };
+            let id = format!("{n:032x}");
+            NewActivity {
+                sealed: sealed.then(|| crate::vault::seal_ride(&open, &id, &samples).unwrap()),
+                id,
+                started_at: now - 3600 + (n % 600) as i64,
+                utc_offset_s: None,
+                title: "e2e".into(),
+                route: None,
+                country: None,
+                source: Source::Trainer,
+                route_length_m: None,
+                samples,
+            }
+        };
+        let sealed = ride(now as u64, true);
+        let kept = client.keep_activity(&token, &sealed).unwrap();
+        assert!(kept.sealed);
+        let back = client.activity(&token, kept.id).unwrap();
+        let opened = crate::vault::open_ride(
+            &open,
+            back.client_id.as_deref().unwrap(),
+            back.seal.as_deref().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(opened, sealed.samples);
+        // One kept as it came is sealed again.
+        let clear = client
+            .keep_activity(&token, &ride(now as u64 + 1, false))
+            .unwrap();
+        assert!(!clear.sealed);
+        assert!(crate::vault::reseal_old(&client, &token, &open).unwrap() >= 1);
+        let again = client.activity(&token, clear.id).unwrap();
+        assert!(again.summary.sealed && again.seal.is_some());
     }
 }

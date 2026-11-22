@@ -530,6 +530,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (user_id, kind)
     );
 ",
+    // Rides kept sealed (`SAMPLES_SEALED`): the SHA-256 of the samples
+    // sealed, and the copy kept as it came for Strava until Strava has it.
+    r"
+    ALTER TABLE activity_samples ADD COLUMN plain_sha256 BLOB;
+    CREATE TABLE clear_samples (
+        activity_id INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        data        BLOB NOT NULL,
+        kept_at     INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -731,6 +741,9 @@ pub fn open_in_memory() -> Result<Connection> {
 
 fn prepare(conn: Connection, migrations: &[&str], backups: Option<&Path>) -> Result<Connection> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    // What is deleted is overwritten, not left in free pages: a ride's
+    // samples sealed again leave nothing of what they were.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     let done: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let done = usize::try_from(done).context("negative schema version")?;
@@ -1870,7 +1883,8 @@ pub fn bravos(conn: &Connection, user_id: i64, id: i64, with_who: bool) -> Resul
 const ACTIVITY_COLUMNS: &str = "id, started_at, utc_offset_s, title, route, country, source, \
      elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, avg_heart_bpm, \
      max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, state, remote_id, error, detail, \
-     (SELECT COUNT(*) FROM bravos WHERE bravos.activity_id = activities.id)";
+     (SELECT COUNT(*) FROM bravos WHERE bravos.activity_id = activities.id), \
+     (SELECT format FROM activity_samples WHERE activity_samples.activity_id = activities.id)";
 /// Where they are read from: a ride, and where it stands at Strava when it
 /// was sent there. No column has the same name in both.
 const ACTIVITY_TABLES: &str =
@@ -1898,6 +1912,7 @@ fn activity_from(row: &Row) -> rusqlite::Result<ActivitySummary> {
         has_position: row.get(17)?,
         strava: export_from(row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?),
         bravos: row.get(22)?,
+        sealed: row.get::<_, Option<i64>>(23)? == Some(SAMPLES_SEALED),
     })
 }
 
@@ -1943,6 +1958,20 @@ fn export_from(
 
 /// How the samples of a ride are kept: their JSON, zlib-compressed.
 pub const SAMPLES_ZLIB_JSON: i64 = 1;
+/// Sealed by the rider's game in their vault (`rustine_net::vault`): the
+/// server cannot read them.
+pub const SAMPLES_SEALED: i64 = 2;
+
+/// How a ride's samples go in: as they came (compressed), or sealed, with
+/// the SHA-256 of what was sealed, and a copy as they came for Strava.
+pub enum Stored<'a> {
+    Clear(&'a [u8]),
+    Sealed {
+        envelope: &'a [u8],
+        digest: [u8; 32],
+        for_strava: Option<&'a [u8]>,
+    },
+}
 
 /// The ride a game already sent under this name, if it did.
 pub fn activity_sent(
@@ -1986,7 +2015,7 @@ pub fn keep_activity(
     totals: &Totals,
     lapped: &Lapped,
     bests: &Bests,
-    data: &[u8],
+    stored: Stored<'_>,
 ) -> Result<ActivitySummary> {
     let tx = conn.unchecked_transaction()?;
     tx.execute(
@@ -2023,10 +2052,31 @@ pub fn keep_activity(
         ],
     )?;
     let id = tx.last_insert_rowid();
-    tx.execute(
-        "INSERT INTO activity_samples (activity_id, format, data) VALUES (?1, ?2, ?3)",
-        params![id, SAMPLES_ZLIB_JSON, data],
-    )?;
+    match stored {
+        Stored::Clear(data) => {
+            tx.execute(
+                "INSERT INTO activity_samples (activity_id, format, data) VALUES (?1, ?2, ?3)",
+                params![id, SAMPLES_ZLIB_JSON, data],
+            )?;
+        }
+        Stored::Sealed {
+            envelope,
+            digest,
+            for_strava,
+        } => {
+            tx.execute(
+                "INSERT INTO activity_samples (activity_id, format, data, plain_sha256)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id, SAMPLES_SEALED, envelope, digest.as_slice()],
+            )?;
+            if let Some(data) = for_strava {
+                tx.execute(
+                    "INSERT INTO clear_samples (activity_id, data, kept_at) VALUES (?1, ?2, ?3)",
+                    params![id, data, now()],
+                )?;
+            }
+        }
+    }
     let kept = tx.query_row(
         &format!("SELECT {ACTIVITY_COLUMNS} FROM {ACTIVITY_TABLES} WHERE id = ?1"),
         [id],
@@ -2070,6 +2120,94 @@ pub fn shared_length(conn: &Connection, name: &str) -> Result<Option<f64>> {
         .query_row("SELECT length_m FROM routes WHERE name = ?1", [name], |r| {
             r.get(0)
         })
+        .optional()?)
+}
+
+/// The copy of a sealed ride's samples kept as they came, for Strava.
+pub fn clear_samples(conn: &Connection, id: i64) -> Result<Option<Vec<u8>>> {
+    Ok(conn
+        .query_row(
+            "SELECT data FROM clear_samples WHERE activity_id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Keeps a copy of a sealed ride's samples as they came, for Strava.
+pub fn keep_clear_samples(conn: &Connection, id: i64, data: &[u8], now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO clear_samples (activity_id, data, kept_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (activity_id) DO UPDATE SET data = excluded.data, kept_at = excluded.kept_at",
+        params![id, data, now],
+    )?;
+    Ok(())
+}
+
+/// Lets go the copies kept for Strava of rides no longer on their way
+/// there (sent, or failed): how many.
+pub fn prune_clear_samples(conn: &Connection) -> Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM clear_samples WHERE activity_id NOT IN
+             (SELECT activity_id FROM activity_exports WHERE state = 'queued')",
+        [],
+    )?)
+}
+
+/// The SHA-256 of a sealed ride's samples, as they were sealed.
+pub fn sealed_digest(conn: &Connection, id: i64) -> Result<Option<Vec<u8>>> {
+    Ok(conn
+        .query_row(
+            "SELECT plain_sha256 FROM activity_samples WHERE activity_id = ?1 AND format = ?2",
+            params![id, SAMPLES_SEALED],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// A ride kept as it came, sealed now: false when it was not kept so.
+pub fn seal_samples(
+    conn: &Connection,
+    id: i64,
+    envelope: &[u8],
+    digest: &[u8; 32],
+) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE activity_samples SET format = ?2, data = ?3, plain_sha256 = ?4
+         WHERE activity_id = ?1 AND format = ?5",
+        params![
+            id,
+            SAMPLES_SEALED,
+            envelope,
+            digest.as_slice(),
+            SAMPLES_ZLIB_JSON
+        ],
+    )? == 1)
+}
+
+/// Why a ride kept as it came is still needed so by the server: a route
+/// it may yet go on the board of, a best effort not worked out, a sending
+/// to Strava on its way.
+pub fn needed_clear(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT (a.route IS NOT NULL AND a.room IS NULL) OR a.bests IS NULL
+             OR EXISTS (SELECT 1 FROM activity_exports e WHERE e.activity_id = a.id
+                        AND e.state = 'queued')
+         FROM activities a WHERE a.id = ?1",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
+/// The game's own name for a ride.
+pub fn client_id_of(conn: &Connection, id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT client_id FROM activities WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
         .optional()?)
 }
 

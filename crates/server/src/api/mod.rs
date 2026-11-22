@@ -31,6 +31,8 @@ mod routes;
 #[cfg(test)]
 mod routes_flows;
 #[cfg(test)]
+mod sealed_flows;
+#[cfg(test)]
 mod security_flows;
 mod server;
 mod session;
@@ -149,6 +151,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/activities/{id}/fit", get(activities::file))
         .route(
+            "/activities/{id}/sealed",
+            put(activities::reseal).layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES)),
+        )
+        .route(
             "/activities/{id}/bravo",
             put(social::give_bravo).delete(social::take_bravo),
         )
@@ -169,7 +175,9 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/activities/{id}/exports/strava",
-            post(connections::export).get(connections::export_state),
+            post(connections::export)
+                .layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES))
+                .get(connections::export_state),
         )
         .route("/connections", get(connections::get).put(connections::put))
         .route("/connections/strava", delete(connections::unlink))

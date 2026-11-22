@@ -636,8 +636,20 @@ impl Menus {
                     Reply::Bravos(id, Client::new(&server).bravos(&token, id))
                 });
             }
+            // Sealed, it opens here with the vault's key.
+            let open = self.sealed.open.clone();
             self.run_quietly(move || {
-                Reply::Ride(id, Client::new(&server).activity(&token, id).map(Box::new))
+                let detail = Client::new(&server)
+                    .activity(&token, id)
+                    .and_then(|mut detail| {
+                        if let Some(sealed) = detail.seal.take() {
+                            let client_id = detail.client_id.clone().unwrap_or_default();
+                            let open = open.ok_or(ApiError::Withheld("vault.ride_locked"))?;
+                            detail.samples = crate::vault::open_ride(&open, &client_id, &sealed)?;
+                        }
+                        Ok(detail)
+                    });
+                Reply::Ride(id, detail.map(Box::new))
             });
         }
     }
@@ -969,7 +981,7 @@ impl Menus {
                 None => self.error = Some(e.message()),
             },
             Reply::Nothing => {}
-            Reply::Sealed(answer) => self.sealed_answer(answer, config),
+            Reply::Sealed(answer) => self.sealed_answer(answer, config, recorder),
             Reply::Session(Err(e)) => match e.account_state() {
                 // The password is right: say where the account stands
                 // rather than refuse.
@@ -1144,7 +1156,7 @@ impl Menus {
                 }
             }
             Reply::LoggedOut => {
-                self.close_vault(config);
+                self.close_vault(config, recorder);
                 config.token = None;
                 // The zones were that account's.
                 config.zones = crate::zones::Zones::default();

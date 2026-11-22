@@ -39,6 +39,33 @@ pub const MIN_LAP_M: u32 = 200;
 /// least this much of the road's grade all along it, percent.
 pub const MIN_GRADE_PCT: u8 = 50;
 
+/// The longest sealed copy of a ride's samples, as sent (base64url).
+pub const MAX_SEALED_CHARS: usize = 3 << 20;
+
+/// What a ride's samples are sealed with in its rider's vault
+/// (`crate::vault`): its rider's name and its own (the game's), so that one
+/// ride's cannot be taken for another's.
+pub fn ride_context(username: &str, client_id: &str) -> Vec<u8> {
+    format!("rustine/v1/ride|{username}|{}", client_id.to_lowercase()).into_bytes()
+}
+
+/// A ride's samples sealed again, from a copy the server kept as it came:
+/// the envelope (base64url), and the SHA-256 of the samples sealed
+/// ([`Samples::digest`], base64url), which the server checks against its
+/// own copy before it lets that go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resealed {
+    pub sealed: String,
+    pub digest: String,
+}
+
+/// The samples of a sealed ride, sent for Strava to have it: the server
+/// keeps them only until Strava does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForExport {
+    pub samples: Samples,
+}
+
 /// Where the power of a ride came from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -125,6 +152,21 @@ pub struct Totals {
 }
 
 impl Samples {
+    /// The bytes the samples are sealed as (before compression), and named
+    /// by: their JSON, the same from the game and the server for the same
+    /// samples.
+    pub fn canonical(&self) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap_or_default()
+    }
+
+    /// What names them: the SHA-256 of [`Samples::canonical`].
+    pub fn digest(&self) -> [u8; 32] {
+        let digest = ring::digest::digest(&ring::digest::SHA256, &self.canonical());
+        let mut out = [0u8; 32];
+        out.copy_from_slice(digest.as_ref());
+        out
+    }
+
     /// How many seconds the ride has.
     pub fn len(&self) -> usize {
         self.distance_dm.len()
@@ -311,6 +353,11 @@ pub struct NewActivity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_length_m: Option<u32>,
     pub samples: Samples,
+    /// The same samples sealed in the rider's vault (base64url of
+    /// [`Samples::canonical`], zlib, sealed): what the server keeps once it
+    /// has read them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<String>,
 }
 
 /// A ride as a list shows it.
@@ -354,6 +401,9 @@ pub struct ActivitySummary {
     /// ([`crate::social`]).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub bravos: u32,
+    /// Its samples are kept sealed in the rider's vault.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sealed: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -365,7 +415,17 @@ fn is_zero(n: &u32) -> bool {
 pub struct ActivityDetail {
     #[serde(flatten)]
     pub summary: ActivitySummary,
+    /// Empty where they are sealed.
     pub samples: Samples,
+    /// The game's own name for it, which its seal names
+    /// ([`ride_context`]). None from servers before 0.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// Its samples sealed in the rider's vault (base64url), for a game
+    /// that asked for them so (`?sealed=1`). (`summary.sealed` says
+    /// whether they are.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal: Option<String>,
 }
 
 /// The ride as a FIT file, with or without where it went.
@@ -540,6 +600,7 @@ mod tests {
     #[test]
     fn rides_on_the_wire() {
         let new = NewActivity {
+            sealed: None,
             id: "00112233445566778899aabbccddeeff".to_string(),
             started_at: 1_794_400_000,
             utc_offset_s: Some(3600),
@@ -570,6 +631,8 @@ mod tests {
         let detail = ActivityDetail {
             summary,
             samples: ride(),
+            client_id: None,
+            seal: None,
         };
         let json = serde_json::to_string(&detail).unwrap();
         assert!(json.contains(r#""id":7"#) && json.contains(r#""samples":{"#));
@@ -603,8 +666,11 @@ mod tests {
                 has_position: true,
                 strava: None,
                 bravos: 0,
+                sealed: false,
             },
             samples: ride(),
+            client_id: None,
+            seal: None,
         };
         let (with, without) = (fit(&detail, true), fit(&detail, false));
         assert_eq!(&with[8..12], b".FIT");

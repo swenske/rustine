@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use rustine_net::activity::{ActivityDetail, ActivitySummary, NewActivity};
+use rustine_net::activity::{
+    ActivityDetail, ActivitySummary, ForExport, NewActivity, Resealed, Samples,
+};
 use rustine_net::api::{
     AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
@@ -698,9 +700,27 @@ impl Client {
         self.get(&format!("/activities?limit={limit}"), Some(token))
     }
 
+    /// The rides started before `before`, the latest first.
+    pub fn activities_before(
+        &self,
+        token: &str,
+        limit: usize,
+        before: Option<i64>,
+    ) -> Result<Vec<ActivitySummary>, ApiError> {
+        match before {
+            Some(before) => self.get(
+                &format!("/activities?limit={limit}&before={before}"),
+                Some(token),
+            ),
+            None => self.activities(token, limit),
+        }
+    }
+
     /// One ride, second by second.
+    /// A ride, its samples sealed if they are kept so (an older server
+    /// gives them as they are).
     pub fn activity(&self, token: &str, id: i64) -> Result<ActivityDetail, ApiError> {
-        self.get(&format!("/activities/{id}"), Some(token))
+        self.get(&format!("/activities/{id}?sealed=1"), Some(token))
     }
 
     /// Asks, as the logged-in player, for something to be taken away.
@@ -863,9 +883,30 @@ impl Client {
         self.delete("/connections/strava", token)
     }
 
-    /// Sends a ride on to Strava.
-    pub fn export_to_strava(&self, token: &str, id: i64) -> Result<Export, ApiError> {
-        self.ask(&format!("/activities/{id}/exports/strava"), token)
+    /// Sends a ride on to Strava: a sealed one with its samples, which the
+    /// server keeps until Strava has them.
+    pub fn export_to_strava(
+        &self,
+        token: &str,
+        id: i64,
+        samples: Option<&Samples>,
+    ) -> Result<Export, ApiError> {
+        let path = format!("/activities/{id}/exports/strava");
+        match samples {
+            Some(samples) => {
+                let body = ForExport {
+                    samples: samples.clone(),
+                };
+                Self::answer(self.send_as("POST", &path, token, Some(&body))?)
+            }
+            None => self.ask(&path, token),
+        }
+    }
+
+    /// A ride kept as it came, sealed now.
+    pub fn reseal(&self, token: &str, id: i64, req: &Resealed) -> Result<(), ApiError> {
+        let path = format!("/activities/{id}/sealed");
+        Self::done(self.send_as("PUT", &path, token, Some(req))?)
     }
 
     /// Where a ride sent on to Strava stands.

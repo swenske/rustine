@@ -506,11 +506,16 @@ pub fn run_due(state: &AppState) {
             return;
         }
     };
+    let worked = !due.is_empty();
     for export in due {
         let step = step(state, &app, &export);
         if let Err(e) = settle(state, &export, step) {
             tracing::error!("strava: {e:#}");
         }
+    }
+    // Sealed rides sent, or that will not be: their copy goes at once.
+    if worked && let Err(e) = db::prune_clear_samples(&state.db()) {
+        tracing::error!("strava: copies not let go: {e:#}");
     }
 }
 

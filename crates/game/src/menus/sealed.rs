@@ -17,6 +17,7 @@ use super::{Menus, Reply, Screen};
 use crate::api::{ApiError, Client, normalize_server};
 use crate::config::Config;
 use crate::i18n::t;
+use crate::recorder::Recorder;
 use crate::vault::{self, Open, Outcome, Unlock};
 
 /// How long after its last change the weight goes to the vault.
@@ -62,6 +63,8 @@ pub enum Answer {
     Unlocked(Result<(Open, Option<f32>), Unlock>),
     WeightKept(Result<i64, ApiError>),
     Renewed(Result<Shown, ApiError>),
+    /// Rides kept before, sealed now.
+    Resealed(Result<usize, ApiError>),
 }
 
 impl Menus {
@@ -106,8 +109,28 @@ impl Menus {
     }
 
     /// What the vault said.
-    pub(super) fn sealed_answer(&mut self, answer: Answer, config: &mut Config) {
+    pub(super) fn sealed_answer(
+        &mut self,
+        answer: Answer,
+        config: &mut Config,
+        recorder: &Recorder,
+    ) {
+        let was_open = self.sealed.open.is_some();
+        self.sealed_said(answer, config);
+        // Open now: rides go sealed, and those kept before are sealed.
+        if let Ok(mut sealing) = recorder.sealing.lock() {
+            sealing.clone_from(&self.sealed.open);
+        }
+        if !was_open {
+            self.reseal_old(config);
+        }
+    }
+
+    fn sealed_said(&mut self, answer: Answer, config: &mut Config) {
         match answer {
+            Answer::Resealed(Ok(0)) => {}
+            Answer::Resealed(Ok(sealed)) => info!(sealed, "vault: rides kept before sealed"),
+            Answer::Resealed(Err(e)) => warn!("vault: rides not sealed ({})", e.message()),
             Answer::Opened(Ok(outcome)) => {
                 info!(?outcome, "vault");
                 self.vault_outcome(outcome, config);
@@ -309,8 +332,24 @@ impl Menus {
         });
     }
 
+    /// Rides the server kept as they came, sealed by the game once the
+    /// vault is open.
+    fn reseal_old(&mut self, config: &Config) {
+        let (Some(token), Some(open)) = (config.token.clone(), self.sealed.open.clone()) else {
+            return;
+        };
+        let server = normalize_server(&self.server);
+        self.run_quietly(move || {
+            let client = Client::new(&server);
+            Reply::Sealed(Answer::Resealed(vault::reseal_old(&client, &token, &open)))
+        });
+    }
+
     /// The player logs out: this computer forgets the vault's key.
-    pub(super) fn close_vault(&mut self, config: &Config) {
+    pub(super) fn close_vault(&mut self, config: &Config, recorder: &Recorder) {
+        if let Ok(mut sealing) = recorder.sealing.lock() {
+            *sealing = None;
+        }
         self.sealed = Sealed::default();
         if let Some(username) = config.username.clone() {
             let server = normalize_server(&self.server);

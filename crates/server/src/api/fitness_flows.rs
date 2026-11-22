@@ -18,6 +18,7 @@ fn effort(id: u32, started_at: i64, watts: u16, bpm: u8, source: Source) -> NewA
     let count = 1500;
     let hard = |k: usize| k >= 300;
     NewActivity {
+        sealed: None,
         id: format!("{id:032x}"),
         started_at,
         utc_offset_s: None,
