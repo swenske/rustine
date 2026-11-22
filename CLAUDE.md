@@ -250,7 +250,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   posters in the reader's language (`img/affiches/<lang>/`), in a row
   drawn in a random order that chevrons scroll sideways (`index.js`); so
   is its FTP section, the Col du Lurenberg's three posters (its map, the
-  test, the col); all made from `assets/posters/` (its README).
+  test, the col); a poster clicked opens large over the page darkened
+  (a link to its large picture where scripts do not run); all made from
+  `assets/posters/` (its README).
   Its pages are templates rendered in the reader's language (`i18n.rs`:
   `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
   (`/de/compte`), else the browser's; `?lang=de` redirects there. A link

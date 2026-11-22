@@ -1,1 +1,1 @@
-🗺️ Auf der Startseite der Website laufen die Plakate der Strecken in einer Reihe durch, mit Pfeilen links und rechts, und ein neuer Abschnitt „Teste deine FTP“ zeigt den Col du Lurenberg und seinen geführten Test.
+🗺️ Auf der Startseite der Website laufen die Plakate der Strecken in einer Reihe durch, mit Pfeilen links und rechts, und ein Klick zeigt ein Plakat groß; ein neuer Abschnitt „Teste deine FTP“ zeigt den Col du Lurenberg und seinen geführten Test.

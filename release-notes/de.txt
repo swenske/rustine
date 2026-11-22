@@ -1,1 +1,1 @@
-Auf der Website laufen die Plakate der Strecken mit Pfeilen seitwärts durch, und ein Abschnitt „Teste deine FTP“ zeigt den Col du Lurenberg.
+Auf der Website laufen die Plakate der Strecken mit Pfeilen seitwärts durch und öffnen sich per Klick groß, und ein Abschnitt „Teste deine FTP“ zeigt den Col du Lurenberg.

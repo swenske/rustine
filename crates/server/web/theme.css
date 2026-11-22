@@ -460,6 +460,41 @@ ul.note {
   box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
 }
 
+.gallery a.poster {
+  display: block;
+  border-radius: 4px;
+  cursor: zoom-in;
+}
+
+/* A poster large, over the page darkened (index.js). */
+.lightbox {
+  max-width: 94vw;
+  max-height: 94vh;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  cursor: zoom-out;
+}
+
+.lightbox::backdrop {
+  background: rgb(20 22 34 / 82%);
+}
+
+.lightbox img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 94vw;
+  max-height: 94vh;
+  border-radius: 6px;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 45%);
+}
+
+html:has(.lightbox[open]) {
+  overflow: hidden;
+}
+
 /* Over the edges of the row, level with the middle of its posters. */
 .chevron {
   position: absolute;
@@ -484,6 +519,12 @@ ul.note {
 
 .chevron.next {
   right: -14px;
+}
+
+.chevron.close {
+  top: -14px;
+  right: -14px;
+  transform: none;
 }
 
 .chevron:hover {

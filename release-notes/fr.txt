@@ -1,1 +1,1 @@
-Sur le site, les affiches des parcours défilent avec des flèches, et une section « Teste ta FTP » présente le Col du Lurenberg.
+Sur le site, les affiches des parcours défilent avec des flèches et s'agrandissent d'un clic, et une section « Teste ta FTP » présente le Col du Lurenberg.

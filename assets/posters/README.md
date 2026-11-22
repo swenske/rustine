@@ -42,7 +42,7 @@ A board names a picture by where the canvas keeps it, `/_blob/<id>`;
 
 | id | File |
 | --- | --- |
-| `f0c952ac5e0e2b5685edb2eb2a985b3a` | `crates/server/web/img/parcours-col-selva.webp` |
+| `f0c952ac5e0e2b5685edb2eb2a985b3a` | `images/parcours-col-selva.webp` |
 | `501c1702c601b81a5895eebad54c4377` | `images/parcours-cretes.webp` |
 | `929c5c00573fb5a8cbb5f6b0647d9593` | `images/parcours-port-de-la-selva.webp` |
 | `54a0ca0497c1e8ffdc8276a78c06f436` | `images/parcours-montgo.webp` |
@@ -96,7 +96,8 @@ in Playwright's Chromium at a scale:
 - for the website, 2, then made 660 pixels wide in WebP (quality 82):
   `crates/server/web/img/affiches/<lang>/<route>.webp`, the travel
   posters in the page's language, and for its FTP section the Col du
-  Lurenberg's three (`lurenberg-map`, `ftp-test`, `lurenberg`: G, H, A).
+  Lurenberg's three (`lurenberg-map`, `ftp-test`, `lurenberg`: G, H, A);
+  each also 1320 pixels wide (`…-large.webp`), shown when it is clicked.
 
 `col-hairpin` and `col-village` are 1600×900: the photo mode's poster
 comes out softer in A2 than the others.

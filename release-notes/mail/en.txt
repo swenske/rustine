@@ -1,1 +1,1 @@
-🗺️ On the website's home page, the routes' posters scroll along a row, with arrows on the left and right, and a new "Test your FTP" section shows the Col du Lurenberg and its guided test.
+🗺️ On the website's home page, the routes' posters scroll along a row, with arrows on the left and right, and a click on a poster shows it large; a new "Test your FTP" section shows the Col du Lurenberg and its guided test.

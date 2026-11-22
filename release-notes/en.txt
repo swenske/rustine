@@ -1,1 +1,1 @@
-On the website, the routes' posters scroll sideways with arrows, and a "Test your FTP" section shows the Col du Lurenberg.
+On the website, the routes' posters scroll sideways with arrows and open large with a click, and a "Test your FTP" section shows the Col du Lurenberg.
