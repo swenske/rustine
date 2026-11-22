@@ -11,7 +11,7 @@
 //! ground, until the road is back near the ground.
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Line, PARAPET_M, PAVEMENT_UP_M, Route, Way, Ways};
+use rustine_world::{BridgeStyle, Line, PARAPET_M, PAVEMENT_UP_M, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::route::heading;
@@ -25,7 +25,7 @@ const LOW_M: f32 = 1.0;
 /// How high above the ground the edge of the road beyond a bridge stands,
 /// at least, for its parapet to go on along it on a wall; and how far that
 /// goes at most.
-const APPROACH_UP_M: f32 = 0.5;
+pub(crate) const APPROACH_UP_M: f32 = 0.5;
 const APPROACH_M: f32 = 60.0;
 
 /// The stone and the concrete of a bridge: its sides, its parapets, its
@@ -34,6 +34,21 @@ const SIDE: u32 = 0xb5aea0;
 const PARAPET: u32 = 0xc9c2b2;
 const UNDER: u32 = 0x8a857c;
 const PIER: u32 = 0xa49d90;
+
+/// An old bridge of masonry: its walls, its parapets, the underside of its
+/// vaults, its piers and the ring of stones round each arch; how far apart
+/// its piers stand, as near as its length allows, how thick its parapets
+/// are, and its vaults' crown under the road.
+const MASONRY: u32 = 0x9b8b74;
+const MASONRY_PARAPET: u32 = 0xa69682;
+const VAULT: u32 = 0x76695a;
+const MASONRY_PIER: u32 = 0x928370;
+const VOUSSOIRS: u32 = 0xb0a088;
+const ARCH_SPAN_M: f32 = 14.0;
+const MASONRY_PARAPET_M: f32 = 0.45;
+const CROWN_M: f32 = 0.9;
+/// How many pieces an arch is drawn in.
+const ARCH_PIECES: usize = 12;
 
 /// How thick a deck is, metres, by how long it is: as the importer has it.
 pub fn thickness(span: f32) -> f32 {
@@ -65,6 +80,10 @@ pub fn bridges(route: &Route) -> FlatMesh {
             })
             .collect();
         let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
+        if bridge.style == BridgeStyle::Arches {
+            arches(&mut m, route, &points, &across, &inner);
+            continue;
+        }
         let span = route.step() * (at.len() - 1) as f32;
         deck(&mut m, &points, &across, &inner, thickness(span), PARAPET_M);
         for pier in piers(route, &ways, &points, &across, &inner, thickness(span)) {
@@ -85,11 +104,13 @@ pub fn bridges(route: &Route) -> FlatMesh {
 pub struct Approach {
     pub side: f32,
     pub points: Vec<usize>,
+    /// Of stone, as its bridge's masonry.
+    pub stone: bool,
 }
 
 /// How high the edge of the road stands above the ground at a point, on a
 /// side.
-fn edge_above(route: &Route, k: usize, side: f32) -> f32 {
+pub(crate) fn edge_above(route: &Route, k: usize, side: f32) -> f32 {
     let p = route.line[k];
     let h = heading(route, k);
     let out = route.half_width_at(k) + route.shoulder_at(k) + PARAPET_M;
@@ -126,7 +147,12 @@ pub fn approaches(route: &Route) -> Vec<Approach> {
                     points.push(k);
                 }
                 if points.len() >= 2 {
-                    out.push(Approach { side, points });
+                    let stone = bridge.style == BridgeStyle::Arches;
+                    out.push(Approach {
+                        side,
+                        points,
+                        stone,
+                    });
                 }
             }
         }
@@ -138,7 +164,11 @@ pub fn approaches(route: &Route) -> Vec<Approach> {
 /// ground: from the deck's parapet, drawn in to the edge of the road, as
 /// high, and closed at its far end.
 fn approach_wall(m: &mut FlatMesh, route: &Route, approach: &Approach) {
-    let (wall, side_color) = (rgb(PARAPET), rgb(SIDE));
+    let (wall, side_color) = if approach.stone {
+        (rgb(MASONRY_PARAPET), rgb(MASONRY))
+    } else {
+        (rgb(PARAPET), rgb(SIDE))
+    };
     let s = approach.side;
     let n = approach.points.len();
     let top = PAVEMENT_UP_M + PARAPET_UP_M;
@@ -275,6 +305,10 @@ pub fn piers_of(route: &Route) -> Vec<Pier> {
             })
             .collect();
         let inner: Vec<f32> = at.iter().map(|&k| route.deck_half_width_at(k)).collect();
+        if bridge.style == BridgeStyle::Arches {
+            out.extend(Masonry::of(route, &points, &across, &inner).piers());
+            continue;
+        }
         let span = route.step() * (at.len() - 1) as f32;
         out.extend(piers(
             route,
@@ -291,6 +325,268 @@ pub fn piers_of(route: &Route) -> Vec<Pier> {
         out.extend(side_piers(route, &line, &points, way.width / 2.0, lift));
     }
     out
+}
+
+/// An old bridge of masonry along its deck: where its piers stand and
+/// its arches spring.
+struct Masonry {
+    /// Each point of the deck: its middle, its way across, its half width
+    /// to the outer face of its walls; and how far along it each is.
+    points: Vec<Vec3>,
+    across: Vec<Vec3>,
+    half: Vec<f32>,
+    along: Vec<f32>,
+    /// How far along each support stands (its ends' first and last), and
+    /// how thick a pier is.
+    supports: Vec<f32>,
+    thick: f32,
+    /// The ground under each support, at its lowest across it.
+    feet: Vec<f32>,
+}
+
+/// An arch of a masonry bridge: where it springs from and to, along, how
+/// high it springs and how high it rises.
+struct Arch {
+    from: f32,
+    to: f32,
+    springs: f32,
+    rise: f32,
+}
+
+impl Masonry {
+    fn of(route: &Route, points: &[Vec3], across: &[Vec3], inner: &[f32]) -> Self {
+        let mut along = vec![0.0f32];
+        for k in 1..points.len() {
+            let step = (points[k] - points[k - 1]).with_y(0.0).length();
+            along.push(along[k - 1] + step);
+        }
+        let length = along[along.len() - 1].max(1.0);
+        let spans = (length / ARCH_SPAN_M).round().max(1.0) as usize;
+        let span = length / spans as f32;
+        let supports: Vec<f32> = (0..=spans).map(|i| i as f32 * span).collect();
+        let mut masonry = Self {
+            points: points.to_vec(),
+            across: across.to_vec(),
+            half: inner.iter().map(|w| w + MASONRY_PARAPET_M).collect(),
+            along,
+            supports,
+            thick: (span * 0.14).clamp(1.2, 3.0),
+            feet: Vec::new(),
+        };
+        masonry.feet = masonry
+            .supports
+            .iter()
+            .map(|&s| {
+                let (p, a, w) = masonry.at(s);
+                [-0.8f32, 0.0, 0.8]
+                    .iter()
+                    .map(|f| {
+                        let q = p + a * (w * f);
+                        route.grid.height(q.x, q.z)
+                    })
+                    .fold(f32::MAX, f32::min)
+            })
+            .collect();
+        masonry
+    }
+
+    /// The deck at so far along: its middle, its way across, its half width.
+    fn at(&self, s: f32) -> (Vec3, Vec3, f32) {
+        let n = self.points.len();
+        let k = self
+            .along
+            .iter()
+            .position(|&a| a > s)
+            .unwrap_or(n - 1)
+            .clamp(1, n - 1);
+        let (a, b) = (self.along[k - 1], self.along[k]);
+        let t = ((s - a) / (b - a).max(1e-3)).clamp(0.0, 1.0);
+        (
+            self.points[k - 1].lerp(self.points[k], t),
+            self.across[k - 1]
+                .lerp(self.across[k], t)
+                .normalize_or(self.across[k]),
+            self.half[k - 1] + (self.half[k] - self.half[k - 1]) * t,
+        )
+    }
+
+    /// Its arches, from support to support: as high as the ground under
+    /// them leaves room for, a half circle where it does.
+    fn arches(&self, route: &Route) -> Vec<Arch> {
+        self.supports
+            .windows(2)
+            .map(|pair| {
+                let (from, to) = (pair[0] + self.thick / 2.0, pair[1] - self.thick / 2.0);
+                let middle = (from + to) / 2.0;
+                let crown = self.at(middle).0.y - CROWN_M;
+                let ground = (0..=6)
+                    .map(|n| {
+                        let (p, _, _) = self.at(from + (to - from) * n as f32 / 6.0);
+                        route.grid.height(p.x, p.z)
+                    })
+                    .fold(f32::MAX, f32::min);
+                let rise = ((to - from) / 2.0).min(crown - ground - 0.5).max(0.6);
+                Arch {
+                    from,
+                    to,
+                    springs: crown - rise,
+                    rise,
+                }
+            })
+            .collect()
+    }
+
+    /// Its piers, as what goes on the water keeps clear of them: the
+    /// supports between its ends.
+    fn piers(&self) -> Vec<Pier> {
+        let n = self.supports.len();
+        self.supports[1..n - 1]
+            .iter()
+            .zip(&self.feet[1..n - 1])
+            .map(|(&s, &foot)| {
+                let (p, a, w) = self.at(s);
+                Pier {
+                    at: Vec2::new(p.x, p.z),
+                    along: Vec2::new(a.z, -a.x),
+                    thick: self.thick / 2.0,
+                    wide: w,
+                    foot: foot - 0.5,
+                    top: p.y,
+                }
+            })
+            .collect()
+    }
+}
+
+/// An old bridge of masonry: arches between piers of stone, the walls over
+/// them up to its parapets, a ring of lighter stones round each arch, the
+/// vaults under its road, and parapets of stone.
+fn arches(m: &mut FlatMesh, route: &Route, points: &[Vec3], across: &[Vec3], inner: &[f32]) {
+    let masonry = Masonry::of(route, points, across, inner);
+    let arches = masonry.arches(route);
+    let (wall, vault, ring, stone) = (rgb(MASONRY), rgb(VAULT), rgb(VOUSSOIRS), rgb(MASONRY_PIER));
+    let top = PAVEMENT_UP_M + PARAPET_UP_M;
+    let point = |s: f32, out: f32, y: Option<f32>, up: f32| {
+        let (p, a, _) = masonry.at(s);
+        (p + a * out).with_y(y.unwrap_or(p.y) + up)
+    };
+    for arch in &arches {
+        let middle = (arch.from + arch.to) / 2.0;
+        let half = (arch.to - arch.from) / 2.0;
+        let curve: Vec<(f32, f32)> = (0..=ARCH_PIECES)
+            .map(|j| {
+                let u = -1.0 + 2.0 * j as f32 / ARCH_PIECES as f32;
+                (
+                    middle + u * half,
+                    arch.springs + arch.rise * (1.0 - u * u).max(0.0).sqrt(),
+                )
+            })
+            .collect();
+        for pair in curve.windows(2) {
+            let ((s0, y0), (s1, y1)) = (pair[0], pair[1]);
+            let (w0, w1) = (masonry.at(s0).2, masonry.at(s1).2);
+            for side in [-1.0f32, 1.0] {
+                let out = masonry.at((s0 + s1) / 2.0).1 * side;
+                // The wall over the arch, up to the parapet's top.
+                m.quad_facing(
+                    point(s0, side * w0, Some(y0), 0.0),
+                    point(s1, side * w1, Some(y1), 0.0),
+                    point(s1, side * w1, None, top),
+                    point(s0, side * w0, None, top),
+                    out,
+                    wall,
+                );
+                // The ring of stones round the arch, a little proud of it.
+                let lift = |s: f32, y: f32| {
+                    let d = Vec2::new(
+                        (s - middle) / half.max(0.1),
+                        (y - arch.springs) / arch.rise.max(0.1),
+                    )
+                    .normalize_or(Vec2::Y);
+                    (s + d.x * 0.5, y + d.y * 0.5)
+                };
+                let ((r0, q0), (r1, q1)) = (lift(s0, y0), lift(s1, y1));
+                let proud = side * 0.04;
+                m.quad_facing(
+                    point(s0, side * w0 + proud, Some(y0), 0.0),
+                    point(s1, side * w1 + proud, Some(y1), 0.0),
+                    point(r1, side * w1 + proud, Some(q1), 0.0),
+                    point(r0, side * w0 + proud, Some(q0), 0.0),
+                    out,
+                    ring,
+                );
+            }
+            // The vault, under the road from wall to wall.
+            let centre = point(middle, 0.0, Some(arch.springs), 0.0);
+            let face = point((s0 + s1) / 2.0, 0.0, Some((y0 + y1) / 2.0), 0.0);
+            m.quad_facing(
+                point(s0, -w0, Some(y0), 0.0),
+                point(s1, -w1, Some(y1), 0.0),
+                point(s1, w1, Some(y1), 0.0),
+                point(s0, w0, Some(y0), 0.0),
+                centre - face,
+                vault,
+            );
+        }
+    }
+    // The supports: a pier (at the ends, an abutment into the bank) from
+    // the ground up to where its arches spring, and the walls over it.
+    for (i, (&s, &foot)) in masonry.supports.iter().zip(&masonry.feet).enumerate() {
+        let springs = [i.checked_sub(1), (i < arches.len()).then_some(i)]
+            .into_iter()
+            .flatten()
+            .map(|a| arches[a].springs)
+            .fold(f32::MAX, f32::min);
+        let (p, a, w) = masonry.at(s);
+        let along = Vec3::new(a.z, 0.0, -a.x);
+        let turn = Quat::from_rotation_arc(Vec3::X, along.normalize_or(Vec3::X));
+        let bottom = foot - 0.5;
+        if springs > bottom {
+            m.cuboid(
+                p.with_y((bottom + springs) / 2.0),
+                Vec3::new(masonry.thick / 2.0, (springs - bottom) / 2.0, w),
+                turn,
+                stone,
+            );
+        }
+        let (s0, s1) = (s - masonry.thick / 2.0, s + masonry.thick / 2.0);
+        for side in [-1.0f32, 1.0] {
+            m.quad_facing(
+                point(s0, side * w, Some(springs), 0.0),
+                point(s1, side * w, Some(springs), 0.0),
+                point(s1, side * w, None, top),
+                point(s0, side * w, None, top),
+                a * side,
+                wall,
+            );
+        }
+    }
+    // The parapets of stone: their face to the road and their top.
+    let parapet = rgb(MASONRY_PARAPET);
+    let n = points.len();
+    for k in 0..n - 1 {
+        for side in [-1.0f32, 1.0] {
+            let at = |k: usize, out: f32, up: f32| points[k] + across[k] * out + Vec3::Y * up;
+            let (a, b) = (side * inner[k], side * inner[k + 1]);
+            let (oa, ob) = (side * masonry.half[k], side * masonry.half[k + 1]);
+            m.quad_facing(
+                at(k, a, PAVEMENT_UP_M),
+                at(k + 1, b, PAVEMENT_UP_M),
+                at(k + 1, b, top),
+                at(k, a, top),
+                -across[k] * side,
+                parapet,
+            );
+            m.quad_facing(
+                at(k, a, top),
+                at(k + 1, b, top),
+                at(k + 1, ob, top + 0.06),
+                at(k, oa, top + 0.06),
+                Vec3::Y,
+                parapet,
+            );
+        }
+    }
 }
 
 /// A deck along `points`: on each side a parapet from `inner[k]` to
@@ -594,6 +890,44 @@ mod tests {
     }
 
     #[test]
+    fn an_old_bridge_has_arches_of_stone() {
+        // The village's bridge over its ravine, of masonry arches as
+        // OpenStreetMap says: walls up to its parapets beyond the road,
+        // vaults under it, piers between its arches.
+        let route = village();
+        assert_eq!(route.bridges[0].style, BridgeStyle::Arches);
+        let drawn = bridges(&route);
+        let at = on_the_bridge(&route);
+        let faces: Vec<_> = drawn.faces().collect();
+        let of = |color: u32| {
+            faces
+                .iter()
+                .filter(move |(_, c)| same(*c, rgb(color)))
+                .count()
+        };
+        assert!(of(MASONRY) > 40 && of(VAULT) > 20 && of(VOUSSOIRS) > 20 && of(MASONRY_PIER) >= 12);
+        assert_eq!(of(SIDE) + of(UNDER), 0, "nothing of a modern deck");
+        let line = Line::of(&route);
+        for ([a, b, c], color) in &faces {
+            let middle = (*a + *b + *c) / 3.0;
+            let Some((d, k, _)) = line.off(middle.x, middle.z) else {
+                continue;
+            };
+            if !at.contains(&k) || same(*color, rgb(MASONRY_PARAPET)) {
+                continue;
+            }
+            // Nothing of its stone over its road, but its vaults, under it.
+            if d < route.half_width_at(k) {
+                assert!(middle.y < route.line[k][2] - 0.3, "{middle} over the road");
+            }
+        }
+        // Piers stand between its arches, for what goes on the water.
+        let piers = piers_of(&route);
+        let span = route.step() * (at.len() - 1) as f32;
+        assert_eq!(piers.len(), (span / ARCH_SPAN_M).round() as usize - 1);
+    }
+
+    #[test]
     fn a_road_without_bridges_has_none() {
         let route = made_up();
         assert_eq!(bridges(&route).triangle_count(), 0);
@@ -604,8 +938,11 @@ mod tests {
     #[test]
     fn a_bridge_has_its_deck_parapets_piers_and_abutments() {
         // The village's road crosses its ravine on a bridge of some fifty
-        // metres, nine above the river.
-        let route = village();
+        // metres, nine above the river; a modern one here.
+        let mut route = village();
+        for bridge in &mut route.bridges {
+            bridge.style = BridgeStyle::Plain;
+        }
         let drawn = bridges(&route);
         let at = on_the_bridge(&route);
         let (first, last) = (route.line[at[0]], route.line[at[at.len() - 1]]);

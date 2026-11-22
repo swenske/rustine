@@ -1,3 +1,4 @@
 🗺️ Routes go through tunnels: where the road goes under a hill, it goes through under a stone vault, dark as night under its lamps with the bike's lights on, instead of climbing over it; no rain falls in there. The tunnels and bridges maps leave out are found too.
 🗺️ A new route, the Dolce Via, from Le Cheylard to Lamastre: a greenway on an old railway line in the Ardèche, its viaducts and the Nonières tunnel; its poster is on the website's home page.
+🗺️ Old bridges and viaducts are of stone, with their arches and piers, and a sign on the right before each gives its name, length and height; a route that starts on a bridge also shows what lies behind its start line.
 🔧 Fixed: at the ends of bridges, grass covered the road in places; the ground now stays under the deck.

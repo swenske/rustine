@@ -23,6 +23,7 @@ use crate::geometry::{FlatMesh, rgb};
 use crate::heritage;
 use crate::lake::Still;
 use crate::life::{cover_at, dice, facing, pen, person, pick};
+use crate::tr;
 
 /// Up to how far from the road's middle a shop front is looked for, and
 /// how far from a point of interest its house may be, metres.
@@ -382,25 +383,37 @@ fn room_of(kind: PoiKind) -> f32 {
     }
 }
 
-/// A sign by the road, where a point of interest says it is: on the verge
-/// beyond all that lies beside the road there (a little along it where a
-/// way, a house or water is in the way; never on a bridge), turned to the
-/// rider who comes, a little towards the road.
+/// What draws a sign where it stands (its foot, its turn), and its words.
+type Draw<'a> = &'a dyn Fn(&mut FlatMesh, Vec3, f32) -> Vec<Lettering>;
+
+/// A sign by the road: where it is said to be, half its width, how many
+/// points of the line it keeps off a bridge or a tunnel, how far along the
+/// road it may go for room (metres, in this order), and what it is.
+struct Sign<'a> {
+    at: Vec2,
+    half: f32,
+    keep_off: isize,
+    shifts: &'a [f32],
+    draw: Draw<'a>,
+}
+
+/// Where a point of interest's sign goes looking for room: here, then a
+/// little either way.
+const AROUND: [f32; 9] = [0.0, 3.0, -3.0, 6.0, -6.0, 10.0, -10.0, 15.0, -15.0];
+
+/// A sign by the road, where it is said to be: on the verge beyond all
+/// that lies beside the road there (a little along it where a way, a house
+/// or water is in the way; never on a bridge), turned to the rider who
+/// comes, a little towards the road.
 fn road_sign(
     route: &Route,
     line: &Line,
     clear: &dyn Fn(Vec2) -> bool,
-    poi: &Poi,
+    sign: &Sign,
     placed: &mut Placed,
 ) -> bool {
-    // Half the width of the sign: the whole of it stands beyond the road's
-    // strips.
-    let half = match poi.kind {
-        PoiKind::Col => 1.05,
-        PoiKind::CycleRoute => 0.35,
-        _ => 0.25,
-    };
-    let Some((_, k, away)) = line.off(poi.x, poi.z) else {
+    let half = sign.half;
+    let Some((_, k, away)) = line.off(sign.at.x, sign.at.y) else {
         return false;
     };
     let n = route.line.len();
@@ -415,9 +428,9 @@ fn road_sign(
     let ahead = (point(index(k as isize + 1)) - point(index(k as isize - 1))).normalize_or(Vec2::X);
     let away = Vec2::from(away);
     let step = route.step().max(0.5);
-    for shift in [0.0f32, 3.0, -3.0, 6.0, -6.0, 10.0, -10.0, 15.0, -15.0] {
+    for shift in sign.shifts {
         let at = index(k as isize + (shift / step).round() as isize);
-        if (-8..=8).any(|j| {
+        if (-sign.keep_off..=sign.keep_off).any(|j| {
             let near = index(at as isize + j);
             route.on_bridge(near) || route.in_tunnel(near)
         }) {
@@ -439,38 +452,124 @@ fn road_sign(
             continue;
         }
         let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
-        let turn = facing(-looks);
-        let m = &mut placed.still;
-        let words = match poi.kind {
-            PoiKind::Col => heritage::pass_sign(
-                m,
-                foot,
-                turn,
-                poi.name.as_deref().unwrap_or_default(),
-                poi.number,
-            ),
-            PoiKind::Marker => heritage::marker(
-                m,
-                foot,
-                turn,
-                poi.name.as_deref().unwrap_or_default(),
-                poi.number,
-            ),
-            PoiKind::CycleRoute => {
-                heritage::cycle_sign(m, foot, turn, poi.name.as_deref().unwrap_or_default())
-            }
-            _ => return false,
-        };
+        let words = (sign.draw)(&mut placed.still, foot, facing(-looks));
         placed.letterings.extend(words);
         return true;
     }
     false
 }
 
+/// A point of interest's sign by the road: a pass's, a kilometre marker,
+/// a cycle route's.
+fn poi_sign(
+    route: &Route,
+    line: &Line,
+    clear: &dyn Fn(Vec2) -> bool,
+    poi: &Poi,
+    placed: &mut Placed,
+) -> bool {
+    let name = poi.name.as_deref().unwrap_or_default();
+    let (half, draw): (f32, Draw) = match poi.kind {
+        PoiKind::Col => (1.05, &|m, foot, turn| {
+            heritage::pass_sign(m, foot, turn, name, poi.number)
+        }),
+        PoiKind::Marker => (0.25, &|m, foot, turn| {
+            heritage::marker(m, foot, turn, name, poi.number)
+        }),
+        PoiKind::CycleRoute => (0.35, &|m, foot, turn| {
+            heritage::cycle_sign(m, foot, turn, name)
+        }),
+        _ => return false,
+    };
+    let sign = Sign {
+        at: Vec2::new(poi.x, poi.z),
+        half,
+        keep_off: 8,
+        shifts: &AROUND,
+        draw,
+    };
+    road_sign(route, line, clear, &sign, placed)
+}
+
+/// A bridge worth its name (`SIGNED_LONG_M` long or `SIGNED_HIGH_M` high):
+/// its name (else what it is: a viaduct, long and high, or a bridge), how
+/// long and how high, on a sign on the right a few metres before it.
+const SIGNED_LONG_M: f32 = 30.0;
+const SIGNED_HIGH_M: f32 = 8.0;
+
+fn bridge_signs(
+    route: &Route,
+    line: &Line,
+    clear: &dyn Fn(Vec2) -> bool,
+    placed: &mut Placed,
+) -> usize {
+    let count = route.line.len();
+    let mut signs = 0;
+    for bridge in &route.bridges {
+        let at: Vec<usize> = bridge.points(count).collect();
+        let length = route.step() * (at.len().max(1) - 1) as f32;
+        let high = bridge.high.unwrap_or_else(|| {
+            at.iter()
+                .map(|&k| {
+                    let p = route.line[k];
+                    p[2] - route.grid.height(p[0], p[1])
+                })
+                .fold(0.0, f32::max)
+        });
+        if length < SIGNED_LONG_M && high < SIGNED_HIGH_M {
+            continue;
+        }
+        let name = bridge.name.clone().unwrap_or_else(|| {
+            if length >= 60.0 && high >= 10.0 {
+                crate::i18n::t("hud.viaduct").to_string()
+            } else {
+                crate::i18n::t("hud.bridge").to_string()
+            }
+        });
+        let size = tr!(
+            "hud.bridge_size",
+            length = length.round() as u32,
+            high = high.round() as u32
+        );
+        // On the right of the road, as it comes to the bridge: before the
+        // wall that holds it up, where it is high above the ground.
+        let mut k = bridge.from;
+        for _ in 0..(80.0 / route.step().max(0.5)) as usize {
+            let before = if route.closed {
+                (k + count - 1) % count
+            } else {
+                k.saturating_sub(1)
+            };
+            if before == k {
+                break;
+            }
+            k = before;
+            if !route.on_bridge(k)
+                && crate::bridge::edge_above(route, k, 1.0) < crate::bridge::APPROACH_UP_M
+            {
+                break;
+            }
+        }
+        let h = crate::route::heading(route, k);
+        let p = Vec2::new(route.line[k][0], route.line[k][1]);
+        let sign = Sign {
+            at: p + Vec2::new(-h.y, h.x) * (route.half_width_at(k) + 3.0),
+            half: 1.05,
+            keep_off: 1,
+            shifts: &[0.0, -3.0, -6.0, -10.0, -15.0, -20.0, -30.0],
+            draw: &|m, foot, turn| heritage::bridge_sign(m, foot, turn, &name, size.clone()),
+        };
+        if road_sign(route, line, clear, &sign, placed) {
+            signs += 1;
+        }
+    }
+    signs
+}
+
 /// Where the points of interest of a route go, and what they look like.
 pub fn place(route: &Route) -> Placed {
     let mut placed = Placed::default();
-    if route.pois.is_empty() {
+    if route.pois.is_empty() && route.bridges.is_empty() {
         return placed;
     }
     let (line, ways) = (Line::of(route), Ways::of(route));
@@ -503,6 +602,7 @@ pub fn place(route: &Route) -> Placed {
                     clear(p + Vec2::new(a.cos(), a.sin()) * room)
                 }))
     };
+    placed.counts[0] += bridge_signs(route, &line, &clear, &mut placed);
     for poi in &route.pois {
         let p = Vec2::new(poi.x, poi.z);
         let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
@@ -538,7 +638,7 @@ pub fn place(route: &Route) -> Placed {
             continue;
         }
         if poi.by_the_road() {
-            if road_sign(route, &line, &clear, poi, &mut placed) {
+            if poi_sign(route, &line, &clear, poi, &mut placed) {
                 placed.counts[0] += 1;
             }
             continue;
@@ -597,7 +697,8 @@ mod tests {
         // statue, the wash house, the war memorial and the transformer's
         // tower; the pass's sign, the kilometre marker and the cycle
         // route's sign.
-        assert_eq!(placed.counts[0], 11);
+        // And the ravine's bridge, its sign before it.
+        assert_eq!(placed.counts[0], 12);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 5);
@@ -638,7 +739,15 @@ mod tests {
         said.sort();
         assert_eq!(
             said,
-            ["3", "Altitude 48 m", "Col des Essais", "D 914", "V16"]
+            [
+                "3",
+                "52 m de long · 9 m de haut",
+                "Altitude 48 m",
+                "Col des Essais",
+                "D 914",
+                "Pont du Ru",
+                "V16"
+            ]
         );
         // Turned to the rider who rides east, and beyond the road's strips.
         let line = Line::of(&route);

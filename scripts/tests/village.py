@@ -538,6 +538,10 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
     def way(n, ring, tags):
         geometry = [dict(zip(("lat", "lon"), (round(v, 7) for v in unproject(l93, *lambert(x, z))))) for x, z in ring]
         return {"type": "way", "id": n, "geometry": geometry, "tags": tags}
+    # The bridges OpenStreetMap knows: the ravine's, of stone arches, with its name.
+    write("osm-bridges.json", json.dumps({"elements": [
+        way(201, along_the_road(-226, -174), {"highway": "secondary", "bridge": "yes", "bridge:name": "Pont du Ru",
+                                             "bridge:structure": "arch"})]}))
     write("osm-extras.json", json.dumps({"elements": [
         node(101, MEMORIAL, {"historic": "memorial", "memorial": "war_memorial"}),
         node(102, (WASH_HOUSE[0] + 3, WASH_HOUSE[1] - 2), {"amenity": "lavoir"}),

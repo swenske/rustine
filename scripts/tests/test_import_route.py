@@ -89,6 +89,14 @@ class TheImporter(unittest.TestCase):
                       + "\n  ".join(differences(json.loads(golden), self.route) or ["(the same values, written differently)"])
                       + "\nmeant? UPDATE_GOLDEN=1 writes the new one")
 
+    def test_a_bridge_says_its_name_its_make_and_how_high_it_is(self):
+        # The ravine's bridge, as OpenStreetMap names it and says it is of arches, over a river nine metres down.
+        line = self.route["line"]
+        [ravine] = [b for b in self.route["bridges"] if line[b["from"]][0] < village.RAVINE_X < line[b["to"]][0]]
+        self.assertEqual(ravine.get("name"), "Pont du Ru")
+        self.assertEqual(ravine.get("style"), "arches")
+        self.assertAlmostEqual(ravine["high"], village.RAVINE_DEEP, delta=3.0)
+
     def test_a_track_that_goes_out_and_back_goes_straight_on(self):
         written, log = imported(spur=True)
         route = json.loads(written)

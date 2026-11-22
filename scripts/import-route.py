@@ -230,6 +230,16 @@ def tiff_rgb(data):
     pixels = b"".join(data[o:o + c] for o, c in zip(values(273), values(279)))
     return width, height, pixels
 
+def bridge_said(tags):
+    """What OpenStreetMap says of a bridge: its name (its own, or a road's that names a bridge), and whether it is
+    of masonry arches (True), not (False), or nobody said (None)."""
+    name = tags.get("bridge:name") or next((tags[k] for k in ("name", "name:fr", "name:es", "name:ca") if k in tags and re.search(
+        r"\b(pont|viaduc|puente|pont|viaducte|viaducto|passerelle|pasarela)\b", tags[k], re.I)), None)
+    structure, material = tags.get("bridge:structure"), tags.get("material") or tags.get("bridge:material")
+    arches = True if structure == "arch" or material in ("stone", "masonry", "brick") else \
+             False if structure or material else None
+    return {"name": " ".join(name.split())[:40] if name else None, "arches": arches}
+
 def cycle_codes(names):
     """The numbers of the cycle routes (EuroVelo's, France's véloroutes) among the names of the routes a road is
     part of, as the BD TOPO lists them ("V16 : Avenue Verte London - Paris/M1 - PR du Vexin Français"): the
@@ -406,7 +416,7 @@ class France:
                    "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
                    "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED,
                    "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre")),
-                   "ring": p.get("nature") == "Rond-point"}
+                   "ring": p.get("nature") == "Rond-point", "importance": int(p.get("importance") or 6) if str(p.get("importance") or "").isdigit() else 6}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -669,6 +679,9 @@ class Spain:
             "AG": (SAND, 1),                                  # beds of streams, dry most of the year
             "IM": (ROCK, 0), "ZU": (GARDEN, 0), "ZC": (GARDEN, 0), "ED": (GARDEN, 0)}
     # OpenStreetMap's ways: what they are drawn as, how wide, and whether a track on a bike may follow them.
+    # How important a road is, as the BD TOPO counts (1, a motorway, to 6, a track or a path).
+    IMPORTANCE = {"motorway": 1, "trunk": 1, "primary": 2, "secondary": 3, "tertiary": 4, "unclassified": 5,
+                  "residential": 5, "living_street": 5, "service": 6, "track": 6, "path": 6, "cycleway": 6, "footway": 6}
     HIGHWAYS = {"motorway": (1, 9.0, False), "motorway_link": (1, 6.0, False),
                 "trunk": (0, 7.5, True), "trunk_link": (0, 6.0, True), "primary": (0, 7.0, True), "primary_link": (0, 6.0, True),
                 "secondary": (0, 6.5, True), "secondary_link": (0, 5.5, True), "tertiary": (0, 5.5, True), "tertiary_link": (0, 5.0, True),
@@ -821,7 +834,8 @@ class Spain:
                    "lanes": lanes, "measured": measured, "oneway": oneway, "street": street,
                    "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
                    "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED,
-                   "number": tags.get("ref"), "cycle": (), "ring": tags.get("junction") in ("roundabout", "circular")}
+                   "number": tags.get("ref"), "cycle": (), "ring": tags.get("junction") in ("roundabout", "circular"),
+                   "importance": self.IMPORTANCE.get(highway, 6), "bridge": bridge_said(tags) if own > 0 else None}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -2400,8 +2414,10 @@ for n, road in enumerate(roads_known):
         dense += [tuple(None if a[c] is None or b[c] is None else a[c] + (b[c] - a[c]) * q / k for c in range(3)) for q in range(1, k + 1)]
     off = [route_distance(p[0], p[1])[0] for p in dense]
     under = [d < 6.5 for d in off]
-    # A piece of the route's own road, however short: it is drawn already; its bridge too.
-    if (all(under) and not own) or (own and n in ridden and sum(under) * 2 >= len(under)):
+    # A piece of the route's own road, however short: it is drawn already; its bridge too, but for what goes on
+    # beyond the start or the end of a road that has ends, which is drawn (at the deck's level there).
+    beyond = own and not closed and n in (along_road[0], along_road[-1]) and not all(under)
+    if (all(under) and not own) or (own and n in ridden and sum(under) * 2 >= len(under) and not beyond):
         dropped += 1; continue
     # Where it runs along the route for more than a crossing takes, it is the route: only the rest is drawn.
     pieces, i = [], 0
@@ -2431,6 +2447,13 @@ for n, road in enumerate(roads_known):
     if len(kept) == 1 and len(pieces) == 1: kept = [road["points"]]             # untouched: as it was given
     if len(kept) < len(pieces): dropped += 1
     kept = [(piece, [p[2] for p in piece] if own else None) for piece in kept]
+    if beyond:
+        # Its deck meets the route's where the route starts or ends on it.
+        def met(piece, heights):
+            ends = [(math.dist(piece[e][:2], pts[k]), e, k) for e in (0, -1) for k in (0, count_pts - 1)]
+            _, e, k = min(ends)
+            return [h + ys[k] - heights[e] for h in heights]
+        kept = [(piece, met(piece, heights) if heights else None) for piece, heights in kept]
     if road.get("through") and level_at and not own: kept = [part for piece, _ in kept for part in over_the_cutting(piece)]
     for piece, own_heights in kept:
         if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
@@ -2533,6 +2556,49 @@ def element_at(e):
     if "lat" in e: return local(*SRC.project(e["lat"], e["lon"]))
     points = element_line(e)
     return (sum(x for x, _ in points) / len(points), sum(z for _, z in points) / len(points)) if points else None
+
+# The route's bridges: their names, and whether each is of masonry arches. What OpenStreetMap says of a bridge (in
+# Spain its road says it, `bridge_said`; in France its bridges are fetched once into the cache, as its extras are, and
+# when it does not answer the route goes without and the next import asks again), or its name (a footbridge is a light
+# one, a viaduct of stone); else, a bridge of a lane or a path (as the BD TOPO counts importance, 5 or 6), or of stones
+# or earth, 12 m long and 3 m over what it crosses at least, is an old one, of stone: a modern one carries a road.
+BRIDGES_PATH = f"{cache}/osm-bridges.json"
+def osm_bridges():
+    if SRC.code != "fr" or not bridges: return []
+    if not os.path.exists(BRIDGES_PATH):
+        lat_pad = 100 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        try: data = overpass(['way["bridge"]["highway"]'], around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no bridges' names this time")
+            return []
+        open(BRIDGES_PATH, "wb").write(data)
+    found = [(element_line(e), bridge_said(e["tags"])) for e in json.load(open(BRIDGES_PATH))["elements"]
+             if e.get("type") == "way" and "tags" in e]
+    return [(line, said) for line, said in found if line and (said["name"] or said["arches"] is not None)]
+known_bridges = osm_bridges()
+def bridge_of(at):
+    """A bridge of the route along its points `at`: its name, whether it is of masonry arches, how high its deck
+    stands over the ground at most, metres."""
+    roads_on = [along_road[i] for i in at if along_road[i] is not None]
+    road = roads_known[max(set(roads_on), key=roads_on.count)] if roads_on else None
+    said = dict((road or {}).get("bridge") or {"name": None, "arches": None})
+    on = set(at)
+    for line, osm in known_bridges:
+        marks = [route_distance(x, z) for x, z in line]
+        if 2 * sum(1 for d, k in marks if k in on and d < 8.0) >= len(marks):
+            said = {"name": osm["name"] or said["name"], "arches": osm["arches"] if osm["arches"] is not None else said["arches"]}
+    high = max(bridge_at[i] - sample(MNT, *pts[i]) for i in at)
+    arches = said["arches"]
+    if arches is None and said["name"]:
+        # A footbridge is a light one; a viaduct, of stone.
+        if re.search(r"\b(passerelle|pasarela|footbridge)\b", said["name"], re.I): arches = False
+        elif re.search(r"\bviadu(c|cte|cto|kt)\b", said["name"], re.I): arches = True
+    if arches is None:
+        arches = (road is not None and (road.get("importance", 6) >= 5 or road["surface"] != PAVED)
+                  and (len(at) - 1) * step >= 12.0 and high >= 3.0)
+    return said["name"], arches, high
 
 # ---------------------------------------------------------------- pools
 # Outdoor pools (the Catastro's, the BD TOPO's public ones, OpenStreetMap's in French gardens) near the route,
@@ -3015,7 +3081,12 @@ if off_asphalt:
 if any(profile): route["profiles"] = [[i, k] for i, k in enumerate(profile) if i == 0 or k != profile[i - 1]]
 if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway) if i == 0 or w != carriageway[i - 1]]
 # Where the road is on a bridge: from a point of the line to another (to one before it, round the start of a loop).
-if bridges: route["bridges"] = [{"from": first, "to": last} for first, last in bridges]
+def said_of_bridge(first, last):
+    name, arches, high = bridge_of([wrap(i) for i in range(first, first + ((last - first) % count_pts if closed else last - first) + 1)])
+    return {"from": first, "to": last, **({"style": "arches"} if arches else {}), **({"name": name} if name else {}),
+            "high": round(high, 1)}
+# Where the road is on a bridge, and what it is (crates/world, Bridge): of masonry arches, its name, how high.
+if bridges: route["bridges"] = [said_of_bridge(first, last) for first, last in bridges]
 # Where it goes through a tunnel, the same way; the ground over it is the hill's.
 if tunnels: route["tunnels"] = [{"from": at[0], "to": at[-1]} for at, _, _ in tunnels]
 if railways: route["railways"] = railways

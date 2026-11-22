@@ -263,6 +263,31 @@ pub fn pass_sign(
     out
 }
 
+/// The sign before a bridge worth its name: its name and how long and how
+/// high it is, in white on brown, as a pass's.
+pub fn bridge_sign(
+    m: &mut FlatMesh,
+    at: Vec3,
+    turn: f32,
+    name: &str,
+    size: String,
+) -> Vec<Lettering> {
+    let (wide, high, up) = (2.0, 0.95, 2.0);
+    board(m, at, turn, wide, high, up, 0x5a3a22);
+    vec![
+        words(
+            at,
+            turn,
+            name.to_string(),
+            up + 0.17,
+            wide - 0.25,
+            0.24,
+            WHITE,
+        ),
+        words(at, turn, size, up - 0.22, wide - 0.3, 0.15, WHITE),
+    ]
+}
+
 /// A kilometre marker: a white stone with a cap the colour of its road
 /// (yellow for a département's, red for a national road), its number on
 /// the cap and the marker's below.

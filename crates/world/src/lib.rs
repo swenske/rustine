@@ -591,11 +591,31 @@ impl Way {
 
 /// A stretch of the route's road on a bridge, from a point of its line to
 /// another, both on the deck: round the start of a loop when `to` comes
-/// before `from`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// before `from`. What it is, where the file says: how it is built, its
+/// name, how high its deck stands over the ground at most, metres.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Bridge {
     pub from: usize,
     pub to: usize,
+    #[serde(default)]
+    pub style: BridgeStyle,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub high: Option<f32>,
+}
+
+/// How a bridge is built: of concrete on piers, as a modern one is, or of
+/// masonry arches, as an old one (an old railway's viaduct).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BridgeStyle {
+    #[default]
+    Plain,
+    Arches,
+    /// What a newer file says that this game does not know.
+    #[serde(other)]
+    Other,
 }
 
 impl Bridge {
@@ -2090,10 +2110,11 @@ mod tests {
             r#""bridges":[{"from":10,"to":20,"kind":"stone"},{"from":95,"to":3},{"from":99,"to":120}],"#,
             "[]",
         );
-        assert_eq!(
-            route.bridges,
-            [Bridge { from: 10, to: 20 }, Bridge { from: 95, to: 3 }]
-        );
+        let spans: Vec<(usize, usize)> = route.bridges.iter().map(|b| (b.from, b.to)).collect();
+        assert_eq!(spans, [(10, 20), (95, 3)]);
+        // A bridge says nothing more of itself: a plain one, no name.
+        assert_eq!(route.bridges[0].style, BridgeStyle::Plain);
+        assert_eq!(route.bridges[0].name, None);
         let on: Vec<usize> = (0..100).filter(|&k| route.on_bridge(k)).collect();
         let said: Vec<usize> = (0..=3).chain(10..=20).chain(95..100).collect();
         assert_eq!(on, said);
@@ -2106,6 +2127,20 @@ mod tests {
         let plain = square();
         assert!(plain.bridges.is_empty());
         assert!((0..100).all(|k| !plain.on_bridge(k)));
+    }
+
+    #[test]
+    fn a_bridge_says_how_it_is_built_its_name_and_how_high() {
+        let route = square_with(
+            r#""bridges":[{"from":10,"to":20,"style":"arches","name":"Viaduc du Bail","high":25.3},{"from":30,"to":35,"style":"suspended"}],"#,
+            "[]",
+        );
+        let viaduct = &route.bridges[0];
+        assert_eq!(viaduct.style, BridgeStyle::Arches);
+        assert_eq!(viaduct.name.as_deref(), Some("Viaduc du Bail"));
+        assert_eq!(viaduct.high, Some(25.3));
+        // A make this game does not know is said to be other.
+        assert_eq!(route.bridges[1].style, BridgeStyle::Other);
     }
 
     #[test]

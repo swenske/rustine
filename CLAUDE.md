@@ -68,8 +68,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   road); its deck is the surface model's where that sees it, else as high
   as clears what it crosses (`deck_of`), and the road is moved near its
   ends to meet it gently (a route that starts or ends on one has its
-  deck as high there as at its other end); a tunnel is never taken for
-  a bridge. Where the route goes through a tunnel the data have, one the
+  deck as high there as at its other end, and what of it goes on beyond
+  is drawn, at that level); a tunnel is never taken for a bridge. A
+  bridge says what it is (`Bridge`: `style`, `name`, `high`): its name
+  and whether it is of masonry arches as OpenStreetMap says (in Spain
+  on its road; in France its bridges, fetched once, `osm-bridges.json`),
+  or its name (a footbridge is a light one, a viaduct of stone), else one
+  of a lane or a path (the BD TOPO's importance 5 or 6) or of stones or
+  earth, 12 m long and 3 m high at least, is an old one, of stone. Where the route goes through a tunnel the data have, one the
   ground stands 8 m or more over (above the line from the ground at one
   end to the ground at the other; less, a road that dips under a
   crossing, is taken at the ground's height as ever), the road goes on
@@ -734,8 +740,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   above the ground, the parapets go on along it on a wall down to the
   ground (`approaches`); nothing is placed by the road there, and what
   passes under (a stream, a towpath) is drawn under it. Another road's
-  bridge (a way with heights) gets a lighter one. Every pier is known
-  (`piers_of`): what goes on the water keeps clear of them.
+  bridge (a way with heights) gets a lighter one. An old bridge
+  (`BridgeStyle::Arches`) is of masonry (`Masonry`): arches some 14 m
+  apart, as high as the ground under them leaves room for, between piers
+  of stone, walls up to its parapets, a ring of lighter stones round
+  each arch, its vaults under the road, its parapets and its approaches'
+  walls of stone. A bridge 30 m long or 8 m high has a sign on the right
+  before it, where the road is back near the ground (`poi.rs`,
+  `bridge_signs`): its name (else a viaduct or a bridge), its length and
+  its height. Every pier is known (`piers_of`): what goes on the water
+  keeps clear of them.
   `tunnel.rs` draws the route's tunnels: the bore from mouth to mouth
   (walls of stone up to a vault, sooty at its crown; its kerbs and
   walkways are the road's), lamps under its crown lit day and night, and
