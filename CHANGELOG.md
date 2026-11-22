@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.55.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.54.0...v0.55.0) (2026-11-22)
+
+### Features
+
+* posters open large with a click, and a new opening picture ([5ac4c50](https://gitlab.sw-servers.net/swenske/rustine/commit/5ac4c5028e007065581785897d5d6610988f7699))
+* the home page's posters in rows with chevrons, and a "Test your FTP" section ([b0fa213](https://gitlab.sw-servers.net/swenske/rustine/commit/b0fa213a32e99a8e1eeac9845413d78a05e1c9f8))
+* the velodrome looked over, with its photo mode ([ada6bac](https://gitlab.sw-servers.net/swenske/rustine/commit/ada6baccc8d3c881cea547ffff7b87f24d9cdbab))
+* the velodrome's lap counter in lights, and the lake loop's gantry back ([11fffee](https://gitlab.sw-servers.net/swenske/rustine/commit/11fffee312ad9cd8522925eda45171c460734023))
+
 ## [0.54.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.53.0...v0.54.0) (2026-11-22)
 
 ### Features
