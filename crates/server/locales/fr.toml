@@ -88,7 +88,7 @@ feat_velodrome_t = "Le vélodrome"
 feat_velodrome = "Une piste de 250 mètres pour s'échauffer en attendant qu'un parcours soit prêt, ou pour tourner avec les copains."
 feat_bike_t = "Sans lâcher le guidon"
 feat_bike = "Les menus se pilotent avec les manettes Zwift Ride, et un parcours peut se regarder de bout en bout avant de le rouler."
-shot_velodrome = "Le vélodrome vu de haut, entouré de collines et de sapins en low-poly."
+shot_velodrome = "Un cycliste passe la ligne d'arrivée du vélodrome, à côté du compteur de tours sous la bannière Rustine, les tribunes floues au loin."
 free = "Libre"
 free_text = "Rustine est un logiciel libre (GPL-3.0) : son code est public, et chacun peut héberger son propre serveur. Une rustine, c'est ce qu'on colle sur une chambre à air percée."
 

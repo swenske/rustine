@@ -82,7 +82,7 @@ feat_velodrome_t = "The velodrome"
 feat_velodrome = "A 250-metre track to warm up on while a route gets ready, or to go round with your friends."
 feat_bike_t = "Hands on the bars"
 feat_bike = "The menus are driven from the Zwift Ride controllers, and a route can be looked over from end to end before you ride it."
-shot_velodrome = "The velodrome seen from above, among low-poly hills and fir trees."
+shot_velodrome = "A cyclist crosses the velodrome's finish line beside the lap counter under the Rustine banner, the stands blurred in the distance."
 free = "Free software"
 free_text = "Rustine is free software (GPL-3.0): its code is public, and anyone can host their own server. A “rustine” is the patch you stick on a punctured inner tube."
 

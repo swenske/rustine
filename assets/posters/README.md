@@ -47,7 +47,7 @@ A board names a picture by where the canvas keeps it, `/_blob/<id>`;
 | `929c5c00573fb5a8cbb5f6b0647d9593` | `images/parcours-port-de-la-selva.webp` |
 | `54a0ca0497c1e8ffdc8276a78c06f436` | `images/parcours-montgo.webp` |
 | `451448319299f98ff8dd878f94d24986` | `images/parcours-viosne.webp` |
-| `77871c676c831364f408eb566ddbf42c` | `crates/server/web/img/velodrome.webp` |
+| `77871c676c831364f408eb566ddbf42c` | `images/velodrome-above.webp` |
 | `cc1649076c80c3743cefe63233b4d238` | `images/relief.webp` |
 | `818a74752491a878f02406dc3aa43b12` | `images/contours.svg` |
 | `6e766555e4cb62b08a0de201e671b716` | `images/col-hairpin.webp` |
@@ -55,7 +55,9 @@ A board names a picture by where the canvas keeps it, `/_blob/<id>`;
 
 On another canvas, upload them and put their new ids in the boards.
 The `parcours-…` pictures are the game's (`--clean`), `col-hairpin` and
-`col-village` too, on the Col du Lurenberg.
+`col-village` too, on the Col du Lurenberg, and `velodrome-above`, the
+velodrome from above (the sleeve's), which the website showed until its
+closing picture became a photo of the photo mode.
 
 ## What draws them
 

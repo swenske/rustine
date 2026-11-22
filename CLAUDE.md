@@ -246,8 +246,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   cyclists riding along them (`sky.svg`, written by `scripts/make-sky.py`,
   animated by SVG alone), still (`hero.svg`) for a reader who asks for
   less motion; the home page's opening and closing pictures are the
-  game's own (`--clean`), and its routes are shown by their travel
-  posters in the reader's language (`img/affiches/<lang>/`), in a row
+  owner's photos from the game's photo mode (`img/`, each also twice as
+  large), and its routes are shown by their travel posters in the
+  reader's language (`img/affiches/<lang>/`), in a row
   drawn in a random order that chevrons scroll sideways (`index.js`); so
   is its FTP section, the Col du Lurenberg's three posters (its map, the
   test, the col); a poster clicked opens large over the page darkened
