@@ -236,5 +236,18 @@ mod tests {
         assert!(crate::vault::reseal_old(&client, &token, &open).unwrap() >= 1);
         let again = client.activity(&token, clear.id).unwrap();
         assert!(again.summary.sealed && again.seal.is_some());
+
+        // A game started again finds its session where it was kept, not in
+        // its configuration's file.
+        let saved = serde_json::to_string(&config).unwrap();
+        assert!(!saved.contains(&token));
+        let (mut config, _) = Config::read(&saved);
+        assert_eq!(config.token, None);
+        let mut m = Menus::default();
+        m.start(&mut config, None);
+        wait(&mut m, &mut config);
+        wait(&mut m, &mut config);
+        assert_eq!(config.token.as_deref(), Some(token.as_str()));
+        assert_eq!(m.screen, crate::menus::Screen::Menu);
     }
 }

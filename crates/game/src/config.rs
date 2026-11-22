@@ -264,8 +264,10 @@ impl Default for WarmUp {
 pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
-    /// Session token of the logged-in user.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Session token of the logged-in user: kept with the other secrets
+    /// (`crate::secrets`), never written here; read from a file an older
+    /// game wrote, and moved there.
+    #[serde(default, skip_serializing)]
     pub token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
@@ -430,7 +432,16 @@ mod tests {
         let (again, changed) = Config::read(&saved);
         assert!(!changed);
         assert!(!again.video.fullscreen);
-        assert_eq!(again, windowed);
+        // All but the session, which goes with the other secrets.
+        assert!(!saved.contains("token"));
+        assert_eq!(again.token, None);
+        assert_eq!(
+            again,
+            Config {
+                token: None,
+                ..windowed
+            }
+        );
         // A file without video settings: a first start's, the whole
         // screen, nothing to save for it.
         let (bare, changed) = Config::read(r#"{"language":"fr"}"#);

@@ -357,9 +357,17 @@ impl Menus {
     /// Asks the server typed or picked who it is.
     pub fn check_server(&mut self) {
         let server = self.server.clone();
+        let username = self.username.trim().to_lowercase();
         self.standing = None;
         self.run(move || {
-            let reached = identity::reach(&server).map(Box::new);
+            let reached = identity::reach(&server).map(|mut reached| {
+                // The session kept for the player on this server.
+                if !username.is_empty() {
+                    let key = secrets::session_key(&normalize_server(&server), &username);
+                    reached.session = secrets::get(&key).map(secrets::Remembered);
+                }
+                Box::new(reached)
+            });
             Reply::Server(server, reached)
         });
     }
@@ -836,6 +844,8 @@ impl Menus {
         config.token = Some(session.token.clone());
         config.username = Some(session.user.username.clone());
         let _ = config.save();
+        let server = normalize_server(&self.server);
+        secrets::remember_session(&server, &session.user.username, Some(&session.token));
         let is_admin = session.user.is_admin;
         wear(config, &session.user);
         self.forget_session();
@@ -863,11 +873,27 @@ impl Menus {
         updater: &mut Updater,
     ) {
         match reply {
-            Reply::Server(server, Ok(reached)) => {
+            Reply::Server(server, Ok(mut reached)) => {
                 // A session belongs to the server that gave it: never show
                 // its token to another one.
                 if config.server.as_deref() != Some(server.as_str()) {
                     config.token = None;
+                }
+                // The session this computer keeps for it; one an older
+                // game wrote in the configuration goes there.
+                let kept = reached.session.take();
+                match (&config.token, kept, &config.username) {
+                    (None, Some(kept), _) => config.token = Some(kept.0),
+                    (Some(token), kept, Some(username))
+                        if kept.as_ref().map(|k| &k.0) != Some(token) =>
+                    {
+                        secrets::remember_session(
+                            &normalize_server(&server),
+                            username,
+                            Some(token),
+                        );
+                    }
+                    _ => {}
                 }
                 config.server = Some(server.clone());
                 let goes_on = self.judge_server(&server, &reached);
@@ -1149,6 +1175,9 @@ impl Menus {
                 if e.is_unauthorized() {
                     config.token = None;
                     let _ = config.save();
+                    if let Some(username) = &config.username {
+                        secrets::remember_session(&normalize_server(&self.server), username, None);
+                    }
                     self.screen = Screen::Login;
                 } else {
                     self.error = Some(e.message());
@@ -1158,6 +1187,9 @@ impl Menus {
             Reply::LoggedOut => {
                 self.close_vault(config, recorder);
                 config.token = None;
+                if let Some(username) = &config.username {
+                    secrets::remember_session(&normalize_server(&self.server), username, None);
+                }
                 // The zones were that account's.
                 config.zones = crate::zones::Zones::default();
                 let _ = config.save();

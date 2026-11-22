@@ -614,6 +614,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   that tab is there without any, with the way to propose a track
   (`menus/proposals.rs`: the system's own window to choose a GPX file,
   read, named, sent with a word) and where the player's proposals stand.
+  The session's token is kept with the other secrets (`secrets.rs`, by
+  server and user), never in `config.json` (one an older game wrote there
+  is moved), read when the server is reached.
   The menus make two kinds of calls (`menus/mod.rs`): the one a screen
   waits for (`Menus::run`, one at a time, with a spinner) and those
   nothing waits for (`Menus::run_quietly`), which go with the session.

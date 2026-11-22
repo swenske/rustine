@@ -43,6 +43,8 @@ pub struct Reached {
     pub info: ServerInfo,
     pub challenge: Vec<u8>,
     pub proof: Option<InstanceProof>,
+    /// The session this computer keeps for the player on it, if any.
+    pub session: Option<crate::secrets::Remembered>,
 }
 
 /// Asks `server` what it is, and to prove who.
@@ -63,6 +65,7 @@ pub fn reach(server: &str) -> Result<Reached, ApiError> {
         info,
         challenge,
         proof,
+        session: None,
     })
 }
 
@@ -181,6 +184,7 @@ mod tests {
             proof: Some(signer.prove(url, Some("ident"), &challenge, now())),
             info,
             challenge,
+            session: None,
         }
     }
 

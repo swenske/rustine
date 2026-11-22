@@ -1,6 +1,7 @@
-//! The secrets the game keeps for its player, out of `config.json`: the
-//! tokens of the computers its servers trust to skip the second factor
-//! (`rustine_net::mfa`). In the system's own store when it has one
+//! The secrets the game keeps for its player, out of `config.json`: their
+//! sessions, the tokens of the computers their servers trust to skip the
+//! second factor (`rustine_net::mfa`), the keys of their vaults
+//! (`crate::vault`). In the system's own store when it has one
 //! (Windows' Credential Manager, the Secret Service of a Linux desktop),
 //! else in a file of the configuration's folder that only its user reads,
 //! `secrets.json`. A demo, a capture or a test keeps them in memory and
@@ -193,6 +194,32 @@ fn write(path: &PathBuf, all: &BTreeMap<String, String>) -> Result<(), String> {
     file.write_all(&json).map_err(|e| e.to_string())?;
     file.sync_all().map_err(|e| e.to_string())?;
     std::fs::rename(&next, path).map_err(|e| e.to_string())
+}
+
+/// Where the session of `username` on `server` is kept.
+pub fn session_key(server: &str, username: &str) -> String {
+    format!("session {} {}", server.trim_end_matches('/'), username)
+}
+
+/// A session token read from the store: its `Debug` says nothing of it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Remembered(pub String);
+
+impl std::fmt::Debug for Remembered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Remembered(…)")
+    }
+}
+
+/// Keeps, or forgets, the session of `username` on `server`, off the
+/// thread that draws.
+pub fn remember_session(server: &str, username: &str, token: Option<&str>) {
+    let key = session_key(server, username);
+    let token = token.map(str::to_string);
+    std::thread::spawn(move || match token {
+        Some(token) => set(&key, &token),
+        None => delete(&key),
+    });
 }
 
 /// Where the token of this computer, trusted by `server` for `username`,
