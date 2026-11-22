@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.56.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.55.0...v0.56.0) (2026-11-22)
+
+### Features
+
+* the home page closes on a photo of the velodrome ([f969c65](https://gitlab.sw-servers.net/swenske/rustine/commit/f969c65c3807f715f0c5d088da75779ed9ea5731))
+
+### Bug Fixes
+
+* the photo mode opens on a focal length of its list ([b7a6c93](https://gitlab.sw-servers.net/swenske/rustine/commit/b7a6c93b4e0f6fb1b7a76a37261d81a5e225c826)), closes [#4](https://gitlab.sw-servers.net/swenske/rustine/issues/4)
+
 ## [0.55.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.54.0...v0.55.0) (2026-11-22)
 
 ### Features
