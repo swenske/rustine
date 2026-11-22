@@ -338,7 +338,8 @@ pub const UNDER_ROAD_M: f32 = 0.12;
 
 /// Puts the fine ground under the road and all beside it under the road,
 /// as the grid's is: what the game draws there stands on it. Under a
-/// bridge the ground stays as it is.
+/// bridge, the ground stays as it is but where it would rise through its
+/// deck, at its ends.
 pub(crate) fn carve(route: &mut Route) {
     let Some(mut fine) = route.grid.fine.take() else {
         return;
@@ -374,7 +375,9 @@ pub(crate) fn carve(route: &mut Route) {
                     let Some((d, k, _)) = line.off(x, z) else {
                         continue;
                     };
-                    if d > taken(k) + 0.3 || route.on_bridge(k) {
+                    // Under a bridge, only what stands above its deck (its
+                    // banks, where it meets them): the water under it stays.
+                    if d > taken(k) + 0.3 {
                         continue;
                     }
                     let top = road_at(route, k, x, z) - UNDER_ROAD_M;
@@ -454,8 +457,10 @@ fn seal_the_band(route: &Route, grid: &Grid, line: &Line, parks: &[bool], fine: 
     for _ in 0..8 {
         let mut lowered = false;
         for k in 0..segments {
-            // On a bridge, or into a tunnel: the ground is not under it.
-            if route.on_bridge(k) || route.in_tunnel(k) || route.in_tunnel((k + 1) % points.len()) {
+            // Into a tunnel, the ground is over it. (On a bridge, only what
+            // would rise through its deck is lowered: none of the ground
+            // under it stands above the road.)
+            if route.in_tunnel(k) || route.in_tunnel((k + 1) % points.len()) {
                 continue;
             }
             let (p, q) = (points[k], points[(k + 1) % points.len()]);

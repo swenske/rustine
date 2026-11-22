@@ -235,7 +235,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   nowhere to park nor to pull over, no tree near it, and nothing opens
   onto it; in a tunnel (`Route::tunnels`, `in_tunnel`), a kerb and a
   walkway up to its wall (`bore_half_width_at`), and nothing on the
-  ground is near it (`Line`). A route may say where its railways run (`Railway`: tracks,
+  ground is near it (`Line`). Under a bridge, the fine ground is not
+  put under the road but where it would rise through the deck, at its
+  ends. A route may say where its railways run (`Railway`: tracks,
   electrified, heights on a bridge; `Rails` keeps trees, fields and
   animals off them, `Route::by_a_railway`) and its cemeteries' outlines.
   A way says what it is made of where its kind does not (`Way::surface`:
