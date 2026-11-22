@@ -76,6 +76,9 @@ pub enum Action {
     /// this computer from now on.
     GiveCode,
     TrustComputer(bool),
+    /// A security key instead, in the browser; not any more.
+    UseKey,
+    StopKey,
     /// A second factor to add: the website's account page, where it is
     /// added; not now; added, look again.
     OpenAccountPage,

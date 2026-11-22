@@ -62,6 +62,17 @@ An account may ask for a second factor after its password
   once when the app is added or when new ones are asked for (the old
   ones then serve no more), kept as HMAC-SHA256 tags under the server's
   key, each good once.
+- **Security keys and passkeys** (WebAuthn, `webauthn-rs`, pure Rust):
+  added on the website's account page, where they also sign in. The
+  server keeps their public credential (nothing secret), its counter
+  and a name. A browser only lets a page use them over HTTPS (or on
+  `localhost`), for the site it is on: a server offers them where its
+  public URL allows (`MfaInfo::passkeys`). The game cannot ask a key
+  itself: it opens `/valider` on the server's own website (an address of
+  another site is not opened), shows a code of four digits that the page
+  asks for first (a link alone, sent by someone else, approves nothing:
+  five tries), and asks every two seconds whether the key approved it;
+  then it gets its session.
 - **Trusted devices**: a computer (90 days) or a browser (30 days, in a
   cookie scripts cannot read, `__Host-` over HTTPS) that gave a second
   factor and asked to be trusted skips it, the password still asked
@@ -135,6 +146,8 @@ a year. It notes:
 | a recovery code used | the owner | yes |
 | a device trusted | the owner | yes, with its name |
 | a device taken back | the owner | no |
+| a security key added | the owner | yes, with its name |
+| a security key taken away | the owner | no |
 | ten wrong second factors in an hour | the server | yes |
 | second factors asked to go, kept, gone | the operator, the owner | yes |
 
@@ -144,6 +157,6 @@ note in the account's journal.
 
 ## What comes next
 
-Security keys and passkeys, players' data the server keeps without
-being able to read it, and servers that prove who they are: each part
-will be described here as it comes.
+Players' data the server keeps without being able to read it, and
+servers that prove who they are: each part will be described here as it
+comes.

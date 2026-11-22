@@ -117,8 +117,10 @@ sends a test mail, and `rustine-server reset-link USER` prints a link to
 choose a new password, for someone whose mail does not arrive.
 
 Players can turn on two-step verification: after the password, a code
-of an authenticator app or one of the ten recovery codes given once, a
-computer or a browser trusted to skip it for 90 or 30 days. `--mfa`
+of an authenticator app, a security key or a passkey (where the public
+URL is HTTPS; the game has a page of the website approve it), or one of
+the ten recovery codes given once; a computer or a browser trusted to
+skip it for 90 or 30 days. `--mfa`
 says what is asked of the accounts without it: `optional`,
 `recommended` (asked at sign-in, which can be put off a month: the
 default) or `required` from `--mfa-deadline` (a day; after it, an

@@ -67,6 +67,12 @@ impl Keys {
     pub fn recovery(&self) -> Key {
         self.root.derive("rustine/server/recovery/v1")
     }
+
+    /// What makes an account's WebAuthn handle (`passkeys.rs`), the same
+    /// every time, saying nothing of the account to whoever sees it.
+    pub fn webauthn(&self) -> Key {
+        self.root.derive("rustine/server/webauthn-user/v1")
+    }
 }
 
 /// Writes a new file only the server's user can read.

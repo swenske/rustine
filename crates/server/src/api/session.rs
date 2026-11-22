@@ -196,7 +196,7 @@ async fn active_user(
 
 /// Remembers the language a user's game or browser asks for: the one to
 /// write to them in from now on.
-fn speaks(state: &AppState, user: &User, lang: Option<Lang>) -> ApiResult<()> {
+pub(super) fn speaks(state: &AppState, user: &User, lang: Option<Lang>) -> ApiResult<()> {
     if let Some(lang) = lang.filter(|lang| user.lang != Some(*lang)) {
         db::set_lang(&state.db(), user.id, lang)?;
     }
@@ -214,7 +214,7 @@ const ACCOUNT_CODE_FAILURES: u32 = 10;
 
 /// Where a sign-in comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Through {
+pub(super) enum Through {
     Game,
     Web,
 }
@@ -296,16 +296,30 @@ async fn first_step(
     )?;
     Ok(Step::Challenge(Challenge {
         challenge,
-        methods: vec![Method::Totp, Method::Recovery],
+        methods: methods(state, &conn, user.id)?,
         expires_at,
     }))
 }
 
+/// The second factors an account may give: its app's codes if it has
+/// one, a recovery code, a passkey if it has one and they are used here.
+fn methods(state: &AppState, conn: &rusqlite::Connection, user_id: i64) -> ApiResult<Vec<Method>> {
+    let mut methods = Vec::new();
+    if db::has_app(conn, user_id)? {
+        methods.push(Method::Totp);
+    }
+    methods.push(Method::Recovery);
+    if state.passkeys().is_some() && !db::passkeys(conn, user_id)?.is_empty() {
+        methods.push(Method::Passkey);
+    }
+    Ok(methods)
+}
+
 /// What a second step gives: the account, and the device it trusts from
 /// now on, if it was asked to.
-struct Passed {
-    user: User,
-    trusted: Option<(i64, DeviceGrant)>,
+pub(super) struct Passed {
+    pub(super) user: User,
+    pub(super) trusted: Option<(i64, DeviceGrant)>,
 }
 
 /// The second step: a code for a sign-in that waits for one.
@@ -320,83 +334,133 @@ async fn second_step(
     let hash = auth::token_hash(code.challenge.trim());
     let outcome = {
         let conn = state.db();
-        let waiting = db::attempt_sign_in(&conn, &hash, now)?
-            .filter(|waiting| waiting.kind == through.code())
-            .ok_or_else(ApiError::invalid_token)?;
-        let user = db::user_by_id(&conn, waiting.user_id)?
-            .filter(|user| user.state == AccountState::Active)
-            .ok_or_else(ApiError::invalid_token)?;
-        if waiting.attempts > CODE_ATTEMPTS {
-            db::delete_sign_in(&conn, &hash)?;
-            return Err(ApiError::invalid_token());
-        }
-        if state.exhausted(
-            "second-factor-account",
-            &user.username,
-            ACCOUNT_CODE_FAILURES,
-            3600,
-        ) {
-            return Err(ApiError::rate_limited());
-        }
+        let (waiting, user) = waiting(state, &conn, &hash, through, now)?;
         match mfa::use_code(&conn, state.keys(), user.id, &code.code, now)? {
-            Some(method) => {
-                db::delete_sign_in(&conn, &hash)?;
-                let by_owner = |kind| Happened::by_owner(kind, Some(ip));
-                if db::keep_second_factors(&conn, user.id)? {
-                    security::record(&conn, state, &user, by_owner(EventKind::MfaResetKept))?;
-                }
-                if method == Method::Recovery {
-                    security::record(&conn, state, &user, by_owner(EventKind::RecoveryCodeUsed))?;
-                }
-                let trusted = if code.remember {
-                    let token = auth::new_token()?;
-                    let expires_at = now + through.trust_days() * 24 * 3600;
-                    let name = waiting.device.unwrap_or_default();
-                    let id = db::trust_device(
-                        &conn,
-                        user.id,
-                        through.device(),
-                        &name,
-                        &auth::token_hash(&token),
-                        now,
-                        expires_at,
-                    )?;
-                    let happened = by_owner(EventKind::DeviceTrusted).with_detail(&name);
-                    security::record(&conn, state, &user, happened)?;
-                    Some((id, DeviceGrant { token, expires_at }))
-                } else {
-                    None
-                };
-                tracing::info!(username = %user.username, %ip, ?method, "second factor");
-                Ok(Passed { user, trusted })
-            }
-            None => {
-                tracing::warn!(username = %user.username, %ip, "wrong second factor");
-                let within = state.count(
-                    "second-factor-account",
-                    &user.username,
-                    ACCOUNT_CODE_FAILURES,
-                    3600,
-                );
-                let reached = within
-                    && state.exhausted(
-                        "second-factor-account",
-                        &user.username,
-                        ACCOUNT_CODE_FAILURES,
-                        3600,
-                    );
-                if reached {
-                    let happened = Happened::by_server(EventKind::SecondFactorFailures, Some(ip));
-                    security::record(&conn, state, &user, happened)?;
-                }
-                Err(wrong_code())
-            }
+            Some(method) => passed(
+                state,
+                &conn,
+                &hash,
+                user,
+                waiting.device,
+                method,
+                code.remember,
+                ip,
+                through,
+            ),
+            None => Err(failed(state, &conn, &user, ip)?),
         }
     };
     if outcome.is_err() {
         state.fail_slowly().await;
     }
     outcome
+}
+
+/// The sign-in of `hash`, waiting for its second factor through `through`,
+/// and its account; an attempt at it counted. Refused when it is no more,
+/// tried too often, or its account takes no more second factors for now.
+pub(super) fn waiting(
+    state: &AppState,
+    conn: &rusqlite::Connection,
+    hash: &str,
+    through: Through,
+    now: i64,
+) -> ApiResult<(db::WaitingSignIn, User)> {
+    let waiting = db::attempt_sign_in(conn, hash, now)?
+        .filter(|waiting| waiting.kind == through.code())
+        .ok_or_else(ApiError::invalid_token)?;
+    let user = db::user_by_id(conn, waiting.user_id)?
+        .filter(|user| user.state == AccountState::Active)
+        .ok_or_else(ApiError::invalid_token)?;
+    if waiting.attempts > CODE_ATTEMPTS {
+        db::delete_sign_in(conn, hash)?;
+        return Err(ApiError::invalid_token());
+    }
+    if state.exhausted(
+        "second-factor-account",
+        &user.username,
+        ACCOUNT_CODE_FAILURES,
+        3600,
+    ) {
+        return Err(ApiError::rate_limited());
+    }
+    Ok((waiting, user))
+}
+
+/// A second factor that did not serve: counted against the account, its
+/// owner told when they reach their bound. The refusal to answer.
+pub(super) fn failed(
+    state: &AppState,
+    conn: &rusqlite::Connection,
+    user: &User,
+    ip: IpAddr,
+) -> ApiResult<ApiError> {
+    tracing::warn!(username = %user.username, %ip, "wrong second factor");
+    let within = state.count(
+        "second-factor-account",
+        &user.username,
+        ACCOUNT_CODE_FAILURES,
+        3600,
+    );
+    let reached = within
+        && state.exhausted(
+            "second-factor-account",
+            &user.username,
+            ACCOUNT_CODE_FAILURES,
+            3600,
+        );
+    if reached {
+        let happened = Happened::by_server(EventKind::SecondFactorFailures, Some(ip));
+        security::record(conn, state, user, happened)?;
+    }
+    Ok(wrong_code())
+}
+
+/// A second factor served the sign-in of `hash`: it is over; whatever
+/// whoever runs the server asked of the account's factors is off; a
+/// recovery code used is said; the device is trusted if asked.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn passed(
+    state: &AppState,
+    conn: &rusqlite::Connection,
+    hash: &str,
+    user: User,
+    device: Option<String>,
+    method: Method,
+    remember: bool,
+    ip: IpAddr,
+    through: Through,
+) -> ApiResult<Passed> {
+    let now = db::now();
+    db::delete_sign_in(conn, hash)?;
+    let by_owner = |kind| Happened::by_owner(kind, Some(ip));
+    if db::keep_second_factors(conn, user.id)? {
+        security::record(conn, state, &user, by_owner(EventKind::MfaResetKept))?;
+    }
+    if method == Method::Recovery {
+        security::record(conn, state, &user, by_owner(EventKind::RecoveryCodeUsed))?;
+    }
+    let trusted = if remember {
+        let token = auth::new_token()?;
+        let expires_at = now + through.trust_days() * 24 * 3600;
+        let name = device.unwrap_or_default();
+        let id = db::trust_device(
+            conn,
+            user.id,
+            through.device(),
+            &name,
+            &auth::token_hash(&token),
+            now,
+            expires_at,
+        )?;
+        let happened = by_owner(EventKind::DeviceTrusted).with_detail(&name);
+        security::record(conn, state, &user, happened)?;
+        Some((id, DeviceGrant { token, expires_at }))
+    } else {
+        None
+    };
+    tracing::info!(username = %user.username, %ip, ?method, "second factor");
+    Ok(Passed { user, trusted })
 }
 
 fn wrong_code() -> ApiError {
@@ -524,7 +588,7 @@ enum WebSignedIn {
 }
 
 /// The session of a sign-in done on the website, in its cookie.
-fn web_session(
+pub(super) fn web_session(
     state: &AppState,
     user: &User,
     device: Option<i64>,

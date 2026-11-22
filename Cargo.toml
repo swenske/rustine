@@ -66,6 +66,10 @@ zeroize = "1.9.2"
 keyring-core = "1.1.0"
 dbus-secret-service-keyring-store = { version = "1.0.1", features = ["crypto-rust"] }
 windows-native-keyring-store = { version = "1.1.0", default-features = false }
+# Security keys and passkeys (WebAuthn), without OpenSSL; and, for the
+# tests, a passkey in software.
+webauthn-rs = "0.6.2"
+webauthn-authenticator-rs = { version = "0.6.2", default-features = false, features = ["softpasskey"] }
 # Two-step verification: the codes of an authenticator app (RFC 6238),
 # and the QR code that gives it its secret.
 totp-rs = { version = "6.0.0", default-features = false, features = ["alloc"] }

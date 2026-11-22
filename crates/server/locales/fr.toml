@@ -30,6 +30,7 @@ username_hint = "minuscules, chiffres, « . », « _ », « - »"
 code_intro = "Ton compte demande un second facteur : le code à 6 chiffres de ton application, ou un de tes codes de récupération."
 code = "Code"
 remember_browser = "Faire confiance à ce navigateur pendant 30 jours"
+use_key = "Utiliser une clé de sécurité"
 
 [web.home]
 description = "Rustine : un jeu de home trainer libre, pour Linux et Windows, sur de vraies routes."
@@ -189,6 +190,17 @@ mfa_turn_off = "Désactiver la vérification"
 devices_heading = "Appareils de confiance"
 devices_intro = "Ces ordinateurs et ces navigateurs se connectent sans second facteur, avec ton mot de passe. Retire ceux que tu ne reconnais pas ou n'utilises plus."
 no_devices = "Aucun pour l'instant."
+app_heading = "Application d'authentification"
+app_on = "Ton application donne les codes de ton compte."
+app_off = "Pas d'application : tes clés de sécurité te connectent, et tes codes de récupération."
+app_add = "Ajouter une application"
+app_remove_text = "Retirer l'application : tes clés de sécurité continueront de te connecter."
+app_remove = "Retirer l'application"
+keys_heading = "Clés de sécurité et passkeys"
+keys_intro = "Une clé de sécurité (USB ou NFC) ou une passkey (ton téléphone, ton gestionnaire de mots de passe, Windows Hello…) peut servir de second facteur, à la place de l'application ou avec elle. Dans le jeu, elle s'utilise depuis cette page, que le jeu ouvre."
+key_name = "Nom de la clé (facultatif)"
+key_add = "Ajouter une clé de sécurité"
+key_remove = "Retirer la clé"
 
 [web.directory]
 title = "Annuaire"
@@ -247,6 +259,17 @@ keep = "La garder"
 missing = "Ouvre cette page avec le lien du message reçu par mail."
 kept = "C'est fait : ta vérification en deux étapes reste. Préviens l'exploitant du serveur que tu n'avais rien demandé."
 
+[web.approve]
+title = "Connexion du jeu"
+intro = "Le jeu demande ta clé de sécurité pour te connecter. Tape d'abord le code à 4 chiffres qu'il affiche."
+code = "Code affiché par le jeu"
+next = "Continuer"
+only_yours = "Ne continue que si c'est bien toi qui te connectes dans le jeu, maintenant."
+use_key = "Utiliser ma clé de sécurité"
+missing = "Ouvre cette page depuis le jeu, avec « Utiliser une clé de sécurité »."
+no_keys = "Ce navigateur ne sait pas utiliser les clés de sécurité : ouvre cette page dans un navigateur récent."
+approved = "C'est fait : retourne dans le jeu, il est connecté."
+
 [web.verify]
 title = "Confirmer ton adresse"
 intro = "Un clic, et ton adresse e-mail est confirmée."
@@ -287,7 +310,7 @@ account_message = "Le mot que tu as écrit pour l'administrateur en demandant to
 account_look = "Les couleurs de ton coureur, le pays et la région que tu indiques, le lien vers ta page Strava et ta photo de profil si tu en donnes (le jeu en fait une image carrée, sans ce que la photo dit d'elle-même, comme l'endroit où elle a été prise), que les autres membres voient sur ta fiche, et la langue dans laquelle le serveur t'écrit. Un administrateur peut retirer une photo."
 account_fitness = "Si tu les indiques, ton année de naissance, ton sexe, ta FTP et ta fréquence cardiaque maximale, avec leur historique (quand et comment tu les as donnés). Le serveur tire aussi de chacune de tes sorties ses meilleurs efforts : sa meilleure puissance sur quelques durées, de 5 secondes à une heure, et la plus haute fréquence cardiaque tenue. Il s'en sert pour te proposer ta FTP et ta fréquence cardiaque maximale, et garde celles que tu as refusées pour ne pas te les reproposer aussitôt. Tout cela n'est montré qu'à toi."
 account_journal = "Le journal de sécurité de ton compte : ce qui lui est arrivé d'important (mot de passe changé ou réinitialisé, lien de réinitialisation créé par l'exploitant du serveur, adresse changée, beaucoup de mots de passe faux essayés, compte désactivé ou réactivé, photo retirée, Strava relié ou délié), quand, qui l'a fait (le nom de l'administrateur quand c'en est un) et depuis quelle adresse IP. Tu le vois sur Mon compte ; chaque événement est effacé au bout d'un an. Certains te sont aussi écrits par mail, aussitôt."
-account_mfa = "Si tu actives la vérification en deux étapes : le secret de ton application d'authentification, chiffré avec une clé que seul le serveur détient (hors de la base et de ses copies) ; une empreinte de tes codes de récupération, et quand chacun a servi ; les ordinateurs et navigateurs de confiance, avec leur nom (le système et le navigateur, ou le nom que leur donne le jeu), quand ils ont été ajoutés et utilisés, et une empreinte de leur jeton, effacés au bout de 30 jours (navigateur) ou 90 jours (jeu) ou quand tu les retires."
+account_mfa = "Si tu actives la vérification en deux étapes : le secret de ton application d'authentification, chiffré avec une clé que seul le serveur détient (hors de la base et de ses copies) ; les clés de sécurité et passkeys que tu ajoutes (leur clé publique, rien de secret, leur nom, quand elles ont servi) ; une empreinte de tes codes de récupération, et quand chacun a servi ; les ordinateurs et navigateurs de confiance, avec leur nom (le système et le navigateur, ou le nom que leur donne le jeu), quand ils ont été ajoutés et utilisés, et une empreinte de leur jeton, effacés au bout de 30 jours (navigateur) ou 90 jours (jeu) ou quand tu les retires."
 connections = "Tes connexions"
 connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa date ; une connexion s'éteint au bout de 30 jours."
 connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, pour son exploitation et sa sécurité."
@@ -323,6 +346,13 @@ no_answer = "Le serveur ne répond pas. Réessaie dans un instant."
 
 [js.login]
 again = "Cette connexion a expiré : redonne ton mot de passe."
+
+[js.key]
+failed = "La clé de sécurité n'a pas répondu, ou la demande a été annulée."
+
+[js.approve]
+whose = "Connexion de {name} ({username}) dans le jeu."
+whose_on = "Connexion de {name} ({username}) dans le jeu, sur « {device} »."
 
 [js.strava]
 whose = "Relier Strava au compte Rustine de {name} ({username}) ?"
@@ -381,6 +411,8 @@ confirm_mfa_off = "Désactiver la vérification en deux étapes ?"
 device_since = "depuis le {date}"
 device_used = "utilisé le {date}"
 device_forget = "Retirer"
+key_unnamed = "Clé de sécurité"
+key_remove_text = "Retirer « {name} » : ton mot de passe et un code de ton application, ou un code de récupération."
 
 [js.account.mfa_codes_left]
 one = "Il te reste {n} code de récupération."
@@ -413,6 +445,8 @@ second_factor_failures = "Beaucoup de codes faux essayés après le bon mot de p
 mfa_reset_asked = "Retrait de la vérification en deux étapes demandé par l'exploitant du serveur"
 mfa_reset_kept = "Vérification en deux étapes gardée"
 mfa_reset_done = "Vérification en deux étapes retirée"
+passkey_added = "Clé de sécurité ajoutée"
+passkey_removed = "Clé de sécurité retirée"
 
 [js.account.by]
 owner = "par toi"
@@ -826,6 +860,17 @@ Si c'est toi qui l'as demandé, il n'y a rien à faire. Sinon, garde-la en ouvra
 {link}
 
 Te connecter avec ton second facteur d'ici là la garde aussi."""
+
+[mail.passkey_added]
+subject = "{instance} : une clé de sécurité ajoutée"
+body = """
+Bonjour {name},
+
+Une clé de sécurité ou une passkey vient d'être ajoutée à ton compte : « {device} ». Elle te connecte désormais, après ton mot de passe.
+
+Si ce n'est pas toi, quelqu'un s'est connecté à ton compte : retire-la depuis la page Mon compte, choisis un nouveau mot de passe et préviens les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
 
 [mail.instance_proposed]
 subject = "{instance} : @{handle} demande à entrer dans l'annuaire"

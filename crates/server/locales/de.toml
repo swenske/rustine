@@ -24,6 +24,7 @@ username_hint = "Kleinbuchstaben, Ziffern, „.“, „_“, „-“"
 code_intro = "Dein Konto verlangt einen zweiten Faktor: den 6-stelligen Code deiner App oder einen deiner Wiederherstellungscodes."
 code = "Code"
 remember_browser = "Diesem Browser 30 Tage lang vertrauen"
+use_key = "Einen Sicherheitsschlüssel verwenden"
 
 [web.home]
 description = "Rustine: ein freies Indoor-Cycling-Spiel für Linux und Windows, auf echten Straßen."
@@ -183,6 +184,17 @@ mfa_turn_off = "Verifizierung deaktivieren"
 devices_heading = "Vertrauenswürdige Geräte"
 devices_intro = "Diese Computer und Browser loggen sich ohne zweiten Faktor ein, mit deinem Passwort. Entferne die, die du nicht kennst oder nicht mehr benutzt."
 no_devices = "Bisher keine."
+app_heading = "Authenticator-App"
+app_on = "Deine App gibt die Codes deines Kontos."
+app_off = "Keine App: Deine Sicherheitsschlüssel loggen dich ein, und deine Wiederherstellungscodes."
+app_add = "Eine App hinzufügen"
+app_remove_text = "Die App entfernen: Deine Sicherheitsschlüssel loggen dich weiter ein."
+app_remove = "Die App entfernen"
+keys_heading = "Sicherheitsschlüssel und Passkeys"
+keys_intro = "Ein Sicherheitsschlüssel (USB oder NFC) oder ein Passkey (dein Telefon, dein Passwort-Manager, Windows Hello…) kann dein zweiter Faktor sein, statt der App oder mit ihr. Im Spiel wird er auf dieser Website benutzt, die das Spiel öffnet."
+key_name = "Name des Schlüssels (freiwillig)"
+key_add = "Einen Sicherheitsschlüssel hinzufügen"
+key_remove = "Den Schlüssel entfernen"
 
 [web.directory]
 title = "Verzeichnis"
@@ -241,6 +253,17 @@ keep = "Behalten"
 missing = "Öffne diese Seite mit dem Link aus der E-Mail, die du bekommen hast."
 kept = "Erledigt: Deine Zwei-Schritt-Verifizierung bleibt. Sag dem Betreiber des Servers, dass du nichts beantragt hattest."
 
+[web.approve]
+title = "Anmeldung im Spiel"
+intro = "Das Spiel möchte deinen Sicherheitsschlüssel, um dich einzuloggen. Tippe zuerst den 4-stelligen Code ein, den es anzeigt."
+code = "Vom Spiel angezeigter Code"
+next = "Weiter"
+only_yours = "Mach nur weiter, wenn du es bist, der sich gerade im Spiel anmeldet."
+use_key = "Meinen Sicherheitsschlüssel verwenden"
+missing = "Öffne diese Seite aus dem Spiel, mit „Einen Sicherheitsschlüssel verwenden“."
+no_keys = "Dieser Browser kann keine Sicherheitsschlüssel verwenden: Öffne diese Seite in einem aktuellen Browser."
+approved = "Erledigt: Geh zurück ins Spiel, es ist eingeloggt."
+
 [web.verify]
 title = "Deine Adresse bestätigen"
 intro = "Ein Klick, und deine E-Mail-Adresse ist bestätigt."
@@ -281,7 +304,7 @@ account_message = "Das Wort, das du dem Administrator bei deiner Kontoanfrage ge
 account_look = "Die Farben deines Fahrers, das Land und die Region, die du angibst, der Link zu deiner Strava-Seite und dein Profilbild, wenn du sie angibst (das Spiel macht daraus ein quadratisches Bild, ohne das, was das Foto über sich selbst sagt, etwa wo es aufgenommen wurde), die die anderen Mitglieder auf deiner Karte sehen, und die Sprache, in der der Server dir schreibt. Ein Administrator kann ein Bild entfernen."
 account_fitness = "Wenn du sie angibst, dein Geburtsjahr, dein Geschlecht, deine FTP und deine maximale Herzfrequenz, mit ihrem Verlauf (wann und wie du sie angegeben hast). Aus jeder deiner Fahrten ermittelt der Server außerdem ihre besten Leistungen: die beste Leistung über einige Dauern, von 5 Sekunden bis zu einer Stunde, und die höchste gehaltene Herzfrequenz. Damit schlägt er dir deine FTP und deine maximale Herzfrequenz vor, und er merkt sich die, die du abgelehnt hast, um sie dir nicht gleich wieder vorzuschlagen. All das wird nur dir gezeigt."
 account_journal = "Das Sicherheitsprotokoll deines Kontos: was ihm Wichtiges geschehen ist (Passwort geändert oder zurückgesetzt, Link zum Zurücksetzen vom Betreiber des Servers erstellt, Adresse geändert, viele falsche Passwörter ausprobiert, Konto deaktiviert oder wieder aktiviert, Bild entfernt, Strava verbunden oder getrennt), wann, wer es getan hat (der Name des Administrators, wenn es einer war) und von welcher IP-Adresse. Du siehst es unter „Mein Konto“; jedes Ereignis wird nach einem Jahr gelöscht. Manches wird dir auch sofort per E-Mail geschrieben."
-account_mfa = "Wenn du die Zwei-Schritt-Verifizierung aktivierst: das Geheimnis deiner Authenticator-App, verschlüsselt mit einem Schlüssel, den nur der Server hat (außerhalb der Datenbank und ihrer Kopien); ein Fingerabdruck deiner Wiederherstellungscodes und wann jeder benutzt wurde; die vertrauenswürdigen Computer und Browser, mit ihrem Namen (das System und der Browser, oder der Name, den das Spiel ihnen gibt), wann sie hinzugefügt und benutzt wurden, und ein Fingerabdruck ihres Tokens, gelöscht nach 30 Tagen (Browser) oder 90 Tagen (Spiel) oder wenn du sie entfernst."
+account_mfa = "Wenn du die Zwei-Schritt-Verifizierung aktivierst: das Geheimnis deiner Authenticator-App, verschlüsselt mit einem Schlüssel, den nur der Server hat (außerhalb der Datenbank und ihrer Kopien); die Sicherheitsschlüssel und Passkeys, die du hinzufügst (ihr öffentlicher Schlüssel, nichts Geheimes, ihr Name, wann sie benutzt wurden); ein Fingerabdruck deiner Wiederherstellungscodes und wann jeder benutzt wurde; die vertrauenswürdigen Computer und Browser, mit ihrem Namen (das System und der Browser, oder der Name, den das Spiel ihnen gibt), wann sie hinzugefügt und benutzt wurden, und ein Fingerabdruck ihres Tokens, gelöscht nach 30 Tagen (Browser) oder 90 Tagen (Spiel) oder wenn du sie entfernst."
 connections = "Deine Verbindungen"
 connections_sessions = "Für jede Anmeldung ein Hash ihres Tokens und ihr Datum; eine Anmeldung endet nach 30 Tagen."
 connections_log = "Das Protokoll des Servers hält IP-Adresse und Uhrzeit der Anfragen fest, für seinen Betrieb und seine Sicherheit."
@@ -317,6 +340,13 @@ no_answer = "Der Server antwortet nicht. Versuch es gleich noch einmal."
 
 [js.login]
 again = "Diese Anmeldung ist abgelaufen: Gib dein Passwort noch einmal ein."
+
+[js.key]
+failed = "Der Sicherheitsschlüssel hat nicht geantwortet, oder die Anfrage wurde abgebrochen."
+
+[js.approve]
+whose = "Anmeldung von {name} ({username}) im Spiel."
+whose_on = "Anmeldung von {name} ({username}) im Spiel, auf „{device}“."
 
 [js.strava]
 whose = "Strava mit dem Rustine-Konto von {name} ({username}) verknüpfen?"
@@ -375,6 +405,8 @@ confirm_mfa_off = "Zwei-Schritt-Verifizierung deaktivieren?"
 device_since = "seit dem {date}"
 device_used = "benutzt am {date}"
 device_forget = "Entfernen"
+key_unnamed = "Sicherheitsschlüssel"
+key_remove_text = "„{name}“ entfernen: dein Passwort und ein Code deiner App oder ein Wiederherstellungscode."
 
 [js.account.mfa_codes_left]
 one = "Dir bleibt {n} Wiederherstellungscode."
@@ -407,6 +439,8 @@ second_factor_failures = "Viele falsche Codes nach dem richtigen Passwort auspro
 mfa_reset_asked = "Entfernen der Zwei-Schritt-Verifizierung vom Betreiber des Servers beantragt"
 mfa_reset_kept = "Zwei-Schritt-Verifizierung behalten"
 mfa_reset_done = "Zwei-Schritt-Verifizierung entfernt"
+passkey_added = "Sicherheitsschlüssel hinzugefügt"
+passkey_removed = "Sicherheitsschlüssel entfernt"
 
 [js.account.by]
 owner = "durch dich"
@@ -820,6 +854,17 @@ Wenn du darum gebeten hast, ist nichts zu tun. Sonst behalte sie, indem du diese
 {link}
 
 Wenn du dich bis dahin mit deinem zweiten Faktor einloggst, bleibt sie auch."""
+
+[mail.passkey_added]
+subject = "{instance}: Ein Sicherheitsschlüssel wurde hinzugefügt"
+body = """
+Hallo {name},
+
+zu deinem Konto wurde gerade ein Sicherheitsschlüssel oder ein Passkey hinzugefügt: „{device}“. Er loggt dich jetzt ein, nach deinem Passwort.
+
+Wenn du es nicht warst, hat sich jemand in dein Konto eingeloggt: Entferne ihn auf der Seite „Mein Konto“, wähle ein neues Passwort und sag den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
 
 [mail.instance_proposed]
 subject = "{instance}: @{handle} möchte ins Verzeichnis"

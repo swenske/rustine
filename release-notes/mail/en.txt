@@ -1,3 +1,3 @@
-⚙️ Two-step verification protects your account: turn it on on the website's My account page, with the authenticator app on your phone; ten recovery codes log you in if you lose it, and you can trust your computers and browsers so that they ask for no code.
+⚙️ Two-step verification protects your account: turn it on on the website's My account page, with the authenticator app on your phone, a security key or a passkey (in the game, the website opens to use it); ten recovery codes log you in if you lose it, and you can trust your computers and browsers so that they ask for no code.
 ⚙️ On the website's My account page, your account now has its security activity: what important happened to it over the past year, who did it, when and from which address.
 ⚙️ You are told by mail when your password changes, when your account's address changes (at the old address), when many wrong passwords are tried, and when whoever runs the server makes a link to change your password.

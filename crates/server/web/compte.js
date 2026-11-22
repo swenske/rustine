@@ -18,11 +18,19 @@ async function start() {
   await Promise.all([proposals(), events(), mfa()]);
 }
 
-// Two-step verification: off, being added, or on with what goes with it.
+// Whether this server and this browser can use security keys.
+let keysHere = false;
+// The key about to be taken away.
+let removing = null;
+
+// Two-step verification: off, being added, or on with what goes with it:
+// an app, security keys, recovery codes, trusted devices.
 async function mfa() {
-  hide("mfa-asked", "mfa-reset", "mfa-off", "mfa-setup", "mfa-codes", "mfa-on");
-  const answer = await api("GET", "/me/mfa");
+  hide("mfa-asked", "mfa-reset", "mfa-off", "mfa-setup", "mfa-codes", "mfa-on", "keys", "mfa-more",
+    "app-on", "app-off", "app-remove", "key-remove");
+  const [answer, server] = await Promise.all([api("GET", "/me/mfa"), api("GET", "/server")]);
   if (answer.status !== 200) return;
+  keysHere = server.status === 200 && Boolean(server.body.mfa && server.body.mfa.passkeys) && canUseKeys();
   const status = answer.body;
   if (status.enrol) {
     const asked = section("mfa-asked");
@@ -38,10 +46,46 @@ async function mfa() {
     section("mfa-reset-text").textContent = t("account.mfa_reset_asked", { date: moment(status.reset_at) });
     show("mfa-reset");
   }
-  if (!status.totp) return show("mfa-off");
+  showKeys(status.passkeys);
+  section("keys").hidden = !keysHere && status.passkeys.length === 0;
+  section("key-add").hidden = !keysHere;
+  if (!status.totp && status.passkeys.length === 0) return show("mfa-off");
   section("mfa-left").textContent = t("account.mfa_codes_left", { n: status.recovery_left });
-  show("mfa-on");
+  show("mfa-on", "mfa-more");
+  if (status.totp) {
+    show("app-on");
+    // The app alone: turning verification off takes it away.
+    section("app-remove").hidden = status.passkeys.length === 0;
+  } else {
+    show("app-off");
+  }
   await devices();
+}
+
+// The account's security keys and passkeys, each to take away.
+function showKeys(keys) {
+  const list = section("key-list");
+  list.replaceChildren();
+  for (const key of keys) {
+    const item = element("li");
+    const name = key.name || t("account.key_unnamed");
+    item.append(element("p", "who", name));
+    const facts = [t("account.device_since", { date: day(key.created_at) })];
+    if (key.last_used_at) facts.push(t("account.device_used", { date: moment(key.last_used_at) }));
+    item.append(element("p", "meta", facts.join(" · ")));
+    const remove = element("button", "button quiet", t("account.device_forget"));
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      removing = key.id;
+      section("key-remove-text").textContent = t("account.key_remove_text", { name });
+      show("key-remove");
+      section("key-remove").querySelector("input[name=password]").focus();
+    });
+    const row = element("p", "actions");
+    row.append(remove);
+    item.append(row);
+    list.append(item);
+  }
 }
 
 const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(LOCALE, { dateStyle: "long" });
@@ -51,18 +95,58 @@ const moment = (seconds) => new Date(seconds * 1000).toLocaleString(LOCALE, { da
 function showCodes(codes) {
   const list = section("mfa-code-list");
   list.replaceChildren(...codes.map((code) => element("li", null, code)));
-  hide("mfa-asked", "mfa-setup", "mfa-on", "mfa-off");
+  hide("mfa-asked", "mfa-setup", "mfa-on", "mfa-off", "keys", "mfa-more");
   show("mfa-codes");
 }
 
-section("mfa-start").addEventListener("click", async () => {
+// An app to add: its secret, as a QR code and as a key to type.
+async function addApp() {
   const answer = await api("POST", "/me/mfa/totp");
   if (answer.status !== 200) return;
   section("mfa-secret").textContent = answer.body.secret.replace(/(.{4})/g, "$1 ").trim();
   section("mfa-qr").src = "/api/v1/me/mfa/totp/qr.svg?at=" + Date.now();
-  hide("mfa-off");
+  hide("mfa-off", "mfa-on", "keys", "mfa-more");
   show("mfa-setup");
   section("mfa-confirm").querySelector("input").focus();
+}
+
+section("mfa-start").addEventListener("click", addApp);
+section("app-add").addEventListener("click", addApp);
+
+onSubmit(section("app-remove"), async (form) => {
+  const answer = await api("POST", "/me/mfa/totp/remove", { password: form.get("password"), code: form.get("code").trim() });
+  if (answer.status !== 204) return refusal(answer);
+  section("app-remove").reset();
+  await Promise.all([mfa(), events()]);
+  return null;
+});
+
+onSubmit(section("key-add"), async (form) => {
+  let answer = await api("POST", "/me/mfa/passkeys/start");
+  if (answer.status !== 200) return refusal(answer);
+  let credential;
+  try {
+    credential = await keyCreate(answer.body);
+  } catch {
+    return t("key.failed");
+  }
+  answer = await api("POST", "/me/mfa/passkeys/finish", { name: form.get("name").trim(), credential });
+  if (answer.status !== 200) return refusal(answer);
+  section("key-add").reset();
+  if (answer.body.codes.length) showCodes(answer.body.codes);
+  else await mfa();
+  await events();
+  return null;
+});
+
+onSubmit(section("key-remove"), async (form) => {
+  const body = { password: form.get("password"), code: form.get("code").trim() };
+  const answer = await api("POST", `/me/mfa/passkeys/${removing}/remove`, body);
+  if (answer.status !== 204) return refusal(answer);
+  section("key-remove").reset();
+  removing = null;
+  await Promise.all([mfa(), events()]);
+  return null;
 });
 
 onSubmit(section("mfa-confirm"), async (form) => {
@@ -96,7 +180,7 @@ onSubmit(section("mfa-renew"), async (form) => {
 
 onSubmit(section("mfa-remove"), async (form) => {
   if (!confirm(t("account.confirm_mfa_off"))) return null;
-  const answer = await api("POST", "/me/mfa/totp/remove", { password: form.get("password"), code: form.get("code").trim() });
+  const answer = await api("POST", "/me/mfa/off", { password: form.get("password"), code: form.get("code").trim() });
   if (answer.status !== 204) return refusal(answer);
   section("mfa-remove").reset();
   await Promise.all([mfa(), events()]);

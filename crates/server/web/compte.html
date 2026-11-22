@@ -37,6 +37,7 @@
         <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
       </label>
       <label class="tick"><input name="remember" type="checkbox"> {{common.remember_browser}}</label>
+      <p><button class="button quiet use-key" type="button" hidden>{{common.use_key}}</button></p>
       <p class="error" hidden></p>
       <p><button class="button" type="submit">{{common.log_in}}</button></p>
     </form>
@@ -111,6 +112,48 @@
         <div id="mfa-on" hidden>
           <p class="note good">{{account.mfa_is_on}}</p>
           <p class="meta" id="mfa-left"></p>
+          <h3>{{account.app_heading}}</h3>
+          <p id="app-on" hidden>{{account.app_on}}</p>
+          <div id="app-off" hidden>
+            <p>{{account.app_off}}</p>
+            <p><button class="button quiet" id="app-add" type="button">{{account.app_add}}</button></p>
+          </div>
+          <form id="app-remove" hidden>
+            <p>{{account.app_remove_text}}</p>
+            <label>{{common.password}}
+              <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <label>{{common.code}}
+              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{account.app_remove}}</button></p>
+          </form>
+        </div>
+        <div id="keys" hidden>
+          <h3>{{account.keys_heading}}</h3>
+          <p>{{account.keys_intro}}</p>
+          <ul class="people" id="key-list"></ul>
+          <form id="key-remove" hidden>
+            <p id="key-remove-text"></p>
+            <label>{{common.password}}
+              <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <label>{{common.code}}
+              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{account.key_remove}}</button></p>
+          </form>
+          <form id="key-add">
+            <label>{{account.key_name}}
+              <input name="name" maxlength="64" autocomplete="off">
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{account.key_add}}</button></p>
+          </form>
+        </div>
+        <div id="mfa-more" hidden>
           <form id="mfa-renew">
             <h3>{{account.mfa_renew_heading}}</h3>
             <p>{{account.mfa_renew_text}}</p>
@@ -123,6 +166,10 @@
             <p class="error" hidden></p>
             <p><button class="button quiet" type="submit">{{account.mfa_renew}}</button></p>
           </form>
+          <h3>{{account.devices_heading}}</h3>
+          <p>{{account.devices_intro}}</p>
+          <ul class="people" id="devices"></ul>
+          <p class="meta" id="no-devices" hidden>{{account.no_devices}}</p>
           <form id="mfa-remove">
             <h3>{{account.mfa_off_heading}}</h3>
             <p>{{account.mfa_off_text}}</p>
@@ -135,10 +182,6 @@
             <p class="error" hidden></p>
             <p><button class="button quiet" type="submit">{{account.mfa_turn_off}}</button></p>
           </form>
-          <h3>{{account.devices_heading}}</h3>
-          <p>{{account.devices_intro}}</p>
-          <ul class="people" id="devices"></ul>
-          <p class="meta" id="no-devices" hidden>{{account.no_devices}}</p>
         </div>
       </section>
 

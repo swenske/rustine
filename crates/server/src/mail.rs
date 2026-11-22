@@ -503,6 +503,7 @@ impl Texts<'_> {
                 | EventKind::SecondFactorFailures
                 | EventKind::MfaResetKept
                 | EventKind::MfaResetDone
+                | EventKind::PasskeyAdded
         );
         if !mailed {
             return None;

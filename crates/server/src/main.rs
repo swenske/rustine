@@ -16,6 +16,7 @@ mod maintenance;
 mod mfa;
 mod news;
 mod notices;
+mod passkeys;
 mod presence;
 mod ratelimit;
 mod security;

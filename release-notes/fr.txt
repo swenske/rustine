@@ -1,2 +1,2 @@
-Tu peux activer la vérification en deux étapes : en plus du mot de passe, un code de l'application d'authentification de ton téléphone, ou un code de récupération ; tes ordinateurs et navigateurs de confiance s'en passent.
+Tu peux activer la vérification en deux étapes : en plus du mot de passe, une clé de sécurité, une passkey ou un code de l'application de ton téléphone ; tes ordinateurs et navigateurs de confiance s'en passent.
 Ton compte a son activité de sécurité, sur la page Mon compte du site : mot de passe ou adresse changés, beaucoup de mots de passe faux essayés, ce qu'un administrateur y a fait ; le plus important t'arrive aussi par mail.

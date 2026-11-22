@@ -47,6 +47,9 @@ code = "Code deiner App oder ein Wiederherstellungscode"
 trust = "Diesem Computer vertrauen (90 Tage)"
 lost = "Kein Telefon und keine Wiederherstellungscodes mehr? Der Betreiber des Servers kann die Verifizierung von deinem Konto entfernen: Du wirst per E-Mail benachrichtigt."
 expired = "Diese Anmeldung ist abgelaufen: Gib dein Passwort noch einmal ein."
+use_key = "Einen Sicherheitsschlüssel verwenden"
+key_waiting = "In deinem Browser hat sich eine Seite geöffnet: Tippe dort den Code {code} ein und verwende dann deinen Schlüssel."
+odd_page = "Der Server hat eine Adresse angegeben, die nicht seine ist: Nichts wurde geöffnet."
 
 [enrol]
 title = "Zwei-Schritt-Verifizierung"

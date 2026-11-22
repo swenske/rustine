@@ -11,6 +11,8 @@
 //! |--------|--------------------|---------------|--------------|
 //! | POST   | `/sign-in`         | [`SignIn`]    | [`SignedIn`] |
 //! | POST   | `/sign-in/code`    | [`Code`]      | [`SignedIn`] |
+//! | POST   | `/sign-in/browser` | [`ToBrowser`] | [`BrowserApproval`] |
+//! | POST   | `/sign-in/wait`    | [`Wait`]      | [`SignedIn`] |
 //!
 //! The website does the same through `/web/login` and `/web/login/code`,
 //! its session and its trust in cookies. An account's own:
@@ -122,6 +124,8 @@ pub enum SignedIn {
     Session(Box<Session>),
     /// The password was right; a second factor is wanted.
     SecondFactor(Challenge),
+    /// A browser is to approve it: not yet (`/sign-in/wait`).
+    Waiting,
 }
 
 /// A sign-in waiting for its second factor.
@@ -181,11 +185,58 @@ impl std::fmt::Debug for DeviceGrant {
     }
 }
 
+/// A game's sign-in to approve with a security key, in a browser: the
+/// game opens the page and shows the code the page asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToBrowser {
+    pub challenge: String,
+    /// Trust this computer from now on.
+    #[serde(default)]
+    pub remember: bool,
+}
+
+/// Where to approve it, and the code to type there.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserApproval {
+    /// A page of the server's own website, its token in the fragment.
+    pub url: String,
+    /// Four digits, which the game shows and the page asks for.
+    pub code: String,
+    pub expires_at: i64,
+}
+
+impl std::fmt::Debug for BrowserApproval {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrowserApproval")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Asking whether a browser approved a sign-in (`/sign-in/wait`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wait {
+    pub challenge: String,
+}
+
+/// A security key or a passkey of an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasskeyInfo {
+    pub id: i64,
+    pub name: String,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<i64>,
+}
+
 /// Where an account's two-step verification stands.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Status {
     /// An authenticator app gives its codes.
     pub totp: bool,
+    /// Its security keys and passkeys.
+    #[serde(default)]
+    pub passkeys: Vec<PasskeyInfo>,
     /// Recovery codes not used yet.
     pub recovery_left: u32,
     /// What the server asks of an account without a second factor.

@@ -33,7 +33,7 @@ use rustine_net::api::{
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{Instance, validate_url};
-use rustine_net::mfa::{Code, Enrol, Policy, SignIn, SignedIn};
+use rustine_net::mfa::{BrowserApproval, Code, Enrol, Policy, SignIn, SignedIn};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::social::{self, Bravos, Circle, FeedRide};
 use rustine_net::version::Version;
@@ -118,6 +118,8 @@ pub enum Reply {
     Session(Result<Session, ApiError>),
     /// A step of signing in, for the account of this user name.
     SignedIn(String, Result<SignedIn, ApiError>),
+    /// Where a browser is to approve a sign-in with a security key.
+    ToBrowser(Result<BrowserApproval, ApiError>),
     /// Something done that says nothing back.
     Nothing,
     Me(Result<UserInfo, ApiError>),
@@ -812,8 +814,23 @@ impl Menus {
             }
             Reply::SignedIn(username, Ok(SignedIn::SecondFactor(challenge))) => {
                 self.password.clear();
-                self.second = Some(mfa::SecondStep::new(challenge.challenge, username));
+                let mut step = mfa::SecondStep::new(challenge.challenge, username);
+                step.methods = challenge.methods;
+                self.second = Some(step);
                 self.screen = Screen::SecondFactor;
+            }
+            Reply::SignedIn(_, Ok(SignedIn::Waiting)) => self.still_waiting(),
+            Reply::ToBrowser(Ok(approval)) => self.approve_in_browser(approval),
+            Reply::ToBrowser(Err(e)) => self.error = Some(e.message()),
+            // A look at the browser's approval that did not come through:
+            // the next one may.
+            Reply::SignedIn(_, Err(ApiError::Network(_)))
+                if self
+                    .second
+                    .as_ref()
+                    .is_some_and(|step| step.browser.is_some()) =>
+            {
+                self.still_waiting()
             }
             Reply::SignedIn(_, Err(e)) if self.screen == Screen::SecondFactor => {
                 if matches!(
@@ -1037,7 +1054,8 @@ impl Menus {
 /// to propose), `privacy` (what the game may tell), `fitness` (the FTP and
 /// the heart), `fitness-offer` (a rise offered after a ride),
 /// `fitness-tested` (what a test said), `second-factor` (a sign-in's
-/// code), `enrol` and `enrol-required` (a second factor asked for).
+/// code), `second-factor-key` (a security key in the browser), `enrol`
+/// and `enrol-required` (a second factor asked for).
 /// Says whether it was one.
 #[cfg(debug_assertions)]
 impl Menus {
@@ -1301,10 +1319,19 @@ impl Menus {
                     self.feedback.details = true;
                 }
             }
-            "second-factor" => {
+            "second-factor" | "second-factor-key" => {
                 self.server = EXAMPLE_SERVER.to_string();
-                self.second = Some(mfa::SecondStep::new("c".into(), "lea".into()));
+                let mut step = mfa::SecondStep::new("c".into(), "lea".into());
+                step.methods.push(rustine_net::mfa::Method::Passkey);
+                self.second = Some(step);
                 self.screen = Screen::SecondFactor;
+                if screen == "second-factor-key" {
+                    self.approve_in_browser(BrowserApproval {
+                        url: format!("{}/fr/valider#token=t", normalize_server(EXAMPLE_SERVER)),
+                        code: "4821".into(),
+                        expires_at: 0,
+                    });
+                }
             }
             "enrol" | "enrol-required" => {
                 self.server = EXAMPLE_SERVER.to_string();

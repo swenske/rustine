@@ -874,6 +874,11 @@ impl INode3D for RustineGame {
                 }
             }
             Screen::Activity => self.menus.look_after_strava(&self.config, now),
+            Screen::SecondFactor => {
+                if let Some(url) = self.menus.follow_sign_in(now) {
+                    open_page(&url);
+                }
+            }
             _ => {}
         }
         self.menus.look_after_people(&self.config, now);
@@ -2050,6 +2055,12 @@ impl RustineGame {
                     step.trust = trust;
                 }
             }
+            Action::UseKey => {
+                if !m.busy() {
+                    m.use_key();
+                }
+            }
+            Action::StopKey => m.stop_key(),
             Action::OpenAccountPage => open_page(&m.page("/compte")),
             Action::EnrolLater => m.enrol_later(&self.config),
             Action::EnrolCheck => {
@@ -3166,7 +3177,8 @@ fn system(gpu: &str, low: bool) -> String {
 
 fn open_page(url: &str) {
     if Os::singleton().shell_open(url) != Error::OK {
-        warn!("cannot open {url}");
+        // Never its fragment: a token may be there.
+        warn!("cannot open {}", url.split('#').next().unwrap_or_default());
     }
 }
 

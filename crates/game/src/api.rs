@@ -11,7 +11,7 @@ use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStar
 use rustine_net::directory::{self, Instance};
 use rustine_net::feedback::NewReport;
 use rustine_net::fitness::{Decline, Fitness, SetFitness};
-use rustine_net::mfa::{Code, SignIn, SignedIn};
+use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
 use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
 use rustine_net::telemetry::{Consent, Report as TelemetryReport};
@@ -281,6 +281,17 @@ impl Client {
     /// The second factor of a sign-in.
     pub fn sign_in_code(&self, req: &Code) -> Result<SignedIn, ApiError> {
         self.post("/sign-in/code", req)
+    }
+
+    /// A security key, in a browser: the page to open and the code it
+    /// asks for.
+    pub fn sign_in_browser(&self, req: &ToBrowser) -> Result<BrowserApproval, ApiError> {
+        self.post("/sign-in/browser", req)
+    }
+
+    /// Whether the browser approved the sign-in yet.
+    pub fn sign_in_wait(&self, req: &Wait) -> Result<SignedIn, ApiError> {
+        self.post("/sign-in/wait", req)
     }
 
     /// "Not now": the server asks no more for a month.

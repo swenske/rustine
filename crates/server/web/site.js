@@ -120,13 +120,75 @@ function onSubmit(form, action) {
   });
 }
 
+// Security keys and passkeys, where the browser takes WebAuthn's JSON as
+// the server writes it.
+function canUseKeys() {
+  return Boolean(window.PublicKeyCredential
+    && PublicKeyCredential.parseCreationOptionsFromJSON
+    && PublicKeyCredential.parseRequestOptionsFromJSON);
+}
+
+// A key makes a credential for this site, as the server's `options` ask.
+async function keyCreate(options) {
+  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(options.publicKey);
+  return (await navigator.credentials.create({ publicKey })).toJSON();
+}
+
+// A key signs what the server's `options` ask.
+async function keySign(options) {
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey);
+  return (await navigator.credentials.get({ publicKey })).toJSON();
+}
+
 // Logging in on this site, as its pages do: the password; then, for an
 // account with a second factor, a code of it in `codeForm` (an app's, or a
-// recovery code), unless this browser is trusted. `done` runs once logged
-// in. A sign-in too old, or tried too often, starts again from the
-// password.
+// recovery code), or its security key, unless this browser is trusted.
+// `done` runs once logged in. A sign-in too old, or tried too often,
+// starts again from the password.
 function loginForms(loginForm, codeForm, done) {
   let challenge = null;
+  const useKey = codeForm.querySelector(".use-key");
+  const codeError = codeForm.querySelector(".error");
+  // Back to the password, saying why.
+  const again = () => {
+    codeForm.reset();
+    codeForm.hidden = true;
+    challenge = null;
+    loginForm.hidden = false;
+    const error = loginForm.querySelector(".error");
+    error.textContent = t("login.again");
+    error.hidden = false;
+  };
+  const signedIn = async () => {
+    codeForm.reset();
+    codeForm.hidden = true;
+    challenge = null;
+    await done();
+  };
+  if (useKey) {
+    useKey.addEventListener("click", async () => {
+      codeError.hidden = true;
+      useKey.disabled = true;
+      try {
+        let answer = await api("POST", "/web/login/passkey/start", { challenge });
+        if (answer.status === 200) {
+          const credential = await keySign(answer.body);
+          const remember = codeForm.querySelector("input[name=remember]").checked;
+          answer = await api("POST", "/web/login/passkey", { challenge, credential, remember });
+        }
+        if (answer.status === 200) await signedIn();
+        else if (answer.body && answer.body.code === "invalid_token") again();
+        else {
+          codeError.textContent = refusal(answer);
+          codeError.hidden = false;
+        }
+      } catch {
+        codeError.textContent = t("key.failed");
+        codeError.hidden = false;
+      }
+      useKey.disabled = false;
+    });
+  }
   onSubmit(loginForm, async (form) => {
     const answer = await api("POST", "/web/login", {
       username: form.get("username").trim().toLowerCase(),
@@ -138,6 +200,7 @@ function loginForms(loginForm, codeForm, done) {
       challenge = answer.body.challenge;
       loginForm.hidden = true;
       codeForm.hidden = false;
+      if (useKey) useKey.hidden = !(answer.body.methods.includes("passkey") && canUseKeys());
       codeForm.querySelector("input[name=code]").focus();
       return null;
     }
@@ -150,18 +213,9 @@ function loginForms(loginForm, codeForm, done) {
       code: form.get("code").trim(),
       remember: form.get("remember") === "on",
     });
-    if (answer.status !== 200 && !(answer.body && answer.body.code === "invalid_token")) return refusal(answer);
-    codeForm.reset();
-    codeForm.hidden = true;
-    challenge = null;
-    if (answer.status !== 200) {
-      loginForm.hidden = false;
-      const error = loginForm.querySelector(".error");
-      error.textContent = t("login.again");
-      error.hidden = false;
-      return null;
-    }
-    await done();
+    if (answer.status === 200) await signedIn();
+    else if (answer.body && answer.body.code === "invalid_token") again();
+    else return refusal(answer);
     return null;
   });
 }

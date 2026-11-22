@@ -24,6 +24,7 @@ username_hint = "lower-case letters, digits, “.”, “_”, “-”"
 code_intro = "Your account asks for a second factor: the 6-digit code of your app, or one of your recovery codes."
 code = "Code"
 remember_browser = "Trust this browser for 30 days"
+use_key = "Use a security key"
 
 [web.home]
 description = "Rustine: a free and open-source indoor cycling game, for Linux and Windows, on real roads."
@@ -183,6 +184,17 @@ mfa_turn_off = "Turn off verification"
 devices_heading = "Trusted devices"
 devices_intro = "These computers and browsers log in without a second factor, with your password. Take back those you do not recognise or no longer use."
 no_devices = "None so far."
+app_heading = "Authenticator app"
+app_on = "Your app gives your account's codes."
+app_off = "No app: your security keys log you in, and your recovery codes."
+app_add = "Add an app"
+app_remove_text = "Take the app away: your security keys will still log you in."
+app_remove = "Take the app away"
+keys_heading = "Security keys and passkeys"
+keys_intro = "A security key (USB or NFC) or a passkey (your phone, your password manager, Windows Hello…) can be your second factor, instead of the app or with it. In the game, it is used on this site, which the game opens."
+key_name = "The key's name (optional)"
+key_add = "Add a security key"
+key_remove = "Take the key away"
 
 [web.directory]
 title = "Directory"
@@ -241,6 +253,17 @@ keep = "Keep it"
 missing = "Open this page with the link of the mail you received."
 kept = "Done: your two-step verification stays. Tell whoever runs the server that you had asked for nothing."
 
+[web.approve]
+title = "The game's login"
+intro = "The game asks for your security key to log you in. First type the 4-digit code it shows."
+code = "Code shown by the game"
+next = "Continue"
+only_yours = "Only go on if it is you logging in to the game, now."
+use_key = "Use my security key"
+missing = "Open this page from the game, with “Use a security key”."
+no_keys = "This browser cannot use security keys: open this page in a recent browser."
+approved = "Done: go back to the game, it is logged in."
+
 [web.verify]
 title = "Confirm your address"
 intro = "One click, and your e-mail address is confirmed."
@@ -281,7 +304,7 @@ account_message = "The word you wrote for the administrator when asking for your
 account_look = "Your rider's colours, the country and region you give, the link to your Strava page and your profile picture if you give them (the game makes it a square picture, without what the photo says of itself, such as where it was taken), which the other members see on your card, and the language the server writes to you in. An administrator may take a picture away."
 account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. All of this is shown to you alone."
 account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled or enabled again, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
-account_mfa = "If you turn on two-step verification: the secret of your authenticator app, encrypted with a key only the server holds (out of the database and its copies); a fingerprint of your recovery codes, and when each was used; the trusted computers and browsers, with their name (the system and the browser, or the name the game gives them), when they were added and used, and a fingerprint of their token, erased after 30 days (browser) or 90 days (game) or when you take them back."
+account_mfa = "If you turn on two-step verification: the secret of your authenticator app, encrypted with a key only the server holds (out of the database and its copies); the security keys and passkeys you add (their public key, nothing secret, their name, when they were used); a fingerprint of your recovery codes, and when each was used; the trusted computers and browsers, with their name (the system and the browser, or the name the game gives them), when they were added and used, and a fingerprint of their token, erased after 30 days (browser) or 90 days (game) or when you take them back."
 connections = "Your connections"
 connections_sessions = "For each connection, a hash of its token and its date; a connection ends after 30 days."
 connections_log = "The server's log notes the IP address and the time of requests, for running it and keeping it safe."
@@ -317,6 +340,13 @@ no_answer = "The server does not answer. Try again in a moment."
 
 [js.login]
 again = "This login expired: give your password again."
+
+[js.key]
+failed = "The security key did not answer, or the request was cancelled."
+
+[js.approve]
+whose = "{name} ({username}) logging in to the game."
+whose_on = "{name} ({username}) logging in to the game, on “{device}”."
 
 [js.strava]
 whose = "Link Strava with the Rustine account of {name} ({username})?"
@@ -375,6 +405,8 @@ confirm_mfa_off = "Turn off two-step verification?"
 device_since = "since {date}"
 device_used = "used on {date}"
 device_forget = "Take back"
+key_unnamed = "Security key"
+key_remove_text = "Take “{name}” away: your password and a code from your app, or a recovery code."
 
 [js.account.mfa_codes_left]
 one = "You have {n} recovery code left."
@@ -407,6 +439,8 @@ second_factor_failures = "Many wrong codes tried after the right password"
 mfa_reset_asked = "Removal of two-step verification asked for by whoever runs the server"
 mfa_reset_kept = "Two-step verification kept"
 mfa_reset_done = "Two-step verification taken away"
+passkey_added = "Security key added"
+passkey_removed = "Security key taken away"
 
 [js.account.by]
 owner = "by you"
@@ -820,6 +854,17 @@ If you asked for it, there is nothing to do. If not, keep it by opening this lin
 {link}
 
 Logging in with your second factor before then keeps it too."""
+
+[mail.passkey_added]
+subject = "{instance}: a security key added"
+body = """
+Hello {name},
+
+A security key or a passkey was just added to your account: “{device}”. It now logs you in, after your password.
+
+If it was not you, someone logged in to your account: take it back from the My account page, choose a new password and tell the server's administrators.
+
+Everything that happens to your account is noted on the My account page: {account}"""
 
 [mail.instance_proposed]
 subject = "{instance}: @{handle} asks to enter the directory"

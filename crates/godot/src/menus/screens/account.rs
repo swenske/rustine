@@ -295,6 +295,23 @@ pub fn second_factor(context: &Context, actions: &Actions) -> Panel {
     if busy {
         spinner(b, "");
     }
+    // A security key, in the browser the game opens.
+    let step = m.second.as_ref();
+    match step.and_then(|step| step.browser.as_ref()) {
+        Some(browser) => {
+            b.add_child(&text(
+                &tr!("second.key_waiting", code = browser.code),
+                20,
+                TEXT,
+            ));
+            spinner(b, "");
+            b.add_child(&link(t("common.cancel"), 18, actions, Action::StopKey));
+        }
+        None if step.is_some_and(|step| step.takes_keys()) => {
+            b.add_child(&button(t("second.use_key"), !busy, actions, Action::UseKey));
+        }
+        None => {}
+    }
     muted(b, t("second.lost"));
     let mut r = row();
     r.add_child(&link(

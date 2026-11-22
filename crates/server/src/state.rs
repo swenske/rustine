@@ -78,6 +78,8 @@ struct Inner {
     exports: Notify,
     /// The server's own secret key.
     keys: Keys,
+    /// Security keys and passkeys, where browsers allow them.
+    passkeys: Option<crate::passkeys::Passkeys>,
 }
 
 impl AppState {
@@ -88,6 +90,8 @@ impl AppState {
         mailer: Mailer,
         keys: Keys,
     ) -> Result<Self> {
+        let passkeys =
+            crate::passkeys::Passkeys::new(settings.public_url.as_deref(), &settings.name);
         Ok(Self {
             inner: Arc::new(Inner {
                 db: Mutex::new(conn),
@@ -100,6 +104,7 @@ impl AppState {
                 room: Room::default(),
                 exports: Notify::new(),
                 keys,
+                passkeys,
             }),
         })
     }
@@ -195,6 +200,11 @@ impl AppState {
 
     pub fn keys(&self) -> &Keys {
         &self.inner.keys
+    }
+
+    /// Security keys and passkeys, where browsers allow them here.
+    pub fn passkeys(&self) -> Option<&crate::passkeys::Passkeys> {
+        self.inner.passkeys.as_ref()
     }
 
     /// What is asked of the accounts without a second factor.

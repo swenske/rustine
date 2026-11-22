@@ -7,22 +7,43 @@
 //! factor shows once signed in (`Screen::Enrol`): one is added on the
 //! website's account page, which the game opens.
 
-use rustine_net::mfa::{Enrol, Policy};
+use rustine_net::mfa::{BrowserApproval, Enrol, Method, Policy, ToBrowser, Wait};
 
+use super::{Menus, Reply};
+use crate::api::{Client, normalize_server};
 use crate::i18n::t;
 use crate::tr;
 
+/// How often a game asks whether the browser approved its sign-in.
+const LOOK_EVERY_S: f64 = 2.0;
+
 /// A sign-in waiting for its second factor.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SecondStep {
     /// What names it for the server.
     pub challenge: String,
     /// The account it is for: whose this computer's token is.
     pub username: String,
+    /// What the account may give.
+    pub methods: Vec<Method>,
     /// What is typed.
     pub code: String,
     /// Trust this computer from now on: ticked at first.
     pub trust: bool,
+    /// A security key, in the browser: the page opened, the code shown.
+    pub browser: Option<Browser>,
+}
+
+/// A sign-in a browser is to approve with a security key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Browser {
+    /// What the page asks for, shown by the game.
+    pub code: String,
+    /// The page to open, until it is.
+    url: Option<String>,
+    next_look: f64,
+    /// A look is on its way.
+    looking: bool,
 }
 
 impl SecondStep {
@@ -30,9 +51,16 @@ impl SecondStep {
         Self {
             challenge,
             username,
+            methods: vec![Method::Totp, Method::Recovery],
             code: String::new(),
             trust: true,
+            browser: None,
         }
+    }
+
+    /// Whether the account may give a security key.
+    pub fn takes_keys(&self) -> bool {
+        self.methods.contains(&Method::Passkey)
     }
 
     /// Whether what is typed may be a code: six digits, or a recovery
@@ -44,6 +72,76 @@ impl SecondStep {
             .filter(|c| c.is_ascii_alphanumeric())
             .count();
         symbols == 6 || symbols == 12
+    }
+}
+
+impl Menus {
+    /// The second step with a security key: the browser is to approve it,
+    /// on a page of the server's own website.
+    pub fn use_key(&mut self) {
+        let Some(step) = self.second.as_ref() else {
+            return;
+        };
+        let server = self.server.clone();
+        let req = ToBrowser {
+            challenge: step.challenge.clone(),
+            remember: step.trust,
+        };
+        self.run(move || Reply::ToBrowser(Client::new(&server).sign_in_browser(&req)));
+    }
+
+    /// The page to approve the sign-in on, and its code, as the server
+    /// gave them: opened only if it is the server's own.
+    pub(super) fn approve_in_browser(&mut self, approval: BrowserApproval) {
+        let own = format!("{}/", normalize_server(&self.server));
+        let Some(step) = self.second.as_mut() else {
+            return;
+        };
+        if approval.url.starts_with(&own) {
+            step.browser = Some(Browser {
+                code: approval.code,
+                url: Some(approval.url),
+                next_look: 0.0,
+                looking: false,
+            });
+        } else {
+            self.error = Some(t("second.odd_page").to_string());
+        }
+    }
+
+    /// Each frame of the second step: the page to open, once; then, every
+    /// two seconds, whether it approved the sign-in.
+    pub fn follow_sign_in(&mut self, now: f64) -> Option<String> {
+        let server = self.server.clone();
+        let step = self.second.as_mut()?;
+        let username = step.username.clone();
+        let challenge = step.challenge.clone();
+        let browser = step.browser.as_mut()?;
+        let opened = browser.url.take();
+        if browser.looking || now < browser.next_look {
+            return opened;
+        }
+        browser.looking = true;
+        browser.next_look = now + LOOK_EVERY_S;
+        self.run_quietly(move || {
+            let answer = Client::new(&server).sign_in_wait(&Wait { challenge });
+            Reply::SignedIn(username, answer)
+        });
+        opened
+    }
+
+    /// Not waiting for the browser any more.
+    pub fn stop_key(&mut self) {
+        if let Some(step) = self.second.as_mut() {
+            step.browser = None;
+        }
+    }
+
+    /// The browser has not approved yet: ask again later.
+    pub(super) fn still_waiting(&mut self) {
+        if let Some(browser) = self.second.as_mut().and_then(|s| s.browser.as_mut()) {
+            browser.looking = false;
+        }
     }
 }
 
@@ -116,7 +214,7 @@ mod tests {
     }
 
     use rustine_net::api::{ErrorCode, Session, UserInfo};
-    use rustine_net::mfa::{Challenge, DeviceGrant, Method, SignedIn};
+    use rustine_net::mfa::{BrowserApproval, Challenge, DeviceGrant, Method, SignedIn};
 
     use super::super::{Menus, Reply, Screen};
     use crate::api::ApiError;
@@ -271,6 +369,52 @@ mod tests {
         // Asked again once it was added: the menu.
         answered(&mut m, &mut config, Reply::Me(Ok(lea(None))));
         assert_eq!(m.screen, Screen::Menu);
+    }
+
+    #[test]
+    fn a_key_is_used_on_the_servers_own_page() {
+        let (mut m, mut config) = (Menus::default(), Config::default());
+        m.server = SERVER.into();
+        m.screen = Screen::SecondFactor;
+        let mut step = SecondStep::new("ch".into(), "lea".into());
+        assert!(!step.takes_keys());
+        step.methods.push(Method::Passkey);
+        assert!(step.takes_keys());
+        m.second = Some(step);
+
+        // Somewhere else: not opened.
+        let elsewhere = BrowserApproval {
+            url: "https://mfa.example.org.evil.example/fr/valider#token=t".into(),
+            code: "1234".into(),
+            expires_at: 1,
+        };
+        answered(&mut m, &mut config, Reply::ToBrowser(Ok(elsewhere)));
+        assert_eq!(m.error.as_deref(), Some(t("second.odd_page")));
+        assert!(m.follow_sign_in(0.0).is_none());
+
+        // Its own: opened once, then looked at every two seconds.
+        let own = BrowserApproval {
+            url: format!("{SERVER}/fr/valider#token=t"),
+            code: "1234".into(),
+            expires_at: 1,
+        };
+        answered(&mut m, &mut config, Reply::ToBrowser(Ok(own.clone())));
+        assert_eq!(
+            m.second.as_ref().unwrap().browser.as_ref().unwrap().code,
+            "1234"
+        );
+        assert_eq!(m.follow_sign_in(10.0), Some(own.url));
+        assert_eq!(m.follow_sign_in(10.5), None);
+        answered(
+            &mut m,
+            &mut config,
+            Reply::SignedIn("lea".into(), Ok(SignedIn::Waiting)),
+        );
+        assert_eq!(m.screen, Screen::SecondFactor);
+        assert!(m.second.as_ref().unwrap().browser.is_some());
+        // Given up: the code can still be typed.
+        m.stop_key();
+        assert!(m.second.as_ref().unwrap().browser.is_none());
     }
 
     #[test]

@@ -70,14 +70,14 @@ async fn give_code(
 fn challenge_of(answer: Value) -> String {
     match parse::<SignedIn>(answer) {
         SignedIn::SecondFactor(challenge) => challenge.challenge,
-        SignedIn::Session(_) => panic!("signed in without a second factor"),
+        other => panic!("no second factor asked for: {other:?}"),
     }
 }
 
 fn session_of(answer: Value) -> Session {
     match parse::<SignedIn>(answer) {
         SignedIn::Session(session) => *session,
-        SignedIn::SecondFactor(_) => panic!("a second factor asked for"),
+        other => panic!("not signed in: {other:?}"),
     }
 }
 
@@ -618,4 +618,256 @@ impl TestServer {
         assert_eq!(status, StatusCode::OK);
         session_of(answer)
     }
+}
+
+/// A passkey in software, as a browser's would answer for this site.
+struct SoftKey(webauthn_authenticator_rs::softpasskey::SoftPasskey);
+
+impl SoftKey {
+    fn new() -> Self {
+        Self(webauthn_authenticator_rs::softpasskey::SoftPasskey::new(
+            true,
+        ))
+    }
+
+    fn origin() -> webauthn_rs::prelude::Url {
+        webauthn_rs::prelude::Url::parse(SITE).unwrap()
+    }
+
+    fn create(&mut self, options: Value) -> Value {
+        use webauthn_authenticator_rs::WebauthnAuthenticator;
+        let credential = self
+            .0
+            .do_registration(Self::origin(), serde_json::from_value(options).unwrap())
+            .unwrap();
+        serde_json::to_value(credential).unwrap()
+    }
+
+    fn sign(&mut self, options: Value) -> Value {
+        use webauthn_authenticator_rs::WebauthnAuthenticator;
+        let credential = self
+            .0
+            .do_authentication(Self::origin(), serde_json::from_value(options).unwrap())
+            .unwrap();
+        serde_json::to_value(credential).unwrap()
+    }
+}
+
+/// Adds a passkey to `session`'s account; its recovery codes, if it is
+/// the first second factor.
+async fn add_key(
+    server: &TestServer,
+    session: &Session,
+    key: &mut SoftKey,
+    name: &str,
+) -> Vec<String> {
+    let (status, options) = server
+        .call("POST", "/me/mfa/passkeys/start", Some(&session.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let body = json!({ "name": name, "credential": key.create(options) });
+    let (status, codes) = server
+        .call(
+            "POST",
+            "/me/mfa/passkeys/finish",
+            Some(&session.token),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    parse::<RecoveryCodes>(codes).codes
+}
+
+#[tokio::test]
+async fn a_passkey_signs_in_on_the_website() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let mut key = SoftKey::new();
+    let codes = add_key(&server, &lea, &mut key, "Ma clé").await;
+    assert_eq!(codes.len(), 10);
+    let (_, mfa) = server.call("GET", "/me/mfa", Some(&lea.token), None).await;
+    let mfa: Status = parse(mfa);
+    assert!(!mfa.totp);
+    assert_eq!(mfa.passkeys.len(), 1);
+    assert_eq!(mfa.passkeys[0].name, "Ma clé");
+    // The same key is not added twice.
+    let (_, options) = server
+        .call("POST", "/me/mfa/passkeys/start", Some(&lea.token), None)
+        .await;
+    assert!(options.to_string().contains("excludeCredentials"));
+
+    let origin = ("origin", SITE);
+    let login = json!({ "username": "lea", "password": PASSWORD });
+    let (status, step) = server
+        .request("POST", "/api/v1/web/login", &[origin], Some(login))
+        .await
+        .into_parts();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(step["methods"], json!(["recovery", "passkey"]));
+    let challenge = step["challenge"].as_str().unwrap().to_string();
+    // Another key: refused.
+    let ask = json!({ "challenge": challenge });
+    let (_, options) = server
+        .request(
+            "POST",
+            "/api/v1/web/login/passkey/start",
+            &[origin],
+            Some(ask.clone()),
+        )
+        .await
+        .into_parts();
+    let mut other = SoftKey::new();
+    // A software key that never registered here cannot answer at all; its
+    // try counts nothing: the right one then.
+    let other_tried =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| other.sign(options.clone())));
+    assert!(other_tried.is_err());
+    let signed =
+        json!({ "challenge": challenge, "credential": key.sign(options), "remember": true });
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/web/login/passkey",
+            &[origin],
+            Some(signed.clone()),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.headers.get_all("set-cookie").iter().count(), 2);
+    // An answer serves once.
+    let (status, _) = server
+        .request("POST", "/api/v1/web/login/passkey", &[origin], Some(signed))
+        .await
+        .into_parts();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Older games: told to update.
+    let (status, err) = server.login("lea", PASSWORD).await;
+    assert_eq!(
+        (status, code(err)),
+        (StatusCode::FORBIDDEN, Some(ErrorCode::UpdateRequired))
+    );
+}
+
+#[tokio::test]
+async fn a_game_is_approved_with_a_key_in_a_browser() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let mut key = SoftKey::new();
+    let codes = add_key(&server, &lea, &mut key, "Clé USB").await;
+    server.new_mails();
+
+    let (_, answer) = sign_in(&server, "lea", None).await;
+    let challenge = match parse::<SignedIn>(answer) {
+        SignedIn::SecondFactor(challenge) => {
+            assert!(
+                challenge
+                    .methods
+                    .contains(&rustine_net::mfa::Method::Passkey)
+            );
+            challenge.challenge
+        }
+        other => panic!("{other:?}"),
+    };
+    let body = json!({ "challenge": challenge, "remember": true });
+    let (status, approval) = server
+        .call("POST", "/sign-in/browser", None, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let url = approval["url"].as_str().unwrap();
+    let game_code = approval["code"].as_str().unwrap().to_string();
+    assert!(
+        url.starts_with(&format!("{SITE}/fr/valider#token=")),
+        "{url}"
+    );
+    assert_eq!(game_code.len(), 4);
+    let token = url.split("#token=").nth(1).unwrap().to_string();
+    let wait = json!({ "challenge": challenge });
+    let (_, step) = server
+        .call("POST", "/sign-in/wait", None, Some(wait.clone()))
+        .await;
+    assert_eq!(step["step"], "waiting");
+
+    // The page: not without the code the game shows.
+    let origin = ("origin", SITE);
+    let wrong = if game_code == "0000" { "1111" } else { "0000" };
+    let ask = |code: &str| json!({ "token": token, "code": code });
+    let (status, err) = server
+        .request(
+            "POST",
+            "/api/v1/sign-in/approval",
+            &[origin],
+            Some(ask(wrong)),
+        )
+        .await
+        .into_parts();
+    assert_eq!(
+        (status, code(err)),
+        (StatusCode::UNAUTHORIZED, Some(ErrorCode::WrongCode))
+    );
+    let (status, page) = server
+        .request(
+            "POST",
+            "/api/v1/sign-in/approval",
+            &[origin],
+            Some(ask(&game_code)),
+        )
+        .await
+        .into_parts();
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        (page["username"].as_str(), page["device"].as_str()),
+        (Some("lea"), Some("PC-LEA (Windows)"))
+    );
+    let answer = json!({ "token": token, "credential": key.sign(page["options"].clone()) });
+    let (status, _) = server
+        .request(
+            "POST",
+            "/api/v1/sign-in/approval/finish",
+            &[origin],
+            Some(answer),
+        )
+        .await
+        .into_parts();
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The game gets its session, its computer trusted, once.
+    let (status, step) = server
+        .call("POST", "/sign-in/wait", None, Some(wait.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = session_of(step);
+    assert!(session.trusted.is_some());
+    let (status, _) = server.call("POST", "/sign-in/wait", None, Some(wait)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Its key taken away, with the password and a recovery code: two-step
+    // verification is off.
+    let (_, mfa) = server
+        .call("GET", "/me/mfa", Some(&session.token), None)
+        .await;
+    let id = parse::<Status>(mfa).passkeys[0].id;
+    let proof = json!({ "password": PASSWORD, "code": codes[0] });
+    let (status, _) = server
+        .call(
+            "POST",
+            &format!("/me/mfa/passkeys/{id}/remove"),
+            Some(&session.token),
+            Some(proof),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = server.login("lea", PASSWORD).await;
+    assert_eq!(status, StatusCode::OK);
+    let kinds = journal(&server, &session).await;
+    assert_eq!(
+        &kinds[..4],
+        [
+            EventKind::MfaDisabled,
+            EventKind::PasskeyRemoved,
+            EventKind::RecoveryCodeUsed,
+            EventKind::DeviceTrusted
+        ]
+    );
 }

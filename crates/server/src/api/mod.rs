@@ -18,6 +18,7 @@ mod flows;
 mod mfa;
 #[cfg(test)]
 mod mfa_flows;
+mod passkeys;
 #[cfg(test)]
 mod profile_flows;
 mod proposals;
@@ -81,6 +82,16 @@ pub fn router() -> Router<AppState> {
         .route("/me/mfa/totp/qr.svg", get(mfa::totp_qr))
         .route("/me/mfa/totp/confirm", post(mfa::confirm_totp))
         .route("/me/mfa/totp/remove", post(mfa::remove_totp))
+        .route("/me/mfa/off", post(mfa::off))
+        .route("/me/mfa/passkeys/start", post(passkeys::start))
+        .route("/me/mfa/passkeys/finish", post(passkeys::finish))
+        .route("/me/mfa/passkeys/{id}/remove", post(passkeys::remove))
+        .route("/web/login/passkey/start", post(passkeys::sign_in_start))
+        .route("/web/login/passkey", post(passkeys::sign_in_finish))
+        .route("/sign-in/browser", post(passkeys::to_browser))
+        .route("/sign-in/wait", post(passkeys::wait))
+        .route("/sign-in/approval", post(passkeys::approval_start))
+        .route("/sign-in/approval/finish", post(passkeys::approval_finish))
         .route("/me/mfa/recovery", post(mfa::renew_recovery))
         .route("/me/mfa/later", post(mfa::later))
         .route("/me/mfa/reset/cancel", post(mfa::keep))

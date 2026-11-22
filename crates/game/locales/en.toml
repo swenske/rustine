@@ -47,6 +47,9 @@ code = "Code from your app, or a recovery code"
 trust = "Trust this computer (90 days)"
 lost = "No phone and no recovery codes any more? Whoever runs the server can take verification off your account: you will be told by mail."
 expired = "This login expired: give your password again."
+use_key = "Use a security key"
+key_waiting = "A page opened in your browser: type the code {code} there, then use your key."
+odd_page = "The server gave an address that is not its own: nothing was opened."
 
 [enrol]
 title = "Two-step verification"

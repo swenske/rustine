@@ -1,2 +1,2 @@
-Du kannst die Zwei-Schritt-Verifizierung aktivieren: neben dem Passwort ein Code der Authenticator-App deines Telefons oder ein Wiederherstellungscode; deine vertrauenswürdigen Computer und Browser kommen ohne aus.
+Du kannst die Zwei-Schritt-Verifizierung aktivieren: neben dem Passwort ein Sicherheitsschlüssel, ein Passkey oder ein Code der App deines Telefons; deine vertrauenswürdigen Computer und Browser kommen ohne aus.
 Dein Konto hat seine Sicherheitsaktivität, auf der Seite „Mein Konto“ der Website: Passwort oder Adresse geändert, viele falsche Passwörter ausprobiert, was ein Administrator daran getan hat; das Wichtigste bekommst du auch per E-Mail.

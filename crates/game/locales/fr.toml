@@ -48,6 +48,9 @@ code = "Code de ton application, ou un code de récupération"
 trust = "Faire confiance à cet ordinateur (90 jours)"
 lost = "Plus de téléphone ni de codes de récupération ? L'exploitant du serveur peut retirer la vérification de ton compte : tu en seras prévenu par mail."
 expired = "Cette connexion a expiré : redonne ton mot de passe."
+use_key = "Utiliser une clé de sécurité"
+key_waiting = "Une page s'est ouverte dans ton navigateur : tapes-y le code {code}, puis utilise ta clé."
+odd_page = "Le serveur a donné une adresse qui n'est pas la sienne : rien n'a été ouvert."
 
 [enrol]
 title = "Vérification en deux étapes"

@@ -456,6 +456,28 @@ const MIGRATIONS: &[&str] = &[
         expires_at INTEGER NOT NULL
     );
 ",
+    // Security keys and passkeys: each a credential as WebAuthn keeps it
+    // (its public key, its counter: nothing secret), named by its owner.
+    // A game's sign-in may be approved with one in a browser: the token
+    // the page is opened with, the code the game shows and the page asks
+    // for (a few tries), when it was approved, and whether the computer
+    // is to be trusted then.
+    r"
+    CREATE TABLE mfa_passkeys (
+        id           INTEGER PRIMARY KEY,
+        user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name         TEXT NOT NULL,
+        credential   TEXT NOT NULL,
+        created_at   INTEGER NOT NULL,
+        last_used_at INTEGER
+    );
+    CREATE INDEX mfa_passkeys_user ON mfa_passkeys(user_id);
+    ALTER TABLE sign_ins ADD COLUMN approval_hash TEXT;
+    ALTER TABLE sign_ins ADD COLUMN approval_code TEXT;
+    ALTER TABLE sign_ins ADD COLUMN approval_attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sign_ins ADD COLUMN approved_at INTEGER;
+    ALTER TABLE sign_ins ADD COLUMN remember INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2213,7 +2235,8 @@ pub fn export_of(conn: &Connection, activity_id: i64) -> Result<Option<Export>> 
 
 const ADMIN_COLUMNS: &str = "id, username, display_name, email, state, is_admin, created_at, \
      signup_message, first_name, last_name, (SELECT at FROM avatars WHERE user_id = users.id), \
-     EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = users.id AND confirmed_at IS NOT NULL)";
+     EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = users.id AND confirmed_at IS NOT NULL) \
+     OR EXISTS (SELECT 1 FROM mfa_passkeys WHERE user_id = users.id)";
 
 fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
     Ok(AdminUser {
@@ -2552,13 +2575,89 @@ pub fn serve_totp_step(conn: &Connection, user_id: i64, step: i64, now: i64) -> 
     )? == 1)
 }
 
-/// Whether the account has a second factor.
+/// Whether the account has a second factor: an app, or a passkey.
 pub fn has_second_factor(conn: &Connection, user_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = ?1 AND confirmed_at IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM mfa_passkeys WHERE user_id = ?1)",
+        [user_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Whether the account's app gives codes.
+pub fn has_app(conn: &Connection, user_id: i64) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = ?1 AND confirmed_at IS NOT NULL)",
         [user_id],
         |row| row.get(0),
     )?)
+}
+
+/// Takes the account's app away, and nothing else.
+pub fn remove_app(conn: &Connection, user_id: i64) -> Result<()> {
+    conn.execute("DELETE FROM mfa_totp WHERE user_id = ?1", [user_id])?;
+    Ok(())
+}
+
+/// A passkey of an account, as kept.
+pub struct PasskeyRow {
+    pub id: i64,
+    pub name: String,
+    /// WebAuthn's credential, JSON.
+    pub credential: String,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+pub fn add_passkey(
+    conn: &Connection,
+    user_id: i64,
+    name: &str,
+    credential: &str,
+    now: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO mfa_passkeys (user_id, name, credential, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![user_id, name, credential, now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// The account's passkeys, the oldest first.
+pub fn passkeys(conn: &Connection, user_id: i64) -> Result<Vec<PasskeyRow>> {
+    let mut query = conn.prepare(
+        "SELECT id, name, credential, created_at, last_used_at FROM mfa_passkeys
+         WHERE user_id = ?1 ORDER BY id",
+    )?;
+    let rows = query
+        .query_map([user_id], |row| {
+            Ok(PasskeyRow {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                credential: row.get(2)?,
+                created_at: row.get(3)?,
+                last_used_at: row.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// A passkey served: its counter, as WebAuthn updated it.
+pub fn passkey_used(conn: &Connection, id: i64, credential: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE mfa_passkeys SET credential = ?2, last_used_at = ?3 WHERE id = ?1",
+        params![id, credential, now],
+    )?;
+    Ok(())
+}
+
+pub fn remove_passkey(conn: &Connection, user_id: i64, id: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM mfa_passkeys WHERE id = ?1 AND user_id = ?2",
+        params![id, user_id],
+    )? == 1)
 }
 
 /// Whether the database holds anything sealed with the server's key.
@@ -2619,6 +2718,7 @@ pub fn detach_session(conn: &Connection, token_hash: &str) -> Result<()> {
 pub fn remove_second_factors(conn: &Connection, user_id: i64) -> Result<()> {
     for table in [
         "mfa_totp",
+        "mfa_passkeys",
         "mfa_recovery",
         "trusted_devices",
         "sign_ins",
@@ -2686,6 +2786,86 @@ pub fn attempt_sign_in(
                     attempts: row.get(3)?,
                 })
             },
+        )
+        .optional()?)
+}
+
+/// A game's sign-in, to be approved in a browser: the page is opened with
+/// the token of `approval_hash`, and asks for `code`, which the game
+/// shows. It waits a little longer.
+pub fn ask_approval(
+    conn: &Connection,
+    id_hash: &str,
+    approval_hash: &str,
+    code: &str,
+    remember: bool,
+    expires_at: i64,
+) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE sign_ins SET approval_hash = ?2, approval_code = ?3, approval_attempts = 0,
+             remember = ?4, expires_at = MAX(expires_at, ?5)
+         WHERE id_hash = ?1 AND kind = 'game' AND approved_at IS NULL",
+        params![id_hash, approval_hash, code, remember, expires_at],
+    )? == 1)
+}
+
+/// A sign-in a browser is asked to approve.
+pub struct Approval {
+    pub id_hash: String,
+    pub user_id: i64,
+    pub device: Option<String>,
+    pub code: String,
+    pub attempts: u32,
+}
+
+/// The sign-in a browser approves with the token of `approval_hash`, if
+/// it still waits; counts a try at its code.
+pub fn approval(conn: &Connection, approval_hash: &str, now: i64) -> Result<Option<Approval>> {
+    let updated = conn.execute(
+        "UPDATE sign_ins SET approval_attempts = approval_attempts + 1
+         WHERE approval_hash = ?1 AND expires_at > ?2 AND approved_at IS NULL",
+        params![approval_hash, now],
+    )?;
+    if updated == 0 {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            "SELECT id_hash, user_id, device, approval_code, approval_attempts FROM sign_ins
+             WHERE approval_hash = ?1",
+            [approval_hash],
+            |row| {
+                Ok(Approval {
+                    id_hash: row.get(0)?,
+                    user_id: row.get(1)?,
+                    device: row.get(2)?,
+                    code: row.get(3)?,
+                    attempts: row.get(4)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// The sign-in of `id_hash` is approved: the game that waits for it gets
+/// its session.
+pub fn approve(conn: &Connection, id_hash: &str, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE sign_ins SET approved_at = ?2, approval_hash = NULL WHERE id_hash = ?1",
+        params![id_hash, now],
+    )?;
+    Ok(())
+}
+
+/// Whether the sign-in of `id_hash` is approved yet (and whether to trust
+/// the computer then); none when it is no more.
+pub fn approved(conn: &Connection, id_hash: &str, now: i64) -> Result<Option<(bool, bool)>> {
+    Ok(conn
+        .query_row(
+            "SELECT approved_at IS NOT NULL, remember FROM sign_ins
+             WHERE id_hash = ?1 AND expires_at > ?2",
+            params![id_hash, now],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
 }
@@ -3571,7 +3751,8 @@ mod tests {
         // verification: a player, an administrator, their sessions.
         let dir = crate::testutil::temp_dir("mfa-migration");
         let path = dir.join("rustine.db");
-        let before = MIGRATIONS.len() - 2;
+        // 0.57.0 had nineteen.
+        let before = 19;
         let conn = prepare(
             Connection::open(&path).unwrap(),
             &MIGRATIONS[..before],
@@ -3604,6 +3785,7 @@ mod tests {
         for (hash, user) in [("h-lea", &lea), ("h-seb", &seb)] {
             assert_eq!(session_user(&conn, hash).unwrap().unwrap().id, user.id);
             assert!(!has_second_factor(&conn, user.id).unwrap());
+            assert!(passkeys(&conn, user.id).unwrap().is_empty());
             assert_eq!(recovery_codes_left(&conn, user.id).unwrap(), 0);
             assert!(security_events(&conn, user.id).unwrap().is_empty());
             assert_eq!(mfa_reset_at(&conn, user.id).unwrap(), None);

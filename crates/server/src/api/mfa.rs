@@ -10,7 +10,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rustine_net::api::{ErrorCode, TokenRequest};
-use rustine_net::mfa::{Confirm, Device, Proof, RecoveryCodes, Status, TotpSetup};
+use rustine_net::mfa::{
+    Confirm, Device, Method, PasskeyInfo, Proof, RecoveryCodes, Status, TotpSetup,
+};
 use rustine_net::security::EventKind;
 
 use super::confirm_password;
@@ -45,8 +47,18 @@ pub async fn status(
 ) -> ApiResult<Json<Status>> {
     let conn = state.db();
     let id = auth.user.id;
+    let passkeys = db::passkeys(&conn, id)?
+        .into_iter()
+        .map(|row| PasskeyInfo {
+            id: row.id,
+            name: row.name,
+            created_at: row.created_at,
+            last_used_at: row.last_used_at,
+        })
+        .collect();
     Ok(Json(Status {
         totp: db::totp(&conn, id)?.is_some_and(|app| app.confirmed),
+        passkeys,
         recovery_left: db::recovery_codes_left(&conn, id)?,
         enrol: state.enrol_of(&conn, &auth.user)?,
         reset_at: db::mfa_reset_at(&conn, id)?,
@@ -131,9 +143,22 @@ pub async fn confirm_totp(
 
 /// The password and a code of the account's second factor (its app's, or
 /// a recovery code), checked before a factor goes or new codes come.
-async fn proven(state: &AppState, user: &User, proof: Proof) -> ApiResult<()> {
+pub(super) async fn proven(
+    state: &AppState,
+    user: &User,
+    proof: Proof,
+    ip: std::net::IpAddr,
+) -> ApiResult<()> {
     confirm_password(state, user, proof.password).await?;
-    let used = mfa::use_code(&state.db(), state.keys(), user.id, &proof.code, db::now())?;
+    let used = {
+        let conn = state.db();
+        let used = mfa::use_code(&conn, state.keys(), user.id, &proof.code, db::now())?;
+        if used == Some(Method::Recovery) {
+            let happened = Happened::by_owner(EventKind::RecoveryCodeUsed, Some(ip));
+            security::record(&conn, state, user, happened)?;
+        }
+        used
+    };
     if used.is_none() {
         state.fail_slowly().await;
         return Err(wrong_code());
@@ -141,25 +166,56 @@ async fn proven(state: &AppState, user: &User, proof: Proof) -> ApiResult<()> {
     Ok(())
 }
 
-/// Takes the app away: two-step verification is off, the recovery codes
-/// and the trusted devices go with it.
+/// Takes the app away. Without a security key left, two-step
+/// verification is off: the recovery codes and the trusted devices go too.
 pub async fn remove_totp(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Enrolling(auth): Enrolling,
     Json(proof): Json<Proof>,
 ) -> ApiResult<StatusCode> {
-    if !db::has_second_factor(&state.db(), auth.user.id)? {
+    if !db::has_app(&state.db(), auth.user.id)? {
         return Err(wrong_state("this account has no app"));
     }
-    proven(&state, &auth.user, proof).await?;
+    proven(&state, &auth.user, proof, ip).await?;
     let conn = state.db();
-    // This session goes on, even opened through a device trusted then.
-    db::detach_session(&conn, &auth.token_hash)?;
-    db::remove_second_factors(&conn, auth.user.id)?;
-    let happened = Happened::by_owner(EventKind::MfaDisabled, Some(ip));
-    security::record(&conn, &state, &auth.user, happened)?;
+    db::remove_app(&conn, auth.user.id)?;
+    if !db::has_second_factor(&conn, auth.user.id)? {
+        turned_off(&state, &conn, &auth.token_hash, &auth.user, ip)?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Turns two-step verification off: every second factor goes, the
+/// recovery codes and the trusted devices with them.
+pub async fn off(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Enrolling(auth): Enrolling,
+    Json(proof): Json<Proof>,
+) -> ApiResult<StatusCode> {
+    if !db::has_second_factor(&state.db(), auth.user.id)? {
+        return Err(wrong_state("this account has no second factor"));
+    }
+    proven(&state, &auth.user, proof, ip).await?;
+    turned_off(&state, &state.db(), &auth.token_hash, &auth.user, ip)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Two-step verification is off for `user`; this session goes on, even
+/// opened through a device trusted then.
+fn turned_off(
+    state: &AppState,
+    conn: &rusqlite::Connection,
+    session: &str,
+    user: &User,
+    ip: std::net::IpAddr,
+) -> ApiResult<()> {
+    db::detach_session(conn, session)?;
+    db::remove_second_factors(conn, user.id)?;
+    let happened = Happened::by_owner(EventKind::MfaDisabled, Some(ip));
+    security::record(conn, state, user, happened)?;
+    Ok(())
 }
 
 /// New recovery codes, the old ones good no more.
@@ -172,7 +228,7 @@ pub async fn renew_recovery(
     if !db::has_second_factor(&state.db(), auth.user.id)? {
         return Err(wrong_state("this account has no second factor"));
     }
-    proven(&state, &auth.user, proof).await?;
+    proven(&state, &auth.user, proof, ip).await?;
     let (shown, tags) = mfa::new_recovery_codes(state.keys(), auth.user.id)?;
     let conn = state.db();
     db::set_recovery_codes(&conn, auth.user.id, &tags)?;
