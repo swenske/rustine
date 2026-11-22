@@ -1022,6 +1022,8 @@ more slowly).
   rider in coral, an ink band with where it goes, a line of what it is,
   its distance and climb as the website says them, its real profile, its
   line seen from above in the logo's patch, and "rustine" with the
-  website's address small in orange, bottom right). The posters are not
+  website's address small in orange, bottom right). The game's own
+  places in Listenbourg (the Col du Lurenberg, the velodrome) have their
+  posters too, outside the series and its numbers. The posters are not
   in the repository; `CLAUDE.local.md` says where they are and how a
   route's profile and line come out of its file.
