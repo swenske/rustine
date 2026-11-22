@@ -24,6 +24,8 @@ mod register;
 mod routes;
 #[cfg(test)]
 mod routes_flows;
+#[cfg(test)]
+mod security_flows;
 mod server;
 mod session;
 mod social;
@@ -67,6 +69,7 @@ pub fn router() -> Router<AppState> {
         .route("/password/reset", post(register::reset))
         .route("/me", get(account::me))
         .route("/me/password", post(account::change_password))
+        .route("/me/security", get(account::security_events))
         .route("/me/email", post(account::change_email))
         .route("/me/delete", post(account::delete))
         .route("/me/profile", put(account::update_profile))
@@ -232,8 +235,10 @@ fn wrong_credentials() -> ApiError {
 }
 
 /// Checks the logged-in user's own password again, before something that
-/// cannot be undone by whoever merely found the session open.
+/// cannot be undone by whoever merely found the session open: a few
+/// tries an hour, not a way to guess it.
 async fn confirm_password(state: &AppState, user: &User, password: String) -> ApiResult<()> {
+    state.limit("confirm", &user.username, 10, 3600)?;
     let phc = crate::db::password_hash(&state.db(), user.id)?;
     let valid = state
         .hashing(move || auth::verify_password(&password, &phc))

@@ -14,6 +14,7 @@ use rustine_net::api::{
     Registration, ResendRequest, ResetRequest, TokenRequest, short_name,
 };
 use rustine_net::rules;
+use rustine_net::security::EventKind;
 
 use super::session::credentials;
 use super::{clean, display_name, email, password, username};
@@ -21,6 +22,7 @@ use crate::auth;
 use crate::db::{self, NewUser, Purpose};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{ClientIp, Language};
+use crate::security::{self, Happened};
 use crate::state::AppState;
 
 /// A verification link works for two days, a reset link for an hour.
@@ -192,6 +194,10 @@ pub async fn verify(
             }
             db::set_email(&conn, user.id, &address)?;
             tracing::info!(username = %user.username, %ip, "new address verified");
+            // Said to the address it replaces.
+            let happened =
+                Happened::by_owner(EventKind::EmailChanged, Some(ip)).with_detail(&address);
+            security::record(&conn, &state, &user, happened)?;
             (user.state, Vec::new())
         }
     };
@@ -320,6 +326,9 @@ pub async fn reset(
     db::set_password(&conn, user_id, &phc)?;
     // Whoever was logged in with the old password is not any more.
     db::delete_sessions(&conn, user_id, None)?;
-    tracing::info!(user_id, %ip, "password reset");
+    if let Some(user) = db::user_by_id(&conn, user_id)? {
+        let happened = Happened::by_owner(EventKind::PasswordReset, Some(ip));
+        security::record(&conn, &state, &user, happened)?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }

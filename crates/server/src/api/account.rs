@@ -10,13 +10,15 @@ use rustine_net::api::{
     PasswordChange, Profile, SEXES, UserInfo, short_name, strava_athlete,
 };
 use rustine_net::countries::is_country;
+use rustine_net::security::{Event, EventKind};
 
 use super::register::VERIFY_SECONDS;
 use super::{clean, confirm_password, email, password};
 use crate::auth;
 use crate::db::{self, Purpose};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::Auth;
+use crate::extract::{Auth, ClientIp};
+use crate::security::{self, Happened};
 use crate::state::AppState;
 
 pub async fn me(auth: Auth) -> Json<UserInfo> {
@@ -226,6 +228,7 @@ pub fn picture(body: &[u8]) -> Result<Vec<u8>, &'static str> {
 
 pub async fn change_password(
     State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
     auth: Auth,
     Json(req): Json<PasswordChange>,
 ) -> ApiResult<StatusCode> {
@@ -239,8 +242,17 @@ pub async fn change_password(
     db::set_password(&conn, auth.user.id, &phc)?;
     // Every other session ends; this one goes on.
     db::delete_sessions(&conn, auth.user.id, Some(&auth.token_hash))?;
-    tracing::info!(username = %auth.user.username, "password changed");
+    let happened = Happened::by_owner(EventKind::PasswordChanged, Some(ip));
+    security::record(&conn, &state, &auth.user, happened)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The account's security journal, the latest first.
+pub async fn security_events(
+    State(state): State<AppState>,
+    auth: Auth,
+) -> ApiResult<Json<Vec<Event>>> {
+    Ok(Json(db::security_events(&state.db(), auth.user.id)?))
 }
 
 /// Asks for a new address: it replaces the current one once the link sent

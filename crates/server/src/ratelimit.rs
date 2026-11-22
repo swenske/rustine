@@ -1,5 +1,6 @@
 //! Counting attempts, so that nobody can hammer the doors: sign-ups,
-//! logins and password resets are limited for each address they come from.
+//! logins and password resets are limited for each address they come from,
+//! and wrong passwords for each account they are tried on.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -35,6 +36,21 @@ impl Limiter {
         entry.1 += 1;
         entry.1 <= max
     }
+
+    /// Whether `who` has already made `max` attempts of this `kind` in the
+    /// current window, without counting one more.
+    pub fn exhausted(
+        &self,
+        kind: &'static str,
+        who: &str,
+        max: u32,
+        window: i64,
+        now: i64,
+    ) -> bool {
+        let hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());
+        hits.get(&(kind, who.to_string()))
+            .is_some_and(|(start, count)| now - start < window && *count >= max)
+    }
 }
 
 #[cfg(test)]
@@ -53,5 +69,18 @@ mod tests {
         assert!(limiter.allow("register", "198.51.100.7", 3, 60, 1030));
         // A new window starts a new count.
         assert!(limiter.allow("login", "198.51.100.7", 3, 60, 1060));
+    }
+
+    #[test]
+    fn looking_counts_nothing() {
+        let limiter = Limiter::default();
+        assert!(!limiter.exhausted("failures", "lea", 2, 60, 1000));
+        assert!(limiter.allow("failures", "lea", 2, 60, 1000));
+        assert!(!limiter.exhausted("failures", "lea", 2, 60, 1001));
+        assert!(limiter.allow("failures", "lea", 2, 60, 1002));
+        assert!(limiter.exhausted("failures", "lea", 2, 60, 1003));
+        assert!(limiter.exhausted("failures", "lea", 2, 60, 1003));
+        // Over once the window is.
+        assert!(!limiter.exhausted("failures", "lea", 2, 60, 1060));
     }
 }

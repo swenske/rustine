@@ -42,6 +42,14 @@ impl ApiError {
     }
 
     /// A link from a mail that does not work: used, replaced or too old.
+    pub fn rate_limited() -> Self {
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            ErrorCode::RateLimited,
+            "too many attempts, try again later",
+        )
+    }
+
     pub fn invalid_token() -> Self {
         Self::bad_request(
             ErrorCode::InvalidToken,

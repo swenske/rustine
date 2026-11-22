@@ -241,6 +241,8 @@ mod tests {
             "js.admin.report.",
             "js.admin.proposal.",
             "js.account.proposal.",
+            "js.account.event.",
+            "js.account.by.",
             "js.admin.device.",
         ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {

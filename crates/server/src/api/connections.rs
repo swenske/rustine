@@ -17,11 +17,13 @@ use rustine_net::connections::{
     ConnectionSettings, Connections, Export, ExportState, LinkAnswer, LinkStart, LinkState,
     PendingLink,
 };
+use rustine_net::security::EventKind;
 
 use crate::auth;
 use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Auth, ClientIp, Language};
+use crate::security::{self, Happened};
 use crate::state::AppState;
 use crate::strava::{self, App, SERVICE};
 
@@ -167,16 +169,22 @@ pub async fn callback(
         &granted.tokens,
     )?;
     drop(before);
-    tracing::info!(user = %user.username, "account linked with Strava");
+    let happened = Happened::by_owner(EventKind::StravaLinked, Some(ip));
+    security::record(&state.db(), &state, &user, happened)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Takes the link back: here, and at Strava.
-pub async fn unlink(State(state): State<AppState>, auth: Auth) -> ApiResult<StatusCode> {
+pub async fn unlink(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    auth: Auth,
+) -> ApiResult<StatusCode> {
     if let Some(told) = strava::unlink(&state, auth.user.id)? {
         // The player waits for Strava's word: "unlinked" then means it.
         let _ = told.await;
-        tracing::info!(user = %auth.user.username, "account unlinked from Strava");
+        let happened = Happened::by_owner(EventKind::StravaUnlinked, Some(ip));
+        security::record(&state.db(), &state, &auth.user, happened)?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -156,6 +156,9 @@ propose_warning = "Veröffentlicht wird die Strecke allen Mitgliedern angeboten,
 proposed = "Aufzeichnung gesendet: Die Administratoren sehen sie sich an."
 propose = "Aufzeichnung senden"
 my_proposals = "Meine Vorschläge"
+security_heading = "Sicherheitsaktivität"
+security_intro = "Was deinem Konto im letzten Jahr Wichtiges geschehen ist: wer es getan hat, wann und von welcher Adresse. Wenn etwas nicht von dir kam, ändere dein Passwort und sag den Administratoren des Servers Bescheid."
+no_events = "Bisher nichts."
 
 [web.directory]
 title = "Verzeichnis"
@@ -245,6 +248,7 @@ account_password = "Ein Hash deines Passworts (Argon2), mit dem es geprüft werd
 account_message = "Das Wort, das du dem Administrator bei deiner Kontoanfrage geschrieben hast, falls vorhanden."
 account_look = "Die Farben deines Fahrers, das Land und die Region, die du angibst, der Link zu deiner Strava-Seite und dein Profilbild, wenn du sie angibst (das Spiel macht daraus ein quadratisches Bild, ohne das, was das Foto über sich selbst sagt, etwa wo es aufgenommen wurde), die die anderen Mitglieder auf deiner Karte sehen, und die Sprache, in der der Server dir schreibt. Ein Administrator kann ein Bild entfernen."
 account_fitness = "Wenn du sie angibst, dein Geburtsjahr, dein Geschlecht, deine FTP und deine maximale Herzfrequenz, mit ihrem Verlauf (wann und wie du sie angegeben hast). Aus jeder deiner Fahrten ermittelt der Server außerdem ihre besten Leistungen: die beste Leistung über einige Dauern, von 5 Sekunden bis zu einer Stunde, und die höchste gehaltene Herzfrequenz. Damit schlägt er dir deine FTP und deine maximale Herzfrequenz vor, und er merkt sich die, die du abgelehnt hast, um sie dir nicht gleich wieder vorzuschlagen. All das wird nur dir gezeigt."
+account_journal = "Das Sicherheitsprotokoll deines Kontos: was ihm Wichtiges geschehen ist (Passwort geändert oder zurückgesetzt, Link zum Zurücksetzen vom Betreiber des Servers erstellt, Adresse geändert, viele falsche Passwörter ausprobiert, Konto deaktiviert oder wieder aktiviert, Bild entfernt, Strava verbunden oder getrennt), wann, wer es getan hat (der Name des Administrators, wenn es einer war) und von welcher IP-Adresse. Du siehst es unter „Mein Konto“; jedes Ereignis wird nach einem Jahr gelöscht. Manches wird dir auch sofort per E-Mail geschrieben."
 connections = "Deine Verbindungen"
 connections_sessions = "Für jede Anmeldung ein Hash ihres Tokens und ihr Datum; eine Anmeldung endet nach 30 Tagen."
 connections_log = "Das Protokoll des Servers hält IP-Adresse und Uhrzeit der Anfragen fest, für seinen Betrieb und seine Sicherheit."
@@ -322,6 +326,27 @@ confirm_delete = "Dein Konto endgültig löschen?"
 proposal_km = "{km} km"
 proposal_route = "Strecke „{name}“"
 propose_choose = "Wähle zuerst eine GPX-Aufzeichnung."
+by_administrator = "durch den Administrator {name}"
+event_from = "von {ip}"
+
+[js.account.event]
+password_changed = "Passwort geändert"
+password_reset = "Neues Passwort über einen Link zum Zurücksetzen gewählt"
+reset_link_made = "Link zum Zurücksetzen vom Betreiber des Servers erstellt"
+email_changed = "E-Mail-Adresse geändert"
+failed_logins = "Viele falsche Passwörter ausprobiert"
+disabled = "Konto deaktiviert"
+enabled = "Konto wieder aktiviert"
+avatar_removed = "Profilbild entfernt"
+strava_linked = "Konto mit Strava verbunden"
+strava_unlinked = "Konto von Strava getrennt"
+unknown = "Anderes Ereignis"
+
+[js.account.by]
+owner = "durch dich"
+operator = "durch den Betreiber des Servers"
+server = "vom Server bemerkt"
+unknown = "durch jemand anderen"
 
 [js.account.proposal]
 waiting = "wartet"
@@ -558,6 +583,67 @@ damit diese Adresse die deines Kontos wird, öffne diesen Link:
 {link}
 
 Er gilt 48 Stunden. Ohne Bestätigung behält dein Konto seine bisherige Adresse."""
+
+[mail.password_changed]
+subject = "{instance}: Dein Passwort wurde geändert"
+body = """
+Hallo {name},
+
+das Passwort deines Kontos wurde gerade geändert, und deine anderen Sitzungen sind beendet.
+
+Wenn du es warst, ist nichts zu tun. Sonst kennt jemand dein Passwort: Wähle sofort ein neues, auf dieser Seite, mit deiner E-Mail-Adresse:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.password_reset]
+subject = "{instance}: Ein neues Passwort wurde gewählt"
+body = """
+Hallo {name},
+
+für dein Konto wurde gerade mit einem Link zum Zurücksetzen ein neues Passwort gewählt, und alle deine Sitzungen sind beendet.
+
+Wenn du es warst, ist nichts zu tun. Sonst wähle sofort ein anderes, auf dieser Seite, und sag den Administratoren des Servers Bescheid:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.reset_link_made]
+subject = "{instance}: Ein Link zum Ändern deines Passworts wurde erstellt"
+body = """
+Hallo {name},
+
+wer den Server betreibt, hat gerade für dein Konto einen Link erstellt, mit dem man ein neues Passwort wählen kann. Das geschieht, wenn jemand darum bittet, weil seine E-Mails nicht ankommen.
+
+Wenn du darum gebeten hast, bekommst du ihn: Er gilt einmal, eine Stunde lang. Sonst sag Bescheid: Dein Passwort ändert sich nur, wenn jemand diesen Link benutzt.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.email_changed]
+subject = "{instance}: Die Adresse deines Kontos wurde geändert"
+body = """
+Hallo {name},
+
+die E-Mail-Adresse deines Kontos ist jetzt {address}: Der Server schreibt dorthin, nicht mehr hierher.
+
+Wenn du sie nicht geändert hast, hat sich jemand in dein Konto eingeloggt: Sag sofort den Administratoren des Servers Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
+[mail.failed_logins]
+subject = "{instance}: Viele Passwörter für dein Konto ausprobiert"
+body = """
+Hallo {name},
+
+gerade wurden viele falsche Passwörter ausprobiert, um sich in dein Konto einzuloggen.
+
+Wenn du es nicht warst, sucht jemand dein Passwort: Nimm ein langes, das du nirgends sonst benutzt. Ein neues kannst du auf dieser Seite wählen, mit deiner E-Mail-Adresse:
+
+{reset}
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
 
 [mail.instance_proposed]
 subject = "{instance}: @{handle} möchte ins Verzeichnis"

@@ -6,9 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use axum::http::StatusCode;
 use rusqlite::Connection;
-use rustine_net::api::{ErrorCode, Registration, Session};
+use rustine_net::api::{Registration, Session};
 use rustine_net::version::Version;
 use tokio::sync::{Notify, Semaphore};
 
@@ -134,12 +133,22 @@ impl AppState {
             Ok(())
         } else {
             tracing::warn!(kind, who, "too many attempts");
-            Err(ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                ErrorCode::RateLimited,
-                "too many attempts, try again later",
-            ))
+            Err(ApiError::rate_limited())
         }
+    }
+
+    /// Whether `who` already made `max` attempts of `kind` in the current
+    /// window of `window` seconds; counts nothing.
+    pub fn exhausted(&self, kind: &'static str, who: &str, max: u32, window: i64) -> bool {
+        self.inner
+            .limiter
+            .exhausted(kind, who, max, window, db::now())
+    }
+
+    /// Counts an attempt of `kind` by `who`, and says whether it was
+    /// still within `max` every `window` seconds; refuses nothing.
+    pub fn count(&self, kind: &'static str, who: &str, max: u32, window: i64) -> bool {
+        self.inner.limiter.allow(kind, who, max, window, db::now())
     }
 
     /// The cookie the website's session lives in. Over HTTPS its name

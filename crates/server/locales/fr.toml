@@ -162,6 +162,9 @@ propose_warning = "Publié, le parcours est proposé à tous les membres, avec t
 proposed = "Trace envoyée : les administrateurs vont la regarder."
 propose = "Envoyer la trace"
 my_proposals = "Mes propositions"
+security_heading = "Activité de sécurité"
+security_intro = "Ce qui est arrivé d'important à ton compte, depuis un an : qui l'a fait, quand, et depuis quelle adresse. Si quelque chose ne vient pas de toi, change ton mot de passe et préviens les administrateurs du serveur."
+no_events = "Rien pour l'instant."
 
 [web.directory]
 title = "Annuaire"
@@ -251,6 +254,7 @@ account_password = "Une empreinte de ton mot de passe (Argon2), qui permet de le
 account_message = "Le mot que tu as écrit pour l'administrateur en demandant ton compte, s'il y en a un."
 account_look = "Les couleurs de ton coureur, le pays et la région que tu indiques, le lien vers ta page Strava et ta photo de profil si tu en donnes (le jeu en fait une image carrée, sans ce que la photo dit d'elle-même, comme l'endroit où elle a été prise), que les autres membres voient sur ta fiche, et la langue dans laquelle le serveur t'écrit. Un administrateur peut retirer une photo."
 account_fitness = "Si tu les indiques, ton année de naissance, ton sexe, ta FTP et ta fréquence cardiaque maximale, avec leur historique (quand et comment tu les as donnés). Le serveur tire aussi de chacune de tes sorties ses meilleurs efforts : sa meilleure puissance sur quelques durées, de 5 secondes à une heure, et la plus haute fréquence cardiaque tenue. Il s'en sert pour te proposer ta FTP et ta fréquence cardiaque maximale, et garde celles que tu as refusées pour ne pas te les reproposer aussitôt. Tout cela n'est montré qu'à toi."
+account_journal = "Le journal de sécurité de ton compte : ce qui lui est arrivé d'important (mot de passe changé ou réinitialisé, lien de réinitialisation créé par l'exploitant du serveur, adresse changée, beaucoup de mots de passe faux essayés, compte désactivé ou réactivé, photo retirée, Strava relié ou délié), quand, qui l'a fait (le nom de l'administrateur quand c'en est un) et depuis quelle adresse IP. Tu le vois sur Mon compte ; chaque événement est effacé au bout d'un an. Certains te sont aussi écrits par mail, aussitôt."
 connections = "Tes connexions"
 connections_sessions = "Pour chaque connexion, une empreinte de son jeton et sa date ; une connexion s'éteint au bout de 30 jours."
 connections_log = "Le journal du serveur note l'adresse IP et l'heure des requêtes, pour son exploitation et sa sécurité."
@@ -328,6 +332,27 @@ confirm_delete = "Supprimer définitivement ton compte ?"
 proposal_km = "{km} km"
 proposal_route = "parcours « {name} »"
 propose_choose = "Choisis d'abord une trace GPX."
+by_administrator = "par l'administrateur {name}"
+event_from = "depuis {ip}"
+
+[js.account.event]
+password_changed = "Mot de passe changé"
+password_reset = "Nouveau mot de passe choisi avec un lien de réinitialisation"
+reset_link_made = "Lien de réinitialisation créé par l'exploitant du serveur"
+email_changed = "Adresse e-mail changée"
+failed_logins = "Beaucoup de mots de passe faux essayés"
+disabled = "Compte désactivé"
+enabled = "Compte réactivé"
+avatar_removed = "Photo de profil retirée"
+strava_linked = "Compte relié à Strava"
+strava_unlinked = "Compte délié de Strava"
+unknown = "Autre événement"
+
+[js.account.by]
+owner = "par toi"
+operator = "par l'exploitant du serveur"
+server = "vu par le serveur"
+unknown = "par quelqu'un d'autre"
 
 [js.account.proposal]
 waiting = "en attente"
@@ -564,6 +589,67 @@ Pour que cette adresse devienne celle de ton compte, ouvre ce lien :
 {link}
 
 Il est valable 48 heures. Sans confirmation, ton compte garde son adresse actuelle."""
+
+[mail.password_changed]
+subject = "{instance} : ton mot de passe a changé"
+body = """
+Bonjour {name},
+
+Le mot de passe de ton compte vient d'être changé, et tes autres sessions sont terminées.
+
+Si c'est toi, il n'y a rien à faire. Sinon, quelqu'un connaît ton mot de passe : choisis-en un nouveau tout de suite, depuis cette page, avec ton adresse e-mail :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.password_reset]
+subject = "{instance} : un nouveau mot de passe a été choisi"
+body = """
+Bonjour {name},
+
+Un nouveau mot de passe vient d'être choisi pour ton compte avec un lien de réinitialisation, et toutes tes sessions sont terminées.
+
+Si c'est toi, il n'y a rien à faire. Sinon, choisis-en un autre tout de suite, depuis cette page, et préviens les administrateurs du serveur :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.reset_link_made]
+subject = "{instance} : un lien pour changer ton mot de passe a été créé"
+body = """
+Bonjour {name},
+
+La personne qui exploite le serveur vient de créer pour ton compte un lien qui permet de choisir un nouveau mot de passe. Elle le fait quand quelqu'un le lui demande, parce que ses messages n'arrivent pas.
+
+Si tu l'as demandé, elle va te le donner : il sert une fois, pendant une heure. Sinon, préviens-la : ton mot de passe ne change que si quelqu'un se sert de ce lien.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.email_changed]
+subject = "{instance} : l'adresse de ton compte a changé"
+body = """
+Bonjour {name},
+
+L'adresse e-mail de ton compte est désormais {address} : c'est à elle que le serveur écrira, et plus à celle-ci.
+
+Si ce n'est pas toi qui l'as changée, quelqu'un s'est connecté à ton compte : préviens tout de suite les administrateurs du serveur.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
+[mail.failed_logins]
+subject = "{instance} : beaucoup d'essais de mot de passe sur ton compte"
+body = """
+Bonjour {name},
+
+Beaucoup de mots de passe faux viennent d'être essayés pour se connecter à ton compte.
+
+Si ce n'était pas toi, quelqu'un cherche ton mot de passe : prends-en un long, que tu n'utilises nulle part ailleurs. Tu peux en choisir un nouveau depuis cette page, avec ton adresse e-mail :
+
+{reset}
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
 
 [mail.instance_proposed]
 subject = "{instance} : @{handle} demande à entrer dans l'annuaire"

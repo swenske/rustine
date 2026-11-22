@@ -14,6 +14,7 @@ use rustine_net::directory::{Instance, Listing, ListingState};
 use rustine_net::feedback::{NewReport, Report, ReportKind};
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
 use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
+use rustine_net::security::{self, Actor, Event, EventKind};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
     Relation, Rider, RiderCard,
@@ -385,6 +386,21 @@ const MIGRATIONS: &[&str] = &[
         at      INTEGER NOT NULL,
         PRIMARY KEY (user_id, kind)
     );
+",
+    // An account's security journal (`rustine_net::security`): what
+    // happened to it that its owner is to know of, who did it (an
+    // administrator by name) and from where, kept a year.
+    r"
+    CREATE TABLE security_events (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        at         INTEGER NOT NULL,
+        kind       TEXT NOT NULL,
+        actor      TEXT NOT NULL,
+        actor_name TEXT,
+        ip         TEXT
+    );
+    CREATE INDEX security_events_user ON security_events(user_id, at DESC, id DESC);
 ",
 ];
 
@@ -2428,6 +2444,63 @@ pub fn purge_expired_sessions(conn: &Connection) -> Result<usize> {
     Ok(conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now()])?)
 }
 
+/// Writes an event in `user_id`'s security journal.
+pub fn record_event(conn: &Connection, user_id: i64, event: &Event) -> Result<()> {
+    conn.execute(
+        "INSERT INTO security_events (user_id, at, kind, actor, actor_name, ip)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            user_id,
+            event.at,
+            event.kind.code(),
+            event.by.code(),
+            event.by_name,
+            event.ip
+        ],
+    )?;
+    Ok(())
+}
+
+/// The latest events of `user_id`'s security journal, the latest first.
+pub fn security_events(conn: &Connection, user_id: i64) -> Result<Vec<Event>> {
+    let mut query = conn.prepare(
+        "SELECT at, kind, actor, actor_name, ip FROM security_events
+         WHERE user_id = ?1 ORDER BY at DESC, id DESC LIMIT ?2",
+    )?;
+    let events = query
+        .query_map(params![user_id, security::EVENTS_SHOWN as i64], |row| {
+            Ok(Event {
+                at: row.get(0)?,
+                kind: EventKind::from_code(&row.get::<_, String>(1)?),
+                by: Actor::from_code(&row.get::<_, String>(2)?),
+                by_name: row.get(3)?,
+                ip: row.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(events)
+}
+
+/// When `user_id`'s journal last said `kind`, if it ever did.
+pub fn last_event(conn: &Connection, user_id: i64, kind: EventKind) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT MAX(at) FROM security_events WHERE user_id = ?1 AND kind = ?2",
+            params![user_id, kind.code()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Forgets the events older than a year, before `now`.
+pub fn purge_old_events(conn: &Connection, now: i64) -> Result<usize> {
+    Ok(conn.execute(
+        "DELETE FROM security_events WHERE at < ?1",
+        [now - security::KEPT_SECONDS],
+    )?)
+}
+
 /// What a list says of a route, its author's name (an active member's)
 /// with it.
 const ROUTE_COLUMNS: &str = "r.id, r.name, r.country, r.length_m, r.climb_m, r.sha256, \
@@ -3091,10 +3164,11 @@ mod tests {
 
     #[test]
     fn notices_from_before_digests_are_never_mailed_again() {
-        // What 0.40 wrote: notices mailed as soon as they were told.
+        // What 0.40 wrote: notices mailed as soon as they were told (the
+        // twelfth migration brought digests).
         let conn = prepare(
             Connection::open_in_memory().unwrap(),
-            &MIGRATIONS[..MIGRATIONS.len() - 1],
+            &MIGRATIONS[..11],
             None,
         )
         .unwrap();

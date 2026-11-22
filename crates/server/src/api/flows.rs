@@ -694,6 +694,10 @@ async fn a_player_manages_their_own_account() {
     assert_eq!(status, StatusCode::OK);
     let (status, _) = server.call("GET", "/me", Some(&other.token), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // She hears of it by mail.
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
 
     // A new address takes effect once its link is opened.
     let (status, _) = server
@@ -727,8 +731,11 @@ async fn a_player_manages_their_own_account() {
         parse::<UserInfo>(me).email.as_deref(),
         Some("lea@example.net")
     );
-    // Nobody is told about it but her: no mail to the administrators.
-    assert!(server.new_mails().is_empty());
+    // Nobody is told about it but her, at the address it replaces: no
+    // mail to the administrators.
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
 
     // Gone for good, on her word and her password.
     let (status, _) = server

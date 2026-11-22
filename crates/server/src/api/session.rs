@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rustine_net::api::{AccountState, ErrorCode, LoginRequest, Session, SetupRequest};
 use rustine_net::rules;
+use rustine_net::security::EventKind;
 
 use super::{display_name, email, password, username, wrong_credentials};
 use crate::auth;
@@ -16,6 +17,7 @@ use crate::db::{self, NewUser, User};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{Auth, ClientIp, Language, asked_language, cookie, same_origin};
 use crate::i18n::Lang;
+use crate::security::{self, Happened};
 use crate::state::AppState;
 
 fn already_set_up() -> ApiError {
@@ -32,6 +34,8 @@ pub async fn setup(
     Language(lang): Language,
     Json(req): Json<SetupRequest>,
 ) -> ApiResult<(StatusCode, Json<Session>)> {
+    // The code is long, but nobody gets to try it often.
+    state.limit("setup", &ip.to_string(), 10, 3600)?;
     let code_ok = match state.setup_code().as_ref() {
         None => return Err(already_set_up()),
         Some(code) => code.matches(&req.code),
@@ -104,6 +108,13 @@ fn not_active(state: AccountState) -> ApiError {
     ApiError::new(StatusCode::FORBIDDEN, code, message)
 }
 
+/// Wrong passwords tried on one account within an hour, from wherever,
+/// before its owner is told (`FailedLogins`). Nothing is refused for it:
+/// user names are no secret, and anyone could otherwise keep an account
+/// from logging in.
+const ACCOUNT_FAILURES: u32 = 20;
+const ACCOUNT_WINDOW_S: i64 = 3600;
+
 /// Checks a user name and its password, whatever the account's state: the
 /// state is only told to whoever knows the password.
 pub(super) async fn credentials(
@@ -129,11 +140,29 @@ pub(super) async fn credentials(
     let valid = state
         .hashing(move || auth::verify_password(&secret, &phc))
         .await?;
-    match user.filter(|_| valid) {
-        Some(user) => Ok(user),
-        None => {
+    match user {
+        Some(user) if valid => Ok(user),
+        user => {
             if well_formed {
                 tracing::warn!(%username, %ip, "failed login");
+                // Told once, when the count reaches its bound.
+                let within = state.count(
+                    "login-account",
+                    &username,
+                    ACCOUNT_FAILURES,
+                    ACCOUNT_WINDOW_S,
+                );
+                let reached = within
+                    && state.exhausted(
+                        "login-account",
+                        &username,
+                        ACCOUNT_FAILURES,
+                        ACCOUNT_WINDOW_S,
+                    );
+                if let Some(user) = user.filter(|_| reached) {
+                    let happened = Happened::by_server(EventKind::FailedLogins, Some(ip));
+                    security::record(&state.db(), state, &user, happened)?;
+                }
             } else {
                 tracing::warn!(%ip, "failed login, not a user name");
             }

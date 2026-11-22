@@ -1,5 +1,6 @@
 // "Mon compte": logging in, then changing one's password or address,
-// proposing a track for a route, or deleting the account.
+// proposing a track for a route, reading what happened to the account,
+// or deleting it.
 "use strict";
 
 const section = (id) => document.getElementById(id);
@@ -14,7 +15,33 @@ async function start() {
   section("address").textContent = me.body.email || t("account.no_email");
   section("admin").hidden = !me.body.is_admin;
   show("account");
-  await proposals();
+  await Promise.all([proposals(), events()]);
+}
+
+// The account's security journal, the latest first: what happened, when,
+// who did it and from where.
+async function events() {
+  const answer = await api("GET", "/me/security");
+  const list = section("events");
+  list.replaceChildren();
+  for (const event of answer.status === 200 ? answer.body : []) {
+    const item = element("li");
+    const what = "account.event." + event.kind;
+    item.append(element("p", "who", t(what)));
+    const when = new Date(event.at * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
+    const facts = [when, who(event)];
+    if (event.ip) facts.push(t("account.event_from", { ip: event.ip }));
+    item.append(element("p", "meta", facts.join(" · ")));
+    list.append(item);
+  }
+  section("no-events").hidden = list.children.length > 0;
+}
+
+// Who did what the journal says.
+function who(event) {
+  if (event.by === "administrator") return t("account.by_administrator", { name: event.by_name || "" });
+  const by = "account.by." + event.by;
+  return t(by);
 }
 
 // The tracks this member proposed, where the server takes some.

@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 
 use crate::i18n::{self, Lang};
 use rustine_i18n::Value;
+use rustine_net::security::EventKind;
 
 /// Mails waiting to be sent; more are dropped.
 const QUEUE: usize = 200;
@@ -477,6 +478,41 @@ impl Texts<'_> {
         self.mail(to, "reset", &[value("name", &name), value("link", &link)])
     }
 
+    /// What its owner is to hear of at once, of what happened to their
+    /// account (`security.rs`): `detail` is the new address of an
+    /// address replaced. Nothing for what the journal alone keeps.
+    pub fn security(
+        &self,
+        to: &str,
+        name: &str,
+        kind: EventKind,
+        detail: Option<&str>,
+    ) -> Option<Mail> {
+        let mailed = matches!(
+            kind,
+            EventKind::PasswordChanged
+                | EventKind::PasswordReset
+                | EventKind::ResetLinkMade
+                | EventKind::EmailChanged
+                | EventKind::FailedLogins
+        );
+        if !mailed {
+            return None;
+        }
+        let (reset, account) = (self.page("/reset"), self.page("/compte"));
+        let address = detail.unwrap_or_default();
+        Some(self.mail(
+            to,
+            kind.code(),
+            &[
+                value("name", &name),
+                value("reset", &reset),
+                value("account", &account),
+                value("address", &address),
+            ],
+        ))
+    }
+
     /// The link that proves a new address before it replaces the old one.
     pub fn new_address(&self, to: &str, name: &str, token: &str) -> Mail {
         let link = format!("{}#token={token}", self.page("/verify"));
@@ -831,6 +867,11 @@ mod tests {
                 DIGESTS
                     .iter()
                     .filter_map(|told| texts.notices(to, "Léa", told)),
+            )
+            .chain(
+                EventKind::ALL
+                    .into_iter()
+                    .filter_map(|kind| texts.security(to, "Léa", kind, Some("tom@example.org"))),
             );
             for mail in mails {
                 // No text missing, no value left to fill, and the links

@@ -1,5 +1,6 @@
-//! Housekeeping while the server runs: expired sessions go, the
-//! database is copied once a day, the rides of older games go on the
+//! Housekeeping while the server runs: expired sessions go, and so do
+//! the security journal's events older than a year, the database is
+//! copied once a day, the rides of older games go on the
 //! board of their route once it is shared, what older rides say of their
 //! riders is worked out once, and what is new is mailed on Monday
 //! mornings (`news.rs`).
@@ -41,6 +42,7 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
         tracing::info!(purged, "expired sessions removed");
     }
     db::purge_expired_tokens(&state.db())?;
+    db::purge_old_events(&state.db(), now)?;
     let forgotten = db::purge_unverified(&state.db(), crate::api::UNVERIFIED_SECONDS)?;
     if forgotten > 0 {
         tracing::info!(forgotten, "accounts asked for and never verified removed");

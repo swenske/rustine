@@ -116,6 +116,14 @@ included: enough to try things out. `rustine-server mail-test ADDRESS`
 sends a test mail, and `rustine-server reset-link USER` prints a link to
 choose a new password, for someone whose mail does not arrive.
 
+Each account has a security journal, which its owner reads on the
+website's account page: a password changed or reset, a reset link made
+from the command line, an address replaced, many wrong passwords tried,
+what an administrator did to it, Strava linked or not; who did it and
+from where, kept a year. What its owner should hear of at once is mailed
+to them too: nothing is done to an account in silence. How accounts and
+players' data are protected, and what is not: [docs/security.md](docs/security.md).
+
 `--handle` gives the instance its short name: its riders are
 `name@handle`. With `--directory`, the server also keeps a directory of
 instances (`rustine_net::directory`, the website's `/annuaire`): itself,

@@ -156,6 +156,9 @@ propose_warning = "Published, the route is offered to every member, with your na
 proposed = "Track sent: the administrators will look at it."
 propose = "Send the track"
 my_proposals = "My proposals"
+security_heading = "Security activity"
+security_intro = "What important happened to your account over the past year: who did it, when, and from which address. If something was not you, change your password and tell the server's administrators."
+no_events = "Nothing so far."
 
 [web.directory]
 title = "Directory"
@@ -245,6 +248,7 @@ account_password = "A hash of your password (Argon2), which lets it be checked w
 account_message = "The word you wrote for the administrator when asking for your account, if any."
 account_look = "Your rider's colours, the country and region you give, the link to your Strava page and your profile picture if you give them (the game makes it a square picture, without what the photo says of itself, such as where it was taken), which the other members see on your card, and the language the server writes to you in. An administrator may take a picture away."
 account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. All of this is shown to you alone."
+account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled or enabled again, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
 connections = "Your connections"
 connections_sessions = "For each connection, a hash of its token and its date; a connection ends after 30 days."
 connections_log = "The server's log notes the IP address and the time of requests, for running it and keeping it safe."
@@ -322,6 +326,27 @@ confirm_delete = "Delete your account for good?"
 proposal_km = "{km} km"
 proposal_route = "route “{name}”"
 propose_choose = "Choose a GPX track first."
+by_administrator = "by the administrator {name}"
+event_from = "from {ip}"
+
+[js.account.event]
+password_changed = "Password changed"
+password_reset = "New password chosen with a reset link"
+reset_link_made = "Reset link made by whoever runs the server"
+email_changed = "E-mail address changed"
+failed_logins = "Many wrong passwords tried"
+disabled = "Account disabled"
+enabled = "Account enabled again"
+avatar_removed = "Profile picture taken away"
+strava_linked = "Account linked to Strava"
+strava_unlinked = "Account unlinked from Strava"
+unknown = "Another event"
+
+[js.account.by]
+owner = "by you"
+operator = "by whoever runs the server"
+server = "seen by the server"
+unknown = "by someone else"
 
 [js.account.proposal]
 waiting = "waiting"
@@ -558,6 +583,67 @@ For this address to become your account's, open this link:
 {link}
 
 It works for 48 hours. Without a confirmation, your account keeps its current address."""
+
+[mail.password_changed]
+subject = "{instance}: your password was changed"
+body = """
+Hello {name},
+
+The password of your account was just changed, and your other sessions have ended.
+
+If it was you, there is nothing to do. If not, someone knows your password: choose a new one right away, from this page, with your e-mail address:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.password_reset]
+subject = "{instance}: a new password was chosen"
+body = """
+Hello {name},
+
+A new password was just chosen for your account with a reset link, and all your sessions have ended.
+
+If it was you, there is nothing to do. If not, choose another one right away, from this page, and tell the server's administrators:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.reset_link_made]
+subject = "{instance}: a link to change your password was made"
+body = """
+Hello {name},
+
+Whoever runs the server just made a link for your account that lets one choose a new password. They do so when someone asks them because their mails do not arrive.
+
+If you asked for it, they will give it to you: it works once, for one hour. If not, tell them: your password only changes if someone uses this link.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.email_changed]
+subject = "{instance}: your account's address was changed"
+body = """
+Hello {name},
+
+Your account's e-mail address is now {address}: the server will write there, not here any more.
+
+If you did not change it, someone logged in to your account: tell the server's administrators right away.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
+[mail.failed_logins]
+subject = "{instance}: many passwords tried on your account"
+body = """
+Hello {name},
+
+Many wrong passwords were just tried to log in to your account.
+
+If it was not you, someone is looking for your password: take a long one that you use nowhere else. You can choose a new one from this page, with your e-mail address:
+
+{reset}
+
+Everything that happens to your account is noted on the My account page: {account}"""
 
 [mail.instance_proposed]
 subject = "{instance}: @{handle} asks to enter the directory"

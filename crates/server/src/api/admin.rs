@@ -5,12 +5,14 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use rustine_net::api::{AccountState, AdminUser, ErrorCode};
+use rustine_net::security::EventKind;
 use serde::Deserialize;
 
 use super::account::last_admin;
-use crate::db;
+use crate::db::{self, User};
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Admin;
+use crate::security::{self, Happened};
 use crate::state::AppState;
 
 #[derive(Deserialize)]
@@ -113,7 +115,7 @@ pub async fn disable(
     let user = change(&state, id, &[AccountState::Active], AccountState::Disabled)?;
     db::delete_sessions(&state.db(), id, None)?;
     state.room().remove_user(id);
-    tracing::info!(username = %user.username, by = %admin.username, "account disabled");
+    journal(&state, id, EventKind::Disabled, &admin)?;
     Ok(Json(user))
 }
 
@@ -128,7 +130,7 @@ pub async fn enable(
         &[AccountState::Disabled, AccountState::Rejected],
         AccountState::Active,
     )?;
-    tracing::info!(username = %user.username, by = %admin.username, "account enabled");
+    journal(&state, id, EventKind::Enabled, &admin)?;
     Ok(Json(user))
 }
 
@@ -141,8 +143,22 @@ pub async fn delete_avatar(
     if !db::delete_avatar(&state.db(), id)? {
         return Err(ApiError::not_found());
     }
-    tracing::info!(id, by = %admin.username, "picture taken away");
+    journal(&state, id, EventKind::AvatarRemoved, &admin)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Notes in an account's journal what an administrator did to it.
+fn journal(state: &AppState, id: i64, kind: EventKind, admin: &User) -> ApiResult<()> {
+    let conn = state.db();
+    if let Some(user) = db::user_by_id(&conn, id)? {
+        security::record(
+            &conn,
+            state,
+            &user,
+            Happened::by_admin(kind, &admin.username),
+        )?;
+    }
+    Ok(())
 }
 
 pub async fn delete(

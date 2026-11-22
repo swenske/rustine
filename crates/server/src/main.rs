@@ -16,6 +16,7 @@ mod news;
 mod notices;
 mod presence;
 mod ratelimit;
+mod security;
 mod state;
 mod strava;
 #[cfg(test)]
@@ -32,9 +33,11 @@ use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
 use rustine_net::api::Registration;
+use rustine_net::security::EventKind;
 
 use crate::cli::{Cli, Command, Options};
 use crate::mail::Mailer;
+use crate::security::Happened;
 use crate::state::{AppState, Settings};
 
 fn main() -> Result<()> {
@@ -248,7 +251,11 @@ async fn mail_test(options: &Options, address: &str) -> Result<()> {
     Ok(())
 }
 
-fn reset_link(options: &Options, username: &str) -> Result<()> {
+/// A reset link for an account whose mail does not arrive. Never in
+/// silence: the account's journal keeps it, and its owner is told by mail
+/// when one can be sent.
+#[tokio::main]
+async fn reset_link(options: &Options, username: &str) -> Result<()> {
     let Some(site) = options.site()? else {
         bail!("the link starts with the public URL: --public-url");
     };
@@ -256,6 +263,14 @@ fn reset_link(options: &Options, username: &str) -> Result<()> {
     let Some((user, _)) = db::find_user(&conn, username)? else {
         bail!("no account named {username}");
     };
+    let texts = mail::Texts {
+        instance: &options.name,
+        site: &site,
+        lang: i18n::fallback(),
+    };
+    let happened = Happened::by_operator(EventKind::ResetLinkMade);
+    let mail = security::write(&conn, texts, &user, happened, db::now())
+        .context("cannot note the link in the account's journal (has the server started once since its update?)")?;
     let token = auth::new_token()?;
     db::put_token(
         &conn,
@@ -267,6 +282,16 @@ fn reset_link(options: &Options, username: &str) -> Result<()> {
     )?;
     println!("{site}/reset#token={token}");
     println!("valid for an hour, once; give it to {} only", user.username);
+    match (mail, smtp(options)?) {
+        (Some(mail), Some((url, from))) => {
+            match mail::send_now(url, from, &options.hello()?, &mail).await {
+                Ok(_) => println!("{} is told by mail that this link was made", user.username),
+                Err(e) => println!("{} could not be told by mail: {e:#}", user.username),
+            }
+        }
+        (Some(_), None) => println!("no SMTP server: {} is not told by mail", user.username),
+        (None, _) => println!("{} has no address: not told by mail", user.username),
+    }
     Ok(())
 }
 
@@ -316,6 +341,50 @@ mod tests {
             .local_addr()
             .unwrap();
         assert!(healthcheck(gone).is_err());
+    }
+
+    #[test]
+    fn a_reset_link_is_never_made_in_silence() {
+        let dir = temp_dir("cli-reset-link");
+        let database = dir.join("rustine.db");
+        let conn = db::open(&database, &dir.join("backups")).unwrap();
+        let lea = db::create_user(
+            &conn,
+            &db::NewUser {
+                username: "lea",
+                display_name: "Léa",
+                password_hash: "",
+                is_admin: false,
+                email: Some("lea@example.org"),
+                state: rustine_net::api::AccountState::Active,
+                message: None,
+                lang: None,
+            },
+        )
+        .unwrap();
+        drop(conn);
+        let data = dir.to_str().unwrap();
+        let cli = Cli::parse_from([
+            "rustine-server",
+            "--data",
+            data,
+            "--public-url",
+            "https://rustine.example.org",
+        ]);
+        reset_link(&cli.options, "lea").unwrap();
+        assert!(reset_link(&cli.options, "nobody").is_err());
+        let conn = db::open_existing(&database).unwrap();
+        let events = db::security_events(&conn, lea.id).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            (events[0].kind, events[0].by),
+            (
+                EventKind::ResetLinkMade,
+                rustine_net::security::Actor::Operator
+            )
+        );
+        drop(conn);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
