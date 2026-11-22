@@ -1,1 +1,1 @@
-Sur la page d'accueil du site, chaque parcours a désormais son affiche de voyage, dans ta langue.
+Sur le site, les affiches des parcours défilent avec des flèches, et une section « Teste ta FTP » présente le Col du Lurenberg.

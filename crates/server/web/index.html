@@ -30,57 +30,81 @@
 
     <h2>{{home.routes}}</h2>
     <p>{{home.routes_text}}</p>
-    <ul class="gallery">
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/port-de-la-selva.webp" width="660" height="933" loading="lazy" alt="{{home.selva_alt}}">
-        <figcaption><strong>El Port de la Selva</strong>{{home.selva}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/cretes.webp" width="660" height="933" loading="lazy" alt="{{home.cretes_alt}}">
-        <figcaption><strong>Route des Crêtes</strong>{{home.cretes}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/torroella.webp" width="660" height="933" loading="lazy" alt="{{home.torroella_alt}}">
-        <figcaption><strong>Torroella de Montgrí</strong>{{home.torroella}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/montgo.webp" width="660" height="933" loading="lazy" alt="{{home.montgo_alt}}">
-        <figcaption><strong>Montgó Climb</strong>{{home.montgo}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/viosne.webp" width="660" height="933" loading="lazy" alt="{{home.viosne_alt}}">
-        <figcaption><strong>Vallée de la Viosne</strong>{{home.viosne}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/andelys.webp" width="660" height="933" loading="lazy" alt="{{home.andelys_alt}}">
-        <figcaption><strong>Les Andelys</strong>{{home.andelys}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/conflans.webp" width="660" height="933" loading="lazy" alt="{{home.conflans_alt}}">
-        <figcaption><strong>Conflans – Maisons-Laffitte</strong>{{home.conflans}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/cesar.webp" width="660" height="933" loading="lazy" alt="{{home.cesar_alt}}">
-        <figcaption><strong>Chaussée Jules-César</strong>{{home.cesar}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/lac.webp" width="660" height="933" loading="lazy" alt="{{home.lac_alt}}">
-        <figcaption><strong>Le tour du Lac</strong>{{home.lac}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/escala.webp" width="660" height="933" loading="lazy" alt="{{home.escala_alt}}">
-        <figcaption><strong>L'Escala – Sant Pere Pescador</strong>{{home.escala}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/roche-guyon.webp" width="660" height="933" loading="lazy" alt="{{home.roche_guyon_alt}}">
-        <figcaption><strong>La Roche-Guyon – Les Andelys</strong>{{home.roche_guyon}}</figcaption>
-      </figure></li>
-      <li><figure>
-        <img src="/img/affiches/{{lang}}/ouistreham.webp" width="660" height="933" loading="lazy" alt="{{home.ouistreham_alt}}">
-        <figcaption><strong>Ouistreham – Trouville</strong>{{home.ouistreham}}</figcaption>
-      </figure></li>
-    </ul>
-    <p class="more" id="all-routes" hidden><button class="link" type="button">{{home.all_routes}}</button></p>
+    <div class="carousel">
+      <ul class="gallery" id="routes">
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/port-de-la-selva.webp" width="660" height="933" loading="lazy" alt="{{home.selva_alt}}">
+          <figcaption><strong>El Port de la Selva</strong>{{home.selva}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/cretes.webp" width="660" height="933" loading="lazy" alt="{{home.cretes_alt}}">
+          <figcaption><strong>Route des Crêtes</strong>{{home.cretes}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/torroella.webp" width="660" height="933" loading="lazy" alt="{{home.torroella_alt}}">
+          <figcaption><strong>Torroella de Montgrí</strong>{{home.torroella}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/montgo.webp" width="660" height="933" loading="lazy" alt="{{home.montgo_alt}}">
+          <figcaption><strong>Montgó Climb</strong>{{home.montgo}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/viosne.webp" width="660" height="933" loading="lazy" alt="{{home.viosne_alt}}">
+          <figcaption><strong>Vallée de la Viosne</strong>{{home.viosne}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/andelys.webp" width="660" height="933" loading="lazy" alt="{{home.andelys_alt}}">
+          <figcaption><strong>Les Andelys</strong>{{home.andelys}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/conflans.webp" width="660" height="933" loading="lazy" alt="{{home.conflans_alt}}">
+          <figcaption><strong>Conflans – Maisons-Laffitte</strong>{{home.conflans}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/cesar.webp" width="660" height="933" loading="lazy" alt="{{home.cesar_alt}}">
+          <figcaption><strong>Chaussée Jules-César</strong>{{home.cesar}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/lac.webp" width="660" height="933" loading="lazy" alt="{{home.lac_alt}}">
+          <figcaption><strong>Le tour du Lac</strong>{{home.lac}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/escala.webp" width="660" height="933" loading="lazy" alt="{{home.escala_alt}}">
+          <figcaption><strong>L'Escala – Sant Pere Pescador</strong>{{home.escala}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/roche-guyon.webp" width="660" height="933" loading="lazy" alt="{{home.roche_guyon_alt}}">
+          <figcaption><strong>La Roche-Guyon – Les Andelys</strong>{{home.roche_guyon}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/ouistreham.webp" width="660" height="933" loading="lazy" alt="{{home.ouistreham_alt}}">
+          <figcaption><strong>Ouistreham – Trouville</strong>{{home.ouistreham}}</figcaption>
+        </figure></li>
+      </ul>
+      <button class="chevron prev" type="button" aria-label="{{home.previous}}" aria-controls="routes" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>
+      <button class="chevron next" type="button" aria-label="{{home.next}}" aria-controls="routes" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
+
+    <h2>{{home.ftp}}</h2>
+    <p>{{home.ftp_text}}</p>
+    <div class="carousel">
+      <ul class="gallery" id="ftp">
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/lurenberg-map.webp" width="660" height="933" loading="lazy" alt="{{home.ftp_map_alt}}">
+          <figcaption><strong>{{home.ftp_map_t}}</strong>{{home.ftp_map}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/ftp-test.webp" width="660" height="933" loading="lazy" alt="{{home.ftp_test_alt}}">
+          <figcaption><strong>{{home.ftp_test_t}}</strong>{{home.ftp_test}}</figcaption>
+        </figure></li>
+        <li><figure>
+          <img src="/img/affiches/{{lang}}/lurenberg.webp" width="660" height="933" loading="lazy" alt="{{home.ftp_col_alt}}">
+          <figcaption><strong>{{home.ftp_col_t}}</strong>{{home.ftp_col}}</figcaption>
+        </figure></li>
+      </ul>
+      <button class="chevron prev" type="button" aria-label="{{home.previous}}" aria-controls="ftp" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></button>
+      <button class="chevron next" type="button" aria-label="{{home.next}}" aria-controls="ftp" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
 
     <h2>{{home.state}}</h2>
     <ul class="features">

@@ -1,7 +1,7 @@
 # Rustine's posters
 
 Posters, a box sleeve and a few visuals of the game, in French and in
-English (the travel posters in German too), kept as their sources: they
+English (what the website shows in German too), kept as their sources: they
 can still be changed.
 
 | Board | What it is |
@@ -20,7 +20,7 @@ can still be changed.
 | J `Photo` | Photo mode (a tweak picks the picture) |
 
 `NAME-en.dc.html` is the English copy of `NAME.dc.html`, and
-`Voyage-NN-…-de.dc.html` the German one of a travel poster.
+`NAME-de.dc.html` the German one of a poster the website shows.
 
 ## The format
 
@@ -95,7 +95,8 @@ in Playwright's Chromium at a scale:
   then `render.py dpi 300` says so in the PNGs;
 - for the website, 2, then made 660 pixels wide in WebP (quality 82):
   `crates/server/web/img/affiches/<lang>/<route>.webp`, the travel
-  posters in the page's language.
+  posters in the page's language, and for its FTP section the Col du
+  Lurenberg's three (`lurenberg-map`, `ftp-test`, `lurenberg`: G, H, A).
 
 `col-hairpin` and `col-village` are 1600×900: the photo mode's poster
 comes out softer in A2 than the others.

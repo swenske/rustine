@@ -247,8 +247,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   animated by SVG alone), still (`hero.svg`) for a reader who asks for
   less motion; the home page's opening and closing pictures are the
   game's own (`--clean`), and its routes are shown by their travel
-  posters in the reader's language (`img/affiches/<lang>/`, six of them
-  at first, drawn at random), made from `assets/posters/` (its README).
+  posters in the reader's language (`img/affiches/<lang>/`), in a row
+  drawn in a random order that chevrons scroll sideways (`index.js`); so
+  is its FTP section, the Col du Lurenberg's three posters (its map, the
+  test, the col); all made from `assets/posters/` (its README).
   Its pages are templates rendered in the reader's language (`i18n.rs`:
   `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
   (`/de/compte`), else the browser's; `?lang=de` redirects there. A link

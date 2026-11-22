@@ -1,1 +1,1 @@
-On the website's home page, each route now has its travel poster, in your language.
+On the website, the routes' posters scroll sideways with arrows, and a "Test your FTP" section shows the Col du Lurenberg.

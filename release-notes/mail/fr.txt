@@ -1,1 +1,1 @@
-🗺️ Sur la page d'accueil du site, chaque parcours a désormais son affiche de voyage, dans ta langue : six au hasard, les autres à un clic.
+🗺️ Sur la page d'accueil du site, les affiches des parcours défilent sur une ligne, avec des flèches à gauche et à droite, et une nouvelle section « Teste ta FTP » présente le Col du Lurenberg et son test guidé.

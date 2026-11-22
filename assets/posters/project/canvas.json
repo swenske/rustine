@@ -407,6 +407,27 @@
       "w": 794,
       "h": 1123,
       "title": "N° 12 · Côte Fleurie (DE)"
+    },
+    "Main-de.dc.html": {
+      "h": 1123,
+      "title": "A · Le Col (affiche de voyage) (DE)",
+      "w": 794,
+      "x": 0,
+      "y": 18086
+    },
+    "Topo-de.dc.html": {
+      "x": 874,
+      "y": 18086,
+      "w": 794,
+      "h": 1123,
+      "title": "G · Carte du Col du Lurenberg (DE)"
+    },
+    "Ftp-de.dc.html": {
+      "x": 1748,
+      "y": 18086,
+      "w": 794,
+      "h": 1123,
+      "title": "H · Vingt minutes (test FTP) (DE)"
     }
   },
   "createdOnFiles": {
@@ -487,7 +508,7 @@
     },
     "deutsch": {
       "kind": "title1",
-      "text": "Deutsch · les affiches de voyage en allemand, pour le site",
+      "text": "Deutsch · les affiches du site en allemand",
       "x": 0,
       "y": 15000,
       "maxW": 5164
@@ -498,6 +519,13 @@
       "x": 0,
       "y": 15300,
       "maxW": 5164
+    },
+    "ftp-de": {
+      "kind": "title1",
+      "text": "Teste deine FTP · für die Website",
+      "x": 0,
+      "y": 17786,
+      "maxW": 2542
     }
   },
   "order": [
@@ -558,7 +586,10 @@
     "Voyage-09-Lac-de.dc.html",
     "Voyage-10-Fluvia-de.dc.html",
     "Voyage-11-RocheGuyon-de.dc.html",
-    "Voyage-12-CoteFleurie-de.dc.html"
+    "Voyage-12-CoteFleurie-de.dc.html",
+    "Main-de.dc.html",
+    "Topo-de.dc.html",
+    "Ftp-de.dc.html"
   ],
   "pages": [],
   "title": "Rustine — affiches et jaquettes"

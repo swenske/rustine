@@ -2,8 +2,8 @@
 NAME-LANG.dc.html.
 
 Usage: python3 translate.py LANG assets/posters/project crates/game/src/lap_board.rs
-LANG is en (every board) or de (the travel posters, which the website
-shows). Every French string is replaced by its translation (the website's
+LANG is en (every board) or de (what the website shows: the travel
+posters, and the Col du Lurenberg's three: Main, Topo, Ftp). Every French string is replaced by its translation (the website's
 and the game's own texts where they exist); a string that is not found is
 an error, so a change to a French artboard shows up here. The lap board's
 lights are written again for what the game shows in English ("LAPS 3"),
@@ -179,6 +179,7 @@ T_EN = {
     ('alt: "Une route qui tourne entre les arbres d\'automne vers un village du Vexin."', 'alt: "A road winding between autumn trees towards a village of the Vexin."'),
     ('alt: "La route descend vers un village aux toits rouges au bord de la mer."', 'alt: "The road goes down to a village of red roofs by the sea."')],
  'Topo': [
+    ('<title>Rustine · Carte du Col du Lurenberg</title>', '<title>Rustine · Map of the Col du Lurenberg</title>'),
     ('LES PARCOURS DE RUSTINE · LA CARTE', 'THE ROUTES OF RUSTINE · THE MAP'),
     ('1:25 000, imprimée en A4', '1:25,000, printed on A4'),
     ('1616 m · Refuge', '1616 m · Mountain hut'),
@@ -187,6 +188,7 @@ T_EN = {
     ('aria-label="La route du col, en lacets, de Lurenbach au Col du Lurenberg"', 'aria-label="The pass road, in hairpins, from Lurenbach to the Col du Lurenberg"'),
     ('aria-label="Nord"', 'aria-label="North"')],
  'Ftp': [
+    ('<title>Rustine · Vingt minutes</title>', '<title>Rustine · Twenty minutes</title>'),
     ('LE TEST FTP DE RUSTINE', "RUSTINE'S FTP TEST"),
     ('<span style="display: block">minutes,</span><span style="display: block">le plus fort</span><span style="display: block">que tu peux</span><span style="display: block">tenir.</span>',
      '<span style="display: block">minutes,</span><span style="display: block">as hard as</span><span style="display: block">you can</span><span style="display: block">hold.</span>'),
@@ -287,6 +289,51 @@ T_DE = {
     (">D'OUISTREHAM À TROUVILLE<", '>NORMANNISCHE KÜSTE<'),
     ('Entre la mer et les coteaux', 'Von Ouistreham nach Trouville')],
 }
+
+
+NB, SHY = ' ', '­'
+
+# The Col du Lurenberg's three, which the website shows in its FTP section.
+T_DE.update({
+ 'Main': [
+    ('<title>Rustine · Le Col</title>', '<title>Rustine · Der Pass</title>'),
+    ('LE HOME TRAINER, EN PLUS JOLI.', 'ROLLENTRAINING, NUR SCHÖNER.'),
+    ('25 km de montée régulière à 5 % · Listenbourg', '25 km gleichmäßiger Anstieg mit 5 % · Listenbourg'),
+    ("Jeu de vélo d'intérieur libre", 'Freies Indoor-Cycling-Spiel'),
+    ('"options":["été","automne","hiver"],"default":"été"', '"options":["Sommer","Herbst","Winter"],"default":"Sommer"'),
+    ("'été': {", "'Sommer': {"), ("'automne': {", "'Herbst': {"), ("'hiver': {", "'Winter': {"),
+    ("ramps[this.props.season ?? 'été'] ?? ramps['été']", "ramps[this.props.season ?? 'Sommer'] ?? ramps['Sommer']")],
+ 'Topo': [
+    ('<title>Rustine · Carte du Col du Lurenberg</title>', '<title>Rustine · Karte des Col du Lurenberg</title>'),
+    ('LES PARCOURS DE RUSTINE · LA CARTE', 'DIE STRECKEN VON RUSTINE · DIE KARTE'),
+    ('1:25 000, imprimée en A4', '1:25.000, gedruckt auf A4'),
+    ('1616 m · Refuge', '1616 m · Hütte'),
+    ('Route L 7 : 25 km à 5 %, bornée à chaque kilomètre', 'Straße L 7: 25 km mit 5 %, jeder Kilometer markiert'),
+    ('Courbes de niveau tous les 20 m', 'Höhenlinien alle 20 m'),
+    ('aria-label="La route du col, en lacets, de Lurenbach au Col du Lurenberg"', 'aria-label="Die Passstraße in Kehren, von Lurenbach zum Col du Lurenberg"'),
+    ('aria-label="Nord"', 'aria-label="Norden"')],
+ 'Ftp': [
+    ('<title>Rustine · Vingt minutes</title>', '<title>Rustine · Zwanzig Minuten</title>'),
+    ('LE TEST FTP DE RUSTINE', 'DER FTP-TEST VON RUSTINE'),
+    ('<span style="display: block">minutes,</span><span style="display: block">le plus fort</span><span style="display: block">que tu peux</span><span style="display: block">tenir.</span>',
+     '<span style="display: block">Minuten,</span><span style="display: block">so hart du</span><span style="display: block">halten</span><span style="display: block">kannst.</span>'),
+    ("Le protocole d'Allen et Coggan · 65 minutes", 'Das Protokoll von Allen und Coggan · 65 Minuten'),
+    (f'>5{NB}min à fond<', f'>5{NB}min Vollgas<'),
+    ('>LE TEST<', '>DER TEST<'),
+    (f'20 minutes, 105{NB}% de ta FTP', f'20 Minuten bei 105{NB}% deiner{NB}FTP'),
+    (f'Échauffement · 20{NB}min', f'Aufwärmen · 20{NB}min'),
+    ('dont trois minutes à 100 tr/min', 'davon drei Minuten mit 100 U/min'),
+    ('>10 min faciles<', '>10 min locker<'),
+    ('>Retour au calme</span>', '>Ausfahren</span>'),
+    ('Ta FTP = 95 % de ta moyenne sur ces vingt minutes.', 'Deine FTP = 95 % deines Schnitts über diese zwanzig Minuten.'),
+    ("La puissance que tu peux tenir environ une heure. Elle découpe tes 7 zones, dont la couleur s'affiche sur tes watts pendant que tu roules.",
+     'Die Leistung, die du etwa eine Stunde halten kannst. Sie teilt deine 7 Zonen ein, deren Farbe beim Fahren auf deinen Watt erscheint.'),
+    ('>Récupération<', '>Regeneration<'), ('>Endurance<', '>Grundlage<'), ('>Seuil<', f'>Schwel{SHY}le<'),
+    ('>Anaérobie<', '>Anaerob<'), ('>Neuromusculaire<', '>Neuromuskulär<'),
+    ('Sur le Col du Lurenberg · 25 km à 5 %', 'Am Col du Lurenberg · 25 km mit 5 %'),
+    ("aria-label=\"Les phases du test : vingt minutes d'échauffement avec trois accélérations, cinq minutes à fond, dix minutes faciles, vingt minutes au plus fort, dix minutes de retour au calme\"",
+     'aria-label="Die Phasen des Tests: zwanzig Minuten Aufwärmen mit drei schnellen Phasen, fünf Minuten Vollgas, zehn lockere Minuten, zwanzig Minuten so hart du kannst, zehn Minuten Ausfahren"')],
+})
 
 def tours_dots(s):
     on = lit_dots('LAPS 3')
