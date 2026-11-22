@@ -49,7 +49,7 @@ fn not_linked() -> ApiError {
 fn connections(state: &AppState, user_id: i64) -> ApiResult<Connections> {
     let conn = state.db();
     Ok(Connections {
-        strava: db::strava_link(&conn, user_id)?.map(|row| row.link),
+        strava: db::strava_link(&conn, &state.keys().strava(), user_id)?.map(|row| row.link),
         export_position: db::export_position(&conn, user_id)?,
     })
 }
@@ -163,6 +163,7 @@ pub async fn callback(
     let before = strava::unlink(&state, user.id)?;
     db::set_strava_link(
         &state.db(),
+        &state.keys().strava(),
         user.id,
         granted.athlete_id,
         &granted.athlete_name,
@@ -222,7 +223,7 @@ pub async fn export(
         if !db::owns_activity(&conn, auth.user.id, id)? {
             return Err(ApiError::not_found());
         }
-        db::strava_link(&conn, auth.user.id)?
+        db::strava_link(&conn, &state.keys().strava(), auth.user.id)?
             .filter(|row| !row.link.broken)
             .ok_or_else(not_linked)?;
     }

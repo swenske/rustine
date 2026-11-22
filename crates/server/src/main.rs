@@ -120,6 +120,11 @@ async fn serve(options: Options) -> Result<()> {
     };
     let mut keys = keys::Keys::load(&options.data, db::has_sealed_secrets(&conn)?)?;
     tracing::info!(key = %keys.instance().key(), "this server's identity");
+    // Strava's tokens kept before they were sealed are, from now on.
+    let sealed = db::seal_strava_tokens(&conn, &keys.strava())?;
+    if sealed > 0 {
+        tracing::info!(sealed, "Strava's tokens sealed with the server's key");
+    }
     if options.directory {
         // A directory lists at least the server that keeps it.
         let (Some(handle), Some(site)) = (&handle, &site) else {

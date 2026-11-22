@@ -295,6 +295,10 @@ ride's own context (`rustine/v1/ride|<user>|<ride>`, the samples' JSON
 compressed), which is all the server keeps of them, with the SHA-256 of
 what was sealed.
 
+- Strava's tokens, which the server must use with the game closed, are
+  sealed with the server's own key (`data/keys/secrets.key`), not the
+  player's: that is no zero knowledge, but they are no longer in the
+  database's copies as they are (`docs/strava.md`).
 - Strava needs the ride as it is: a ride that goes there by itself keeps
   a copy as it came (`clear_samples`) until Strava has it or will not
   take it; one sent there on demand comes with its samples, which must be

@@ -22,6 +22,7 @@ use rustine_net::social::{
     Relation, Rider, RiderCard,
 };
 use rustine_net::telemetry::{Consent, Device, Kept, System, Usage};
+use rustine_vault::Key;
 
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
@@ -539,6 +540,13 @@ const MIGRATIONS: &[&str] = &[
         data        BLOB NOT NULL,
         kept_at     INTEGER NOT NULL
     );
+",
+    // Strava's tokens sealed with the server's key (`Keys::strava`), the
+    // columns they were in left empty: a server brought back to a release
+    // before sees a link without tokens, which it says is broken, rather
+    // than sending Strava what it cannot read.
+    r"
+    ALTER TABLE strava_links ADD COLUMN tokens_sealed BLOB;
 ",
 ];
 
@@ -2459,6 +2467,65 @@ pub struct StravaTokens {
     pub expires_at: i64,
 }
 
+/// The two tokens, as they are sealed.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SealedTokens {
+    access: String,
+    refresh: String,
+}
+
+fn tokens_context(user_id: i64) -> Vec<u8> {
+    format!("rustine/server/strava-tokens|{user_id}").into_bytes()
+}
+
+/// Strava's tokens of an account, sealed with the server's key.
+fn seal_tokens(key: &Key, user_id: i64, tokens: &StravaTokens) -> Result<Vec<u8>> {
+    let plain = zeroize::Zeroizing::new(serde_json::to_vec(&SealedTokens {
+        access: tokens.access.clone(),
+        refresh: tokens.refresh.clone(),
+    })?);
+    let mut nonce = [0u8; rustine_vault::NONCE_LEN];
+    getrandom::fill(&mut nonce).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
+    Ok(key.seal(nonce, &tokens_context(user_id), &plain))
+}
+
+fn open_tokens(key: &Key, user_id: i64, sealed: &[u8]) -> Result<(String, String)> {
+    let plain = key
+        .open(&tokens_context(user_id), sealed)
+        .map_err(|e| anyhow::anyhow!("strava tokens of {user_id}: {e}"))?;
+    let tokens: SealedTokens = serde_json::from_slice(&plain)?;
+    Ok((tokens.access, tokens.refresh))
+}
+
+/// Seals the tokens of the links made before they were: how many.
+pub fn seal_strava_tokens(conn: &Connection, key: &Key) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT user_id, access_token, refresh_token, expires_at FROM strava_links
+         WHERE tokens_sealed IS NULL",
+    )?;
+    let clear = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                StravaTokens {
+                    access: r.get(1)?,
+                    refresh: r.get(2)?,
+                    expires_at: r.get(3)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (user_id, tokens) in &clear {
+        let sealed = seal_tokens(key, *user_id, tokens)?;
+        conn.execute(
+            "UPDATE strava_links SET tokens_sealed = ?2, access_token = '', refresh_token = ''
+             WHERE user_id = ?1",
+            params![user_id, sealed],
+        )?;
+    }
+    Ok(clear.len())
+}
+
 /// An account's link with Strava, with what the server alone knows of it.
 #[derive(Clone)]
 pub struct StravaRow {
@@ -2466,63 +2533,84 @@ pub struct StravaRow {
     pub tokens: StravaTokens,
 }
 
-pub fn strava_link(conn: &Connection, user_id: i64) -> Result<Option<StravaRow>> {
-    Ok(conn
+/// An account's link with Strava, its tokens opened with the server's
+/// key (`Keys::strava`).
+pub fn strava_link(conn: &Connection, key: &Key, user_id: i64) -> Result<Option<StravaRow>> {
+    let row = conn
         .query_row(
-            "SELECT athlete_name, linked_at, auto, broken, access_token, refresh_token, expires_at
+            "SELECT athlete_name, linked_at, auto, broken, access_token, refresh_token, expires_at,
+                    tokens_sealed
              FROM strava_links WHERE user_id = ?1",
             [user_id],
             |r| {
-                Ok(StravaRow {
-                    link: StravaLink {
-                        athlete: r.get(0)?,
-                        linked_at: r.get(1)?,
-                        auto: r.get(2)?,
-                        broken: r.get(3)?,
+                Ok((
+                    StravaRow {
+                        link: StravaLink {
+                            athlete: r.get(0)?,
+                            linked_at: r.get(1)?,
+                            auto: r.get(2)?,
+                            broken: r.get(3)?,
+                        },
+                        tokens: StravaTokens {
+                            access: r.get(4)?,
+                            refresh: r.get(5)?,
+                            expires_at: r.get(6)?,
+                        },
                     },
-                    tokens: StravaTokens {
-                        access: r.get(4)?,
-                        refresh: r.get(5)?,
-                        expires_at: r.get(6)?,
-                    },
-                })
+                    r.get::<_, Option<Vec<u8>>>(7)?,
+                ))
             },
         )
-        .optional()?)
+        .optional()?;
+    let Some((mut row, sealed)) = row else {
+        return Ok(None);
+    };
+    if let Some(sealed) = sealed {
+        (row.tokens.access, row.tokens.refresh) = open_tokens(key, user_id, &sealed)?;
+    }
+    Ok(Some(row))
 }
 
 /// Links an account, in place of the link it had.
 pub fn set_strava_link(
     conn: &Connection,
+    key: &Key,
     user_id: i64,
     athlete_id: i64,
     athlete_name: &str,
     tokens: &StravaTokens,
 ) -> Result<()> {
+    let sealed = seal_tokens(key, user_id, tokens)?;
     conn.execute(
         "INSERT OR REPLACE INTO strava_links
          (user_id, athlete_id, athlete_name, access_token, refresh_token, expires_at, auto,
-          broken, linked_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7)",
+          broken, linked_at, tokens_sealed)
+         VALUES (?1, ?2, ?3, '', '', ?4, 1, 0, ?5, ?6)",
         params![
             user_id,
             athlete_id,
             athlete_name,
-            tokens.access,
-            tokens.refresh,
             tokens.expires_at,
-            now()
+            now(),
+            sealed
         ],
     )?;
     Ok(())
 }
 
 /// Keeps the tokens Strava renewed.
-pub fn set_strava_tokens(conn: &Connection, user_id: i64, tokens: &StravaTokens) -> Result<()> {
+pub fn set_strava_tokens(
+    conn: &Connection,
+    key: &Key,
+    user_id: i64,
+    tokens: &StravaTokens,
+) -> Result<()> {
+    let sealed = seal_tokens(key, user_id, tokens)?;
     conn.execute(
-        "UPDATE strava_links SET access_token = ?2, refresh_token = ?3, expires_at = ?4
+        "UPDATE strava_links SET access_token = '', refresh_token = '', expires_at = ?2,
+             tokens_sealed = ?3
          WHERE user_id = ?1",
-        params![user_id, tokens.access, tokens.refresh, tokens.expires_at],
+        params![user_id, tokens.expires_at, sealed],
     )?;
     Ok(())
 }
@@ -3170,7 +3258,8 @@ pub fn remove_passkey(conn: &Connection, user_id: i64, id: i64) -> Result<bool> 
 /// Whether the database holds anything sealed with the server's key.
 pub fn has_sealed_secrets(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM mfa_totp) OR EXISTS (SELECT 1 FROM mfa_recovery)",
+        "SELECT EXISTS (SELECT 1 FROM mfa_totp) OR EXISTS (SELECT 1 FROM mfa_recovery)
+             OR EXISTS (SELECT 1 FROM strava_links WHERE tokens_sealed IS NOT NULL)",
         [],
         |row| row.get(0),
     )?)
@@ -4291,6 +4380,14 @@ mod tests {
             )
             .unwrap();
         }
+        // Léa's link with Strava, its tokens as 0.57 kept them.
+        conn.execute(
+            "INSERT INTO strava_links (user_id, athlete_id, athlete_name, access_token,
+                 refresh_token, expires_at, linked_at)
+             VALUES (?1, 42, 'Léa M.', 'access-lea', 'refresh-lea', 5000, 100)",
+            [lea.id],
+        )
+        .unwrap();
         drop(conn);
 
         let conn = open(&path, &dir.join("backups")).unwrap();
@@ -4313,6 +4410,24 @@ mod tests {
             assert_eq!(mfa_reset_at(&conn, user.id).unwrap(), None);
         }
         assert!(!has_sealed_secrets(&conn).unwrap());
+        // Its tokens sealed at the server's start, the link as it was.
+        let key = Key::from_bytes([3u8; 32]);
+        assert_eq!(seal_strava_tokens(&conn, &key).unwrap(), 1);
+        assert_eq!(seal_strava_tokens(&conn, &key).unwrap(), 0);
+        let row = strava_link(&conn, &key, lea.id).unwrap().unwrap();
+        assert_eq!(
+            (row.tokens.access.as_str(), row.tokens.refresh.as_str()),
+            ("access-lea", "refresh-lea")
+        );
+        assert_eq!(
+            (row.tokens.expires_at, row.link.athlete.as_str()),
+            (5000, "Léa M.")
+        );
+        let column: String = conn
+            .query_row("SELECT access_token FROM strava_links", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(column, "");
+        assert!(has_sealed_secrets(&conn).unwrap());
         drop(conn);
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -114,6 +114,11 @@ impl Keys {
         self.root.derive("rustine/server/totp/v1")
     }
 
+    /// What seals Strava's tokens (`db::strava_link`).
+    pub fn strava(&self) -> Key {
+        self.root.derive("rustine/server/strava-tokens/v1")
+    }
+
     /// What tags recovery codes.
     pub fn recovery(&self) -> Key {
         self.root.derive("rustine/server/recovery/v1")

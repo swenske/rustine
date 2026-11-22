@@ -575,12 +575,22 @@ async fn rides_on_a_trainer_go_on_to_strava() {
         ExportState::Sent
     );
     assert_eq!(fake.uploads.lock().unwrap()[3].bearer, "access-2");
-    let kept: String = server
+    // The renewed token is kept, sealed: the database says nothing of it.
+    let (column, sealed): (String, Vec<u8>) = server
         .state
         .db()
-        .query_row("SELECT refresh_token FROM strava_links", [], |r| r.get(0))
+        .query_row(
+            "SELECT refresh_token, tokens_sealed FROM strava_links",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .unwrap();
-    assert_eq!(kept, "refresh-2");
+    assert_eq!(column, "");
+    assert!(!contains(&sealed, b"refresh-2") && !contains(&sealed, b"access-2"));
+    let row = crate::db::strava_link(&server.state.db(), &server.state.keys().strava(), 2)
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.tokens.refresh, "refresh-2");
 
     // "By themselves" can be turned off.
     let settings = json!({ "strava_auto": false });

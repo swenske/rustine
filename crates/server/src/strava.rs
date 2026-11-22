@@ -409,7 +409,7 @@ fn fresh(
     }
     let renewed = refresh(app, &tokens.refresh)?;
     // The old refresh token is dead already: the new one must be kept.
-    db::set_strava_tokens(&state.db(), user_id, &renewed)
+    db::set_strava_tokens(&state.db(), &state.keys().strava(), user_id, &renewed)
         .map_err(|e| Failure::Unreachable(format!("tokens not kept: {e:#}")))?;
     Ok(renewed.access)
 }
@@ -422,7 +422,7 @@ fn file_of(state: &AppState, export: &DueExport) -> anyhow::Result<Vec<u8>> {
 }
 
 fn step(state: &AppState, app: &App, export: &DueExport) -> Step {
-    let link = match db::strava_link(&state.db(), export.user_id) {
+    let link = match db::strava_link(&state.db(), &state.keys().strava(), export.user_id) {
         Ok(link) => link.filter(|row| !row.link.broken),
         Err(e) => {
             tracing::error!("strava: {e:#}");
@@ -557,7 +557,7 @@ pub fn unlink(
     state: &AppState,
     user_id: i64,
 ) -> anyhow::Result<Option<tokio::task::JoinHandle<()>>> {
-    let Some(row) = db::strava_link(&state.db(), user_id)? else {
+    let Some(row) = db::strava_link(&state.db(), &state.keys().strava(), user_id)? else {
         return Ok(None);
     };
     db::delete_strava_link(&state.db(), user_id)?;

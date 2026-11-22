@@ -251,7 +251,7 @@ pub async fn create(
     // up by the game, only goes when asked.
     let goes_on = state.settings().strava.is_some()
         && ride.source == Source::Trainer
-        && db::strava_link(&state.db(), auth.user.id)?
+        && db::strava_link(&state.db(), &state.keys().strava(), auth.user.id)?
             .is_some_and(|row| row.link.auto && !row.link.broken);
     // Adding up and compressing a long ride takes a moment: not on a
     // thread that serves others, and not while holding the database.

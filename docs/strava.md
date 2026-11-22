@@ -73,10 +73,15 @@ for no right to do that.
 
 - For each linked account: the two tokens Strava gives (an access token
   good for six hours and the refresh token that renews it), and the
-  member's number and name at Strava. The tokens are kept as they are: the
-  server has to use them. They are in the database and in its daily
-  copies, never in an answer of the API nor in the log. Treat the database
-  and its copies accordingly.
+  member's number and name at Strava. The server has to use the tokens,
+  even with the game closed: they are sealed (XChaCha20-Poly1305) with a
+  key of the server's own (`data/keys/secrets.key`, out of the database
+  and its daily copies), not with the player's vault; tokens kept before
+  0.58 are sealed when the server starts. They are never in an answer of
+  the API nor in the log. Whoever holds the database and that key can
+  read them: keep the key apart from the copies.
+- A ride kept sealed in its rider's vault (`docs/security.md`) goes to
+  Strava from a copy kept as it came, until Strava has it.
 - The link only lets the server add activities (`activity:write`). It
   asks for nothing else and reads nothing at Strava.
 - To Strava goes the ride's FIT file, its title, and the game's own
