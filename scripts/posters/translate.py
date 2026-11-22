@@ -91,6 +91,9 @@ T_EN = {
  'Voyage-12-CoteFleurie': kicker('12') + climb('39,2', 229) + [
     (">D'OUISTREHAM À TROUVILLE<", '>THE NORMANDY COAST<'),
     ('Entre la mer et les coteaux', 'From Ouistreham to Trouville')],
+ 'Voyage-13-DolceVia': kicker('13') + climb('20,0', 214) + [
+    ('>DU CHEYLARD À LAMASTRE<', '>LE CHEYLARD TO LAMASTRE<'),
+    ('Sur une ancienne voie ferrée', 'Along an old railway line')],
  'Velodrome': [
     ('Rustine · Le vélodrome</title>', 'Rustine · The velodrome</title>'),
     ('font-size: 142px; line-height: 0.82', 'font-size: 140px; line-height: 0.82'),
@@ -288,6 +291,9 @@ T_DE = {
  'Voyage-12-CoteFleurie': kicker_de('12') + climb_de('39,2', 229) + [
     (">D'OUISTREHAM À TROUVILLE<", '>NORMANNISCHE KÜSTE<'),
     ('Entre la mer et les coteaux', 'Von Ouistreham nach Trouville')],
+ 'Voyage-13-DolceVia': kicker_de('13') + climb_de('20,0', 214) + [
+    ('>DU CHEYLARD À LAMASTRE<', '>LE CHEYLARD – LAMASTRE<'),
+    ('Sur une ancienne voie ferrée', 'Auf einer alten Bahntrasse')],
 }
 
 

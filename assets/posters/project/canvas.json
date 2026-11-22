@@ -128,6 +128,13 @@
       "h": 1123,
       "title": "N° 12 · Côte Fleurie"
     },
+    "Voyage-13-DolceVia.dc.html": {
+      "x": 5244,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 13 · La Dolce Via"
+    },
     "Topo.dc.html": {
       "x": 0,
       "y": 5649,
@@ -296,6 +303,13 @@
       "h": 1123,
       "title": "N° 12 · Côte Fleurie (EN)"
     },
+    "Voyage-13-DolceVia-en.dc.html": {
+      "x": 5244,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 13 · La Dolce Via (EN)"
+    },
     "Topo-en.dc.html": {
       "x": 0,
       "y": 13349,
@@ -408,6 +422,13 @@
       "h": 1123,
       "title": "N° 12 · Côte Fleurie (DE)"
     },
+    "Voyage-13-DolceVia-de.dc.html": {
+      "x": 5244,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 13 · La Dolce Via (DE)"
+    },
     "Main-de.dc.html": {
       "h": 1123,
       "title": "A · Le Col (affiche de voyage) (DE)",
@@ -460,7 +481,7 @@
       "y": 2563,
       "text": "Les parcours de Rustine · une affiche de voyage par route",
       "kind": "title1",
-      "maxW": 5164
+      "maxW": 6038
     },
     "serie2": {
       "x": 0,
@@ -490,7 +511,7 @@
       "y": 10263,
       "text": "The routes of Rustine · a travel poster per route",
       "kind": "title1",
-      "maxW": 5164
+      "maxW": 6038
     },
     "serie2-en": {
       "x": 0,
@@ -518,7 +539,7 @@
       "text": "Die Strecken von Rustine · ein Reiseplakat für jede Strecke",
       "x": 0,
       "y": 15300,
-      "maxW": 5164
+      "maxW": 6038
     },
     "ftp-de": {
       "kind": "title1",
@@ -548,6 +569,7 @@
     "Voyage-10-Fluvia.dc.html",
     "Voyage-11-RocheGuyon.dc.html",
     "Voyage-12-CoteFleurie.dc.html",
+    "Voyage-13-DolceVia.dc.html",
     "Topo.dc.html",
     "Ftp.dc.html",
     "Tours.dc.html",
@@ -571,6 +593,7 @@
     "Voyage-10-Fluvia-en.dc.html",
     "Voyage-11-RocheGuyon-en.dc.html",
     "Voyage-12-CoteFleurie-en.dc.html",
+    "Voyage-13-DolceVia-en.dc.html",
     "Topo-en.dc.html",
     "Ftp-en.dc.html",
     "Tours-en.dc.html",
@@ -587,6 +610,7 @@
     "Voyage-10-Fluvia-de.dc.html",
     "Voyage-11-RocheGuyon-de.dc.html",
     "Voyage-12-CoteFleurie-de.dc.html",
+    "Voyage-13-DolceVia-de.dc.html",
     "Main-de.dc.html",
     "Topo-de.dc.html",
     "Ftp-de.dc.html"
