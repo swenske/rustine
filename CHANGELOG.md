@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.58.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.58.0...v0.58.1) (2026-11-23)
+
+### Bug Fixes
+
+* the release build of the game compiles again ([b7e4745](https://gitlab.sw-servers.net/swenske/rustine/commit/b7e4745edfc61e91d2d469f2d67500d906ba02bf))
+
 ## [0.58.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.57.0...v0.58.0) (2026-11-23)
 
 ### Features
