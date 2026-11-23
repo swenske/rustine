@@ -550,6 +550,15 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         node(101, MEMORIAL, {"historic": "memorial", "memorial": "war_memorial"}),
         node(102, (WASH_HOUSE[0] + 3, WASH_HOUSE[1] - 2), {"amenity": "lavoir"}),
         way(103, GARDEN_POOL, {"leisure": "swimming_pool"})]}))
+    # What it paints on the road and sets beside it: a crossing of the village's street (and one not marked),
+    # a speed table; a bus stop with its shelter, a fire hydrant, a post box.
+    write("osm-markings.json", json.dumps({"elements": [
+        node(301, (-20, 0.4), {"highway": "crossing", "crossing": "marked"}),
+        node(302, (-60, 0.3), {"highway": "crossing", "crossing": "unmarked"}),
+        node(303, (-110, 0.0), {"traffic_calming": "table"}),
+        node(304, (-90, 7.0), {"highway": "bus_stop", "name": "Mairie", "shelter": "yes"}),
+        node(305, (10, -6.0), {"emergency": "fire_hydrant"}),
+        node(306, (-40, 6.5), {"amenity": "post_box"})]}))
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')

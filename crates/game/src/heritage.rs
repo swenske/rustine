@@ -263,6 +263,134 @@ pub fn pass_sign(
     out
 }
 
+/// A fire hydrant, as France's: a red post, its cap, its outlets either
+/// side.
+pub fn hydrant(m: &mut FlatMesh, at: Vec3, turn: f32) {
+    let red = rgb(0xc8102e);
+    let mut p = pen(m, at, turn);
+    p.block(Vec3::new(0.0, 0.3, 0.0), Vec3::new(0.11, 0.6, 0.11), red);
+    p.block(Vec3::new(0.0, 0.93, 0.0), Vec3::new(0.13, 0.04, 0.13), red);
+    p.block(
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(0.07, 0.04, 0.07),
+        rgb(0x9aa0a6),
+    );
+    for x in [-0.16, 0.16] {
+        p.block(Vec3::new(x, 0.62, 0.0), Vec3::new(0.06, 0.05, 0.05), red);
+    }
+}
+
+/// A post box, yellow, on its grey post: its slot and its plate to the
+/// front (+z).
+pub fn post_box(m: &mut FlatMesh, at: Vec3, turn: f32) {
+    let yellow = rgb(0xf2c200);
+    let mut p = pen(m, at, turn);
+    p.block(
+        Vec3::new(0.0, 0.2, 0.0),
+        Vec3::new(0.05, 0.75, 0.05),
+        rgb(POST),
+    );
+    p.block(
+        Vec3::new(0.0, 1.15, 0.03),
+        Vec3::new(0.22, 0.27, 0.15),
+        yellow,
+    );
+    p.block(
+        Vec3::new(0.0, 1.43, 0.03),
+        Vec3::new(0.23, 0.02, 0.16),
+        rgb(0x2f5fa8),
+    );
+    p.block(
+        Vec3::new(0.0, 1.27, 0.185),
+        Vec3::new(0.12, 0.012, 0.004),
+        rgb(DARK),
+    );
+    p.block(
+        Vec3::new(0.0, 1.0, 0.185),
+        Vec3::new(0.1, 0.06, 0.004),
+        rgb(0x2f5fa8),
+    );
+}
+
+/// A bus stop: its pole and its board, the stop's name under it; and,
+/// `sheltered`, its shelter behind, of glass under a roof, a bench in it.
+/// Its front (+z) to the road.
+pub fn bus_stop(
+    m: &mut FlatMesh,
+    at: Vec3,
+    turn: f32,
+    name: Option<&str>,
+    sheltered: bool,
+) -> Vec<Lettering> {
+    let blue = 0x1f5fa8;
+    let mut p = pen(m, at, turn);
+    let pole = Vec3::new(0.9, 0.0, 0.25);
+    p.block(
+        pole + Vec3::new(0.0, 1.1, 0.0),
+        Vec3::new(0.035, 1.4, 0.035),
+        rgb(POST),
+    );
+    p.block(
+        pole + Vec3::new(0.0, 2.3, 0.0),
+        Vec3::new(0.25, 0.2, 0.02),
+        rgb(blue),
+    );
+    p.block(
+        pole + Vec3::new(0.0, 1.85, 0.0),
+        Vec3::new(0.25, 0.18, 0.015),
+        rgb(WHITE),
+    );
+    if sheltered {
+        let (glass, frame) = (rgb(0xb9cdd5), rgb(0x5b6168));
+        // Its back and its sides of glass in a frame, its roof, its bench.
+        p.block(
+            Vec3::new(-0.6, 1.15, -0.65),
+            Vec3::new(1.45, 1.05, 0.02),
+            glass,
+        );
+        for x in [-2.05, 0.85] {
+            p.block(Vec3::new(x, 1.15, -0.2), Vec3::new(0.02, 1.05, 0.45), glass);
+            p.block(Vec3::new(x, 1.15, 0.25), Vec3::new(0.04, 1.15, 0.04), frame);
+            p.block(
+                Vec3::new(x, 1.15, -0.65),
+                Vec3::new(0.04, 1.15, 0.04),
+                frame,
+            );
+        }
+        p.block(
+            Vec3::new(-0.6, 2.33, -0.2),
+            Vec3::new(1.6, 0.05, 0.6),
+            frame,
+        );
+        p.block(
+            Vec3::new(-0.6, 0.45, -0.45),
+            Vec3::new(1.1, 0.03, 0.17),
+            rgb(0x8a8f93),
+        );
+    }
+    let mut out = vec![words(
+        place(at, turn, pole),
+        turn,
+        "BUS".to_string(),
+        2.3,
+        0.42,
+        0.16,
+        WHITE,
+    )];
+    if let Some(name) = name {
+        out.push(words(
+            place(at, turn, pole),
+            turn,
+            name.to_string(),
+            1.85,
+            0.44,
+            0.07,
+            DARK,
+        ));
+    }
+    out
+}
+
 /// How wide a town's sign is for its name, metres.
 pub fn town_sign_wide(name: &str) -> f32 {
     (0.5 + name.chars().count() as f32 * 0.16).clamp(1.1, 2.8)

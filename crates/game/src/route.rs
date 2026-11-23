@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
-    Building, Climate, Cover, Grid, KERB_M, Line, Mouth, Near, PAVEMENT_UP_M, Profile,
+    Building, Climate, Cover, Grid, KERB_M, Line, MarkingKind, Mouth, Near, PAVEMENT_UP_M, Profile,
     ROAD_HALF_WIDTH, Rails, RoofShape, Route, SHOULDER_M, Style, Surface, Tree, Way, Ways,
 };
 use tracing::{info, warn};
@@ -1969,6 +1969,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         [0.055, 0.055],
         |k| (lined(k) && two_lanes(k) && k % 3 == 0).then_some(paint),
     );
+    markings(&mut m, route, paint);
     // Between the wheels of a track, grass, its edges fading into the
     // earth; down the middle of a path, darker earth where it is worn.
     let middle = |k: usize, paved: Option<bool>| match surface(k) {
@@ -4023,6 +4024,69 @@ fn silo(m: &mut FlatMesh, g: &Grid, outline: &[Vec2], height: f32) {
         0.0,
         brighten(concrete, 0.85),
     );
+}
+
+/// How long a crossing's stripes are along the road, and how wide each
+/// and the gaps between them, metres.
+const ZEBRA_M: (f32, f32) = (2.5, 0.5);
+/// How far apart a speed table's two rows of teeth are, metres.
+const TABLE_M: f32 = 6.0;
+
+/// What is painted across the road (`Route::markings`): a crossing's
+/// stripes along it, from edge to edge; a speed table's teeth where its
+/// ramps rise, pointing at whoever comes up them; a hump's, both ways.
+fn markings(m: &mut FlatMesh, route: &Route, paint: [f32; 4]) {
+    let lift = 0.06;
+    let spot = |d: f32| {
+        let here = route.along(f64::from(d));
+        let p = Vec3::from(here.position) + Vec3::Y * lift;
+        let forward = Vec3::new(here.forward[0], 0.0, here.forward[1]);
+        let right = Vec3::new(-forward.z, 0.0, forward.x);
+        (p, forward, right, route.half_width(f64::from(d)))
+    };
+    // A row of teeth across the road at `d`, pointing back along it
+    // (`way` -1) or on (1).
+    let teeth = |m: &mut FlatMesh, d: f32, way: f32| {
+        let (p, forward, right, half) = spot(d);
+        let count = ((2.0 * half - 0.4) / 0.6).floor().max(1.0) as usize;
+        let from = -(count as f32 * 0.6) / 2.0;
+        for k in 0..count {
+            let base = p + right * (from + k as f32 * 0.6 + 0.05);
+            let tip = base + right * 0.25 + forward * way * 0.55;
+            m.quad_facing(base, base + right * 0.5, tip, tip, Vec3::Y, paint);
+        }
+    };
+    for marking in &route.markings {
+        match marking.kind {
+            MarkingKind::Crossing => {
+                let (along, wide) = ZEBRA_M;
+                let ends = [
+                    marking.at - along / 2.0,
+                    marking.at,
+                    marking.at + along / 2.0,
+                ];
+                let points: Vec<Vec3> = ends.iter().map(|d| spot(*d).0 - Vec3::Y * lift).collect();
+                let half = spot(marking.at).3 - 0.3;
+                let stripes = ((2.0 * half + wide) / (2.0 * wide)).floor().max(1.0) as usize;
+                let from = -(stripes as f32 * 2.0 * wide - wide) / 2.0;
+                for k in 0..stripes {
+                    let at = from + k as f32 * 2.0 * wide;
+                    band(m, &points, false, at, at + wide, [lift, lift], |_| {
+                        Some(paint)
+                    });
+                }
+            }
+            MarkingKind::Table => {
+                teeth(m, marking.at - TABLE_M / 2.0, -1.0);
+                teeth(m, marking.at + TABLE_M / 2.0, 1.0);
+            }
+            MarkingKind::Bump => {
+                teeth(m, marking.at - 0.3, -1.0);
+                teeth(m, marking.at + 0.3, 1.0);
+            }
+            MarkingKind::Other => {}
+        }
+    }
 }
 
 /// A fort, a blockhouse, a casemate: a block of weathered concrete on its

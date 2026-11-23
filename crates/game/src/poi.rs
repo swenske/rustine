@@ -696,6 +696,9 @@ fn room_of(kind: PoiKind) -> f32 {
         PoiKind::Calvary => 1.2,
         PoiKind::Statue => 0.65,
         PoiKind::Transformer => 1.8,
+        PoiKind::BusStop => 1.6,
+        PoiKind::Hydrant => 0.35,
+        PoiKind::PostBox => 0.4,
         _ => 0.0,
     }
 }
@@ -1115,6 +1118,18 @@ pub fn place(route: &Route) -> Placed {
             PoiKind::Lavoir => heritage::lavoir(&mut placed.still, at, turn + PI, k),
             PoiKind::Memorial => heritage::memorial(&mut placed.still, at, turn + PI, k),
             PoiKind::Transformer => heritage::transformer(&mut placed.still, at, turn + PI, k),
+            PoiKind::Hydrant => heritage::hydrant(&mut placed.still, at, turn + PI),
+            PoiKind::PostBox => heritage::post_box(&mut placed.still, at, turn + PI),
+            PoiKind::BusStop => {
+                let words = heritage::bus_stop(
+                    &mut placed.still,
+                    at,
+                    turn + PI,
+                    poi.name.as_deref(),
+                    poi.number == Some(1),
+                );
+                placed.letterings.extend(words);
+            }
             _ => continue,
         }
         placed.counts[0] += 1;
@@ -1140,8 +1155,9 @@ mod tests {
         // tower; the pass's sign, the kilometre marker and the cycle
         // route's sign.
         // And the ravine's bridge, its sign before it; the village's sign
-        // where the road comes into it, barred where it leaves.
-        assert_eq!(placed.counts[0], 14);
+        // where the road comes into it, barred where it leaves; its bus
+        // stop, its fire hydrant and its post box.
+        assert_eq!(placed.counts[0], 17);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 5);
@@ -1241,12 +1257,23 @@ mod tests {
     fn the_signs_by_the_road_say_their_words_to_whoever_comes() {
         let route = village();
         let placed = place(&route);
-        let mut said: Vec<&str> = placed
-            .letterings
-            .iter()
-            .filter(|l| l.ink != CREAM)
-            .map(|l| l.text.as_str())
-            .collect();
+        // The bus stop's board says so, and the stop's name, to the road.
+        let stop = ["BUS", "Mairie"];
+        assert_eq!(
+            placed
+                .letterings
+                .iter()
+                .filter(|l| stop.contains(&l.text.as_str()))
+                .count(),
+            2
+        );
+        let signs = || {
+            placed
+                .letterings
+                .iter()
+                .filter(|l| l.ink != CREAM && !stop.contains(&l.text.as_str()))
+        };
+        let mut said: Vec<&str> = signs().map(|l| l.text.as_str()).collect();
         said.sort();
         assert_eq!(
             said,
@@ -1264,7 +1291,7 @@ mod tests {
         );
         // Turned to the rider who rides east, and beyond the road's strips.
         let line = Line::of(&route);
-        for lettering in placed.letterings.iter().filter(|l| l.ink != CREAM) {
+        for lettering in signs() {
             let looks = Quat::from_rotation_y(lettering.turn) * Vec3::Z;
             assert!(looks.x < -0.6, "{lettering:?} looks {looks}");
             let (d, k, _) = line.off(lettering.at.x, lettering.at.z).unwrap();

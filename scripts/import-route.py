@@ -2579,6 +2579,25 @@ def osm_extras():
         print(f"fetched OpenStreetMap's memorials, wash houses, passes, pools and walls: {len(json.loads(data)['elements'])} elements")
     return json.load(open(EXTRAS_PATH))["elements"]
 extras = osm_extras() or []
+# What OpenStreetMap paints on the road and sets beside it: the crossings, the speed tables and humps; the bus
+# stops, the fire hydrants, the post boxes; and the kilometre markers of the roads (which Spain's data lack).
+# Fetched once into the cache as the extras are; when OpenStreetMap does not answer, the route goes without them.
+MARKINGS_PATH = f"{cache}/osm-markings.json"
+def osm_markings():
+    if not os.path.exists(MARKINGS_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        whats = ['node["highway"~"^(crossing|milestone|bus_stop)$"]', 'node["traffic_calming"~"^(table|hump|bump|cushion)$"]',
+                 'node["emergency"="fire_hydrant"]', 'node["amenity"="post_box"]']
+        try: data = overpass(whats, around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no crossings, humps, bus stops, hydrants, post boxes nor markers from it this time")
+            return None
+        open(MARKINGS_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's crossings, humps, bus stops, hydrants, post boxes and markers: {len(json.loads(data)['elements'])} elements")
+    return json.load(open(MARKINGS_PATH))["elements"]
+marked = osm_markings() or []
 osm_used = False                                        # whether the route has something of these
 def element_line(e): return [local(*SRC.project(p["lat"], p["lon"])) for p in e.get("geometry") or ()]
 def element_at(e):
@@ -2986,7 +3005,19 @@ for called, x, z, altitude, from_osm in passes:
 def spaced(number):
     """A road's number as its markers write it: "D 14"."""
     return re.sub(r"^([A-Za-z]+)\s*(?=[0-9])", r"\1 ", number.strip())
-for road_number, number, x, z in SRC.markers():
+# In Spain, OpenStreetMap's kilometre markers on the route's road, its number theirs.
+milestones = []
+for e in marked:
+    tags = e.get("tags", {})
+    if SRC.code != "es" or tags.get("highway") != "milestone" or "lat" not in e: continue
+    try: number = int(float((tags.get("distance") or tags.get("pk") or "").replace(",", ".").split()[0]))
+    except (ValueError, IndexError): continue
+    x, z = element_at(e)
+    d, i = route_distance(x, z)
+    if i < 0 or d > 15.0 or along_road[i] is None or not roads_known[along_road[i]]["number"]: continue
+    milestones.append((roads_known[along_road[i]]["number"], number, x, z))
+    osm_used = True
+for road_number, number, x, z in list(SRC.markers()) + milestones:
     d, i = route_distance(x, z)
     if i < 0 or d > 15.0 or along_road[i] is None: continue
     if (roads_known[along_road[i]]["number"] or "").replace(" ", "") != road_number.replace(" ", ""): continue
@@ -3006,6 +3037,48 @@ for keep in (False, True):
                 if tube[at]: continue
                 more.append({"kind": "cycle_route", "x": by_the_road(at)[0], "z": by_the_road(at)[1], "name": " ".join(cycle[i])})
         i = j
+# What is painted on the route's road (OpenStreetMap's): a crossing's stripes, a speed table's teeth, a hump's;
+# a few metres from its ends at least, never in a tunnel, once each.
+ZEBRAS = {"marked", "zebra", "traffic_signals", "uncontrolled"}
+markings = []
+for e in marked:
+    tags = e.get("tags", {})
+    if tags.get("highway") == "crossing":
+        painted_ = (tags.get("crossing") in ZEBRAS or tags.get("crossing_ref") == "zebra"
+                    or tags.get("crossing:markings") not in (None, "no"))
+        if not painted_ or tags.get("crossing") in ("unmarked", "no"): continue
+        kind = "crossing"
+    elif tags.get("traffic_calming") == "table": kind = "table"
+    elif tags.get("traffic_calming") in ("hump", "bump", "cushion"): kind = "bump"
+    else: continue
+    spot = element_at(e)
+    if not spot: continue
+    d, i = route_distance(*spot)
+    if i < 0 or d > 2.5 or tube[i] or surface[i] != PAVED: continue
+    at = round(i * step, 1)
+    if not closed and not 8.0 <= at <= LENGTH - 8.0: continue
+    if any(m["kind"] == kind and abs(m["at"] - at) < 8.0 for m in markings): continue
+    markings.append({"kind": kind, "at": at})
+    osm_used = True
+markings.sort(key=lambda m: (m["at"], m["kind"]))
+# Beside the road, within 25 m: the bus stops (their shelters), the fire hydrants, the post boxes.
+STREET_THINGS = {"bus_stop": ("highway", "bus_stop"), "hydrant": ("emergency", "fire_hydrant"), "post_box": ("amenity", "post_box")}
+for e in marked:
+    tags = e.get("tags", {})
+    kind = next((k for k, (key, value) in STREET_THINGS.items() if tags.get(key) == value), None)
+    if not kind or "lat" not in e: continue
+    x, z = element_at(e)
+    d, i = route_distance(x, z, 7)
+    if i < 0 or d > 25.0 or not SRC.on_the_grid(x, z): continue
+    if any(p["kind"] == kind and math.hypot(p["x"] - x, p["z"] - z) < 12.0 for p in more): continue
+    thing = {"kind": kind, "x": round(x, 1), "z": round(z, 1)}
+    if kind == "bus_stop":
+        called = " ".join((tags.get("name") or "").split())
+        if called: thing["name"] = called[:40]
+        if tags.get("shelter") == "yes": thing["number"] = 1
+    more.append(thing)
+    osm_used = True
+print(f"painted on the road: {sorted((k, sum(1 for m in markings if m['kind'] == k)) for k in set(m['kind'] for m in markings))}")
 # Where the route comes into a town or a village, its sign (white, bordered in red), and where it leaves it, the
 # same barred: at the right of the road, a stay of 150 m at least, never in a tunnel.
 TOWN_STAY_M = 150.0
@@ -3163,6 +3236,7 @@ route = {
     "places": places,
 }
 if SRC.climate != "temperate": route["climate"] = SRC.climate
+if markings: route["markings"] = markings
 if off_asphalt:
     # From this point of the line on, this surface.
     route["surfaces"] = [[i, s] for i, s in enumerate(surface) if i == 0 or s != surface[i - 1]]

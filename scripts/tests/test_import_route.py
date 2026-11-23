@@ -280,10 +280,11 @@ class TheImporter(unittest.TestCase):
 
     def test_points_of_interest_by_the_road_with_their_names(self):
         pois = self.route["pois"]
-        self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "cafe", "calvary", "col", "cycle_route", "lavoir", "marker",
-                                                                 "memorial", "picnic", "restaurant", "shop", "statue", "town", "town_end", "townhall",
-                                                                 "transformer", "water"])
-        # The bench out in the fields is too far to be seen; a post box is nothing to draw.
+        self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "bus_stop", "cafe", "calvary", "col", "cycle_route",
+                                                                 "hydrant", "lavoir", "marker", "memorial", "picnic", "post_box", "restaurant",
+                                                                 "shop", "statue", "town", "town_end", "townhall", "transformer", "water"])
+        # The bench out in the fields is too far to be seen; a post box among the shops is nothing to draw (those
+        # of `osm-markings.json` are).
         self.assertEqual(sum(1 for poi in pois if poi["kind"] == "bench"), 1)
         names = {poi["kind"]: poi.get("name") for poi in pois}
         self.assertEqual(names["cafe"], "Café de la Place")
@@ -321,6 +322,23 @@ class TheImporter(unittest.TestCase):
         for sign in signs.values():
             self.assertLess(off(line, sign["x"], sign["z"]), 6.0)
             self.assertGreater(off(line, sign["x"], sign["z"]), ROAD_HALF)
+
+    def test_what_openstreetmap_paints_on_the_road_and_sets_beside_it(self):
+        line = self.route["line"]
+        step = self.route["length"] / (len(line) - 1)
+        def along(x):
+            return step * min(range(len(line)), key=lambda k: abs(line[k][0] - x) + abs(line[k][1]))
+        # The marked crossing and the table, where they are along the road; not the crossing that is not marked.
+        marks = self.route["markings"]
+        self.assertEqual(sorted(m["kind"] for m in marks), ["crossing", "table"])
+        marks = sorted(marks, key=lambda m: m["kind"])
+        self.assertLess(abs(marks[0]["at"] - along(-20)), 4.0)
+        self.assertLess(abs(marks[1]["at"] - along(-110)), 4.0)
+        # Beside the road: the bus stop, its name and its shelter; the hydrant, the post box.
+        things = {poi["kind"]: poi for poi in self.route["pois"] if poi["kind"] in ("bus_stop", "hydrant", "post_box")}
+        self.assertEqual(set(things), {"bus_stop", "hydrant", "post_box"})
+        self.assertEqual((things["bus_stop"].get("name"), things["bus_stop"].get("number")), ("Mairie", 1))
+        self.assertIn("© OpenStreetMap (ODbL)", self.route["sources"])
 
     def test_a_village_has_its_signs_where_the_road_comes_in_and_leaves(self):
         # The village bears its commune's name: its sign where the road comes into it, barred where it leaves.

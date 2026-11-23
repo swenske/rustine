@@ -719,6 +719,12 @@ pub enum PoiKind {
     /// and where it leaves it, the same barred.
     Town,
     TownEnd,
+    /// A bus stop: its pole and its name, a shelter where `number` is 1.
+    BusStop,
+    /// A fire hydrant, a red post.
+    Hydrant,
+    /// A post box, yellow, on its post.
+    PostBox,
     #[serde(other)]
     Other,
 }
@@ -792,6 +798,26 @@ pub struct Roundabout {
     pub middle: [f32; 2],
     pub radius: f32,
     pub width: f32,
+}
+
+/// What is painted on the route's road (OpenStreetMap's): a crossing's
+/// stripes, a speed table's teeth, a hump's; what a newer file says that
+/// this build does not know is `Other`, and painted as nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkingKind {
+    Crossing,
+    Table,
+    Bump,
+    #[serde(other)]
+    Other,
+}
+
+/// Something painted across the route's road, `at` metres from its start.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Marking {
+    pub kind: MarkingKind,
+    pub at: f32,
 }
 
 /// A wall: its line, and whether it holds the ground up (a retaining
@@ -905,6 +931,8 @@ struct File {
     walls: Vec<Wall>,
     #[serde(default)]
     pitches: Vec<Pitch>,
+    #[serde(default)]
+    markings: Vec<Marking>,
     /// The roundabouts: each its middle, radius and width.
     #[serde(default)]
     roundabouts: Vec<[f32; 4]>,
@@ -1147,6 +1175,8 @@ pub struct Route {
     pub walls: Vec<Wall>,
     /// The tennis courts and the football pitches (those this build knows).
     pub pitches: Vec<Pitch>,
+    /// What is painted across the road (those this build knows), along it.
+    pub markings: Vec<Marking>,
     /// The roundabouts near the road.
     pub roundabouts: Vec<Roundabout>,
     /// Each cell of the terrain, whether a railway on the ground runs
@@ -1428,6 +1458,11 @@ impl Route {
                 .pitches
                 .into_iter()
                 .filter(|pitch| pitch.kind != PitchKind::Other && pitch.points.len() >= 3)
+                .collect(),
+            markings: file
+                .markings
+                .into_iter()
+                .filter(|marking| marking.kind != MarkingKind::Other)
                 .collect(),
             roundabouts: file
                 .roundabouts

@@ -150,7 +150,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   comes onto it gently (`round_the_rings`; `build(roundabout=True)`).
   What OpenStreetMap adds is fetched once (`osm-extras.json`); when it
   does not answer, the route goes without and the next import asks
-  again. In Spain a building whose parts have not all as many floors is
+  again. So is what it paints on the road and sets beside it
+  (`osm-markings.json`): the marked crossings, the speed tables and humps
+  on the route's road (`markings`, `Marking`: along it, painted by
+  `route.rs`' `markings`, a zebra's stripes along the road, a table's
+  teeth where its ramps rise), the bus stops (a shelter where it says),
+  fire hydrants and post boxes within 25 m (`pois`), and in Spain the
+  kilometre markers of the route's road. Where the route comes into a
+  town or a village of the BD TOPO that bears its commune's name, and
+  where it leaves it, its sign by the road (`town`, `town_end`: white
+  bordered in red, barred on the way out). In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's); its roof's colour is the
   PNOA's orthophotos', put right as in France. Railways in
