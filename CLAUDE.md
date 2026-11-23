@@ -448,8 +448,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`routes/`, out of the database and its daily copies); a file of the
   same name replaces the route, and keeps its travel posters (a WebP a
   language, an administrator's to give and take back on the admin page,
-  beside the file: `routes/<id>.poster.<lang>.webp`, listed in
-  `SharedRoute::posters`). Members list them and download them,
+  one at a time or many at once, each file named after its route and
+  its language, `Chaussée Jules-César.fr.webp`; beside the route's file:
+  `routes/<id>.poster.<lang>.webp`, listed in `SharedRoute::posters`). Members list them and download them,
   nobody else. A member may propose a track for a route
   (`api/proposals.rs`, `rustine_net::routes::NewProposal`, from the
   website's account page or the game): a GPX file, read by
@@ -628,11 +629,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   does), offline too; their posters with them, kept as listed. A route's
   poster is a WebP beside its file (`poster.rs`: `<stem>.poster.<lang>.webp`,
   the reader's language, else French first; the Col du Lurenberg's, the
-  website's, written by `listenbourg.rs`), which the loading screen
-  shows (`crates/godot`'s `screens/loading.rs`: the poster in the middle,
-  blurred behind itself, how far the route has got a thin orange line
-  along the top of its band); a route without one has the poster the
-  game draws, in the series' colours (its name, its line, its profile).
+  website's, written by `listenbourg.rs`; a route of this computer that
+  the server shares too, listed in its place, has the server's copy's,
+  `shared_routes::twin`), which the loading screen shows (`crates/godot`'s
+  `screens/loading.rs`: the poster in the middle, blurred behind itself,
+  how far the route has got a thin orange line along the top of its
+  band; beside it, three lines of what the route holds, `facts.rs`:
+  its buildings and trees, its col, bridges and tunnels, what is off the
+  asphalt, its cycle routes, its wash houses and calvaries, where to
+  stop); a route without one has the poster the game draws, in the
+  series' colours (its name, its line, its profile).
   A community route (made of a member's track) is
   filed in a tab of its own, "Parcours communautaires", whatever its
   country, its author's name with it; on a server that takes proposals

@@ -153,12 +153,27 @@ pub fn list(found: &mut Vec<Found>, dir: &Path) {
     merge(found, shared);
 }
 
+/// Whether two routes are the same one: their names, and their lengths
+/// within a few metres.
+fn same(name: &str, length_m: f32, other: &str, other_m: f32) -> bool {
+    name == other && (length_m - other_m).abs() < 10.0
+}
+
+/// The server's copy of a route this computer has too, which is listed
+/// in its place: what has the server's poster beside it.
+pub fn twin(dir: &Path, name: &str, length_m: f32) -> Option<PathBuf> {
+    kept(dir)
+        .into_iter()
+        .find(|route| same(&route.name, route.length_m, name, length_m))
+        .map(|route| file_of(dir, route.id))
+}
+
 /// Adds a server's routes to this computer's: one of the same name and
 /// length is already there, and says whose track it was if the server's
 /// does.
 pub fn merge(found: &mut Vec<Found>, shared: impl IntoIterator<Item = Found>) {
     for route in shared {
-        let same = |f: &Found| f.name == route.name && (f.length_m - route.length_m).abs() < 10.0;
+        let same = |f: &Found| same(&f.name, f.length_m, &route.name, route.length_m);
         match found.iter_mut().find(|f| same(f)) {
             Some(twin) => {
                 if twin.author.is_none() {
@@ -541,6 +556,19 @@ mod tests {
         assert!(is_listed(&path, &listed));
         fs::write(&path, b"another").unwrap();
         assert!(!is_listed(&path, &listed), "another picture");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_route_of_this_computer_has_the_poster_of_its_twin_on_the_server() {
+        let dir = std::env::temp_dir().join(format!("rustine-twin-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(file_of(&dir, 4), "{}").unwrap();
+        keep(&dir, &[shared(4, "aa")]).unwrap();
+        // The same name, a length a few metres off: the server's copy.
+        assert_eq!(twin(&dir, "Route 4", 12_004.0), Some(file_of(&dir, 4)));
+        assert_eq!(twin(&dir, "Route 4", 13_000.0), None);
+        assert_eq!(twin(&dir, "Route 5", 12_000.0), None);
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -16,6 +16,7 @@ pub mod daylight;
 pub mod devices;
 pub mod drape;
 pub mod environment;
+pub mod facts;
 pub mod ftp_test;
 pub mod geometry;
 pub mod gpu;

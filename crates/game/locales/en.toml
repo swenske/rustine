@@ -624,6 +624,10 @@ thanks_comment = "Your comment is on its way: the administrators of {instance} w
 close = "Close"
 
 [loading]
+facts_title = "On this route"
+fact_world = "{built} buildings and {trees} trees"
+fact_col = "{name}, {m} m"
+fact_unpaved = "{pct} % off the asphalt"
 title = "Getting the route ready"
 reading = "Reading the route…"
 ground = "The land, the road and what lines it…"
@@ -632,6 +636,38 @@ traffic = "The cars…"
 placing = "Setting it all out…"
 failed = "This route cannot be ridden: {why}"
 broke = "the game met a problem while getting it ready."
+
+[loading.fact_bridges]
+one = "{n} bridge"
+other = "{n} bridges"
+
+[loading.fact_bridges_stone]
+one = "{n} bridge, of stone"
+other = "{n} bridges, {stone} of stone"
+
+[loading.fact_tunnels]
+one = "{n} tunnel"
+other = "{n} tunnels"
+
+[loading.fact_cycle]
+one = "On the cycle route {names}"
+other = "On the cycle routes {names}"
+
+[loading.fact_lavoirs]
+one = "{n} wash house"
+other = "{n} wash houses"
+
+[loading.fact_calvaries]
+one = "{n} wayside cross"
+other = "{n} wayside crosses"
+
+[loading.fact_memorials]
+one = "{n} war memorial"
+other = "{n} war memorials"
+
+[loading.fact_stops]
+one = "{n} café or shop to stop at"
+other = "{n} cafés and shops to stop at"
 
 [people]
 feed = "Their latest rides"

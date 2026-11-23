@@ -61,7 +61,7 @@ use rustine_game::rider::{Colors, Stance};
 use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::season::{Look, Season};
-use rustine_game::shared_routes::Shared;
+use rustine_game::shared_routes::{self, Shared};
 use rustine_game::telemetry::{self, Telemetry};
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
@@ -1749,9 +1749,17 @@ impl RustineGame {
         self.stop_loading();
         if let Some(path) = self.chosen.take() {
             self.menus.loading = Default::default();
-            // Its poster, else what the poster the game draws is made of.
-            self.menus.loading.poster =
-                rustine_game::poster::of(&path, rustine_game::i18n::language());
+            // Its poster (a route of this computer the server shares too
+            // has the server's), else what the poster the game draws is
+            // made of.
+            let lang = rustine_game::i18n::language();
+            let found = self.found.iter().find(|found| found.path == path);
+            self.menus.loading.poster = rustine_game::poster::of(&path, lang).or_else(|| {
+                let found = found?;
+                let dir = shared_routes::dir_of(self.config.server.as_deref()?)?;
+                let twin = shared_routes::twin(&dir, &found.name, found.length_m)?;
+                rustine_game::poster::of(&twin, lang)
+            });
             self.menus.loading.overview = self
                 .found
                 .iter()
@@ -1811,9 +1819,11 @@ impl RustineGame {
                     name,
                     length_m,
                     climb_m,
+                    facts,
                 } => {
                     reports::on_route(Some(&name));
                     self.menus.loading.route = Some((name, length_m, climb_m));
+                    self.menus.loading.facts = facts;
                 }
                 Event::Step(step) => {
                     self.menus.loading.step = Some(step);

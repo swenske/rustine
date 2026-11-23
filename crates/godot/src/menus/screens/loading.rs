@@ -1,7 +1,8 @@
 //! The loading screen: the route's travel poster in the middle, as tall as
 //! the screen allows, the same blurred and dimmed behind it; how far the
 //! route has got, a thin orange line along the top of the poster's band;
-//! the step under it, and the way back. A route without a poster has the
+//! the step under it, and the way back; on its right, what the route
+//! holds (`rustine_game::facts`). A route without a poster has the
 //! one the game draws in the series' colours: its name, its line seen from
 //! above, its distance, its climb and its profile in the band.
 
@@ -120,6 +121,8 @@ pub struct Poster {
     pub footer: Gd<HBoxContainer>,
     sheet: Gd<Control>,
     words: Gd<Label>,
+    /// What the route holds, beside the poster.
+    facts: Option<Gd<godot::classes::VBoxContainer>>,
     drawn: Option<Drawn>,
     placed: Option<Vector2>,
 }
@@ -191,6 +194,31 @@ impl Poster {
         words.set_horizontal_alignment(HorizontalAlignment::CENTER);
         words.set_mouse_filter(MouseFilter::IGNORE);
         root.add_child(&words);
+        // What it holds, a line each under a word in orange, an orange
+        // stroke before each.
+        let facts = (!l.facts.is_empty()).then(|| {
+            let mut column = super::super::ui::column(14);
+            column.set_mouse_filter(MouseFilter::IGNORE);
+            let mut title = strong(t("loading.facts_title"), 15, ORANGE);
+            title.set_mouse_filter(MouseFilter::IGNORE);
+            column.add_child(&title);
+            for fact in &l.facts {
+                let mut line = row();
+                line.add_theme_constant_override("separation", 12);
+                let mut stroke = ColorRect::new_alloc();
+                stroke.set_color(Color::from_rgba8(244, 162, 97, 160));
+                stroke.set_custom_minimum_size(Vector2::new(2.0, 0.0));
+                stroke.set_mouse_filter(MouseFilter::IGNORE);
+                line.add_child(&stroke);
+                let mut said = text(fact, 17, PAPER);
+                said.set_h_size_flags(godot::classes::control::SizeFlags::EXPAND_FILL);
+                said.set_mouse_filter(MouseFilter::IGNORE);
+                line.add_child(&said);
+                column.add_child(&line);
+            }
+            root.add_child(&column);
+            column
+        });
         // The way back, bottom left; the last line, bottom right.
         let mut back = row();
         back.add_child(&button(
@@ -217,6 +245,7 @@ impl Poster {
             footer,
             sheet,
             words,
+            facts,
             drawn,
             placed: None,
         }
@@ -237,6 +266,14 @@ impl Poster {
         self.words
             .set_position(Vector2::new(0.0, corner.y + h + 16.0));
         self.words.set_size(Vector2::new(size.x, 30.0));
+        // Right of the poster, where there is room for it.
+        if let Some(facts) = &mut self.facts {
+            let left = corner.x + w + 48.0;
+            let wide = (size.x - left - 48.0).min(380.0);
+            facts.set_visible(wide >= 200.0);
+            facts.set_position(Vector2::new(left, corner.y + h * 0.32));
+            facts.set_size(Vector2::new(wide.max(0.0), 0.0));
+        }
         if let Some(drawn) = &mut self.drawn {
             drawn.place(Vector2::new(w, h));
         }

@@ -624,6 +624,10 @@ thanks_comment = "Dein Kommentar ist unterwegs: Die Administratoren von {instanc
 close = "Schließen"
 
 [loading]
+facts_title = "Auf dieser Strecke"
+fact_world = "{built} Gebäude und {trees} Bäume"
+fact_col = "{name}, {m} m"
+fact_unpaved = "{pct} % abseits des Asphalts"
 title = "Strecke wird vorbereitet"
 reading = "Strecke wird gelesen…"
 ground = "Gelände, Straße und was sie säumt…"
@@ -632,6 +636,38 @@ traffic = "Die Autos…"
 placing = "Alles wird aufgestellt…"
 failed = "Diese Strecke kann nicht gefahren werden: {why}"
 broke = "Das Spiel ist beim Vorbereiten auf ein Problem gestoßen."
+
+[loading.fact_bridges]
+one = "{n} Brücke"
+other = "{n} Brücken"
+
+[loading.fact_bridges_stone]
+one = "{n} Brücke, aus Stein"
+other = "{n} Brücken, davon {stone} aus Stein"
+
+[loading.fact_tunnels]
+one = "{n} Tunnel"
+other = "{n} Tunnel"
+
+[loading.fact_cycle]
+one = "Auf dem Radweg {names}"
+other = "Auf den Radwegen {names}"
+
+[loading.fact_lavoirs]
+one = "{n} Waschhaus"
+other = "{n} Waschhäuser"
+
+[loading.fact_calvaries]
+one = "{n} Wegkreuz"
+other = "{n} Wegkreuze"
+
+[loading.fact_memorials]
+one = "{n} Kriegerdenkmal"
+other = "{n} Kriegerdenkmäler"
+
+[loading.fact_stops]
+one = "{n} Café oder Laden zum Anhalten"
+other = "{n} Cafés und Läden zum Anhalten"
 
 [people]
 feed = "Ihre letzten Fahrten"

@@ -127,6 +127,8 @@ pub struct Loading {
     /// What the menus knew of it, for the poster the game draws of a
     /// route that has none: its profile and its line.
     pub overview: Option<rustine_world::Overview>,
+    /// What the screen tells of what it holds, once it is read.
+    pub facts: Vec<String>,
 }
 
 /// Answers from background calls.
@@ -1259,6 +1261,11 @@ impl Menus {
                     .flatten();
                 self.loading = match col {
                     Some(col) => Loading {
+                        facts: std::fs::read_to_string(&col.path)
+                            .ok()
+                            .and_then(|json| rustine_world::Route::parse(&json).ok())
+                            .map(|route| crate::facts::of(&route))
+                            .unwrap_or_default(),
                         poster: crate::poster::of(&col.path, crate::i18n::language()),
                         route: Some((col.name, col.length_m, col.climb_m)),
                         step: Some(crate::prepare::Step::Ground),
@@ -1271,6 +1278,7 @@ impl Menus {
                         share: 0.3,
                         poster: None,
                         overview: Some(crate::overview::preview(&found)),
+                        facts: Vec::new(),
                     },
                 };
                 self.ride_from = Screen::Routes;

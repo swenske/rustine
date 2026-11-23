@@ -213,7 +213,13 @@ impl Context<'_> {
         );
         if m.screen == Screen::Loading {
             let l = &m.loading;
-            s += &format!("|{:?}|{:?}|{}", l.route, l.poster, l.overview.is_some());
+            s += &format!(
+                "|{:?}|{:?}|{}|{:?}",
+                l.route,
+                l.poster,
+                l.overview.is_some(),
+                l.facts
+            );
         }
         if m.screen == Screen::Settings {
             s += &format!("|{:?}|{}", m.privacy.consent, self.devices.seen.len());

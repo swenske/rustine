@@ -63,11 +63,13 @@ pub struct Ready {
 
 /// What the thread says as it goes.
 pub enum Event {
-    /// The file is read: its name, length (m) and climb (m).
+    /// The file is read: its name, length (m) and climb (m), and what the
+    /// loading screen tells of it (`facts.rs`).
     Read {
         name: String,
         length_m: f32,
         climb_m: f32,
+        facts: Vec<String>,
     },
     Step(Step),
     Ready(Box<Ready>),
@@ -100,6 +102,7 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
             name: route.name.clone(),
             length_m: route.length,
             climb_m: route.climb,
+            facts: crate::facts::of(&route),
         });
         let _ = tx.send(Event::Step(Step::Ground));
         let world = World::build_in(&route, true, look);

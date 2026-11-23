@@ -625,6 +625,10 @@ thanks_comment = "Ton commentaire est parti : les administrateurs de {instance} 
 close = "Fermer"
 
 [loading]
+facts_title = "Sur ce parcours"
+fact_world = "{built} bâtiments et {trees} arbres"
+fact_col = "{name}, {m} m"
+fact_unpaved = "{pct} % hors de l'asphalte"
 title = "Préparation du parcours"
 reading = "Lecture du parcours…"
 ground = "Le relief, la route et ce qui la borde…"
@@ -633,6 +637,38 @@ traffic = "Les voitures…"
 placing = "Mise en place…"
 failed = "Ce parcours ne peut pas être roulé : {why}"
 broke = "le jeu a rencontré un problème en le préparant."
+
+[loading.fact_bridges]
+one = "{n} pont"
+other = "{n} ponts"
+
+[loading.fact_bridges_stone]
+one = "{n} pont, de pierre"
+other = "{n} ponts, dont {stone} de pierre"
+
+[loading.fact_tunnels]
+one = "{n} tunnel"
+other = "{n} tunnels"
+
+[loading.fact_cycle]
+one = "Sur l'itinéraire cyclable {names}"
+other = "Sur les itinéraires cyclables {names}"
+
+[loading.fact_lavoirs]
+one = "{n} lavoir"
+other = "{n} lavoirs"
+
+[loading.fact_calvaries]
+one = "{n} calvaire"
+other = "{n} calvaires"
+
+[loading.fact_memorials]
+one = "{n} monument aux morts"
+other = "{n} monuments aux morts"
+
+[loading.fact_stops]
+one = "{n} café ou commerce où s'arrêter"
+other = "{n} cafés et commerces où s'arrêter"
 
 [people]
 feed = "Leurs dernières sorties"
