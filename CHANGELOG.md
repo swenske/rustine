@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.62.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.62.0...v0.62.1) (2026-11-23)
+
+### Bug Fixes
+
+* no panic as the game closes on Windows, nor as it opens a page ([6cd2b16](https://gitlab.sw-servers.net/swenske/rustine/commit/6cd2b16a715edd148c82b04eb4d975db8e71ca99))
+
 ## [0.62.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.61.0...v0.62.0) (2026-11-23)
 
 ### Features
