@@ -82,18 +82,22 @@ pub enum Pattern {
     Stripes,
     /// Its shoulders in the second colour.
     TwoTone,
+    /// Dots of the second colour, the best climber's: worn once a climb
+    /// was led (`crate::achievements::Key::Climber`).
+    PolkaDots,
     /// What a newer build knows: drawn plain.
     #[serde(other)]
     Unknown,
 }
 
 impl Pattern {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Plain,
         Self::Band,
         Self::Hoops,
         Self::Stripes,
         Self::TwoTone,
+        Self::PolkaDots,
     ];
 }
 
@@ -165,10 +169,10 @@ mod tests {
         assert_eq!(some.frame, all.frame);
         // A pattern and brakes this build knows, and those it does not.
         let kit: Appearance =
-            serde_json::from_str(r#"{"pattern":"hoops","brakes":"rim"}"#).unwrap();
-        assert_eq!((kit.pattern, kit.brakes), (Pattern::Hoops, Brakes::Rim));
+            serde_json::from_str(r#"{"pattern":"polka_dots","brakes":"rim"}"#).unwrap();
+        assert_eq!((kit.pattern, kit.brakes), (Pattern::PolkaDots, Brakes::Rim));
         let newer: Appearance =
-            serde_json::from_str(r#"{"pattern":"polka_dots","brakes":"drum"}"#).unwrap();
+            serde_json::from_str(r#"{"pattern":"argyle","brakes":"drum"}"#).unwrap();
         assert_eq!(
             (newer.pattern, newer.brakes),
             (Pattern::Unknown, Brakes::Unknown)

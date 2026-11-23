@@ -63,6 +63,8 @@ pub enum Key {
     Popular,
     /// A first place on a route's board.
     First,
+    /// The fastest up a climb of a route: the polka-dot jersey.
+    Climber,
     /// Souvenirs: rides that saw a rainbow, a shooting star, lightning
     /// strike, snow fall, the night.
     Rainbow,
@@ -105,7 +107,7 @@ const fn souvenir(key: Key, tiers: &'static [f64]) -> Def {
 }
 
 /// Everything there is to achieve, in the order a page shows it.
-pub const CATALOGUE: [Def; 23] = [
+pub const CATALOGUE: [Def; 24] = [
     def(Key::FirstRide, &[1.0]),
     def(Key::Kilometres, &[100.0, 1000.0, 3400.0, 10_000.0]),
     def(Key::Century, &[100.0]),
@@ -129,6 +131,7 @@ pub const CATALOGUE: [Def; 23] = [
     def(Key::Supporter, &[10.0, 100.0]),
     def(Key::Popular, &[50.0]),
     def(Key::First, &[1.0]),
+    def(Key::Climber, &[1.0]),
     souvenir(Key::Rainbow, &[1.0, 10.0]),
     souvenir(Key::ShootingStar, &[1.0, 10.0]),
     souvenir(Key::Storm, &[1.0, 10.0]),

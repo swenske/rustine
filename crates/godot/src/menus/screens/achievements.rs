@@ -36,6 +36,7 @@ fn colour(key: Key) -> u32 {
         Key::FirstRide | Key::Kilometres | Key::Century | Key::VerticalKm => CORAL,
         Key::Everest | Key::EverestMonth | Key::Everesting | Key::Lurenberg => ORANGE,
         Key::Explorer | Key::Pioneer | Key::Builder | Key::First => GREEN,
+        Key::Climber => 0xd94f3d,
         Key::Rainbow | Key::ShootingStar | Key::Storm | Key::Snowfall | Key::NightRide => VIOLET,
         _ => 0x3d6fa8,
     }
@@ -52,6 +53,7 @@ fn glyph(key: Key) -> &'static str {
         Key::Lurenberg => "1616",
         Key::Explorer => "◎",
         Key::Pioneer | Key::First => "#1",
+        Key::Climber => "⛰",
         Key::Builder => "GPX",
         Key::Regular => "52",
         Key::Test => "FTP",

@@ -280,7 +280,7 @@ class France:
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
     SURFACES = {"Route empierrée": GRAVEL, "Chemin": TRACK, "Sentier": PATH, "Escalier": PATH}
-    KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5, "Serre": 7, "Silo": 8}
+    KINDS = {"Eglise": 2, "Chapelle": 3, "Château": 4, "Tour, donjon": 5, "Serre": 7, "Silo": 8, "Fort, blockhaus, casemate": 9}
     CROPS = {"BTH": 0, "BTA": 0, "BTP": 0, "BDH": 0, "AVP": 0, "AVH": 0, "TTH": 0, "SGH": 0, "EPE": 0,     # wheat and the like
              "ORH": 1, "ORP": 1,                                                                           # barley
              "CZH": 2, "CZP": 2,                                                                           # rapeseed
@@ -497,10 +497,13 @@ class France:
             x, z = self.centre(f)
             out.append({"kind": "water_tower", "x": round(x, 1), "z": round(z, 1), "height": float(f["properties"].get("hauteur") or 30.0)})
         for f in self.load("ponctuel"):
-            kind = {"Croix": "cross", "Clocher": "steeple", "Cheminée": "chimney", "Antenne": "antenna"}.get(f["properties"].get("nature"))
+            kind = {"Croix": "cross", "Clocher": "steeple", "Cheminée": "chimney", "Antenne": "antenna",
+                    "Eolienne": "wind_turbine", "Phare": "lighthouse"}.get(f["properties"].get("nature"))
             if not kind or f["properties"].get("nature_detaillee") in self.STATUES: continue          # a statue: `heritage`
             x, z = self.local(*f["geometry"]["coordinates"][:2])
-            h = f["properties"].get("hauteur") or {"cross": 3.0, "steeple": max(18.0, min(canopy(x, z), 45.0)), "chimney": max(12.0, min(canopy(x, z), 40.0)), "antenna": max(15.0, min(canopy(x, z), 45.0))}[kind]
+            # A wind turbine's height is its hub's.
+            h = f["properties"].get("hauteur") or {"cross": 3.0, "steeple": max(18.0, min(canopy(x, z), 45.0)), "chimney": max(12.0, min(canopy(x, z), 40.0)),
+                                                   "antenna": max(15.0, min(canopy(x, z), 45.0)), "wind_turbine": 100.0, "lighthouse": 15.0}[kind]
             out.append({"kind": kind, "x": round(x, 1), "z": round(z, 1), "height": round(float(h), 1)})
         return out
 

@@ -487,6 +487,9 @@ impl Building {
     pub const SHED: u8 = 6;
     pub const GREENHOUSE: u8 = 7;
     pub const SILO: u8 = 8;
+    /// A fort, a blockhouse, a casemate: of concrete, low and blind
+    /// (older games draw it as a house).
+    pub const BUNKER: u8 = 9;
 }
 
 /// A tree: where, how tall, and which kind.
@@ -668,7 +671,8 @@ fn stretch(from: usize, to: usize, count: usize) -> impl Iterator<Item = usize> 
 }
 
 /// Something that stands out: `pylon`, `water_tower`, `steeple`, `cross`,
-/// `chimney`, `antenna`, `lighthouse`.
+/// `chimney`, `antenna`, `lighthouse`, `wind_turbine` (its `height` its
+/// hub's). A kind a game does not know is drawn as nothing.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Landmark {
     pub kind: String,

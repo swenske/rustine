@@ -104,8 +104,16 @@ pub fn locker(context: &Context, actions: &Actions) -> Shell {
         b.add_child(&swatches(part, part.of(&mut look).0, actions));
         // The pattern under its colours, the brakes under the bike's.
         if part == Part::Jersey2 {
+            // The polka dots are earned, as the best climber
+            // (`achievements::Key::Climber`).
+            let earned = m.achievements.mine.as_ref().is_some_and(|mine| {
+                mine.got
+                    .iter()
+                    .any(|got| got.key == rustine_net::achievements::Key::Climber)
+            });
             let options = Pattern::ALL
                 .into_iter()
+                .filter(|p| *p != Pattern::PolkaDots || earned || look.pattern == *p)
                 .map(|p| {
                     let key = format!("pattern_{p:?}");
                     (
@@ -117,6 +125,9 @@ pub fn locker(context: &Context, actions: &Actions) -> Shell {
                 })
                 .collect();
             choices(b, t("locker.pattern"), options);
+            if !earned && m.takes_achievements() {
+                b.add_child(&word(t("locker.pattern_earned"), 14, SOFT));
+            }
         }
         if part == Part::Wheels {
             let options = Brakes::ALL

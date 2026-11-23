@@ -3647,6 +3647,10 @@ pub fn building(
         silo(m, g, &outline, b.1);
         return None;
     }
+    if b.0 == Building::BUNKER {
+        bunker(m, g, &outline, b.1, n);
+        return None;
+    }
     let count = outline.len();
     let (mut axis, mut longest, mut area) = (Vec2::X, 0.0f32, 0.0f32);
     for k in 0..count {
@@ -4018,6 +4022,62 @@ fn silo(m: &mut FlatMesh, g: &Grid, outline: &[Vec2], height: f32) {
         12,
         0.0,
         brighten(concrete, 0.85),
+    );
+}
+
+/// A fort, a blockhouse, a casemate: a block of weathered concrete on its
+/// outline's longest side, low, half sunk where the ground slopes, under
+/// a thick slab, a dark embrasure along its longest wall.
+fn bunker(m: &mut FlatMesh, g: &Grid, outline: &[Vec2], height: f32, n: u32) {
+    let count = outline.len();
+    let (mut axis, mut longest) = (Vec2::X, 0.0f32);
+    for k in 0..count {
+        let (a, c) = (outline[k], outline[(k + 1) % count]);
+        if a.distance(c) > longest {
+            longest = a.distance(c);
+            axis = (c - a) / longest.max(1e-3);
+        }
+    }
+    let across = Vec2::new(-axis.y, axis.x);
+    let (mut u, mut v) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
+    for p in outline {
+        u = [u[0].min(p.dot(axis)), u[1].max(p.dot(axis))];
+        v = [v[0].min(p.dot(across)), v[1].max(p.dot(across))];
+    }
+    let (hu, hv) = ((u[1] - u[0]) / 2.0, (v[1] - v[0]) / 2.0);
+    if hu < 0.8 || hv < 0.8 {
+        return;
+    }
+    let centre = axis * (u[0] + u[1]) / 2.0 + across * (v[0] + v[1]) / 2.0;
+    let heights: Vec<f32> = outline.iter().map(|p| g.height(p.x, p.y)).collect();
+    let low = heights.iter().copied().fold(f32::MAX, f32::min);
+    let high = heights.iter().copied().fold(f32::MIN, f32::max);
+    let tall = if height > 0.5 { height } else { 2.6 }.clamp(1.6, 6.0);
+    let concrete = brighten(rgb(0xa9a79e), 0.9 + 0.2 * chance(n, 41));
+    let turn = Quat::from_rotation_y(-axis.y.atan2(axis.x));
+    let foot = low - 0.3;
+    let top = high.max(low + tall);
+    let middle = Vec3::new(centre.x, (foot + top) / 2.0, centre.y);
+    m.cuboid(
+        middle,
+        Vec3::new(hu, (top - foot) / 2.0, hv),
+        turn,
+        concrete,
+    );
+    // The slab, overhanging a little.
+    m.cuboid(
+        Vec3::new(centre.x, top + 0.25, centre.y),
+        Vec3::new(hu + 0.35, 0.25, hv + 0.35),
+        turn,
+        brighten(concrete, 0.92),
+    );
+    // The embrasure: a dark slit along its longest wall, under the slab.
+    let side = Vec3::new(across.x, 0.0, across.y) * (hv + 0.01);
+    m.cuboid(
+        Vec3::new(centre.x, top - 0.45, centre.y) + side,
+        Vec3::new(hu * 0.55, 0.18, 0.05),
+        turn,
+        rgb(0x2b2d30),
     );
 }
 
@@ -4816,6 +4876,8 @@ pub fn landmarks(route: &Route) -> FlatMesh {
                 );
             }
             "chimney" => column(&mut m, foot, [1.3, 0.9], h, 6, rgb(0xa5694c)),
+            // Its rotor turns, apart (`turbines.rs`).
+            crate::turbines::KIND => crate::turbines::tower(&mut m, foot, h),
             "lighthouse" => {
                 // A white tower, a gallery, and the lantern under its cap.
                 let (white, dark) = (rgb(0xf3efe4), rgb(0x3d4650));

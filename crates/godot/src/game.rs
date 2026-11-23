@@ -1132,6 +1132,7 @@ impl INode3D for RustineGame {
         let night = (self.clock.daylight().night + 0.3 * conditions.grey).min(1.0);
         let dim = painted_dim(&self.daylight());
         if let Some(course) = &mut self.course {
+            course.rotors.turn(self.world_seconds);
             course.drawn.show(night, conditions.cover, dim);
             course
                 .drawn

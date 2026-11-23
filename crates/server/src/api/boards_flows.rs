@@ -554,4 +554,20 @@ async fn the_climbs_of_a_route_have_their_fastest() {
     assert_eq!((mine.rank, mine.time_s), (2, 125));
     let board = server.board(&lea).await;
     assert_eq!(board.climbs[0].mine.as_ref().unwrap().rank, 1);
+    // The fastest up it has the polka-dot jersey; Tom has not.
+    let climber = |rider: &Session| {
+        let token = rider.token.clone();
+        let server = &server;
+        async move {
+            let (_, mine) = server
+                .call("GET", "/me/achievements", Some(&token), None)
+                .await;
+            parse::<rustine_net::achievements::Mine>(mine)
+                .got
+                .iter()
+                .any(|got| got.key == rustine_net::achievements::Key::Climber)
+        }
+    };
+    assert!(climber(&lea).await);
+    assert!(!climber(&tom).await);
 }

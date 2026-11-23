@@ -740,6 +740,42 @@ pub fn torso_mesh(c: &Colors) -> FlatMesh {
         Pattern::TwoTone => vec![(-0.5, 0.12, one), (0.12, 0.5, two)],
         _ => vec![(-0.5, 0.5, one)],
     };
+    if c.pattern == Pattern::PolkaDots {
+        // Round-ish dots some five centimetres across, on its front, its
+        // back and its sides, rows offset; the cube is stretched to the
+        // torso (0.3 across, its spine long, 0.18 deep), so they are too.
+        let (across, up, deep) = (0.085, 0.045, 0.14);
+        for row in 0..5 {
+            let y = -0.4 + row as f32 * 0.2;
+            let odd = row % 2 == 1;
+            let fronts: &[f32] = if odd {
+                &[-0.25, 0.0, 0.25]
+            } else {
+                &[-0.375, -0.125, 0.125, 0.375]
+            };
+            for &u in fronts {
+                for z in [0.5, -0.5] {
+                    m.cuboid(
+                        Vec3::new(u, y, z),
+                        Vec3::new(across, up, 0.02),
+                        Quat::IDENTITY,
+                        two,
+                    );
+                }
+            }
+            let sides: &[f32] = if odd { &[-0.26, 0.26] } else { &[0.0] };
+            for &u in sides {
+                for x in [0.5, -0.5] {
+                    m.cuboid(
+                        Vec3::new(x, y, u),
+                        Vec3::new(0.02, up, deep),
+                        Quat::IDENTITY,
+                        two,
+                    );
+                }
+            }
+        }
+    }
     if c.pattern == Pattern::Stripes {
         for k in 0..5 {
             let (x0, x1) = (-0.5 + k as f32 / 5.0, -0.5 + (k + 1) as f32 / 5.0);

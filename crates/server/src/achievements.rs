@@ -191,6 +191,15 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
             }
         }
     }
+    // The fastest up a climb of a route, ever (a tier is never lost).
+    let climber = one("SELECT COUNT(*) FROM (SELECT c.room, c.from_m, c.to_m, \
+         (SELECT a2.user_id FROM climb_times c2 JOIN activities a2 ON a2.id = c2.activity_id \
+          JOIN users u2 ON u2.id = a2.user_id AND u2.state = 'active' \
+          WHERE c2.room = c.room AND c2.from_m = c.from_m AND c2.to_m = c.to_m \
+          ORDER BY c2.time_s, a2.started_at LIMIT 1) AS leader \
+         FROM climb_times c JOIN activities a ON a.id = c.activity_id \
+         WHERE a.user_id = ?1 GROUP BY c.room, c.from_m, c.to_m) WHERE leader = ?1")?
+    .min(1.0);
     // Souvenirs: the rides whose game said it saw each.
     let mut seen: BTreeMap<String, f64> = BTreeMap::new();
     let mut query = conn
@@ -230,6 +239,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::Supporter, given),
         (Key::Popular, received),
         (Key::First, first),
+        (Key::Climber, climber),
     ])
 }
 

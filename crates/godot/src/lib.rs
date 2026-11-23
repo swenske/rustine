@@ -29,6 +29,7 @@ mod night;
 mod painted;
 mod photo;
 mod rider;
+mod rotors;
 mod sky;
 mod smoke;
 mod sound;

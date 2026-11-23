@@ -17,6 +17,7 @@ use tracing::info;
 
 use crate::lap_board::BoardView;
 use crate::life::{Life, Models};
+use crate::rotors::Rotors;
 use crate::sky::Sky;
 use crate::smoke::Smoke;
 use crate::traffic::Traffic;
@@ -33,6 +34,8 @@ pub struct Course {
     pub smoke: Smoke,
     /// The board that says the lap, on a loop.
     pub board: Option<BoardView>,
+    /// The rotors of its wind turbines.
+    pub rotors: Rotors,
 }
 
 impl Course {
@@ -106,6 +109,8 @@ impl Placing {
         if let Some(board) = &board {
             root.add_child(&board.root);
         }
+        let rotors = Rotors::of(&self.route, material);
+        root.add_child(&rotors.root);
         Course {
             route: self.route,
             root,
@@ -115,6 +120,7 @@ impl Placing {
             sky,
             smoke,
             board,
+            rotors,
         }
     }
 }

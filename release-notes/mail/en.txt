@@ -1,3 +1,2 @@
-🏆 Every climb of a route is timed: under the best times, the fastest up each climb over 90 days, and your time beside. Their name is painted large on the road before the top, "GO …", as on the Tour.
-🔧 Fixed: riding together, after a while, the others were seen moving on with a foot on the ground, their legs still.
-🔧 Fixed: the souvenirs of encrypted rides did not reach the server; those of your next rides count.
+🏆 The best climber's polka-dot jersey: be the fastest up a climb once, and a new achievement, "Climber", opens the polka dots in the locker room, in the colours you like.
+🗺️ Routes show their wind turbines, blades turning into the west wind, their lighthouses and their concrete bunkers (those of Ouistreham), once their files are updated.

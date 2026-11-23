@@ -137,7 +137,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   they would stand on the route's carriageway; no tree stands in either.
   The BD TOPO's tennis courts and football pitches within 300 m
   (`pitches`, `Pitch`), its greenhouses and silos (building kinds 7
-  and 8, which older games draw as houses). The roundabouts within
+  and 8, which older games draw as houses), its forts, blockhouses and
+  casemates (kind 9, of concrete, low and blind), its wind turbines and
+  lighthouses (landmarks `wind_turbine`, its height its hub's, and
+  `lighthouse`; a turbine's rotor turns, `turbines.rs`, all a route's
+  facing the west-south-west). The roundabouts within
   300 m (`roundabouts`, `Roundabout`: the BD TOPO's `Rond-point`,
   OpenStreetMap's `junction=roundabout`; pieces of ring that share their
   ends, going all round a middle): each its middle, the radius of its
@@ -523,7 +527,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   socks, a helmet with its vents and straps, glasses, three pockets on
   the jersey's back and its pattern in a second colour: what the
   locker chooses, `rustine_net::appearance`'s `Pattern` and `Brakes`, on
-  three pages, `menus/locker.rs`' `Group`; the others in the world wear
+  three pages, `menus/locker.rs`' `Group`; the polka dots only once
+  earned, as the fastest up a climb, `achievements::Key::Climber`; the
+  others in the world wear
   a kit drawn from their number, `life::rider_colors`), the
   devices, what is asked of the trainer (`trainer::wish`, where the
   hardware rule below is kept), riding together, the menus' model

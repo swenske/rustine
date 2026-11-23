@@ -154,6 +154,7 @@ pub fn pattern_name(pattern: Pattern) -> &'static str {
         Pattern::Hoops => "locker.pattern_hoops",
         Pattern::Stripes => "locker.pattern_stripes",
         Pattern::TwoTone => "locker.pattern_two_tone",
+        Pattern::PolkaDots => "locker.pattern_polka_dots",
         Pattern::Plain | Pattern::Unknown => "locker.pattern_plain",
     })
 }

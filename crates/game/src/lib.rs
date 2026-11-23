@@ -68,6 +68,7 @@ pub mod traffic;
 pub mod trainer;
 pub mod trust;
 pub mod tunnel;
+pub mod turbines;
 pub mod undergrowth;
 pub mod update;
 pub mod vault;
