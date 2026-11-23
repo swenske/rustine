@@ -49,6 +49,7 @@ dbus-secret-service-keyring-store.workspace = true
 windows-native-keyring-store.workspace = true
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

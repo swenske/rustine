@@ -815,6 +815,22 @@ mod tests {
         address
     }
 
+    #[test]
+    fn the_token_that_opens_a_ride_never_reaches_the_log() {
+        let token = "a-session-token-to-ride-with";
+        let open_once = |quiet: bool| {
+            // A server that hangs up: the request has gone by then.
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("ws://{}/api/v1/ride/ws", listener.local_addr().unwrap());
+            std::thread::spawn(move || drop(listener.accept()));
+            crate::logfile::logged(quiet, || assert!(open(&url, token).is_err()))
+        };
+        let told = open_once(false);
+        assert!(told.contains(token), "tungstenite says it at trace: {told}");
+        let told = open_once(true);
+        assert!(!told.contains(token), "{told}");
+    }
+
     // The handshake callback's error type is the library's.
     #[allow(clippy::result_large_err)]
     #[test]

@@ -70,6 +70,10 @@ async fn token(
         _ => return bad_request("RefreshToken"),
     };
     let n = fake.issued.fetch_add(1, Ordering::SeqCst) + 1;
+    // No server's log may hold them, nor the application's secret.
+    crate::testutil::secret(&format!("access-{n}"));
+    crate::testutil::secret(&format!("refresh-{n}"));
+    crate::testutil::secret("MTIzNDpodXNo");
     let mut answer = json!({
         "token_type": "Bearer",
         "access_token": format!("access-{n}"),

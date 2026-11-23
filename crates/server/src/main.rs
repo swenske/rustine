@@ -36,6 +36,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use rustine_net::api::Registration;
 use rustine_net::security::EventKind;
@@ -68,11 +71,25 @@ fn smtp(options: &Options) -> Result<Option<(&str, &str)>> {
     }
 }
 
+/// What a dependency may log at most, whatever `RUST_LOG` asks for: at
+/// `trace` ureq dumps the bytes it exchanges with Strava, its tokens and
+/// the application's secret among them (`docs/security.md`). The tests
+/// look for every secret they meet in a log at `trace` (`testutil.rs`).
+fn quiet() -> Targets {
+    Targets::new()
+        .with_default(LevelFilter::TRACE)
+        .with_target("ureq_proto", LevelFilter::DEBUG)
+}
+
 #[tokio::main]
 async fn serve(options: Options) -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(quiet())
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout())),
+        )
         .init();
 
     std::fs::create_dir_all(&options.data)

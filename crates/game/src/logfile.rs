@@ -18,6 +18,17 @@ const PREVIOUS: &str = "rustine.previous.log";
 /// Left behind by a panic, removed at the next start.
 const CRASH_MARK: &str = "crashed";
 
+/// What a dependency may log at most, whatever `RUST_LOG` asks for: at
+/// `trace` ureq dumps the bytes it exchanges with a server (the proof of a
+/// password, a session's token, a vault's keys), tungstenite the request
+/// that opens a ride together (its token). The log goes to the
+/// administrators with a report (`reports.rs`): no secret goes into it
+/// (`docs/security.md`).
+pub const QUIET: &[(&str, tracing::Level)] = &[
+    ("ureq_proto", tracing::Level::DEBUG),
+    ("tungstenite::handshake", tracing::Level::DEBUG),
+];
+
 /// The log file of this run, shared by the logger and the panic hook.
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
 
@@ -162,5 +173,117 @@ pub fn show(dir: &std::path::Path) {
     };
     if let Err(e) = std::process::Command::new(program).arg(dir).spawn() {
         warn!("cannot open {}: {e}", dir.display());
+    }
+}
+
+/// What `run` logs on this thread, at every level as `RUST_LOG=trace`
+/// asks, with what [`QUIET`] keeps out if `quiet` (as the game shell
+/// does), or without.
+#[cfg(test)]
+pub(crate) fn logged(quiet: bool, run: impl FnOnce()) -> String {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+
+    struct Kept(std::sync::Arc<Mutex<Vec<u8>>>);
+    impl Write for Kept {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let text = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let into = text.clone();
+    let kept_out = if quiet { QUIET } else { &[] };
+    let guard = tracing_subscriber::registry()
+        .with(
+            Targets::new()
+                .with_default(LevelFilter::TRACE)
+                .with_targets(kept_out.iter().copied()),
+        )
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || Kept(into.clone())),
+        )
+        .set_default();
+    run();
+    drop(guard);
+    String::from_utf8_lossy(&text.lock().unwrap()).into_owned()
+}
+
+#[cfg(test)]
+mod secrets {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    use rustine_net::mfa::SignIn;
+
+    use super::logged;
+    use crate::api::Client;
+
+    /// A server that answers every request with a session, its token made
+    /// up here.
+    fn answering(token: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let server = format!("http://{}", listener.local_addr().unwrap());
+        let body = format!(r#"{{"token":"{token}","username":"lea","is_admin":false}}"#);
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(&stream);
+                let mut length = 0;
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut sent = vec![0; length];
+                let _ = reader.read_exact(&mut sent);
+                let _ = write!(
+                    &stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        server
+    }
+
+    #[test]
+    fn what_the_game_and_a_server_say_never_reaches_its_log() {
+        let answered = "a-token-the-server-gave";
+        let server = answering(answered);
+        let proof = "the-proof-of-a-password";
+        let token = "a-session-token-to-send";
+        let talk = || {
+            let client = Client::new(&server);
+            let sign_in = SignIn {
+                username: "lea".into(),
+                password: String::new(),
+                proof: Some(proof.into()),
+                migrate: None,
+                device: None,
+                trusted: None,
+                client: None,
+            };
+            // What it answers is no sign-in's answer: read, all the same.
+            let _ = client.sign_in(&sign_in);
+            let _ = client.me(token);
+        };
+        // ureq dumps them at `trace`, in rows of 16 bytes.
+        let told = logged(false, talk);
+        assert!(told.contains("TRACE ureq_proto"), "{told}");
+        let told = logged(true, talk);
+        assert!(told.contains("DEBUG ureq"), "its other words stay: {told}");
+        assert!(!told.contains("ureq_proto::util"), "{told}");
+        for secret in [proof, token, answered, "-proof-", "-token-"] {
+            assert!(!told.contains(secret), "{secret} in the log: {told}");
+        }
     }
 }

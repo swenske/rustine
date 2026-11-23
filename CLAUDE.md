@@ -292,7 +292,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   stale one). Its exports take pointers into its memory: with
   `crates/godot`, the only crate where `unsafe` is allowed, on those
   exports only (the owner's choice of 2026-11-22).
-- `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. Session
+- `crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. No secret
+  is ever logged, at any level: every server of a test logs at `trace`
+  and fails on a secret it saw go by (`testutil.rs`: a field that carries
+  a new kind of secret goes into its `SECRET_FIELDS`), and what a
+  dependency dumps of the bytes it exchanges is held down whatever
+  `RUST_LOG` says (`quiet` in `main.rs`, the game's `logfile::QUIET`;
+  `docs/security.md`, "Logs"). Session
   tokens are stored as SHA-256 hashes; the first account needs the one-time
   setup code printed in the log. A password is proven, never sent, where
   the server says `sign_in` 2 (`rustine_net::proof`, `docs/security.md`):

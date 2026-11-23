@@ -318,6 +318,36 @@ what was sealed.
   works out of it; whoever runs it could keep more. The seal protects the
   samples kept from a copy of the database, not from the server itself.
 
+## Logs
+
+Neither the server's log nor the game's holds a secret: no password nor
+its proof, no token (a session's, a trusted device's, a link's, Strava's),
+no code, no key, no weight, at whatever level `RUST_LOG` asks for. Our
+own lines never say one. What dependencies say at most is held down
+whatever `RUST_LOG` asks: at `trace`, ureq dumps the bytes it exchanges
+(`ureq_proto`, `debug` at most) and tungstenite the request that opens a
+ride together (`tungstenite::handshake`, the game). The game's log matters
+the more as a report carries its end to the administrators.
+
+The tests hold it:
+
+- every server of a test (`crates/server`'s `testutil.rs`) logs at
+  `trace`, as a server with `RUST_LOG=trace` does, and keeps every secret
+  that goes by: what fields such as `password`, `proof`, `token`, `code`,
+  `secret`, `codes`, `by_password`, `envelope` or `weight_kg` hold in what
+  is sent and answered, a bearer token, a cookie, a mailed link's token,
+  Strava's tokens; after each request, and at the end of the test, none
+  may be in its log. Every journey the server's tests make is checked so,
+  the ones to come too;
+- the game's (`logfile.rs`, `presence.rs`): a sign-in, a call with a
+  session and a ride's connection, logged at `trace` as the game shell
+  logs, keep their proof and tokens out, which the same at `trace`
+  without what the game holds down lets through.
+
+The setup code is the exception, written to the server's log to be read
+there; and a server without an SMTP server writes its mails there, their
+links with them, as it says when it starts.
+
 ## Going back to an older server
 
 A server before 0.58 knows nothing of all this, and going back to one
