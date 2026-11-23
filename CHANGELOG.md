@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.59.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.58.1...v0.59.0) (2026-11-23)
+
+### Features
+
+* the account's and the administrators' pages, a menu of their sections ([c5acc20](https://gitlab.sw-servers.net/swenske/rustine/commit/c5acc20dd1ec1ac29e8dc4f6ac8f8faaa8378986)), closes [admin#feedback](https://gitlab.sw-servers.net/swenske/admin/issues/feedback)
+
+### Bug Fixes
+
+* no secret in the logs at any level, and the tests watch for them ([d1c4b94](https://gitlab.sw-servers.net/swenske/rustine/commit/d1c4b949ed9ad6b710c5ad19864267679dac9fdb))
+
 ## [0.58.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.58.0...v0.58.1) (2026-11-23)
 
 ### Bug Fixes
