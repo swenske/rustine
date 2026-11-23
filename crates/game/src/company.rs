@@ -645,6 +645,13 @@ mod tests {
         let mut session = RideSession::start(Rider::default(), None, Some(&route), 0.0);
         let mut company = Company::new(&route, &[], &session);
         assert!(company.is_empty());
+        // A ghost waits for the rider to set off, as the ride's clock does.
+        company.add_ghost(made_up_ghost("Tom", 200, route.length));
+        ride(&mut company, &mut session, &route, 0.0, 10);
+        assert_eq!(company.on_road(&route, session.motion.elapsed_s)[0].d, 0.0);
+        company.ghosts.clear();
+        // Set off: its clock runs, whatever the legs do after.
+        session.started = true;
         // A lap in 200 s, at a steady speed.
         company.add_ghost(made_up_ghost("Léa", 200, route.length));
         assert_eq!(company.members()[0].name, "Léa · fantôme");
@@ -679,6 +686,7 @@ mod tests {
     fn a_ghost_starts_again_from_the_start_of_a_road_with_ends() {
         let route = crate::route::tests::village();
         let mut session = RideSession::start(Rider::default(), None, Some(&route), 0.0);
+        session.started = true;
         let mut company = Company::new(&route, &[], &session);
         company.add_ghost(made_up_ghost("Tom", 100, route.length));
         ride(&mut company, &mut session, &route, 0.0, 110);

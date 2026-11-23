@@ -107,6 +107,9 @@ pub struct RideSession {
     pub drink: f32,
     pub worked_j: f32,
     pub drinks: u32,
+    /// Whether the rider has set off: the ride's clock stands still until
+    /// the first pedal stroke (or the bike rolls, from a warm-up's laps).
+    pub started: bool,
 }
 
 /// A rider drinks every so much work, joules: about every four kilometres
@@ -146,6 +149,7 @@ impl Default for RideSession {
             drink: 0.0,
             worked_j: 0.0,
             drinks: 0,
+            started: false,
         }
     }
 }
@@ -319,8 +323,14 @@ impl RideSession {
             }
             self.grade = grade;
             self.surface = surface;
+            self.started |= power > 0.0 || cadence > 0.0 || self.motion.speed_mps > 0.1;
             self.motion
                 .step_braking(&rider, power, grade, input.brake, dt);
+            // Waiting on the line is not riding: the clock starts with the
+            // first pedal stroke.
+            if !self.started && dt > 0.0 {
+                self.motion.elapsed_s -= f64::from(dt);
+            }
             // The end of a road that is not a loop: back to its start, in
             // the dark. What was ridden still counts.
             let left = route
@@ -774,6 +784,32 @@ mod tests {
             line.join(",")
         );
         Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn the_clock_starts_with_the_first_pedal_stroke() {
+        let route = crate::route::tests::village();
+        let mut session = RideSession::start(Rider::default(), None, Some(&route), 0.0);
+        let still = Input::default();
+        for _ in 0..100 {
+            session.step(&still, Some(&route), true, 0.1);
+        }
+        assert_eq!(session.motion.elapsed_s, 0.0, "waiting on the line");
+        assert!(!session.started);
+        let pedalling = Input {
+            trainer: Some((200.0, 90.0)),
+            ..Input::default()
+        };
+        for _ in 0..20 {
+            session.step(&pedalling, Some(&route), true, 0.1);
+        }
+        assert!(session.started);
+        assert!((session.motion.elapsed_s - 2.0).abs() < 1e-6);
+        // Stopped later, the clock goes on: the ride is under way.
+        for _ in 0..10 {
+            session.step(&still, Some(&route), true, 0.1);
+        }
+        assert!((session.motion.elapsed_s - 3.0).abs() < 1e-6);
     }
 
     #[test]
