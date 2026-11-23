@@ -1,3 +1,4 @@
 🚴 Pacers at 1.5, 2, 2.5, 3, 3.5 or 4 W/kg set off with you from the line and ride at that power all along the route, easing off down the hills: choose them on the route's page, under the warm-up.
 🏆 Every best time of a route can be raced as a ghost: tick the one you want to beat, yours, the leader's or a friend's, and it rides its lap again with you, second by second, see-through and in its colours.
 🏆 Souvenirs, new achievements: a ride under a rainbow, a shooting star, lightning, falling snow, ten minutes of dark night. Your game notes them on the way and tells them with the ride; they have a place of their own on your achievements page.
+🔧 Fixed: the website's "My account" page showed its menu before logging in.

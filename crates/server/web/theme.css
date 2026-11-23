@@ -211,8 +211,9 @@ li {
   overflow-wrap: anywhere;
 }
 
+/* Above any `display` a class gives: what is hidden stays hidden. */
 [hidden] {
-  display: none;
+  display: none !important;
 }
 
 /* Forms */
