@@ -1,4 +1,1 @@
-🚴 Des meneurs à 1,5, 2, 2,5, 3, 3,5 ou 4 W/kg partent avec toi sur la ligne et roulent à cette puissance tout le long du parcours, en levant le pied dans les descentes : choisis-les sur la page du parcours, sous l'échauffement.
-🏆 Chaque meilleur temps d'un parcours se court en fantôme : coche celui que tu veux battre, le tien, celui du premier ou d'un ami, et il refait son tour avec toi, seconde par seconde, translucide et à ses couleurs.
-🏆 Les souvenirs, de nouveaux hauts faits : une sortie sous un arc-en-ciel, une étoile filante, la foudre, la neige qui tombe, dix minutes de nuit noire. Ton jeu les note en route et les dit avec la sortie ; ils ont leur place à part sur ta page de hauts faits.
-🔧 Corrigé : la page « Mon compte » du site montrait son menu avant qu'on se connecte.
+🔧 Corrigé : les souvenirs des sorties chiffrées n'arrivaient pas au serveur ; ceux de tes prochaines sorties comptent.

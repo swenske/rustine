@@ -394,7 +394,6 @@ impl Errand {
             });
             let ride = match sealed {
                 Some(sealed) => &NewActivity {
-                    souvenirs: Vec::new(),
                     sealed: Some(sealed),
                     ..ride.clone()
                 },
