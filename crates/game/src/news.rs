@@ -83,9 +83,16 @@ pub const BOTTLE: New = New {
     tab: None,
 };
 
+/// The sound, and its page of the settings (0.61).
+pub const SOUND: New = New {
+    key: "sound",
+    screen: Screen::Settings,
+    tab: Some(Tab::Sound),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 9] = [
+pub const NEWS: [New; 10] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -95,6 +102,7 @@ pub const NEWS: [New; 9] = [
     GPU,
     FITNESS,
     BOTTLE,
+    SOUND,
 ];
 
 /// Whether the player has not seen it yet.
@@ -169,6 +177,10 @@ mod tests {
         assert!(is_new(&config, BRAKES));
         assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Trainer)));
         assert!(!on_page(&config, Tab::Trainer));
+        // The sound, on its own page.
+        assert!(on_page(&config, Tab::Sound));
+        assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Sound)));
+        assert!(!on_page(&config, Tab::Sound));
         // What the game may tell is still new there, unless the server
         // has no such page; seen, nothing is.
         assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Privacy));

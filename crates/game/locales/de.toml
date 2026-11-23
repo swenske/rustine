@@ -203,6 +203,7 @@ subtitle = "Wohin deine Fahrten gehen und was sie verraten."
 tab_rides = "Fahrten"
 tab_video = "Video"
 tab_trainer = "Rollentrainer"
+tab_sound = "Ton"
 tab_privacy = "Datenschutz"
 failed = "Der Server konnte deine Einstellungen nicht liefern."
 strava_none = "Dieser Server hat keine Anwendung bei Strava. Eine Fahrt lässt sich dort von Hand importieren, mit ihrer .fit-Datei."
@@ -526,6 +527,15 @@ update_required = "Dafür braucht es eine neuere Version des Spiels."
 wrong_code = "Dieser Code stimmt nicht, oder er wurde schon benutzt."
 mfa_required = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst auf der Website."
 invalid_token = "Diese Anfrage ist abgelaufen: Fang noch einmal an."
+
+[sound]
+subtitle = "Was du beim Fahren hörst, und wie laut."
+on = "Töne abspielen"
+volume = "Gesamtlautstärke"
+bike = "Das Rad"
+bike_hint = "Der Fahrtwind, die Reifen auf Asphalt, Steinen oder Erde, der Freilauf, wenn du aufhörst zu treten, die Kette."
+world = "Die Welt"
+world_hint = "Der Regen, der Donner nach dem Blitz, die Luft des Ortes und das Echo in Tunneln."
 
 [trainer]
 subtitle = "Der Widerstand deines Rollentrainers und seine virtuellen Gänge."

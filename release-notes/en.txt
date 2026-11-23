@@ -1,2 +1,1 @@
-While a route gets ready, the game shows its poster (or draws one), and a thin orange line says how far it has got.
-On the website's home page, what all the members have ridden together: the kilometres, the climbing and the hours in the saddle.
+The game has sound: the wind of your speed, the tyres on the road, the freewheel when you stop pedalling, the rain, the thunder after the flash and the echo of tunnels. Adjust it, or turn it off, on the Sound tab of the settings.

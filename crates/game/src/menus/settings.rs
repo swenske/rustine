@@ -41,6 +41,8 @@ pub enum Tab {
     Trainer,
     /// What the game may tell the server (`privacy.rs`).
     Privacy,
+    /// The sound.
+    Sound,
 }
 
 /// What this screen knows.
@@ -184,6 +186,12 @@ pub enum Change {
     Difficulty(u8),
     /// Whether the paddles brake.
     Brakes(bool),
+    /// The sound on or off, and how loud: everything, the bike, the world
+    /// (percent).
+    SoundOn(bool),
+    Volume(u8),
+    BikeVolume(u8),
+    WorldVolume(u8),
 }
 
 impl Change {
@@ -210,6 +218,10 @@ impl Change {
             Self::Resistance(on) => config.trainer.resistance = on,
             Self::Difficulty(pct) => config.trainer.difficulty_pct = pct.min(100),
             Self::Brakes(on) => config.trainer.brakes = on,
+            Self::SoundOn(on) => config.sound.on = on,
+            Self::Volume(pct) => config.sound.volume_pct = pct.min(100),
+            Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
+            Self::WorldVolume(pct) => config.sound.world_pct = pct.min(100),
         }
     }
 
@@ -226,6 +238,10 @@ impl Change {
                 | Self::Resistance(_)
                 | Self::Difficulty(_)
                 | Self::Brakes(_)
+                | Self::SoundOn(_)
+                | Self::Volume(_)
+                | Self::BikeVolume(_)
+                | Self::WorldVolume(_)
         )
     }
 }

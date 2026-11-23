@@ -1,2 +1,1 @@
-Während eine Strecke vorbereitet wird, zeigt das Spiel ihr Plakat (oder zeichnet eines), und eine dünne orange Linie zeigt, wie weit es ist.
-Auf der Startseite der Website, was alle Mitglieder zusammen gefahren sind: die Kilometer, die Höhenmeter und die Stunden im Sattel.
+Das Spiel hat Ton: der Fahrtwind, die Reifen auf der Straße, der Freilauf, wenn du aufhörst zu treten, der Regen, der Donner nach dem Blitz und das Echo in Tunneln. Er lässt sich im Reiter Ton der Einstellungen regeln oder ausschalten.

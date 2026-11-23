@@ -1281,12 +1281,12 @@ impl Menus {
                 self.tried_from = Some(Screen::Connect);
                 self.screen = Screen::Routes;
             }
-            "video" | "trainer" => {
+            "video" | "trainer" | "sound" => {
                 // As from the foot of the first screen: no account.
-                self.settings.tab = if screen == "video" {
-                    settings::Tab::Video
-                } else {
-                    settings::Tab::Trainer
+                self.settings.tab = match screen {
+                    "video" => settings::Tab::Video,
+                    "trainer" => settings::Tab::Trainer,
+                    _ => settings::Tab::Sound,
                 };
                 self.settings.back = Some(Screen::Connect);
                 self.screen = Screen::Settings;

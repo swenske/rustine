@@ -1,2 +1,3 @@
-🗺️ Pendant qu'un parcours se prépare, le jeu montre son affiche de la série « Les parcours de Rustine », en grand, et une fine ligne orange au-dessus du cartouche dit où il en est. Un parcours sans affiche a celle que le jeu dessine : son nom, son tracé vu du ciel et son profil.
-📊 Sur l'accueil du site, ce que tous les membres ont roulé ensemble : les kilomètres, les mètres de dénivelé et les heures en selle, avec ce qu'ils représentent (tant de fois le Tour de France, tant de fois l'Everest).
+🚴 Le jeu a du son : le vent qui forcit avec ta vitesse, les pneus sur l'asphalte, les pierres ou la terre, la roue libre qui cliquette dès que tu arrêtes de pédaler, la chaîne quand tu pédales.
+🚴 Et le monde autour : la pluie, le tonnerre qui gronde après l'éclair, d'autant plus tard que la foudre est tombée loin, l'air du lieu, et l'écho dans les tunnels.
+⚙️ Un onglet Son dans les paramètres : le volume général, celui du vélo et celui du monde, ou pas de son du tout.

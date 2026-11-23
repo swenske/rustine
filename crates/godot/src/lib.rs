@@ -29,6 +29,7 @@ mod photo;
 mod rider;
 mod sky;
 mod smoke;
+mod sound;
 mod start;
 mod together;
 mod traffic;

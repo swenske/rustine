@@ -187,6 +187,10 @@ pub struct RustineGame {
     /// How far into a tunnel the camera is, as eyes take it: 0 outside, 1
     /// well inside (`tunnel::under`, eased).
     tunnel_dark: f32,
+    /// The sound, and the seconds since lightning last flashed (a strike
+    /// flashes up to three times: it thunders once).
+    sound: Option<crate::sound::Sound>,
+    since_flash_s: f32,
     /// What the cars' lamps glow with.
     car_lamps: Option<[(Gd<StandardMaterial3D>, f32); 2]>,
     /// Seconds since the light and the sky were last made the hour's.
@@ -323,6 +327,8 @@ impl INode3D for RustineGame {
             ride_look: Look::default(),
             fallen: 0.0,
             tunnel_dark: 0.0,
+            sound: None,
+            since_flash_s: f32::MAX,
             car_lamps: None,
             since_painted: 0.0,
             devices: Devices::default(),
@@ -402,6 +408,10 @@ impl INode3D for RustineGame {
         let life = Life::velodrome(&models);
         self.base_mut().add_child(&drawn.root);
         self.base_mut().add_child(&life.root);
+        let mut sound = crate::sound::Sound::new();
+        self.base_mut().add_child(&sound.node());
+        sound.start();
+        self.sound = Some(sound);
         self.velodrome = Some((drawn, life));
         self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
         // The rain: streaks in a box around the camera, two boxes high,
@@ -1312,6 +1322,31 @@ impl INode3D for RustineGame {
         };
         if let Some(light) = &mut self.light {
             light.flash(shine);
+        }
+        // What is heard: the bike in a ride, the world always, nothing
+        // while the world stands still or a route gets ready.
+        let struck = match bolt {
+            Some(bolt) if shine > 0.0 && self.since_flash_s > 1.0 => Some(bolt.far_m),
+            _ => None,
+        };
+        self.since_flash_s = if shine > 0.0 {
+            0.0
+        } else {
+            self.since_flash_s + dt
+        };
+        if let Some(sound) = &mut self.sound {
+            let heard = rustine_game::sound::Heard {
+                running: world_dt > 0.0 && self.menus.screen != Screen::Loading,
+                on_bike: riding,
+                speed_mps: self.session.motion.speed_mps,
+                pedalling: self.session.cadence_rpm > 1.0 && self.session.power_w > 5.0,
+                cadence_rpm: self.session.cadence_rpm,
+                surface: self.session.surface,
+                rain: conditions.rain,
+                sheltered: self.tunnel_dark,
+                struck,
+            };
+            sound.frame(heard, self.config.sound.levels(), dt);
         }
         for (shape, node) in self.bolts.iter_mut().enumerate() {
             let shown = shine > 0.0 && bolt.is_some_and(|bolt| bolt.shape as usize == shape);

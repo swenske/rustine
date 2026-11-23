@@ -1,2 +1,3 @@
-🗺️ Während eine Strecke vorbereitet wird, zeigt das Spiel ihr Plakat aus der Reihe „Die Strecken von Rustine“, groß, und eine dünne orange Linie über seinem Band zeigt, wie weit es ist. Eine Strecke ohne Plakat bekommt eines, das das Spiel zeichnet: ihren Namen, ihren Verlauf von oben und ihr Profil.
-📊 Auf der Startseite der Website, was alle Mitglieder zusammen gefahren sind: die Kilometer, die Höhenmeter und die Stunden im Sattel, mit dem, was sie ausmachen (so oft die Tour de France, so oft der Everest).
+🚴 Das Spiel hat Ton: der Fahrtwind, der mit deiner Geschwindigkeit zunimmt, die Reifen auf Asphalt, Steinen oder Erde, der Freilauf, der tickt, sobald du aufhörst zu treten, die Kette, wenn du trittst.
+🚴 Und die Welt ringsum: der Regen, der Donner, der nach dem Blitz grollt, umso später, je weiter er einschlug, die Luft des Ortes und das Echo in Tunneln.
+⚙️ Ein Reiter Ton in den Einstellungen: die Gesamtlautstärke, die des Rads und die der Welt, oder gar kein Ton.

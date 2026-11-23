@@ -234,6 +234,47 @@ impl Default for Trainer {
     }
 }
 
+/// What the game sounds like (`sound.rs`), kept on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sound {
+    /// Sounds at all: on at first; off, nothing is heard.
+    pub on: bool,
+    /// How loud, percent: everything, then the bike (the wind, the tyres,
+    /// the freewheel, the chain) and the world (the rain, the thunder,
+    /// the air) within it.
+    pub volume_pct: u8,
+    pub bike_pct: u8,
+    pub world_pct: u8,
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self {
+            on: true,
+            volume_pct: 80,
+            bike_pct: 100,
+            world_pct: 100,
+        }
+    }
+}
+
+impl Sound {
+    /// How loud the mix is to be: nothing when off; the whole by the
+    /// square of its share, as ears hear a slider.
+    pub fn levels(self) -> crate::sound::Levels {
+        if !self.on {
+            return crate::sound::Levels::OFF;
+        }
+        let share = |pct: u8| f32::from(pct.min(100)) / 100.0;
+        crate::sound::Levels {
+            general: share(self.volume_pct).powi(2),
+            bike: share(self.bike_pct),
+            world: share(self.world_pct),
+        }
+    }
+}
+
 /// A warm-up on the velodrome before a route, kept on this computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -307,6 +348,9 @@ pub struct Config {
     /// The warm-up before a route.
     #[serde(default)]
     pub warm_up: WarmUp,
+    /// The sound.
+    #[serde(default)]
+    pub sound: Sound,
     /// What the player has seen of what is new (`news.rs`). Absent, a
     /// file of an older game: nothing seen, what came since is new; a
     /// first start has seen everything (`Config::first_start`).
@@ -518,6 +562,18 @@ mod tests {
         // One a newer game knows and this one does not: the date's.
         let newer: Config = serde_json::from_str(r#"{"ambiance":{"season":"monsoon"}}"#).unwrap();
         assert_eq!(newer.ambiance.season, SeasonChoice::Today);
+    }
+
+    #[test]
+    fn a_file_from_before_the_sound_has_a_first_starts() {
+        let config: Config = serde_json::from_str(r#"{"trainer":{"brakes":false}}"#).unwrap();
+        assert_eq!(config.sound, Sound::default());
+        assert!(config.sound.on && config.sound.levels().general > 0.5);
+        let off: Config = serde_json::from_str(r#"{"sound":{"on":false}}"#).unwrap();
+        assert_eq!(off.sound.levels(), crate::sound::Levels::OFF);
+        assert_eq!(off.sound.world_pct, 100);
+        let half: Config = serde_json::from_str(r#"{"sound":{"volume_pct":50}}"#).unwrap();
+        assert_eq!(half.sound.levels().general, 0.25);
     }
 
     #[test]

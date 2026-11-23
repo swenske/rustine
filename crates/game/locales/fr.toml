@@ -204,6 +204,7 @@ subtitle = "Où vont tes sorties, et ce qu'elles disent."
 tab_rides = "Sorties"
 tab_video = "Vidéo"
 tab_trainer = "Home-trainer"
+tab_sound = "Son"
 tab_privacy = "Confidentialité"
 failed = "Le serveur n'a pas pu donner tes réglages."
 strava_none = "Ce serveur n'a pas d'application chez Strava. Une sortie s'y importe à la main, avec son fichier .fit."
@@ -527,6 +528,15 @@ update_required = "Il faut une version plus récente du jeu pour cela."
 wrong_code = "Ce code n'est pas le bon, ou il a déjà servi."
 mfa_required = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur le site."
 invalid_token = "Cette demande a expiré : recommence."
+
+[sound]
+subtitle = "Ce que tu entends en roulant, et à quel volume."
+on = "Jouer les sons"
+volume = "Volume général"
+bike = "Le vélo"
+bike_hint = "Le vent de ta vitesse, les pneus sur l'asphalte, les pierres ou la terre, la roue libre quand tu arrêtes de pédaler, la chaîne."
+world = "Le monde"
+world_hint = "La pluie, le tonnerre après l'éclair, l'air du lieu, et l'écho dans les tunnels."
 
 [trainer]
 subtitle = "La résistance de ton home-trainer, et ses vitesses virtuelles."

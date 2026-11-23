@@ -737,6 +737,20 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   fire is lit (most in winter, some in spring and autumn, none in
   summer), the nearest ten drawn as plumes that drift with the ride's
   wind (`crates/godot`'s `smoke.rs`, Godot's particles).
+  `sound.rs` is what the game sounds like, made as it plays (no file
+  yet; CC0 recordings are welcome, the owner's choice of 2026-11-23):
+  the wind of the rider's speed, the tyres on what the road is made of,
+  the freewheel's clicks when the legs stop (36 a turn of the wheel),
+  the chain's beat when they turn; the rain (none in a tunnel), the
+  thunder of a strike as many seconds after its flash as it was far at
+  the speed of sound, the air of the place, the echo of a tunnel; a
+  frame says what is heard (`Heard`), the mix follows it smoothly, and
+  the settings' Sound page says how loud (`config::Sound`: everything,
+  the bike, the world, or off: then nothing at all), silent while the
+  world stands still or a route gets ready. `crates/godot`'s `sound.rs`
+  pushes it into a stream as little ahead as the frames allow.
+  `SOUND_SAMPLES=dir cargo test -p rustine-game samples_to_listen_to --
+  --ignored` writes what it sounds like as WAV files.
   `undergrowth.rs` is what lies and grows on the ground by the road, as
   the season has it: boulders (where the ground is rock or steep, in the
   scrub, now and then in the woods, mossy there, and the grass), flowers

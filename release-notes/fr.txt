@@ -1,2 +1,1 @@
-Pendant qu'un parcours se prépare, le jeu montre son affiche (ou en dessine une), et une fine ligne orange dit où il en est.
-Sur l'accueil du site, ce que tous les membres ont roulé ensemble : les kilomètres, le dénivelé et les heures en selle.
+Le jeu a du son : le vent de ta vitesse, les pneus selon la route, la roue libre quand tu arrêtes de pédaler, la pluie, le tonnerre après l'éclair et l'écho des tunnels. Il se règle, ou se coupe, dans l'onglet Son des paramètres.

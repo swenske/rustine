@@ -203,6 +203,7 @@ subtitle = "Where your rides go, and what they say."
 tab_rides = "Rides"
 tab_video = "Video"
 tab_trainer = "Trainer"
+tab_sound = "Sound"
 tab_privacy = "Privacy"
 failed = "The server could not give your settings."
 strava_none = "This server has no application at Strava. A ride is imported there by hand, with its .fit file."
@@ -526,6 +527,15 @@ update_required = "This needs a newer version of the game."
 wrong_code = "That code is not the right one, or it was already used."
 mfa_required = "This server requires two-step verification: turn it on on the website first."
 invalid_token = "This request expired: start again."
+
+[sound]
+subtitle = "What you hear as you ride, and how loud."
+on = "Play sounds"
+volume = "Main volume"
+bike = "The bike"
+bike_hint = "The wind of your speed, the tyres on asphalt, stones or earth, the freewheel when you stop pedalling, the chain."
+world = "The world"
+world_hint = "The rain, the thunder after the flash, the air of the place, and the echo in tunnels."
 
 [trainer]
 subtitle = "Your trainer's resistance, and its virtual gears."

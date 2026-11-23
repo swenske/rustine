@@ -125,7 +125,39 @@ fn subtitle(context: &Context) -> &'static str {
         Tab::Video => t("video.subtitle"),
         Tab::Trainer => t("trainer.subtitle"),
         Tab::Privacy => t("privacy.subtitle"),
+        Tab::Sound => t("sound.subtitle"),
     }
+}
+
+/// A slider of a percentage, and what it says beside it, which follows it
+/// at once: the page is not built again while it moves.
+fn percent(
+    value: u8,
+    enabled: bool,
+    actions: &Actions,
+    key: &str,
+    change: fn(u8) -> Change,
+) -> Gd<godot::classes::HBoxContainer> {
+    let mut r = row();
+    let mut slider = HSlider::new_alloc();
+    slider.set_min(0.0);
+    slider.set_max(100.0);
+    slider.set_step(1.0);
+    slider.set_value_no_signal(f64::from(value));
+    slider.set_editable(enabled);
+    slider.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let mut said = word(&format!("{value} %"), 18, TEXT);
+    said.set_custom_minimum_size(Vector2::new(60.0, 0.0));
+    let mut follows = said.clone();
+    let moved = actions.clone();
+    slider.signals().value_changed().connect(move |value: f64| {
+        let pct = value.round() as u8;
+        follows.set_text(&format!("{pct} %"));
+        moved.borrow_mut().push(Action::Change(change(pct)));
+    });
+    r.add_child(&keyed(slider, key));
+    r.add_child(&said);
+    r
 }
 
 /// What a kind of what the game may tell is called.
@@ -179,6 +211,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         (Tab::Rides, t("settings.tab_rides")),
         (Tab::Video, t("settings.tab_video")),
         (Tab::Trainer, t("settings.tab_trainer")),
+        (Tab::Sound, t("settings.tab_sound")),
         (Tab::Privacy, t("settings.tab_privacy")),
     ] {
         if (page == Tab::Rides && !rides) || (page == Tab::Privacy && !privacy) {
@@ -428,6 +461,49 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             if context.devices.gears() {
                 muted(b, t("trainer.gears_hint"));
             }
+        }
+        Tab::Sound => {
+            let sound = &config.sound;
+            let mut r = row();
+            r.add_child(&tick(
+                t("sound.on"),
+                sound.on,
+                true,
+                actions,
+                Change::SoundOn,
+            ));
+            if news::is_new(config, news::SOUND) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
+            title(b, t("sound.volume"));
+            b.add_child(&percent(
+                sound.volume_pct,
+                sound.on,
+                actions,
+                "volume",
+                Change::Volume,
+            ));
+            title(b, t("sound.bike"));
+            b.add_child(&percent(
+                sound.bike_pct,
+                sound.on,
+                actions,
+                "bike_volume",
+                Change::BikeVolume,
+            ));
+            muted(b, t("sound.bike_hint"));
+            title(b, t("sound.world"));
+            b.add_child(&percent(
+                sound.world_pct,
+                sound.on,
+                actions,
+                "world_volume",
+                Change::WorldVolume,
+            ));
+            muted(b, t("sound.world_hint"));
         }
         Tab::Privacy => {
             muted(b, &tr!("privacy.intro", instance = m.server_name()));

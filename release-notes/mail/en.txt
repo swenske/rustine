@@ -1,2 +1,3 @@
-🗺️ While a route gets ready, the game shows its poster from the series “The routes of Rustine”, large, and a thin orange line above its band says how far it has got. A route without a poster has the one the game draws: its name, its line seen from above and its profile.
-📊 On the website's home page, what all the members have ridden together: the kilometres, the metres of climbing and the hours in the saddle, with what they amount to (so many times the Tour de France, so many times Everest).
+🚴 The game has sound: the wind that rises with your speed, the tyres on asphalt, stones or earth, the freewheel that ticks as soon as you stop pedalling, the chain as you pedal.
+🚴 And the world around: the rain, the thunder rumbling after the flash, the later the farther the lightning struck, the air of the place, and the echo in tunnels.
+⚙️ A Sound tab in the settings: the main volume, the bike's and the world's, or no sound at all.
