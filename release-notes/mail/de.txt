@@ -1,2 +1,3 @@
+🏆 Jeder Anstieg einer Strecke wird gestoppt: unter den Bestzeiten der Schnellste jedes Anstiegs über 90 Tage, und deine Zeit daneben. Sein Name steht groß auf der Straße vor dem Gipfel, „HOPP …“, wie bei der Tour.
 🔧 Behoben: Beim gemeinsamen Fahren sah man die anderen nach einer Weile mit einem Fuß am Boden und stillen Beinen weiterrollen.
 🔧 Behoben: Die Erinnerungen verschlüsselter Fahrten kamen nicht beim Server an; die deiner nächsten Fahrten zählen.

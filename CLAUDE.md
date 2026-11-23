@@ -407,7 +407,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`GET /routes/ghost`; older rides traced by the hourly housekeeping,
   `trace_old_laps`; of one kept sealed, the game that opens it says how
   its lap went, `PUT /activities/{id}/lap`, taken only where it is the
-  lap the board knows), for every member to see (`api/routes.rs`' `board`: each active rider's
+  lap the board knows); and each rider's best up each climb of the
+  route, as the games find them (`NewActivity::climbs`, `poi::climb_spans`,
+  timed by the server from the samples, `Samples::best_climb_s`, the same
+  rule as a lap; `climb_times`, `Board::climbs`), the fastest over 90
+  days with their name painted on the road before the top (`painted.rs`,
+  `crates/godot`'s `painted.rs`; `--painted NAME` shows it), for every
+  member to see (`api/routes.rs`' `board`: each active rider's
   best over 90 days and since the beginning, and the stars riders gave
   it, shown only as their average; a route is its room there, the
   digest riding together names it by, shared or not, whole journeys in

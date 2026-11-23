@@ -131,11 +131,17 @@ velodrome_detail = "{lap} m track"
 none = "No route on this computer: a route is a file to put in the routes folder."
 open_folder = "Open the routes folder"
 fetching = "Routes from the server: {done} of {total} downloaded…"
+climbers = "Best climbers · 90 days"
+climb_span = "km {from} → {to}"
+climb_mine = "you: {time}"
 pacers = "Pacers"
 pacers_unit = "W/kg"
 pacers_hint = "They set off with you and ride at that power, for you alone."
 ghost = "ghost"
 ghost_hint = "A ghost rides that lap again with you, second by second: tick a time to race it."
+
+[climbs]
+painted = "GO {name}"
 
 [company]
 pacer = "{wkg} W/kg"

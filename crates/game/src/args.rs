@@ -102,6 +102,10 @@ pub struct Args {
     /// in this many seconds at a steady speed.
     #[arg(long, hide = true)]
     pub ghost_s: Option<u32>,
+    /// With --demo and --route: this name painted before the top of every
+    /// climb, as if it were the fastest up each.
+    #[arg(long, hide = true)]
+    pub painted: Option<String>,
     /// Moves made as if with the Ride's buttons, one every 0.8 s from the
     /// fifth second on (`up`, `down`, `left`, `right`, `a`, `b`, `prev`,
     /// `next`): the menus driven from the bike, without one.

@@ -24,6 +24,7 @@ fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source
     let count = seconds as usize;
     NewActivity {
         souvenirs: Vec::new(),
+        climbs: Vec::new(),
         sealed: None,
         id: format!("{id:032x}"),
         started_at,
@@ -198,6 +199,7 @@ async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
     // length; some three laps at `dm_per_s`.
     let older = |id: u32, dm_per_s: u32, source: Source| NewActivity {
         souvenirs: Vec::new(),
+        climbs: Vec::new(),
         sealed: None,
         title: village.name.clone(),
         route: Some(village.name.clone()),
@@ -504,4 +506,52 @@ async fn a_best_lap_is_a_ghost_to_ride_against() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "traced already");
+}
+
+#[tokio::test]
+async fn the_climbs_of_a_route_have_their_fastest() {
+    use rustine_net::activity::Climb;
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let now = db::now();
+    let climb = Climb {
+        from_m: 500,
+        to_m: 1500,
+    };
+    // As the games found them: one the route cannot have is let go.
+    let climbing = |id, dm_per_s, source| {
+        let mut ride = lapping(id, now - 3600, dm_per_s, 600, source);
+        ride.climbs = vec![
+            climb,
+            Climb {
+                from_m: 1500,
+                to_m: 4000,
+            },
+        ];
+        ride
+    };
+    server
+        .keep_lapping(&lea, climbing(1, 100, Source::Trainer))
+        .await;
+    server
+        .keep_lapping(&tom, climbing(2, 80, Source::Trainer))
+        .await;
+    // On the keys, faster than anyone: no time.
+    server
+        .keep_lapping(&tom, climbing(3, 300, Source::Keyboard))
+        .await;
+    let board = server.board(&tom).await;
+    assert_eq!(board.climbs.len(), 1);
+    let up = &board.climbs[0];
+    assert_eq!(up.climb, climb);
+    assert_eq!(
+        (up.leader.rider.username.as_str(), up.leader.time_s),
+        ("lea", 100)
+    );
+    let mine = up.mine.as_ref().unwrap();
+    assert_eq!((mine.rank, mine.time_s), (2, 125));
+    let board = server.board(&lea).await;
+    assert_eq!(board.climbs[0].mine.as_ref().unwrap().rank, 1);
 }

@@ -25,7 +25,8 @@
 //!
 //! A time is a rider's fastest whole lap of a ride on a trainer
 //! ([`crate::activity::Samples::best_lap_s`]), shown to every member with
-//! their name; stars only ever as their average.
+//! their name; stars only ever as their average. A route's climbs, as the
+//! games that ride it find them, have their times too ([`ClimbBoard`]).
 //!
 //! How a time's lap went, second by second, is a ghost a member may ride
 //! against ([`Ghost`]: where it was along the route, nothing else of the
@@ -259,6 +260,20 @@ pub struct Board {
     pub mine_ever: Option<Time>,
     #[serde(default)]
     pub rating: Rating,
+    /// Its climbs' best times over the last [`RECENT_DAYS`], the fastest
+    /// rider's and the player's own, along the road.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub climbs: Vec<ClimbBoard>,
+}
+
+/// A climb of a route and who went up it fastest
+/// ([`crate::activity::Samples::best_climb_s`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClimbBoard {
+    pub climb: crate::activity::Climb,
+    pub leader: Time,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine: Option<Time>,
 }
 
 /// A rider's fastest lap of a route as it went, to ride against: their

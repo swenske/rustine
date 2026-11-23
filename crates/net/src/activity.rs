@@ -290,6 +290,62 @@ impl Samples {
         )
     }
 
+    /// The fastest the ride went up `climb` of a route `length_m` long,
+    /// seconds: from the moment the distance ridden passed its foot (laps
+    /// of the route add up) to the moment it passed its top, on the
+    /// trainer following the grade as a lap must ([`MIN_GRADE_PCT`]).
+    /// None where it never went up it whole.
+    pub fn best_climb_s(&self, length_m: u32, climb: Climb) -> Option<u32> {
+        if length_m < MIN_LAP_M || !climb.fits(length_m) {
+            return None;
+        }
+        let lap_dm = f64::from(length_m) * 10.0;
+        let ridden = f64::from(*self.distance_dm.last()?);
+        let (foot, top) = (f64::from(climb.from_m) * 10.0, f64::from(climb.to_m) * 10.0);
+        let mut best: Option<f64> = None;
+        let mut lap = 0.0;
+        while lap * lap_dm + top <= ridden {
+            let from = self.time_at(lap * lap_dm + foot);
+            let to = self.time_at(lap * lap_dm + top);
+            if let (Some(from), Some(to)) = (from, to)
+                && self.followed(from, to)
+            {
+                best = Some(best.map_or(to - from, |b| b.min(to - from)));
+            }
+            lap += 1.0;
+        }
+        best.map(|s| s.round().max(1.0) as u32)
+    }
+
+    /// When the distance ridden reached `dm` decimetres, seconds, between
+    /// the two seconds around it (none before the first, as
+    /// [`Samples::best_lap_s`] counts).
+    fn time_at(&self, dm: f64) -> Option<f64> {
+        let k = self.distance_dm.partition_point(|d| f64::from(*d) < dm);
+        let after = f64::from(*self.distance_dm.get(k)?);
+        let before = k
+            .checked_sub(1)
+            .map_or(0.0, |b| f64::from(self.distance_dm[b]));
+        let share = if after > before {
+            (dm - before) / (after - before)
+        } else {
+            1.0
+        };
+        Some(k as f64 - 1.0 + share)
+    }
+
+    /// Whether the trainer followed the grade as much as a time asks from
+    /// the second before `from` to the one after `to` (when the ride says).
+    fn followed(&self, from: f64, to: f64) -> bool {
+        let last = self.grade_pct.len().saturating_sub(1);
+        let from = (from.floor().max(0.0) as usize).min(last);
+        let to = (to.ceil().max(0.0) as usize).min(last);
+        self.grade_pct.is_empty()
+            || self.grade_pct[from..=to]
+                .iter()
+                .all(|pct| *pct >= MIN_GRADE_PCT)
+    }
+
     /// Decimetres ridden `t` seconds into the ride, between the seconds
     /// around it: none a second before the first, as many as the last
     /// after it.
@@ -339,19 +395,10 @@ impl Samples {
         }
         // The seconds a lap took in, from the one before its start to the
         // one after its end, followed the grade as much as they must.
-        let followed = |from: f64, to: f64| {
-            let last = self.grade_pct.len().saturating_sub(1);
-            let from = (from.floor().max(0.0) as usize).min(last);
-            let to = (to.ceil().max(0.0) as usize).min(last);
-            self.grade_pct.is_empty()
-                || self.grade_pct[from..=to]
-                    .iter()
-                    .all(|pct| *pct >= MIN_GRADE_PCT)
-        };
         lines
             .windows(2)
             .enumerate()
-            .filter(|(_, pair)| followed(pair[0], pair[1]))
+            .filter(|(_, pair)| self.followed(pair[0], pair[1]))
             .min_by(|(_, a), (_, b)| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
             .map(|(lap, pair)| (lap as f64 * lap_dm, pair[0], pair[1]))
     }
@@ -422,6 +469,30 @@ pub struct NewActivity {
     /// game says, once each ([`Souvenir`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub souvenirs: Vec<Souvenir>,
+    /// The climbs of its route, as the game finds them in the route's
+    /// file, as its length is: where each is timed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub climbs: Vec<Climb>,
+}
+
+/// A climb of a route: from its foot to its top, metres along the road
+/// from its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Climb {
+    pub from_m: u32,
+    pub to_m: u32,
+}
+
+/// As many climbs as a ride's route says it has, at most.
+pub const MAX_CLIMBS: usize = 24;
+/// The shortest climb timed, metres.
+pub const MIN_CLIMB_M: u32 = 1000;
+
+impl Climb {
+    /// One a route `length_m` long can have.
+    pub fn fits(&self, length_m: u32) -> bool {
+        self.to_m <= length_m && self.to_m >= self.from_m.saturating_add(MIN_CLIMB_M)
+    }
 }
 
 /// Something a ride saw that its samples do not say, and a server cannot
@@ -716,6 +787,50 @@ mod tests {
     }
 
     #[test]
+    fn the_best_climb_is_timed_lap_after_lap() {
+        // Laps of 3 km at 10 m/s, but from 1 km to 2.5 km of each: 5 m/s,
+        // or 7.5 m/s on the second lap (`faster`).
+        let riding = |faster: bool| {
+            let mut at = 0u32;
+            (0..1500)
+                .map(|_| {
+                    let here = at;
+                    let climbing = (10_000..25_000).contains(&(here % 30_000));
+                    at += match (climbing, faster && here / 30_000 == 1) {
+                        (false, _) => 100,
+                        (true, false) => 50,
+                        (true, true) => 75,
+                    };
+                    here
+                })
+                .collect::<Vec<u32>>()
+        };
+        let mut ride = ride();
+        ride.distance_dm = riding(false);
+        let climb = Climb {
+            from_m: 1000,
+            to_m: 2500,
+        };
+        assert_eq!(ride.best_climb_s(3000, climb), Some(300));
+        ride.distance_dm = riding(true);
+        assert_eq!(ride.best_climb_s(3000, climb), Some(200));
+        // Not on the trainer following the grade: not timed.
+        ride.grade_pct = vec![0; 1500];
+        assert_eq!(ride.best_climb_s(3000, climb), None);
+        ride.grade_pct.clear();
+        // A climb the route cannot have, or too short, is none.
+        assert_eq!(ride.best_climb_s(2000, climb), None);
+        let short = Climb {
+            from_m: 1000,
+            to_m: 1500,
+        };
+        assert_eq!(ride.best_climb_s(3000, short), None);
+        // Never up it whole.
+        ride.distance_dm.truncate(150);
+        assert_eq!(ride.best_climb_s(3000, climb), None);
+    }
+
+    #[test]
     fn a_trace_that_is_not_the_lap_does_not_fit() {
         let lap: Vec<u32> = (0..=100).map(|k| k * 200).collect();
         assert!(lap_trace_fits(&lap, 100, 2000));
@@ -764,6 +879,7 @@ mod tests {
     fn rides_on_the_wire() {
         let new = NewActivity {
             souvenirs: Vec::new(),
+            climbs: Vec::new(),
             sealed: None,
             id: "00112233445566778899aabbccddeeff".to_string(),
             started_at: 1_794_400_000,

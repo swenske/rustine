@@ -27,8 +27,8 @@ use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
-    ActivityDetail, ActivitySummary, ForExport, MAX_SAMPLES, MAX_SEALED_CHARS, NewActivity,
-    Resealed, Samples, Source, Souvenir, fit, lap_trace_fits, valid_id,
+    ActivityDetail, ActivitySummary, ForExport, MAX_CLIMBS, MAX_SAMPLES, MAX_SEALED_CHARS,
+    NewActivity, Resealed, Samples, Source, Souvenir, fit, lap_trace_fits, valid_id,
 };
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::route_room;
@@ -132,10 +132,23 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
         .filter(|_| ride.source == Source::Trainer)
         .and(ride.route_length_m);
     let best_s = length.and_then(|length| ride.samples.best_lap_s(length));
+    // Its route's climbs, timed the same way.
+    let climbs = length
+        .map(|length| {
+            ride.climbs
+                .iter()
+                .filter_map(|climb| {
+                    let time_s = ride.samples.best_climb_s(length, *climb)?;
+                    Some((*climb, time_s))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     db::Lapped {
         room,
         best_s,
         trace: traced(&ride.samples, length),
+        climbs,
     }
 }
 
@@ -176,6 +189,7 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
             room: Some(route_room(&ride.route, length_m as f32)),
             best_s,
             trace,
+            climbs: Vec::new(),
         };
         if db::place_ride(&state.db(), ride.id, &lapped)? {
             placed += 1;
@@ -360,6 +374,12 @@ pub async fn create(
     ride.souvenirs.retain(|s| *s != Souvenir::Unknown);
     ride.souvenirs.sort_unstable();
     ride.souvenirs.dedup();
+    // Its route's climbs: those it can have, once each, so many at most.
+    let length = ride.route_length_m.unwrap_or(0);
+    ride.climbs.retain(|climb| climb.fits(length));
+    ride.climbs.sort_unstable();
+    ride.climbs.dedup();
+    ride.climbs.truncate(MAX_CLIMBS);
     {
         let conn = state.db();
         // A game before 0.49 does not say how long its route is: the

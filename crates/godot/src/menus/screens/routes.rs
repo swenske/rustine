@@ -234,6 +234,7 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
     );
     if times.is_empty() {
         muted(d, t("routes.no_times"));
+        climbers(d, context, board, actions);
         muted(d, &rule_said);
         return;
     }
@@ -287,10 +288,60 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
     if ghosts {
         muted(d, t("routes.ghost_hint"));
     }
+    climbers(d, context, board, actions);
     muted(d, &rule_said);
     let mut gap = godot::classes::Control::new_alloc();
     gap.set_custom_minimum_size(Vector2::new(0.0, 8.0));
     d.add_child(&gap);
+}
+
+/// As many climbs as the best times say the fastest up.
+const CLIMBS_SHOWN: usize = 3;
+
+/// The fastest up each of the route's climbs over 90 days, and the
+/// player's own time beside.
+fn climbers(
+    d: &mut Gd<VBoxContainer>,
+    context: &Context,
+    board: &rustine_net::routes::Board,
+    actions: &Actions,
+) {
+    if board.climbs.is_empty() {
+        return;
+    }
+    d.add_child(&strong(&t("routes.climbers").to_uppercase(), 13, SOFT));
+    let mut grid = GridContainer::new_alloc();
+    grid.set_columns(4);
+    grid.add_theme_constant_override("h_separation", 24);
+    grid.add_theme_constant_override("v_separation", 3);
+    let km = |m: u32| number(f64::from(m) / 1000.0, 1);
+    for up in board.climbs.iter().take(CLIMBS_SHOWN) {
+        grid.add_child(&word(
+            &tr!(
+                "routes.climb_span",
+                from = km(up.climb.from_m),
+                to = km(up.climb.to_m)
+            ),
+            15,
+            SOFT,
+        ));
+        grid.add_child(&super::avatar::rider_button(
+            context,
+            &up.leader.rider,
+            15,
+            TEXT,
+            actions,
+        ));
+        grid.add_child(&strong(&clock::span(up.leader.time_s), 15, TEXT));
+        let mine = up
+            .mine
+            .as_ref()
+            .filter(|mine| mine.rank > 1)
+            .map(|mine| tr!("routes.climb_mine", time = clock::span(mine.time_s)))
+            .unwrap_or_default();
+        grid.add_child(&word(&mine, 13, ACCENT));
+    }
+    d.add_child(&grid);
 }
 
 /// The pacers to ride with, each lit once chosen (`company.rs`): on

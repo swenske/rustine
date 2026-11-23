@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustine_i18n::Lang;
-use rustine_net::activity::{ActivitySummary, NewActivity, Source, Totals};
+use rustine_net::activity::{ActivitySummary, Climb, NewActivity, Source, Totals};
 use rustine_net::api::{AccountState, AdminUser, ServerStats, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
@@ -15,7 +15,9 @@ use rustine_net::feedback::{NewReport, Report, ReportKind};
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
 use rustine_net::identity::Rotation;
 use rustine_net::mfa::{self, DeviceKind};
-use rustine_net::routes::{BOARD_SIZE, Board, Proposal, ProposalState, RECENT_DAYS, Rating, Time};
+use rustine_net::routes::{
+    BOARD_SIZE, Board, ClimbBoard, Proposal, ProposalState, RECENT_DAYS, Rating, Time,
+};
 use rustine_net::security::{self, Actor, Event, EventKind};
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
@@ -586,6 +588,19 @@ const MIGRATIONS: &[&str] = &[
     // (`rustine_net::activity::Souvenir`): a JSON list of their names.
     r"
     ALTER TABLE activities ADD COLUMN souvenirs TEXT;
+",
+    // How long a ride took up each climb of its route, as its game found
+    // them (`rustine_net::activity::Climb`): a route's climbers' board.
+    r"
+    CREATE TABLE climb_times (
+        activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+        room        TEXT NOT NULL,
+        from_m      INTEGER NOT NULL,
+        to_m        INTEGER NOT NULL,
+        time_s      INTEGER NOT NULL,
+        PRIMARY KEY (activity_id, from_m, to_m)
+    );
+    CREATE INDEX climb_times_room ON climb_times(room, from_m, to_m, time_s);
 ",
 ];
 
@@ -2053,6 +2068,8 @@ pub struct Lapped {
     pub room: Option<String>,
     pub best_s: Option<u32>,
     pub trace: Option<Vec<u8>>,
+    /// The fastest up each of its route's climbs, seconds.
+    pub climbs: Vec<(Climb, u32)>,
 }
 
 /// Keeps a ride: what it adds up to, its route's room and its best lap,
@@ -2112,6 +2129,15 @@ pub fn keep_activity(
         ],
     )?;
     let id = tx.last_insert_rowid();
+    if let Some(room) = &lapped.room {
+        for (climb, time_s) in &lapped.climbs {
+            tx.execute(
+                "INSERT OR IGNORE INTO climb_times (activity_id, room, from_m, to_m, time_s) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, room, climb.from_m, climb.to_m, time_s],
+            )?;
+        }
+    }
     if let (Some(_), Some(trace)) = (lapped.best_s, &lapped.trace) {
         tx.execute(
             "INSERT INTO lap_traces (activity_id, data) VALUES (?1, ?2)",
@@ -4374,7 +4400,66 @@ pub fn board(conn: &Connection, room: &str, user_id: i64, now: i64) -> Result<Bo
         mine_recent: own_time(conn, room, user_id, recent)?,
         mine_ever: own_time(conn, room, user_id, i64::MIN)?,
         rating: rating(conn, room, user_id)?,
+        climbs: climbers(conn, room, user_id, recent)?,
     })
+}
+
+/// A route's climbs, each with the fastest active rider up it since
+/// `since` and `user_id`'s own best, along the road.
+fn climbers(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<Vec<ClimbBoard>> {
+    // Each rider's best up each climb, the fastest first.
+    let mut query = conn.prepare(
+        "SELECT c.from_m, c.to_m, a.user_id, u.username, u.display_name, u.country, \
+         MIN(c.time_s), a.started_at \
+         FROM climb_times c JOIN activities a ON a.id = c.activity_id \
+         JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+         WHERE c.room = ?1 AND a.started_at >= ?2 \
+         GROUP BY c.from_m, c.to_m, a.user_id \
+         ORDER BY c.from_m, c.to_m, MIN(c.time_s), a.started_at, u.username",
+    )?;
+    let rows = query.query_map(params![room, since], |r| {
+        Ok((
+            Climb {
+                from_m: r.get(0)?,
+                to_m: r.get(1)?,
+            },
+            r.get::<_, i64>(2)?,
+            rider_from(r, 3)?,
+            r.get::<_, u32>(6)?,
+            r.get::<_, i64>(7)?,
+        ))
+    })?;
+    let mut boards: Vec<ClimbBoard> = Vec::new();
+    let mut rank = 0;
+    for row in rows {
+        let (climb, who, rider, time_s, at) = row?;
+        if boards.last().is_none_or(|board| board.climb != climb) {
+            rank = 0;
+        }
+        rank += 1;
+        let time = Time {
+            rank,
+            rider,
+            time_s,
+            at,
+        };
+        match boards.last_mut() {
+            Some(board) if board.climb == climb => {
+                if who == user_id {
+                    board.mine = Some(time);
+                }
+            }
+            _ => {
+                let mine = (who == user_id).then(|| time.clone());
+                boards.push(ClimbBoard {
+                    climb,
+                    leader: time,
+                    mine,
+                });
+            }
+        }
+    }
+    Ok(boards)
 }
 
 /// The stars `user_id` gives a route: their last word counts.

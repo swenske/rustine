@@ -26,6 +26,7 @@ mod log;
 mod menus;
 mod mesh;
 mod night;
+mod painted;
 mod photo;
 mod rider;
 mod sky;

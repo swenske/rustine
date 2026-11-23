@@ -928,6 +928,19 @@ pub fn climbs(route: &Route) -> Vec<(usize, usize)> {
     out
 }
 
+/// A route's climbs, metres along its road, as rides of it say them to
+/// the server, which times them (`rustine_net::activity::Climb`).
+pub fn climb_spans(route: &Route) -> Vec<rustine_net::activity::Climb> {
+    let step = route.step().max(0.5);
+    climbs(route)
+        .into_iter()
+        .map(|(low, top)| rustine_net::activity::Climb {
+            from_m: (low as f32 * step).round() as u32,
+            to_m: ((top as f32 * step).round() as u32).min(route.length.floor() as u32),
+        })
+        .collect()
+}
+
 /// The milestones of a road's climbs: one a kilometre before the top, on
 /// the right, saying how far the summit is (and the col's name, when a
 /// pass's sign stands at it), how steep the next kilometre is and how
@@ -1159,6 +1172,11 @@ mod tests {
         let (low, top) = found[0];
         let length = (top - low) as f32 * route.step();
         assert!(length > 24_000.0, "{length}");
+        // As a ride says it, a climb the route can have.
+        let spans = climb_spans(&route);
+        assert_eq!(spans.len(), 1);
+        assert!(spans[0].fits(route.length.floor() as u32));
+        assert!(spans[0].to_m - spans[0].from_m > 24_000);
         let placed = place(&route);
         let said: Vec<&str> = placed
             .letterings

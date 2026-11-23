@@ -19,6 +19,7 @@ fn effort(id: u32, started_at: i64, watts: u16, bpm: u8, source: Source) -> NewA
     let hard = |k: usize| k >= 300;
     NewActivity {
         souvenirs: Vec::new(),
+        climbs: Vec::new(),
         sealed: None,
         id: format!("{id:032x}"),
         started_at,

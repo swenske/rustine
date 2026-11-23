@@ -1,2 +1,3 @@
+🏆 Every climb of a route is timed: under the best times, the fastest up each climb over 90 days, and your time beside. Their name is painted large on the road before the top, "GO …", as on the Tour.
 🔧 Fixed: riding together, after a while, the others were seen moving on with a foot on the ground, their legs still.
 🔧 Fixed: the souvenirs of encrypted rides did not reach the server; those of your next rides count.

@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
-use rustine_net::activity::{NewActivity, Samples, Source, Souvenir};
+use rustine_net::activity::{Climb, NewActivity, Samples, Source, Souvenir};
 use rustine_world::Route;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -51,6 +51,9 @@ struct Head {
     /// The route's length, whole metres: which route, and its laps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route_length_m: Option<u32>,
+    /// Its climbs, where they are timed (`poi::climb_spans`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    climbs: Vec<Climb>,
 }
 
 /// One second of a ride, as a journal's line holds it.
@@ -258,6 +261,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         .unwrap_or_default();
     let ride = NewActivity {
         souvenirs,
+        climbs: head.climbs.clone(),
         sealed: None,
         id: head.id.clone(),
         started_at: head.started_at,
@@ -509,6 +513,7 @@ impl Recorder {
                     r.country.clone()
                 }),
                 route_length_m: route.map(|r| r.length.round().max(0.0) as u32),
+                climbs: route.map(crate::poi::climb_spans).unwrap_or_default(),
             },
             journal: None,
             path: dir.join(format!("{id}.rec")),
@@ -649,6 +654,10 @@ mod tests {
             route: Some("Le tour".to_string()),
             country: Some("FR".to_string()),
             route_length_m: Some(12_000),
+            climbs: vec![Climb {
+                from_m: 2000,
+                to_m: 6000,
+            }],
         }
     }
 
@@ -751,6 +760,7 @@ mod tests {
         assert_eq!(ride.samples.check(), Ok(()));
         assert_eq!(ride.title, "Le tour");
         assert_eq!(ride.route_length_m, Some(12_000));
+        assert_eq!(ride.climbs, read.climbs, "its route's climbs, to be timed");
         assert_eq!(ride.utc_offset_s, Some(3600));
         // Ten seconds on the keys, the rest on the trainer: a trainer ride.
         assert_eq!(ride.source, Source::Trainer);

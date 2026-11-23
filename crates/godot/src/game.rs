@@ -178,6 +178,8 @@ pub struct RustineGame {
     company: Option<Company>,
     /// What the ride kept has seen (`souvenirs.rs`).
     souvenirs: Watch,
+    /// The names painted on the road before the climbs' tops.
+    painted: Option<Gd<Node3D>>,
     companions: Option<Companions>,
     signs: Signs,
     /// The rain around the camera, and how far it has fallen.
@@ -331,6 +333,7 @@ impl INode3D for RustineGame {
             together: None,
             company: None,
             souvenirs: Watch::default(),
+            painted: None,
             companions: None,
             signs: Signs::default(),
             rain: None,
@@ -1985,6 +1988,37 @@ impl RustineGame {
         {
             self.ride_with_company(route);
         }
+        if !warming && let Some(route) = &route {
+            self.paint_climbers(route);
+        }
+    }
+
+    /// The names of the fastest up `route`'s climbs painted on its road,
+    /// as its board says (once the routes' page has had it).
+    fn paint_climbers(&mut self, route: &Route) {
+        if let Some(mut painted) = self.painted.take() {
+            painted.queue_free();
+        }
+        let room = rustine_net::ride::route_room(&route.name, route.length);
+        let paints = match self.menus.boards.of_room(&room) {
+            Some(board) => rustine_game::painted::painted(board, route),
+            None => Vec::new(),
+        };
+        #[cfg(debug_assertions)]
+        let paints = match &self.args.painted {
+            Some(name) => rustine_game::painted::on_every_climb(route, name),
+            None => paints,
+        };
+        if paints.is_empty() {
+            return;
+        }
+        info!(
+            names = paints.len(),
+            "names painted before the climbs' tops"
+        );
+        let painted = crate::painted::draw(&paints, route);
+        self.base_mut().add_child(&painted);
+        self.painted = Some(painted);
     }
 
     /// The pacers and the ghosts chosen for `route` (`company.rs`), on its
@@ -2088,6 +2122,7 @@ impl RustineGame {
         // ride it, and its company.
         self.ride_together(Some(&route));
         self.ride_with_company(&route);
+        self.paint_climbers(&route);
     }
 
     /// The ride is over: its journal closed and sent, the others left,
@@ -2131,6 +2166,9 @@ impl RustineGame {
         );
         self.presence.leave();
         self.company = None;
+        if let Some(mut painted) = self.painted.take() {
+            painted.queue_free();
+        }
         if let Some(course) = self.course.take() {
             course.free();
         }

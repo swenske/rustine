@@ -131,11 +131,17 @@ velodrome_detail = "{lap}-m-Bahn"
 none = "Keine Strecke auf diesem Computer: Eine Strecke ist eine Datei, die in den Streckenordner gehört."
 open_folder = "Streckenordner öffnen"
 fetching = "Strecken vom Server: {done} von {total} heruntergeladen…"
+climbers = "Beste Kletterer · 90 Tage"
+climb_span = "km {from} → {to}"
+climb_mine = "du: {time}"
 pacers = "Tempomacher"
 pacers_unit = "W/kg"
 pacers_hint = "Sie fahren mit dir los, mit dieser Leistung, nur für dich."
 ghost = "Geist"
 ghost_hint = "Ein Geist fährt diese Runde Sekunde für Sekunde mit dir noch einmal: Hake eine Zeit an, um gegen sie zu fahren."
+
+[climbs]
+painted = "HOPP {name}"
 
 [company]
 pacer = "{wkg} W/kg"

@@ -54,6 +54,14 @@ impl Boards {
         self.of.get(&room_of(route))
     }
 
+    /// The board of a room, when the server gave it.
+    pub fn of_room(&self, room: &str) -> Option<&Board> {
+        match self.of.get(room)? {
+            Known::Got(board) => Some(board),
+            _ => None,
+        }
+    }
+
     /// Asked for again, when next shown: a ride may have changed them.
     pub fn forget(&mut self) {
         self.of.clear();
@@ -103,6 +111,24 @@ pub fn preview(found: &[Found]) -> Boards {
                     average: 4.3,
                     mine: Some(5),
                 },
+                climbs: vec![
+                    rustine_net::routes::ClimbBoard {
+                        climb: rustine_net::activity::Climb {
+                            from_m: 8_200,
+                            to_m: 12_900,
+                        },
+                        leader: time(1, rider("ana", "Ana", "ES"), 1_032, 12),
+                        mine: Some(time(3, rider("lea", "Léa", "FR"), 1_221, 1)),
+                    },
+                    rustine_net::routes::ClimbBoard {
+                        climb: rustine_net::activity::Climb {
+                            from_m: 31_400,
+                            to_m: 36_100,
+                        },
+                        leader: time(1, rider("lea", "Léa", "FR"), 948, 1),
+                        mine: Some(time(1, rider("lea", "Léa", "FR"), 948, 1)),
+                    },
+                ],
             })),
         );
     }

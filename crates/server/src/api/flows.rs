@@ -1346,6 +1346,7 @@ pub(super) fn ride(name: u32, started_at: i64, seconds: u32) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
         souvenirs: Vec::new(),
+        climbs: Vec::new(),
         sealed: None,
         id: format!("{name:032x}"),
         started_at,

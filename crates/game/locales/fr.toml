@@ -132,11 +132,17 @@ velodrome_detail = "piste de {lap} m"
 none = "Aucun parcours sur cet ordinateur : un parcours est un fichier à placer dans le dossier des parcours."
 open_folder = "Ouvrir le dossier des parcours"
 fetching = "Parcours du serveur : {done} sur {total} téléchargés…"
+climbers = "Meilleurs grimpeurs · 90 jours"
+climb_span = "km {from} → {to}"
+climb_mine = "toi : {time}"
 pacers = "Meneurs"
 pacers_unit = "W/kg"
 pacers_hint = "Ils partent avec toi et roulent à la puissance dite, pour toi seul."
 ghost = "fantôme"
 ghost_hint = "Un fantôme refait ce tour avec toi, seconde par seconde : coche un temps pour le courir."
+
+[climbs]
+painted = "ALLEZ {name}"
 
 [company]
 pacer = "{wkg} W/kg"
