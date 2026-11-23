@@ -1,2 +1,5 @@
 🏆 Le maillot à pois du meilleur grimpeur : sois un jour le plus rapide d'une montée, et un nouveau haut fait, « Grimpeur », t'ouvre le motif à pois au Vestiaire, aux couleurs que tu veux.
-🗺️ Les parcours montrent leurs éoliennes, les pales tournant face au vent d'ouest, leurs phares et leurs blockhaus de béton (ceux d'Ouistreham), une fois leurs fichiers mis à jour.
+🗺️ Les parcours montrent leurs éoliennes, les pales tournant face au vent d'ouest, leurs phares et leurs blockhaus de béton (ceux d'Ouistreham).
+🗺️ À l'entrée de chaque village, son panneau blanc bordé de rouge, barré à la sortie ; le nom de la rivière sur un panneau bleu avant le pont, celui des rues sur leurs plaques aux carrefours.
+🗺️ Les passages piétons, les plateaux ralentisseurs, les arrêts de bus et leurs abris, les bornes d'incendie et les boîtes aux lettres, là où OpenStreetMap les connaît ; les ruines en murs éboulés.
+🗺️ En Catalogne, les arbres près de la route sont ceux que le LiDAR de l'ICGC a mesurés, et les bornes kilométriques bordent les routes.

@@ -1,2 +1,5 @@
 🏆 Das gepunktete Trikot des besten Kletterers: Sei einmal der Schnellste an einem Anstieg, und ein neuer Erfolg, „Bergkönig“, öffnet dir die Punkte in der Umkleide, in den Farben deiner Wahl.
-🗺️ Die Strecken zeigen ihre Windräder, die Flügel gegen den Westwind drehend, ihre Leuchttürme und ihre Betonbunker (die von Ouistreham), sobald ihre Dateien aktualisiert sind.
+🗺️ Die Strecken zeigen ihre Windräder, die Flügel gegen den Westwind drehend, ihre Leuchttürme und ihre Betonbunker (die von Ouistreham).
+🗺️ Am Ortseingang jedes Dorfes sein weißes, rot umrandetes Schild, am Ortsausgang durchgestrichen; der Name des Flusses auf einem blauen Schild vor der Brücke, die der Straßen auf ihren Schildern an den Ecken.
+🗺️ Zebrastreifen, Bodenschwellen, Bushaltestellen mit ihren Unterständen, Hydranten und Briefkästen, wo OpenStreetMap sie kennt; Ruinen als verfallene Mauern.
+🗺️ In Katalonien sind die Bäume nahe der Straße die, die das LiDAR des ICGC vermessen hat, und Kilometersteine säumen die Straßen.

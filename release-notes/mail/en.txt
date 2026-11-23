@@ -1,2 +1,5 @@
 🏆 The best climber's polka-dot jersey: be the fastest up a climb once, and a new achievement, "Climber", opens the polka dots in the locker room, in the colours you like.
-🗺️ Routes show their wind turbines, blades turning into the west wind, their lighthouses and their concrete bunkers (those of Ouistreham), once their files are updated.
+🗺️ Routes show their wind turbines, blades turning into the west wind, their lighthouses and their concrete bunkers (those of Ouistreham).
+🗺️ At the edge of each village, its white sign bordered in red, barred on the way out; the river's name on a blue sign before the bridge, the streets' on their plates at the corners.
+🗺️ Pedestrian crossings, speed tables, bus stops and their shelters, fire hydrants and post boxes, where OpenStreetMap knows them; ruins as crumbling walls.
+🗺️ In Catalonia, the trees near the road are those the ICGC's LiDAR measured, and kilometre markers line the roads.
