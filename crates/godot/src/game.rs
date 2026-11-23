@@ -63,6 +63,7 @@ use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::season::{Look, Season};
 use rustine_game::shared_routes::{self, Shared};
+use rustine_game::souvenirs::{Seen, Watch};
 use rustine_game::telemetry::{self, Telemetry};
 use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
@@ -175,6 +176,8 @@ pub struct RustineGame {
     together: Option<Together>,
     /// The pacers and ghosts of a ride of a route, and what draws them.
     company: Option<Company>,
+    /// What the ride kept has seen (`souvenirs.rs`).
+    souvenirs: Watch,
     companions: Option<Companions>,
     signs: Signs,
     /// The rain around the camera, and how far it has fallen.
@@ -324,6 +327,7 @@ impl INode3D for RustineGame {
             presence: Presence::default(),
             together: None,
             company: None,
+            souvenirs: Watch::default(),
             companions: None,
             signs: Signs::default(),
             rain: None,
@@ -1441,12 +1445,28 @@ impl INode3D for RustineGame {
             forward: (target - eye).normalize_or(Vec3::NEG_Z),
             half_fov: (fov / 2.0).to_radians(),
         };
+        let mut shooting_star = false;
         if let Some(course) = &mut self.course {
             let stars = self.clock.daylight().weathered(&conditions).stars;
             let streak = self
                 .meteors
                 .step(world_dt, stars, looking.forward, looking.half_fov);
+            shooting_star = streak.is_some();
             course.sky.meteor(streak, dim);
+        }
+        // What a ride kept saw that its seconds do not say: said with it.
+        if riding && world_dt > 0.0 && self.recorder.keeping() && self.photo.is_none() {
+            let daylight = self.clock.daylight();
+            let seen = Seen {
+                rainbow: self.weather.rainbow() * rustine_game::rainbow::seen(daylight.sun),
+                shooting_star,
+                lightning: self.since_flash_s == 0.0,
+                snow: !sheltered && weather::falling(conditions.snow) > 0,
+                night: daylight.night,
+            };
+            for souvenir in self.souvenirs.frame(&seen, world_dt) {
+                self.recorder.saw(souvenir);
+            }
         }
         let life = match &mut self.course {
             Some(course) => Some(&mut course.life),
@@ -1942,6 +1962,7 @@ impl RustineGame {
         // looked over is not kept either.
         let warming = self.warm_up.is_some() && route.is_none();
         let keep = self.keeps_this_ride() && !warming && self.inspection.is_none();
+        self.souvenirs = Watch::default();
         self.recorder.start(
             keep,
             self.config.server.as_deref(),
@@ -2053,6 +2074,7 @@ impl RustineGame {
         self.signs.forget();
         self.eye = None;
         let keep = self.keeps_this_ride();
+        self.souvenirs = Watch::default();
         self.recorder.start(
             keep,
             self.config.server.as_deref(),

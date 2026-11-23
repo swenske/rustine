@@ -620,6 +620,19 @@ popular_takes = "{n} Bravos erhalten."
 first = "An der Spitze"
 first_takes = "Ein erster Platz in der Bestenliste einer Strecke."
 
+rainbow = "Regenbogen"
+rainbow_takes = { one = "Eine Fahrt unter einem Regenbogen.", other = "{n} Fahrten unter einem Regenbogen." }
+shooting_star = "Sternschnuppe"
+shooting_star_takes = { one = "Eine Sternschnuppe beim Fahren gesehen.", other = "Sternschnuppen in {n} Fahrten gesehen." }
+storm = "Im Gewitter"
+storm_takes = { one = "Fahren, während Blitze einschlagen.", other = "{n} Fahrten im Gewitter." }
+snowfall = "Schneeflocken"
+snowfall_takes = { one = "Fahren, während Schnee fällt.", other = "{n} Fahrten im Schnee." }
+night_ride = "Nachteule"
+night_ride_takes = { one = "Zehn Minuten tiefe Nacht in einer Fahrt.", other = "{n} Fahrten mit zehn Minuten tiefer Nacht." }
+souvenirs = "Erinnerungen"
+souvenirs_intro = "Was dein Spiel unterwegs gesehen hat und mit der Fahrt mitteilt: Der Server nimmt es, wie es gesagt wird."
+
 [achievements.card_more]
 one = "und {n} weiterer"
 other = "und {n} weitere"

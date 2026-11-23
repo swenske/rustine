@@ -28,7 +28,7 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, MAX_SAMPLES, MAX_SEALED_CHARS, NewActivity,
-    Resealed, Samples, Source, fit, lap_trace_fits, valid_id,
+    Resealed, Samples, Source, Souvenir, fit, lap_trace_fits, valid_id,
 };
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::route_room;
@@ -356,6 +356,10 @@ pub async fn create(
     ride.route = clean(ride.route.as_deref(), 120);
     ride.country = clean(ride.country.as_deref(), 8);
     ride.utc_offset_s = ride.utc_offset_s.filter(|s| s.abs() <= 16 * 3600);
+    // What the game saw: those this server knows, once each.
+    ride.souvenirs.retain(|s| *s != Souvenir::Unknown);
+    ride.souvenirs.sort_unstable();
+    ride.souvenirs.dedup();
     {
         let conn = state.db();
         // A game before 0.49 does not say how long its route is: the

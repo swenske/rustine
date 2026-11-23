@@ -12,7 +12,7 @@ use super::{Menus, Reply, Screen};
 use crate::api::{ApiError, Client};
 use crate::config::Config;
 use crate::i18n::{t, whole};
-use crate::tr;
+use crate::{tr, trn};
 
 /// What the page holds.
 #[derive(Debug, Default)]
@@ -185,6 +185,11 @@ pub fn name(key: Key) -> &'static str {
         Key::Supporter => "achievements.supporter",
         Key::Popular => "achievements.popular",
         Key::First => "achievements.first",
+        Key::Rainbow => "achievements.rainbow",
+        Key::ShootingStar => "achievements.shooting_star",
+        Key::Storm => "achievements.storm",
+        Key::Snowfall => "achievements.snowfall",
+        Key::NightRide => "achievements.night_ride",
         Key::Unknown => "achievements.secret",
     })
 }
@@ -218,6 +223,11 @@ pub fn takes(key: Key, tier: u8) -> String {
         Key::Supporter => tr!("achievements.supporter_takes", n = n),
         Key::Popular => tr!("achievements.popular_takes", n = n),
         Key::First => t("achievements.first_takes").to_string(),
+        Key::Rainbow => trn!("achievements.rainbow_takes", at as u64),
+        Key::ShootingStar => trn!("achievements.shooting_star_takes", at as u64),
+        Key::Storm => trn!("achievements.storm_takes", at as u64),
+        Key::Snowfall => trn!("achievements.snowfall_takes", at as u64),
+        Key::NightRide => trn!("achievements.night_ride_takes", at as u64),
         Key::Unknown => t("achievements.secret_takes").to_string(),
     }
 }
@@ -233,7 +243,7 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
             | Key::Regular
             | Key::Supporter
             | Key::Popular
-    );
+    ) || (key.souvenir().is_some() && next_tier > 1);
     let of = key
         .def()?
         .tiers
@@ -309,6 +319,11 @@ mod tests {
                 .any(|s| s.key == Key::Century && s.got.is_some())
         );
         assert!(shown.iter().any(|s| s.key == Key::Everesting && s.secret));
+        // A souvenir: rides that saw it, counted once the first is had.
+        assert_eq!(takes(Key::Rainbow, 1), "Une sortie sous un arc-en-ciel.");
+        assert_eq!(takes(Key::Rainbow, 2), "10 sorties sous un arc-en-ciel.");
+        assert_eq!(progress(Key::Rainbow, 0.0, 1), None);
+        assert_eq!(progress(Key::Rainbow, 3.0, 2).as_deref(), Some("3 / 10"));
     }
 
     #[test]

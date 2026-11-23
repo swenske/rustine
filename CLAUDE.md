@@ -452,7 +452,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   secret one kept so until reached) from what the server keeps (what
   rides add up to, their bests against the FTP of their day, the
   boards, bravos, proposals, fitness marks), never from what a game
-  says; a tier kept with when it was first reached, never lost;
+  says, but for the souvenirs (`Def::souvenir`, shown apart as such):
+  the rides whose game said it saw a rainbow, a shooting star,
+  lightning, falling snow or the night (`activity::Souvenir`, kept with
+  the ride, `activities.souvenirs`); a tier kept with when it was first
+  reached, never lost;
   measured again when a ride comes, when a rider or another member
   looks, and every hour. Each rider says who sees theirs
   (`users.achievements_audience`: their accepted followers at first, or
@@ -665,7 +669,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`--route F` for a route).
   `recorder.rs` keeps a ride started from the menu of an account: a line
   for each second of the ride's own clock in a journal
-  (`rides/<id>.rec` in the data directory), locked while it is written,
+  (`rides/<id>.rec` in the data directory), and a line for what the ride
+  saw as soon as it is seen (`souvenir,rainbow`: `souvenirs.rs`, from
+  what the picture shows, ten minutes of dark for the night), locked
+  while it is written,
   sent when the ride ends or at the next login, and deleted once the
   server has it; a journal is only ever sent to the server and the
   account it was ridden for. A route ridden whole and kept (a lap of a

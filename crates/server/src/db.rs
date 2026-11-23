@@ -582,6 +582,11 @@ const MIGRATIONS: &[&str] = &[
         data        BLOB
     );
 ",
+    // What a ride saw that its samples do not say, as its game said
+    // (`rustine_net::activity::Souvenir`): a JSON list of their names.
+    r"
+    ALTER TABLE activities ADD COLUMN souvenirs TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2066,9 +2071,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s, bests) \
+         room, best_s, bests, souvenirs) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23)",
+         ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -2093,6 +2098,17 @@ pub fn keep_activity(
             lapped.room,
             lapped.best_s,
             serde_json::to_string(bests)?,
+            (!ride.souvenirs.is_empty())
+                .then(|| {
+                    serde_json::to_string(
+                        &ride
+                            .souvenirs
+                            .iter()
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .transpose()?,
         ],
     )?;
     let id = tx.last_insert_rowid();

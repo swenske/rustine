@@ -1,6 +1,9 @@
 //! What riders achieve: worked out by the server from what it keeps of
 //! their rides, their bravos, their proposals and their fitness, never
 //! taken from a game; kept with when each was reached, a tier at a time.
+//! But for the souvenirs ([`Def::souvenir`]): what a ride saw that its
+//! samples do not say (`crate::activity::Souvenir`), as its game said,
+//! shown apart as such.
 //!
 //! | Method | Path                          | Body       | Answer   |
 //! |--------|-------------------------------|------------|----------|
@@ -60,18 +63,27 @@ pub enum Key {
     Popular,
     /// A first place on a route's board.
     First,
+    /// Souvenirs: rides that saw a rainbow, a shooting star, lightning
+    /// strike, snow fall, the night.
+    Rainbow,
+    ShootingStar,
+    Storm,
+    Snowfall,
+    NightRide,
     /// What a newer build knows.
     #[serde(other)]
     Unknown,
 }
 
-/// What a [`Key`] takes: the values its tiers are reached at, and whether
-/// it is kept secret until it is reached.
+/// What a [`Key`] takes: the values its tiers are reached at, whether it
+/// is kept secret until it is reached, and whether it is a souvenir (what
+/// the game said its rides saw).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Def {
     pub key: Key,
     pub tiers: &'static [f64],
     pub secret: bool,
+    pub souvenir: bool,
 }
 
 const fn def(key: Key, tiers: &'static [f64]) -> Def {
@@ -79,11 +91,21 @@ const fn def(key: Key, tiers: &'static [f64]) -> Def {
         key,
         tiers,
         secret: false,
+        souvenir: false,
+    }
+}
+
+const fn souvenir(key: Key, tiers: &'static [f64]) -> Def {
+    Def {
+        key,
+        tiers,
+        secret: false,
+        souvenir: true,
     }
 }
 
 /// Everything there is to achieve, in the order a page shows it.
-pub const CATALOGUE: [Def; 18] = [
+pub const CATALOGUE: [Def; 23] = [
     def(Key::FirstRide, &[1.0]),
     def(Key::Kilometres, &[100.0, 1000.0, 3400.0, 10_000.0]),
     def(Key::Century, &[100.0]),
@@ -94,6 +116,7 @@ pub const CATALOGUE: [Def; 18] = [
         key: Key::Everesting,
         tiers: &[EVEREST_M],
         secret: true,
+        souvenir: false,
     },
     def(Key::Lurenberg, &[1.0, 2.0]),
     def(Key::Explorer, &[1.0, 2.0]),
@@ -106,7 +129,27 @@ pub const CATALOGUE: [Def; 18] = [
     def(Key::Supporter, &[10.0, 100.0]),
     def(Key::Popular, &[50.0]),
     def(Key::First, &[1.0]),
+    souvenir(Key::Rainbow, &[1.0, 10.0]),
+    souvenir(Key::ShootingStar, &[1.0, 10.0]),
+    souvenir(Key::Storm, &[1.0, 10.0]),
+    souvenir(Key::Snowfall, &[1.0, 10.0]),
+    souvenir(Key::NightRide, &[1.0, 10.0, 50.0]),
 ];
+
+impl Key {
+    /// The souvenir a ride's game says that counts towards this one.
+    pub fn souvenir(self) -> Option<crate::activity::Souvenir> {
+        use crate::activity::Souvenir;
+        Some(match self {
+            Key::Rainbow => Souvenir::Rainbow,
+            Key::ShootingStar => Souvenir::ShootingStar,
+            Key::Storm => Souvenir::Storm,
+            Key::Snowfall => Souvenir::Snowfall,
+            Key::NightRide => Souvenir::Night,
+            _ => return None,
+        })
+    }
+}
 
 impl Key {
     /// What it takes.
@@ -197,6 +240,20 @@ mod tests {
             assert!(def.tiers.windows(2).all(|w| w[0] < w[1]), "{:?}", def.key);
         }
         assert_eq!(Key::Kilometres.as_str(), "kilometres");
+        // Each souvenir is counted by one, which says so.
+        for souvenir in crate::activity::Souvenir::ALL {
+            let counted: Vec<Def> = CATALOGUE
+                .into_iter()
+                .filter(|def| def.key.souvenir() == Some(souvenir))
+                .collect();
+            assert_eq!(counted.len(), 1, "{souvenir:?}");
+            assert!(counted[0].souvenir);
+        }
+        assert!(
+            CATALOGUE
+                .iter()
+                .all(|def| def.souvenir == def.key.souvenir().is_some())
+        );
         assert_eq!(Key::from_text("from_the_future"), Key::Unknown);
         let km = Key::Kilometres.def().unwrap();
         assert_eq!((km.tier(99.0), km.tier(100.0), km.tier(5000.0)), (0, 1, 3));

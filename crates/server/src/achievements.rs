@@ -191,7 +191,27 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
             }
         }
     }
+    // Souvenirs: the rides whose game said it saw each.
+    let mut seen: BTreeMap<String, f64> = BTreeMap::new();
+    let mut query = conn
+        .prepare("SELECT souvenirs FROM activities WHERE user_id = ?1 AND souvenirs IS NOT NULL")?;
+    for row in query.query_map([user], |r| r.get::<_, String>(0))? {
+        let said: Vec<String> = serde_json::from_str(&row?).unwrap_or_default();
+        for souvenir in said {
+            *seen.entry(souvenir).or_default() += 1.0;
+        }
+    }
+    let rides_that_saw = |key: Key| {
+        key.souvenir()
+            .and_then(|s| seen.get(s.as_str()).copied())
+            .unwrap_or(0.0)
+    };
     Ok(vec![
+        (Key::Rainbow, rides_that_saw(Key::Rainbow)),
+        (Key::ShootingStar, rides_that_saw(Key::ShootingStar)),
+        (Key::Storm, rides_that_saw(Key::Storm)),
+        (Key::Snowfall, rides_that_saw(Key::Snowfall)),
+        (Key::NightRide, rides_that_saw(Key::NightRide)),
         (Key::FirstRide, rides),
         (Key::Kilometres, km),
         (Key::Century, longest),

@@ -1268,6 +1268,8 @@ impl Menus {
                         got(Key::VerticalKm, 1),
                         got(Key::Lurenberg, 1),
                         got(Key::Supporter, 1),
+                        got(Key::Rainbow, 1),
+                        got(Key::NightRide, 2),
                     ],
                     progress: vec![
                         along(Key::Kilometres, 2140.0),

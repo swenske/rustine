@@ -418,6 +418,60 @@ pub struct NewActivity {
     /// has read them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<String>,
+    /// What the game saw on the ride that its samples do not say: as the
+    /// game says, once each ([`Souvenir`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub souvenirs: Vec<Souvenir>,
+}
+
+/// Something a ride saw that its samples do not say, and a server cannot
+/// know but from the game that rode it: what riders achieve counts it as
+/// a souvenir, as said, never on a board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Souvenir {
+    /// A rainbow in the sky.
+    Rainbow,
+    /// A shooting star.
+    ShootingStar,
+    /// Lightning that struck.
+    Storm,
+    /// Snow falling.
+    Snowfall,
+    /// Ten minutes of riding in the dark of the night.
+    Night,
+    /// What a newer game saw.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Souvenir {
+    pub const ALL: [Self; 5] = [
+        Self::Rainbow,
+        Self::ShootingStar,
+        Self::Storm,
+        Self::Snowfall,
+        Self::Night,
+    ];
+
+    /// As it goes in a journal and a database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rainbow => "rainbow",
+            Self::ShootingStar => "shooting_star",
+            Self::Storm => "storm",
+            Self::Snowfall => "snowfall",
+            Self::Night => "night",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_text(text: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|s| s.as_str() == text)
+            .unwrap_or(Self::Unknown)
+    }
 }
 
 /// A ride as a list shows it.
@@ -709,6 +763,7 @@ mod tests {
     #[test]
     fn rides_on_the_wire() {
         let new = NewActivity {
+            souvenirs: Vec::new(),
             sealed: None,
             id: "00112233445566778899aabbccddeeff".to_string(),
             started_at: 1_794_400_000,

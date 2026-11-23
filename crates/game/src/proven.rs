@@ -205,6 +205,7 @@ mod tests {
             };
             let id = format!("{n:032x}");
             NewActivity {
+                souvenirs: Vec::new(),
                 sealed: sealed.then(|| crate::vault::seal_ride(&open, &id, &samples).unwrap()),
                 id,
                 started_at: now - 3600 + (n % 600) as i64,

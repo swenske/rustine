@@ -27,6 +27,8 @@ const ORANGE: u32 = 0xf4a261;
 const GREEN: u32 = 0x2a9d8f;
 const SAND: u32 = 0xe9dfc8;
 const LOCKED: u32 = 0x4a4d66;
+/// The souvenirs', a colour of their own.
+const VIOLET: u32 = 0x8a6cc0;
 
 /// A badge's colour, by what it is about.
 fn colour(key: Key) -> u32 {
@@ -34,6 +36,7 @@ fn colour(key: Key) -> u32 {
         Key::FirstRide | Key::Kilometres | Key::Century | Key::VerticalKm => CORAL,
         Key::Everest | Key::EverestMonth | Key::Everesting | Key::Lurenberg => ORANGE,
         Key::Explorer | Key::Pioneer | Key::Builder | Key::First => GREEN,
+        Key::Rainbow | Key::ShootingStar | Key::Storm | Key::Snowfall | Key::NightRide => VIOLET,
         _ => 0x3d6fa8,
     }
 }
@@ -55,6 +58,12 @@ fn glyph(key: Key) -> &'static str {
         Key::RedZone => "Z6",
         Key::Rise => "+W",
         Key::Supporter | Key::Popular => "×",
+        // The emojis' font, drawn in the badge's colour.
+        Key::Rainbow => "🌈",
+        Key::ShootingStar => "☄",
+        Key::Storm => "⚡",
+        Key::Snowfall => "❄",
+        Key::NightRide => "🌙",
         Key::Unknown => "?",
     }
 }
@@ -74,9 +83,12 @@ pub fn badge(key: Key, reached: bool, secret: bool, side: f32) -> Gd<Control> {
     shape.set_polygon(&hexagon);
     shape.set_color(rgb(if reached { colour(key) } else { LOCKED }));
     area.add_child(&shape);
+    // A souvenir's emoji is drawn smaller than letters of its size.
+    let emoji = !secret && key.souvenir().is_some();
+    let size = if emoji { 0.4 } else { 0.26 };
     let mut said = strong(
         if secret { "?" } else { glyph(key) },
-        (side * 0.26) as i32,
+        (side * size) as i32,
         if reached { SAND } else { SOFT },
     );
     said.set_horizontal_alignment(HorizontalAlignment::CENTER);
@@ -190,19 +202,31 @@ pub fn achievements(context: &Context, actions: &Actions) -> Shell {
     inside.add_child(&choices);
     muted(&mut inside, t("achievements.audience_hint"));
     shell.body.add_child(&panel);
-    // Every one, two a row.
-    let (mut panel, mut inside) = card(8);
-    let mut grid = GridContainer::new_alloc();
-    grid.set_columns(2);
-    grid.add_theme_constant_override("h_separation", 28);
-    grid.add_theme_constant_override("v_separation", 18);
-    grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    for one in all(mine) {
-        grid.add_child(&cell(context, actions, &one));
+    // Every one, two a row; the souvenirs apart, as what the game said.
+    let (souvenirs, achieved): (Vec<Shown1>, Vec<Shown1>) = all(mine)
+        .into_iter()
+        .partition(|one| one.key.def().is_some_and(|def| def.souvenir));
+    for (ones, said) in [
+        (achieved, None),
+        (souvenirs, Some(t("achievements.souvenirs"))),
+    ] {
+        let (mut panel, mut inside) = card(8);
+        if let Some(said) = said {
+            heading(&mut inside, said);
+            muted(&mut inside, t("achievements.souvenirs_intro"));
+        }
+        let mut grid = GridContainer::new_alloc();
+        grid.set_columns(2);
+        grid.add_theme_constant_override("h_separation", 28);
+        grid.add_theme_constant_override("v_separation", 18);
+        grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        for one in &ones {
+            grid.add_child(&cell(context, actions, one));
+        }
+        inside.add_child(&grid);
+        panel.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        shell.body.add_child(&panel);
     }
-    inside.add_child(&grid);
-    panel.set_h_size_flags(SizeFlags::EXPAND_FILL);
-    shell.body.add_child(&panel);
     shell
 }
 

@@ -23,6 +23,7 @@ const LENGTH_M: u32 = 2000;
 fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
+        souvenirs: Vec::new(),
         sealed: None,
         id: format!("{id:032x}"),
         started_at,
@@ -196,6 +197,7 @@ async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
     // A ride as a game before 0.49 sent it: its route's name, not its
     // length; some three laps at `dm_per_s`.
     let older = |id: u32, dm_per_s: u32, source: Source| NewActivity {
+        souvenirs: Vec::new(),
         sealed: None,
         title: village.name.clone(),
         route: Some(village.name.clone()),

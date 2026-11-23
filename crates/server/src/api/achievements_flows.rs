@@ -15,6 +15,7 @@ fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
     let seconds = 10_800u32;
     let count = seconds as usize;
     NewActivity {
+        souvenirs: Vec::new(),
         sealed: None,
         id: format!("{id:032x}"),
         started_at,
@@ -166,4 +167,46 @@ async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = server.call("GET", "/me/achievements", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn what_a_ride_saw_is_a_souvenir_as_its_game_said() {
+    use rustine_net::activity::Souvenir;
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let ride = |id: u32, souvenirs: Vec<Souvenir>| {
+        let mut ride = a_long_climb(id, crate::db::now() - 20_000 * i64::from(id));
+        ride.souvenirs = souvenirs;
+        serde_json::to_value(ride).unwrap()
+    };
+    // A rainbow said twice, and what a newer game saw: once, known.
+    let mut said = ride(1, vec![Souvenir::Rainbow, Souvenir::Night]);
+    said["souvenirs"] = json!(["rainbow", "rainbow", "aurora", "night"]);
+    let (status, _) = server
+        .call("POST", "/activities", Some(&lea.token), Some(said))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let kept: Option<String> = server
+        .state
+        .db()
+        .query_row("SELECT souvenirs FROM activities", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some(r#"["rainbow","night"]"#));
+    let (status, _) = server
+        .call(
+            "POST",
+            "/activities",
+            Some(&lea.token),
+            Some(ride(2, vec![Souvenir::Rainbow])),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mine = server.mine(&lea).await;
+    let tier = |key: Key| mine.got.iter().find(|g| g.key == key).map(|g| g.tier);
+    assert_eq!(tier(Key::Rainbow), Some(1));
+    assert_eq!(tier(Key::NightRide), Some(1));
+    assert_eq!(tier(Key::Storm), None);
+    let rainbows = mine.progress.iter().find(|p| p.key == Key::Rainbow);
+    assert_eq!(rainbows.map(|p| p.value), Some(2.0));
 }

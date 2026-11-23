@@ -620,6 +620,19 @@ popular_takes = "{n} bravos received."
 first = "In the lead"
 first_takes = "A first place on a route's board."
 
+rainbow = "Rainbow"
+rainbow_takes = { one = "A ride under a rainbow.", other = "{n} rides under a rainbow." }
+shooting_star = "Shooting star"
+shooting_star_takes = { one = "A shooting star seen while riding.", other = "Shooting stars seen on {n} rides." }
+storm = "In the storm"
+storm_takes = { one = "Riding while lightning strikes.", other = "{n} rides in a storm." }
+snowfall = "Snowflakes"
+snowfall_takes = { one = "Riding while snow falls.", other = "{n} rides in the snow." }
+night_ride = "Night owl"
+night_ride_takes = { one = "Ten minutes of dark night in a ride.", other = "{n} rides with ten minutes of dark night." }
+souvenirs = "Souvenirs"
+souvenirs_intro = "What your game saw on the way, which it tells with the ride: the server takes it as said."
+
 [achievements.card_more]
 one = "and {n} other"
 other = "and {n} others"

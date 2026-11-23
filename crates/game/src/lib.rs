@@ -61,6 +61,7 @@ pub mod secrets;
 pub mod shared_routes;
 pub mod smoke;
 pub mod sound;
+pub mod souvenirs;
 pub mod telemetry;
 pub mod traffic;
 pub mod trainer;

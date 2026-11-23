@@ -621,6 +621,19 @@ popular_takes = "{n} bravos reçus."
 first = "En tête"
 first_takes = "Une première place au classement d'un parcours."
 
+rainbow = "Arc-en-ciel"
+rainbow_takes = { one = "Une sortie sous un arc-en-ciel.", other = "{n} sorties sous un arc-en-ciel." }
+shooting_star = "Étoile filante"
+shooting_star_takes = { one = "Une étoile filante vue en roulant.", other = "Des étoiles filantes vues en {n} sorties." }
+storm = "Sous l'orage"
+storm_takes = { one = "Rouler pendant que la foudre tombe.", other = "{n} sorties sous l'orage." }
+snowfall = "Flocons"
+snowfall_takes = { one = "Rouler sous la neige qui tombe.", other = "{n} sorties sous la neige." }
+night_ride = "Oiseau de nuit"
+night_ride_takes = { one = "Dix minutes de nuit noire dans une sortie.", other = "{n} sorties avec dix minutes de nuit noire." }
+souvenirs = "Souvenirs"
+souvenirs_intro = "Ce que ton jeu a vu en route, qu'il dit avec la sortie : le serveur le prend tel quel."
+
 [achievements.card_more]
 one = "et {n} autre"
 other = "et {n} autres"

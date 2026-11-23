@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
-use rustine_net::activity::{NewActivity, Samples, Source};
+use rustine_net::activity::{NewActivity, Samples, Source, Souvenir};
 use rustine_world::Route;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -130,7 +130,12 @@ struct Recording {
     /// Where the rider was, and what the ride's clock said, at the first.
     from_m: f64,
     from_s: f64,
+    /// What the ride saw (`souvenirs.rs`): each a line of the journal.
+    souvenirs: Vec<Souvenir>,
 }
+
+/// A journal's line that says what the ride saw: `souvenir,rainbow`.
+const SOUVENIR: &str = "souvenir,";
 
 #[derive(Default)]
 pub struct Recorder {
@@ -191,11 +196,23 @@ fn read_journal(path: &Path) -> Journal {
 fn ride_of(file: File) -> Option<(Head, NewActivity)> {
     let mut lines = BufReader::new(file).lines();
     let head: Head = serde_json::from_str(&lines.next()?.ok()?).ok()?;
-    // A line cut short by a crash ends the ride where it was whole.
-    let mut seconds: Vec<Second> = lines
-        .map_while(Result::ok)
-        .map_while(|line| Second::read(&line))
-        .collect();
+    // A line cut short by a crash ends the ride where it was whole. What
+    // the ride saw is said between its seconds.
+    let mut seconds: Vec<Second> = Vec::new();
+    let mut souvenirs: Vec<Souvenir> = Vec::new();
+    for line in lines.map_while(Result::ok) {
+        if let Some(said) = line.strip_prefix(SOUVENIR) {
+            let souvenir = Souvenir::from_text(said);
+            if souvenir != Souvenir::Unknown && !souvenirs.contains(&souvenir) {
+                souvenirs.push(souvenir);
+            }
+            continue;
+        }
+        match Second::read(&line) {
+            Some(second) => seconds.push(second),
+            None => break,
+        }
+    }
     while seconds.last().is_some_and(Second::still) {
         seconds.pop();
     }
@@ -240,6 +257,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         .max_by_key(|source| count(*source))
         .unwrap_or_default();
     let ride = NewActivity {
+        souvenirs,
         sealed: None,
         id: head.id.clone(),
         started_at: head.started_at,
@@ -376,6 +394,7 @@ impl Errand {
             });
             let ride = match sealed {
                 Some(sealed) => &NewActivity {
+                    souvenirs: Vec::new(),
                     sealed: Some(sealed),
                     ..ride.clone()
                 },
@@ -497,6 +516,7 @@ impl Recorder {
             written: 0,
             from_m: 0.0,
             from_s: 0.0,
+            souvenirs: Vec::new(),
         });
     }
 
@@ -531,6 +551,10 @@ impl Recorder {
             ride.head.utc_offset_s = clock::local_offset_s(now);
             let head = serde_json::to_string(&ride.head).unwrap_or_default();
             let _ = writeln!(file, "{head}");
+            // What was seen before the rider set off.
+            for souvenir in &ride.souvenirs {
+                let _ = writeln!(file, "{SOUVENIR}{}", souvenir.as_str());
+            }
             // Held for as long as the ride goes: nothing sends it meanwhile.
             let _ = file.try_lock();
             ride.journal = Some(file);
@@ -571,6 +595,22 @@ impl Recorder {
             }
         }
         ride.written += 1;
+    }
+
+    /// The ride saw `souvenir` (`souvenirs.rs`): said in its journal,
+    /// once.
+    pub fn saw(&mut self, souvenir: Souvenir) {
+        let Some(ride) = &mut self.ride else {
+            return;
+        };
+        if ride.souvenirs.contains(&souvenir) {
+            return;
+        }
+        ride.souvenirs.push(souvenir);
+        info!(souvenir = souvenir.as_str(), "the ride saw it");
+        if let Some(file) = &mut ride.journal {
+            let _ = writeln!(file, "{SOUVENIR}{}", souvenir.as_str());
+        }
     }
 
     /// Whether the ride going on is kept.
@@ -730,6 +770,19 @@ mod tests {
             panic!("not a ride");
         };
         assert_eq!(whole.samples.len(), 90);
+        // What the ride saw, said between its seconds, once each; what a
+        // newer game saw is let go.
+        let mut text = fs::read_to_string(&path).unwrap();
+        let at = text.match_indices('\n').nth(40).unwrap().0 + 1;
+        text.insert_str(at, "souvenir,rainbow\nsouvenir,aurora\nsouvenir,rainbow\n");
+        text.push_str("souvenir,night\n");
+        fs::write(&path, text).unwrap();
+        let Journal::Ride(_, saw) = read_journal(&path) else {
+            panic!("not a ride");
+        };
+        assert_eq!(saw.samples.len(), 120);
+        assert_eq!(saw.souvenirs, [Souvenir::Rainbow, Souvenir::Night]);
+        assert!(ride.souvenirs.is_empty());
         // Half a minute is not a ride; nor is a file of something else.
         let brief = journal(&dir, &head("lea"), 30, 0, true);
         assert_eq!(read_journal(&brief), Journal::Nothing);
