@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.66.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.65.0...v0.66.0) (2026-11-23)
+
+### Features
+
+* wind turbines, lighthouses and bunkers; the polka dots earned ([cea62ac](https://gitlab.sw-servers.net/swenske/rustine/commit/cea62ac3409c49aab75c52de4bf92ddad95f599c))
+
 ## [0.65.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.64.0...v0.65.0) (2026-11-23)
 
 ### Features
