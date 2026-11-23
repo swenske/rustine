@@ -1750,6 +1750,7 @@ if measured:
         print(f"a tunnel the data do not say at km {wrap(lo) * step / 1000:.2f}, {(hi - lo) * step:.0f} m: the road's own heights under "
               f"{max(off[wrap(i)] for i in range(lo, hi + 1)):.1f} m of the relief")
     spans_in += unsaid_humps
+unsaid_tube = {wrap(i) for lo, hi in unsaid_humps for i in range(lo, hi + 1)}   # where the data's road goes through
 merged = []
 for first, last in sorted(spans_in):                 # pieces of one tunnel, a few metres apart at most, are one
     if merged and first <= merged[-1][1] + 6: merged[-1] = (merged[-1][0], max(merged[-1][1], last))
@@ -2042,7 +2043,7 @@ def before_a_mouth(x, z):
 raised, covering = 0, set()                         # nodes over a tunnel, which nothing lowers again
 for j, i in (close_to_the_route(TUNNEL_BESIDE + CELL, NX + 1, NZ + 1) if tunnels else []):
     least = over_a_tunnel(X0 + i * CELL, Z0 + j * CELL, CELL)
-    if least is None: continue
+    if least is None or before_a_mouth(X0 + i * CELL, Z0 + j * CELL) is not None: continue
     covering.add(j * (NX + 1) + i)
     if heights[j * (NX + 1) + i] < least:
         heights[j * (NX + 1) + i] = least
@@ -2568,6 +2569,12 @@ for n, road in enumerate(roads_known):
         k = max(1, int(math.ceil(math.dist(a[:2], b[:2]) / 4.0)))
         dense += [tuple(None if a[c] is None or b[c] is None else a[c] + (b[c] - a[c]) * q / k for c in range(3)) for q in range(1, k + 1)]
     off = [route_distance(p[0], p[1])[0] for p in dense]
+    # Where the route goes through a tunnel the data do not say, the way it is (on the ground in the data) runs
+    # through it too: it is the route there, not a way over the hill.
+    if unsaid_tube and not own:
+        for q, p in enumerate(dense):
+            d, k = route_distance(p[0], p[1], ground=False)
+            if k in unsaid_tube and tube[k] and d < 6.5: off[q] = min(off[q], d)
     under = [d < 6.5 for d in off]
     # A piece of the route's own road, however short: it is drawn already; its bridge too, but for what goes on
     # beyond the start or the end of a road that has ends, which is drawn (at the deck's level there).
@@ -3354,9 +3361,12 @@ def fine_ground():
                 d, k = route_distance(x, z, 2)
                 if k >= 0 and d < MOVED_FAR: value += moved[k] * min(max((MOVED_FAR - d) / (MOVED_FAR - MOVED_NEAR), 0.0), 1.0)
             if tunnels:
+                # In the cutting before a mouth, the ground no higher than the road, though the tunnel's first
+                # point is near: else a node a metre or two before the portal stands over the vault, and the
+                # ground climbs across the mouth.
                 least, most = over_a_tunnel(x, z, FINE_EVERY), before_a_mouth(x, z)
-                if least is not None: value = max(value, least - BASE)
-                elif most is not None: value = min(value, most - BASE)
+                if most is not None: value = min(value, most - BASE)
+                elif least is not None: value = max(value, least - BASE)
         lattice[(I, J)] = value
         return value
     return steps, at

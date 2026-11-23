@@ -706,6 +706,21 @@ class ThroughATunnel(unittest.TestCase):
                     self.assertGreater(ground(x + ux * across, z + uz * across) - (y + base), 6.5,
                                        f"the ground over the tunnel at x = {x:.0f}, {across} m across ({'fine' if fine else 'coarse'})")
 
+    def test_the_ground_before_each_mouth_is_no_higher_than_the_road(self):
+        # In the cutting, up to where the game opens the ground before the portal (a triangle of squares of 2.5 m
+        # whose middle is within 2.5 m of it): else the ground climbs across the mouth and shuts it.
+        line, base = self.route["line"], self.route["base"]
+        ground = ground_of(self.route, True)
+        for at, out in ((self.inside[0], self.inside[0] - 1), (self.inside[-1], self.inside[-1] + 1)):
+            (x, z, y), b = line[at], line[out]
+            l = math.hypot(b[0] - x, b[1] - z)
+            ux, uz = (b[0] - x) / l, (b[1] - z) / l
+            for before in (3.0, 3.5, 4.0, 5.0, 8.0):
+                for across in (-2.5, 0.0, 2.5):
+                    p = (x + ux * before - uz * across, z + uz * before + ux * across)
+                    self.assertLess(ground(*p) - (y + base), 0.3,
+                                    f"the ground {before} m before a mouth, {across} m across")
+
     def test_what_crosses_the_ridge_stays_on_it(self):
         # The road that leaves at a shallow angle climbs over the ridge, and is not cut over the tunnel; the
         # single track crosses over it, not on the level.
@@ -756,6 +771,16 @@ class WhatTheDataDoNotSay(unittest.TestCase):
         self.assertTrue(any(a < village.SPUR[0] < b for a, b in spans("tunnels")), spans("tunnels"))
         self.assertTrue(any(a < village.GULLY[0] < b for a, b in spans("bridges")), spans("bridges"))
         with open(GOLDEN) as golden: self.assertNotIn("tunnels", json.load(golden))
+
+    def test_the_road_through_the_tunnel_is_not_drawn_over_the_spur(self):
+        # The data's road is on the ground there: it is the route, which goes through, not a way over the hill.
+        line = self.route["line"]
+        [tunnel] = self.route["tunnels"]
+        inside = [line[k] for k in range(tunnel["from"] + 2, tunnel["to"] - 1)]
+        for way in self.route["roads"]:
+            for x, z in way["points"]:
+                self.assertGreater(min(math.hypot(x - p[0], z - p[1]) for p in inside), 4.0,
+                                   f"a way over the tunnel at ({x}, {z})")
 
 
 class UnderARailway(unittest.TestCase):
