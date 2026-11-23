@@ -299,6 +299,16 @@ async fn whoever_loses_a_first_place_is_told_and_all_rides_add_up() {
     assert!(stats.distance_m > 15_000.0 && stats.moving_s > 1800);
     let (status, _) = server.call("GET", "/stats", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Their sum, and nothing else, on the home page for everybody.
+    let home = String::from_utf8(server.get("/").await.body).unwrap();
+    let km = crate::i18n::Lang::Fr.whole(stats.distance_m / 1000.0);
+    assert!(
+        home.contains(&format!("<strong>{km}</strong> <span>kilomètres</span>")),
+        "{home}"
+    );
+    let band = &home[home.find("<section class=\"together\"").unwrap()..];
+    let band = &band[..band.find("</section>").unwrap()];
+    assert!(!band.contains("lea") && !band.contains("tom"), "{band}");
 }
 
 #[tokio::test]

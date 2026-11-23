@@ -1,3 +1,1 @@
-⚙️ Auf der Website ordnet die Seite „Mein Konto“ ihre Einstellungen in einem Menü links (auf einem Telefon eine Reihe von Reitern): Zwei-Schritt-Verifizierung, Passwort, E-Mail-Adresse, Sicherheitsaktivität, vorgeschlagene Strecken; es wird jeweils ein Teil angezeigt.
-⚙️ Die Seite zum Anlegen eines Kontos nutzt den Platz eines großen Bildschirms: Ihre Felder stehen paarweise nebeneinander.
-🔧 Behoben: Ein ohne Namen hinzugefügter Sicherheitsschlüssel heißt jetzt „Sicherheitsschlüssel 1“, „2“…, in der E-Mail, die ihn ankündigt, wie auf deiner Seite.
+📊 Auf der Startseite der Website, was alle Mitglieder zusammen gefahren sind: die Kilometer, die Höhenmeter und die Stunden im Sattel, mit dem, was sie ausmachen (so oft die Tour de France, so oft der Everest).

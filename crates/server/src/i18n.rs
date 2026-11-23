@@ -8,7 +8,8 @@
 //! `{{>nav}}` and `{{>footer}}` are the parts every page shares;
 //! `{{languages}}` are the links to the page in the other languages and
 //! `{{alternates}}` the same for search engines; `{{admin_hidden}}` hides
-//! what only an administrator logged in sees. The scripts of the pages
+//! what only an administrator logged in sees; `{{together}}` is what all
+//! the members rode, on the home page (`web.rs`). The scripts of the pages
 //! get the `js` texts from `/texts-<lang>.js`.
 
 use std::sync::LazyLock;
@@ -62,6 +63,9 @@ pub struct Page<'a> {
     /// Its reader is an administrator, logged in: the way around the site
     /// shows them theirs (`{{admin_hidden}}`, nothing then, else ` hidden`).
     pub admin: bool,
+    /// What all the members rode, as the home page shows it: written by
+    /// `web.rs`, nothing on the other pages.
+    pub together: &'a str,
 }
 
 /// A page from its template.
@@ -89,6 +93,7 @@ fn expand(template: &str, page: &Page<'_>, parts: bool) -> String {
             "alternates" => out.push_str(&alternates(page)),
             "admin_hidden" if !page.admin => out.push_str(" hidden"),
             "admin_hidden" => {}
+            "together" => out.push_str(page.together),
             ">nav" if parts => out.push_str(&expand(page.nav, page, false)),
             ">footer" if parts => out.push_str(&expand(page.footer, page, false)),
             key => {
@@ -197,6 +202,7 @@ mod tests {
             nav: r#"<nav><a href="{{base}}/compte">{{nav.account}}</a> {{languages}}</nav>"#,
             footer: "<footer>{{footer.privacy}}</footer>",
             admin: false,
+            together: "",
         }
     }
 
@@ -215,6 +221,7 @@ mod tests {
             "languages",
             "alternates",
             "admin_hidden",
+            "together",
             ">nav",
             ">footer",
         ];
@@ -263,10 +270,12 @@ mod tests {
             } else {
                 // The mails: `mail.rs` writes each of them in its tests;
                 // what Strava is given, `strava.rs`; a key's name when it
-                // was given none, `api/passkeys.rs`.
+                // was given none, `api/passkeys.rs`; what all the members
+                // rode, `web.rs`.
                 key.starts_with("mail.")
                     || key.starts_with("strava.")
                     || key.starts_with("passkey.")
+                    || key.starts_with("together.")
             };
             assert!(used, "{key} is not used");
         }

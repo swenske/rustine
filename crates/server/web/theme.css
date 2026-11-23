@@ -800,6 +800,41 @@ html:has(.lightbox[open]) {
   font-weight: 500;
 }
 
+/* What all the members rode, on the home page (web.rs, `together`): three
+   large figures, each with what it amounts to. */
+.together .figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 18px;
+  margin: 16px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.together .figures li {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+.together strong {
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.together em {
+  font-style: normal;
+  font-size: 15px;
+  color: var(--muted);
+}
+
 /* A file chosen to send: the browser's own button, in the page's font. */
 input[type="file"] {
   padding: 7px 8px;

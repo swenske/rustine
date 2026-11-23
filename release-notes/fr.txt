@@ -1,2 +1,1 @@
-Sur le site, la page Mon compte range ses réglages dans un menu, une partie à la fois, et la page pour créer un compte prend plus de place sur un grand écran.
-Corrigé : une clé de sécurité ajoutée sans nom en reçoit un.
+Sur l'accueil du site, ce que tous les membres ont roulé ensemble : les kilomètres, le dénivelé et les heures en selle.

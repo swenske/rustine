@@ -1,3 +1,1 @@
-⚙️ On the website, the My account page puts its settings in a menu on the left (on a phone, a row of tabs): two-step verification, password, email address, security activity, proposed routes; one part shows at a time.
-⚙️ The page to create an account takes the room of a large screen: its fields go two by two.
-🔧 Fixed: a security key added without a name is now called "Security key 1", "2"…, in the mail that announces it as on your page.
+📊 On the website's home page, what all the members have ridden together: the kilometres, the metres of climbing and the hours in the saddle, with what they amount to (so many times the Tour de France, so many times Everest).

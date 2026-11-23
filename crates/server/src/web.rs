@@ -15,6 +15,8 @@ use axum::response::{IntoResponse, Redirect, Response};
 use include_dir::{Dir, include_dir};
 use tower_http::services::ServeDir;
 
+use rustine_net::api::ServerStats;
+
 use crate::extract::{asked_language, cookie};
 use crate::i18n::{self, Lang, Page};
 use crate::state::AppState;
@@ -22,6 +24,11 @@ use crate::state::AppState;
 static SITE: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/web");
 
 const NOT_FOUND_PAGE: &str = "404.html";
+
+/// What the home page measures all the members' rides by: the length of a
+/// Tour de France and the height of Everest.
+const TOUR_KM: f64 = 3_400.0;
+const EVEREST_M: f64 = 8_849.0;
 
 /// Serves the page or file a path names; the fallback of the whole service.
 ///
@@ -62,6 +69,14 @@ pub async fn site(
             .flatten()
             .is_some_and(|user| user.is_admin)
     });
+    let name = site_file(path);
+    // The home page says what all the members rode.
+    let together = match name.as_deref() {
+        Some("index.html") => crate::db::stats(&state.db())
+            .map(|stats| together(lang, &stats))
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
     let view = View {
         lang,
         named,
@@ -69,8 +84,9 @@ pub async fn site(
         web_dir: state.settings().web_dir.clone(),
         admin,
         personal: session.is_some(),
+        together,
     };
-    if let Some(name) = site_file(path)
+    if let Some(name) = name
         && let Some(body) = read(view.web_dir.as_deref(), &name, lang).await
     {
         return view.answer(StatusCode::OK, &name, body).await;
@@ -168,6 +184,8 @@ struct View {
     admin: bool,
     /// The page is rendered for whoever holds a session: no cache shares it.
     personal: bool,
+    /// What all the members rode, on the home page (`together`).
+    together: String,
 }
 
 impl View {
@@ -202,6 +220,11 @@ impl View {
                 nav: &nav,
                 footer: &footer,
                 admin: self.admin,
+                together: if status == StatusCode::OK {
+                    &self.together
+                } else {
+                    ""
+                },
             },
         );
         let mut response = file(status, name, html.into_bytes());
@@ -221,6 +244,83 @@ impl View {
             headers.insert(header::VARY, HeaderValue::from_static("Accept-Language"));
         }
         response
+    }
+}
+
+/// What all the members rode, added up, for everyone (`{{together}}`):
+/// the kilometres, the metres climbed and the hours in the saddle, each
+/// with what it amounts to; a figure still at nothing is left out, and so
+/// is everything before a first ride. How many members they are waits
+/// until they are more.
+fn together(lang: Lang, stats: &ServerStats) -> String {
+    if stats.rides == 0 {
+        return String::new();
+    }
+    let hours = stats.moving_s as f64 / 3600.0;
+    let days = stats.moving_s / 86_400;
+    let figures = [
+        (
+            stats.distance_m / 1000.0,
+            "together.km",
+            measured(lang, stats.distance_m / 1000.0, TOUR_KM, "tour"),
+        ),
+        (
+            stats.climb_m,
+            "together.climb",
+            measured(lang, stats.climb_m, EVEREST_M, "everest"),
+        ),
+        (
+            hours,
+            "together.hours",
+            if days > 0 {
+                i18n::count(lang, "together.days", days, &[])
+            } else {
+                String::new()
+            },
+        ),
+    ]
+    .map(|(value, label, like)| {
+        let n = value.round().max(0.0) as u64;
+        if n == 0 {
+            // Flat rides only: no "0 metres of climbing".
+            return String::new();
+        }
+        let like = if like.is_empty() {
+            like
+        } else {
+            format!(" <em>{like}</em>")
+        };
+        format!(
+            "<li><strong>{}</strong> <span>{}</span>{like}</li>",
+            lang.whole(value.max(0.0)),
+            i18n::count(lang, label, n, &[])
+        )
+    });
+    format!(
+        "<section class=\"together\" aria-labelledby=\"together\">\
+         <h2 id=\"together\">{}</h2><p>{}</p><ul class=\"figures\">{}</ul></section>",
+        i18n::format(lang, "together.heading", &[]),
+        i18n::format(lang, "together.text", &[]),
+        figures.concat()
+    )
+}
+
+/// How many times `value` makes `unit`, in words (`together.<what>`, its
+/// `_share` below once): nothing under a hundredth of it.
+fn measured(lang: Lang, value: f64, unit: f64, what: &str) -> String {
+    let times = value / unit;
+    if times >= 1.0 {
+        let n = if times >= 10.0 {
+            lang.whole(times)
+        } else {
+            lang.number(times, 1)
+        };
+        i18n::format(lang, &format!("together.{what}"), &[("n", &n)])
+    } else if times >= 0.01 {
+        let n = lang.whole(times * 100.0);
+        i18n::format(lang, &format!("together.{what}_share"), &[("n", &n)])
+    } else {
+        String::new()
     }
 }
 
@@ -312,6 +412,71 @@ mod tests {
         ] {
             assert_eq!(site_file(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn what_all_the_members_rode() {
+        let none = ServerStats {
+            members: 2,
+            ..ServerStats::default()
+        };
+        assert_eq!(together(Lang::Fr, &none), "", "nothing before a ride");
+        let some = ServerStats {
+            members: 3,
+            rides: 41,
+            distance_m: 12_480_000.0,
+            climb_m: 98_300.0,
+            moving_s: 412 * 3600 + 600,
+        };
+        let french = together(Lang::Fr, &some);
+        for said in [
+            "Ensemble, sur Rustine",
+            "<strong>12\u{a0}480</strong> <span>kilomètres</span>",
+            "3,7 fois la longueur du Tour de France",
+            "<strong>98\u{a0}300</strong> <span>mètres de dénivelé</span>",
+            "11 fois la hauteur de l'Everest",
+            "<strong>412</strong> <span>heures en selle</span>",
+            "plus de 17 jours entiers",
+        ] {
+            assert!(french.contains(said), "{said} in {french}");
+        }
+        // How many members they are is not said yet.
+        assert!(!french.contains(">3<"), "{french}");
+        let english = together(Lang::En, &some);
+        assert!(english.contains("<strong>12,480</strong>"), "{english}");
+        assert!(english.contains("3.7 times the length"), "{english}");
+        let german = together(Lang::De, &some);
+        assert!(german.contains("<strong>12.480</strong>"), "{german}");
+        assert!(german.contains("3,7-mal die Länge"), "{german}");
+
+        // A first short ride: a share of the Tour, no day yet.
+        let first = ServerStats {
+            members: 1,
+            rides: 1,
+            distance_m: 43_800.0,
+            climb_m: 316.0,
+            moving_s: 3_900,
+        };
+        let french = together(Lang::Fr, &first);
+        assert!(french.contains("<strong>44</strong>"), "{french}");
+        assert!(
+            french.contains("1 % de la longueur du Tour de France"),
+            "{french}"
+        );
+        assert!(
+            french.contains("4 % de la hauteur de l'Everest"),
+            "{french}"
+        );
+        assert!(
+            french.contains("<strong>1</strong> <span>heure en selle</span></li>"),
+            "{french}"
+        );
+        assert!(!french.contains("jour"), "{french}");
+        let flat = ServerStats {
+            climb_m: 0.2,
+            ..first
+        };
+        assert!(!together(Lang::Fr, &flat).contains("dénivelé"));
     }
 
     #[tokio::test]

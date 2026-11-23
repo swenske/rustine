@@ -1,2 +1,1 @@
-On the website, the My account page puts its settings in a menu, one part at a time, and the page to create an account takes more room on a large screen.
-Fixed: a security key added without a name is given one.
+On the website's home page, what all the members have ridden together: the kilometres, the climbing and the hours in the saddle.

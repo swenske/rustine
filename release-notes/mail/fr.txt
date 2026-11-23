@@ -1,3 +1,1 @@
-⚙️ Sur le site, la page Mon compte range ses réglages dans un menu à gauche (sur un téléphone, une rangée d'onglets) : vérification en deux étapes, mot de passe, adresse e-mail, activité de sécurité, parcours proposés ; une partie s'affiche à la fois.
-⚙️ La page pour créer un compte prend la place d'un grand écran : ses champs vont deux par deux.
-🔧 Corrigé : une clé de sécurité ajoutée sans nom s'appelle désormais « Clé de sécurité 1 », « 2 »…, dans le mail qui l'annonce comme sur ta page.
+📊 Sur l'accueil du site, ce que tous les membres ont roulé ensemble : les kilomètres, les mètres de dénivelé et les heures en selle, avec ce qu'ils représentent (tant de fois le Tour de France, tant de fois l'Everest).

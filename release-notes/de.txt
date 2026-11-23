@@ -1,2 +1,1 @@
-Auf der Website ordnet die Seite „Mein Konto“ ihre Einstellungen in einem Menü, ein Teil nach dem anderen, und die Seite zum Anlegen eines Kontos nutzt auf einem großen Bildschirm mehr Platz.
-Behoben: Ein ohne Namen hinzugefügter Sicherheitsschlüssel bekommt einen.
+Auf der Startseite der Website, was alle Mitglieder zusammen gefahren sind: die Kilometer, die Höhenmeter und die Stunden im Sattel.

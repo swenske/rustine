@@ -323,6 +323,7 @@ rides = "Your rides"
 rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route. The server reads it as it comes to work out what it keeps readable (what it adds up to, your best lap, your best efforts); its seconds your game encrypts with the key of your encrypted data, and the server keeps only that copy, which it cannot read (once your data is open, the game encrypts the rides kept before in the same way). For Strava, it keeps a readable copy until Strava has received it."
 rides_who = "They are shown to you, and to those you accept as followers, as far as the next point says, but for one thing: your best time on a route. You can delete one from the game at any time."
 rides_boards = "Your best lap of a route, on a trainer, is among that route's best times, which every member sees with your name, your country and the date of the ride. Of a route the server only knows its fingerprint, made of its name and length. The stars you give a route are kept; the other members only see their average."
+rides_totals = "The distances, climbs and times of all the rides of all the members are added up and shown to everyone on the site's home page: three totals, no names and no rides. While the members are few, these totals mostly say what they rode."
 rides_followers = "Another member can find you by your name and ask to follow you; until you accept, they see nothing of your rides. Those you accept see each ride's title, route, date, distance, time, climb and average power, never its second-by-second detail nor where it went, and can give it kudos: you see who did. The server keeps who follows whom, the requests waiting and the kudos; you can remove a follower, or stop following someone, at any time. It also keeps what you are told of (who asks to follow you, who accepted your request, who gave one of your rides kudos, who took your first place on a route), and what was taken back afterwards, no longer shown, so as never to mail it twice; it mails it to you, all together a few minutes later, except what you already saw in the game and unless you turned that off in the game, a kind at a time. On Mondays, once a week at most, it also mails you what is new on the server, unless you turned that off in the game."
 rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, encrypted with a key only the server holds, out of the database and its copies, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
 rides_routes = "The routes the administrators add are offered to every member, whose game downloads them. A route made from someone's track shows everyone where it goes: an administrator adds one only with that person's consent."
@@ -983,3 +984,28 @@ unnamed = "Security key {n}"
 
 [strava]
 description = "Ridden with Rustine, the free and open-source indoor cycling game for Linux and Windows: {site}"
+
+# What all the members rode, on the home page (`web.rs`, `together`).
+[together]
+heading = "Together, on Rustine"
+text = "Everything the members of this server have ridden, added up."
+tour = "{n} times the length of the Tour de France"
+tour_share = "{n} % of the length of the Tour de France"
+everest = "{n} times the height of Everest"
+everest_share = "{n} % of the height of Everest"
+
+[together.km]
+one = "kilometre"
+other = "kilometres"
+
+[together.climb]
+one = "metre of climbing"
+other = "metres of climbing"
+
+[together.hours]
+one = "hour in the saddle"
+other = "hours in the saddle"
+
+[together.days]
+one = "more than a whole day"
+other = "more than {n} whole days"

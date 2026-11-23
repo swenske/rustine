@@ -329,6 +329,7 @@ rides = "Tes sorties"
 rides_what = "Quand une sortie se termine, ton jeu l'envoie au serveur, qui la garde : sa date, le parcours, et pour chaque seconde la distance, la vitesse, la puissance, la cadence, la fréquence cardiaque si tu portes une ceinture, l'altitude et la position sur le parcours. Le serveur la lit à son arrivée pour en tirer ce qu'il garde en clair (ce qu'elle fait en tout, ton meilleur tour, tes meilleurs efforts) ; ses secondes, ton jeu les chiffre avec la clé de tes données chiffrées, et le serveur ne garde que cette copie, qu'il ne peut pas lire (le jeu chiffre de même, une fois tes données ouvertes, les sorties gardées avant). Pour Strava, il en garde une copie lisible jusqu'à ce que Strava l'ait reçue."
 rides_who = "Elles ne sont montrées qu'à toi, et à ceux que tu acceptes comme abonnés, dans la mesure qui suit, à une chose près : ton meilleur temps sur un parcours. Tu peux en supprimer une depuis le jeu, à tout moment."
 rides_boards = "Ton meilleur tour d'un parcours, sur home-trainer, figure dans les meilleurs temps de ce parcours, que voit chaque membre avec ton nom, ton pays et la date de la sortie. Le serveur ne sait d'un parcours que son empreinte, faite de son nom et de sa longueur. Les étoiles que tu donnes à un parcours sont gardées ; les autres membres n'en voient que la moyenne."
+rides_totals = "Les distances, les dénivelés et les temps de toutes les sorties de tous les membres sont additionnés et montrés à tout le monde sur l'accueil du site : trois totaux, ni noms ni sorties. Tant que les membres sont peu nombreux, ces totaux disent surtout ce qu'ils ont roulé."
 rides_followers = "Un autre membre peut te trouver par ton nom et demander à te suivre ; tant que tu n'as pas accepté, il ne voit rien de tes sorties. Ceux que tu acceptes voient de chacune son titre, son parcours, sa date, sa distance, sa durée, son dénivelé et sa puissance moyenne, jamais le détail seconde par seconde ni par où elle est passée, et peuvent lui donner un bravo : tu vois qui. Le serveur garde qui suit qui, les demandes en attente et les bravos ; tu peux retirer un abonné, ou cesser de suivre quelqu'un, à tout moment. Il garde aussi ce qui t'est signalé (qui demande à te suivre, qui a accepté ta demande, qui a donné un bravo à une de tes sorties, qui t'a pris la première place d'un parcours), et ce qui a été retiré ensuite, sans plus le montrer, pour ne jamais l'écrire deux fois ; il te l'écrit par mail, tout ensemble quelques minutes plus tard, sauf ce que tu as déjà vu dans le jeu et si tu l'as coupé dans le jeu, une catégorie à la fois. Le lundi, au plus une fois par semaine, il t'écrit aussi ce qui est nouveau sur le serveur, sauf si tu l'as coupé dans le jeu."
 rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le serveur garde ce que Strava lui remet pour y ajouter tes sorties (deux jetons, chiffrés avec une clé que seul le serveur détient, hors de la base et de ses copies, ton numéro et ton nom chez Strava), et envoie à Strava le fichier de tes sorties au home-trainer, ou de celles que tu choisis, avec ou sans leur trace selon ton réglage, et sous leur titre une ligne qui dit qu'elles ont été faites avec Rustine, avec l'adresse de ce site. Il n'y lit rien. Délier ton compte, ou le supprimer, efface ces jetons ici et les rend à Strava."
 rides_routes = "Les parcours que les administrateurs ajoutent sont proposés à tous les membres, dont le jeu les télécharge. Un parcours fait de la trace de quelqu'un montre à tous par où elle passe : un administrateur n'en ajoute un qu'avec l'accord de cette personne."
@@ -989,3 +990,28 @@ unnamed = "Clé de sécurité {n}"
 
 [strava]
 description = "Roulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : {site}"
+
+# What all the members rode, on the home page (`web.rs`, `together`).
+[together]
+heading = "Ensemble, sur Rustine"
+text = "Tout ce que les membres de ce serveur ont roulé, additionné."
+tour = "{n} fois la longueur du Tour de France"
+tour_share = "{n} % de la longueur du Tour de France"
+everest = "{n} fois la hauteur de l'Everest"
+everest_share = "{n} % de la hauteur de l'Everest"
+
+[together.km]
+one = "kilomètre"
+other = "kilomètres"
+
+[together.climb]
+one = "mètre de dénivelé"
+other = "mètres de dénivelé"
+
+[together.hours]
+one = "heure en selle"
+other = "heures en selle"
+
+[together.days]
+one = "plus d'un jour entier"
+other = "plus de {n} jours entiers"
