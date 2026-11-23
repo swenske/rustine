@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.64.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.63.0...v0.64.0) (2026-11-23)
+
+### Features
+
+* pacers and ghosts to ride with on a route ([708418a](https://gitlab.sw-servers.net/swenske/rustine/commit/708418a50acc10bc2c53c628e04907e04d2d7b9d))
+* souvenirs, what a ride saw, among what riders achieve ([9f455a9](https://gitlab.sw-servers.net/swenske/rustine/commit/9f455a9da1f71e12ea5ad121a2a3e9f7ab6e2dfb))
+
+### Bug Fixes
+
+* the account's page shows its login form alone to a visitor ([ea9cf95](https://gitlab.sw-servers.net/swenske/rustine/commit/ea9cf95fc8ecf4287842077f83d2efad52cabb1c))
+
 ## [0.63.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.62.1...v0.63.0) (2026-11-23)
 
 ### Features
