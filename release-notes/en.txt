@@ -1,1 +1,3 @@
-The polka-dot jersey is earned by being the fastest up a climb once. Routes gain their wind turbines, lighthouses and bunkers, the villages' entry signs, the names of rivers and streets, crossings and speed tables, bus stops, and in Catalonia the trees its LiDAR measured.
+The polka-dot jersey is earned by being the fastest up a climb once.
+Routes gain wind turbines, lighthouses and bunkers, village entry signs, the names of rivers and streets, crossings, bus stops, steeples with their clocks and stained glass lit at night; nearby roads and streets have their lines, verges and pavements; in Catalonia, the trees its LiDAR measured.
+Fixed: the clock starts at the first pedal stroke, the Dolce Via's first tunnel was blocked, a blue stripe on wide rivers.

@@ -3,3 +3,6 @@
 🗺️ Am Ortseingang jedes Dorfes sein weißes, rot umrandetes Schild, am Ortsausgang durchgestrichen; der Name des Flusses auf einem blauen Schild vor der Brücke, die der Straßen auf ihren Schildern an den Ecken.
 🗺️ Zebrastreifen, Bodenschwellen, Bushaltestellen mit ihren Unterständen, Hydranten und Briefkästen, wo OpenStreetMap sie kennt; Ruinen als verfallene Mauern.
 🗺️ In Katalonien sind die Bäume nahe der Straße die, die das LiDAR des ICGC vermessen hat, und Kilometersteine säumen die Straßen.
+🗺️ Kirchtürme haben auf jeder Seite eine Uhr mit der Spielzeit und ein Kreuz auf der Spitze; Kirchen haben in jedem Joch ein Fenster, nachts beleuchtet.
+🗺️ Straßen und Gassen im Umkreis von 100 m sind wie deine gebaut: runde Kurven, Bankette, Randlinien, Rinnsteine, Bordsteine und Gehwege.
+🔧 Behoben: Die Zeit läuft erst ab dem ersten Tritt; der erste Tunnel der Dolce Via ist nicht mehr zu; kein blauer Streifen mehr auf breiten Flüssen.

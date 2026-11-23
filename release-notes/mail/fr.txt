@@ -3,3 +3,6 @@
 🗺️ À l'entrée de chaque village, son panneau blanc bordé de rouge, barré à la sortie ; le nom de la rivière sur un panneau bleu avant le pont, celui des rues sur leurs plaques aux carrefours.
 🗺️ Les passages piétons, les plateaux ralentisseurs, les arrêts de bus et leurs abris, les bornes d'incendie et les boîtes aux lettres, là où OpenStreetMap les connaît ; les ruines en murs éboulés.
 🗺️ En Catalogne, les arbres près de la route sont ceux que le LiDAR de l'ICGC a mesurés, et les bornes kilométriques bordent les routes.
+🗺️ Les clochers ont une horloge sur chaque face, à l'heure du jeu, et une croix au sommet ; les églises ont un vitrail dans chaque travée, éclairé la nuit.
+🗺️ Les routes et rues voisines, à moins de 100 m, sont faites comme la tienne : virages arrondis, accotements, lignes de rive, caniveaux, bordures et trottoirs.
+🔧 Corrigé : le chrono ne part qu'au premier coup de pédale ; le premier tunnel de la Dolce Via n'est plus bouché ; plus de trait bleu sur les grandes rivières.
