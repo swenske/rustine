@@ -63,6 +63,19 @@ pub fn material() -> Gd<StandardMaterial3D> {
     material
 }
 
+/// A ghost's: the colours in the corners, pale, seen through, glowing a
+/// little so that it shows at night too.
+pub fn ghost() -> Gd<StandardMaterial3D> {
+    use godot::classes::base_material_3d::{Feature, Transparency};
+    let mut material = material();
+    material.set_transparency(Transparency::ALPHA_DEPTH_PRE_PASS);
+    material.set_albedo(godot::builtin::Color::from_rgba(0.82, 0.9, 1.0, 0.4));
+    material.set_feature(Feature::EMISSION, true);
+    material.set_emission(godot::builtin::Color::from_rgb(0.55, 0.7, 0.9));
+    material.set_emission_energy_multiplier(0.25);
+    material
+}
+
 /// Water: its colour in its corners as the ground's, but smooth and
 /// shining, its surface rippled by small waves (a normal map of noise,
 /// laid on it from above in the world's metres, which [`ripple`] moves):

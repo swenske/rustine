@@ -28,10 +28,11 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, MAX_SAMPLES, MAX_SEALED_CHARS, NewActivity,
-    Resealed, Samples, Source, fit, valid_id,
+    Resealed, Samples, Source, fit, lap_trace_fits, valid_id,
 };
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::route_room;
+use rustine_net::routes::{LapTrace, Untraced};
 use serde::Deserialize;
 
 use super::clean;
@@ -55,11 +56,34 @@ fn invalid(what: &str) -> ApiError {
     ApiError::bad_request(ErrorCode::InvalidActivity, what)
 }
 
-fn compress(samples: &Samples) -> anyhow::Result<Vec<u8>> {
+fn compress<T: serde::Serialize + ?Sized>(value: &T) -> anyhow::Result<Vec<u8>> {
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-    encoder.write_all(&serde_json::to_vec(samples)?)?;
+    encoder.write_all(&serde_json::to_vec(value)?)?;
     Ok(encoder.finish()?)
 }
+
+/// A lap's trace as kept (`db::lap_traces`).
+pub(crate) fn expand_trace(data: &[u8]) -> anyhow::Result<Vec<u32>> {
+    let mut json = Vec::new();
+    // No lap is longer than a ride.
+    ZlibDecoder::new(data)
+        .take(16 << 20)
+        .read_to_end(&mut json)?;
+    Ok(serde_json::from_slice(&json)?)
+}
+
+/// The length of the route a ride's room is of, metres: the one, whole,
+/// of its name that makes that room, as long as the ride at most (the
+/// server keeps the room, not the length; a few tens of thousands of
+/// digests).
+fn length_of(route: &str, room: &str, ridden_m: f64) -> Option<u32> {
+    let most = ridden_m.min(f64::from(MAX_LAP_M)).max(0.0) as u32;
+    (rustine_net::activity::MIN_LAP_M..=most).find(|m| route_room(route, *m as f32) == room)
+}
+
+/// The longest lap looked for when the length of a ride's route is
+/// worked out again, metres.
+const MAX_LAP_M: u32 = 1_000_000;
 
 /// A sealed copy as sent, as bytes.
 fn sealed_bytes(text: &str) -> ApiResult<Vec<u8>> {
@@ -103,12 +127,25 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
         .as_deref()
         .zip(ride.route_length_m)
         .map(|(name, length)| route_room(name, length as f32));
-    let best_s = room
+    let length = room
         .as_ref()
         .filter(|_| ride.source == Source::Trainer)
-        .and(ride.route_length_m)
-        .and_then(|length| ride.samples.best_lap_s(length));
-    db::Lapped { room, best_s }
+        .and(ride.route_length_m);
+    let best_s = length.and_then(|length| ride.samples.best_lap_s(length));
+    db::Lapped {
+        room,
+        best_s,
+        trace: traced(&ride.samples, length),
+    }
+}
+
+/// How the best lap of a route `length` long went, compressed: none
+/// without one.
+fn traced(samples: &Samples, length: Option<u32>) -> Option<Vec<u8>> {
+    let trace = samples.best_lap_trace(length?)?;
+    compress(&trace)
+        .inspect_err(|e| tracing::warn!("a lap not traced: {e:#}"))
+        .ok()
 }
 
 /// Rides kept before games said how long their route is (up to 0.48) go
@@ -120,21 +157,25 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
     let mut placed = 0;
     for ride in waiting {
         let length_m = ride.length_m.round().max(0.0) as u32;
-        let best_s = if Source::from_text(&ride.source) == Source::Trainer {
+        let (best_s, trace) = if Source::from_text(&ride.source) == Source::Trainer {
             let (format, data) = db::samples_of(&state.db(), ride.id)?;
             match expand(format, &data) {
-                Ok(samples) => samples.best_lap_s(length_m),
+                Ok(samples) => (
+                    samples.best_lap_s(length_m),
+                    traced(&samples, Some(length_m)),
+                ),
                 Err(e) => {
                     tracing::warn!(id = ride.id, "a ride's samples do not read: {e:#}");
-                    None
+                    (None, None)
                 }
             }
         } else {
-            None
+            (None, None)
         };
         let lapped = db::Lapped {
             room: Some(route_room(&ride.route, length_m as f32)),
             best_s,
+            trace,
         };
         if db::place_ride(&state.db(), ride.id, &lapped)? {
             placed += 1;
@@ -155,6 +196,95 @@ pub async fn place_old_rides_now(state: &AppState) {
         Ok(Err(e)) => tracing::error!("old rides not put on their boards: {e:#}"),
         Err(e) => tracing::error!("putting old rides on their boards stopped: {e}"),
     }
+}
+
+/// The rides on a board whose best lap is not traced yet, and whose
+/// samples the server reads (kept as they came, or a copy of them for
+/// Strava), get their trace, a few at a time; one whose lap cannot be
+/// found again is kept as untraceable. Says how many were traced.
+pub fn trace_old_laps(state: &AppState) -> anyhow::Result<usize> {
+    const AT_ONCE: i64 = 50;
+    let mut traced_ = 0;
+    loop {
+        let waiting = db::untraced(&state.db(), None, true, AT_ONCE)?;
+        if waiting.is_empty() {
+            break;
+        }
+        for ride in waiting {
+            let trace = ride.clear.as_deref().and_then(|data| {
+                let samples = expand(db::SAMPLES_ZLIB_JSON, data)
+                    .inspect_err(|e| {
+                        tracing::warn!(id = ride.id, "a ride's samples do not read: {e:#}")
+                    })
+                    .ok()?;
+                let length = length_of(&ride.route, &ride.room, ride.distance_m)?;
+                // The lap the board knows, or none.
+                (samples.best_lap_s(length) == Some(ride.best_s))
+                    .then(|| traced(&samples, Some(length)))
+                    .flatten()
+            });
+            traced_ += usize::from(trace.is_some());
+            db::keep_trace(&state.db(), ride.id, trace.as_deref())?;
+        }
+    }
+    if traced_ > 0 {
+        tracing::info!(traced = traced_, "best laps of older rides traced");
+    }
+    Ok(traced_)
+}
+
+/// The player's rides on a board whose best lap the server cannot trace,
+/// as it keeps them sealed: the game that opens them says how it went.
+pub async fn untraced(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Untraced>>> {
+    let rides = db::untraced(
+        &state.db(),
+        Some(auth.user.id),
+        false,
+        i64::from(MAX_LISTED),
+    )?;
+    let listed = tokio::task::spawn_blocking(move || {
+        rides
+            .into_iter()
+            .filter_map(|ride| {
+                let length_m = length_of(&ride.route, &ride.room, ride.distance_m)?;
+                Some(Untraced {
+                    id: ride.id,
+                    length_m,
+                })
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(anyhow::Error::from)?;
+    Ok(Json(listed))
+}
+
+/// How a ride's best lap went, as the game that opens it says: taken only
+/// where it is the lap the board knows (its time, its route's length),
+/// and the server could not trace it.
+pub async fn put_lap(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(lap): Json<LapTrace>,
+) -> ApiResult<StatusCode> {
+    state.limit("lap", &auth.user.username, 600, 3600)?;
+    if lap.trace_dm.len() > MAX_SAMPLES + 2 {
+        return Err(invalid("too long a lap"));
+    }
+    let Some(ride) = db::untraced_ride(&state.db(), auth.user.id, id)? else {
+        return Err(ApiError::not_found());
+    };
+    let data = tokio::task::spawn_blocking(move || {
+        let length = length_of(&ride.route, &ride.room, ride.distance_m)?;
+        lap_trace_fits(&lap.trace_dm, ride.best_s, length).then(|| compress(&lap.trace_dm))
+    })
+    .await
+    .map_err(anyhow::Error::from)?
+    .ok_or_else(|| invalid("not how this ride's best lap can have gone"))??;
+    db::keep_trace(&state.db(), id, Some(&data))?;
+    tracing::info!(user = %auth.user.username, id, "a best lap traced by its game");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Rides kept before the server worked out what a ride says of its

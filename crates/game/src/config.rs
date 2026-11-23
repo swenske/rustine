@@ -351,6 +351,9 @@ pub struct Config {
     /// The sound.
     #[serde(default)]
     pub sound: Sound,
+    /// Who rides a route with the player, for them alone (`company.rs`).
+    #[serde(default, skip_serializing_if = "Company::is_empty")]
+    pub company: Company,
     /// When the latest achievement the player saw was reached
     /// (`menus/achievements.rs`): those reached since carry a red dot.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -368,6 +371,62 @@ pub struct Config {
 
 fn is_zero(n: &i64) -> bool {
     *n == 0
+}
+
+/// Who rides a route with the player (`company.rs`): the pacers chosen,
+/// on every route, and the ghosts, each on its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Company {
+    /// The pacers, their power a kilo in tenths of a watt
+    /// (`company::PACERS`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pacers: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ghosts: Vec<GhostPick>,
+}
+
+impl Company {
+    pub fn is_empty(&self) -> bool {
+        self.pacers.is_empty() && self.ghosts.is_empty()
+    }
+
+    /// Chooses the pacer of `tenths` of a watt a kilo, or leaves it.
+    pub fn toggle_pacer(&mut self, tenths: u8) {
+        if let Some(k) = self.pacers.iter().position(|t| *t == tenths) {
+            self.pacers.remove(k);
+        } else if crate::company::PACERS.contains(&tenths) {
+            self.pacers.push(tenths);
+            self.pacers.sort_unstable();
+        }
+    }
+
+    /// Chooses a ghost, or leaves it: one a rider a route.
+    pub fn toggle_ghost(&mut self, pick: GhostPick) {
+        let before = self.ghosts.len();
+        self.ghosts.retain(|g| *g != pick);
+        if self.ghosts.len() == before {
+            self.ghosts
+                .retain(|g| !(g.room == pick.room && g.rider == pick.rider));
+            self.ghosts.push(pick);
+        }
+    }
+
+    /// Whether this ghost is chosen.
+    pub fn has_ghost(&self, room: &str, rider: &str, recent: bool) -> bool {
+        self.ghosts
+            .iter()
+            .any(|g| g.room == room && g.rider == rider && g.recent == recent)
+    }
+}
+
+/// A ghost chosen: a rider's best lap of a route (its room), over the last
+/// 90 days or since the beginning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GhostPick {
+    pub room: String,
+    pub rider: String,
+    #[serde(default)]
+    pub recent: bool,
 }
 
 fn path() -> Option<PathBuf> {
@@ -595,6 +654,46 @@ mod tests {
         assert_eq!(config.token.as_deref(), Some("t"));
         assert_eq!(config.video.anti_aliasing, AntiAliasing::Temporal);
         assert!(!config.video.vsync);
+    }
+
+    #[test]
+    fn pacers_and_ghosts_are_chosen_and_left() {
+        let mut company = Company::default();
+        assert!(company.is_empty());
+        company.toggle_pacer(30);
+        company.toggle_pacer(15);
+        company.toggle_pacer(17);
+        assert_eq!(company.pacers, [15, 30], "one that does not exist is not");
+        company.toggle_pacer(30);
+        assert_eq!(company.pacers, [15]);
+        // A ghost a rider a route: the other board's time replaces it.
+        let pick = |rider: &str, recent| GhostPick {
+            room: "r".into(),
+            rider: rider.into(),
+            recent,
+        };
+        company.toggle_ghost(pick("lea", true));
+        company.toggle_ghost(pick("tom", false));
+        company.toggle_ghost(pick("lea", false));
+        assert!(company.has_ghost("r", "lea", false));
+        assert!(!company.has_ghost("r", "lea", true));
+        company.toggle_ghost(pick("lea", false));
+        assert_eq!(company.ghosts, [pick("tom", false)]);
+        // Kept, and read again; a file without any has none.
+        let config = Config {
+            company: company.clone(),
+            ..Config::default()
+        };
+        let text = serde_json::to_string(&config).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Config>(&text).unwrap().company,
+            company
+        );
+        assert!(
+            !serde_json::to_string(&Config::default())
+                .unwrap()
+                .contains("company")
+        );
     }
 
     #[test]

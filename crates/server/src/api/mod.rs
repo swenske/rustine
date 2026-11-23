@@ -52,7 +52,7 @@ mod vault;
 mod vault_flows;
 
 pub(crate) use activities::read as read_activity;
-pub(crate) use activities::{measure_old_rides, place_old_rides};
+pub(crate) use activities::{measure_old_rides, place_old_rides, trace_old_laps};
 pub use register::UNVERIFIED_SECONDS;
 
 use axum::Router;
@@ -162,6 +162,11 @@ pub fn router() -> Router<AppState> {
             "/activities/{id}/sealed",
             put(activities::reseal).layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES)),
         )
+        .route("/activities/untraced", get(activities::untraced))
+        .route(
+            "/activities/{id}/lap",
+            put(activities::put_lap).layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES)),
+        )
         .route(
             "/activities/{id}/bravo",
             put(social::give_bravo).delete(social::take_bravo),
@@ -196,6 +201,7 @@ pub fn router() -> Router<AppState> {
         // one takes more than the server's small bodies.
         .route("/routes", get(routes::list))
         .route("/routes/board", get(routes::board))
+        .route("/routes/ghost", get(routes::ghost))
         .route("/routes/rating", put(routes::rate))
         // A proposal is a GPX file, of a few megabytes.
         .route(

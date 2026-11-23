@@ -34,6 +34,7 @@ use godot::classes::{
 use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use rustine_game::args::Args;
+use rustine_game::company::Company;
 use rustine_game::config::Config;
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
@@ -75,6 +76,7 @@ use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
 
+use crate::company::Companions;
 use crate::convert::{quaternion, vector};
 use crate::course::{Course, Placing};
 use crate::fps::FpsView;
@@ -171,6 +173,9 @@ pub struct RustineGame {
     hud: Option<HudView>,
     presence: Presence,
     together: Option<Together>,
+    /// The pacers and ghosts of a ride of a route, and what draws them.
+    company: Option<Company>,
+    companions: Option<Companions>,
     signs: Signs,
     /// The rain around the camera, and how far it has fallen.
     rain: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
@@ -318,6 +323,8 @@ impl INode3D for RustineGame {
             hud: None,
             presence: Presence::default(),
             together: None,
+            company: None,
+            companions: None,
             signs: Signs::default(),
             rain: None,
             snow: None,
@@ -491,6 +498,9 @@ impl INode3D for RustineGame {
         let together = Together::new(&material);
         self.base_mut().add_child(&together.root);
         self.together = Some(together);
+        let companions = Companions::new(&material);
+        self.base_mut().add_child(&companions.root);
+        self.companions = Some(companions);
         self.material = Some(material);
         self.models = Some(models);
 
@@ -1064,6 +1074,11 @@ impl INode3D for RustineGame {
             }
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);
+            if let (Some(company), Some(route)) = (&mut self.company, route.as_deref())
+                && riding
+            {
+                company.step(&self.session, route, dt);
+            }
             if let Some(test) = self.test.as_mut().filter(|_| riding) {
                 test.step(
                     self.session.motion.elapsed_s,
@@ -1167,6 +1182,12 @@ impl INode3D for RustineGame {
                     self.session.motion.speed_mps,
                 ))
                 .chain(self.presence.on_the_road())
+                .chain(
+                    self.company
+                        .as_ref()
+                        .map(|company| company.on_the_road(&self.session, &course.route))
+                        .unwrap_or_default(),
+                )
                 .map(|(d, lateral, speed)| Rider {
                     d: d as f32,
                     across: lateral - ROAD_HALF_WIDTH,
@@ -1410,6 +1431,10 @@ impl INode3D for RustineGame {
             let road = route.as_deref().filter(|_| riding);
             together.step(&mut self.presence, &mut self.session, road, now, dt, eye);
         }
+        if let Some(companions) = &mut self.companions {
+            let road = route.as_deref().filter(|_| riding);
+            companions.step(self.company.as_ref(), &self.session, road, dt, eye);
+        }
         let fov = self.photo.as_ref().map_or(FOV_DEG, Photo::fov_deg);
         let looking = Eye {
             at: eye,
@@ -1470,6 +1495,7 @@ impl INode3D for RustineGame {
             &self.session,
             &self.devices,
             &self.presence,
+            self.company.as_ref(),
             route.as_deref(),
             self.signs.shown(),
             self.config.weight_kg,
@@ -1928,6 +1954,50 @@ impl RustineGame {
         if !warming && self.inspection.is_none() {
             self.ride_together(route.as_deref());
         }
+        self.company = None;
+        if !warming
+            && self.inspection.is_none()
+            && let Some(route) = &route
+        {
+            self.ride_with_company(route);
+        }
+    }
+
+    /// The pacers and the ghosts chosen for `route` (`company.rs`), on its
+    /// start line with the rider: on any ride of it but a test's, ghosts
+    /// only with an account on a server that has them.
+    fn ride_with_company(&mut self, route: &Route) {
+        if self.test.is_some() {
+            self.company = None;
+            return;
+        }
+        let chosen = &self.config.company;
+        let pacers = self
+            .args
+            .pacers
+            .clone()
+            .unwrap_or_else(|| chosen.pacers.clone());
+        let mut company = Company::new(route, &pacers, &self.session);
+        let ghosts = self
+            .menus
+            .server_info
+            .as_ref()
+            .is_some_and(|info| info.ghosts);
+        if !self.args.demo
+            && ghosts
+            && let (Some(server), Some(token)) = (&self.config.server, &self.config.token)
+        {
+            company.fetch(server, token.clone(), route, &chosen.ghosts);
+        }
+        #[cfg(debug_assertions)]
+        if let Some(seconds) = self.args.ghost_s {
+            company.add_ghost(rustine_game::company::made_up_ghost(
+                "Léa",
+                seconds,
+                route.length,
+            ));
+        }
+        self.company = (!company.is_empty()).then_some(company);
     }
 
     /// Gets on the track, or on `route` with those who ride it, when the
@@ -1990,8 +2060,9 @@ impl RustineGame {
             Some(&route),
         );
         // The laps were ridden alone: the route is ridden with those who
-        // ride it.
+        // ride it, and its company.
         self.ride_together(Some(&route));
+        self.ride_with_company(&route);
     }
 
     /// The ride is over: its journal closed and sent, the others left,
@@ -2034,6 +2105,7 @@ impl RustineGame {
             self.config.username.as_deref(),
         );
         self.presence.leave();
+        self.company = None;
         if let Some(course) = self.course.take() {
             course.free();
         }
@@ -2249,6 +2321,14 @@ impl RustineGame {
             Action::WarmUpLaps(by) => {
                 let laps = self.config.warm_up.laps() as i32 + by;
                 self.config.warm_up.laps = laps.clamp(1, 20) as u32;
+                let _ = self.config.save();
+            }
+            Action::Pacer(tenths) => {
+                self.config.company.toggle_pacer(tenths);
+                let _ = self.config.save();
+            }
+            Action::Ghost(pick) => {
+                self.config.company.toggle_ghost(pick);
                 let _ = self.config.save();
             }
             Action::EndRide => {

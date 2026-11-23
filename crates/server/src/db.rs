@@ -573,6 +573,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN achievements_audience TEXT;
     ALTER TABLE users ADD COLUMN showcase TEXT;
 ",
+    // How a ride's best lap went (`rustine_net::routes::Ghost`): the
+    // decimetres from its line at each second, as zlib-compressed JSON;
+    // none where the samples did not read.
+    r"
+    CREATE TABLE lap_traces (
+        activity_id INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        data        BLOB
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2032,11 +2041,13 @@ pub fn count_activities(conn: &Connection, user_id: i64) -> Result<i64> {
 }
 
 /// What a ride is on a route's board: the route's room, and the
-/// fastest whole lap of it, seconds.
+/// fastest whole lap of it, seconds, and how it went (compressed, see
+/// `lap_traces`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lapped {
     pub room: Option<String>,
     pub best_s: Option<u32>,
+    pub trace: Option<Vec<u8>>,
 }
 
 /// Keeps a ride: what it adds up to, its route's room and its best lap,
@@ -2085,6 +2096,12 @@ pub fn keep_activity(
         ],
     )?;
     let id = tx.last_insert_rowid();
+    if let (Some(_), Some(trace)) = (lapped.best_s, &lapped.trace) {
+        tx.execute(
+            "INSERT INTO lap_traces (activity_id, data) VALUES (?1, ?2)",
+            params![id, trace],
+        )?;
+    }
     match stored {
         Stored::Clear(data) => {
             tx.execute(
@@ -2220,11 +2237,13 @@ pub fn seal_samples(
 }
 
 /// Why a ride kept as it came is still needed so by the server: a route
-/// it may yet go on the board of, a best effort not worked out, a sending
-/// to Strava on its way.
+/// it may yet go on the board of, a best effort not worked out, a best
+/// lap not traced, a sending to Strava on its way.
 pub fn needed_clear(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT (a.route IS NOT NULL AND a.room IS NULL) OR a.bests IS NULL
+             OR (a.best_s IS NOT NULL AND a.route IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM lap_traces t WHERE t.activity_id = a.id))
              OR EXISTS (SELECT 1 FROM activity_exports e WHERE e.activity_id = a.id
                         AND e.state = 'queued')
          FROM activities a WHERE a.id = ?1",
@@ -2256,10 +2275,144 @@ pub fn samples_of(conn: &Connection, id: i64) -> Result<(i64, Vec<u8>)> {
 /// Puts a ride kept on no board on its route's: false when it already
 /// is on one.
 pub fn place_ride(conn: &Connection, id: i64, lapped: &Lapped) -> Result<bool> {
-    Ok(conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    let placed = tx.execute(
         "UPDATE activities SET room = ?2, best_s = ?3 WHERE id = ?1 AND room IS NULL",
         params![id, lapped.room, lapped.best_s],
-    )? > 0)
+    )? > 0;
+    if placed && let (Some(_), Some(trace)) = (lapped.best_s, &lapped.trace) {
+        tx.execute(
+            "INSERT OR REPLACE INTO lap_traces (activity_id, data) VALUES (?1, ?2)",
+            params![id, trace],
+        )?;
+    }
+    tx.commit()?;
+    Ok(placed)
+}
+
+/// A ride whose best lap is not traced yet: its route's name, its room,
+/// how far it went, metres, and its samples as they came when the server
+/// has them (`None`: sealed, and no copy kept).
+#[derive(Debug, Clone)]
+pub struct ToTrace {
+    pub id: i64,
+    pub route: String,
+    pub room: String,
+    pub distance_m: f64,
+    pub best_s: u32,
+    pub clear: Option<Vec<u8>>,
+}
+
+/// The rides on a board whose lap is not traced yet: of a rider
+/// (`user_id`) or anyone's, at most `limit`; those whose samples the
+/// server reads when `readable`, else those only their rider's game
+/// opens.
+pub fn untraced(
+    conn: &Connection,
+    user_id: Option<i64>,
+    readable: bool,
+    limit: i64,
+) -> Result<Vec<ToTrace>> {
+    let mut query = conn.prepare(
+        "SELECT a.id, a.route, a.room, a.distance_m, a.best_s, \
+         CASE WHEN s.format = ?3 THEN s.data ELSE c.data END \
+         FROM activities a \
+         JOIN activity_samples s ON s.activity_id = a.id \
+         LEFT JOIN clear_samples c ON c.activity_id = a.id \
+         WHERE a.best_s IS NOT NULL AND a.room IS NOT NULL AND a.route IS NOT NULL \
+         AND NOT EXISTS (SELECT 1 FROM lap_traces t WHERE t.activity_id = a.id) \
+         AND (?1 IS NULL OR a.user_id = ?1) \
+         AND ((s.format = ?3 OR c.data IS NOT NULL) = ?2) \
+         ORDER BY a.id DESC LIMIT ?4",
+    )?;
+    let rows = query.query_map(params![user_id, readable, SAMPLES_ZLIB_JSON, limit], |r| {
+        Ok(ToTrace {
+            id: r.get(0)?,
+            route: r.get(1)?,
+            room: r.get(2)?,
+            distance_m: r.get(3)?,
+            best_s: r.get(4)?,
+            clear: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps how a ride's best lap went (`None`: it cannot be known).
+pub fn keep_trace(conn: &Connection, id: i64, trace: Option<&[u8]>) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO lap_traces (activity_id, data) VALUES (?1, ?2)",
+        params![id, trace],
+    )?;
+    Ok(())
+}
+
+/// A ride of a rider's on a board whose lap is not traced yet, as
+/// [`untraced`] finds it.
+pub fn untraced_ride(conn: &Connection, user_id: i64, id: i64) -> Result<Option<ToTrace>> {
+    Ok(conn
+        .query_row(
+            "SELECT a.id, a.route, a.room, a.distance_m, a.best_s FROM activities a \
+             WHERE a.id = ?1 AND a.user_id = ?2 AND a.best_s IS NOT NULL \
+             AND a.room IS NOT NULL AND a.route IS NOT NULL \
+             AND NOT EXISTS (SELECT 1 FROM lap_traces t \
+                             WHERE t.activity_id = a.id AND t.data IS NOT NULL)",
+            params![id, user_id],
+            |r| {
+                Ok(ToTrace {
+                    id: r.get(0)?,
+                    route: r.get(1)?,
+                    room: r.get(2)?,
+                    distance_m: r.get(3)?,
+                    best_s: r.get(4)?,
+                    clear: None,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// A rider's fastest lap of a route whose trace is kept, as [`ghost`]
+/// finds it.
+pub struct GhostLap {
+    pub rider: Rider,
+    /// Their colours, as JSON, once chosen.
+    pub appearance: Option<String>,
+    pub time_s: u32,
+    /// When the ride started.
+    pub at: i64,
+    /// The trace, compressed.
+    pub trace: Vec<u8>,
+}
+
+/// A rider's fastest lap of a route since `since` whose trace is kept.
+/// Only an active rider's.
+pub fn ghost(
+    conn: &Connection,
+    room: &str,
+    username: &str,
+    since: i64,
+) -> Result<Option<GhostLap>> {
+    Ok(conn
+        .query_row(
+            "SELECT u.username, u.display_name, u.country, u.appearance, a.best_s, \
+             a.started_at, t.data \
+             FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+             JOIN lap_traces t ON t.activity_id = a.id AND t.data IS NOT NULL \
+             WHERE a.room = ?1 AND u.username = ?2 AND a.best_s IS NOT NULL \
+             AND a.started_at >= ?3 ORDER BY a.best_s, a.started_at LIMIT 1",
+            params![room, username, since],
+            |r| {
+                Ok(GhostLap {
+                    rider: rider_from(r, 0)?,
+                    appearance: r.get(3)?,
+                    time_s: r.get(4)?,
+                    at: r.get(5)?,
+                    trace: r.get(6)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 /// A rider's rides, the latest first: at most `limit`, started before

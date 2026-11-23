@@ -12,7 +12,7 @@ use godot::classes::base_material_3d::{BillboardMode, TextureFilter};
 use godot::classes::{Font, Label3D, Node3D, Sprite3D, StandardMaterial3D, ThemeDb};
 use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::presence::{
-    Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, Presence, country_of, short,
+    Change, HEAD_M, NAME_ABOVE_M, NAMES_WITHIN_M, Placed, Presence, country_of, short,
 };
 use rustine_game::ride::RideSession;
 use rustine_game::rider::{Colors, STANDS_BELOW_MPS, WHEEL_RADIUS, ease_stand, leaning};
@@ -31,16 +31,118 @@ const FLAG_GAP: f32 = 9.0;
 
 /// Another rider: its body, how it moves, its name and its flag, and what
 /// they say (its name, its country).
-struct Other {
-    body: Body,
+pub(crate) struct Other {
+    pub(crate) body: Body,
     rig: Rig,
     name: Gd<Label3D>,
     flag: Gd<Sprite3D>,
     said: Option<(String, Option<String>)>,
+    /// Across the name and the flag, in their own pixels, and how many
+    /// rows of names up they are (`together`'s riders bunched).
+    across: (f32, f32),
+    rows: u32,
 }
 
+/// A row of names, in the names' pixels, and as an angle seen from the
+/// camera (the names keep their size on the screen).
+const NAME_ROW: f32 = 36.0;
+pub(crate) const ROW_RADIANS: f32 = NAME_ROW * NAME_PIXEL;
+
 impl Other {
-    fn free(&mut self) {
+    /// A rider in these colours under `root`, out of sight until placed.
+    pub(crate) fn new(
+        root: &mut Gd<Node3D>,
+        colors: &Colors,
+        material: &Gd<StandardMaterial3D>,
+        font: Option<&Gd<Font>>,
+    ) -> Self {
+        let mut body = Body::new(colors, material);
+        // Out of sight until it says where it is.
+        body.root.set_visible(false);
+        root.add_child(&body.root);
+        let mut name = Label3D::new_alloc();
+        name.set_billboard_mode(BillboardMode::ENABLED);
+        name.set_draw_flag(godot::classes::label_3d::DrawFlags::FIXED_SIZE, true);
+        name.set_pixel_size(NAME_PIXEL);
+        if let Some(font) = font {
+            name.set_font(font);
+        }
+        name.set_font_size(NAME_SIZE);
+        name.set_outline_size(10);
+        name.set_modulate(Color::WHITE);
+        name.set_outline_modulate(Color::from_rgba8(0x2b, 0x2d, 0x42, 190));
+        name.set_visible(false);
+        root.add_child(&name);
+        // The flag beside it, as large as its letters.
+        let mut flag = Sprite3D::new_alloc();
+        flag.set_billboard_mode(BillboardMode::ENABLED);
+        flag.set_draw_flag(godot::classes::sprite_base_3d::DrawFlags::FIXED_SIZE, true);
+        flag.set_pixel_size(NAME_PIXEL * FLAG_HIGH / flags::HEIGHT);
+        flag.set_texture_filter(TextureFilter::LINEAR);
+        flag.set_visible(false);
+        root.add_child(&flag);
+        Self {
+            body,
+            rig: Rig::default(),
+            name,
+            flag,
+            said: None,
+            across: (0.0, 0.0),
+            rows: 0,
+        }
+    }
+
+    /// Where `placed` says, `dt` seconds later, its name over it (`rows`
+    /// of names higher still, over others') for a camera at `eye` (what
+    /// `said` gives: its name and country).
+    pub(crate) fn place(
+        &mut self,
+        placed: &Placed,
+        dt: f32,
+        eye: Vec3,
+        rows: u32,
+        font: Option<&Gd<Font>>,
+        said: impl FnOnce() -> Option<(String, Option<String>)>,
+    ) {
+        let (speed, cadence) = (placed.speed_mps, placed.cadence_rpm);
+        let rig = &mut self.rig;
+        // Stopped, they too have a foot on the ground.
+        rig.stand = ease_stand(rig.stand, speed < STANDS_BELOW_MPS, dt);
+        rig.crank_angle = (rig.crank_angle + cadence / 60.0 * TAU * dt) % TAU;
+        rig.wheel_angle = (rig.wheel_angle - speed / WHEEL_RADIUS * dt) % TAU;
+        let rotation = leaning(placed.rotation, rig.stand);
+        self.body.place(placed.position, rotation, *rig);
+        self.body.root.set_visible(true);
+        // Straight above the head, however the track leans the rider.
+        let head =
+            placed.position + rotation * Vec3::Y * HEAD_M.0 + rotation * Vec3::NEG_Z * HEAD_M.1;
+        let above = head + Vec3::Y * NAME_ABOVE_M;
+        self.name.set_position(vector(above));
+        self.flag.set_position(vector(above));
+        if rows != self.rows {
+            self.rows = rows;
+            self.offsets();
+        }
+        let near = eye.distance(above) <= NAMES_WITHIN_M;
+        self.name.set_visible(near);
+        if near
+            && let Some(font) = font
+            && let Some((name, country)) = said()
+        {
+            self.name(font, name, country);
+        }
+        let flagged = self.flag.get_texture().is_some();
+        self.flag.set_visible(near && flagged);
+    }
+
+    /// Out of sight, its name too.
+    pub(crate) fn hide(&mut self) {
+        self.body.root.set_visible(false);
+        self.name.set_visible(false);
+        self.flag.set_visible(false);
+    }
+
+    pub(crate) fn free(&mut self) {
         self.body.root.queue_free();
         self.name.queue_free();
         self.flag.queue_free();
@@ -58,7 +160,8 @@ impl Other {
         self.name.set_text(&name);
         let flag = country.as_deref().and_then(flags::flag);
         let Some(flag) = flag else {
-            self.name.set_offset(Vector2::ZERO);
+            self.across = (0.0, 0.0);
+            self.offsets();
             self.flag
                 .set_texture(None::<&Gd<godot::classes::Texture2D>>);
             self.said = Some((name, country));
@@ -67,16 +170,23 @@ impl Other {
         let wide = font.get_string_size_ex(&name).font_size(NAME_SIZE).done().x;
         let flag_wide = FLAG_HIGH * flags::WIDTH / flags::HEIGHT;
         let all = flag_wide + FLAG_GAP + wide;
-        self.name.set_offset(Vector2::new(
+        self.across = (
             -all / 2.0 + flag_wide + FLAG_GAP + wide / 2.0,
-            0.0,
-        ));
+            -all / 2.0 + flag_wide / 2.0,
+        );
+        self.offsets();
+        self.flag.set_texture(&flag);
+        self.said = Some((name, country));
+    }
+
+    /// The name and the flag where they go across, and up.
+    fn offsets(&mut self) {
+        let up = self.rows as f32 * NAME_ROW;
+        self.name.set_offset(Vector2::new(self.across.0, up));
         // In the flag's own pixels.
         let scale = flags::HEIGHT / FLAG_HIGH;
         self.flag
-            .set_offset(Vector2::new((-all / 2.0 + flag_wide / 2.0) * scale, 0.0));
-        self.flag.set_texture(&flag);
-        self.said = Some((name, country));
+            .set_offset(Vector2::new(self.across.1 * scale, up * scale));
     }
 }
 
@@ -118,38 +228,12 @@ impl Together {
                     }
                 }
                 Change::Came(id, appearance) => {
-                    let mut body = Body::new(&Colors::from(&appearance), &self.material);
-                    // Out of sight until it says where it is.
-                    body.root.set_visible(false);
-                    self.root.add_child(&body.root);
-                    let mut name = Label3D::new_alloc();
-                    name.set_billboard_mode(BillboardMode::ENABLED);
-                    name.set_draw_flag(godot::classes::label_3d::DrawFlags::FIXED_SIZE, true);
-                    name.set_pixel_size(NAME_PIXEL);
-                    if let Some(font) = &self.font {
-                        name.set_font(font);
-                    }
-                    name.set_font_size(NAME_SIZE);
-                    name.set_outline_size(10);
-                    name.set_modulate(Color::WHITE);
-                    name.set_outline_modulate(Color::from_rgba8(0x2b, 0x2d, 0x42, 190));
-                    name.set_visible(false);
-                    self.root.add_child(&name);
-                    // The flag beside it, as large as its letters.
-                    let mut flag = Sprite3D::new_alloc();
-                    flag.set_billboard_mode(BillboardMode::ENABLED);
-                    flag.set_draw_flag(godot::classes::sprite_base_3d::DrawFlags::FIXED_SIZE, true);
-                    flag.set_pixel_size(NAME_PIXEL * FLAG_HIGH / flags::HEIGHT);
-                    flag.set_texture_filter(TextureFilter::LINEAR);
-                    flag.set_visible(false);
-                    self.root.add_child(&flag);
-                    let other = Other {
-                        body,
-                        rig: Rig::default(),
-                        name,
-                        flag,
-                        said: None,
-                    };
+                    let other = Other::new(
+                        &mut self.root,
+                        &Colors::from(&appearance),
+                        &self.material,
+                        self.font.as_ref(),
+                    );
                     if let Some(mut before) = self.others.insert(id, other) {
                         before.free();
                     }
@@ -162,32 +246,10 @@ impl Together {
             let Some(other) = self.others.get_mut(&placed.id) else {
                 continue;
             };
-            let (speed, cadence) = (placed.speed_mps, placed.cadence_rpm);
-            let rig = &mut other.rig;
-            // Stopped, they too have a foot on the ground.
-            rig.stand = ease_stand(rig.stand, speed < STANDS_BELOW_MPS, dt);
-            rig.crank_angle = (rig.crank_angle + cadence / 60.0 * TAU * dt) % TAU;
-            rig.wheel_angle = (rig.wheel_angle - speed / WHEEL_RADIUS * dt) % TAU;
-            let rotation = leaning(placed.rotation, rig.stand);
-            other.body.place(placed.position, rotation, *rig);
-            other.body.root.set_visible(true);
-            // Straight above the head, however the track leans the rider.
-            let head =
-                placed.position + rotation * Vec3::Y * HEAD_M.0 + rotation * Vec3::NEG_Z * HEAD_M.1;
-            let above = head + Vec3::Y * NAME_ABOVE_M;
-            other.name.set_position(vector(above));
-            other.flag.set_position(vector(above));
-            let near = eye.distance(above) <= NAMES_WITHIN_M;
-            other.name.set_visible(near);
-            if near
-                && let Some(remote) = presence.riders().get(&placed.id)
-                && let Some(font) = &self.font
-            {
-                let (name, country) = (short(&remote.who.display_name), country_of(&remote.who));
-                other.name(font, name, country);
-            }
-            let flagged = other.flag.get_texture().is_some();
-            other.flag.set_visible(near && flagged);
+            other.place(&placed, dt, eye, 0, self.font.as_ref(), || {
+                let remote = presence.riders().get(&placed.id)?;
+                Some((short(&remote.who.display_name), country_of(&remote.who)))
+            });
         }
     }
 }

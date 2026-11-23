@@ -137,6 +137,10 @@ pub struct ServerInfo {
     /// Whether it works out what riders achieve (`crate::achievements`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub achievements: bool,
+    /// Whether it gives the laps of its boards as ghosts to ride against
+    /// (`crate::routes::Ghost`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ghosts: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

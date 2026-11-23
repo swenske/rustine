@@ -401,7 +401,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on the board of the route shared under their route's name, as long as
   its file says it is, when they come, when it is shared and every hour,
   `place_old_rides`), goes on that route's board with their name,
-  for every member to see (`api/routes.rs`' `board`: each active rider's
+  and how that lap went, second by second (`lap_traces`,
+  `Samples::best_lap_trace`: the distance from its line, nothing else
+  of the ride), a ghost every member may ride against
+  (`GET /routes/ghost`; older rides traced by the hourly housekeeping,
+  `trace_old_laps`; of one kept sealed, the game that opens it says how
+  its lap went, `PUT /activities/{id}/lap`, taken only where it is the
+  lap the board knows), for every member to see (`api/routes.rs`' `board`: each active rider's
   best over 90 days and since the beginning, and the stars riders gave
   it, shown only as their average; a route is its room there, the
   digest riding together names it by, shared or not, whole journeys in
@@ -591,6 +597,22 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   others: the ride recorded, and ridden with those who ride it, is the
   route's. `--demo --route F --warm-up
   N` shows it.
+  `company.rs` is who rides a route with the rider, for them alone:
+  pacers the game makes up, at 1.5 to 4 W/kg (`PACERS`), who wait on
+  the line a few metres ahead, set off with the rider, go round for as
+  long as the ride lasts, ease off down the hills and go by a slower one
+  on its left; and ghosts, the laps of the route's board as they went
+  (asked for on a thread as the ride starts), each starting a lap with
+  the rider and gone once theirs is done. Chosen on the route's page
+  (`config::Company`: the pacers under the warm-up, a ghost a time ticked
+  under the best times, on a server that says `ghosts`); none in a
+  warm-up's laps, a route looked over or the FTP test; nothing of them
+  goes to the server or to those riding together. They show as the
+  others do (the HUD's list, the nearest kept where rows lack room, the
+  map, the profile; minded by the cars), the ghosts seen through
+  (`crates/godot`'s `company.rs`, `mesh::ghost`), names that would cover
+  each other one row above the other. `--demo --route F --pacers 25,30
+  --ghost-s 3600` shows them.
   `inspect.rs` looks a route (or the velodrome's track, a loop of its
   lap) over rather than riding it ("Inspecter le parcours" under
   "Rouler"): the rider set along the road (`RideSession::place`), played

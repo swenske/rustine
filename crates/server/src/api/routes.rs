@@ -12,7 +12,8 @@
 //!
 //! Any route a game rides, shared or not, has its board: the best times
 //! of its riders and their stars, under its room, which says nothing of
-//! which route it is.
+//! which route it is; and each time how its lap went, a ghost to ride
+//! against.
 
 #[cfg(test)]
 use std::io::Read;
@@ -32,7 +33,7 @@ use rustine_i18n::Lang;
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::valid_room;
 use rustine_net::routes::{
-    Board, POSTER_WIDTH, Poster, Rating, RatingChange, SharedRoute, webp_size,
+    Board, Ghost, POSTER_WIDTH, Poster, RECENT_DAYS, Rating, RatingChange, SharedRoute, webp_size,
 };
 use rustine_world::Route;
 use serde::Deserialize;
@@ -257,6 +258,48 @@ pub async fn board(
         auth.user.id,
         db::now(),
     )?))
+}
+
+#[derive(Deserialize)]
+pub struct GhostOf {
+    route: String,
+    rider: String,
+    /// Over the last 90 days (1), else since the beginning.
+    #[serde(default)]
+    recent: u8,
+}
+
+/// A rider's fastest lap of a route as it went, for a member to ride
+/// against: as much as the board shows of it, where it was second by
+/// second.
+pub async fn ghost(
+    State(state): State<AppState>,
+    _auth: Auth,
+    Query(of): Query<GhostOf>,
+) -> ApiResult<Json<Ghost>> {
+    if !valid_room(&of.route) {
+        return Err(no_room());
+    }
+    let since = if of.recent == 1 {
+        db::now() - RECENT_DAYS * 86_400
+    } else {
+        i64::MIN
+    };
+    let Some(lap) = db::ghost(&state.db(), &of.route, &of.rider, since)? else {
+        return Err(ApiError::not_found());
+    };
+    let trace_dm = super::activities::expand_trace(&lap.trace)?;
+    Ok(Json(Ghost {
+        rider: lap.rider,
+        // What does not read as an appearance is none: the defaults show.
+        appearance: lap
+            .appearance
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
+        time_s: lap.time_s,
+        at: lap.at,
+        trace_dm,
+    }))
 }
 
 /// The stars a member gives a route: what its riders think of it now.

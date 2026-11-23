@@ -70,6 +70,10 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     if let Err(e) = crate::api::place_old_rides(state) {
         tracing::error!("old rides not put on their boards: {e:#}");
     }
+    // Best laps of rides kept before they were traced, to ride against.
+    if let Err(e) = crate::api::trace_old_laps(state) {
+        tracing::error!("old laps not traced: {e:#}");
+    }
     // Rides kept before the server said what they say of their riders.
     if let Err(e) = crate::api::measure_old_rides(state) {
         tracing::error!("what older rides say not worked out: {e:#}");

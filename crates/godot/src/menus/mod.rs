@@ -122,6 +122,10 @@ pub enum Action {
     /// The warm-up before a route: wanted or not, a lap more or fewer.
     WarmUp(bool),
     WarmUpLaps(i32),
+    /// A pacer chosen or left, by its tenths of a watt a kilo.
+    Pacer(u8),
+    /// A ghost chosen or left.
+    Ghost(rustine_game::config::GhostPick),
     /// The ride ends (asked), or goes on.
     EndRide,
     Resume,

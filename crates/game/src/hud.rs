@@ -9,16 +9,17 @@
 
 use rustine_world::{Route, Surface};
 
+use crate::company::Company;
 use crate::config::DEFAULT_WEIGHT_KG;
 use crate::devices::Devices;
 use crate::i18n::{number, t};
 use crate::inspect::Inspection;
 use crate::map::Plan;
-use crate::presence::{Course, Link, Presence};
+use crate::presence::{Course, Link, Other, Presence};
 use crate::ride::{PowerSource, RideSession};
+use crate::tr;
 use crate::trainer::Gear;
 use crate::zones::{Zone, Zones};
-use crate::{tr, trn};
 
 /// Riders named in the list of who is on the track.
 const RIDERS_SHOWN: usize = 8;
@@ -51,11 +52,12 @@ fn figure(name: &str, value: String, unit: &str) -> Figure {
 pub enum Others {
     Nobody,
     Word(String),
-    /// Where they are, then each of them; and how many more.
+    /// Where they are, then each of them, the furthest ahead first; and
+    /// how many more, left out as further from the rider.
     Riders {
         title: String,
         rows: Vec<Row>,
-        more: Option<String>,
+        hidden: usize,
     },
 }
 
@@ -65,9 +67,19 @@ pub struct Row {
     pub name: String,
     /// Their country's code, for its flag, when they say it.
     pub country: Option<String>,
-    /// Where they are, in words.
+    /// Where they are, in words, and metres ahead (behind, below zero).
     pub gap: String,
+    pub gap_m: f32,
     pub speed: String,
+}
+
+/// Of `rows`, the `room` nearest to the rider, in their order.
+pub fn nearest(rows: &[Row], room: usize) -> Vec<&Row> {
+    let mut by_near: Vec<usize> = (0..rows.len()).collect();
+    by_near.sort_by(|a, b| rows[*a].gap_m.abs().total_cmp(&rows[*b].gap_m.abs()));
+    by_near.truncate(room);
+    by_near.sort_unstable();
+    by_near.into_iter().map(|k| &rows[k]).collect()
 }
 
 /// The route's profile, and where the rider is on it.
@@ -160,16 +172,26 @@ impl Hud {
     /// assumed); `zones`: what colours the power and the heart (the
     /// power's zone is that of the last seconds', which a pedal stroke
     /// does not change).
+    #[allow(clippy::too_many_arguments)]
     pub fn of(
         session: &RideSession,
         devices: &Devices,
         presence: &Presence,
+        company: Option<&Company>,
         route: Option<&Route>,
         place: Option<&str>,
         weight_kg: Option<f32>,
         zones: Zones,
     ) -> Self {
         let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG).max(1.0);
+        // Those riding the route together, and the pacers and ghosts of
+        // this rider's.
+        let ridden = presence.others(session);
+        let company = match (company, route) {
+            (Some(company), Some(route)) => company.others(session, route),
+            _ => Vec::new(),
+        };
+        let all: Vec<&Other> = ridden.iter().chain(&company).collect();
         let power = Figure {
             zone: zones.power(session.power_smooth_w).map(Zone::Power),
             ..figure(t("hud.power"), format!("{:.0}", session.power_w), "W")
@@ -254,15 +276,15 @@ impl Hud {
             warm_up: None,
             test: None,
             inspect: None,
-            others: others(session, presence),
+            others: others(&ridden, &company, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
                 .then(|| t("hud.controllers_asleep").to_string()),
             heart_silent: devices
                 .heart_silent
                 .then(|| t("devices.heart_silent_hint").to_string()),
             place: route.and(place).map(str::to_string),
-            profile: route.map(|route| profile(route, session, presence)),
-            map: route.and_then(|route| map(route, session, presence)),
+            profile: route.map(|route| profile(route, session, &all)),
+            map: route.and_then(|route| map(route, session, &all)),
             bottom,
         }
     }
@@ -282,10 +304,15 @@ impl Hud {
     }
 }
 
-fn others(session: &RideSession, presence: &Presence) -> Others {
-    let others = presence.others(session);
-    let on_track = presence.course() == Course::Track;
+/// Who is there: those riding together (`ridden`), the furthest ahead
+/// first, and the rider's company; else why there is nobody to see.
+fn others(ridden: &[Other], company: &[Other], presence: &Presence) -> Others {
+    let on_track = presence.course() == Course::Track && company.is_empty();
+    let mut others: Vec<&Other> = ridden.iter().chain(company).collect();
+    others.sort_by(|a, b| b.gap_m.total_cmp(&a.gap_m));
     let word = match presence.link() {
+        // The pacers and the ghosts are there whatever the link.
+        _ if !company.is_empty() => None,
         Link::Off => None,
         Link::Connecting if on_track => Some(t("hud.connecting")),
         Link::Connecting => Some(t("hud.connecting_road")),
@@ -302,6 +329,16 @@ fn others(session: &RideSession, presence: &Presence) -> Others {
     if others.is_empty() {
         return Others::Nobody;
     }
+    let rows: Vec<Row> = others
+        .iter()
+        .map(|other| Row {
+            name: other.name.clone(),
+            country: other.country.clone(),
+            gap: gap_text(other.gap_m),
+            gap_m: other.gap_m,
+            speed: format!("{:.0} km/h", other.speed_kmh),
+        })
+        .collect();
     Others::Riders {
         title: if on_track {
             t("hud.riders")
@@ -309,21 +346,12 @@ fn others(session: &RideSession, presence: &Presence) -> Others {
             t("hud.riders_road")
         }
         .to_string(),
-        rows: others
-            .iter()
-            .take(RIDERS_SHOWN)
-            .map(|other| Row {
-                name: other.name.clone(),
-                country: other.country.clone(),
-                gap: gap_text(other.gap_m),
-                speed: format!("{:.0} km/h", other.speed_kmh),
-            })
-            .collect(),
-        more: (others.len() > RIDERS_SHOWN).then(|| trn!("hud.more", others.len() - RIDERS_SHOWN)),
+        rows: nearest(&rows, RIDERS_SHOWN).into_iter().cloned().collect(),
+        hidden: rows.len().saturating_sub(RIDERS_SHOWN),
     }
 }
 
-fn map(route: &Route, session: &RideSession, presence: &Presence) -> Option<Map> {
+fn map(route: &Route, session: &RideSession, others: &[&Other]) -> Option<Map> {
     let plan = Plan::of_route(route)?;
     let seen = |distance: f64| {
         let position = route.along(distance).position;
@@ -332,8 +360,7 @@ fn map(route: &Route, session: &RideSession, presence: &Presence) -> Option<Map>
     let road_m = session.road_m();
     Some(Map {
         here: seen(road_m),
-        others: presence
-            .others(session)
+        others: others
             .iter()
             .map(|other| seen(road_m + f64::from(other.gap_m)))
             .collect(),
@@ -341,7 +368,7 @@ fn map(route: &Route, session: &RideSession, presence: &Presence) -> Option<Map>
     })
 }
 
-fn profile(route: &Route, session: &RideSession, presence: &Presence) -> Profile {
+fn profile(route: &Route, session: &RideSession, others: &[&Other]) -> Profile {
     let (low, high) = route
         .line
         .iter()
@@ -384,8 +411,7 @@ fn profile(route: &Route, session: &RideSession, presence: &Presence) -> Profile
     };
     let done = session.road_m().rem_euclid(length);
     let road_m = session.road_m();
-    let others = presence
-        .others(session)
+    let others = others
         .iter()
         .map(|other| point(road_m + f64::from(other.gap_m)))
         .collect();
@@ -483,6 +509,7 @@ mod tests {
             &Presence::default(),
             None,
             None,
+            None,
             Some(70.0),
             Zones::default(),
         );
@@ -493,6 +520,7 @@ mod tests {
             &session,
             &devices,
             &Presence::default(),
+            None,
             None,
             None,
             None,
@@ -513,6 +541,7 @@ mod tests {
             &strapped,
             &devices,
             &Presence::default(),
+            None,
             None,
             None,
             None,
@@ -538,6 +567,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             zones,
         );
         assert_eq!(hud.band.power.value, "400");
@@ -555,6 +585,7 @@ mod tests {
             &session,
             &Devices::default(),
             &Presence::default(),
+            None,
             Some(&route),
             None,
             None,
@@ -590,6 +621,7 @@ mod tests {
                 session,
                 &Devices::default(),
                 &Presence::default(),
+                None,
                 Some(&route),
                 None,
                 None,
@@ -607,5 +639,56 @@ mod tests {
         let map = at(&session);
         assert!(!near(map.here, map.plan.start));
         assert!((0.0..=1.0).contains(&map.here.0) && (0.0..=1.0).contains(&map.here.1));
+    }
+
+    #[test]
+    fn the_pacers_and_the_ghosts_are_among_the_others() {
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let session = RideSession::start(Default::default(), None, Some(&route), 0.0);
+        let mut company = Company::new(&route, &[20, 30], &session);
+        company.add_ghost(crate::company::made_up_ghost("Léa", 300, route.length));
+        let hud = Hud::of(
+            &session,
+            &Devices::default(),
+            &Presence::default(),
+            Some(&company),
+            Some(&route),
+            None,
+            None,
+            Zones::default(),
+        );
+        // On the route, whoever is riding together; the furthest ahead
+        // first.
+        let Others::Riders {
+            title,
+            rows,
+            hidden,
+        } = hud.others
+        else {
+            panic!("{:?}", hud.others);
+        };
+        assert_eq!(title, "SUR CE PARCOURS");
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["3,0 W/kg", "2,0 W/kg", "Léa · fantôme"]);
+        assert_eq!(hidden, 0);
+        assert_eq!(hud.map.unwrap().others.len(), 3);
+        assert_eq!(hud.profile.unwrap().others.len(), 3);
+    }
+
+    #[test]
+    fn the_nearest_riders_are_those_kept() {
+        let row = |gap_m: f32| Row {
+            name: format!("{gap_m}"),
+            country: None,
+            gap: String::new(),
+            gap_m,
+            speed: String::new(),
+        };
+        let rows = [row(900.0), row(40.0), row(-5.0), row(-300.0), row(-2000.0)];
+        let kept: Vec<f32> = nearest(&rows, 3).iter().map(|r| r.gap_m).collect();
+        assert_eq!(kept, [40.0, -5.0, -300.0]);
+        assert_eq!(nearest(&rows, 0).len(), 0);
+        assert_eq!(nearest(&rows, 9).len(), 5);
     }
 }

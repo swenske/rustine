@@ -272,6 +272,45 @@ impl Samples {
     /// followed [`MIN_GRADE_PCT`] of the grade or more all along it (when
     /// the ride says). None before a lap is whole.
     pub fn best_lap_s(&self, length_m: u32) -> Option<u32> {
+        self.best_lap(length_m)
+            .map(|(_, from, to)| (to - from).round().max(1.0) as u32)
+    }
+
+    /// How the fastest whole lap ([`Samples::best_lap_s`]) went: the
+    /// decimetres ridden from its line at each second from its start, to
+    /// the first second at or past its end, a lap or more. What a ghost
+    /// rides.
+    pub fn best_lap_trace(&self, length_m: u32) -> Option<Vec<u32>> {
+        let (line, from, to) = self.best_lap(length_m)?;
+        let seconds = (to - from).ceil().max(1.0) as usize;
+        Some(
+            (0..=seconds)
+                .map(|k| (self.distance_at(from + k as f64) - line).round().max(0.0) as u32)
+                .collect(),
+        )
+    }
+
+    /// Decimetres ridden `t` seconds into the ride, between the seconds
+    /// around it: none a second before the first, as many as the last
+    /// after it.
+    fn distance_at(&self, t: f64) -> f64 {
+        let last = self.distance_dm.len().saturating_sub(1);
+        let at = |k: f64| {
+            if k < 0.0 {
+                0.0
+            } else {
+                self.distance_dm
+                    .get((k as usize).min(last))
+                    .map_or(0.0, |dm| f64::from(*dm))
+            }
+        };
+        let k = t.floor();
+        at(k) + (at(k + 1.0) - at(k)) * (t - k)
+    }
+
+    /// The fastest whole lap that counts: its line, decimetres, and when
+    /// it was passed and passed again, seconds.
+    fn best_lap(&self, length_m: u32) -> Option<(f64, f64, f64)> {
         if length_m < MIN_LAP_M {
             return None;
         }
@@ -311,10 +350,10 @@ impl Samples {
         };
         lines
             .windows(2)
-            .filter(|pair| followed(pair[0], pair[1]))
-            .map(|pair| pair[1] - pair[0])
-            .min_by(f64::total_cmp)
-            .map(|best| best.round().max(1.0) as u32)
+            .enumerate()
+            .filter(|(_, pair)| followed(pair[0], pair[1]))
+            .min_by(|(_, a), (_, b)| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
+            .map(|(lap, pair)| (lap as f64 * lap_dm, pair[0], pair[1]))
     }
 
     /// Whether the ride is long enough to keep.
@@ -325,6 +364,27 @@ impl Samples {
                 .last()
                 .is_some_and(|dm| *dm as f32 / 10.0 >= MIN_METRES)
     }
+}
+
+/// Whether `trace` (decimetres from a lap's line at each second, as
+/// [`Samples::best_lap_trace`] writes it) is how a lap of `length_m` in
+/// `time_s` seconds can have gone: a second at most more or less, never
+/// going back, from about its line to a lap and at most a second's ride
+/// more.
+pub fn lap_trace_fits(trace: &[u32], time_s: u32, length_m: u32) -> bool {
+    /// A second's ride, decimetres: faster than anyone rides.
+    const SECOND_DM: u32 = 1000;
+    let lap_dm = length_m.saturating_mul(10);
+    let (Some(first), Some(last)) = (trace.first(), trace.last()) else {
+        return false;
+    };
+    let seconds = trace.len() as i64 - 1;
+    (seconds - i64::from(time_s)).abs() <= 1
+        && *first <= SECOND_DM
+        && (lap_dm..=lap_dm.saturating_add(SECOND_DM)).contains(last)
+        && trace
+            .windows(2)
+            .all(|pair| pair[0] <= pair[1] && pair[1] - pair[0] <= SECOND_DM)
 }
 
 /// A ride as a game sends it.
@@ -566,6 +626,55 @@ mod tests {
         // Too short a route has no laps.
         assert_eq!(steady.best_lap_s(MIN_LAP_M - 1), None);
         assert_eq!(Samples::default().best_lap_s(2000), None);
+    }
+
+    #[test]
+    fn the_best_lap_is_traced_as_it_went() {
+        // 10 m/s, then 20 m/s from 4 km to 6 km: the third lap of 2 km.
+        let mut ride = ride();
+        let mut at = 0u32;
+        ride.distance_dm = (0..1000)
+            .map(|_| {
+                let here = at;
+                at += if (40_000..60_000).contains(&at) {
+                    200
+                } else {
+                    100
+                };
+                here
+            })
+            .collect();
+        let trace = ride.best_lap_trace(2000).unwrap();
+        // From its line at 4 km, 20 m a second, to 2 km on.
+        assert_eq!(trace.len(), 101);
+        assert_eq!(trace[0], 0);
+        assert_eq!(trace[1], 200);
+        assert_eq!(trace[100], 20_000);
+        assert!(lap_trace_fits(&trace, 100, 2000));
+        // A line passed between two seconds: the trace starts there.
+        ride.distance_dm = (0..40u32).map(|k| k * 70).collect();
+        let trace = ride.best_lap_trace(200).unwrap();
+        assert_eq!(trace[0], 0);
+        assert_eq!(trace[1], 70);
+        assert!(*trace.last().unwrap() >= 2000);
+        assert!(lap_trace_fits(&trace, 29, 200));
+        assert_eq!(Samples::default().best_lap_trace(2000), None);
+    }
+
+    #[test]
+    fn a_trace_that_is_not_the_lap_does_not_fit() {
+        let lap: Vec<u32> = (0..=100).map(|k| k * 200).collect();
+        assert!(lap_trace_fits(&lap, 100, 2000));
+        assert!(lap_trace_fits(&lap, 99, 2000));
+        assert!(!lap_trace_fits(&lap, 90, 2000), "another time");
+        assert!(!lap_trace_fits(&lap, 100, 3000), "another route");
+        assert!(!lap_trace_fits(&[], 0, 2000));
+        let mut back = lap.clone();
+        back[50] = 0;
+        assert!(!lap_trace_fits(&back, 100, 2000), "going back");
+        let mut leap = lap.clone();
+        leap[1..].iter_mut().for_each(|dm| *dm += 5000);
+        assert!(!lap_trace_fits(&leap, 100, 2000), "a leap");
     }
 
     #[test]

@@ -462,6 +462,38 @@ pub fn reseal_old(client: &Client, token: &str, open: &Open) -> Result<usize, Ap
     }
 }
 
+/// How many best laps of sealed rides are traced in a session, at most.
+const TRACED_AT_ONCE: usize = 100;
+
+/// Says how the best lap of each ride the server keeps sealed went
+/// (`rustine_net::routes::Ghost`), which the server cannot read: how many.
+pub fn trace_old(client: &Client, token: &str, open: &Open) -> Result<usize, ApiError> {
+    let mut traced = 0;
+    for ride in client.untraced(token)?.into_iter().take(TRACED_AT_ONCE) {
+        let detail = client.activity(token, ride.id)?;
+        let (Some(client_id), Some(seal)) = (detail.client_id.as_deref(), detail.seal.as_deref())
+        else {
+            continue;
+        };
+        // One that does not open is left: the others may.
+        let Ok(samples) = open_ride(open, client_id, seal) else {
+            continue;
+        };
+        let Some(trace_dm) = samples.best_lap_trace(ride.length_m) else {
+            continue;
+        };
+        match client.put_lap(token, ride.id, &rustine_net::routes::LapTrace { trace_dm }) {
+            Ok(()) => traced += 1,
+            // Not the lap the server knows, or gone meanwhile.
+            Err(ApiError::Refused {
+                status: 400 | 404, ..
+            }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(traced)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

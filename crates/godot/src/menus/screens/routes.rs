@@ -4,18 +4,21 @@
 
 use godot::builtin::{Color, Side, Vector2};
 use godot::classes::control::SizeFlags;
-use godot::classes::{Button, GridContainer, VBoxContainer};
+use godot::classes::{Button, CenterContainer, GridContainer, VBoxContainer};
 use godot::global::HorizontalAlignment;
 use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::clock;
+use rustine_game::company::PACERS;
+use rustine_game::config::GhostPick;
 use rustine_game::config::WarmUp;
 use rustine_game::config::{RouteSort, SortBy};
 use rustine_game::i18n::{number, t};
 use rustine_game::map::Plan;
-use rustine_game::menus::boards::Known as Board;
+use rustine_game::menus::boards::{Known as Board, room_of};
 use rustine_game::menus::rides::day_of;
 use rustine_game::menus::routes::{COMMUNITY, HOME, Pick, country_key, duration, groups};
+use rustine_game::news;
 use rustine_game::overview::{ESTIMATE_W_PER_KG, Ground, Known, estimate_s};
 use rustine_game::route::Found;
 use rustine_game::velodrome::LAP_M;
@@ -25,8 +28,8 @@ use rustine_net::routes::ProposalState;
 use super::super::Action;
 use super::super::ui::{
     ACCENT, Actions, DEVICES_SLOT, FIRST, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell,
-    TEXT, button, check, column, end_stops, link, primary, rgb, row, scrolled, spring, strong,
-    style, text, word,
+    TEXT, badge, button, check, chip, column, end_stops, link, primary, rgb, row, scrolled, spring,
+    strong, style, text, word,
 };
 use super::ground::{self, picto};
 use super::map::plan;
@@ -234,8 +237,11 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
         muted(d, &rule_said);
         return;
     }
+    // Each time a ghost to ride against, where the server gives them.
+    let ghosts = m.server_info.as_ref().is_some_and(|info| info.ghosts);
+    let room = room_of(route);
     let mut grid = GridContainer::new_alloc();
-    grid.set_columns(4);
+    grid.set_columns(if ghosts { 5 } else { 4 });
     grid.add_theme_constant_override("h_separation", 24);
     grid.add_theme_constant_override("v_separation", 3);
     let me = m.user.as_ref().map(|u| u.username.as_str());
@@ -260,12 +266,61 @@ fn best_times(d: &mut Gd<VBoxContainer>, context: &Context, route: &Found, actio
         ));
         grid.add_child(&strong(&clock::span(time.time_s), 15, colour));
         grid.add_child(&word(&day_of(time.at, None), 13, SOFT));
+        if ghosts {
+            let pick = GhostPick {
+                room: room.clone(),
+                rider: time.rider.username.clone(),
+                recent: !ever,
+            };
+            let chosen = context
+                .config
+                .company
+                .has_ghost(&pick.room, &pick.rider, pick.recent);
+            let mut ghost = check(t("routes.ghost"), chosen, actions, move |_| {
+                Action::Ghost(pick.clone())
+            });
+            ghost.add_theme_font_size_override("font_size", 13);
+            grid.add_child(&ghost);
+        }
     }
     d.add_child(&grid);
+    if ghosts {
+        muted(d, t("routes.ghost_hint"));
+    }
     muted(d, &rule_said);
     let mut gap = godot::classes::Control::new_alloc();
     gap.set_custom_minimum_size(Vector2::new(0.0, 8.0));
     d.add_child(&gap);
+}
+
+/// The pacers to ride with, each lit once chosen (`company.rs`): on
+/// every route, for the rider alone.
+fn pacers(d: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let mut head = row();
+    let mut name = word(
+        &format!("{} ({})", t("routes.pacers"), t("routes.pacers_unit")),
+        16,
+        TEXT,
+    );
+    name.set_tooltip_text(t("routes.pacers_hint"));
+    name.set_mouse_filter(godot::classes::control::MouseFilter::PASS);
+    head.add_child(&name);
+    if news::is_new(context.config, news::COMPANY) {
+        let mut dot = CenterContainer::new_alloc();
+        dot.add_child(&badge(None));
+        head.add_child(&dot);
+    }
+    head.add_child(&spring());
+    for tenths in PACERS {
+        let chosen = context.config.company.pacers.contains(&tenths);
+        head.add_child(&chip(
+            &number(f64::from(tenths) / 10.0, 1),
+            chosen,
+            actions,
+            Action::Pacer(tenths),
+        ));
+    }
+    d.add_child(&head);
 }
 
 /// The community's tab: the tracks the player proposed and where each
@@ -618,6 +673,7 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                         ));
                     }
                     d.add_child(&warm);
+                    pacers(d, context, actions);
                 }
                 Action::Ride(route.map(|r| r.path.clone()))
             }

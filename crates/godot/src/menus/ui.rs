@@ -330,10 +330,29 @@ pub fn button(caption: &str, enabled: bool, actions: &Actions, action: Action) -
 
 /// Colours a button: its fill in each state, its words in all.
 pub fn paint(button: &mut Gd<Button>, fill: u32, hover: u32, words: Color) {
+    paint_sized(button, fill, hover, words, (16.0, 11.0));
+}
+
+/// A small button among others of a choice, lit once chosen.
+pub fn chip(caption: &str, lit: bool, actions: &Actions, action: Action) -> Gd<Button> {
+    let mut chip = button(caption, true, actions, action);
+    chip.add_theme_font_size_override("font_size", 16);
+    if lit {
+        paint_sized(&mut chip, PAPER, PAPER, rgb(INK), (12.0, 5.0));
+    } else {
+        paint_sized(&mut chip, QUIET, QUIET_HOVER, rgb(TEXT), (12.0, 5.0));
+    }
+    chip
+}
+
+/// [`paint`], `margins` across and down around the words.
+fn paint_sized(button: &mut Gd<Button>, fill: u32, hover: u32, words: Color, margins: (f32, f32)) {
     let style = |fill: Color| {
         let mut style = button_style(fill);
-        style.set_content_margin(Side::TOP, 11.0);
-        style.set_content_margin(Side::BOTTOM, 11.0);
+        style.set_content_margin(Side::LEFT, margins.0);
+        style.set_content_margin(Side::RIGHT, margins.0);
+        style.set_content_margin(Side::TOP, margins.1);
+        style.set_content_margin(Side::BOTTOM, margins.1);
         style
     };
     for (name, colour) in [

@@ -23,8 +23,9 @@ use godot::classes::{
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::obj::{EngineBitfield, Gd, NewAlloc, NewGd};
-use rustine_game::hud::{Figure, Hud, Map, Others, Profile, Row};
+use rustine_game::hud::{Figure, Hud, Map, Others, Profile, Row, nearest};
 use rustine_game::map::Plan;
+use rustine_game::trn;
 
 use crate::flags;
 use crate::menus::screens::map::{dot, place, plan};
@@ -237,15 +238,24 @@ impl OthersView {
         }
     }
 
-    /// Shows them; whether there is anything to show.
-    fn show(&mut self, others: &Others) -> bool {
-        let (title, rows, more): (&str, &[Row], Option<&String>) = match others {
+    /// Shows them, at most `room` rows of riders (the nearest to the
+    /// rider): how many there are, none when there is nothing to show.
+    fn show(&mut self, others: &Others, room: usize) -> Option<usize> {
+        let (title, rows, hidden): (&str, Vec<&Row>, usize) = match others {
             Others::Nobody => {
                 self.panel.set_visible(false);
-                return false;
+                return None;
             }
-            Others::Word(word) => (word, &[], None),
-            Others::Riders { title, rows, more } => (title, rows, more.as_ref()),
+            Others::Word(word) => (word, Vec::new(), 0),
+            Others::Riders {
+                title,
+                rows,
+                hidden,
+            } => {
+                let shown = nearest(rows, room);
+                let left_out = rows.len() - shown.len();
+                (title, shown, hidden + left_out)
+            }
         };
         self.panel.set_visible(true);
         self.title.set_text(title);
@@ -254,14 +264,14 @@ impl OthersView {
             self.rows.push(row);
         }
         for (k, view) in self.rows.iter_mut().enumerate() {
-            view.show(rows.get(k));
+            view.show(rows.get(k).copied());
         }
         self.grid.set_visible(!rows.is_empty());
-        self.more.set_visible(more.is_some());
-        if let Some(more) = more {
-            self.more.set_text(more);
+        self.more.set_visible(hidden > 0);
+        if hidden > 0 {
+            self.more.set_text(&trn!("hud.more", hidden));
         }
-        true
+        Some(rows.len())
     }
 }
 
@@ -646,13 +656,6 @@ impl HudView {
             right = right.max(y + wanted.y + 10.0);
         }
 
-        if self.others.show(&hud.others) {
-            let wanted = fit(&mut self.others.panel);
-            self.others
-                .panel
-                .set_position(Vector2::new(size.x - wanted.x - MARGIN, right));
-        }
-
         // From the bottom up: the profile, where the power comes from or
         // the keys, the controllers.
         let mut floor = size.y - MARGIN;
@@ -666,6 +669,19 @@ impl HudView {
             floor -= wanted.y;
             self.profile.set_position(Vector2::new(MARGIN, floor));
             floor -= 10.0;
+        }
+        // Who the others are, under the map: as many rows as there is
+        // room for above the profile, the nearest to the rider.
+        let mut room = usize::MAX;
+        while let Some(shown) = self.others.show(&hud.others, room) {
+            let wanted = fit(&mut self.others.panel);
+            if right + wanted.y <= floor || shown == 0 {
+                self.others
+                    .panel
+                    .set_position(Vector2::new(size.x - wanted.x - MARGIN, right));
+                break;
+            }
+            room = shown - 1;
         }
         self.bottom.set_visible(hud.bottom.is_some());
         if let Some(text) = &hud.bottom {

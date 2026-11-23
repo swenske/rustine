@@ -27,6 +27,18 @@
 //! ([`crate::activity::Samples::best_lap_s`]), shown to every member with
 //! their name; stars only ever as their average.
 //!
+//! How a time's lap went, second by second, is a ghost a member may ride
+//! against ([`Ghost`]: where it was along the route, nothing else of the
+//! ride). The server works it out from the samples it reads; of a ride
+//! kept sealed before, the game that opens it says how its lap went, which
+//! the server takes only where it is the lap it knows:
+//!
+//! | Method | Path                                    | Body         | Answer             |
+//! |--------|-----------------------------------------|--------------|--------------------|
+//! | GET    | `/routes/ghost?route=&rider=&recent=1`  | –            | [`Ghost`]          |
+//! | GET    | `/activities/untraced`                  | –            | `[`[`Untraced`]`]` |
+//! | PUT    | `/activities/{id}/lap`                  | [`LapTrace`] | 204                |
+//!
 //! A member may propose a track for a route ([`NewProposal`], a GPX file);
 //! an administrator makes the route of it, out of the server, and
 //! publishes it, the route then saying whose it is ([`SharedRoute::author`],
@@ -45,6 +57,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::appearance::Appearance;
 use crate::social::Rider;
 
 /// The largest GPX file a member may propose.
@@ -246,6 +259,39 @@ pub struct Board {
     pub mine_ever: Option<Time>,
     #[serde(default)]
     pub rating: Rating,
+}
+
+/// A rider's fastest lap of a route as it went, to ride against: their
+/// best whose lap the server knows how it went, over the last
+/// [`RECENT_DAYS`] or since the beginning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ghost {
+    pub rider: Rider,
+    /// Their colours, to draw them in.
+    #[serde(default)]
+    pub appearance: Appearance,
+    /// The lap, seconds.
+    pub time_s: u32,
+    /// When the ride it was in started, Unix seconds.
+    pub at: i64,
+    /// Decimetres from the lap's line at each second from its start
+    /// ([`crate::activity::Samples::best_lap_trace`]).
+    pub trace_dm: Vec<u32>,
+}
+
+/// A ride of the player's whose best lap the server cannot trace, as it
+/// keeps it sealed: the game that opens it may.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Untraced {
+    pub id: i64,
+    /// The length of the route its lap is of, metres.
+    pub length_m: u32,
+}
+
+/// How a ride's best lap went, as its game says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LapTrace {
+    pub trace_dm: Vec<u32>,
 }
 
 /// The stars a rider gives a route (1 to 5): their last word is the one

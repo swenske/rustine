@@ -65,6 +65,8 @@ pub enum Answer {
     Renewed(Result<Shown, ApiError>),
     /// Rides kept before, sealed now.
     Resealed(Result<usize, ApiError>),
+    /// How many best laps of sealed rides it said how they went.
+    Traced(Result<usize, ApiError>),
 }
 
 impl Menus {
@@ -131,6 +133,9 @@ impl Menus {
             Answer::Resealed(Ok(0)) => {}
             Answer::Resealed(Ok(sealed)) => info!(sealed, "vault: rides kept before sealed"),
             Answer::Resealed(Err(e)) => warn!("vault: rides not sealed ({})", e.message()),
+            Answer::Traced(Ok(0)) => {}
+            Answer::Traced(Ok(traced)) => info!(traced, "vault: best laps of sealed rides traced"),
+            Answer::Traced(Err(e)) => warn!("vault: best laps not traced ({})", e.message()),
             Answer::Opened(Ok(outcome)) => {
                 info!(?outcome, "vault");
                 self.vault_outcome(outcome, config);
@@ -333,12 +338,21 @@ impl Menus {
     }
 
     /// Rides the server kept as they came, sealed by the game once the
-    /// vault is open.
+    /// vault is open; and how the best laps of those it keeps sealed went,
+    /// which it cannot read.
     fn reseal_old(&mut self, config: &Config) {
         let (Some(token), Some(open)) = (config.token.clone(), self.sealed.open.clone()) else {
             return;
         };
         let server = normalize_server(&self.server);
+        let ghosts = self.server_info.as_ref().is_some_and(|info| info.ghosts);
+        if ghosts {
+            let (server, token, open) = (server.clone(), token.clone(), open.clone());
+            self.run_quietly(move || {
+                let client = Client::new(&server);
+                Reply::Sealed(Answer::Traced(vault::trace_old(&client, &token, &open)))
+            });
+        }
         self.run_quietly(move || {
             let client = Client::new(&server);
             Reply::Sealed(Answer::Resealed(vault::reseal_old(&client, &token, &open)))

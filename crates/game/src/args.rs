@@ -94,6 +94,14 @@ pub struct Args {
     /// With --demo and --route: look the route over rather than ride it.
     #[arg(long, hide = true)]
     pub inspect: bool,
+    /// With --demo and --route: these pacers ride along, their power a
+    /// kilo in tenths of a watt (`25,30`), whatever the settings say.
+    #[arg(long, hide = true, value_delimiter = ',')]
+    pub pacers: Option<Vec<u8>>,
+    /// With --demo and --route: a ghost made up, riding a lap of the route
+    /// in this many seconds at a steady speed.
+    #[arg(long, hide = true)]
+    pub ghost_s: Option<u32>,
     /// Moves made as if with the Ride's buttons, one every 0.8 s from the
     /// fifth second on (`up`, `down`, `left`, `right`, `a`, `b`, `prev`,
     /// `next`): the menus driven from the bike, without one.

@@ -98,9 +98,17 @@ pub const KIT: New = New {
     tab: None,
 };
 
+/// The pacers to ride with, on the choice of a road, and the ghosts of
+/// the best times (0.64).
+pub const COMPANY: New = New {
+    key: "company",
+    screen: Screen::Routes,
+    tab: None,
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 11] = [
+pub const NEWS: [New; 12] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -112,6 +120,7 @@ pub const NEWS: [New; 11] = [
     BOTTLE,
     SOUND,
     KIT,
+    COMPANY,
 ];
 
 /// Whether the player has not seen it yet.

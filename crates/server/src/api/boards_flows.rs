@@ -357,3 +357,149 @@ async fn stars_are_counted_once_per_rider_and_shown_as_their_average() {
         (1, 4.0, Some(4))
     );
 }
+
+#[tokio::test]
+async fn a_best_lap_is_a_ghost_to_ride_against() {
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use rustine_net::routes::{Ghost, Untraced};
+
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).ghosts);
+    let room = route_room(ROUTE, LENGTH_M as f32);
+    let now = db::now();
+    let ghost = |rider: &str, recent: bool| {
+        format!(
+            "/routes/ghost?route={room}&rider={rider}&recent={}",
+            u8::from(recent)
+        )
+    };
+
+    // Léa's laps of 200 s, as they went: 10 m a second from the line.
+    server
+        .keep_lapping(&lea, lapping(1, now - 86_400, 100, 700, Source::Trainer))
+        .await;
+    let (status, got) = server
+        .call("GET", &ghost("lea", true), Some(&tom.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let got: Ghost = parse(got);
+    assert_eq!((got.rider.username.as_str(), got.time_s), ("lea", 200));
+    assert_eq!(got.trace_dm.len(), 201);
+    assert_eq!(got.trace_dm[10], 1000);
+    assert_eq!(*got.trace_dm.last().unwrap(), 20_000);
+    // Whoever has no lap there has no ghost; nor has a room that is not
+    // one, nor a stranger.
+    let (status, _) = server
+        .call("GET", &ghost("tom", false), Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = server
+        .call(
+            "GET",
+            "/routes/ghost?route=Tour&rider=lea",
+            Some(&tom.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = server.call("GET", &ghost("lea", false), None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A lap kept before laps were traced is traced by the hour's
+    // housekeeping, from the samples the server keeps.
+    server
+        .state
+        .db()
+        .execute("DELETE FROM lap_traces", [])
+        .unwrap();
+    let (status, _) = server
+        .call("GET", &ghost("lea", false), Some(&tom.token), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(crate::api::trace_old_laps(&server.state).unwrap(), 1);
+    assert_eq!(crate::api::trace_old_laps(&server.state).unwrap(), 0);
+    let (status, _) = server
+        .call("GET", &ghost("lea", false), Some(&tom.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // A sealed ride's lap is traced as it comes, read once.
+    let mut sealed = lapping(2, now - 3600, 125, 700, Source::Trainer);
+    sealed.sealed = Some(URL_SAFE_NO_PAD.encode([1u8; 80]));
+    server.keep_lapping(&tom, sealed).await;
+    let (_, got) = server
+        .call("GET", &ghost("tom", true), Some(&lea.token), None)
+        .await;
+    assert_eq!(parse::<Ghost>(got).time_s, 160);
+    // One sealed before laps were traced: only its game can say how its
+    // lap went, and the server takes it where it is the lap it knows.
+    server
+        .state
+        .db()
+        .execute("DELETE FROM lap_traces", [])
+        .unwrap();
+    assert_eq!(
+        crate::api::trace_old_laps(&server.state).unwrap(),
+        1,
+        "Léa's"
+    );
+    let (status, untraced) = server
+        .call("GET", "/activities/untraced", Some(&tom.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let untraced: Vec<Untraced> = parse(untraced);
+    assert_eq!(untraced.len(), 1);
+    assert_eq!(untraced[0].length_m, LENGTH_M);
+    let lap = format!("/activities/{}/lap", untraced[0].id);
+    let slower: Vec<u32> = (0..=200).map(|k| k * 100).collect();
+    let (status, _) = server
+        .call(
+            "PUT",
+            &lap,
+            Some(&tom.token),
+            Some(json!({ "trace_dm": slower })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "not his lap");
+    let (status, _) = server
+        .call(
+            "PUT",
+            &lap,
+            Some(&lea.token),
+            Some(json!({ "trace_dm": slower })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "not her ride");
+    let his: Vec<u32> = (0..=160).map(|k| k * 125).collect();
+    let (status, _) = server
+        .call(
+            "PUT",
+            &lap,
+            Some(&tom.token),
+            Some(json!({ "trace_dm": his })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, got) = server
+        .call("GET", &ghost("tom", false), Some(&lea.token), None)
+        .await;
+    assert_eq!(parse::<Ghost>(got).trace_dm, his);
+    let (_, untraced) = server
+        .call("GET", "/activities/untraced", Some(&tom.token), None)
+        .await;
+    assert!(parse::<Vec<Untraced>>(untraced).is_empty());
+    let (status, _) = server
+        .call(
+            "PUT",
+            &lap,
+            Some(&tom.token),
+            Some(json!({ "trace_dm": his })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "traced already");
+}

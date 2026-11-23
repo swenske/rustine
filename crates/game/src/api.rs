@@ -597,6 +597,40 @@ impl Client {
         self.get(&format!("/routes/board?route={room}"), Some(token))
     }
 
+    /// A rider's fastest lap of a route as it went, by its room: over the
+    /// last 90 days (`recent`) or since the beginning.
+    pub fn ghost(
+        &self,
+        token: &str,
+        room: &str,
+        rider: &str,
+        recent: bool,
+    ) -> Result<rustine_net::routes::Ghost, ApiError> {
+        self.get(
+            &format!(
+                "/routes/ghost?route={room}&rider={rider}&recent={}",
+                u8::from(recent)
+            ),
+            Some(token),
+        )
+    }
+
+    /// The player's rides whose best lap the server cannot trace.
+    pub fn untraced(&self, token: &str) -> Result<Vec<rustine_net::routes::Untraced>, ApiError> {
+        self.get("/activities/untraced", Some(token))
+    }
+
+    /// How a ride's best lap went, as this game opened it.
+    pub fn put_lap(
+        &self,
+        token: &str,
+        id: i64,
+        lap: &rustine_net::routes::LapTrace,
+    ) -> Result<(), ApiError> {
+        let path = format!("/activities/{id}/lap");
+        Self::done(self.send_as("PUT", &path, token, Some(lap))?)
+    }
+
     /// What all the server's members rode, added up.
     pub fn stats(&self, token: &str) -> Result<rustine_net::api::ServerStats, ApiError> {
         self.get("/stats", Some(token))

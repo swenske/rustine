@@ -129,6 +129,26 @@ impl Body {
         }
     }
 
+    /// Drawn as a ghost: it casts no shadow.
+    pub fn ghostly(&mut self) {
+        let mut nodes = vec![
+            &mut self.frame,
+            &mut self.crank,
+            &mut self.torso,
+            &mut self.hips,
+            &mut self.head,
+            &mut self.bottle,
+        ];
+        nodes.extend(self.wheels.iter_mut().map(|(_, node)| node));
+        nodes.extend(self.legs.iter_mut());
+        nodes.extend(self.arms.iter_mut());
+        nodes.extend(self.hands.iter_mut());
+        nodes.extend(self.feet.iter_mut());
+        for node in nodes {
+            node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+        }
+    }
+
     /// Other colours: its meshes are made again where they are.
     pub fn recolor(&mut self, colors: &Colors) {
         self.frame.set_mesh(&array_mesh(&frame_mesh(colors)));

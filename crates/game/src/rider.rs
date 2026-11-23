@@ -424,6 +424,7 @@ fn joints(stance: Stance, crank_angle: f32, stand: f32) -> Joints {
 }
 
 /// A rider's colours, as the meshes take them.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Colors {
     pub frame: [f32; 4],
     pub wheel: [f32; 4],
