@@ -11,18 +11,24 @@ let username = null;
 // for this account (vault.js), with what else goes with it.
 const typed = async (form, name, rest) => ({ ...(await secretOf(username, form.get(name), name === "password" ? null : name)), ...rest });
 
+// The account's sections, one shown at a time.
+const choose = sections(document.querySelector("#account .sections"));
+
 // Shows the login form or the account, from who is logged in.
 async function start() {
   hide("login", "code-form", "account", "deleted");
+  opened(false);
   const me = await api("GET", "/me");
+  navAdmin(me.status === 200 && me.body.is_admin);
   if (me.status !== 200) return show("login");
   section("name").textContent = me.body.display_name;
   section("username").textContent = me.body.username;
   username = me.body.username;
   section("address").textContent = me.body.email || t("account.no_email");
-  section("admin").hidden = !me.body.is_admin;
   show("account");
+  opened(true);
   await Promise.all([proposals(), events(), mfa()]);
+  choose();
 }
 
 // Whether this server and this browser can use security keys.
@@ -91,7 +97,7 @@ function showKeys(keys) {
     const row = element("p", "actions");
     row.append(remove);
     item.append(row);
-    list.append(item);
+    list.append(lined(item));
   }
 }
 
@@ -216,7 +222,7 @@ async function devices() {
     const row = element("p", "actions");
     row.append(forget);
     item.append(row);
-    list.append(item);
+    list.append(lined(item));
   }
   section("no-devices").hidden = list.children.length > 0;
 }
@@ -235,7 +241,7 @@ async function events() {
     const facts = [when, who(event)];
     if (event.ip) facts.push(t("account.event_from", { ip: event.ip }));
     item.append(element("p", "meta", facts.join(" · ")));
-    list.append(item);
+    list.append(lined(item));
   }
   section("no-events").hidden = list.children.length > 0;
 }
@@ -270,7 +276,7 @@ async function proposals() {
     if (proposal.route) facts.push(t("account.proposal_route", { name: proposal.route }));
     item.append(element("p", "meta", facts.join(" · ")));
     if (proposal.answer) item.append(element("p", "message", proposal.answer));
-    list.append(item);
+    list.append(lined(item));
   }
   section("my-proposals-heading").hidden = list.children.length === 0;
 }
@@ -345,6 +351,8 @@ accountForm("delete", async (form) => {
   const answer = await api("POST", "/me/delete", await typed(form, "password"));
   if (answer.status !== 204) return refusal(answer);
   hide("account");
+  opened(false);
+  navAdmin(false);
   show("deleted");
   return null;
 });

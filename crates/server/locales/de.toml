@@ -5,6 +5,7 @@ download = "Herunterladen"
 directory = "Verzeichnis"
 register = "Konto anlegen"
 account = "Mein Konto"
+admin = "Admin"
 
 [web.footer]
 legal = "Impressum"
@@ -135,10 +136,13 @@ telemetry_usage = "Meine Spielzeit und die genutzten Einstellungen"
 telemetry_system = "Mein Computer: System, Arbeitsspeicher, Grafikkarte, Bildschirm, und wie flüssig das Spiel läuft"
 
 [web.account]
+sections = "Bereiche des Kontos"
+menu_password = "Passwort"
+menu_email = "E-Mail-Adresse"
+key_name_hint = "Zum Beispiel: YubiKey, Telefon, Windows Hello"
 title = "Mein Konto"
 register = "Konto anlegen"
 forgot = "Passwort vergessen?"
-administration = "Verwaltung"
 log_out = "Abmelden"
 password_heading = "Passwort ändern"
 current_password = "Aktuelles Passwort"
@@ -214,6 +218,7 @@ listing_field = "Nachweis der Instanz (freiwillig)"
 listing_note = "Auf dem Server der Instanz zeigt rustine-server identity eine Zeile „listing: …“: Füge sie hier ein, und die Instanz wird mit ihrem Schlüssel gelistet, den die Spiele prüfen. Ohne sie wird sie nur über ihre Adresse gelistet."
 
 [web.admin]
+sections = "Bereiche der Verwaltung"
 title = "Verwaltung"
 log_in_intro = "Melde dich mit deinem Administratorkonto an."
 denied = "Diese Seite ist den Administratoren vorbehalten."
@@ -971,6 +976,10 @@ Hallo {name},
 
 Die Administratoren von „{instance}“ haben aus deiner Aufzeichnung „{proposal}“ keine Strecke gemacht.{answer}"""
 answer = "Ihre Nachricht: {text}"
+
+[passkey]
+# A key added without a name (`api/passkeys.rs`).
+unnamed = "Sicherheitsschlüssel {n}"
 
 [strava]
 description = "Gefahren mit Rustine, dem freien Indoor-Radspiel für Linux und Windows: {site}"

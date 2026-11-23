@@ -750,6 +750,39 @@ async fn a_passkey_signs_in_on_the_website() {
 }
 
 #[tokio::test]
+async fn a_key_given_no_name_gets_one() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    server.new_mails();
+    add_key(&server, &lea, &mut SoftKey::new(), "  ").await;
+    let mails = server.new_mails();
+    assert!(
+        mails
+            .iter()
+            .any(|m| m.body.contains("« Clé de sécurité 1 »")),
+        "{:?}",
+        mails.iter().map(|m| &m.body).collect::<Vec<_>>()
+    );
+    add_key(&server, &lea, &mut SoftKey::new(), "Clé de sécurité 2").await;
+    add_key(&server, &lea, &mut SoftKey::new(), "").await;
+    let (_, mfa) = server.call("GET", "/me/mfa", Some(&lea.token), None).await;
+    let names: Vec<String> = parse::<Status>(mfa)
+        .passkeys
+        .into_iter()
+        .map(|key| key.name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Clé de sécurité 1",
+            "Clé de sécurité 2",
+            "Clé de sécurité 3"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_game_is_approved_with_a_key_in_a_browser() {
     let server = open_server();
     let admin = server.admin().await;

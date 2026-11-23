@@ -925,6 +925,59 @@ async fn the_website_logs_in_with_a_cookie_its_own_pages_only_can_use() {
 }
 
 #[tokio::test]
+async fn an_administrator_finds_their_page_in_the_way_around_the_site() {
+    let server = open_server();
+    let admin = server.admin().await;
+    server.player(&admin, "lea").await;
+    let cookie_of = |name: &'static str| {
+        let server = &server;
+        async move {
+            let login = json!({ "username": name, "password": PASSWORD });
+            let answer = server
+                .request(
+                    "POST",
+                    "/api/v1/web/login",
+                    &[("origin", SITE)],
+                    Some(login),
+                )
+                .await;
+            assert_eq!(answer.status, StatusCode::OK);
+            answer
+                .header("set-cookie")
+                .split(';')
+                .next()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let page = |cookie: Option<String>| {
+        let server = &server;
+        async move {
+            let headers: Vec<(&str, &str)> =
+                cookie.iter().map(|c| ("cookie", c.as_str())).collect();
+            let answer = server.request("GET", "/compte", &headers, None).await;
+            assert_eq!(answer.status, StatusCode::OK);
+            let link = String::from_utf8(answer.body.clone())
+                .unwrap()
+                .lines()
+                .find(|line| line.contains("id=\"nav-admin\""))
+                .unwrap()
+                .trim()
+                .to_string();
+            (link, answer.header("cache-control").to_string())
+        }
+    };
+    let (link, cache) = page(None).await;
+    assert_eq!(link, r#"<a href="/admin" id="nav-admin" hidden>Admin</a>"#);
+    assert_eq!(cache, "no-cache");
+    let (link, cache) = page(Some(cookie_of("lea").await)).await;
+    assert!(link.contains(" hidden>"), "{link}");
+    assert_eq!(cache, "private, no-cache");
+    let (link, _) = page(Some(cookie_of("seb").await)).await;
+    assert_eq!(link, r#"<a href="/admin" id="nav-admin">Admin</a>"#);
+}
+
+#[tokio::test]
 async fn without_a_public_url_the_cookie_follows_the_host() {
     // A development server over plain HTTP: no Secure cookie, and the
     // pages' origin is whatever host they were asked from.

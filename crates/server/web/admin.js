@@ -47,6 +47,17 @@ const listingAction = (label, className, listing, method, path, confirmation) =>
   button(label, className, `@${listing.handle}`, () => directory(method, `/admin/instances/${listing.id}${path}`), confirmation);
 
 
+// The page's sections, one shown at a time.
+const choose = sections(document.querySelector("#panel .sections"));
+
+// How many a section of the menu holds: in the accent's colour when they
+// wait for an administrator.
+function counted(id, n, waiting) {
+  const badge = document.querySelector(`.sections a[href="#${id}"] .count`);
+  badge.textContent = n ? n.toLocaleString(LOCALE) : "";
+  badge.classList.toggle("due", Boolean(waiting && n));
+}
+
 // When something happened: its day and its hour.
 function moment(seconds) {
   return new Date(seconds * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
@@ -100,9 +111,10 @@ async function feedback() {
     row.push(button(t("admin.delete"), "button quiet", name,
       () => api("DELETE", `/admin/feedback/${report.id}`), t("admin.confirm_report_delete")));
     item.append(buttons(...row));
-    list.append(item);
+    list.append(lined(item));
   }
   document.getElementById("no-feedback").hidden = list.children.length > 0;
+  counted("feedback", answer.body.filter((report) => !report.done).length, true);
 }
 
 // The routes shared with the members, when this server shares some.
@@ -133,9 +145,10 @@ async function routes() {
           t("admin.confirm_route_remove", { name: route.name })),
       ),
     );
-    list.append(item);
+    list.append(lined(item));
   }
   document.getElementById("no-routes").hidden = list.children.length > 0;
+  counted("routes", list.children.length, false);
 }
 
 // What the players let their games tell, a computer each: its system,
@@ -197,9 +210,10 @@ async function telemetry() {
         item.append(details);
       }
     }
-    list.append(item);
+    list.append(lined(item));
   }
   document.getElementById("no-telemetry").hidden = list.children.length > 0;
+  counted("telemetry", list.children.length, false);
 }
 
 // The tracks members propose for routes: one is downloaded, its route
@@ -265,9 +279,10 @@ async function proposals() {
       });
       item.append(buttons(download, publish, decline), file);
     }
-    list.append(item);
+    list.append(lined(item));
   }
   document.getElementById("no-proposals").hidden = list.children.length > 0;
+  counted("proposals", answer.body.filter((proposal) => proposal.state === "waiting").length, true);
 }
 
 // Sends a route file as it is: it is shared, or replaces the one of its
@@ -361,8 +376,9 @@ async function instances() {
     }));
     row.push(listingAction(t("admin.delete"), "button quiet", listing, "DELETE", "", t("admin.confirm_delete_listing", { name: `@${listing.handle}` })));
     item.append(buttons(...row));
-    list.append(item);
+    list.append(lined(item));
   }
+  counted("directory", answer.body.filter((listing) => listing.state === "pending").length, true);
 }
 
 function person(user) {
@@ -398,7 +414,7 @@ async function lists() {
   }
   const users = answer.body;
 
-  const requests = document.getElementById("requests");
+  const requests = document.getElementById("request-list");
   requests.replaceChildren();
   for (const user of users.filter((u) => u.state === "pending")) {
     const item = person(user);
@@ -408,11 +424,12 @@ async function lists() {
         action(t("admin.refuse"), "button quiet", user, "POST", "/reject", t("admin.confirm_refuse", { name: user.username })),
       ),
     );
-    requests.append(item);
+    requests.append(lined(item));
   }
   document.getElementById("no-requests").hidden = requests.children.length > 0;
+  counted("requests", requests.children.length, true);
 
-  const accounts = document.getElementById("accounts");
+  const accounts = document.getElementById("account-list");
   accounts.replaceChildren();
   for (const user of users.filter((u) => u.state !== "pending")) {
     const item = person(user);
@@ -438,19 +455,23 @@ async function lists() {
       action(t("admin.delete"), "button quiet", user, "DELETE", "", t("admin.confirm_delete", { name: user.username })),
     );
     item.append(buttons(...row));
-    accounts.append(item);
+    accounts.append(lined(item));
   }
+  counted("accounts", accounts.children.length, false);
   await feedback();
   await telemetry();
   await proposals();
   await routes();
   await instances();
+  choose();
 }
 
 // Shows the login form, the refusal or the lists, from who is logged in.
 async function start() {
   hide("login", "code-form", "denied", "enrol-first", "panel");
+  opened(false);
   const me = await api("GET", "/me");
+  navAdmin(me.status === 200 && me.body.is_admin);
   if (me.status !== 200) return show("login");
   if (!me.body.is_admin) return show("denied");
   // The server requires a second factor, and this account has none yet:
@@ -458,11 +479,9 @@ async function start() {
   if (me.body.enrol && me.body.enrol.restricted) return show("enrol-first");
   document.getElementById("who").textContent = me.body.username;
   show("panel");
+  opened(true);
+  // A mail's link to the reports or the proposals opens on them.
   await lists();
-  // A mail's link to the reports or the proposals: there once they are
-  // listed.
-  const at = { "#feedback": "feedback", "#proposals": "proposals" }[location.hash];
-  if (at) document.getElementById(at).scrollIntoView();
 }
 
 loginForms(document.getElementById("login"), document.getElementById("code-form"), start);

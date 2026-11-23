@@ -55,6 +55,62 @@ function element(tag, className, text) {
   return node;
 }
 
+// The account's and the administrators' pages: a menu of their sections
+// (`nav.sections`, a link to each `.pane`), one of them shown: the one the
+// address names (`#feedback`, as a mail's link does), else the first. A
+// pane hidden (what this server does not do) has no link. Returns what
+// chooses again, once panes came or went.
+function sections(menu) {
+  const links = [...menu.querySelectorAll("a")];
+  const pane = (link) => document.getElementById(link.hash.slice(1));
+  const choose = () => {
+    for (const link of links) link.hidden = pane(link).hidden;
+    const open = links.filter((link) => !link.hidden);
+    const current = open.find((link) => link.hash === location.hash) || open[0];
+    for (const link of links) {
+      pane(link).classList.toggle("current", link === current);
+      if (link === current) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    }
+  };
+  for (const link of links) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (link.hash !== location.hash) history.pushState(null, "", link.hash);
+      choose();
+    });
+  }
+  window.addEventListener("popstate", choose);
+  choose();
+  return choose;
+}
+
+// Such a page, as wide as its menu and sections want once they show, or
+// as narrow as the form to log in.
+function opened(open) {
+  document.querySelector("main.console").classList.toggle("open", open);
+}
+
+// A line of a list (`.rows`): what it is, then what can be done to it.
+function lined(item) {
+  const what = element("div", "what");
+  what.append(...[...item.children].filter((child) => !child.classList.contains("actions")));
+  item.prepend(what);
+  return item;
+}
+
+// The administrators' page, in the way around the site of whoever may use
+// it: once they log in here, no longer once they log out.
+function navAdmin(admin) {
+  const link = document.getElementById("nav-admin");
+  if (link) link.hidden = !admin;
+}
+
+// The way around the site says which page this is.
+for (const link of document.querySelectorAll("nav.top a:not(.brand)")) {
+  if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+}
+
 function show(...ids) {
   for (const id of ids) document.getElementById(id).hidden = false;
 }

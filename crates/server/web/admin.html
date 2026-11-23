@@ -14,7 +14,7 @@
 </head>
 <body>
 {{>nav}}
-  <main class="card wide">
+  <main class="card console">
     <h1>{{admin.title}}</h1>
 
     <form id="login" hidden>
@@ -43,59 +43,73 @@
     <p class="note" id="denied" hidden>{{admin.denied}}</p>
     <p class="note" id="enrol-first" hidden>{{admin.enrol_first}}</p>
 
-    <div id="panel" hidden>
-      <p class="meta">
+    <div class="layout" id="panel" hidden>
+      <p class="whoami">
         {{admin.logged_in}} <span id="who"></span> ·
         <button class="link" id="logout" type="button">{{admin.log_out}}</button>
       </p>
       <p class="error" id="problem" hidden></p>
+      <nav class="sections" aria-label="{{admin.sections}}">
+        <a href="#requests">{{admin.requests}} <span class="count"></span></a>
+        <a href="#accounts">{{admin.accounts}} <span class="count"></span></a>
+        <a href="#feedback">{{admin.feedback}} <span class="count"></span></a>
+        <a href="#proposals">{{admin.proposals}} <span class="count"></span></a>
+        <a href="#routes">{{admin.routes}} <span class="count"></span></a>
+        <a href="#directory">{{admin.directory}} <span class="count"></span></a>
+        <a href="#telemetry">{{admin.telemetry}} <span class="count"></span></a>
+      </nav>
+      <div class="panes">
+        <section class="pane" id="requests">
+          <h2>{{admin.requests}}</h2>
+          <p class="note" id="no-requests" hidden>{{admin.no_requests}}</p>
+          <ul class="people rows" id="request-list"></ul>
+        </section>
 
-      <h2>{{admin.requests}}</h2>
-      <p class="note" id="no-requests" hidden>{{admin.no_requests}}</p>
-      <ul class="people" id="requests"></ul>
+        <section class="pane" id="accounts">
+          <h2>{{admin.accounts}}</h2>
+          <ul class="people rows" id="account-list"></ul>
+        </section>
 
-      <h2>{{admin.accounts}}</h2>
-      <ul class="people" id="accounts"></ul>
+        <section class="pane" id="feedback">
+          <h2>{{admin.feedback}}</h2>
+          <p class="meta">{{admin.feedback_intro}}</p>
+          <p class="note" id="no-feedback" hidden>{{admin.no_feedback}}</p>
+          <ul class="people rows" id="reports"></ul>
+        </section>
 
-      <div id="feedback">
-        <h2>{{admin.feedback}}</h2>
-        <p class="note">{{admin.feedback_intro}}</p>
-        <p class="note" id="no-feedback" hidden>{{admin.no_feedback}}</p>
-        <ul class="people" id="reports"></ul>
-      </div>
+        <section class="pane" id="proposals" hidden>
+          <h2>{{admin.proposals}}</h2>
+          <p class="meta">{{admin.proposals_intro}}</p>
+          <p class="note" id="no-proposals" hidden>{{admin.no_proposals}}</p>
+          <ul class="people rows" id="proposal-list"></ul>
+        </section>
 
-      <div id="telemetry" hidden>
-        <h2>{{admin.telemetry}}</h2>
-        <p class="note">{{admin.telemetry_intro}}</p>
-        <p class="note" id="no-telemetry" hidden>{{admin.no_telemetry}}</p>
-        <ul class="people" id="computers"></ul>
-      </div>
+        <section class="pane" id="routes" hidden>
+          <h2>{{admin.routes}}</h2>
+          <p class="meta">{{admin.routes_intro}}</p>
+          <p class="note" id="no-routes" hidden>{{admin.no_routes}}</p>
+          <ul class="people rows" id="shared-routes"></ul>
+          <form id="route-form">
+            <label>{{admin.route_file}}
+              <input name="file" type="file" accept=".json,application/json" multiple required>
+            </label>
+            <ul class="note" id="route-progress" hidden></ul>
+            <p class="error" hidden></p>
+            <p><button class="button" type="submit">{{admin.route_send}}</button></p>
+          </form>
+        </section>
 
-      <div id="proposals" hidden>
-        <h2>{{admin.proposals}}</h2>
-        <p class="note">{{admin.proposals_intro}}</p>
-        <p class="note" id="no-proposals" hidden>{{admin.no_proposals}}</p>
-        <ul class="people" id="proposal-list"></ul>
-      </div>
+        <section class="pane" id="directory" hidden>
+          <h2>{{admin.directory}}</h2>
+          <ul class="people rows" id="listings"></ul>
+        </section>
 
-      <div id="routes" hidden>
-        <h2>{{admin.routes}}</h2>
-        <p class="note">{{admin.routes_intro}}</p>
-        <p class="note" id="no-routes" hidden>{{admin.no_routes}}</p>
-        <ul class="people" id="shared-routes"></ul>
-        <form id="route-form">
-          <label>{{admin.route_file}}
-            <input name="file" type="file" accept=".json,application/json" multiple required>
-          </label>
-          <ul class="note" id="route-progress" hidden></ul>
-          <p class="error" hidden></p>
-          <p><button class="button" type="submit">{{admin.route_send}}</button></p>
-        </form>
-      </div>
-
-      <div id="directory" hidden>
-        <h2>{{admin.directory}}</h2>
-        <ul class="people" id="listings"></ul>
+        <section class="pane" id="telemetry" hidden>
+          <h2>{{admin.telemetry}}</h2>
+          <p class="meta">{{admin.telemetry_intro}}</p>
+          <p class="note" id="no-telemetry" hidden>{{admin.no_telemetry}}</p>
+          <ul class="people rows" id="computers"></ul>
+        </section>
       </div>
     </div>
     <noscript><p class="note">{{common.needs_javascript}}</p></noscript>

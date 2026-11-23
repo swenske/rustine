@@ -343,7 +343,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   pictures above and under, never behind, which many mail readers do not
   show, Outlook on the web among them), what people typed escaped; each
   has its own `Message-ID`. Web pages put what people typed in the page
-  as text (`textContent`), never as HTML.
+  as text (`textContent`), never as HTML. The account's page and the
+  administrators' (`/compte`, `/admin`) show one section at a time, from
+  a menu beside it (a row of tabs on a phone; `site.js`' `sections`), the
+  one the address names (a mail links to `/admin#feedback`); the way
+  around the site shows an administrator logged in their page, which the
+  server renders (`{{admin_hidden}}`).
   `api/feedback.rs` is what players tell the administrators
   (`rustine_net::feedback`): a problem their game met, or a comment,
   kept with the end of the game's log when it came with it; each mailed

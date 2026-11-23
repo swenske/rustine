@@ -11,6 +11,7 @@ download = "Télécharger"
 directory = "Annuaire"
 register = "Créer un compte"
 account = "Mon compte"
+admin = "Admin"
 
 [web.footer]
 legal = "Mentions légales"
@@ -141,10 +142,13 @@ telemetry_usage = "Mon temps de jeu et les réglages utilisés"
 telemetry_system = "Mon ordinateur : système, mémoire, carte graphique, écran, et la fluidité du jeu"
 
 [web.account]
+sections = "Sections du compte"
+menu_password = "Mot de passe"
+menu_email = "Adresse e-mail"
+key_name_hint = "Par exemple : YubiKey, téléphone, Windows Hello"
 title = "Mon compte"
 register = "Créer un compte"
 forgot = "Mot de passe oublié ?"
-administration = "Administration"
 log_out = "Se déconnecter"
 password_heading = "Changer de mot de passe"
 current_password = "Mot de passe actuel"
@@ -220,6 +224,7 @@ listing_field = "Preuve de l'instance (facultatif)"
 listing_note = "Sur le serveur de l'instance, rustine-server identity affiche une ligne « listing: … » : colle-la ici, et l'instance sera listée avec sa clé, que les jeux vérifient. Sans elle, elle ne l'est que par son adresse."
 
 [web.admin]
+sections = "Sections de l'administration"
 title = "Administration"
 log_in_intro = "Connecte-toi avec ton compte d'administrateur."
 denied = "Cette page est réservée aux administrateurs."
@@ -977,6 +982,10 @@ Bonjour {name},
 
 Les administrateurs de « {instance} » n'ont pas fait de parcours de ta trace « {proposal} ».{answer}"""
 answer = "Leur mot : {text}"
+
+[passkey]
+# A key added without a name (`api/passkeys.rs`).
+unnamed = "Clé de sécurité {n}"
 
 [strava]
 description = "Roulé avec Rustine, le jeu libre de home-trainer pour Linux et Windows : {site}"

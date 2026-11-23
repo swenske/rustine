@@ -14,7 +14,7 @@
 </head>
 <body>
 {{>nav}}
-  <main class="card">
+  <main class="card console">
     <h1>{{account.title}}</h1>
 
     <form id="login" hidden>
@@ -43,187 +43,193 @@
       <p><button class="button" type="submit">{{common.log_in}}</button></p>
     </form>
 
-    <div id="account" hidden>
-      <p>
-        <strong id="name"></strong> (<span id="username"></span>)<br>
-        <span class="meta" id="address"></span>
-      </p>
-      <p class="meta">
-        <a href="{{base}}/admin" id="admin" hidden>{{account.administration}}</a>
+    <div class="layout" id="account" hidden>
+      <p class="whoami">
+        <strong id="name"></strong> (<span id="username"></span>) ·
+        <span id="address"></span> ·
         <button class="link" id="logout" type="button">{{account.log_out}}</button>
       </p>
-
-      <form id="password">
-        <h2>{{account.password_heading}}</h2>
-        <label>{{account.current_password}}
-          <input name="current" type="password" autocomplete="current-password" required>
-        </label>
-        <label>{{common.new_password}}
-          <input name="new" type="password" autocomplete="new-password" minlength="10" required>
-        </label>
-        <label>{{common.again}}
-          <input name="again" type="password" autocomplete="new-password" minlength="10" required>
-        </label>
-        <p class="error" hidden></p>
-        <p class="note good" hidden>{{account.password_changed}}</p>
-        <p><button class="button quiet" type="submit">{{common.change_password}}</button></p>
-      </form>
-
-      <form id="email">
-        <h2>{{account.email_heading}}</h2>
-        <label>{{account.new_email}}
-          <input name="email" type="email" autocomplete="email" maxlength="254" required>
-        </label>
-        <label>{{common.password}}
-          <input name="password" type="password" autocomplete="current-password" required>
-        </label>
-        <p class="error" hidden></p>
-        <p class="note good" hidden>{{account.email_sent}}</p>
-        <p><button class="button quiet" type="submit">{{account.change_email}}</button></p>
-      </form>
-
-      <section id="mfa">
-        <h2>{{account.mfa_heading}}</h2>
-        <p class="note" id="mfa-asked" hidden></p>
-        <div class="note" id="mfa-reset" hidden>
-          <p id="mfa-reset-text"></p>
-          <p><button class="button quiet" id="mfa-keep" type="button">{{account.mfa_keep}}</button></p>
-        </div>
-        <div id="mfa-off" hidden>
-          <p>{{account.mfa_intro}}</p>
-          <p><button class="button" id="mfa-start" type="button">{{account.mfa_turn_on}}</button></p>
-        </div>
-        <div id="mfa-setup" hidden>
-          <p>{{account.mfa_scan}}</p>
-          <p><img class="qr" id="mfa-qr" alt="{{account.mfa_qr_alt}}" width="232" height="232"></p>
-          <p class="meta">{{account.mfa_secret}} <code id="mfa-secret"></code></p>
-          <form id="mfa-confirm">
-            <label>{{account.mfa_first_code}}
-              <input name="code" autocomplete="one-time-code" inputmode="numeric" required>
-            </label>
-            <p class="error" hidden></p>
-            <p><button class="button" type="submit">{{account.mfa_confirm}}</button></p>
-          </form>
-        </div>
-        <div id="mfa-codes" hidden>
-          <p>{{account.mfa_codes_intro}}</p>
-          <ul class="codes" id="mfa-code-list"></ul>
-          <p><button class="button quiet" id="mfa-codes-done" type="button">{{account.mfa_codes_done}}</button></p>
-        </div>
-        <div id="mfa-on" hidden>
-          <p class="note good">{{account.mfa_is_on}}</p>
-          <p class="meta" id="mfa-left"></p>
-          <h3>{{account.app_heading}}</h3>
-          <p id="app-on" hidden>{{account.app_on}}</p>
-          <div id="app-off" hidden>
-            <p>{{account.app_off}}</p>
-            <p><button class="button quiet" id="app-add" type="button">{{account.app_add}}</button></p>
-          </div>
-          <form id="app-remove" hidden>
-            <p>{{account.app_remove_text}}</p>
-            <label>{{common.password}}
-              <input name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <label>{{common.code}}
-              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
-            </label>
-            <p class="error" hidden></p>
-            <p><button class="button quiet" type="submit">{{account.app_remove}}</button></p>
-          </form>
-        </div>
-        <div id="keys" hidden>
-          <h3>{{account.keys_heading}}</h3>
-          <p>{{account.keys_intro}}</p>
-          <ul class="people" id="key-list"></ul>
-          <form id="key-remove" hidden>
-            <p id="key-remove-text"></p>
-            <label>{{common.password}}
-              <input name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <label>{{common.code}}
-              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
-            </label>
-            <p class="error" hidden></p>
-            <p><button class="button quiet" type="submit">{{account.key_remove}}</button></p>
-          </form>
-          <form id="key-add">
-            <label>{{account.key_name}}
-              <input name="name" maxlength="64" autocomplete="off">
-            </label>
-            <p class="error" hidden></p>
-            <p><button class="button quiet" type="submit">{{account.key_add}}</button></p>
-          </form>
-        </div>
-        <div id="mfa-more" hidden>
-          <form id="mfa-renew">
-            <h3>{{account.mfa_renew_heading}}</h3>
-            <p>{{account.mfa_renew_text}}</p>
-            <label>{{common.password}}
-              <input name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <label>{{common.code}}
-              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
-            </label>
-            <p class="error" hidden></p>
-            <p><button class="button quiet" type="submit">{{account.mfa_renew}}</button></p>
-          </form>
-          <h3>{{account.devices_heading}}</h3>
-          <p>{{account.devices_intro}}</p>
-          <ul class="people" id="devices"></ul>
-          <p class="meta" id="no-devices" hidden>{{account.no_devices}}</p>
-          <form id="mfa-remove">
-            <h3>{{account.mfa_off_heading}}</h3>
-            <p>{{account.mfa_off_text}}</p>
-            <label>{{common.password}}
-              <input name="password" type="password" autocomplete="current-password" required>
-            </label>
-            <label>{{common.code}}
-              <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
-            </label>
-            <p class="error" hidden></p>
-            <p><button class="button quiet" type="submit">{{account.mfa_turn_off}}</button></p>
-          </form>
-        </div>
-      </section>
-
-      <div id="proposals" hidden>
-        <form id="proposal">
-          <h2>{{account.propose_heading}}</h2>
-          <p>{{account.propose_intro}}</p>
-          <label>{{account.propose_file}}
-            <input name="file" type="file" accept=".gpx,application/gpx+xml" required>
+      <nav class="sections" aria-label="{{account.sections}}">
+        <a href="#mfa">{{account.mfa_heading}}</a>
+        <a href="#password">{{account.menu_password}}</a>
+        <a href="#email">{{account.menu_email}}</a>
+        <a href="#security">{{account.security_heading}}</a>
+        <a href="#proposals">{{account.propose_heading}}</a>
+        <a href="#delete" class="away">{{account.delete_heading}}</a>
+      </nav>
+      <div class="panes">
+        <form class="pane" id="password">
+          <h2>{{account.password_heading}}</h2>
+          <label>{{account.current_password}}
+            <input name="current" type="password" autocomplete="current-password" required>
           </label>
-          <label>{{account.propose_name}}
-            <input name="name" maxlength="120" required>
+          <label>{{common.new_password}}
+            <input name="new" type="password" autocomplete="new-password" minlength="10" required>
           </label>
-          <label>{{account.propose_note}}
-            <textarea name="note" rows="3" maxlength="2000"></textarea>
+          <label>{{common.again}}
+            <input name="again" type="password" autocomplete="new-password" minlength="10" required>
           </label>
-          <p class="note">{{account.propose_warning}}</p>
           <p class="error" hidden></p>
-          <p class="note good" hidden>{{account.proposed}}</p>
-          <p><button class="button quiet" type="submit">{{account.propose}}</button></p>
+          <p class="note good" hidden>{{account.password_changed}}</p>
+          <p><button class="button quiet" type="submit">{{common.change_password}}</button></p>
         </form>
-        <h3 id="my-proposals-heading" hidden>{{account.my_proposals}}</h3>
-        <ul class="people" id="my-proposals"></ul>
+
+        <form class="pane" id="email">
+          <h2>{{account.email_heading}}</h2>
+          <label>{{account.new_email}}
+            <input name="email" type="email" autocomplete="email" maxlength="254" required>
+          </label>
+          <label>{{common.password}}
+            <input name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <p class="error" hidden></p>
+          <p class="note good" hidden>{{account.email_sent}}</p>
+          <p><button class="button quiet" type="submit">{{account.change_email}}</button></p>
+        </form>
+
+        <section class="pane" id="mfa">
+          <h2>{{account.mfa_heading}}</h2>
+          <p class="note" id="mfa-asked" hidden></p>
+          <div class="note" id="mfa-reset" hidden>
+            <p id="mfa-reset-text"></p>
+            <p><button class="button quiet" id="mfa-keep" type="button">{{account.mfa_keep}}</button></p>
+          </div>
+          <div id="mfa-off" hidden>
+            <p>{{account.mfa_intro}}</p>
+            <p><button class="button" id="mfa-start" type="button">{{account.mfa_turn_on}}</button></p>
+          </div>
+          <div id="mfa-setup" hidden>
+            <p>{{account.mfa_scan}}</p>
+            <p><img class="qr" id="mfa-qr" alt="{{account.mfa_qr_alt}}" width="232" height="232"></p>
+            <p class="meta">{{account.mfa_secret}} <code id="mfa-secret"></code></p>
+            <form id="mfa-confirm">
+              <label>{{account.mfa_first_code}}
+                <input name="code" autocomplete="one-time-code" inputmode="numeric" required>
+              </label>
+              <p class="error" hidden></p>
+              <p><button class="button" type="submit">{{account.mfa_confirm}}</button></p>
+            </form>
+          </div>
+          <div id="mfa-codes" hidden>
+            <p>{{account.mfa_codes_intro}}</p>
+            <ul class="codes" id="mfa-code-list"></ul>
+            <p><button class="button quiet" id="mfa-codes-done" type="button">{{account.mfa_codes_done}}</button></p>
+          </div>
+          <div id="mfa-on" hidden>
+            <p class="note good">{{account.mfa_is_on}}</p>
+            <p class="meta" id="mfa-left"></p>
+            <h3>{{account.app_heading}}</h3>
+            <p id="app-on" hidden>{{account.app_on}}</p>
+            <div id="app-off" hidden>
+              <p>{{account.app_off}}</p>
+              <p><button class="button quiet" id="app-add" type="button">{{account.app_add}}</button></p>
+            </div>
+            <form id="app-remove" hidden>
+              <p>{{account.app_remove_text}}</p>
+              <label>{{common.password}}
+                <input name="password" type="password" autocomplete="current-password" required>
+              </label>
+              <label>{{common.code}}
+                <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+              </label>
+              <p class="error" hidden></p>
+              <p><button class="button quiet" type="submit">{{account.app_remove}}</button></p>
+            </form>
+          </div>
+          <div id="keys" hidden>
+            <h3>{{account.keys_heading}}</h3>
+            <p>{{account.keys_intro}}</p>
+            <ul class="people rows" id="key-list"></ul>
+            <form id="key-remove" hidden>
+              <p id="key-remove-text"></p>
+              <label>{{common.password}}
+                <input name="password" type="password" autocomplete="current-password" required>
+              </label>
+              <label>{{common.code}}
+                <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+              </label>
+              <p class="error" hidden></p>
+              <p><button class="button quiet" type="submit">{{account.key_remove}}</button></p>
+            </form>
+            <form id="key-add">
+              <label>{{account.key_name}}
+                <input name="name" maxlength="64" autocomplete="off" placeholder="{{account.key_name_hint}}">
+              </label>
+              <p class="error" hidden></p>
+              <p><button class="button quiet" type="submit">{{account.key_add}}</button></p>
+            </form>
+          </div>
+          <div id="mfa-more" hidden>
+            <form id="mfa-renew">
+              <h3>{{account.mfa_renew_heading}}</h3>
+              <p>{{account.mfa_renew_text}}</p>
+              <label>{{common.password}}
+                <input name="password" type="password" autocomplete="current-password" required>
+              </label>
+              <label>{{common.code}}
+                <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+              </label>
+              <p class="error" hidden></p>
+              <p><button class="button quiet" type="submit">{{account.mfa_renew}}</button></p>
+            </form>
+            <h3>{{account.devices_heading}}</h3>
+            <p>{{account.devices_intro}}</p>
+            <ul class="people rows" id="devices"></ul>
+            <p class="meta" id="no-devices" hidden>{{account.no_devices}}</p>
+            <form id="mfa-remove">
+              <h3>{{account.mfa_off_heading}}</h3>
+              <p>{{account.mfa_off_text}}</p>
+              <label>{{common.password}}
+                <input name="password" type="password" autocomplete="current-password" required>
+              </label>
+              <label>{{common.code}}
+                <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+              </label>
+              <p class="error" hidden></p>
+              <p><button class="button quiet" type="submit">{{account.mfa_turn_off}}</button></p>
+            </form>
+          </div>
+        </section>
+
+        <div class="pane" id="proposals" hidden>
+          <form id="proposal">
+            <h2>{{account.propose_heading}}</h2>
+            <p>{{account.propose_intro}}</p>
+            <label>{{account.propose_file}}
+              <input name="file" type="file" accept=".gpx,application/gpx+xml" required>
+            </label>
+            <label>{{account.propose_name}}
+              <input name="name" maxlength="120" required>
+            </label>
+            <label>{{account.propose_note}}
+              <textarea name="note" rows="3" maxlength="2000"></textarea>
+            </label>
+            <p class="note">{{account.propose_warning}}</p>
+            <p class="error" hidden></p>
+            <p class="note good" hidden>{{account.proposed}}</p>
+            <p><button class="button quiet" type="submit">{{account.propose}}</button></p>
+          </form>
+          <h3 id="my-proposals-heading" hidden>{{account.my_proposals}}</h3>
+          <ul class="people rows" id="my-proposals"></ul>
+        </div>
+
+        <section class="pane" id="security">
+          <h2>{{account.security_heading}}</h2>
+          <p>{{account.security_intro}}</p>
+          <ul class="people rows" id="events"></ul>
+          <p class="meta" id="no-events" hidden>{{account.no_events}}</p>
+        </section>
+
+        <form class="pane" id="delete">
+          <h2>{{account.delete_heading}}</h2>
+          <p>{{account.delete_text}}</p>
+          <label>{{common.password}}
+            <input name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <p class="error" hidden></p>
+          <p><button class="button quiet" type="submit">{{account.delete}}</button></p>
+        </form>
       </div>
-
-      <section id="security">
-        <h2>{{account.security_heading}}</h2>
-        <p>{{account.security_intro}}</p>
-        <ul class="people" id="events"></ul>
-        <p class="meta" id="no-events" hidden>{{account.no_events}}</p>
-      </section>
-
-      <form id="delete">
-        <h2>{{account.delete_heading}}</h2>
-        <p>{{account.delete_text}}</p>
-        <label>{{common.password}}
-          <input name="password" type="password" autocomplete="current-password" required>
-        </label>
-        <p class="error" hidden></p>
-        <p><button class="button quiet" type="submit">{{account.delete}}</button></p>
-      </form>
     </div>
     <p class="note good" id="deleted" hidden>{{account.deleted}}</p>
     <noscript><p class="note">{{common.needs_javascript}}</p></noscript>

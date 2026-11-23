@@ -110,8 +110,11 @@ pub async fn finish(
     let passkey = passkeys
         .finish_registration(id, &req.credential, now)
         .ok_or_else(refused)?;
-    let name = clean(Some(&req.name), NAME_CHARS).unwrap_or_default();
     let conn = state.db();
+    let name = match clean(Some(&req.name), NAME_CHARS) {
+        Some(name) => name,
+        None => unnamed(&conn, &auth.user)?,
+    };
     let first = !db::has_second_factor(&conn, id)?;
     db::add_passkey(&conn, id, &name, &passkeys::write(&passkey)?, now)?;
     let codes = if db::recovery_codes_left(&conn, id)? == 0 {
@@ -129,6 +132,21 @@ pub async fn finish(
     let happened = by_owner(EventKind::PasskeyAdded).with_detail(&name);
     security::record(&conn, &state, &auth.user, happened)?;
     Ok(Json(RecoveryCodes { codes }))
+}
+
+/// The name of a key added without one, in its owner's language: "Clé de
+/// sécurité 2", the next number no key of theirs is named with.
+fn unnamed(conn: &rusqlite::Connection, user: &User) -> ApiResult<String> {
+    let names: Vec<String> = db::passkeys(conn, user.id)?
+        .into_iter()
+        .map(|key| key.name)
+        .collect();
+    let lang = user.lang.unwrap_or_else(crate::i18n::fallback);
+    let name = (names.len() as u64 + 1..)
+        .map(|n| crate::i18n::format(lang, "passkey.unnamed", &[("n", &n.to_string())]))
+        .find(|name| !names.contains(name))
+        .unwrap_or_default();
+    Ok(name)
 }
 
 /// Takes a key away, with the password and a code (the app's, or a
