@@ -281,7 +281,7 @@ class TheImporter(unittest.TestCase):
     def test_points_of_interest_by_the_road_with_their_names(self):
         pois = self.route["pois"]
         self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "cafe", "calvary", "col", "cycle_route", "lavoir", "marker",
-                                                                 "memorial", "picnic", "restaurant", "shop", "statue", "townhall",
+                                                                 "memorial", "picnic", "restaurant", "shop", "statue", "town", "town_end", "townhall",
                                                                  "transformer", "water"])
         # The bench out in the fields is too far to be seen; a post box is nothing to draw.
         self.assertEqual(sum(1 for poi in pois if poi["kind"] == "bench"), 1)
@@ -319,6 +319,19 @@ class TheImporter(unittest.TestCase):
         self.assertLess(signs["cycle_route"]["x"], 100)
         # Each a few metres off the road, on the rider's right (the road goes east: south, +z).
         for sign in signs.values():
+            self.assertLess(off(line, sign["x"], sign["z"]), 6.0)
+            self.assertGreater(off(line, sign["x"], sign["z"]), ROAD_HALF)
+
+    def test_a_village_has_its_signs_where_the_road_comes_in_and_leaves(self):
+        # The village bears its commune's name: its sign where the road comes into it, barred where it leaves.
+        pois, line = self.route["pois"], [p[:2] for p in self.route["line"]]
+        towns = {poi["kind"]: poi for poi in pois if poi["kind"] in ("town", "town_end")}
+        self.assertEqual(set(towns), {"town", "town_end"})
+        self.assertTrue(all(poi["name"] == village.NAME for poi in towns.values()))
+        self.assertLess(towns["town"]["x"], towns["town_end"]["x"], "in, then out, going east")
+        self.assertLess(abs(towns["town"]["x"] - (-150)), 15.0)
+        self.assertLess(abs(towns["town_end"]["x"] - 100), 15.0)
+        for sign in towns.values():
             self.assertLess(off(line, sign["x"], sign["z"]), 6.0)
             self.assertGreater(off(line, sign["x"], sign["z"]), ROAD_HALF)
 

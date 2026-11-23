@@ -263,6 +263,62 @@ pub fn pass_sign(
     out
 }
 
+/// How wide a town's sign is for its name, metres.
+pub fn town_sign_wide(name: &str) -> f32 {
+    (0.5 + name.chars().count() as f32 * 0.16).clamp(1.1, 2.8)
+}
+
+/// A town's sign where the road comes into it, as France has them: white,
+/// bordered in red, its name in black capitals, on two posts; where the
+/// road leaves it (`end`), the same barred in red from corner to corner.
+pub fn town_sign(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str, end: bool) -> Vec<Lettering> {
+    let wide = town_sign_wide(name);
+    let (high, up, red) = (0.56, 1.7, rgb(0xc8102e));
+    let mut p = pen(m, at, turn);
+    let (bottom, top) = (-0.3, up + high / 2.0 - 0.05);
+    for x in [-wide * 0.38, wide * 0.38] {
+        p.block(
+            Vec3::new(x, (bottom + top) / 2.0, -0.04),
+            Vec3::new(0.035, (top - bottom) / 2.0, 0.035),
+            rgb(POST),
+        );
+    }
+    p.block(
+        Vec3::new(0.0, up, 0.0),
+        Vec3::new(wide / 2.0 + 0.02, high / 2.0 + 0.02, 0.012),
+        rgb(0x8c9196),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.016),
+        Vec3::new(wide / 2.0, high / 2.0, 0.004),
+        red,
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.022),
+        Vec3::new(wide / 2.0 - 0.05, high / 2.0 - 0.05, 0.004),
+        rgb(WHITE),
+    );
+    if end {
+        // Over the name, from its lower left to its upper right.
+        let (w, h) = (wide - 0.1, high - 0.1);
+        p.tilted(
+            Vec3::new(0.0, up, 0.036),
+            Vec3::new(w.hypot(h) / 2.0, 0.035, 0.003),
+            Quat::from_rotation_z(h.atan2(w)),
+            red,
+        );
+    }
+    vec![words(
+        at,
+        turn,
+        name.to_uppercase(),
+        up,
+        wide - 0.22,
+        0.24,
+        DARK,
+    )]
+}
+
 /// The sign before a bridge worth its name: its name and how long and how
 /// high it is, in white on brown, as a pass's.
 pub fn bridge_sign(

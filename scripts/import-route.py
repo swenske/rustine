@@ -37,7 +37,7 @@ A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
 """
-import array, base64, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+import array, base64, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 
 args, name_given, country, region_given = sys.argv[1:], None, None, None
 for option in ("--name", "--country", "--region"):
@@ -603,6 +603,18 @@ class France:
         return [{"name": p["toponyme"], "x": round(cx, 1), "z": round(cz, 1), "importance": int(p.get("importance") or 6)}
                 for f in self.load("habitation") for p in [f["properties"]] if p.get("toponyme") for cx, cz in [self.centre(f)]]
 
+    def agglomerations(self):
+        """The towns and villages that have their signs where a road comes into them: (name, polygons). The
+        BD TOPO's inhabited places that bear the name of their commune, or the largest; not its hamlets."""
+        def plain(name):
+            name = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+            return " ".join(re.sub(r"[-'’]", " ", name).split())
+        for f in self.load("habitation"):
+            p = f["properties"]
+            if p.get("nature") != "Lieu-dit habité" or not p.get("toponyme"): continue
+            if plain(p["toponyme"]) != plain(p.get("commune")) and str(p.get("importance")) != "1": continue
+            yield p["toponyme"], list(self.rings_of(f))
+
 
 def protobuf(buf):
     """The fields of a protocol buffers message: number, wire type, value."""
@@ -956,6 +968,8 @@ class Spain:
     def pitches(self): return []
     def walls(self): return []
     def heritage(self): return []
+
+    def agglomerations(self): return []                   # Spain's towns' signs are not France's
     def passes(self): return []
     def markers(self): return []
 
@@ -2991,6 +3005,29 @@ for keep in (False, True):
             for at in range(i + int(30 / step), j - int(100 / step), int(2000 / step)):
                 if tube[at]: continue
                 more.append({"kind": "cycle_route", "x": by_the_road(at)[0], "z": by_the_road(at)[1], "name": " ".join(cycle[i])})
+        i = j
+# Where the route comes into a town or a village, its sign (white, bordered in red), and where it leaves it, the
+# same barred: at the right of the road, a stay of 150 m at least, never in a tunnel.
+TOWN_STAY_M = 150.0
+for called, outlines in SRC.agglomerations():
+    boxes = [(min(p[0] for p in o[0]), max(p[0] for p in o[0]), min(p[1] for p in o[0]), max(p[1] for p in o[0]))
+             for o in outlines]
+    within = [any(b[0] <= x <= b[1] and b[2] <= z <= b[3] and inside(o, x, z) for o, b in zip(outlines, boxes))
+              for x, z in pts]
+    i = 0
+    while i < len(pts):
+        if not within[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(pts) and within[j]: j += 1
+        if (j - i) * step >= TOWN_STAY_M:
+            for kind, at in (("town", i), ("town_end", j - 1)):
+                # Where the route starts or ends in it, it neither comes in nor leaves.
+                if at in (0, len(pts) - 1) or tube[at]: continue
+                x, z = by_the_road(at)
+                if any(p["kind"] == kind and p["name"] == called[:40] and math.hypot(p["x"] - x, p["z"] - z) < 300.0 for p in more): continue
+                more.append({"kind": kind, "x": x, "z": z, "name": called[:40]})
         i = j
 more.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 print(f"by the road: {sorted((k, sum(1 for p in more if p['kind'] == k)) for k in set(p['kind'] for p in more))}")

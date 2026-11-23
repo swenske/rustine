@@ -804,6 +804,11 @@ fn poi_sign(
         PoiKind::CycleRoute => (0.35, &|m, foot, turn| {
             heritage::cycle_sign(m, foot, turn, name)
         }),
+        PoiKind::Town | PoiKind::TownEnd => {
+            (heritage::town_sign_wide(name) / 2.0, &|m, foot, turn| {
+                heritage::town_sign(m, foot, turn, name, poi.kind == PoiKind::TownEnd)
+            })
+        }
         _ => return false,
     };
     let sign = Sign {
@@ -1134,8 +1139,9 @@ mod tests {
         // statue, the wash house, the war memorial and the transformer's
         // tower; the pass's sign, the kilometre marker and the cycle
         // route's sign.
-        // And the ravine's bridge, its sign before it.
-        assert_eq!(placed.counts[0], 12);
+        // And the ravine's bridge, its sign before it; the village's sign
+        // where the road comes into it, barred where it leaves.
+        assert_eq!(placed.counts[0], 14);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 5);
@@ -1251,7 +1257,9 @@ mod tests {
                 "Col des Essais",
                 "D 914",
                 "Pont du Ru",
-                "V16"
+                "V16",
+                "VILLENEUVE-LES-ESSAIS",
+                "VILLENEUVE-LES-ESSAIS"
             ]
         );
         // Turned to the rider who rides east, and beyond the road's strips.

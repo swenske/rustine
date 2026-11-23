@@ -715,6 +715,10 @@ pub enum PoiKind {
     Transformer,
     /// A town hall: its flags over its door.
     Townhall,
+    /// Where the road comes into a town or a village (`name`), its sign;
+    /// and where it leaves it, the same barred.
+    Town,
+    TownEnd,
     #[serde(other)]
     Other,
 }
@@ -755,7 +759,7 @@ impl Poi {
     pub fn by_the_road(&self) -> bool {
         matches!(
             self.kind,
-            PoiKind::Col | PoiKind::Marker | PoiKind::CycleRoute
+            PoiKind::Col | PoiKind::Marker | PoiKind::CycleRoute | PoiKind::Town | PoiKind::TownEnd
         )
     }
 }

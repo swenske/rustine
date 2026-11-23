@@ -408,7 +408,8 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "pylone": [point({"hauteur": 30.0}, PYLON)],
         "ligne": [line({}, WIRE)],
         "reservoir": [],
-        "habitation": [polygon({"nature": "Lieu-dit habité", "toponyme": NAME, "importance": "5"}, VILLAGE)],
+        "habitation": [polygon({"nature": "Lieu-dit habité", "toponyme": NAME, "importance": "5",
+                                "commune": NAME.upper().replace("-", " ")}, VILLAGE)],
         "cimetiere": [polygon({"nature": "Civil", "toponyme": None}, CEMETERY)],
         "voie_ferree": [feature(properties, "LineString", [lambert(x, z) + [round(ground(x, z), 2) if fixed is None else fixed] for x, z in points])
                         for _, points, properties, fixed in RAILWAYS],
