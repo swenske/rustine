@@ -8,7 +8,9 @@
 //! (`crates/godot`'s `sound.rs`). The settings say how loud
 //! (`config::Sound`): nothing at all when the sound is off. The wind of
 //! the rider's speed is left out for now: as noise it hurt the ears (the
-//! owner's word of 2026-11-23); it comes back softer, once heard.
+//! owner's word of 2026-11-23); it comes back softer, once heard: the
+//! softer ones to choose from are [`WindTone::SOFT`], which only the
+//! samples to listen to play ([`Mixer::wind`]).
 
 use rustine_world::Surface;
 
@@ -221,9 +223,46 @@ impl Echo {
     }
 }
 
+/// A wind of the rider's speed: how loud at 50 km/h, and the lowest and
+/// highest of the band it is heard in, standing and at 50 km/h, hertz.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindTone {
+    pub name: &'static str,
+    pub level: f32,
+    pub hz: (f32, f32),
+}
+
+impl WindTone {
+    /// Softer winds than the one that hurt the ears (0.42, up to 1600 Hz):
+    /// low, rushing past rather than hissing, for the owner to choose.
+    pub const SOFT: [Self; 3] = [
+        Self {
+            name: "a-tres-doux",
+            level: 0.025,
+            hz: (110.0, 320.0),
+        },
+        Self {
+            name: "b-doux",
+            level: 0.04,
+            hz: (140.0, 480.0),
+        },
+        Self {
+            name: "c-present",
+            level: 0.058,
+            hz: (160.0, 650.0),
+        },
+    ];
+}
+
 /// The mix: what is heard, and the state of each of its sounds.
 #[derive(Debug, Clone)]
 pub struct Mixer {
+    /// The wind of the rider's speed, when there is one (none in the game
+    /// for now).
+    pub wind: Option<WindTone>,
+    wind_level: Follows,
+    wind_hz: Follows,
+    wind_low: [[Low; 2]; 2],
     seed: u32,
     t: f64,
     heard: Heard,
@@ -270,6 +309,13 @@ impl Default for Mixer {
 impl Mixer {
     pub fn new(seed: u32) -> Self {
         Self {
+            wind: None,
+            wind_level: Follows::default(),
+            wind_hz: Follows {
+                now: 120.0,
+                to: 120.0,
+            },
+            wind_low: Default::default(),
             seed: seed.max(1),
             t: 0.0,
             heard: Heard::default(),
@@ -334,6 +380,12 @@ impl Mixer {
         } else {
             0.0
         };
+        if let Some(wind) = self.wind {
+            // Growing with the speed, gently; its band rising with it.
+            let fast = (v / 13.9).min(1.3);
+            self.wind_level.to = bike * wind.level * fast.powf(1.5);
+            self.wind_hz.to = wind.hz.0 + (wind.hz.1 - wind.hz.0) * fast.min(1.0);
+        }
         let open = 1.0 - heard.sheltered.clamp(0.0, 1.0);
         self.rain.to = world * RAIN * heard.rain.clamp(0.0, 1.0) * open;
         self.air.to = world * 0.012 * (0.5 + 0.5 * open);
@@ -388,7 +440,12 @@ impl Mixer {
         let rain = self.rain.step(k);
         let air = self.air.step(k);
         let wet = self.wet.step(k);
+        let wind = self.wind_level.step(k);
+        let wind_hz = self.wind_hz.step(k);
         let v = self.heard.speed_mps.max(0.0);
+        // Its gusts: slow, from the clock (as precise after hours).
+        let turn = |hz: f64| ((self.t * hz).fract() * std::f64::consts::TAU) as f32;
+        let gust = 1.0 + 0.2 * turn(0.11).sin() * (turn(0.043) + 1.3).sin();
 
         // What both sides share: the freewheel, the stones, the drops, the
         // thunder, the chain's beat.
@@ -481,6 +538,14 @@ impl Mixer {
                 let n = self.noise();
                 let a = Low::of(400.0);
                 x += self.air_low[side].step(n, a) * kept(a) * air;
+            }
+            if wind > 1e-5 {
+                // Twice low-passed: a rush past the ears, nothing shrill.
+                let n = self.noise();
+                let a = Low::of(wind_hz);
+                let one = self.wind_low[side][0].step(n, a);
+                let two = self.wind_low[side][1].step(one, a);
+                x += two * kept(a) * 1.6 * wind * gust;
             }
             let echo = self.echo.step(x, side);
             *out = soft((x + echo * wet) * run);
@@ -749,28 +814,76 @@ mod tests {
             );
             let mut out = vec![[0.0; 2]; (seconds * RATE) as usize];
             mixer.fill(&mut out);
-            let mut wav = Vec::new();
-            let data = (out.len() * 4) as u32;
-            for (tag, value) in [(&b"RIFF"[..], 36 + data), (b"WAVE", 0), (b"fmt ", 16)] {
-                wav.extend_from_slice(tag);
-                if tag != b"WAVE" {
-                    wav.extend_from_slice(&value.to_le_bytes());
-                }
+            write_wav(&format!("{dir}/{name}.wav"), &out);
+        }
+        // The softer winds to choose from, at 30 km/h with the tyres, then
+        // 60 km/h coasting down: each its own file.
+        for tone in WindTone::SOFT {
+            let mut out = Vec::new();
+            for (heard, seconds) in [
+                (riding(8.3, true, Surface::Paved), 6.0),
+                (riding(16.7, false, Surface::Paved), 6.0),
+            ] {
+                let mut mixer = Mixer {
+                    wind: Some(tone),
+                    ..Mixer::default()
+                };
+                mixer.hear(heard, ALL);
+                let mut part = vec![[0.0; 2]; (seconds * RATE) as usize];
+                mixer.fill(&mut part);
+                out.extend(part);
             }
-            wav.extend_from_slice(&1u16.to_le_bytes());
-            wav.extend_from_slice(&2u16.to_le_bytes());
-            wav.extend_from_slice(&(RATE as u32).to_le_bytes());
-            wav.extend_from_slice(&(RATE as u32 * 4).to_le_bytes());
-            wav.extend_from_slice(&4u16.to_le_bytes());
-            wav.extend_from_slice(&16u16.to_le_bytes());
-            wav.extend_from_slice(b"data");
-            wav.extend_from_slice(&data.to_le_bytes());
-            for [l, r] in out {
-                for x in [l, r] {
-                    wav.extend_from_slice(&((x * 32767.0) as i16).to_le_bytes());
-                }
+            write_wav(&format!("{dir}/vent-{}.wav", tone.name), &out);
+        }
+    }
+
+    /// Stereo samples as a WAV file of 16 bits.
+    fn write_wav(path: &str, out: &[[f32; 2]]) {
+        let mut wav = Vec::new();
+        let data = (out.len() * 4) as u32;
+        for (tag, value) in [(&b"RIFF"[..], 36 + data), (b"WAVE", 0), (b"fmt ", 16)] {
+            wav.extend_from_slice(tag);
+            if tag != b"WAVE" {
+                wav.extend_from_slice(&value.to_le_bytes());
             }
-            std::fs::write(format!("{dir}/{name}.wav"), wav).unwrap();
+        }
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&(RATE as u32).to_le_bytes());
+        wav.extend_from_slice(&(RATE as u32 * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data.to_le_bytes());
+        for [l, r] in out {
+            for x in [l, r] {
+                wav.extend_from_slice(&((x * 32767.0) as i16).to_le_bytes());
+            }
+        }
+        std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn a_soft_wind_grows_with_the_speed_and_stays_soft() {
+        for tone in WindTone::SOFT {
+            let loud = |speed: f32| {
+                let mut mixer = Mixer {
+                    wind: Some(tone),
+                    ..Mixer::default()
+                };
+                let alone = Heard {
+                    on_bike: true,
+                    running: true,
+                    speed_mps: speed,
+                    ..Heard::default()
+                };
+                let quiet = Levels { world: 0.0, ..ALL };
+                loudness(&played(&mut mixer, alone, quiet, 2.0))
+            };
+            let (slow, fast) = (loud(4.0), loud(14.0));
+            assert!(fast > 2.0 * slow, "{}: {slow} then {fast}", tone.name);
+            // A fifth at most of the one that hurt (0.42, some 0.4).
+            assert!(fast < 0.08, "{}: {fast}", tone.name);
         }
     }
 }
