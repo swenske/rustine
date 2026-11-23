@@ -21,6 +21,7 @@ use rustine_world::{Cover, Houses, Line, Poi, PoiKind, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::heritage;
+use crate::i18n::number;
 use crate::lake::Still;
 use crate::life::{cover_at, dice, facing, pen, person, pick};
 use crate::route::brighten;
@@ -64,6 +65,9 @@ pub struct Placed {
     /// The people at each terrace's tables.
     pub terraces: Vec<Still>,
     pub counts: [usize; 3],
+    /// Where the signs by the road stand, and half their width: none
+    /// stands on another.
+    signs: Vec<(Vec2, f32)>,
 }
 
 /// A shop front: where its wall is (from, to), the way out of the house,
@@ -764,6 +768,14 @@ fn road_sign(
         if !(clear(spot) && clear(spot + across) && clear(spot - across)) {
             continue;
         }
+        if placed
+            .signs
+            .iter()
+            .any(|(other, room)| other.distance(spot) < room + half + 0.6)
+        {
+            continue;
+        }
+        placed.signs.push((spot, half));
         let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
         let words = (sign.draw)(&mut placed.still, foot, facing(-looks));
         placed.letterings.extend(words);
@@ -879,10 +891,108 @@ fn bridge_signs(
     signs
 }
 
+/// A climb that has its milestones: `CLIMB_M` long at least, rising
+/// `CLIMB_RISE_M` at `CLIMB_GRADE` on average; going down `DIP_M` from
+/// its top ends it.
+const CLIMB_M: f32 = 3000.0;
+const CLIMB_RISE_M: f32 = 120.0;
+const CLIMB_GRADE: f32 = 0.03;
+const DIP_M: f32 = 30.0;
+
+/// A road's climbs, in the order it goes: the points of its line where
+/// each starts and reaches its top.
+pub fn climbs(route: &Route) -> Vec<(usize, usize)> {
+    let n = route.line.len();
+    let step = route.step().max(0.5);
+    let height = |k: usize| route.line[k][2];
+    let mut out = Vec::new();
+    let (mut low, mut top) = (0, 0);
+    for k in 1..n {
+        if top == low && height(k) < height(low) {
+            // Still going down to where it starts.
+            (low, top) = (k, k);
+            continue;
+        }
+        if height(k) > height(top) {
+            top = k;
+        }
+        if height(top) - height(k) > DIP_M || k == n - 1 {
+            let length = (top - low) as f32 * step;
+            let rise = height(top) - height(low);
+            if length >= CLIMB_M && rise >= CLIMB_RISE_M && rise / length >= CLIMB_GRADE {
+                out.push((low, top));
+            }
+            (low, top) = (k, k);
+        }
+    }
+    out
+}
+
+/// The milestones of a road's climbs: one a kilometre before the top, on
+/// the right, saying how far the summit is (and the col's name, when a
+/// pass's sign stands at it), how steep the next kilometre is and how
+/// high this one stands.
+fn milestones(
+    route: &Route,
+    line: &Line,
+    clear: &dyn Fn(Vec2) -> bool,
+    placed: &mut Placed,
+) -> usize {
+    let step = route.step().max(0.5);
+    let per_km = (1000.0 / step).round().max(1.0) as usize;
+    let height = |k: usize| route.line[k][2];
+    let mut signs = 0;
+    for (low, top) in climbs(route) {
+        let summit = Vec2::new(route.line[top][0], route.line[top][1]);
+        let name = route
+            .pois
+            .iter()
+            .filter(|poi| poi.kind == PoiKind::Col)
+            .find(|poi| Vec2::new(poi.x, poi.z).distance(summit) < 300.0)
+            .and_then(|poi| poi.name.clone());
+        let mut km = 1;
+        while top >= low + km * per_km {
+            let k = top - km * per_km;
+            let next = (k + per_km).min(top);
+            let grade = (height(next) - height(k)) / ((next - k).max(1) as f32 * step);
+            let summit = tr!("hud.milestone_summit", km = km);
+            let facts = tr!(
+                "hud.milestone_facts",
+                pct = number(f64::from(grade * 100.0), 1),
+                m = (route.base + height(k)).round() as i32
+            );
+            let h = crate::route::heading(route, k);
+            let p = Vec2::new(route.line[k][0], route.line[k][1]);
+            let sign = Sign {
+                at: p + Vec2::new(-h.y, h.x) * (route.half_width_at(k) + 2.0),
+                half: 0.4,
+                keep_off: 1,
+                shifts: &[0.0, 3.0, -3.0, 6.0, -6.0, 10.0, -10.0],
+                draw: &|m, foot, turn| {
+                    heritage::milestone(
+                        m,
+                        foot,
+                        turn,
+                        name.as_deref(),
+                        summit.clone(),
+                        facts.clone(),
+                    )
+                },
+            };
+            if road_sign(route, line, clear, &sign, placed) {
+                signs += 1;
+            }
+            km += 1;
+        }
+    }
+    signs
+}
+
 /// Where the points of interest of a route go, and what they look like.
 pub fn place(route: &Route) -> Placed {
     let mut placed = Placed::default();
-    if route.pois.is_empty() && route.bridges.is_empty() {
+    let climbing = !climbs(route).is_empty();
+    if route.pois.is_empty() && route.bridges.is_empty() && !climbing {
         return placed;
     }
     let (line, ways) = (Line::of(route), Ways::of(route));
@@ -916,6 +1026,7 @@ pub fn place(route: &Route) -> Placed {
                 }))
     };
     placed.counts[0] += bridge_signs(route, &line, &clear, &mut placed);
+    placed.counts[0] += milestones(route, &line, &clear, &mut placed);
     for poi in &route.pois {
         let p = Vec2::new(poi.x, poi.z);
         let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
@@ -1037,6 +1148,42 @@ mod tests {
             );
             assert!(d < FRONT_M);
         }
+    }
+
+    #[test]
+    fn a_col_has_its_milestones_a_kilometre_apart_and_a_village_none() {
+        assert!(climbs(&village()).is_empty());
+        let route = Route::parse(&rustine_world::listenbourg::col_du_lurenberg()).unwrap();
+        let found = climbs(&route);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (low, top) = found[0];
+        let length = (top - low) as f32 * route.step();
+        assert!(length > 24_000.0, "{length}");
+        let placed = place(&route);
+        let said: Vec<&str> = placed
+            .letterings
+            .iter()
+            .map(|l| l.text.as_str())
+            .filter(|text| text.starts_with("Sommet à"))
+            .collect();
+        assert!(said.len() >= 20, "{said:?}");
+        assert!(said.contains(&"Sommet à 1 km") && said.contains(&"Sommet à 20 km"));
+        // A steady 5 %, but in the village at its foot; and the height of
+        // each.
+        let facts: Vec<&str> = placed
+            .letterings
+            .iter()
+            .map(|l| l.text.as_str())
+            .filter(|text| text.ends_with(" m") && text.contains(" % · "))
+            .collect();
+        assert_eq!(facts.len(), said.len());
+        assert!(facts.contains(&"5,0 % · 1566 m"), "{facts:?}");
+        let steady = facts.iter().filter(|f| f.starts_with("5,0 %")).count();
+        assert!(steady + 1 >= said.len(), "{facts:?}");
+        // Each stands alone: the road's kilometre markers, a kilometre
+        // apart too, found their own room.
+        let markers = placed.letterings.iter().filter(|l| l.text == "L 7").count();
+        assert!(markers >= 20, "{markers}");
     }
 
     #[test]

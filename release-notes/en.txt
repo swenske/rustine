@@ -1,1 +1,2 @@
 The game has sound: the wind of your speed, the tyres on the road, the freewheel when you stop pedalling, the rain, the thunder after the flash and the echo of tunnels. Adjust it, or turn it off, on the Sound tab of the settings.
+On climbs, a col milestone every kilometre: the distance to the summit, the gradient and the altitude.

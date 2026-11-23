@@ -905,7 +905,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and the water, as much room around them as they take, facing the road
   when it is near); the signs a rider reads stand on the verge beyond
   all that lies beside the road, never on a bridge, turned to the rider
-  who comes, their words `Lettering`s in their colour; a café, a restaurant, a bar,
+  who comes, their words `Lettering`s in their colour, none on another;
+  on a climb (`climbs`: 3 km and 120 m at 3 % at least), a cyclist's
+  milestone a kilometre apart before its top, on the right: the col's
+  name when its sign stands there, how far the summit is, how steep the
+  next kilometre and how high this one; a café, a restaurant, a bar,
   a bakery or a shop on the route's street has its front on the wall of
   its house that faces the road (an awning over the pavement, never over
   the road; its name on a board, `Lettering`, written by the game

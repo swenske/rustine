@@ -288,6 +288,44 @@ pub fn bridge_sign(
     ]
 }
 
+/// A cyclist's milestone on a climb, as on the cols of the Alps and the
+/// Vosges: a white board on a post, a yellow band at its top with the
+/// col's name when it has one, how far the summit is, and under it how
+/// steep the next kilometre is and how high this one stands.
+pub fn milestone(
+    m: &mut FlatMesh,
+    at: Vec3,
+    turn: f32,
+    name: Option<&str>,
+    summit: String,
+    facts: String,
+) -> Vec<Lettering> {
+    let (wide, high, up) = (0.7, 0.62, 1.15);
+    board(m, at, turn, wide, high, up, WHITE);
+    let mut p = pen(m, at, turn);
+    // On the face, under the words.
+    p.block(
+        Vec3::new(0.0, up + high / 2.0 - 0.08, 0.025),
+        Vec3::new(wide / 2.0, 0.08, 0.002),
+        rgb(0xf0c419),
+    );
+    let mut out = Vec::new();
+    if let Some(name) = name {
+        out.push(words(
+            at,
+            turn,
+            name.to_string(),
+            up + high / 2.0 - 0.08,
+            wide - 0.08,
+            0.09,
+            DARK,
+        ));
+    }
+    out.push(words(at, turn, summit, up + 0.04, wide - 0.1, 0.12, DARK));
+    out.push(words(at, turn, facts, up - 0.16, wide - 0.1, 0.09, DARK));
+    out
+}
+
 /// A kilometre marker: a white stone with a cap the colour of its road
 /// (yellow for a département's, red for a national road), its number on
 /// the cap and the marker's below.
