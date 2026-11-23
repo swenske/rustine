@@ -548,6 +548,18 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE strava_links ADD COLUMN tokens_sealed BLOB;
 ",
+    // The routes' travel posters, a language each: the pictures are in the
+    // data directory beside the routes (`routes/<id>.poster.<lang>.webp`).
+    r"
+    CREATE TABLE route_posters (
+        route_id   INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+        lang       TEXT NOT NULL,
+        sha256     TEXT NOT NULL,
+        size       INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (route_id, lang)
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3702,23 +3714,87 @@ const ROUTE_COLUMNS: &str = "r.id, r.name, r.country, r.length_m, r.climb_m, r.s
 const ROUTE_TABLES: &str =
     "routes r LEFT JOIN users a ON a.id = r.author_id AND a.state = 'active'";
 
-/// The routes shared with the members, by name.
+/// The routes shared with the members, by name, with their posters.
 pub fn routes(conn: &Connection) -> Result<Vec<rustine_net::routes::SharedRoute>> {
     let mut query = conn.prepare(&format!(
         "SELECT {ROUTE_COLUMNS} FROM {ROUTE_TABLES} ORDER BY r.name"
     ))?;
     let rows = query.query_map([], route_of)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut routes: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut posters = posters_of(conn, None)?;
+    for route in &mut routes {
+        route.posters = posters.remove(&route.id).unwrap_or_default();
+    }
+    Ok(routes)
 }
 
 pub fn route(conn: &Connection, id: i64) -> Result<Option<rustine_net::routes::SharedRoute>> {
-    Ok(conn
+    let route = conn
         .query_row(
             &format!("SELECT {ROUTE_COLUMNS} FROM {ROUTE_TABLES} WHERE r.id = ?1"),
             [id],
             route_of,
         )
-        .optional()?)
+        .optional()?;
+    Ok(match route {
+        Some(mut route) => {
+            route.posters = posters_of(conn, Some(id))?.remove(&id).unwrap_or_default();
+            Some(route)
+        }
+        None => None,
+    })
+}
+
+/// The posters of a route, or of them all, by route and language.
+fn posters_of(
+    conn: &Connection,
+    route: Option<i64>,
+) -> Result<std::collections::HashMap<i64, Vec<rustine_net::routes::Poster>>> {
+    let mut query = conn.prepare(
+        "SELECT route_id, lang, sha256, size FROM route_posters \
+         WHERE ?1 IS NULL OR route_id = ?1 ORDER BY route_id, lang",
+    )?;
+    let rows = query.query_map([route], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            rustine_net::routes::Poster {
+                lang: r.get(1)?,
+                sha256: r.get(2)?,
+                size: r.get::<_, i64>(3)?.max(0) as u64,
+            },
+        ))
+    })?;
+    let mut all = std::collections::HashMap::<i64, Vec<_>>::new();
+    for row in rows {
+        let (id, poster) = row?;
+        all.entry(id).or_default().push(poster);
+    }
+    Ok(all)
+}
+
+/// Keeps what a route's poster in `lang` is, once its picture is in place.
+pub fn put_poster(
+    conn: &Connection,
+    route: i64,
+    poster: &rustine_net::routes::Poster,
+    at: i64,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO route_posters (route_id, lang, sha256, size, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(route_id, lang) DO UPDATE SET sha256 = excluded.sha256, \
+             size = excluded.size, updated_at = excluded.updated_at",
+        params![route, poster.lang, poster.sha256, poster.size as i64, at],
+    )?;
+    Ok(())
+}
+
+/// Forgets a route's poster in `lang`: whether it had one.
+pub fn delete_poster(conn: &Connection, route: i64, lang: &str) -> Result<bool> {
+    Ok(conn.execute(
+        "DELETE FROM route_posters WHERE route_id = ?1 AND lang = ?2",
+        params![route, lang],
+    )? > 0)
 }
 
 fn route_of(row: &rusqlite::Row) -> rusqlite::Result<rustine_net::routes::SharedRoute> {
@@ -3732,6 +3808,7 @@ fn route_of(row: &rusqlite::Row) -> rusqlite::Result<rustine_net::routes::Shared
         size: row.get::<_, i64>(6)?.max(0) as u64,
         updated_at: row.get(7)?,
         author: row.get(8)?,
+        posters: Vec::new(),
     })
 }
 

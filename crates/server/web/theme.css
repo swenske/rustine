@@ -800,6 +800,41 @@ html:has(.lightbox[open]) {
   font-weight: 500;
 }
 
+/* A route's posters on the administrators' page, small, and the form
+   that gives one. */
+.posters img {
+  height: 72px;
+  width: auto;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+
+.poster-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  margin: 4px 0 0;
+}
+
+.poster-form select,
+.poster-form input[type="file"] {
+  width: auto;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.poster-form input[type="file"] {
+  flex: 0 1 320px;
+  min-width: 0;
+}
+
+.poster-form .button {
+  padding: 4px 11px;
+  font-size: 14px;
+}
+
 /* What all the members rode, on the home page (web.rs, `together`): three
    large figures, each with what it amounts to. */
 .together .figures {

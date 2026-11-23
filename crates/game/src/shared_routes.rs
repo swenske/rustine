@@ -359,6 +359,7 @@ mod tests {
             size: 10,
             updated_at: 1_770_000_000,
             author: None,
+            posters: Vec::new(),
         }
     }
 

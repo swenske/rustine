@@ -5,7 +5,10 @@
 //! A file is checked by reading it as the game does, then kept gzipped
 //! in the data directory (`routes/<id>.route.json.gz`), out of the
 //! database and of its daily copies; the list is in the database. A
-//! route added under the name of one already shared replaces it.
+//! route added under the name of one already shared replaces it, and
+//! keeps its posters: a WebP picture a language, beside it
+//! (`routes/<id>.poster.<lang>.webp`), which an administrator gives or
+//! takes back one at a time.
 //!
 //! Any route a game rides, shared or not, has its board: the best times
 //! of its riders and their stars, under its room, which says nothing of
@@ -25,9 +28,12 @@ use flate2::Compression;
 #[cfg(test)]
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
+use rustine_i18n::Lang;
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::valid_room;
-use rustine_net::routes::{Board, Rating, RatingChange, SharedRoute};
+use rustine_net::routes::{
+    Board, POSTER_WIDTH, Poster, Rating, RatingChange, SharedRoute, webp_size,
+};
 use rustine_world::Route;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -58,6 +64,129 @@ fn file_of(dir: &std::path::Path, id: i64) -> PathBuf {
     dir.join(format!("{id}.route.json.gz"))
 }
 
+fn poster_of(dir: &std::path::Path, id: i64, lang: Lang) -> PathBuf {
+    dir.join(format!("{id}.poster.{}.webp", lang.code()))
+}
+
+fn invalid_poster(what: impl Into<String>) -> ApiError {
+    ApiError::bad_request(ErrorCode::InvalidPoster, what)
+}
+
+#[derive(Deserialize)]
+pub struct PosterOf {
+    lang: String,
+}
+
+impl PosterOf {
+    fn lang(&self) -> ApiResult<Lang> {
+        Lang::ALL
+            .into_iter()
+            .find(|lang| lang.code() == self.lang)
+            .ok_or_else(|| invalid_poster("a poster is in one of the game's languages: fr, en, de"))
+    }
+}
+
+/// A poster as an administrator gives it: a WebP picture standing upright,
+/// as wide as a poster may be.
+fn checked_poster(body: &[u8]) -> ApiResult<()> {
+    let Some((width, height)) = webp_size(body) else {
+        return Err(invalid_poster("a poster is a WebP picture"));
+    };
+    if height <= width || !(POSTER_WIDTH.0..=POSTER_WIDTH.1).contains(&width) {
+        return Err(invalid_poster(format!(
+            "a poster stands upright, {} to {} pixels wide: this one is {width} by {height}",
+            POSTER_WIDTH.0, POSTER_WIDTH.1
+        )));
+    }
+    Ok(())
+}
+
+/// A route's poster in a language, for a member.
+pub async fn poster(
+    State(state): State<AppState>,
+    _auth: Auth,
+    Path(id): Path<i64>,
+    Query(of): Query<PosterOf>,
+) -> ApiResult<Response> {
+    let dir = dir(&state)?;
+    let lang = of.lang()?;
+    let known = db::route(&state.db(), id)?
+        .is_some_and(|route| route.posters.iter().any(|p| p.lang == lang.code()));
+    if !known {
+        return Err(ApiError::not_found());
+    }
+    let data = tokio::fs::read(poster_of(&dir, id, lang))
+        .await
+        .map_err(|_| ApiError::not_found())?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/webp"),
+            (header::CACHE_CONTROL, "private, no-cache"),
+        ],
+        data,
+    )
+        .into_response())
+}
+
+/// Gives a route its poster in a language, or replaces it, for an
+/// administrator.
+pub async fn put_poster(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+    Query(of): Query<PosterOf>,
+    body: Bytes,
+) -> ApiResult<Json<SharedRoute>> {
+    let dir = dir(&state)?;
+    let lang = of.lang()?;
+    if db::route(&state.db(), id)?.is_none() {
+        return Err(ApiError::not_found());
+    }
+    checked_poster(&body)?;
+    let poster = Poster {
+        lang: lang.code().to_string(),
+        sha256: hex(&Sha256::digest(&body)),
+        size: body.len() as u64,
+    };
+    // The picture first, under a name of its own: the list never names a
+    // poster whose picture is not there.
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(anyhow::Error::from)?;
+    let part = dir.join(format!("{}.part", poster.sha256));
+    tokio::fs::write(&part, &body)
+        .await
+        .map_err(anyhow::Error::from)?;
+    tokio::fs::rename(&part, poster_of(&dir, id, lang))
+        .await
+        .map_err(anyhow::Error::from)?;
+    let conn = state.db();
+    db::put_poster(&conn, id, &poster, db::now())?;
+    tracing::info!(id, lang = lang.code(), size = poster.size, by = %admin.username, "route poster given");
+    db::route(&conn, id)?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+/// Takes back a route's poster in a language, for an administrator.
+pub async fn remove_poster(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+    Query(of): Query<PosterOf>,
+) -> ApiResult<Json<SharedRoute>> {
+    let dir = dir(&state)?;
+    let lang = of.lang()?;
+    if !db::delete_poster(&state.db(), id, lang.code())? {
+        return Err(ApiError::not_found());
+    }
+    let _ = tokio::fs::remove_file(poster_of(&dir, id, lang)).await;
+    tracing::info!(id, lang = lang.code(), by = %admin.username, "route poster taken back");
+    db::route(&state.db(), id)?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
 /// What a route file says of itself, checked as the game reads it, with
 /// the file gzipped.
 fn read(body: &[u8]) -> Result<(SharedRoute, Vec<u8>), ApiError> {
@@ -86,6 +215,7 @@ fn read(body: &[u8]) -> Result<(SharedRoute, Vec<u8>), ApiError> {
         size: body.len() as u64,
         updated_at: db::now(),
         author: None,
+        posters: Vec::new(),
     };
     Ok((route, gz))
 }
@@ -241,6 +371,9 @@ pub async fn remove(
         return Err(ApiError::not_found());
     }
     let _ = tokio::fs::remove_file(file_of(&dir, id)).await;
+    for lang in Lang::ALL {
+        let _ = tokio::fs::remove_file(poster_of(&dir, id, lang)).await;
+    }
     tracing::info!(id, by = %admin.username, "route no longer shared");
     Ok(StatusCode::NO_CONTENT)
 }

@@ -204,6 +204,13 @@ pub fn router() -> Router<AppState> {
             post(routes::add).layer(DefaultBodyLimit::max(routes::MAX_BODY_BYTES)),
         )
         .route("/admin/routes/{id}", delete(routes::remove))
+        .route("/routes/{id}/poster", get(routes::poster))
+        .route(
+            "/admin/routes/{id}/poster",
+            put(routes::put_poster)
+                .delete(routes::remove_poster)
+                .layer(DefaultBodyLimit::max(rustine_net::routes::MAX_POSTER_BYTES)),
+        )
         // A report may come with the end of the game's log.
         .route(
             "/feedback",

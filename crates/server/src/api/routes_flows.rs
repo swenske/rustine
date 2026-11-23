@@ -149,3 +149,118 @@ async fn a_server_without_a_place_for_them_shares_none() {
     let (_, info) = server.call("GET", "/server", None, None).await;
     assert!(!parse::<ServerInfo>(info).routes);
 }
+
+/// A poster of the website's, in French.
+const POSTER: &[u8] = include_bytes!("../../web/img/affiches/fr/cesar-large.webp");
+
+#[tokio::test]
+async fn an_administrator_gives_a_route_its_posters_and_games_get_them() {
+    let dir = std::env::temp_dir().join(format!("rustine-posters-{}", std::process::id()));
+    let server = sharing(&dir);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let added = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    let route: SharedRoute = serde_json::from_slice(&added.body).unwrap();
+    assert!(route.posters.is_empty());
+    let poster = |lang: &str| format!("/admin/routes/{}/poster?lang={lang}", route.id);
+
+    // Only an administrator gives one; only an upright WebP of a poster's
+    // width is taken, in one of the game's languages.
+    let refused = server
+        .send("PUT", &poster("fr"), &lea.token, POSTER.to_vec())
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let lying_down = include_bytes!("../../web/img/opening.webp").to_vec();
+    for (lang, picture) in [
+        ("fr", b"not a picture".to_vec()),
+        ("fr", lying_down),
+        ("it", POSTER.to_vec()),
+    ] {
+        let refused = server
+            .send("PUT", &poster(lang), &admin.token, picture)
+            .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{lang}");
+        assert_eq!(code(&refused.body), Some(ErrorCode::InvalidPoster));
+    }
+    let given = server
+        .send("PUT", &poster("fr"), &admin.token, POSTER.to_vec())
+        .await;
+    assert_eq!(given.status, StatusCode::OK);
+    let given: SharedRoute = serde_json::from_slice(&given.body).unwrap();
+    let fingerprint = hex(&Sha256::digest(POSTER));
+    assert_eq!(given.posters.len(), 1);
+    assert_eq!(
+        (
+            given.posters[0].lang.as_str(),
+            given.posters[0].sha256.as_str()
+        ),
+        ("fr", fingerprint.as_str())
+    );
+    assert_eq!(given.posters[0].size, POSTER.len() as u64);
+
+    // A member's game sees it in the list, and downloads that very picture;
+    // none in a language it was not given in.
+    let (_, list) = server.call("GET", "/routes", Some(&lea.token), None).await;
+    assert_eq!(parse::<Vec<SharedRoute>>(list)[0].posters, given.posters);
+    let get = |lang: &str| {
+        let path = format!("/api/v1/routes/{}/poster?lang={lang}", route.id);
+        let auth = format!("Bearer {}", lea.token);
+        let server = &server;
+        async move {
+            server
+                .request("GET", &path, &[("authorization", &auth)], None)
+                .await
+        }
+    };
+    let picture = get("fr").await;
+    assert_eq!(picture.status, StatusCode::OK);
+    assert_eq!(picture.header("content-type"), "image/webp");
+    assert_eq!(picture.body, POSTER);
+    assert_eq!(get("de").await.status, StatusCode::NOT_FOUND);
+    let (status, _) = server
+        .call(
+            "GET",
+            &format!("/routes/{}/poster?lang=fr", route.id),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // The route's file replaced, its posters stay.
+    let again = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    let replaced: SharedRoute = serde_json::from_slice(&again.body).unwrap();
+    assert_eq!(replaced.posters, given.posters);
+
+    // Taken back: no longer listed nor served.
+    let (status, back) = server
+        .call("DELETE", &poster("fr"), Some(&admin.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(parse::<SharedRoute>(back).posters.is_empty());
+    assert_eq!(get("fr").await.status, StatusCode::NOT_FOUND);
+    let (status, _) = server
+        .call("DELETE", &poster("fr"), Some(&admin.token), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A route that goes takes its posters along.
+    server
+        .send("PUT", &poster("de"), &admin.token, POSTER.to_vec())
+        .await;
+    let (status, _) = server
+        .call(
+            "DELETE",
+            &format!("/admin/routes/{}", route.id),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

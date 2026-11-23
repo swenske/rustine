@@ -4,6 +4,16 @@
 //! administrator adds one with `POST /admin/routes`, the file as it is,
 //! and removes one with `DELETE /admin/routes/{id}`).
 //!
+//! A route may have its travel poster, a WebP picture in each language
+//! ([`Poster`]), which a game shows while the route gets ready and keeps
+//! up to date as it does the file:
+//!
+//! | Method | Path                               | Body        | Answer             |
+//! |--------|------------------------------------|-------------|--------------------|
+//! | GET    | `/routes/{id}/poster?lang=`        | –           | the WebP picture   |
+//! | PUT    | `/admin/routes/{id}/poster?lang=`  | the picture | [`SharedRoute`]    |
+//! | DELETE | `/admin/routes/{id}/poster?lang=`  | –           | [`SharedRoute`]    |
+//!
 //! Any route, shared or of a player's own, has its best times and its
 //! riders' stars, under its room ([`crate::ride::route_room`]: the server
 //! never learns which route it is):
@@ -42,6 +52,13 @@ pub const MAX_GPX_BYTES: usize = 16 << 20;
 /// As many proposals as a member may have waiting at once.
 pub const MAX_WAITING: i64 = 5;
 
+/// The largest poster taken: one of 1320 pixels across is some sixty
+/// kilobytes.
+pub const MAX_POSTER_BYTES: usize = 4 << 20;
+/// How wide a poster may be, pixels: enough for a screen 1080 pixels
+/// high, not more than a print.
+pub const POSTER_WIDTH: (u32, u32) = (400, 5000);
+
 /// As many riders as a board names.
 pub const BOARD_SIZE: usize = 5;
 /// The days the recent board looks back on.
@@ -68,6 +85,42 @@ pub struct SharedRoute {
     /// a community route. None for the administrators' own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// Its travel posters, a language each; none from a server before
+    /// them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub posters: Vec<Poster>,
+}
+
+/// A route's travel poster in one language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Poster {
+    /// The language it is written in: `fr`, `en` or `de`.
+    pub lang: String,
+    /// SHA-256 of the picture, in hexadecimal: a game that has this one
+    /// has nothing to download.
+    pub sha256: String,
+    /// Its size, bytes.
+    pub size: u64,
+}
+
+/// The width and the height of a WebP picture, as its header says them;
+/// None for what is not one. Whatever the picture (lossy, lossless, or
+/// with more in it).
+pub fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 30 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let data = &bytes[20..];
+    let le = |at: usize, n: usize| (0..n).fold(0u32, |v, k| v | u32::from(data[at + k]) << (8 * k));
+    match &bytes[12..16] {
+        b"VP8 " if data[3..6] == [0x9d, 0x01, 0x2a] => Some((le(6, 2) & 0x3fff, le(8, 2) & 0x3fff)),
+        b"VP8L" if data[0] == 0x2f => {
+            let bits = le(1, 4);
+            Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
+        }
+        b"VP8X" => Some((le(4, 3) + 1, le(7, 3) + 1)),
+        _ => None,
+    }
 }
 
 /// A track a member proposes for a route.
@@ -202,4 +255,41 @@ pub struct RatingChange {
     /// Its room ([`crate::ride::route_room`]).
     pub route: String,
     pub stars: u8,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_webp_says_its_size() {
+        // A poster of the website's, lossy.
+        let poster = include_bytes!("../../server/web/img/affiches/fr/cesar-large.webp");
+        assert_eq!(webp_size(poster), Some((1320, 1867)));
+        // A header of each kind, the rest left out.
+        let header = |kind: &[u8], data: &[u8]| {
+            let mut bytes = b"RIFF\0\0\0\0WEBP".to_vec();
+            bytes.extend_from_slice(kind);
+            bytes.extend_from_slice(&[0; 4]);
+            bytes.extend_from_slice(data);
+            bytes.resize(40, 0);
+            bytes
+        };
+        // Lossless: 14 bits each of the width and the height, less one.
+        let (w, h) = (800u32 - 1, 1131u32 - 1);
+        let bits = w | h << 14;
+        let lossless = header(b"VP8L", &[&[0x2f][..], &bits.to_le_bytes()].concat());
+        assert_eq!(webp_size(&lossless), Some((800, 1131)));
+        // With more in it: 24 bits each, less one, after its flags.
+        let extended = header(b"VP8X", &[0, 0, 0, 0, 0x1f, 0x03, 0, 0x6a, 0x04, 0]);
+        assert_eq!(webp_size(&extended), Some((800, 1131)));
+        // Not one.
+        for junk in [
+            &b"RIFF"[..],
+            b"\x89PNG\r\n\x1a\n0000000000000000000000000000",
+        ] {
+            assert_eq!(webp_size(junk), None);
+        }
+        assert_eq!(webp_size(&header(b"VP8 ", &[0; 10])), None);
+    }
 }

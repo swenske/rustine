@@ -551,6 +551,10 @@ pub enum ErrorCode {
     /// Not a route file this server can share: not one at all, or one of
     /// a format the game does not read.
     InvalidRoute,
+    /// Not a poster this server can share: not a WebP picture standing
+    /// upright, as wide as `routes::POSTER_WIDTH` says, or not in one of
+    /// the game's languages.
+    InvalidPoster,
     /// Not a country of [`crate::countries::CODES`].
     InvalidCountry,
     /// This account follows as many riders as a server lets it.

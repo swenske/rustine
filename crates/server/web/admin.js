@@ -137,18 +137,102 @@ async function routes() {
       size: (route.size / 1048576).toLocaleString(LOCALE, { maximumFractionDigits: 1 }),
       date: when(route.updated_at),
     });
-    item.append(title, element("p", "meta", facts));
+    item.append(title, element("p", "meta", facts), posters(route));
+    const removals = (route.posters || []).map((poster) => {
+      const lang = poster.lang.toUpperCase();
+      return button(t("admin.poster_remove", { lang }), "button quiet", route.name,
+        () => api("DELETE", `/admin/routes/${route.id}/poster?lang=${poster.lang}`),
+        t("admin.confirm_poster_remove", { lang, name: route.name }));
+    });
     item.append(
       buttons(
         button(t("admin.route_remove"), "button quiet", route.name,
           () => api("DELETE", `/admin/routes/${route.id}`),
           t("admin.confirm_route_remove", { name: route.name })),
+        ...removals,
       ),
+      posterForm(route),
     );
     list.append(lined(item));
   }
   document.getElementById("no-routes").hidden = list.children.length > 0;
   counted("routes", list.children.length, false);
+}
+
+// A route's posters, a language each, small; or that it has none yet.
+function posters(route) {
+  const row = element("p", "meta posters");
+  if (!route.posters || !route.posters.length) {
+    row.textContent = t("admin.route_no_poster");
+    return row;
+  }
+  row.append(t("admin.route_posters"));
+  for (const poster of route.posters) {
+    const picture = element("img");
+    // Its fingerprint in the address: a new poster is not the one kept.
+    picture.src = `/api/v1/routes/${route.id}/poster?lang=${poster.lang}&v=${poster.sha256.slice(0, 12)}`;
+    picture.alt = t("admin.poster_alt", { lang: poster.lang.toUpperCase() });
+    picture.loading = "lazy";
+    row.append(" ", poster.lang.toUpperCase(), " ", picture);
+  }
+  return row;
+}
+
+// Gives a route its poster in a language, or replaces it: a WebP picture.
+function posterForm(route) {
+  const form = element("form", "poster-form");
+  const lang = element("select");
+  lang.name = "lang";
+  lang.setAttribute("aria-label", t("admin.poster_lang"));
+  for (const code of ["fr", "en", "de"]) {
+    const option = element("option", null, code.toUpperCase());
+    option.value = code;
+    lang.append(option);
+  }
+  const file = element("input");
+  file.type = "file";
+  file.name = "poster";
+  file.accept = "image/webp";
+  file.setAttribute("aria-label", t("admin.poster_file"));
+  const send = element("button", "button quiet", t("admin.poster_send"));
+  send.type = "submit";
+  form.append(lang, file, send);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    hide("problem");
+    const chosen = file.files[0];
+    const problem = document.getElementById("problem");
+    if (!chosen) {
+      problem.textContent = t("admin.poster_choose");
+      show("problem");
+      return;
+    }
+    send.disabled = true;
+    try {
+      const response = await fetch(`/api/v1/admin/routes/${route.id}/poster?lang=${lang.value}`, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Accept-Language": LANG, "Content-Type": "image/webp" },
+        body: chosen,
+      });
+      if (response.status >= 400) {
+        let body = null;
+        try {
+          body = await response.json();
+        } catch {
+          // Not JSON: the refusal says so in general terms.
+        }
+        problem.textContent = t("admin.problem", { name: route.name, problem: refusal({ status: response.status, body }) });
+        show("problem");
+      }
+    } catch {
+      problem.textContent = t("admin.problem", { name: route.name, problem: t("no_answer") });
+      show("problem");
+    }
+    send.disabled = false;
+    await routes();
+  });
+  return form;
 }
 
 // What the players let their games tell, a computer each: its system,
