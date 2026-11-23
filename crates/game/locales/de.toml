@@ -535,7 +535,7 @@ subtitle = "Was du beim Fahren hörst, und wie laut."
 on = "Töne abspielen"
 volume = "Gesamtlautstärke"
 bike = "Das Rad"
-bike_hint = "Der Fahrtwind, die Reifen auf Asphalt, Steinen oder Erde, der Freilauf, wenn du aufhörst zu treten, die Kette."
+bike_hint = "Die Reifen auf Asphalt, Steinen oder Erde, der Freilauf, wenn du aufhörst zu treten, die Kette."
 world = "Die Welt"
 world_hint = "Der Regen, der Donner nach dem Blitz, die Luft des Ortes und das Echo in Tunneln."
 

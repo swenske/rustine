@@ -1,6 +1,6 @@
 🗺️ Sur les montées de plus de 3 km, une borne de col à chaque kilomètre, comme dans les Alpes et les Vosges : le nom du col, la distance au sommet, la pente du kilomètre qui vient et l'altitude. Le Col du Lurenberg en a vingt-cinq.
 🗺️ Pendant le chargement, à côté de l'affiche, ce que le parcours réserve : ses maisons et ses arbres, son col, ses ponts et ses tunnels, ses chemins, ses itinéraires cyclables, ses lavoirs et ses calvaires, où s'arrêter pour un café.
-🚴 Le jeu a du son : le vent qui forcit avec ta vitesse, les pneus sur l'asphalte, les pierres ou la terre, la roue libre qui cliquette dès que tu arrêtes de pédaler, la chaîne quand tu pédales.
+🚴 Le jeu a du son : les pneus sur l'asphalte, les pierres ou la terre, la roue libre qui cliquette dès que tu arrêtes de pédaler, la chaîne quand tu pédales.
 🚴 Et le monde autour : la pluie, le tonnerre qui gronde après l'éclair, d'autant plus tard que la foudre est tombée loin, l'air du lieu, et l'écho dans les tunnels.
 ⚙️ Un onglet Son dans les paramètres : le volume général, celui du vélo et celui du monde, ou pas de son du tout.
 🔧 Corrigé : l'affiche d'un parcours partagé s'affiche aussi quand tu en as ta propre copie dans ton dossier de parcours.

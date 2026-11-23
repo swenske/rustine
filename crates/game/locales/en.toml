@@ -535,7 +535,7 @@ subtitle = "What you hear as you ride, and how loud."
 on = "Play sounds"
 volume = "Main volume"
 bike = "The bike"
-bike_hint = "The wind of your speed, the tyres on asphalt, stones or earth, the freewheel when you stop pedalling, the chain."
+bike_hint = "The tyres on asphalt, stones or earth, the freewheel when you stop pedalling, the chain."
 world = "The world"
 world_hint = "The rain, the thunder after the flash, the air of the place, and the echo in tunnels."
 

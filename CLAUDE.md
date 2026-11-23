@@ -745,7 +745,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   wind (`crates/godot`'s `smoke.rs`, Godot's particles).
   `sound.rs` is what the game sounds like, made as it plays (no file
   yet; CC0 recordings are welcome, the owner's choice of 2026-11-23):
-  the wind of the rider's speed, the tyres on what the road is made of,
+  the tyres on what the road is made of (the wind of the rider's speed
+  is left out for now: as noise it hurt the ears; it comes back softer,
+  heard by the owner first),
   the freewheel's clicks when the legs stop (36 a turn of the wheel),
   the chain's beat when they turn; the rain (none in a tunnel), the
   thunder of a strike as many seconds after its flash as it was far at

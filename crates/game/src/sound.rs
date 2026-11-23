@@ -1,12 +1,14 @@
 //! What the game sounds like, made here as it plays (no recording): the
-//! wind of the rider's speed, the tyres on what the road is made of, the
-//! freewheel that ticks when the legs stop, the chain when they turn;
+//! tyres on what the road is made of, the freewheel that ticks when the
+//! legs stop, the chain when they turn;
 //! the rain, the thunder of a strike after its flash (as far as it struck,
 //! at the speed of sound), the air of the place, and in a tunnel the echo
 //! of it all. Each frame says what is heard ([`Heard`]); the mix follows
 //! it smoothly, a sample at a time, as stereo the shell plays
 //! (`crates/godot`'s `sound.rs`). The settings say how loud
-//! (`config::Sound`): nothing at all when the sound is off.
+//! (`config::Sound`): nothing at all when the sound is off. The wind of
+//! the rider's speed is left out for now: as noise it hurt the ears (the
+//! owner's word of 2026-11-23); it comes back softer, once heard.
 
 use rustine_world::Surface;
 
@@ -20,6 +22,8 @@ const WHEEL_M: f32 = 0.34;
 const CLICKS_A_TURN: f32 = 36.0;
 /// How many teeth of the chainring the chain goes over a turn.
 const TEETH: f32 = 50.0;
+/// How loud the rain is, as hard as it falls.
+const RAIN: f32 = 0.12;
 /// How long the levels take to follow what is heard, seconds.
 const FOLLOW_S: f32 = 0.08;
 
@@ -47,7 +51,7 @@ pub struct Heard {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Levels {
     pub general: f32,
-    /// The wind, the tyres, the freewheel, the chain.
+    /// The tyres, the freewheel, the chain.
     pub bike: f32,
     /// The rain, the thunder, the air.
     pub world: f32,
@@ -226,8 +230,6 @@ pub struct Mixer {
     levels: Levels,
     // How loud each is, following what is heard.
     run: Follows,
-    wind: Follows,
-    wind_hz: Follows,
     hiss: Follows,
     crunch: Follows,
     crunch_rate: Follows,
@@ -238,11 +240,10 @@ pub struct Mixer {
     air: Follows,
     wet: Follows,
     // Their filters, a side each.
-    wind_low: [[Low; 2]; 2],
     hiss_low: [[Low; 2]; 2],
     ground_low: Low,
     chain_low: [Low; 2],
-    rain_low: [Low; 2],
+    rain_low: [[Low; 2]; 2],
     air_low: [Low; 2],
     grain_low: [Low; 2],
     brown: f32,
@@ -274,11 +275,6 @@ impl Mixer {
             heard: Heard::default(),
             levels: Levels::OFF,
             run: Follows::default(),
-            wind: Follows::default(),
-            wind_hz: Follows {
-                now: 150.0,
-                to: 150.0,
-            },
             hiss: Follows::default(),
             crunch: Follows::default(),
             crunch_rate: Follows::default(),
@@ -288,7 +284,6 @@ impl Mixer {
             rain: Follows::default(),
             air: Follows::default(),
             wet: Follows::default(),
-            wind_low: Default::default(),
             hiss_low: Default::default(),
             ground_low: Low::default(),
             chain_low: Default::default(),
@@ -317,8 +312,6 @@ impl Mixer {
         let bike = if heard.on_bike { levels.bike } else { 0.0 };
         let world = levels.world;
         self.run.to = if heard.running { levels.general } else { 0.0 };
-        self.wind.to = bike * 0.42 * (v / 14.0).min(1.4).powf(1.6);
-        self.wind_hz.to = (120.0 + 55.0 * v).min(1600.0);
         let rolling = (v / 12.0).min(1.2);
         let (hiss, crunch, rate, ground) = match heard.surface {
             Surface::Paved => (0.09, 0.0, 0.0, 0.0),
@@ -342,7 +335,7 @@ impl Mixer {
             0.0
         };
         let open = 1.0 - heard.sheltered.clamp(0.0, 1.0);
-        self.rain.to = world * 0.22 * heard.rain.clamp(0.0, 1.0) * open;
+        self.rain.to = world * RAIN * heard.rain.clamp(0.0, 1.0) * open;
         self.air.to = world * 0.012 * (0.5 + 0.5 * open);
         self.wet.to = 0.35 * heard.sheltered.clamp(0.0, 1.0);
         if let Some(far_m) = heard.struck
@@ -352,7 +345,7 @@ impl Mixer {
             let far_m = far_m.max(100.0);
             self.rumbles.push(Rumble {
                 wait_s: far_m / SPEED_OF_SOUND,
-                amp: world * 0.9 * (1000.0 / far_m).min(1.0).powf(0.8),
+                amp: world * 0.5 * (1000.0 / far_m).min(1.0).powf(0.8),
                 rolls_s: 1.2 + far_m / 1500.0,
                 crack: if far_m < 1400.0 { 0.5 } else { 0.15 },
             });
@@ -386,8 +379,6 @@ impl Mixer {
         let dt = 1.0 / RATE;
         self.t += f64::from(dt);
         let run = self.run.step(k);
-        let wind = self.wind.step(k);
-        let wind_hz = self.wind_hz.step(k);
         let hiss = self.hiss.step(k);
         let crunch = self.crunch.step(k);
         let crunch_rate = self.crunch_rate.step(k);
@@ -420,7 +411,7 @@ impl Mixer {
             let slot = (self.chance() * 4.0) as usize % 4;
             self.stones[slot] = Grain::new(amp, lasts, None);
         }
-        if rain > 1e-4 && self.chance() < 250.0 * (rain / 0.22) * dt {
+        if rain > 1e-4 && self.chance() < 250.0 * (rain / RAIN) * dt {
             let amp = rain * 0.5 * self.chance();
             let slot = (self.chance() * 4.0) as usize % 4;
             self.drops[slot] = Grain::new(amp, 0.001, None);
@@ -462,7 +453,7 @@ impl Mixer {
                     let since = -rumble.wait_s;
                     let swell = 1.0 - (-since / 0.06).exp();
                     let fade = (-since / rumble.rolls_s).exp();
-                    thunder += rumble.amp * swell * fade * rolling * 2.0;
+                    thunder += rumble.amp * swell * fade * rolling * 1.2;
                     thunder += rumble.amp * rumble.crack * (-since / 0.25).exp() * cracking;
                 }
             }
@@ -470,19 +461,9 @@ impl Mixer {
         }
         middle += thunder;
 
-        // Gusts, slow, from the clock (its seconds as precise after hours).
-        let turn = |hz: f64| ((self.t * hz).fract() * std::f64::consts::TAU) as f32;
-        let gust = 1.0 + 0.25 * turn(0.13).sin() * (turn(0.047) + 1.3).sin();
         let mut frame = [0.0; 2];
         for (side, out) in frame.iter_mut().enumerate() {
             let mut x = middle;
-            if wind > 1e-4 {
-                let n = self.noise();
-                let a = Low::of(wind_hz);
-                let one = self.wind_low[side][0].step(n, a);
-                let two = self.wind_low[side][1].step(one, a);
-                x += two * kept(a) * 1.3 * wind * gust;
-            }
             if hiss > 1e-4 {
                 let n = self.noise();
                 let (a, b) = (Low::of(4000.0), Low::of(1200.0));
@@ -491,8 +472,10 @@ impl Mixer {
             }
             if rain > 1e-4 {
                 let n = self.noise();
-                let a = Low::of(1200.0);
-                x += (n - self.rain_low[side].step(n, a)) * rain;
+                // A soft hush, between 1.2 and 5 kHz: nothing shrill.
+                let (a, b) = (Low::of(5000.0), Low::of(1200.0));
+                let band = self.rain_low[side][0].step(n, a) - self.rain_low[side][1].step(n, b);
+                x += band * rain * 1.4;
             }
             if air > 1e-5 {
                 let n = self.noise();
@@ -577,20 +560,21 @@ mod tests {
     }
 
     #[test]
-    fn the_wind_grows_with_the_speed() {
+    fn the_tyres_grow_with_the_speed() {
+        let bike = Levels { world: 0.0, ..ALL };
         let slow = loudness(&played(
             &mut Mixer::default(),
             riding(4.0, true, Surface::Paved),
-            ALL,
+            bike,
             1.0,
         ));
         let fast = loudness(&played(
             &mut Mixer::default(),
             riding(12.0, true, Surface::Paved),
-            ALL,
+            bike,
             1.0,
         ));
-        assert!(fast > 2.0 * slow, "{slow} then {fast}");
+        assert!(fast > 1.6 * slow, "{slow} then {fast}");
     }
 
     #[test]
@@ -668,7 +652,7 @@ mod tests {
             };
             loudness(&played(&mut Mixer::default(), heard, world, 1.0))
         };
-        assert!(rain(1.0, 0.0) > 3.0 * rain(0.2, 0.0));
+        assert!(rain(1.0, 0.0) > 2.5 * rain(0.2, 0.0));
         assert!(rain(1.0, 1.0) < 0.2 * rain(1.0, 0.0));
     }
 

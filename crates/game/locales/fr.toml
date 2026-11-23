@@ -536,7 +536,7 @@ subtitle = "Ce que tu entends en roulant, et à quel volume."
 on = "Jouer les sons"
 volume = "Volume général"
 bike = "Le vélo"
-bike_hint = "Le vent de ta vitesse, les pneus sur l'asphalte, les pierres ou la terre, la roue libre quand tu arrêtes de pédaler, la chaîne."
+bike_hint = "Les pneus sur l'asphalte, les pierres ou la terre, la roue libre quand tu arrêtes de pédaler, la chaîne."
 world = "Le monde"
 world_hint = "La pluie, le tonnerre après l'éclair, l'air du lieu, et l'écho dans les tunnels."
 

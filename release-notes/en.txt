@@ -1,3 +1,3 @@
-The game has sound: the wind of your speed, the tyres on the road, the freewheel when you stop pedalling, the rain, the thunder after the flash and the echo of tunnels. Adjust it, or turn it off, on the Sound tab of the settings.
+The game has sound: the tyres on the road, the freewheel when you stop pedalling, the rain, the thunder after the flash and the echo of tunnels. Adjust it, or turn it off, on the Sound tab of the settings.
 On climbs, a col milestone every kilometre: the distance to the summit, the gradient and the altitude.
 While a route loads, what it holds shows beside its poster. Fixed: a shared route's poster also shows when you have your own copy of it.

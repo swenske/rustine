@@ -1,6 +1,6 @@
 🗺️ An Anstiegen über 3 km steht jeden Kilometer ein Passstein, wie in den Alpen und den Vogesen: der Name des Passes, die Entfernung zum Gipfel, die Steigung des nächsten Kilometers und die Höhe. Der Col du Lurenberg hat fünfundzwanzig.
 🗺️ Während eine Strecke lädt, neben ihrem Plakat, was sie bietet: ihre Häuser und Bäume, ihr Pass, ihre Brücken und Tunnel, ihre Wege, ihre Radwege, ihre Waschhäuser und Wegkreuze, wo man für einen Kaffee anhält.
-🚴 Das Spiel hat Ton: der Fahrtwind, der mit deiner Geschwindigkeit zunimmt, die Reifen auf Asphalt, Steinen oder Erde, der Freilauf, der tickt, sobald du aufhörst zu treten, die Kette, wenn du trittst.
+🚴 Das Spiel hat Ton: die Reifen auf Asphalt, Steinen oder Erde, der Freilauf, der tickt, sobald du aufhörst zu treten, die Kette, wenn du trittst.
 🚴 Und die Welt ringsum: der Regen, der Donner, der nach dem Blitz grollt, umso später, je weiter er einschlug, die Luft des Ortes und das Echo in Tunneln.
 ⚙️ Ein Reiter Ton in den Einstellungen: die Gesamtlautstärke, die des Rads und die der Welt, oder gar kein Ton.
 🔧 Behoben: Das Plakat einer geteilten Strecke erscheint auch, wenn du eine eigene Kopie davon in deinem Streckenordner hast.
