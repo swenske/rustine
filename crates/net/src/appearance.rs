@@ -56,6 +56,63 @@ pub struct Appearance {
     pub skin: Rgb,
     /// The bottle in its cage on the down tube.
     pub bottle: Rgb,
+    /// The gloves, the socks and the shoes.
+    pub gloves: Rgb,
+    pub socks: Rgb,
+    pub shoes: Rgb,
+    /// The jersey's second colour, which its pattern is drawn in.
+    pub jersey2: Rgb,
+    pub pattern: Pattern,
+    /// What the bike brakes with.
+    pub brakes: Brakes,
+}
+
+/// The jersey's pattern, in its second colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pattern {
+    /// One colour.
+    #[default]
+    Plain,
+    /// A band across the chest.
+    Band,
+    /// Hoops round it, one colour then the other.
+    Hoops,
+    /// Stripes down it.
+    Stripes,
+    /// Its shoulders in the second colour.
+    TwoTone,
+    /// What a newer build knows: drawn plain.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Pattern {
+    pub const ALL: [Self; 5] = [
+        Self::Plain,
+        Self::Band,
+        Self::Hoops,
+        Self::Stripes,
+        Self::TwoTone,
+    ];
+}
+
+/// What the bike brakes with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Brakes {
+    /// Discs at the hubs, their calipers on the fork and the stays.
+    #[default]
+    Disc,
+    /// Calipers that grip the rims.
+    Rim,
+    /// What a newer build knows: drawn as discs.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Brakes {
+    pub const ALL: [Self; 2] = [Self::Disc, Self::Rim];
 }
 
 impl Default for Appearance {
@@ -69,6 +126,12 @@ impl Default for Appearance {
             helmet: Rgb(0xf4f1de),
             skin: Rgb(0xe9c4a6),
             bottle: Rgb(0x3a86ff),
+            gloves: Rgb(0x2b2d42),
+            socks: Rgb(0xf4f1de),
+            shoes: Rgb(0xf4f1de),
+            jersey2: Rgb(0xf4f1de),
+            pattern: Pattern::Plain,
+            brakes: Brakes::Disc,
         }
     }
 }
@@ -97,9 +160,19 @@ mod tests {
         assert_eq!(serde_json::from_str::<Appearance>(&json).unwrap(), all);
         // Fewer parts (an older build), more parts (a newer one).
         let some: Appearance =
-            serde_json::from_str(r##"{"jersey":"#000000","socks":"#ffffff"}"##).unwrap();
+            serde_json::from_str(r##"{"jersey":"#000000","cape":"#ffffff"}"##).unwrap();
         assert_eq!(some.jersey, Rgb(0));
         assert_eq!(some.frame, all.frame);
+        // A pattern and brakes this build knows, and those it does not.
+        let kit: Appearance =
+            serde_json::from_str(r#"{"pattern":"hoops","brakes":"rim"}"#).unwrap();
+        assert_eq!((kit.pattern, kit.brakes), (Pattern::Hoops, Brakes::Rim));
+        let newer: Appearance =
+            serde_json::from_str(r#"{"pattern":"polka_dots","brakes":"drum"}"#).unwrap();
+        assert_eq!(
+            (newer.pattern, newer.brakes),
+            (Pattern::Unknown, Brakes::Unknown)
+        );
         // Not a colour: not an appearance.
         assert!(serde_json::from_str::<Appearance>(r#"{"jersey":"javascript:alert(1)"}"#).is_err());
     }

@@ -250,6 +250,8 @@ pub struct Menus {
     /// The country the locker shows, as its code: the account's, until
     /// another is picked there and saved.
     pub country: Option<String>,
+    /// The locker's page that is up.
+    pub locker_group: locker::Group,
     /// Where the account stands, when it cannot log in yet.
     pub account_state: Option<AccountState>,
     /// What the game made of the server, once it answered.

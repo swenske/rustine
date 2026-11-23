@@ -500,7 +500,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   then, every 100 kJ or so of work and when the riding is easy, it
   bends down to the bottle in its cage on the down tube and drinks,
   `RideSession::drink_on` and
-  `posed`'s `drink`, the bottle in the colour the locker gives it), the
+  `posed`'s `drink`, the bottle in the colour the locker gives it; its
+  bike's drive on the right, a chainring with its teeth and the chain to
+  the single cog of a Zwift Cog, black tyres, hoods, brakes at the rims
+  or discs at the hubs; gloves that leave the fingers bare, shoes and
+  socks, a helmet with its vents and straps, glasses, three pockets on
+  the jersey's back and its pattern in a second colour: what the
+  locker chooses, `rustine_net::appearance`'s `Pattern` and `Brakes`, on
+  three pages, `menus/locker.rs`' `Group`; the others in the world wear
+  a kit drawn from their number, `life::rider_colors`), the
   devices, what is asked of the trainer (`trainer::wish`, where the
   hardware rule below is kept), riding together, the menus' model
   (`menus/`: which screen is up, what it holds, what it asks the

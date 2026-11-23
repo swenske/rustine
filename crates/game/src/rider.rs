@@ -10,7 +10,7 @@
 //! where every part goes, and what draws the game places them.
 
 use glam::{Mat3, Quat, Vec2, Vec3};
-use rustine_net::appearance::Appearance;
+use rustine_net::appearance::{Appearance, Brakes, Pattern};
 
 use crate::geometry::{FlatMesh, rgb};
 
@@ -19,6 +19,8 @@ pub const WHEELBASE_HALF: f32 = 0.5;
 pub const BOTTOM_BRACKET: Vec3 = Vec3::new(0.0, 0.29, 0.02);
 pub const CRANK: f32 = 0.17;
 pub const PEDAL_SIDE: f32 = 0.11;
+/// How far right of the frame the drive goes: chainring, chain and cog.
+const DRIVE_X: f32 = 0.065;
 pub const HIP: Vec3 = Vec3::new(0.0, 0.95, 0.2);
 pub const HIP_SIDE: f32 = 0.1;
 pub const THIGH: f32 = 0.46;
@@ -94,6 +96,12 @@ pub struct Posed {
     /// The bottle: its middle, turned so (its cap up its +Y); in its
     /// cage on the down tube, or in the hand while the rider drinks.
     pub bottle: (Vec3, Quat),
+    /// The left hand and the right, at the end of their forearms, turned
+    /// as they are (their +Y on along the forearm).
+    pub hands: [(Vec3, Quat); 2],
+    /// The left foot and the right, on their pedals or on the ground,
+    /// pointing where the rider faces (-Z).
+    pub feet: [(Vec3, Quat); 2],
 }
 
 /// The joints of a stance, in the frame of the body.
@@ -155,11 +163,14 @@ pub fn posed(stance: Stance, crank_angle: f32, stand: f32, drink: f32) -> Posed 
     }
     let mut legs = [(Vec3::ZERO, Quat::IDENTITY, Vec3::ONE); 4];
     let mut arms = legs;
+    let mut hands = [(Vec3::ZERO, Quat::IDENTITY); 2];
+    let mut feet = hands;
     for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
         let hip = j.pelvis + j.turn * Vec3::new(side * HIP_SIDE, -0.05, 0.0);
         let knee = knee(hip, j.feet[k], knee_toward);
         legs[2 * k] = segment(hip, knee, 0.13);
         legs[2 * k + 1] = segment(knee, j.feet[k], 0.1);
+        feet[k] = (j.feet[k], j.turn);
         let shoulder = j.shoulders + right * side * SHOULDER_SIDE;
         let mut hand = j.hands[k];
         let elbow = match &j.elbows {
@@ -187,6 +198,7 @@ pub fn posed(stance: Stance, crank_angle: f32, stand: f32, drink: f32) -> Posed 
         };
         arms[2 * k] = segment(shoulder, elbow, 0.08);
         arms[2 * k + 1] = segment(elbow, hand, 0.065);
+        hands[k] = (hand, arms[2 * k + 1].1);
     }
     // The torso turned up its length, its width across the rider.
     let axis = j.shoulders - j.pelvis;
@@ -206,6 +218,8 @@ pub fn posed(stance: Stance, crank_angle: f32, stand: f32, drink: f32) -> Posed 
         legs,
         arms,
         bottle,
+        hands,
+        feet,
     }
 }
 
@@ -419,6 +433,13 @@ pub struct Colors {
     pub skin: [f32; 4],
     pub helmet: [f32; 4],
     pub bottle: [f32; 4],
+    pub gloves: [f32; 4],
+    pub socks: [f32; 4],
+    pub shoes: [f32; 4],
+    pub jersey2: [f32; 4],
+    pub pattern: Pattern,
+    /// Discs at the hubs, else calipers on the rims.
+    pub discs: bool,
 }
 
 impl From<&Appearance> for Colors {
@@ -432,6 +453,12 @@ impl From<&Appearance> for Colors {
             skin: rgb(look.skin.0),
             helmet: rgb(look.helmet.0),
             bottle: rgb(look.bottle.0),
+            gloves: rgb(look.gloves.0),
+            socks: rgb(look.socks.0),
+            shoes: rgb(look.shoes.0),
+            jersey2: rgb(look.jersey2.0),
+            pattern: look.pattern,
+            discs: look.brakes != Brakes::Rim,
         }
     }
 }
@@ -523,15 +550,65 @@ pub fn frame_mesh(c: &Colors) -> FlatMesh {
             rgb(0x2b2d42),
         );
     }
-    // Seat post, saddle, stem and drop bars.
+    // Seat post, and the saddle: wide behind, a narrow nose.
     let saddle = Vec3::new(0.0, 0.96, 0.17);
     m.beam(seat_top, saddle, t * 0.8, rgb(0x6c757d));
     m.cuboid(
-        saddle + Vec3::Y * 0.02,
-        Vec3::new(0.07, 0.025, 0.13),
+        saddle + Vec3::new(0.0, 0.02, 0.05),
+        Vec3::new(0.07, 0.025, 0.07),
         Quat::IDENTITY,
         c.wheel,
     );
+    m.cuboid(
+        saddle + Vec3::new(0.0, 0.018, -0.07),
+        Vec3::new(0.028, 0.02, 0.07),
+        Quat::IDENTITY,
+        c.wheel,
+    );
+    // The chain, on the right, from the chainring to the cog of the rear
+    // hub (a single one, as a trainer's Zwift Cog), above and below.
+    let hub = Vec3::new(0.0, WHEEL_RADIUS, WHEELBASE_HALF);
+    let chain = rgb(0x3d3f45);
+    for (ring, cog) in [(0.1, 0.035), (-0.1, -0.035)] {
+        m.beam(
+            BOTTOM_BRACKET + Vec3::new(DRIVE_X, ring, 0.0),
+            hub + Vec3::new(DRIVE_X, cog, 0.0),
+            0.008,
+            chain,
+        );
+    }
+    m.ring_x(hub + Vec3::X * DRIVE_X, 0.035, 0.008, 12, 3, rgb(0xadb5bd));
+    // The brakes: calipers on the fork and the stays where the discs
+    // turn, else over the rims.
+    let dark = rgb(0x2b2d42);
+    if c.discs {
+        for (at, half) in [
+            (
+                Vec3::new(-0.06, WHEEL_RADIUS + 0.06, -WHEELBASE_HALF + 0.05),
+                Vec3::new(0.012, 0.03, 0.022),
+            ),
+            (
+                Vec3::new(-0.06, WHEEL_RADIUS + 0.05, WHEELBASE_HALF - 0.06),
+                Vec3::new(0.012, 0.022, 0.03),
+            ),
+        ] {
+            m.cuboid(at, half, Quat::IDENTITY, dark);
+        }
+    } else {
+        for z in [-WHEELBASE_HALF + 0.045, WHEELBASE_HALF - 0.055] {
+            let top = Vec3::new(0.0, 2.0 * WHEEL_RADIUS + 0.02, z);
+            m.cuboid(top, Vec3::new(0.04, 0.012, 0.015), Quat::IDENTITY, dark);
+            for side in [-1.0f32, 1.0] {
+                m.beam(
+                    top + Vec3::new(side * 0.03, 0.0, 0.0),
+                    top + Vec3::new(side * 0.022, -0.06, -0.01),
+                    0.01,
+                    rgb(0xadb5bd),
+                );
+            }
+        }
+    }
+    // Stem and drop bars.
     let bars = Vec3::new(0.0, 0.92, -0.5);
     m.beam(head_top, bars, t * 0.8, rgb(0x6c757d));
     m.beam(
@@ -554,19 +631,42 @@ pub fn frame_mesh(c: &Colors) -> FlatMesh {
             0.035,
             c.wheel,
         );
+        // The hood the hand rests on, and its lever down the drop.
+        m.cuboid(
+            bars + o + Vec3::new(0.0, 0.0, -0.075),
+            Vec3::new(0.018, 0.022, 0.035),
+            Quat::IDENTITY,
+            dark,
+        );
+        m.beam(
+            bars + o + Vec3::new(0.0, -0.015, -0.105),
+            bars + o + Vec3::new(0.0, -0.1, -0.095),
+            0.012,
+            rgb(0xadb5bd),
+        );
     }
     m
 }
 
 pub fn wheel_mesh(c: &Colors) -> FlatMesh {
     let mut m = FlatMesh::new();
-    m.ring_x(Vec3::ZERO, WHEEL_RADIUS - 0.02, 0.028, 16, 4, c.wheel);
-    m.ring_x(Vec3::ZERO, WHEEL_RADIUS - 0.06, 0.012, 16, 3, rgb(0xadb5bd));
-    // A few spokes, so the wheel visibly turns.
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * std::f32::consts::TAU;
-        let rim = Vec3::new(0.0, a.cos(), a.sin()) * (WHEEL_RADIUS - 0.06);
-        m.beam(Vec3::ZERO, rim, 0.012, rgb(0xced4da));
+    // A black tyre on a rim of the wheels' colour.
+    m.ring_x(Vec3::ZERO, WHEEL_RADIUS - 0.015, 0.03, 20, 4, rgb(0x1f2024));
+    m.ring_x(Vec3::ZERO, WHEEL_RADIUS - 0.045, 0.02, 20, 3, c.wheel);
+    // Spokes, so the wheel visibly turns.
+    for i in 0..12 {
+        let a = i as f32 / 12.0 * std::f32::consts::TAU;
+        let rim = Vec3::new(0.0, a.cos(), a.sin()) * (WHEEL_RADIUS - 0.055);
+        m.beam(Vec3::ZERO, rim, 0.006, rgb(0xced4da));
+    }
+    // The brake's disc, on the left of the hub.
+    if c.discs {
+        m.ring_x(Vec3::X * -0.055, 0.07, 0.012, 16, 4, rgb(0xb8bec5));
+        for i in 0..5 {
+            let a = i as f32 / 5.0 * std::f32::consts::TAU;
+            let arm = Vec3::new(-0.055, a.cos() * 0.065, a.sin() * 0.065);
+            m.beam(Vec3::X * -0.055, arm, 0.01, rgb(0x6c757d));
+        }
     }
     m.cuboid(
         Vec3::ZERO,
@@ -579,10 +679,33 @@ pub fn wheel_mesh(c: &Colors) -> FlatMesh {
 
 pub fn crank_mesh(c: &Colors) -> FlatMesh {
     let mut m = FlatMesh::new();
-    m.ring_x(Vec3::ZERO, 0.1, 0.012, 12, 3, rgb(0xadb5bd));
+    // The chainring on the right, outside the frame, its teeth round it
+    // and its spider to the axle.
+    let ring = Vec3::X * DRIVE_X;
+    m.ring_x(ring, 0.1, 0.012, 24, 3, rgb(0xadb5bd));
+    for i in 0..36 {
+        let a = i as f32 / 36.0 * std::f32::consts::TAU;
+        m.cuboid(
+            ring + Vec3::new(0.0, a.cos(), a.sin()) * 0.109,
+            Vec3::new(0.004, 0.005, 0.005),
+            Quat::from_rotation_x(a),
+            rgb(0x6c757d),
+        );
+    }
+    for i in 0..4 {
+        let a = (i as f32 + 0.5) / 4.0 * std::f32::consts::TAU;
+        m.beam(
+            ring,
+            ring + Vec3::new(0.0, a.cos(), a.sin()) * 0.092,
+            0.014,
+            rgb(0x495057),
+        );
+    }
+    m.beam(Vec3::X * -0.06, Vec3::X * 0.08, 0.022, rgb(0x495057));
     for side in [-1.0f32, 1.0] {
         let p = pedal(0.0, side) - BOTTOM_BRACKET;
-        m.beam(Vec3::X * side * 0.06, p, 0.03, rgb(0x495057));
+        let from = if side > 0.0 { 0.08 } else { 0.06 };
+        m.beam(Vec3::X * side * from, p, 0.03, rgb(0x495057));
         m.cuboid(
             p + Vec3::X * side * 0.04,
             Vec3::new(0.05, 0.012, 0.04),
@@ -593,10 +716,58 @@ pub fn crank_mesh(c: &Colors) -> FlatMesh {
     m
 }
 
-/// The torso: a unit cube about its middle (`Posed::torso` stretches it).
+/// The torso: a unit cube about its middle (`Posed::torso` stretches it;
+/// its +Y up the spine, +X across, +Z its back), in the jersey's pattern;
+/// three pockets on the back.
 pub fn torso_mesh(c: &Colors) -> FlatMesh {
     let mut m = FlatMesh::new();
-    m.cuboid(Vec3::ZERO, Vec3::splat(0.5), Quat::IDENTITY, c.jersey);
+    let (one, two) = (c.jersey, c.jersey2);
+    let alternate = |k: usize| if k.is_multiple_of(2) { one } else { two };
+    // Bands up it, from its hips (-0.5) to its shoulders (0.5); or stripes
+    // across it.
+    let bands: Vec<(f32, f32, [f32; 4])> = match c.pattern {
+        Pattern::Band => vec![(-0.5, 0.05, one), (0.05, 0.27, two), (0.27, 0.5, one)],
+        Pattern::Hoops => (0..6)
+            .map(|k| {
+                (
+                    -0.5 + k as f32 / 6.0,
+                    -0.5 + (k + 1) as f32 / 6.0,
+                    alternate(k),
+                )
+            })
+            .collect(),
+        Pattern::TwoTone => vec![(-0.5, 0.12, one), (0.12, 0.5, two)],
+        _ => vec![(-0.5, 0.5, one)],
+    };
+    if c.pattern == Pattern::Stripes {
+        for k in 0..5 {
+            let (x0, x1) = (-0.5 + k as f32 / 5.0, -0.5 + (k + 1) as f32 / 5.0);
+            m.cuboid(
+                Vec3::new((x0 + x1) / 2.0, 0.0, 0.0),
+                Vec3::new((x1 - x0) / 2.0, 0.5, 0.5),
+                Quat::IDENTITY,
+                alternate(k),
+            );
+        }
+    } else {
+        for (y0, y1, color) in bands {
+            m.cuboid(
+                Vec3::new(0.0, (y0 + y1) / 2.0, 0.0),
+                Vec3::new(0.5, (y1 - y0) / 2.0, 0.5),
+                Quat::IDENTITY,
+                color,
+            );
+        }
+    }
+    let pocket = [one[0] * 0.8, one[1] * 0.8, one[2] * 0.8, one[3]];
+    for x in [-0.3, 0.0, 0.3] {
+        m.cuboid(
+            Vec3::new(x, -0.33, 0.52),
+            Vec3::new(0.13, 0.1, 0.03),
+            Quat::IDENTITY,
+            pocket,
+        );
+    }
     m
 }
 
@@ -612,7 +783,8 @@ pub fn hips_mesh(c: &Colors) -> FlatMesh {
     m
 }
 
-/// The head and its helmet, about the head's middle, facing -Z.
+/// The head and its helmet, about the head's middle, facing -Z: the
+/// helmet's vents, its straps down to the chin, and glasses.
 pub fn head_mesh(c: &Colors) -> FlatMesh {
     let mut m = FlatMesh::new();
     m.icosahedron(Vec3::ZERO, Vec3::splat(0.12), c.skin, c.skin);
@@ -621,6 +793,72 @@ pub fn head_mesh(c: &Colors) -> FlatMesh {
         Vec3::new(0.135, 0.095, 0.16),
         c.helmet,
         c.helmet,
+    );
+    let dark = rgb(0x2b2d42);
+    for x in [-0.05f32, 0.0, 0.05] {
+        m.cuboid(
+            Vec3::new(x, 0.138, 0.02),
+            Vec3::new(0.011, 0.012, 0.075),
+            Quat::IDENTITY,
+            dark,
+        );
+    }
+    for side in [-1.0f32, 1.0] {
+        m.beam(
+            Vec3::new(side * 0.112, 0.0, 0.01),
+            Vec3::new(side * 0.03, -0.112, -0.05),
+            0.008,
+            dark,
+        );
+    }
+    m.cuboid(
+        Vec3::new(0.0, 0.025, -0.108),
+        Vec3::new(0.075, 0.017, 0.012),
+        Quat::IDENTITY,
+        rgb(0x1d1f24),
+    );
+    m
+}
+
+/// A hand in its glove, about the wrist, its +Y on along the forearm:
+/// the glove's palm, the fingers bare beyond it (mitts).
+pub fn hand_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.cuboid(
+        Vec3::new(0.0, 0.035, 0.0),
+        Vec3::new(0.034, 0.04, 0.022),
+        Quat::IDENTITY,
+        c.gloves,
+    );
+    m.cuboid(
+        Vec3::new(0.0, 0.09, 0.004),
+        Vec3::new(0.03, 0.018, 0.018),
+        Quat::IDENTITY,
+        c.skin,
+    );
+    m
+}
+
+/// A shoe about the ankle, pointing -Z: its upper, its sole, its dial.
+pub fn shoe_mesh(c: &Colors) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    m.cuboid(
+        Vec3::new(0.0, 0.004, -0.03),
+        Vec3::new(0.04, 0.032, 0.12),
+        Quat::IDENTITY,
+        c.shoes,
+    );
+    m.cuboid(
+        Vec3::new(0.0, -0.03, -0.03),
+        Vec3::new(0.042, 0.007, 0.122),
+        Quat::IDENTITY,
+        rgb(0x1d1f24),
+    );
+    m.cuboid(
+        Vec3::new(0.0, 0.038, -0.01),
+        Vec3::new(0.012, 0.006, 0.012),
+        Quat::IDENTITY,
+        rgb(0x2b2d42),
     );
     m
 }
@@ -663,9 +901,11 @@ pub fn thigh_mesh(c: &Colors) -> FlatMesh {
     m
 }
 
+/// A shin, the knee at 0, the ankle at 1: its sock over the last of it.
 pub fn shin_mesh(c: &Colors) -> FlatMesh {
     let mut m = FlatMesh::new();
-    m.beam(Vec3::ZERO, Vec3::Y, 1.0, c.skin);
+    m.beam(Vec3::ZERO, Vec3::Y * 0.74, 1.0, c.skin);
+    m.beam(Vec3::Y * 0.74, Vec3::Y, 1.06, c.socks);
     m
 }
 

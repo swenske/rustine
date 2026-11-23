@@ -10,8 +10,8 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::rider::{
     BOTTOM_BRACKET, Colors, Placed, Stance, WHEEL_RADIUS, WHEELBASE_HALF, bottle_mesh, crank_mesh,
-    forearm_mesh, frame_mesh, head_mesh, hips_mesh, posed, shin_mesh, thigh_mesh, torso_mesh,
-    upper_arm_mesh, wheel_mesh,
+    forearm_mesh, frame_mesh, hand_mesh, head_mesh, hips_mesh, posed, shin_mesh, shoe_mesh,
+    thigh_mesh, torso_mesh, upper_arm_mesh, wheel_mesh,
 };
 
 use crate::convert::{quaternion, vector};
@@ -44,6 +44,9 @@ pub struct Body {
     head: Gd<MeshInstance3D>,
     legs: [Gd<MeshInstance3D>; 4],
     arms: [Gd<MeshInstance3D>; 4],
+    /// The hands in their gloves, the feet in their shoes.
+    hands: [Gd<MeshInstance3D>; 2],
+    feet: [Gd<MeshInstance3D>; 2],
     bottle: Gd<MeshInstance3D>,
     /// The bike's lamps (in front, behind, and the brake lamp): each node,
     /// its glow and how strong it is in the Bevy game.
@@ -83,6 +86,9 @@ impl Body {
         let legs = [&thigh, &shin, &thigh, &shin].map(&mut piece);
         let (upper, fore) = (upper_arm_mesh(colors), forearm_mesh(colors));
         let arms = [&upper, &fore, &upper, &fore].map(&mut piece);
+        let (hand, shoe) = (hand_mesh(colors), shoe_mesh(colors));
+        let hands = [&hand, &hand].map(&mut piece);
+        let feet = [&shoe, &shoe].map(&mut piece);
         let bottle = piece(&bottle_mesh(colors));
         // Under the bars, and on the seat post under the saddle, glowing.
         let lamps = [
@@ -116,6 +122,8 @@ impl Body {
             head,
             legs,
             arms,
+            hands,
+            feet,
             bottle,
             lamps,
         }
@@ -147,6 +155,16 @@ impl Body {
             node.set_mesh(if k % 2 == 0 { &upper } else { &fore });
         }
         self.bottle.set_mesh(&array_mesh(&bottle_mesh(colors)));
+        let (hand, shoe) = (
+            array_mesh(&hand_mesh(colors)),
+            array_mesh(&shoe_mesh(colors)),
+        );
+        for node in &mut self.hands {
+            node.set_mesh(&hand);
+        }
+        for node in &mut self.feet {
+            node.set_mesh(&shoe);
+        }
     }
 
     /// The lamps at night (`lit`), the brake lamp while braking, as
@@ -191,6 +209,15 @@ impl Body {
         }
         for (node, placed) in self.arms.iter_mut().zip(posed.arms) {
             put(node, placed);
+        }
+        for (node, (at, turn)) in self
+            .hands
+            .iter_mut()
+            .zip(posed.hands)
+            .chain(self.feet.iter_mut().zip(posed.feet))
+        {
+            node.set_position(vector(at));
+            node.set_quaternion(quaternion(turn));
         }
     }
 }

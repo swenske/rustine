@@ -2021,6 +2021,12 @@ pub fn rider_colors(k: u32) -> crate::rider::Colors {
         skin: pick(&SKIN, 133),
         helmet: pick(&[0xf4f2ec, 0x1f2a36, 0xd94f3d, 0x2f6fb5], 134),
         bottle: pick(&[0xf4f2ec, 0x2f6fb5, 0xd94f3d, 0x1f2a36, 0x80b918], 135),
+        gloves: pick(&[0x1c1d21, 0xf4f2ec, 0x2f6fb5], 136),
+        socks: pick(&[0xf4f2ec, 0x1c1d21], 137),
+        shoes: pick(&[0xf4f2ec, 0x1c1d21, 0x2f6fb5], 138),
+        jersey2: pick(&[0xf4f2ec, 0x1f2a36, 0xf2c14e], 139),
+        pattern: rustine_net::appearance::Pattern::ALL[(dice(k, 140) * 5.0) as usize % 5],
+        discs: dice(k, 141) < 0.7,
     }
 }
 

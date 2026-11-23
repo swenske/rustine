@@ -2,7 +2,7 @@
 //! weight and the country are the profile's, `profile.rs`).
 
 use rustine_net::api::Profile;
-use rustine_net::appearance::{Appearance, Rgb};
+use rustine_net::appearance::{Appearance, Brakes, Pattern, Rgb};
 use rustine_net::countries::is_country;
 
 use super::{Menus, Reply};
@@ -25,8 +25,13 @@ pub const WEIGHT_KG: (f32, f32) = (35.0, 150.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
     Jersey,
+    /// The jersey's second colour, its pattern's.
+    Jersey2,
     Sleeves,
     Shorts,
+    Gloves,
+    Socks,
+    Shoes,
     Helmet,
     Frame,
     Wheels,
@@ -35,10 +40,14 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 12] = [
         Self::Jersey,
+        Self::Jersey2,
         Self::Sleeves,
         Self::Shorts,
+        Self::Gloves,
+        Self::Socks,
+        Self::Shoes,
         Self::Helmet,
         Self::Frame,
         Self::Wheels,
@@ -46,10 +55,22 @@ impl Part {
         Self::Skin,
     ];
 
+    /// Whether it came with the kit of 0.63 (`news::KIT`).
+    pub fn is_new_kit(self) -> bool {
+        matches!(
+            self,
+            Self::Jersey2 | Self::Gloves | Self::Socks | Self::Shoes
+        )
+    }
+
     /// The text that names it.
     pub fn label(self) -> &'static str {
         t(match self {
             Self::Jersey => "locker.jersey",
+            Self::Jersey2 => "locker.jersey2",
+            Self::Gloves => "locker.gloves",
+            Self::Socks => "locker.socks",
+            Self::Shoes => "locker.shoes",
             Self::Sleeves => "locker.sleeves",
             Self::Shorts => "locker.shorts",
             Self::Helmet => "locker.helmet",
@@ -72,6 +93,10 @@ impl Part {
     pub fn of(self, look: &mut Appearance) -> &mut Rgb {
         match self {
             Self::Jersey => &mut look.jersey,
+            Self::Jersey2 => &mut look.jersey2,
+            Self::Gloves => &mut look.gloves,
+            Self::Socks => &mut look.socks,
+            Self::Shoes => &mut look.shoes,
             Self::Sleeves => &mut look.sleeves,
             Self::Shorts => &mut look.shorts,
             Self::Helmet => &mut look.helmet,
@@ -81,6 +106,64 @@ impl Part {
             Self::Bottle => &mut look.bottle,
         }
     }
+}
+
+/// The locker's pages, a tab each: what fits without scrolling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Group {
+    #[default]
+    Jersey,
+    Kit,
+    Bike,
+}
+
+impl Group {
+    pub const ALL: [Self; 3] = [Self::Jersey, Self::Kit, Self::Bike];
+
+    /// The text that names it.
+    pub fn label(self) -> &'static str {
+        t(match self {
+            Self::Jersey => "locker.group_jersey",
+            Self::Kit => "locker.group_kit",
+            Self::Bike => "locker.group_bike",
+        })
+    }
+
+    /// Its parts, in the order the page shows them (the jersey's pattern
+    /// under its second colour, the brakes under the rims).
+    pub fn parts(self) -> &'static [Part] {
+        match self {
+            Self::Jersey => &[Part::Jersey, Part::Jersey2, Part::Sleeves],
+            Self::Kit => &[
+                Part::Shorts,
+                Part::Gloves,
+                Part::Socks,
+                Part::Shoes,
+                Part::Helmet,
+                Part::Skin,
+            ],
+            Self::Bike => &[Part::Frame, Part::Wheels, Part::Bottle],
+        }
+    }
+}
+
+/// What a jersey's pattern is called.
+pub fn pattern_name(pattern: Pattern) -> &'static str {
+    t(match pattern {
+        Pattern::Band => "locker.pattern_band",
+        Pattern::Hoops => "locker.pattern_hoops",
+        Pattern::Stripes => "locker.pattern_stripes",
+        Pattern::TwoTone => "locker.pattern_two_tone",
+        Pattern::Plain | Pattern::Unknown => "locker.pattern_plain",
+    })
+}
+
+/// What a bike's brakes are called.
+pub fn brakes_name(brakes: Brakes) -> &'static str {
+    t(match brakes {
+        Brakes::Rim => "locker.brakes_rim",
+        Brakes::Disc | Brakes::Unknown => "locker.brakes_disc",
+    })
 }
 
 impl Menus {
@@ -127,6 +210,17 @@ mod tests {
     }
 
     #[test]
+    fn every_part_is_on_one_page_of_the_locker() {
+        for part in Part::ALL {
+            let pages = Group::ALL
+                .iter()
+                .filter(|g| g.parts().contains(&part))
+                .count();
+            assert_eq!(pages, 1, "{part:?}");
+        }
+    }
+
+    #[test]
     fn every_part_has_its_colour_and_the_default_is_on_offer() {
         let defaults = Appearance::default();
         let mut look = defaults;
@@ -139,8 +233,12 @@ mod tests {
         }
         let all = [
             look.jersey,
+            look.jersey2,
             look.sleeves,
             look.shorts,
+            look.gloves,
+            look.socks,
+            look.shoes,
             look.helmet,
             look.frame,
             look.wheels,

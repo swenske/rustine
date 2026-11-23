@@ -140,6 +140,11 @@ pub enum Action {
     Language(Lang),
     /// The locker: a part's colour, the weight, keep it, back.
     Colour(Part, u32),
+    /// A page of the locker.
+    LockerGroup(rustine_game::menus::locker::Group),
+    /// The jersey's pattern, the bike's brakes.
+    Pattern(rustine_net::appearance::Pattern),
+    Brakes(rustine_net::appearance::Brakes),
     Weight(f32),
     /// The country the rider says they are from; none, they say none.
     RiderCountry(Option<&'static str>),

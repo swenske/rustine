@@ -2324,6 +2324,23 @@ impl RustineGame {
                     body.recolor(&Colors::from(&look));
                 }
             }
+            Action::LockerGroup(group) => self.menus.locker_group = group,
+            Action::Pattern(pattern) => {
+                let mut look = self.config.appearance.unwrap_or_default();
+                look.pattern = pattern;
+                self.config.appearance = Some(look);
+                if let Some(body) = &mut self.body {
+                    body.recolor(&Colors::from(&look));
+                }
+            }
+            Action::Brakes(brakes) => {
+                let mut look = self.config.appearance.unwrap_or_default();
+                look.brakes = brakes;
+                self.config.appearance = Some(look);
+                if let Some(body) = &mut self.body {
+                    body.recolor(&Colors::from(&look));
+                }
+            }
             Action::Weight(kg) => {
                 self.config.weight_kg = Some(kg);
                 // A moment after the last change, into the vault.
