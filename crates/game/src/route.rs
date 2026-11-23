@@ -2181,6 +2181,7 @@ fn dress(
     outward: [Vec2; 2],
     shoulder: f32,
     asphalt: [f32; 4],
+    clear: &dyn Fn(Vec2) -> bool,
 ) {
     let g = &route.grid;
     let flat = |p: Vec3| Vec2::new(p.x, p.z);
@@ -2195,13 +2196,35 @@ fn dress(
             .iter()
             .any(|ring| crate::roundabout::on_a_ring(ring, way));
     for (side, a, b) in [(-1.0f32, pair[0].0, pair[1].0), (1.0, pair[0].1, pair[1].1)] {
-        // Its shoulder: from the asphalt's edge, the verge's colour fading
-        // to the ground's.
-        if shoulder > 0.0 {
-            let (oa, ob) = (
-                shoulder_edge(g, a, flat(a) + outward[0] * side * shoulder),
-                shoulder_edge(g, b, flat(b) + outward[1] * side * shoulder),
-            );
+        let (oa, ob) = (
+            shoulder_edge(g, a, flat(a) + outward[0] * side * shoulder),
+            shoulder_edge(g, b, flat(b) + outward[1] * side * shoulder),
+        );
+        // A street's kerb and pavement, up to where houses may stand,
+        // and its side down to the ground; not across another road.
+        if way.street && !way.foot && shoulder > 0.0 {
+            let across =
+                |t: f32| (flat(a) + flat(b)) / 2.0 + (outward[0] + outward[1]) / 2.0 * side * t;
+            if [0.3, shoulder / 2.0, shoulder]
+                .iter()
+                .all(|t| clear(across(*t)))
+            {
+                let up = Vec3::Y * PAVEMENT_UP_M;
+                let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
+                let out = Vec3::new(outward[0].x, 0.0, outward[0].y) * side;
+                m.quad_facing(a, b, b + up, a + up, -out, kerb);
+                let top = |p: Vec3, o: Vec3| Vec3::new(o.x, p.y + PAVEMENT_UP_M, o.z);
+                let (ta, tb) = (top(a, oa), top(b, ob));
+                let kerb_top = |p: Vec3| p + out * KERB_M + up;
+                m.quad_facing(a + up, b + up, kerb_top(b), kerb_top(a), Vec3::Y, kerb);
+                m.quad_facing(kerb_top(a), kerb_top(b), tb, ta, Vec3::Y, pavement);
+                if ta.y - oa.y > 0.03 || tb.y - ob.y > 0.03 {
+                    m.quad_facing(ta, tb, ob, oa, out, brighten(pavement, 0.9));
+                }
+            }
+        } else if shoulder > 0.0 {
+            // Its shoulder: from the asphalt's edge, the verge's colour
+            // fading to the ground's.
             let (near, far) = (mix(verge, ground(oa), 0.2), mix(verge, ground(ob), 0.5));
             let (lift_a, lift_b) = (a + Vec3::Y * 0.005, b + Vec3::Y * 0.005);
             quad_shaded(m, [lift_a, lift_b, ob, oa], [near, near, far, far]);
@@ -2349,6 +2372,8 @@ const PAINTED_CLOSE_M: f32 = DRESSED_M;
 const DRESSED_M: f32 = 100.0;
 /// How wide a road's shoulder is, beyond its asphalt, metres.
 const WAY_SHOULDER_M: f32 = 0.6;
+/// How wide a street's pavements are, beyond its kerbs, metres.
+const WAY_PAVEMENT_M: f32 = 1.4;
 
 /// How much of a track or a path is painted (`paint_way`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -2906,12 +2931,23 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                 if stream {
                     continue;
                 }
-                let shoulder = if built && !way.street {
-                    WAY_SHOULDER_M
-                } else {
-                    0.0
+                let pavements = built && way.street && !way.foot;
+                let shoulder = match (built, way.street) {
+                    (true, false) => WAY_SHOULDER_M,
+                    _ if pavements => WAY_PAVEMENT_M,
+                    _ => 0.0,
                 };
                 if built {
+                    // A pavement keeps off the route's road and the other
+                    // roads.
+                    let clear = |p: Vec2| {
+                        kept(p, g.height(p.x, p.y), 0.0) <= 0.0
+                            && !roads.within(p.x, p.y, |other| {
+                                (matches!(other.kind, Way::ROAD | Way::MOTORWAY)
+                                    && !std::ptr::eq(other, way))
+                                .then_some(other.width / 2.0)
+                            })
+                    };
                     dress(
                         &mut m,
                         route,
@@ -2923,6 +2959,7 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                         [outward[k], outward[k + 1]],
                         shoulder,
                         color,
+                        &clear,
                     );
                 }
                 // Where it stands well above the ground, a bank down to it
@@ -5743,12 +5780,25 @@ pub mod tests {
         let lined = road("");
         assert!(lines(&lined) > 20, "{}", lines(&lined));
         assert!(shouldered(&lined) > 20);
-        // A street: no lines along its edges, no shoulder, its gutters.
+        // A street: no lines along its edges, its gutters, its kerbs and
+        // its pavements beyond them.
         let street = road(r#","street":true"#);
         assert_eq!(lines(&street), 0);
-        assert_eq!(shouldered(&street), 0);
         let gutter = brighten(rgb(ASPHALT), 0.84);
         assert!(street.faces().any(|(_, color)| same(color, gutter)));
+        let pavements = street
+            .faces()
+            .filter(|(corners, color)| {
+                same(*color, rgb(PAVEMENT))
+                    && corners
+                        .iter()
+                        .all(|c| ((c.z - 75.0).abs() - 3.0).abs() <= WAY_PAVEMENT_M + 0.05)
+            })
+            .count();
+        assert!(pavements > 20, "{pavements}");
+        // A street for people on foot: one surface, no kerb.
+        let foot = road(r#","street":true,"foot":true"#);
+        assert!(!foot.faces().any(|(_, color)| same(color, rgb(PAVEMENT))));
     }
 
     #[test]

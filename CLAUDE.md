@@ -909,7 +909,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   route's own: its asphalt in pieces of slightly different shades, a
   shoulder each side (the bank starting at its edge), a line along each
   edge where it has two lanes, stopped where another way comes in, and
-  a street its darker gutters instead (`dress`). Reading a route rounds
+  a street its darker gutters, its kerbs and its pavements instead
+  (none across another road nor on the route's; a street for people on
+  foot none) (`dress`). Reading a route rounds
   the corners of every way but a bridge (`crates/world`'s `rounded.rs`):
   an arc as wide as its kind is built round, leaving the data's line by
   a metre (a street, a path) or two and a half at most, its ends where
