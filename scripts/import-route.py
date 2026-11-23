@@ -37,7 +37,7 @@ A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
 """
-import array, base64, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
+import array, base64, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile, zlib
 
 args, name_given, country, region_given = sys.argv[1:], None, None, None
 for option in ("--name", "--country", "--region"):
@@ -82,6 +82,77 @@ def get(url, data=None, timeout=120, missing=False, tries=3):
         except Exception:
             if attempt == tries - 1: raise
         time.sleep(3 * 2 ** min(attempt, 4))
+
+def get_range(url, at, size, tries=3):
+    """Bytes `at` to `at + size` of what a URL serves (an HTTP range), asked `tries` times."""
+    for attempt in range(tries):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "rustine-import-route", "Range": f"bytes={at}-{at + size - 1}"})
+            with urllib.request.urlopen(request, timeout=120) as r: return r.read()
+        except Exception:
+            if attempt == tries - 1: raise
+        time.sleep(3 * 2 ** min(attempt, 4))
+
+class Cog:
+    """A cloud-optimised GeoTIFF read over HTTP ranges: its full resolution only, of 32-bit floats in square tiles,
+    deflated, with or without the horizontal predictor (what the ICGC serves). Needs numpy, which only Spain's
+    LiDAR asks for."""
+    def __init__(self, url):
+        self.url, head = url, get_range(url, 0, 1 << 20)
+        order = "<" if head[:2] == b"II" else ">"
+        big = struct.unpack(order + "H", head[2:4])[0] == 43
+        at = struct.unpack(order + "Q", head[8:16])[0] if big else struct.unpack(order + "I", head[4:8])[0]
+        count = struct.unpack(order + ("Q" if big else "H"), head[at:at + (8 if big else 2)])[0]
+        first, size = at + (8 if big else 2), 20 if big else 12
+        sizes, formats, tags = {1: 1, 3: 2, 4: 4, 11: 4, 12: 8, 16: 8}, {1: "B", 3: "H", 4: "I", 11: "f", 12: "d", 16: "Q"}, {}
+        for i in range(count):
+            entry = head[first + i * size:first + (i + 1) * size]
+            tag, kind = struct.unpack(order + "HH", entry[:4])
+            n = struct.unpack(order + ("Q" if big else "I"), entry[4:12] if big else entry[4:8])[0]
+            value = entry[12:20] if big else entry[8:12]
+            if kind not in formats: continue
+            length = sizes[kind] * n
+            raw = value[:length] if length <= len(value) else None
+            if raw is None:
+                where = struct.unpack(order + ("Q" if big else "I"), value)[0]
+                raw = head[where:where + length] if where + length <= len(head) else get_range(url, where, length)
+            tags[tag] = struct.unpack(order + f"{n}{formats[kind]}", raw)
+        self.order, self.width, self.tile_w, self.tile_h = order, tags[256][0], tags[322][0], tags[323][0]
+        self.compression, self.predictor = tags[259][0], tags.get(317, (1,))[0]
+        if tags[258][0] != 32 or tags.get(339, (1,))[0] != 3 or self.compression not in (1, 8, 32946):
+            raise ValueError(f"not a COG of floats this reads: {url}")
+        self.offsets, self.counts = tags[324], tags[325]
+        self.pixel, self.x0, self.y0 = tags[33550][0], tags[33922][3], tags[33922][4]
+        self.across = -(-self.width // self.tile_w)
+        self.tiles = {}
+
+    def tile(self, tx, ty):
+        import numpy as np
+        if (tx, ty) not in self.tiles:
+            i = ty * self.across + tx
+            if i >= len(self.counts) or self.counts[i] == 0: self.tiles[(tx, ty)] = None
+            else:
+                data = get_range(self.url, self.offsets[i], self.counts[i])
+                if self.compression != 1: data = zlib.decompress(data)
+                a = np.frombuffer(data, np.dtype(np.float32).newbyteorder(self.order)).reshape(self.tile_h, self.tile_w)
+                if self.predictor == 2: a = np.cumsum(a.view(np.uint32), axis=1, dtype=np.uint32).view(np.float32)
+                self.tiles[(tx, ty)] = a.astype(np.float32)
+            if len(self.tiles) > 64: self.tiles.pop(next(iter(self.tiles)))
+        return self.tiles[(tx, ty)]
+
+    def window(self, west, north, w, h):
+        """w x h pixels from the north-west corner (west, north), NaN where there are none."""
+        import numpy as np
+        c0, r0 = int(round((west - self.x0) / self.pixel)), int(round((self.y0 - north) / self.pixel))
+        out = np.full((h, w), np.nan, dtype=np.float32)
+        for ty in range(max(r0, 0) // self.tile_h, (r0 + h - 1) // self.tile_h + 1):
+            for tx in range(max(c0, 0) // self.tile_w, (c0 + w - 1) // self.tile_w + 1):
+                t = self.tile(tx, ty)
+                if t is None: continue
+                ys, xs = ty * self.tile_h, tx * self.tile_w
+                a0, a1, b0, b1 = max(r0, ys), min(r0 + h, ys + self.tile_h), max(c0, xs), min(c0 + w, xs + self.tile_w)
+                if a0 < a1 and b0 < b1: out[a0 - r0:a1 - r0, b0 - c0:b1 - c0] = t[a0 - ys:a1 - ys, b0 - xs:b1 - xs]
+        return out
 
 def json_of(url, tries=3):
     """What a URL answers, as JSON: asked again when what came is not (a busy server answers with nothing)."""
@@ -722,6 +793,32 @@ class Spain:
     def __init__(self, lon): self.zone = int((lon + 180) // 6) + 1
 
     def project(self, lat, lon): return utm(lat, lon, self.zone)
+
+    LIDAR_M = 250                                        # a square of the ICGC's LiDAR, at a metre a pixel
+    ICGC = {"surface": "https://datacloud.icgc.cat/datacloud/model-superficies/tif_unzip/model-superficies-lidar-catalunya-1m-2021-2023.tif",
+            "ground": "https://datacloud.icgc.cat/datacloud/model-elevacions-terreny/tif_unzip/model-elevacions-terreny-lidar-catalunya-1m-2021-2023.tif"}
+
+    def lidar(self, e, n):
+        """In Catalonia, the height of what stands on the ground over the square of LIDAR_M metres whose south-west
+        corner is (e, n), UTM 31, a metre a pixel from its north-west corner (-9999: not seen): the ICGC's surface
+        less its ground (its LiDAR of 2021 to 2023, CC BY 4.0), fetched once into the cache; None elsewhere, without
+        numpy, or where it has not flown over most of it."""
+        if not hasattr(self, "catalonia"): self.catalonia = self.zone == 31 and self.region() == "ES-CT"
+        if not self.catalonia: return None
+        os.makedirs(f"{cache}/lidar", exist_ok=True)
+        path, side = f"{cache}/lidar/{e}_{n}.bil", self.LIDAR_M
+        if not os.path.exists(path):
+            try: import numpy as np
+            except ImportError: return None
+            if not hasattr(self, "cogs"): self.cogs = {name: Cog(url) for name, url in self.ICGC.items()}
+            top, ground = (self.cogs[name].window(e, n + side, side, side) for name in ("surface", "ground"))
+            heights = top - ground
+            heights[~np.isfinite(heights) | (top < -1000) | (ground < -1000)] = -9999.0
+            open(path, "wb").write(heights.astype("<f4").tobytes())
+        heights = array.array("f"); heights.frombytes(open(path, "rb").read())
+        if sum(1 for v in heights if v > -1000) <= len(heights) // 2: return None
+        self.icgc_used = True
+        return heights
 
     def region(self):
         """Catalonia is filed apart: its provinces are Barcelona, Girona, Lleida and Tarragona. The area is
@@ -2286,13 +2383,15 @@ if hasattr(SRC, "LIDAR_M"):
             i, j = min(max(int((x - X0) / CELL), 0), NX - 1), min(max(int((z - Z0) / CELL), 0), NZ - 1)
             tint = detail[j * NX + i] & 15
             if cover[j * NX + i] == ORCHARD: kind = FRUIT_TREE
-            elif cover[j * NX + i] == FOREST and (tint == 2 or tint == 1 and (int(x * 10) * 7919 + int(z * 10)) % 100 < 45): kind = CONIFER
+            elif cover[j * NX + i] == FOREST and (tint == 2 or tint == 1 and (int(x * 10) * 7919 + int(z * 10)) % 100 < 45):
+                # In the south, the pines of the Mediterranean.
+                kind = PINE if SRC.climate != "temperate" else CONIFER
             else: kind = BROADLEAF
             seen_trees.append((x, z, min(v, 30.0), kind))
     def seen_by_the_lidar(x, z):
         e, n = x + E0, N0 - z
         return (int(e // side) * side, int(n // side) * side) in covered and route_distance(x, z, 3)[0] <= LIDAR_NEAR
-    kept = [t for t in trees if t[3] in (HEDGE, FRUIT_TREE) or not seen_by_the_lidar(t[0], t[1])]
+    kept = [t for t in trees if t[3] in (HEDGE, FRUIT_TREE, OLIVE_TREE) or not seen_by_the_lidar(t[0], t[1])]
     print(f"trees: {len(trees) - len(kept)} near the road in place of {len(seen_trees)} the LiDAR saw ({len(covered)} squares of {len(squares)} flown)")
     trees = kept + seen_trees
 
@@ -3106,6 +3205,7 @@ more.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 print(f"by the road: {sorted((k, sum(1 for p in more if p['kind'] == k)) for k in set(p['kind'] for p in more))}")
 pois = sorted(pois + more, key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
+if getattr(SRC, "icgc_used", False): sources = sources + ["ICGC: LiDAR de Catalunya 2021-2023 (CC BY 4.0)"]
 
 # ---------------------------------------------------------------- the ground near the road, finer
 # The grid's cells of 10 m blur the ground beside the road (a bank, a ditch, a road on a dike), and the bench under

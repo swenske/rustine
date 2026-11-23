@@ -169,7 +169,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   path or a track no car takes (the BD TOPO's access and kind of way,
   OpenStreetMap's `highway` and `motor_vehicle`), 200 m at least, the file
   says so (`greenways`).
-  Within 60 m of the road in France, the trees are those the LiDAR HD
+  Within 60 m of the road in France, and in Catalonia (the ICGC's
+  surface less its ground, its LiDAR of 2021 to 2023 read from its
+  cloud-optimised GeoTIFFs, `Cog`, CC BY 4.0: pines where France has
+  conifers, the olives kept), the trees are those the LiDAR HD
   saw (its height of what stands on the ground, a metre a pixel, in
   squares of 250 m in the cache's `lidar/`): a crown each, 4 m up at
   least, never on a roof, a deck, a pylon nor a steeple; hedges keep
