@@ -512,7 +512,11 @@ impl INode3D for RustineGame {
         // remembered server allows.
         // A demo, a capture or a look at a screen keeps no secret
         // anywhere but in memory.
-        if self.args.demo || self.args.screenshot.is_some() || self.args.preview.is_some() {
+        #[cfg(debug_assertions)]
+        let previewing = self.args.preview.is_some();
+        #[cfg(not(debug_assertions))]
+        let previewing = false;
+        if self.args.demo || self.args.screenshot.is_some() || previewing {
             rustine_game::secrets::in_memory();
             rustine_game::trust::in_memory();
         }

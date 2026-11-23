@@ -1069,6 +1069,7 @@ All of these must pass before a commit (`make check` runs them):
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo check --release    # what only debug builds have (--preview) stays out
 cargo build --target x86_64-pc-windows-gnu   # Windows must keep building
 python3 -m unittest discover -s scripts/tests   # the route importer
 ```

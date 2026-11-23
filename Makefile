@@ -22,6 +22,7 @@ check:
 	cargo fmt --check
 	cargo clippy --all-targets -- -D warnings
 	cargo test
+	cargo check --release
 	cargo build --target $(WINDOWS)
 	python3 -m unittest discover -s scripts/tests
 

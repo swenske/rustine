@@ -4,4 +4,4 @@
 ⚙️ Your password no longer leaves your computer: the game, and the website in your browser, send the server only a proof made from it, which it cannot turn back into the password. Your next sign-in from the game protects your account this way; an older version of the game will then ask you to update it.
 ⚙️ Your weight is now encrypted on the server with a key it does not have: only your password opens it, and the game shows you once a recovery key to write down, which opens it again if you forget your password. The game also brings it to your other computers.
 ⚙️ Your rides are encrypted on the server too: it works out your times and your records as they come, then keeps only the copy your game encrypted; your earlier rides are encrypted in their turn.
-⚙️ The game checks the servers' identity: it warns you if one is not in the directory, or is no longer the one you knew, before sending it anything.
+⚙️ The game checks the servers' identity: it warns you if one is not in the directory, or is no longer the one you knew, before it sends it anything at all.

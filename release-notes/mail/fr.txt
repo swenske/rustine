@@ -4,4 +4,4 @@
 ⚙️ Ton mot de passe ne quitte plus ton ordinateur : le jeu, et le site dans ton navigateur, n'envoient au serveur qu'une preuve tirée de lui, qu'il ne peut pas retourner en mot de passe. Ta prochaine connexion depuis le jeu protège ainsi ton compte ; une ancienne version du jeu te demandera alors de la mettre à jour.
 ⚙️ Ton poids est désormais chiffré sur le serveur avec une clé qu'il n'a pas : seul ton mot de passe l'ouvre, et le jeu te montre une seule fois une clé de récupération à noter, qui le rouvre si tu oublies ton mot de passe. Le jeu l'apporte aussi sur tes autres ordinateurs.
 ⚙️ Tes sorties aussi sont chiffrées sur le serveur : il en tire à leur arrivée tes temps et tes records, puis n'en garde que la copie que ton jeu a chiffrée ; tes sorties d'avant sont chiffrées à leur tour.
-⚙️ Le jeu vérifie l'identité des serveurs : il prévient si l'un d'eux n'est pas dans l'annuaire, ou n'est plus celui que tu as connu, avant d'y envoyer quoi que ce soit.
+⚙️ Le jeu vérifie l'identité des serveurs : il prévient si l'un d'eux n'est pas dans l'annuaire, ou n'est plus celui que tu as connu, avant de lui envoyer quoi que ce soit.
