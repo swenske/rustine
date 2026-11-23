@@ -449,6 +449,27 @@
       "w": 794,
       "h": 1123,
       "title": "H · Vingt minutes (test FTP) (DE)"
+    },
+    "Voyage-14-Annecy.dc.html": {
+      "x": 6118,
+      "y": 4106,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 14 · Le Lac d’Annecy"
+    },
+    "Voyage-14-Annecy-en.dc.html": {
+      "x": 6118,
+      "y": 11806,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 14 · Le Lac d’Annecy (EN)"
+    },
+    "Voyage-14-Annecy-de.dc.html": {
+      "x": 6118,
+      "y": 16843,
+      "w": 794,
+      "h": 1123,
+      "title": "N° 14 · Le Lac d’Annecy (DE)"
     }
   },
   "createdOnFiles": {
@@ -481,7 +502,7 @@
       "y": 2563,
       "text": "Les parcours de Rustine · une affiche de voyage par route",
       "kind": "title1",
-      "maxW": 6038
+      "maxW": 6912
     },
     "serie2": {
       "x": 0,
@@ -511,7 +532,7 @@
       "y": 10263,
       "text": "The routes of Rustine · a travel poster per route",
       "kind": "title1",
-      "maxW": 6038
+      "maxW": 6912
     },
     "serie2-en": {
       "x": 0,
@@ -539,7 +560,7 @@
       "text": "Die Strecken von Rustine · ein Reiseplakat für jede Strecke",
       "x": 0,
       "y": 15300,
-      "maxW": 6038
+      "maxW": 6912
     },
     "ftp-de": {
       "kind": "title1",
@@ -570,6 +591,7 @@
     "Voyage-11-RocheGuyon.dc.html",
     "Voyage-12-CoteFleurie.dc.html",
     "Voyage-13-DolceVia.dc.html",
+    "Voyage-14-Annecy.dc.html",
     "Topo.dc.html",
     "Ftp.dc.html",
     "Tours.dc.html",
@@ -594,6 +616,7 @@
     "Voyage-11-RocheGuyon-en.dc.html",
     "Voyage-12-CoteFleurie-en.dc.html",
     "Voyage-13-DolceVia-en.dc.html",
+    "Voyage-14-Annecy-en.dc.html",
     "Topo-en.dc.html",
     "Ftp-en.dc.html",
     "Tours-en.dc.html",
@@ -611,6 +634,7 @@
     "Voyage-11-RocheGuyon-de.dc.html",
     "Voyage-12-CoteFleurie-de.dc.html",
     "Voyage-13-DolceVia-de.dc.html",
+    "Voyage-14-Annecy-de.dc.html",
     "Main-de.dc.html",
     "Topo-de.dc.html",
     "Ftp-de.dc.html"

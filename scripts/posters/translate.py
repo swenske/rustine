@@ -94,6 +94,12 @@ T_EN = {
  'Voyage-13-DolceVia': kicker('13') + climb('20,0', 214) + [
     ('>DU CHEYLARD À LAMASTRE<', '>LE CHEYLARD TO LAMASTRE<'),
     ('Sur une ancienne voie ferrée', 'Along an old railway line')],
+ 'Voyage-14-Annecy': kicker('14') + climb('37,6', 249) + [
+    ('<span style="display: block">LE LAC</span><span style="display: block">D’ANNECY</span>',
+     '<span style="display: block">LAKE</span><span style="display: block">ANNECY</span>'),
+    ('Le Lac d’Annecy</title>', 'Lake Annecy</title>'),
+    ('>LE TOUR DU LAC<', '>ROUND THE LAKE<'),
+    ('Entre les montagnes et l’eau turquoise', 'Mountains and turquoise water')],
  'Velodrome': [
     ('Rustine · Le vélodrome</title>', 'Rustine · The velodrome</title>'),
     ('font-size: 142px; line-height: 0.82', 'font-size: 140px; line-height: 0.82'),
@@ -294,6 +300,12 @@ T_DE = {
  'Voyage-13-DolceVia': kicker_de('13') + climb_de('20,0', 214) + [
     ('>DU CHEYLARD À LAMASTRE<', '>LE CHEYLARD – LAMASTRE<'),
     ('Sur une ancienne voie ferrée', 'Auf einer alten Bahntrasse')],
+ 'Voyage-14-Annecy': kicker_de('14') + climb_de('37,6', 249) + [
+    ('<span style="display: block">LE LAC</span><span style="display: block">D’ANNECY</span>',
+     '<span style="display: block">LAC</span><span style="display: block">D’ANNECY</span>'),
+    ('Le Lac d’Annecy</title>', 'Lac d’Annecy</title>'),
+    ('>LE TOUR DU LAC<', '>RUND UM DEN SEE<'),
+    ('Entre les montagnes et l’eau turquoise', 'Berge und türkisblaues Wasser')],
 }
 
 

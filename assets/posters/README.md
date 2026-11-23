@@ -13,7 +13,7 @@ can still be changed.
 | D `Jaquette` | A box sleeve: back, spine, front (a tweak picks the cover) |
 | E `Capsule` | A 2:3 vignette (a tweak picks the band's colour) |
 | F `Banniere` | A 1200×630 banner (a tweak picks the pair of pictures) |
-| N° 01–13 `Voyage-NN-…` | "Les parcours de Rustine": a travel poster for each route the website shows |
+| N° 01–14 `Voyage-NN-…` | "Les parcours de Rustine": a travel poster for each route the website shows |
 | G `Topo` | The Col du Lurenberg as a topographic map, 1:25,000 on A4 |
 | H `Ftp` | Twenty minutes: the FTP test |
 | I `Tours` | One more lap: the lap board, in the game's own font of lights |
