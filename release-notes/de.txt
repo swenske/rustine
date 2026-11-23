@@ -1,1 +1,1 @@
-Erfolge: was du beim Fahren erreichst, Stufe um Stufe, in deinem Profil. Lege drei auf deine Karte und wähle, wer die anderen sieht: deine Follower oder alle Mitglieder.
+Behoben: Das Spiel stürzt unter Windows beim Schließen nicht mehr ab, auch nicht beim Öffnen eines Ordners oder einer Seite.

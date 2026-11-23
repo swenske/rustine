@@ -1,1 +1,1 @@
-Des hauts faits : ce que tu accomplis en roulant, palier après palier, depuis ton profil. Mets-en trois sur ta carte, et choisis qui voit les autres : tes abonnés, ou tous les membres.
+Corrigé : le jeu ne plante plus en se fermant sous Windows, ni en ouvrant un dossier ou une page.

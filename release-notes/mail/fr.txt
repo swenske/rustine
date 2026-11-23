@@ -1,3 +1,1 @@
-🏆 Des hauts faits, depuis ton profil : tes kilomètres, l'Everest en dénivelé, le Col du Lurenberg, les semaines d'affilée, la zone rouge, les bravos, une première place… Chacun a ses paliers, et tout ce que tu as déjà roulé compte.
-🗺️ Un nouveau parcours : le tour du lac d'Annecy, 37,6 km entre les montagnes et l'eau turquoise, en grande partie sur la voie verte et par le tunnel de Duingt, avec son affiche, la N° 14 de la série.
-👥 Mets-en trois sur ta carte : tous les membres les voient. Les autres, c'est toi qui choisis : tes abonnés seulement, ou tous les membres.
+🔧 Corrigé : le jeu ne plante plus en se fermant sous Windows, ni quand il ouvre le dossier de tes photos ou une page du site.

@@ -5,8 +5,7 @@
 
 mod account;
 pub mod achievements;
-mod avatar;
-pub use avatar::forget as forget_avatars;
+pub mod avatar;
 mod bar;
 mod feedback;
 mod fitness;

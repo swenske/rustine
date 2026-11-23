@@ -1,1 +1,1 @@
-Achievements: what you accomplish as you ride, tier after tier, from your profile. Put three on your card, and choose who sees the others: your followers, or every member.
+Fixed: the game no longer crashes as it closes on Windows, nor when it opens a folder or a page.

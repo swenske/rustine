@@ -584,8 +584,11 @@ impl INode3D for RustineGame {
         }
         self.devices.stop();
         self.presence.leave();
+        // What threads keep of Godot, let go while Godot is still there
+        // (`kept_by_threads_is_let_go_at_exit`).
         crate::flags::forget();
-        crate::menus::screens::forget_avatars();
+        crate::menus::screens::avatar::forget();
+        crate::menus::screens::loading::forget();
     }
 
     /// F11, or Alt and Enter: the whole screen or a window, before the
@@ -1876,6 +1879,9 @@ impl RustineGame {
         self.base_mut().add_child(&course.root);
         self.course = Some(course);
         self.menus.screen = Screen::Ride;
+        // `--photo` and `--press` count their seconds from here: the ride
+        // on the route starts on the next frame.
+        self.ride_began = self.seconds;
     }
 
     /// A ride starts: on the route that loaded, or the velodrome.
@@ -2445,7 +2451,7 @@ impl RustineGame {
             // Only a page of Strava's own.
             Action::OpenStrava(page) => {
                 if rustine_net::api::strava_athlete(&page).as_deref() == Some(page.as_str()) {
-                    let _ = Os::singleton().shell_open(&page);
+                    open_page(&page);
                 }
             }
             Action::Tab(tab) => {
@@ -3355,11 +3361,18 @@ fn system(gpu: &str, low: bool) -> String {
     format!("{} {} · {gpu} · {mode}", os.get_name(), os.get_version())
 }
 
+/// Opens a page or a folder with what the system opens it with, once the
+/// frame's step is over: on Windows the system delivers the window's
+/// messages while it opens, and a message that reached the game in the
+/// middle of one of its steps was a panic (`already bound`).
 fn open_page(url: &str) {
-    if Os::singleton().shell_open(url) != Error::OK {
-        // Never its fragment: a token may be there.
-        warn!("cannot open {}", url.split('#').next().unwrap_or_default());
-    }
+    let url = url.to_string();
+    Os::singleton().run_deferred_gd(move |mut os| {
+        if os.shell_open(&url) != Error::OK {
+            // Never its fragment: a token may be there.
+            warn!("cannot open {}", url.split('#').next().unwrap_or_default());
+        }
+    });
 }
 
 /// What the game was told: what follows `--`, and what Godot left of the
@@ -3382,5 +3395,47 @@ fn command_line() -> Args {
             warn!("command line {words:?}: {e}");
             Args::parse_from(["rustine"])
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// Every file of the shell whose threads keep something of Godot has
+    /// it let go when the game leaves the tree: else Windows unloads the
+    /// library after Godot has stopped, and the game panics as it closes.
+    #[test]
+    fn kept_by_threads_is_let_go_at_exit() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let game = std::fs::read_to_string(src.join("game.rs")).unwrap();
+        let start = game.find("fn exit_tree").unwrap();
+        let exit_tree = &game[start..start + game[start..].find("\n    }\n").unwrap()];
+        let mut files = vec![src.clone()];
+        let mut checked = 0;
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let Some(at) = text.find("\nthread_local! {") else {
+                continue;
+            };
+            let block = &text[at..at + text[at..].find("\n}").unwrap()];
+            if !block.contains("Gd<") {
+                continue;
+            }
+            let module = path
+                .strip_prefix(&src)
+                .unwrap()
+                .with_extension("")
+                .to_string_lossy()
+                .replace(['/', '\\'], "::");
+            let call = format!("crate::{module}::forget();");
+            assert!(exit_tree.contains(&call), "exit_tree must call {call}");
+            checked += 1;
+        }
+        assert!(checked >= 3, "{checked} files keep textures");
     }
 }

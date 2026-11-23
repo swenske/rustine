@@ -48,6 +48,13 @@ thread_local! {
     static READ: RefCell<Option<(PathBuf, Gd<ImageTexture>)>> = const { RefCell::new(None) };
 }
 
+/// Lets the poster go, while Godot is still there to take it back: what a
+/// thread keeps is let go when the library is unloaded, after Godot has
+/// stopped, which a texture cannot be then (a panic at every close).
+pub fn forget() {
+    READ.with_borrow_mut(|read| *read = None);
+}
+
 /// A poster's picture, from its file: with its mipmaps, which blur it
 /// behind itself.
 fn picture(path: &Path) -> Option<Gd<ImageTexture>> {
