@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.58.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.57.0...v0.58.0) (2026-11-23)
+
+### Features
+
+* each account's security journal, its owner told by mail ([55f258f](https://gitlab.sw-servers.net/swenske/rustine/commit/55f258f33b16ae0c3efd96c798bc799ef615edb6))
+* passwords proven, never sent: the game and the website stretch them ([3506d20](https://gitlab.sw-servers.net/swenske/rustine/commit/3506d20179384a06743649a29a641fdd7d48b784))
+* rides kept sealed: the server keeps only what the game encrypted ([53cdc29](https://gitlab.sw-servers.net/swenske/rustine/commit/53cdc295e1c8e04068de8ca3074b7b167995d36e))
+* security keys and passkeys as a second factor, in the game through the website ([19d3462](https://gitlab.sw-servers.net/swenske/rustine/commit/19d3462e628ec9f319506b29256aa19b7f714ea5))
+* servers prove who they are, and the directory signs what it lists ([ea76b23](https://gitlab.sw-servers.net/swenske/rustine/commit/ea76b237bf5b00165728f5bc094a96648c2b6146))
+* the game signs in with a second factor, and trusts its computer ([ca17901](https://gitlab.sw-servers.net/swenske/rustine/commit/ca179017a82b4d2b96a2466eca35dd6a0ad79206))
+* the vault: the weight encrypted with a key the server never has ([851d99f](https://gitlab.sw-servers.net/swenske/rustine/commit/851d99fb274044e6f61e7b65daad5d9412b45b7a))
+* two-step verification: an authenticator app, recovery codes, trusted devices ([4ccd9fb](https://gitlab.sw-servers.net/swenske/rustine/commit/4ccd9fb4788fee9bf439303b7d818694e4179610))
+
+### Bug Fixes
+
+* Strava's tokens sealed with the server's key ([75c4c14](https://gitlab.sw-servers.net/swenske/rustine/commit/75c4c14d864967c2a8002ab3fa5518bd4e402f65))
+* the game keeps its session with its other secrets, not in its settings ([049bd58](https://gitlab.sw-servers.net/swenske/rustine/commit/049bd58544405e5d0340c35a2ca85718edfb3f93))
+
 ## [0.57.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.56.0...v0.57.0) (2026-11-22)
 
 ### Features
