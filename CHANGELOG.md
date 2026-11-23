@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.63.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.62.1...v0.63.0) (2026-11-23)
+
+### Features
+
+* a finer rider and bike, and the locker on three pages ([3f26401](https://gitlab.sw-servers.net/swenske/rustine/commit/3f264010af876709287cdcda415332c6bd2f81de))
+
 ## [0.62.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.62.0...v0.62.1) (2026-11-23)
 
 ### Bug Fixes
