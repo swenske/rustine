@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.65.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.64.0...v0.65.0) (2026-11-23)
+
+### Features
+
+* the best climbers of a route, their names painted before the top ([7fb4bd0](https://gitlab.sw-servers.net/swenske/rustine/commit/7fb4bd0f1539067176479efd3f50a0dc71797409))
+
+### Bug Fixes
+
+* a ride sealed by the game keeps the souvenirs it saw ([4088e18](https://gitlab.sw-servers.net/swenske/rustine/commit/4088e1887656176be30d13ce2e8883ca0f448933))
+* riders together are no longer seen stopped after a while ([6fb38cf](https://gitlab.sw-servers.net/swenske/rustine/commit/6fb38cf6286fedb31add4f70c7c968a30efaa3a6))
+
 ## [0.64.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.63.0...v0.64.0) (2026-11-23)
 
 ### Features
