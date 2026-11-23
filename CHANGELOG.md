@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.61.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.60.0...v0.61.0) (2026-11-23)
+
+### Features
+
+* a cyclist's milestone every kilometre of a climb ([c93e114](https://gitlab.sw-servers.net/swenske/rustine/commit/c93e1147db01d3166c87ba75e877b8cbc3378bc5))
+* the admin page gives many routes their posters at once ([ef7798b](https://gitlab.sw-servers.net/swenske/rustine/commit/ef7798b95db85880ed979cdc55f2bbd0cea1551e))
+* the game has sound ([4baa700](https://gitlab.sw-servers.net/swenske/rustine/commit/4baa70029216e8904ff498d659bb655dd5409934))
+* the loading screen says what the route holds ([9370cdb](https://gitlab.sw-servers.net/swenske/rustine/commit/9370cdb8f1d2456f937baacc37a264be8fabdea0))
+
+### Bug Fixes
+
+* no wind in the sound for now, the rain and the thunder softer ([ef56f1d](https://gitlab.sw-servers.net/swenske/rustine/commit/ef56f1d915cfe8a899b1c00d1786d946ac95113f))
+
 ## [0.60.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.59.0...v0.60.0) (2026-11-23)
 
 ### Features
