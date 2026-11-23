@@ -74,6 +74,12 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     if let Err(e) = crate::api::measure_old_rides(state) {
         tracing::error!("what older rides say not worked out: {e:#}");
     }
+    // What riders reached since (bravos, boards, proposals, fitness).
+    match crate::achievements::update_all(&state.db(), now) {
+        Ok(0) => {}
+        Ok(riders) => tracing::info!(riders, "achievements reached"),
+        Err(e) => tracing::error!("achievements not measured: {e:#}"),
+    }
     // What is new, on Monday mornings.
     match crate::news::run(state, now) {
         Ok(0) => {}

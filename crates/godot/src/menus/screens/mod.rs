@@ -4,6 +4,7 @@
 //! share.
 
 mod account;
+pub mod achievements;
 mod avatar;
 pub use avatar::forget as forget_avatars;
 mod bar;
@@ -302,6 +303,16 @@ impl Context<'_> {
         if m.screen == Screen::Menu {
             s += &format!("|{:?}", m.stats);
         }
+        if m.screen == Screen::Achievements {
+            let a = &m.achievements;
+            s += &format!("|{:?}|{}", a.mine, a.failed);
+        }
+        if m.card.is_some() {
+            s += &format!("|{:?}", m.achievements.of);
+        }
+        if m.screen == Screen::Profile {
+            s += &format!("|{}", m.new_achievements(self.config));
+        }
         // The profile, the pictures come, a card.
         s += &format!(
             "|{:?}|{}|{:?}",
@@ -359,6 +370,7 @@ impl Context<'_> {
             | Screen::Locker
             | Screen::Profile
             | Screen::Fitness
+            | Screen::Achievements
             | Screen::Activity
             | Screen::Settings => m.with_account(self.demo),
             _ => false,
@@ -729,6 +741,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
             Screen::Locker => locker::locker(context, actions),
             Screen::Profile => rider_profile::profile(context, actions),
             Screen::Fitness => fitness::fitness(context, actions),
+            Screen::Achievements => achievements::achievements(context, actions),
             _ => settings::settings_shell(context, actions),
         };
         bar::fill(&mut shell, context, actions);

@@ -351,6 +351,10 @@ pub struct Config {
     /// The sound.
     #[serde(default)]
     pub sound: Sound,
+    /// When the latest achievement the player saw was reached
+    /// (`menus/achievements.rs`): those reached since carry a red dot.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub achievements_seen: i64,
     /// What the player has seen of what is new (`news.rs`). Absent, a
     /// file of an older game: nothing seen, what came since is new; a
     /// first start has seen everything (`Config::first_start`).
@@ -360,6 +364,10 @@ pub struct Config {
     /// 16 hexadecimal digits drawn once, nothing of the machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computer: Option<String>,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
 }
 
 fn path() -> Option<PathBuf> {

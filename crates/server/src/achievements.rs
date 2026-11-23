@@ -1,0 +1,414 @@
+//! What riders achieve (`rustine_net::achievements`): measured from what
+//! the server keeps (what rides add up to and their bests, the boards,
+//! bravos, proposals and fitness marks), never from what a game says.
+//! A tier is kept with when it was first reached and never lost; a rider
+//! is measured again when a ride of theirs comes, when they or another
+//! member look, and every hour (`maintenance.rs`).
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
+
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+use rustine_net::achievements::{
+    Audience, CATALOGUE, Choice, EVEREST_M, Got, Key, Mine, Progress, SHOWCASE, Shown,
+};
+use rustine_net::fitness::Bests;
+
+/// The Col du Lurenberg's room: the game names it from the file it makes.
+fn col_room() -> &'static str {
+    static ROOM: OnceLock<String> = OnceLock::new();
+    ROOM.get_or_init(|| {
+        let json = rustine_world::listenbourg::col_du_lurenberg();
+        let length = rustine_world::Route::summary(&json).map_or(0.0, |s| s.length);
+        rustine_net::ride::route_room(rustine_world::listenbourg::NAME, length)
+    })
+}
+
+/// A week, Monday to Sunday, of a time where the rider was.
+fn week_of(at: i64, offset_s: i64) -> i64 {
+    // 1970-01-01 was a Thursday: three days on, a Monday.
+    (at + offset_s + 3 * 86_400).div_euclid(7 * 86_400)
+}
+
+/// The most weeks in a row with a ride.
+fn weeks_in_a_row(mut weeks: Vec<i64>) -> f64 {
+    weeks.sort_unstable();
+    weeks.dedup();
+    let (mut best, mut run) = (0, 0);
+    for (k, week) in weeks.iter().enumerate() {
+        run = if k > 0 && weeks[k - 1] + 1 == *week {
+            run + 1
+        } else {
+            1
+        };
+        best = best.max(run);
+    }
+    f64::from(best)
+}
+
+/// What a rider's values are now, key by key, as their tiers count them.
+pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
+    let one = |sql: &str| -> Result<f64> {
+        Ok(conn
+            .query_row(sql, [user], |r| r.get::<_, Option<f64>>(0))?
+            .unwrap_or(0.0))
+    };
+    let rides = one("SELECT COUNT(*) FROM activities WHERE user_id = ?1")?;
+    let km = one("SELECT SUM(distance_m) / 1000.0 FROM activities WHERE user_id = ?1")?;
+    let longest = one("SELECT MAX(distance_m) / 1000.0 FROM activities WHERE user_id = ?1")?;
+    let highest = one("SELECT MAX(climb_m) FROM activities WHERE user_id = ?1")?;
+    let climbed = one("SELECT SUM(climb_m) FROM activities WHERE user_id = ?1")?;
+    let month = one(
+        "SELECT MAX(climbed) FROM (SELECT SUM(climb_m) AS climbed FROM activities \
+         WHERE user_id = ?1 \
+         GROUP BY strftime('%Y-%m', started_at + COALESCE(utc_offset_s, 0), 'unixepoch'))",
+    )?;
+    // The col, to its top; under an hour.
+    let col: Option<i64> = conn.query_row(
+        "SELECT MIN(best_s) FROM activities WHERE user_id = ?1 AND room = ?2",
+        params![user, col_room()],
+        |r| r.get(0),
+    )?;
+    let lurenberg = match col {
+        Some(s) if s < 3600 => 2.0,
+        Some(_) => 1.0,
+        None => 0.0,
+    };
+    // The shared routes ridden whole: a country's, then all of them.
+    let finished: Vec<String> = conn
+        .prepare("SELECT DISTINCT room FROM activities WHERE user_id = ?1 AND best_s IS NOT NULL")?
+        .query_map([user], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut countries: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut shared_rooms = Vec::new();
+    let mut query = conn.prepare("SELECT name, length_m, COALESCE(country, '') FROM routes")?;
+    for row in query.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, f64>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })? {
+        let (name, length, country) = row?;
+        let room = rustine_net::ride::route_room(&name, length as f32);
+        let entry = countries.entry(country).or_default();
+        entry.0 += 1;
+        if finished.contains(&room) {
+            entry.1 += 1;
+        }
+        shared_rooms.push(room);
+    }
+    let all_done = shared_rooms.len() >= 2 && shared_rooms.iter().all(|r| finished.contains(r));
+    let a_country = countries
+        .values()
+        .any(|(routes, done)| *routes >= 2 && done == routes);
+    let explorer = if all_done {
+        2.0
+    } else if a_country {
+        1.0
+    } else {
+        0.0
+    };
+    // The first to ride a shared route whole.
+    let mut pioneer = 0.0;
+    for room in shared_rooms.iter().filter(|room| finished.contains(room)) {
+        let first: Option<i64> = conn
+            .query_row(
+                "SELECT user_id FROM activities WHERE room = ?1 AND best_s IS NOT NULL \
+                 ORDER BY started_at, id LIMIT 1",
+                [room],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if first == Some(user) {
+            pioneer = 1.0;
+            break;
+        }
+    }
+    let builder =
+        one("SELECT COUNT(*) FROM proposals WHERE user_id = ?1 AND state = 'published' LIMIT 1")?;
+    let weeks: Vec<i64> = conn
+        .prepare("SELECT started_at, COALESCE(utc_offset_s, 0) FROM activities WHERE user_id = ?1")?
+        .query_map([user], |r| Ok(week_of(r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let test = one(
+        "SELECT COUNT(*) FROM fitness_marks WHERE user_id = ?1 AND kind = 'ftp' AND how = 'test'",
+    )?;
+    // The FTP over time, to measure each ride by the one of its day.
+    let ftps: Vec<(i64, i64, String)> = conn
+        .prepare(
+            "SELECT at, value, how FROM fitness_marks WHERE user_id = ?1 AND kind = 'ftp' \
+             ORDER BY at, id",
+        )?
+        .query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let rise = ftps
+        .windows(2)
+        .any(|w| w[1].2 == "rides" && w[1].1 > w[0].1);
+    let mut red_zone = 0.0;
+    let mut query = conn.prepare(
+        "SELECT started_at, bests FROM activities WHERE user_id = ?1 AND bests IS NOT NULL",
+    )?;
+    for row in query.query_map([user], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })? {
+        let (at, bests) = row?;
+        let Some(five) = serde_json::from_str::<Bests>(&bests)
+            .ok()
+            .and_then(|b| b.power_over(300))
+        else {
+            continue;
+        };
+        let ftp = ftps.iter().rev().find(|(when, ..)| *when <= at);
+        if ftp.is_some_and(|(_, ftp, _)| f64::from(five) >= 1.2 * *ftp as f64) {
+            red_zone = 1.0;
+            break;
+        }
+    }
+    let given = one("SELECT COUNT(*) FROM bravos WHERE user_id = ?1")?;
+    let received = one(
+        "SELECT COUNT(*) FROM bravos b JOIN activities a ON a.id = b.activity_id \
+         WHERE a.user_id = ?1",
+    )?;
+    // A first place on a board, now or once (lost since).
+    let mut first = one("SELECT COUNT(*) FROM firsts_lost WHERE user_id = ?1 LIMIT 1")?.min(1.0);
+    if first < 1.0 {
+        for room in &finished {
+            let leader: Option<i64> = conn
+                .query_row(
+                    "SELECT a.user_id FROM activities a \
+                     JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+                     WHERE a.room = ?1 AND a.best_s IS NOT NULL \
+                     ORDER BY a.best_s, a.started_at LIMIT 1",
+                    [room],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if leader == Some(user) {
+                first = 1.0;
+                break;
+            }
+        }
+    }
+    Ok(vec![
+        (Key::FirstRide, rides),
+        (Key::Kilometres, km),
+        (Key::Century, longest),
+        (Key::VerticalKm, highest),
+        (Key::Everest, climbed),
+        (Key::EverestMonth, month),
+        (Key::Everesting, highest.min(EVEREST_M * 2.0)),
+        (Key::Lurenberg, lurenberg),
+        (Key::Explorer, explorer),
+        (Key::Pioneer, pioneer),
+        (Key::Builder, builder.min(1.0)),
+        (Key::Regular, weeks_in_a_row(weeks)),
+        (Key::Test, test.min(1.0)),
+        (Key::RedZone, red_zone),
+        (Key::Rise, if rise { 1.0 } else { 0.0 }),
+        (Key::Supporter, given),
+        (Key::Popular, received),
+        (Key::First, first),
+    ])
+}
+
+/// What a rider has reached, in the catalogue's order.
+pub fn got(conn: &Connection, user: i64) -> Result<Vec<Got>> {
+    let mut query = conn.prepare("SELECT key, tier, at FROM achievements WHERE user_id = ?1")?;
+    let mut all: Vec<Got> = query
+        .query_map([user], |r| {
+            Ok(Got {
+                key: Key::from_text(&r.get::<_, String>(0)?),
+                tier: r.get::<_, i64>(1)?.clamp(0, 255) as u8,
+                at: r.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|got| got.key != Key::Unknown)
+        .collect();
+    let order = |key: Key| CATALOGUE.iter().position(|def| def.key == key);
+    all.sort_by_key(|got| order(got.key));
+    Ok(all)
+}
+
+/// Measures a rider again and keeps what they reached since: what that
+/// is, at `now`.
+pub fn update(conn: &Connection, user: i64, now: i64) -> Result<Vec<Got>> {
+    let values = measure(conn, user)?;
+    let had: HashMap<Key, u8> = got(conn, user)?
+        .into_iter()
+        .map(|got| (got.key, got.tier))
+        .collect();
+    let mut reached = Vec::new();
+    for (key, value) in values {
+        let Some(def) = key.def() else { continue };
+        let tier = def.tier(value);
+        if tier > had.get(&key).copied().unwrap_or(0) {
+            conn.execute(
+                "INSERT INTO achievements (user_id, key, tier, at) VALUES (?1, ?2, ?3, ?4) \
+                 ON CONFLICT(user_id, key) DO UPDATE SET tier = excluded.tier, at = excluded.at",
+                params![user, key.as_str(), i64::from(tier), now],
+            )?;
+            reached.push(Got { key, tier, at: now });
+        }
+    }
+    Ok(reached)
+}
+
+/// Who sees a rider's, and those on their card.
+fn choice(conn: &Connection, user: i64) -> Result<Choice> {
+    let (audience, showcase): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT achievements_audience, showcase FROM users WHERE id = ?1",
+        [user],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(Choice {
+        audience: match audience.as_deref() {
+            Some("everyone") => Audience::Everyone,
+            _ => Audience::Followers,
+        },
+        showcase: showcase
+            .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+            .unwrap_or_default()
+            .iter()
+            .map(|key| Key::from_text(key))
+            .filter(|key| *key != Key::Unknown)
+            .collect(),
+    })
+}
+
+/// What a rider is told of their own, measured now.
+pub fn mine(conn: &Connection, user: i64, now: i64) -> Result<Mine> {
+    update(conn, user, now)?;
+    let got = got(conn, user)?;
+    let choice = choice(conn, user)?;
+    // A secret's progress is said once it is reached only.
+    let progress = measure(conn, user)?
+        .into_iter()
+        .filter(|(key, _)| {
+            !key.def().is_some_and(|def| def.secret) || got.iter().any(|g| g.key == *key)
+        })
+        .map(|(key, value)| Progress { key, value })
+        .collect();
+    Ok(Mine {
+        showcase: choice
+            .showcase
+            .into_iter()
+            .filter(|key| got.iter().any(|g| g.key == *key))
+            .collect(),
+        audience: choice.audience,
+        got,
+        progress,
+    })
+}
+
+/// Whether a choice is one to keep: as many on the card as it holds at
+/// most, each reached, none twice.
+pub fn valid(choice: &Choice, got: &[Got]) -> bool {
+    let mut keys = choice.showcase.clone();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.len() == choice.showcase.len()
+        && keys.len() <= SHOWCASE
+        && keys.iter().all(|key| got.iter().any(|g| g.key == *key))
+}
+
+/// Keeps what a rider chose.
+pub fn choose(conn: &Connection, user: i64, choice: &Choice) -> Result<()> {
+    let showcase: Vec<String> = choice.showcase.iter().map(|key| key.as_str()).collect();
+    conn.execute(
+        "UPDATE users SET achievements_audience = ?2, showcase = ?3 WHERE id = ?1",
+        params![
+            user,
+            match choice.audience {
+                Audience::Everyone => "everyone",
+                Audience::Followers => "followers",
+            },
+            serde_json::to_string(&showcase)?
+        ],
+    )?;
+    Ok(())
+}
+
+/// What `viewer` sees of `user`'s: their card's, and all of them when
+/// `user` lets every member see them, or `viewer` is an accepted follower
+/// (or themselves).
+pub fn shown(conn: &Connection, viewer: i64, user: i64, now: i64) -> Result<Shown> {
+    update(conn, user, now)?;
+    let got = got(conn, user)?;
+    let choice = choice(conn, user)?;
+    let follows: bool = conn
+        .query_row(
+            "SELECT accepted FROM follows WHERE follower_id = ?1 AND followed_id = ?2",
+            params![viewer, user],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let all =
+        (viewer == user || follows || choice.audience == Audience::Everyone).then(|| got.clone());
+    Ok(Shown {
+        showcase: choice
+            .showcase
+            .iter()
+            .filter_map(|key| got.iter().find(|g| g.key == *key).copied())
+            .collect(),
+        all,
+    })
+}
+
+/// Every active rider measured again: how many reached something.
+pub fn update_all(conn: &Connection, now: i64) -> Result<usize> {
+    let users: Vec<i64> = conn
+        .prepare("SELECT id FROM users WHERE state = 'active'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut reached = 0;
+    for user in users {
+        if !update(conn, user, now)?.is_empty() {
+            reached += 1;
+        }
+    }
+    Ok(reached)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weeks_in_a_row_are_counted_monday_to_sunday() {
+        // 1970-01-05 was a Monday: one some 55 years on, at noon in Paris.
+        let day = 86_400;
+        let monday = 4 * day + 2900 * 7 * day + 12 * 3600 - 3600;
+        let at = |days: i64| week_of(monday + days * day, 3600);
+        assert_eq!(at(0), at(6), "a week");
+        assert_ne!(at(6), at(7), "the next");
+        // Three weeks, a gap, two weeks.
+        let weeks = [0, 8, 15, 35, 43].map(at).to_vec();
+        assert_eq!(weeks_in_a_row(weeks), 3.0);
+        assert_eq!(weeks_in_a_row(Vec::new()), 0.0);
+    }
+
+    #[test]
+    fn a_showcase_holds_three_reached_once_each() {
+        let got = [Key::Century, Key::FirstRide, Key::Everest, Key::Test].map(|key| Got {
+            key,
+            tier: 1,
+            at: 0,
+        });
+        let choice = |keys: &[Key]| Choice {
+            showcase: keys.to_vec(),
+            audience: Audience::Followers,
+        };
+        assert!(valid(&choice(&[Key::Century, Key::Test]), &got));
+        assert!(!valid(&choice(&[Key::Century, Key::Century]), &got));
+        assert!(!valid(&choice(&[Key::Pioneer]), &got), "not reached");
+        assert!(!valid(
+            &choice(&[Key::Century, Key::FirstRide, Key::Everest, Key::Test]),
+            &got
+        ));
+    }
+}

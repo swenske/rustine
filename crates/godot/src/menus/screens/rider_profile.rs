@@ -200,6 +200,23 @@ pub fn profile(context: &Context, actions: &Actions) -> Shell {
         r.add_child(&spring());
         b.add_child(&r);
     }
+    // What they achieve, on a page of its own.
+    if m.takes_achievements() {
+        heading(b, t("achievements.title"));
+        let mut open = button(
+            t("achievements.open"),
+            !busy,
+            actions,
+            Action::OpenAchievements,
+        );
+        if m.new_achievements(context.config) {
+            super::super::ui::pin_badge(&mut open, None);
+        }
+        let mut r = row();
+        r.add_child(&keyed(open, "achievements"));
+        r.add_child(&spring());
+        b.add_child(&r);
+    }
     columns.add_child(&panel);
     shell.body.add_child(&columns);
 
@@ -274,6 +291,18 @@ pub fn rider_card(context: &Context, actions: &Actions) -> Option<Panel> {
             }
             top.add_child(&said);
             b.add_child(&top);
+            // What they show of what they achieve.
+            if let Some((_, shown)) = context
+                .menus
+                .achievements
+                .of
+                .as_ref()
+                .filter(|(of, _)| *of == card.rider.username)
+                && let Some(badges) =
+                    super::achievements::on_card(&shown.showcase, shown.all.as_deref())
+            {
+                b.add_child(&badges);
+            }
         }
     }
     let mut r = row();

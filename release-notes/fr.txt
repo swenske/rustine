@@ -1,3 +1,1 @@
-Le jeu a du son : les pneus selon la route, la roue libre quand tu arrêtes de pédaler, la pluie, le tonnerre après l'éclair et l'écho des tunnels. Il se règle, ou se coupe, dans l'onglet Son des paramètres.
-Sur les montées, une borne de col à chaque kilomètre : la distance au sommet, la pente et l'altitude.
-Pendant le chargement, ce que le parcours réserve s'affiche à côté de son affiche. Corrigé : l'affiche d'un parcours partagé s'affiche aussi quand tu en as ta propre copie.
+Des hauts faits : ce que tu accomplis en roulant, palier après palier, depuis ton profil. Mets-en trois sur ta carte, et choisis qui voit les autres : tes abonnés, ou tous les membres.

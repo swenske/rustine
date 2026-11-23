@@ -560,6 +560,19 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (route_id, lang)
     );
 ",
+    // What riders achieve (`rustine_net::achievements`), a tier at a time
+    // with when it was reached; who sees them, and those on their card.
+    r"
+    CREATE TABLE achievements (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key     TEXT NOT NULL,
+        tier    INTEGER NOT NULL,
+        at      INTEGER NOT NULL,
+        PRIMARY KEY (user_id, key)
+    );
+    ALTER TABLE users ADD COLUMN achievements_audience TEXT;
+    ALTER TABLE users ADD COLUMN showcase TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

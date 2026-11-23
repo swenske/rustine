@@ -1,0 +1,248 @@
+//! What the rider achieves (`rustine_game::menus::achievements`): who sees
+//! them at the top; then every one there is, a badge each, a hexagon like
+//! the sun of the series' posters, in colour once reached (its tier
+//! under it), grey with how far along it is before; those reached can go
+//! on the rider's card, three at most. And a rider's card's own.
+
+use godot::builtin::{PackedVector2Array, Vector2};
+use godot::classes::control::{MouseFilter, SizeFlags};
+use godot::classes::{Control, GridContainer, Polygon2D};
+use godot::global::HorizontalAlignment;
+use godot::obj::{Gd, NewAlloc};
+use rustine_game::i18n::t;
+use rustine_game::menus::achievements::{Shown1, all, name, progress, takes};
+use rustine_game::tr;
+use rustine_net::achievements::{Audience, Got, Key, SHOWCASE};
+
+use super::super::Action;
+use super::super::ui::{
+    ACCENT, Actions, SOFT, Shell, TEXT, button, column, keyed, paint, rgb, row, spring, strong,
+    word,
+};
+use super::{Context, card, error, heading, muted, spinner};
+
+/// The badges' colours: those of the series, a group each.
+const CORAL: u32 = 0xe8704f;
+const ORANGE: u32 = 0xf4a261;
+const GREEN: u32 = 0x2a9d8f;
+const SAND: u32 = 0xe9dfc8;
+const LOCKED: u32 = 0x4a4d66;
+
+/// A badge's colour, by what it is about.
+fn colour(key: Key) -> u32 {
+    match key {
+        Key::FirstRide | Key::Kilometres | Key::Century | Key::VerticalKm => CORAL,
+        Key::Everest | Key::EverestMonth | Key::Everesting | Key::Lurenberg => ORANGE,
+        Key::Explorer | Key::Pioneer | Key::Builder | Key::First => GREEN,
+        _ => 0x3d6fa8,
+    }
+}
+
+/// What a badge says, in its middle: a figure or a unit, no words.
+fn glyph(key: Key) -> &'static str {
+    match key {
+        Key::FirstRide => "1",
+        Key::Kilometres => "km",
+        Key::Century => "100",
+        Key::VerticalKm => "1000",
+        Key::Everest | Key::EverestMonth | Key::Everesting => "8849",
+        Key::Lurenberg => "1616",
+        Key::Explorer => "◎",
+        Key::Pioneer | Key::First => "#1",
+        Key::Builder => "GPX",
+        Key::Regular => "52",
+        Key::Test => "FTP",
+        Key::RedZone => "Z6",
+        Key::Rise => "+W",
+        Key::Supporter | Key::Popular => "×",
+        Key::Unknown => "?",
+    }
+}
+
+/// A hexagon `side` high, its glyph in its middle.
+pub fn badge(key: Key, reached: bool, secret: bool, side: f32) -> Gd<Control> {
+    let mut area = Control::new_alloc();
+    area.set_custom_minimum_size(Vector2::new(side * 0.9, side));
+    area.set_mouse_filter(MouseFilter::IGNORE);
+    let mut hexagon = PackedVector2Array::new();
+    let middle = Vector2::new(side * 0.45, side * 0.5);
+    for k in 0..6 {
+        let a = std::f32::consts::FRAC_PI_3 * k as f32 + std::f32::consts::FRAC_PI_6;
+        hexagon.push(middle + Vector2::new(a.cos(), a.sin()) * side * 0.5);
+    }
+    let mut shape = Polygon2D::new_alloc();
+    shape.set_polygon(&hexagon);
+    shape.set_color(rgb(if reached { colour(key) } else { LOCKED }));
+    area.add_child(&shape);
+    let mut said = strong(
+        if secret { "?" } else { glyph(key) },
+        (side * 0.26) as i32,
+        if reached { SAND } else { SOFT },
+    );
+    said.set_horizontal_alignment(HorizontalAlignment::CENTER);
+    said.set_position(Vector2::new(0.0, side * 0.32));
+    said.set_size(Vector2::new(side * 0.9, side * 0.36));
+    said.set_mouse_filter(MouseFilter::IGNORE);
+    area.add_child(&said);
+    area
+}
+
+/// One of them on the page.
+fn cell(context: &Context, actions: &Actions, one: &Shown1) -> Gd<Control> {
+    let m = context.menus;
+    let mine = m.achievements.mine.as_ref();
+    let mut line = row();
+    line.add_theme_constant_override("separation", 14);
+    line.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let reached = one.got.is_some();
+    line.add_child(&badge(one.key, reached, one.secret, 66.0));
+    let mut said = column(2);
+    said.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    let title = if one.secret {
+        t("achievements.secret")
+    } else {
+        name(one.key)
+    };
+    said.add_child(&strong(title, 18, if reached { TEXT } else { SOFT }));
+    let tier = one.got.map_or(0, |g| g.tier);
+    // What it took; else what it takes, and how far along.
+    let next = if tier >= one.tiers { tier } else { tier + 1 };
+    let what = if one.secret {
+        t("achievements.secret_takes").to_string()
+    } else {
+        takes(one.key, next.max(1))
+    };
+    said.add_child(&word(&what, 15, SOFT));
+    if one.tiers > 1 && reached {
+        said.add_child(&word(
+            &tr!("achievements.tier", n = tier, of = one.tiers),
+            13,
+            ACCENT,
+        ));
+    }
+    if tier < one.tiers
+        && let Some(value) = mine
+            .and_then(|mine| mine.progress.iter().find(|p| p.key == one.key))
+            .map(|p| p.value)
+        && let Some(along) = progress(one.key, value, next)
+    {
+        said.add_child(&word(&along, 13, SOFT));
+    }
+    if reached {
+        let on = mine.is_some_and(|mine| mine.showcase.contains(&one.key));
+        let full = mine.is_some_and(|mine| mine.showcase.len() >= SHOWCASE);
+        let mut put = button(
+            if on {
+                t("achievements.on_card")
+            } else {
+                t("achievements.to_card")
+            },
+            on || !full,
+            actions,
+            Action::Showcase(one.key),
+        );
+        if on {
+            paint(&mut put, ACCENT, ACCENT, rgb(TEXT));
+        } else if full {
+            put.set_tooltip_text(t("achievements.card_full"));
+        }
+        let mut r = row();
+        r.add_child(&keyed(put, &format!("showcase_{}", one.key.as_str())));
+        r.add_child(&spring());
+        said.add_child(&r);
+    }
+    line.add_child(&said);
+    line.upcast()
+}
+
+/// The page.
+pub fn achievements(context: &Context, actions: &Actions) -> Shell {
+    let m = context.menus;
+    let page = &m.achievements;
+    let mut shell = Shell::new(true, false);
+    shell
+        .body
+        .add_child(&strong(t("achievements.title"), 26, TEXT));
+    muted(&mut shell.body, t("achievements.intro"));
+    let Some(mine) = &page.mine else {
+        if page.failed {
+            error(&mut shell.body, &Some(t("achievements.failed").to_string()));
+        } else {
+            spinner(&mut shell.body, "");
+        }
+        return shell;
+    };
+    // Who sees them.
+    let (panel, mut inside) = card(8);
+    heading(&mut inside, t("achievements.audience"));
+    let mut choices = row();
+    for (audience, words) in [
+        (Audience::Followers, t("achievements.followers")),
+        (Audience::Everyone, t("achievements.everyone")),
+    ] {
+        let mut b = button(words, true, actions, Action::Audience(audience));
+        if mine.audience == audience {
+            paint(&mut b, ACCENT, ACCENT, rgb(TEXT));
+        }
+        choices.add_child(&b);
+    }
+    choices.add_child(&spring());
+    inside.add_child(&choices);
+    muted(&mut inside, t("achievements.audience_hint"));
+    shell.body.add_child(&panel);
+    // Every one, two a row.
+    let (mut panel, mut inside) = card(8);
+    let mut grid = GridContainer::new_alloc();
+    grid.set_columns(2);
+    grid.add_theme_constant_override("h_separation", 28);
+    grid.add_theme_constant_override("v_separation", 18);
+    grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    for one in all(mine) {
+        grid.add_child(&cell(context, actions, &one));
+    }
+    inside.add_child(&grid);
+    panel.set_h_size_flags(SizeFlags::EXPAND_FILL);
+    shell.body.add_child(&panel);
+    shell
+}
+
+/// A rider's on their card: those they show, then how many more there are
+/// when they let them be seen.
+pub fn on_card(showcase: &[Got], all: Option<&[Got]>) -> Option<Gd<Control>> {
+    if showcase.is_empty() && all.is_none_or(|all| all.is_empty()) {
+        return None;
+    }
+    let mut b = column(8);
+    b.add_child(&strong(t("achievements.card"), 18, TEXT));
+    let mut badges = row();
+    badges.add_theme_constant_override("separation", 16);
+    let shown: Vec<Got> = if showcase.is_empty() {
+        all.unwrap_or_default()
+            .iter()
+            .take(SHOWCASE)
+            .copied()
+            .collect()
+    } else {
+        showcase.to_vec()
+    };
+    for got in &shown {
+        let mut one = column(2);
+        one.add_child(&badge(got.key, true, false, 54.0));
+        let mut said = word(name(got.key), 13, SOFT);
+        said.set_horizontal_alignment(HorizontalAlignment::CENTER);
+        one.add_child(&said);
+        badges.add_child(&one);
+    }
+    b.add_child(&badges);
+    if let Some(all) = all {
+        let more = all.len().saturating_sub(shown.len());
+        if more > 0 {
+            b.add_child(&word(
+                &rustine_game::trn!("achievements.card_more", more),
+                14,
+                SOFT,
+            ));
+        }
+    }
+    Some(b.upcast())
+}

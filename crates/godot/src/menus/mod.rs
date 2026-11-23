@@ -186,6 +186,11 @@ pub enum Action {
     FitnessTest(bool),
     TakeTest,
     PutOffTest,
+    /// What the rider achieves: the page, one on their card or off it,
+    /// who sees the rest.
+    OpenAchievements,
+    Showcase(rustine_net::achievements::Key),
+    Audience(rustine_net::achievements::Audience),
     /// A rider's card, over the page; closed; their page at Strava.
     Card(String),
     CloseCard,

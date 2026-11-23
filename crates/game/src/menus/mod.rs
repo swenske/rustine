@@ -7,6 +7,7 @@
 //! waits for ([`Menus::run_quietly`]), which go with the session.
 
 pub mod account;
+pub mod achievements;
 pub mod boards;
 pub mod feedback;
 pub mod fitness;
@@ -105,6 +106,8 @@ pub enum Screen {
     /// Their FTP and highest heart rate, their zones, how they went
     /// (`fitness.rs`), from the profile.
     Fitness,
+    /// What the rider achieves (`achievements.rs`), from the profile.
+    Achievements,
     /// One of the rider's rides, looked at closely.
     Activity,
     /// Where rides go on to: Strava, and what they say.
@@ -210,6 +213,8 @@ pub enum Reply {
     /// The fitness page was kept: the account and the fitness, as they
     /// are now.
     FitnessSaved(Result<(UserInfo, rustine_net::fitness::Fitness), ApiError>),
+    Achievements(Result<rustine_net::achievements::Mine, ApiError>),
+    RiderAchievements(String, Result<rustine_net::achievements::Shown, ApiError>),
     /// An offer said no to went, or not.
     Declined(Result<(), ApiError>),
     /// Where a ride stands at Strava: `asked` when the player sent it
@@ -300,6 +305,8 @@ pub struct Menus {
     pub card: Option<profile::Card>,
     /// The rider's fitness, as far as the server said, and its page.
     pub fitness: fitness::Page,
+    /// What the rider achieves, as far as the server said.
+    pub achievements: achievements::Page,
     /// What all the server's members rode, once asked for (`want_stats`).
     pub stats: Option<rustine_net::api::ServerStats>,
     stats_asked: bool,
@@ -796,6 +803,8 @@ impl Menus {
             // Nor the routes' best times, nor what all rode.
             self.boards.forget();
             self.stats_asked = false;
+            // Nor what the rider achieves.
+            self.achievements.asked = false;
             if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
                 self.fetch_rides(token.clone());
                 // What the ride says of the rider, offered.
@@ -1162,6 +1171,10 @@ impl Menus {
             Reply::Told(Err(e)) => warn!("telemetry: {}", e.message()),
             Reply::Fitness(answer, after_ride) => self.fitness_came(answer, after_ride, config),
             Reply::FitnessSaved(answer) => self.fitness_saved(answer, config),
+            Reply::Achievements(answer) => self.achievements_came(answer),
+            Reply::RiderAchievements(username, answer) => {
+                self.rider_achievements_came(username, answer)
+            }
             Reply::Declined(Ok(())) => {}
             Reply::Declined(Err(e)) => warn!("declined: {}", e.message()),
             Reply::LinkStarted(Ok(start)) => self.settings.open = Some(start.url),
@@ -1234,6 +1247,38 @@ impl Menus {
                 self.ride_from = Screen::Ride;
                 self.screen = Screen::Ride;
                 self.ending = true;
+            }
+            "achievements" => {
+                // Léa, a few reached, the rest on their way.
+                use rustine_net::achievements::{Audience, Got, Key, Mine, Progress};
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                let got = |key, tier| Got { key, tier, at: 1 };
+                let along = |key, value| Progress { key, value };
+                self.achievements.mine = Some(Mine {
+                    got: vec![
+                        got(Key::FirstRide, 1),
+                        got(Key::Kilometres, 2),
+                        got(Key::Century, 1),
+                        got(Key::VerticalKm, 1),
+                        got(Key::Lurenberg, 1),
+                        got(Key::Supporter, 1),
+                    ],
+                    progress: vec![
+                        along(Key::Kilometres, 2140.0),
+                        along(Key::Everest, 6240.0),
+                        along(Key::EverestMonth, 3100.0),
+                        along(Key::Regular, 3.0),
+                        along(Key::Supporter, 14.0),
+                        along(Key::Popular, 21.0),
+                    ],
+                    showcase: vec![Key::Century, Key::Lurenberg],
+                    audience: Audience::Followers,
+                });
+                self.screen = Screen::Achievements;
             }
             "locker" => {
                 self.user = serde_json::from_str(

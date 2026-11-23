@@ -139,7 +139,7 @@ impl Menus {
             Screen::Locker | Screen::Rides | Screen::People | Screen::Profile => {
                 self.switch_tab(Screen::Menu)
             }
-            Screen::Fitness => self.switch_tab(Screen::Profile),
+            Screen::Fitness | Screen::Achievements => self.switch_tab(Screen::Profile),
             Screen::Routes if self.with_account(demo) => self.switch_tab(Screen::Menu),
             Screen::Routes => {
                 if let Some(back) = self.routes_page(demo).back {

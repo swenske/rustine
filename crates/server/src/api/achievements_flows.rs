@@ -1,0 +1,169 @@
+//! What riders achieve, as they and the other members meet it: reached
+//! from their rides, shown on their card, the rest to whom they let.
+
+use axum::http::StatusCode;
+use rustine_net::achievements::{Audience, Choice, Key, Mine, Shown};
+use rustine_net::activity::{NewActivity, Samples, Source};
+use rustine_net::api::{ErrorCode, ServerInfo, Session};
+use serde_json::json;
+
+use super::flows::{code, open_server};
+use crate::testutil::{TestServer, parse};
+
+/// A ride of 100.4 km in three hours, climbing 1 100 m.
+fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
+    let seconds = 10_800u32;
+    let count = seconds as usize;
+    NewActivity {
+        sealed: None,
+        id: format!("{id:032x}"),
+        started_at,
+        utc_offset_s: Some(3600),
+        title: "Le grand tour".to_string(),
+        route: None,
+        country: Some("FR".to_string()),
+        source: Source::Trainer,
+        route_length_m: None,
+        samples: Samples {
+            distance_dm: (0..seconds).map(|k| k * 93).collect(),
+            speed_cms: vec![930; count],
+            power_w: vec![200; count],
+            cadence_rpm: vec![88; count],
+            altitude_dm: (0..seconds)
+                .map(|k| (k * 11_000 / seconds) as i32)
+                .collect(),
+            ..Samples::default()
+        },
+    }
+}
+
+impl TestServer {
+    async fn mine(&self, rider: &Session) -> Mine {
+        let (status, mine) = self
+            .call("GET", "/me/achievements", Some(&rider.token), None)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        parse(mine)
+    }
+
+    async fn shown(&self, viewer: &Session, of: &str) -> Shown {
+        let path = format!("/riders/{of}/achievements");
+        let (status, shown) = self.call("GET", &path, Some(&viewer.token), None).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(shown)
+    }
+}
+
+#[tokio::test]
+async fn a_rider_reaches_shows_and_lets_see_what_they_achieve() {
+    let server = open_server();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).achievements);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+
+    // Nothing before a ride; what there is to reach, but no secret.
+    let none = server.mine(&lea).await;
+    assert!(none.got.is_empty());
+    assert!(none.progress.iter().any(|p| p.key == Key::Kilometres));
+    assert!(!none.progress.iter().any(|p| p.key == Key::Everesting));
+    assert_eq!(none.audience, Audience::Followers);
+
+    // A hundred kilometres, a thousand metres up: four reached at once.
+    let (status, _) = server
+        .call(
+            "POST",
+            "/activities",
+            Some(&lea.token),
+            Some(serde_json::to_value(a_long_climb(1, crate::db::now() - 20_000)).unwrap()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mine = server.mine(&lea).await;
+    let keys: Vec<Key> = mine.got.iter().map(|g| g.key).collect();
+    for key in [
+        Key::FirstRide,
+        Key::Kilometres,
+        Key::Century,
+        Key::VerticalKm,
+    ] {
+        assert!(keys.contains(&key), "{key:?} in {keys:?}");
+    }
+    assert!(!keys.contains(&Key::Everest));
+    let km = mine
+        .progress
+        .iter()
+        .find(|p| p.key == Key::Kilometres)
+        .unwrap();
+    assert!((km.value - 100.4).abs() < 0.2, "{}", km.value);
+
+    // Her card: two of them; what she has not reached, or too many, refused.
+    let choose = |showcase: Vec<Key>, audience: Audience| {
+        let token = lea.token.clone();
+        let server = &server;
+        async move {
+            let choice = serde_json::to_value(Choice { showcase, audience }).unwrap();
+            server
+                .call("PUT", "/me/achievements", Some(&token), Some(choice))
+                .await
+        }
+    };
+    for wrong in [
+        vec![Key::Pioneer],
+        vec![Key::Century, Key::Century],
+        vec![
+            Key::FirstRide,
+            Key::Kilometres,
+            Key::Century,
+            Key::VerticalKm,
+        ],
+    ] {
+        let (status, body) = choose(wrong, Audience::Followers).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(code(body), Some(ErrorCode::InvalidProfile));
+    }
+    let (status, chosen) = choose(vec![Key::Century, Key::VerticalKm], Audience::Followers).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        parse::<Mine>(chosen).showcase,
+        [Key::Century, Key::VerticalKm]
+    );
+
+    // Tom, who does not follow her: her card's, not the rest.
+    let seen = server.shown(&tom, "lea").await;
+    let card: Vec<Key> = seen.showcase.iter().map(|g| g.key).collect();
+    assert_eq!(card, [Key::Century, Key::VerticalKm]);
+    assert_eq!(seen.all, None);
+    // She lets every member see them: all of them.
+    choose(vec![Key::Century], Audience::Everyone).await;
+    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 4);
+    // Back to her followers: Tom follows her, she says yes.
+    choose(vec![Key::Century], Audience::Followers).await;
+    assert_eq!(server.shown(&tom, "lea").await.all, None);
+    server
+        .call(
+            "PUT",
+            "/social/following/lea",
+            Some(&tom.token),
+            Some(json!({})),
+        )
+        .await;
+    server
+        .call(
+            "PUT",
+            "/social/followers/tom",
+            Some(&lea.token),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(server.shown(&tom, "lea").await.all.unwrap().len(), 4);
+
+    // Nobody of that name.
+    let (status, _) = server
+        .call("GET", "/riders/nobody/achievements", Some(&tom.token), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = server.call("GET", "/me/achievements", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

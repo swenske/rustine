@@ -622,6 +622,38 @@ impl Client {
         self.get("/me/fitness", Some(token))
     }
 
+    /// What the rider achieves, measured now.
+    pub fn achievements(&self, token: &str) -> Result<rustine_net::achievements::Mine, ApiError> {
+        self.get("/me/achievements", Some(token))
+    }
+
+    /// What the rider shows on their card, and who sees the rest.
+    pub fn choose_achievements(
+        &self,
+        token: &str,
+        choice: &rustine_net::achievements::Choice,
+    ) -> Result<rustine_net::achievements::Mine, ApiError> {
+        let json = serde_json::to_string(choice).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/achievements"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// Another rider's, as they let them be seen.
+    pub fn rider_achievements(
+        &self,
+        token: &str,
+        username: &str,
+    ) -> Result<rustine_net::achievements::Shown, ApiError> {
+        self.get(&format!("/riders/{username}/achievements"), Some(token))
+    }
+
     /// The rider takes an FTP, a highest heart rate, or both.
     pub fn set_fitness(&self, token: &str, set: &SetFitness) -> Result<Fitness, ApiError> {
         let json = serde_json::to_string(set).map_err(|e| ApiError::Network(e.to_string()))?;

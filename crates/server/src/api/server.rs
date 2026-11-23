@@ -49,6 +49,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         }),
         identity: settings.public_url.is_some(),
         vault: true,
+        achievements: true,
     }))
 }
 

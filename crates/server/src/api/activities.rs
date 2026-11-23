@@ -306,6 +306,10 @@ pub async fn create(
         sealed = kept.sealed,
         "ride kept"
     );
+    // What the ride makes them reach.
+    if let Err(e) = crate::achievements::update(&conn, auth.user.id, db::now()) {
+        tracing::error!("achievements not measured: {e:#}");
+    }
     if goes_on {
         db::queue_export(&conn, kept.id)?;
         kept.strava = db::export_of(&conn, kept.id)?;

@@ -1,0 +1,213 @@
+//! What riders achieve: worked out by the server from what it keeps of
+//! their rides, their bravos, their proposals and their fitness, never
+//! taken from a game; kept with when each was reached, a tier at a time.
+//!
+//! | Method | Path                          | Body       | Answer   |
+//! |--------|-------------------------------|------------|----------|
+//! | GET    | `/me/achievements`            | –          | [`Mine`] |
+//! | PUT    | `/me/achievements`            | [`Choice`] | [`Mine`] |
+//! | GET    | `/riders/{name}/achievements` | –          | [`Shown`]|
+//!
+//! A rider says who sees them ([`Audience`]): their accepted followers
+//! only (at first), or every member; either way, the [`SHOWCASE`] they
+//! choose are on their card for every member. A rider not active, or
+//! unknown, is a 404 as their card is.
+
+use serde::{Deserialize, Serialize};
+
+/// As many as a rider shows on their card.
+pub const SHOWCASE: usize = 3;
+/// The height of Everest, metres.
+pub const EVEREST_M: f64 = 8849.0;
+
+/// What there is to achieve. A key a game does not know is let go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    /// A first ride kept.
+    FirstRide,
+    /// So many kilometres in all.
+    Kilometres,
+    /// A hundred kilometres in a ride.
+    Century,
+    /// A thousand metres climbed in a ride.
+    VerticalKm,
+    /// The height of Everest climbed in all.
+    Everest,
+    /// The height of Everest climbed in a month.
+    EverestMonth,
+    /// The height of Everest climbed in a ride.
+    Everesting,
+    /// The Col du Lurenberg ridden to its top; then under an hour.
+    Lurenberg,
+    /// Every shared route of a country ridden whole; then every one.
+    Explorer,
+    /// The first member to ride a shared route whole.
+    Pioneer,
+    /// A track of theirs made a route.
+    Builder,
+    /// So many weeks in a row with a ride.
+    Regular,
+    /// The FTP test ridden to its end.
+    Test,
+    /// Five minutes at 120 % of the FTP of the day.
+    RedZone,
+    /// An FTP that went up, as the rides said.
+    Rise,
+    /// So many bravos given.
+    Supporter,
+    /// So many bravos received.
+    Popular,
+    /// A first place on a route's board.
+    First,
+    /// What a newer build knows.
+    #[serde(other)]
+    Unknown,
+}
+
+/// What a [`Key`] takes: the values its tiers are reached at, and whether
+/// it is kept secret until it is reached.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Def {
+    pub key: Key,
+    pub tiers: &'static [f64],
+    pub secret: bool,
+}
+
+const fn def(key: Key, tiers: &'static [f64]) -> Def {
+    Def {
+        key,
+        tiers,
+        secret: false,
+    }
+}
+
+/// Everything there is to achieve, in the order a page shows it.
+pub const CATALOGUE: [Def; 18] = [
+    def(Key::FirstRide, &[1.0]),
+    def(Key::Kilometres, &[100.0, 1000.0, 3400.0, 10_000.0]),
+    def(Key::Century, &[100.0]),
+    def(Key::VerticalKm, &[1000.0]),
+    def(Key::Everest, &[EVEREST_M]),
+    def(Key::EverestMonth, &[EVEREST_M]),
+    Def {
+        key: Key::Everesting,
+        tiers: &[EVEREST_M],
+        secret: true,
+    },
+    def(Key::Lurenberg, &[1.0, 2.0]),
+    def(Key::Explorer, &[1.0, 2.0]),
+    def(Key::Pioneer, &[1.0]),
+    def(Key::Builder, &[1.0]),
+    def(Key::Regular, &[4.0, 12.0, 52.0]),
+    def(Key::Test, &[1.0]),
+    def(Key::RedZone, &[1.0]),
+    def(Key::Rise, &[1.0]),
+    def(Key::Supporter, &[10.0, 100.0]),
+    def(Key::Popular, &[50.0]),
+    def(Key::First, &[1.0]),
+];
+
+impl Key {
+    /// What it takes.
+    pub fn def(self) -> Option<Def> {
+        CATALOGUE.iter().copied().find(|def| def.key == self)
+    }
+
+    /// As it goes in a database and in an address.
+    pub fn as_str(self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default()
+    }
+
+    pub fn from_text(text: &str) -> Self {
+        serde_json::from_value(serde_json::Value::String(text.to_string())).unwrap_or(Key::Unknown)
+    }
+}
+
+impl Def {
+    /// The tier a value reaches: 0 for none.
+    pub fn tier(&self, value: f64) -> u8 {
+        self.tiers.iter().filter(|t| value >= **t).count() as u8
+    }
+}
+
+/// Who sees a rider's achievements, but for those on their card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    /// Their accepted followers.
+    #[default]
+    Followers,
+    /// Every member.
+    Everyone,
+}
+
+/// An achievement reached: how far up its tiers (1 the first), and since
+/// when (Unix seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Got {
+    pub key: Key,
+    pub tier: u8,
+    pub at: i64,
+}
+
+/// Where a rider stands on one: the value its tiers are reached at.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    pub key: Key,
+    pub value: f64,
+}
+
+/// What a rider is told of their own.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Mine {
+    pub got: Vec<Got>,
+    pub progress: Vec<Progress>,
+    pub showcase: Vec<Key>,
+    pub audience: Audience,
+}
+
+/// What a rider chooses: those on their card, and who sees the rest.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Choice {
+    pub showcase: Vec<Key>,
+    pub audience: Audience,
+}
+
+/// What another member sees of a rider's: those on their card, and all
+/// of them when the rider lets them.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Shown {
+    pub showcase: Vec<Got>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<Vec<Got>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_a_word_and_tiers_are_counted() {
+        for def in CATALOGUE {
+            assert_eq!(Key::from_text(&def.key.as_str()), def.key);
+            assert!(def.tiers.windows(2).all(|w| w[0] < w[1]), "{:?}", def.key);
+        }
+        assert_eq!(Key::Kilometres.as_str(), "kilometres");
+        assert_eq!(Key::from_text("from_the_future"), Key::Unknown);
+        let km = Key::Kilometres.def().unwrap();
+        assert_eq!((km.tier(99.0), km.tier(100.0), km.tier(5000.0)), (0, 1, 3));
+        // A newer server's: let go, the rest read.
+        let mine: Mine = serde_json::from_str(
+            r#"{"got":[{"key":"century","tier":1,"at":5},{"key":"moon","tier":1,"at":6}],
+                "progress":[],"showcase":["century"],"audience":"everyone"}"#,
+        )
+        .unwrap();
+        assert_eq!(mine.got[0].key, Key::Century);
+        assert_eq!(mine.got[1].key, Key::Unknown);
+        assert_eq!(mine.audience, Audience::Everyone);
+    }
+}

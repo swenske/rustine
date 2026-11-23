@@ -1,0 +1,332 @@
+//! What the rider achieves (`Screen::Achievements`, from the profile, on a
+//! server that says `achievements`; `rustine_net::achievements`): those
+//! reached and how far up, the others and how far along, the three they
+//! put on their card, and who sees the rest. Asked for once a session and
+//! again when a ride reached the server; what came since the player last
+//! looked carries a red dot (`Config::achievements_seen`). Another
+//! rider's, on their card.
+
+use rustine_net::achievements::{Audience, Choice, Got, Key, Mine, SHOWCASE, Shown};
+
+use super::{Menus, Reply, Screen};
+use crate::api::{ApiError, Client};
+use crate::config::Config;
+use crate::i18n::{t, whole};
+use crate::tr;
+
+/// What the page holds.
+#[derive(Debug, Default)]
+pub struct Page {
+    /// What the server said, last.
+    pub mine: Option<Mine>,
+    pub failed: bool,
+    /// Asked for this session, since the last ride kept.
+    pub(super) asked: bool,
+    /// Another rider's, as they let them be seen: by user name.
+    pub of: Option<(String, Shown)>,
+}
+
+impl Menus {
+    /// Whether the server works out what riders achieve.
+    pub fn takes_achievements(&self) -> bool {
+        self.user.is_some() && self.server_info.as_ref().is_some_and(|i| i.achievements)
+    }
+
+    /// Every frame: asked for once a session, and again once a ride was
+    /// kept.
+    pub fn want_achievements(&mut self, token: Option<&str>) {
+        let Some(token) = token.filter(|_| self.takes_achievements()) else {
+            return;
+        };
+        if !self.achievements.asked {
+            self.achievements.asked = true;
+            self.fetch_achievements(token.to_string());
+        }
+    }
+
+    pub fn fetch_achievements(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Achievements(Client::new(&server).achievements(&token)));
+    }
+
+    pub fn open_achievements(&mut self, token: Option<String>) {
+        self.error = None;
+        self.notice = None;
+        self.screen = Screen::Achievements;
+        if let Some(token) = token {
+            self.fetch_achievements(token);
+        }
+    }
+
+    /// What the server said of the rider's.
+    pub(super) fn achievements_came(&mut self, answer: Result<Mine, ApiError>) {
+        match answer {
+            Ok(mine) => {
+                self.achievements.mine = Some(mine);
+                self.achievements.failed = false;
+            }
+            Err(e) => {
+                tracing::warn!("achievements: {}", e.message());
+                self.achievements.failed = self.achievements.mine.is_none();
+            }
+        }
+    }
+
+    /// Whether something was reached since the player last looked.
+    pub fn new_achievements(&self, config: &Config) -> bool {
+        self.achievements
+            .mine
+            .as_ref()
+            .is_some_and(|mine| mine.got.iter().any(|g| g.at > config.achievements_seen))
+    }
+
+    /// What the page shows is seen, every frame it is up: whether that
+    /// changed the configuration.
+    pub fn achievements_seen(&self, config: &mut Config) -> bool {
+        if self.screen != Screen::Achievements {
+            return false;
+        }
+        let latest = self
+            .achievements
+            .mine
+            .as_ref()
+            .and_then(|mine| mine.got.iter().map(|g| g.at).max())
+            .unwrap_or(0);
+        if latest > config.achievements_seen {
+            config.achievements_seen = latest;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// One on the card, or off it: no more than [`SHOWCASE`].
+    pub fn toggle_showcase(&mut self, key: Key, token: Option<String>) {
+        let Some(mine) = &self.achievements.mine else {
+            return;
+        };
+        let mut showcase = mine.showcase.clone();
+        if let Some(at) = showcase.iter().position(|k| *k == key) {
+            showcase.remove(at);
+        } else if showcase.len() < SHOWCASE && mine.got.iter().any(|g| g.key == key) {
+            showcase.push(key);
+        } else {
+            return;
+        }
+        let audience = mine.audience;
+        self.choose_achievements(Choice { showcase, audience }, token);
+    }
+
+    /// Who sees them, but for those on the card.
+    pub fn set_audience(&mut self, audience: Audience, token: Option<String>) {
+        let Some(mine) = &self.achievements.mine else {
+            return;
+        };
+        let showcase = mine.showcase.clone();
+        self.choose_achievements(Choice { showcase, audience }, token);
+    }
+
+    /// The page shows the choice at once; what the server keeps follows.
+    fn choose_achievements(&mut self, choice: Choice, token: Option<String>) {
+        let Some(token) = token else { return };
+        if let Some(mine) = &mut self.achievements.mine {
+            mine.showcase = choice.showcase.clone();
+            mine.audience = choice.audience;
+        }
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::Achievements(Client::new(&server).choose_achievements(&token, &choice))
+        });
+    }
+
+    /// Another rider's, for their card.
+    pub fn fetch_rider_achievements(&mut self, username: String, token: Option<String>) {
+        let Some(token) = token.filter(|_| self.takes_achievements()) else {
+            return;
+        };
+        self.achievements.of = None;
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            let answer = Client::new(&server).rider_achievements(&token, &username);
+            Reply::RiderAchievements(username, answer)
+        });
+    }
+
+    pub(super) fn rider_achievements_came(
+        &mut self,
+        username: String,
+        answer: Result<Shown, ApiError>,
+    ) {
+        match answer {
+            Ok(shown) => self.achievements.of = Some((username, shown)),
+            Err(e) => tracing::warn!("achievements of {username}: {}", e.message()),
+        }
+    }
+}
+
+/// What one is called.
+pub fn name(key: Key) -> &'static str {
+    t(match key {
+        Key::FirstRide => "achievements.first_ride",
+        Key::Kilometres => "achievements.kilometres",
+        Key::Century => "achievements.century",
+        Key::VerticalKm => "achievements.vertical_km",
+        Key::Everest => "achievements.everest",
+        Key::EverestMonth => "achievements.everest_month",
+        Key::Everesting => "achievements.everesting",
+        Key::Lurenberg => "achievements.lurenberg",
+        Key::Explorer => "achievements.explorer",
+        Key::Pioneer => "achievements.pioneer",
+        Key::Builder => "achievements.builder",
+        Key::Regular => "achievements.regular",
+        Key::Test => "achievements.test",
+        Key::RedZone => "achievements.red_zone",
+        Key::Rise => "achievements.rise",
+        Key::Supporter => "achievements.supporter",
+        Key::Popular => "achievements.popular",
+        Key::First => "achievements.first",
+        Key::Unknown => "achievements.secret",
+    })
+}
+
+/// What its tier `tier` (1 the first) takes, in words.
+pub fn takes(key: Key, tier: u8) -> String {
+    let at = key
+        .def()
+        .and_then(|def| def.tiers.get(usize::from(tier.max(1)) - 1).copied())
+        .unwrap_or(0.0);
+    let n = whole(at);
+    let m = whole(rustine_net::achievements::EVEREST_M);
+    match key {
+        Key::FirstRide => t("achievements.first_ride_takes").to_string(),
+        Key::Kilometres => tr!("achievements.kilometres_takes", km = n),
+        Key::Century => tr!("achievements.century_takes", km = n),
+        Key::VerticalKm => tr!("achievements.vertical_km_takes", m = n),
+        Key::Everest => tr!("achievements.everest_takes", m = m),
+        Key::EverestMonth => tr!("achievements.everest_month_takes", m = m),
+        Key::Everesting => tr!("achievements.everesting_takes", m = m),
+        Key::Lurenberg if tier >= 2 => t("achievements.lurenberg_hour").to_string(),
+        Key::Lurenberg => t("achievements.lurenberg_takes").to_string(),
+        Key::Explorer if tier >= 2 => t("achievements.explorer_all").to_string(),
+        Key::Explorer => t("achievements.explorer_takes").to_string(),
+        Key::Pioneer => t("achievements.pioneer_takes").to_string(),
+        Key::Builder => t("achievements.builder_takes").to_string(),
+        Key::Regular => tr!("achievements.regular_takes", n = n),
+        Key::Test => t("achievements.test_takes").to_string(),
+        Key::RedZone => t("achievements.red_zone_takes").to_string(),
+        Key::Rise => t("achievements.rise_takes").to_string(),
+        Key::Supporter => tr!("achievements.supporter_takes", n = n),
+        Key::Popular => tr!("achievements.popular_takes", n = n),
+        Key::First => t("achievements.first_takes").to_string(),
+        Key::Unknown => t("achievements.secret_takes").to_string(),
+    }
+}
+
+/// How far along the next tier one is, when it is counted (kilometres,
+/// metres, weeks, bravos): `now / of`.
+pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
+    let counted = matches!(
+        key,
+        Key::Kilometres
+            | Key::Everest
+            | Key::EverestMonth
+            | Key::Regular
+            | Key::Supporter
+            | Key::Popular
+    );
+    let of = key
+        .def()?
+        .tiers
+        .get(usize::from(next_tier.max(1)) - 1)
+        .copied()?;
+    counted.then(|| {
+        tr!(
+            "achievements.progress",
+            now = whole(value.min(of).floor()),
+            of = whole(of)
+        )
+    })
+}
+
+/// What a page shows of one: reached (how far up), or not yet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown1 {
+    pub key: Key,
+    pub got: Option<Got>,
+    /// Its tiers.
+    pub tiers: u8,
+    /// Kept secret, not reached yet.
+    pub secret: bool,
+}
+
+/// Every one there is, in the catalogue's order, as the rider stands.
+pub fn all(mine: &Mine) -> Vec<Shown1> {
+    rustine_net::achievements::CATALOGUE
+        .iter()
+        .map(|def| {
+            let got = mine.got.iter().find(|g| g.key == def.key).copied();
+            Shown1 {
+                key: def.key,
+                got,
+                tiers: def.tiers.len() as u8,
+                secret: def.secret && got.is_none(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustine_net::achievements::Progress;
+
+    #[test]
+    fn what_each_takes_is_worded_and_counted() {
+        // Tests read French.
+        assert_eq!(takes(Key::Kilometres, 2), "1\u{a0}000 km en tout.");
+        assert_eq!(
+            progress(Key::Kilometres, 6240.7, 4).as_deref(),
+            Some("6\u{a0}240 / 10\u{a0}000")
+        );
+        assert_eq!(progress(Key::Century, 50.0, 1), None, "reached or not");
+        let mine = Mine {
+            got: vec![Got {
+                key: Key::Century,
+                tier: 1,
+                at: 10,
+            }],
+            progress: vec![Progress {
+                key: Key::Kilometres,
+                value: 120.0,
+            }],
+            ..Mine::default()
+        };
+        let shown = all(&mine);
+        assert_eq!(shown.len(), rustine_net::achievements::CATALOGUE.len());
+        assert!(
+            shown
+                .iter()
+                .any(|s| s.key == Key::Century && s.got.is_some())
+        );
+        assert!(shown.iter().any(|s| s.key == Key::Everesting && s.secret));
+    }
+
+    #[test]
+    fn what_came_since_the_player_looked_is_new_once() {
+        let mut menus = Menus::default();
+        let mut config = Config::default();
+        menus.screen = Screen::Achievements;
+        menus.achievements.mine = Some(Mine {
+            got: vec![Got {
+                key: Key::FirstRide,
+                tier: 1,
+                at: 100,
+            }],
+            ..Mine::default()
+        });
+        assert!(menus.new_achievements(&config));
+        assert!(menus.achievements_seen(&mut config));
+        assert!(!menus.new_achievements(&config));
+        assert!(!menus.achievements_seen(&mut config), "nothing changed");
+    }
+}

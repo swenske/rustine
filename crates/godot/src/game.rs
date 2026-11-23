@@ -829,6 +829,11 @@ impl INode3D for RustineGame {
         );
         self.menus.want_proposals(self.config.token.as_deref());
         self.menus.want_stats(self.config.token.as_deref());
+        self.menus.want_achievements(self.config.token.as_deref());
+        // What the achievements' page shows is seen.
+        if self.menus.achievements_seen(&mut self.config) {
+            let _ = self.config.save();
+        }
         self.menus.want_avatars(self.config.token.as_deref());
 
         // `--preview ride`: from the menu straight to the track, or to
@@ -2379,6 +2384,11 @@ impl RustineGame {
             Action::OpenProfile => self.menus.open_profile(),
             Action::SaveProfile => self.menus.save_profile(&self.config),
             Action::OpenFitness => self.menus.open_fitness(self.config.token.clone()),
+            Action::OpenAchievements => self.menus.open_achievements(self.config.token.clone()),
+            Action::Showcase(key) => self.menus.toggle_showcase(key, self.config.token.clone()),
+            Action::Audience(audience) => {
+                self.menus.set_audience(audience, self.config.token.clone())
+            }
             Action::Ftp(watts) => self.menus.type_ftp(watts),
             Action::MaxHeart(bpm) => self.menus.type_max_heart(bpm),
             Action::BirthYear(year) => self.menus.fitness.birth_year = year,
@@ -2427,6 +2437,8 @@ impl RustineGame {
             }
             Action::Card(username) => {
                 let token = self.config.token.clone();
+                self.menus
+                    .fetch_rider_achievements(username.clone(), token.clone());
                 self.menus.open_card(username, token);
             }
             Action::CloseCard => self.menus.close_card(),

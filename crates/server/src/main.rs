@@ -1,6 +1,7 @@
 //! `rustine-server`: accounts, the website and downloads today; rides with
 //! friends and federation later.
 
+mod achievements;
 mod api;
 mod app;
 mod auth;

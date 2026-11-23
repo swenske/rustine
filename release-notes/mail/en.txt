@@ -1,6 +1,2 @@
-🗺️ On climbs longer than 3 km, a col milestone every kilometre, as in the Alps and the Vosges: the col's name, the distance to the summit, the gradient of the coming kilometre and the altitude. The Col du Lurenberg has twenty-five.
-🗺️ While a route loads, beside its poster, what it holds: its houses and trees, its col, its bridges and tunnels, its tracks, its cycle routes, its wash houses and wayside crosses, where to stop for a coffee.
-🚴 The game has sound: the tyres on asphalt, stones or earth, the freewheel that ticks as soon as you stop pedalling, the chain as you pedal.
-🚴 And the world around: the rain, the thunder rumbling after the flash, the later the farther the lightning struck, the air of the place, and the echo in tunnels.
-⚙️ A Sound tab in the settings: the main volume, the bike's and the world's, or no sound at all.
-🔧 Fixed: a shared route's poster also shows when you have your own copy of it in your routes folder.
+🏆 Achievements, from your profile: your kilometres, Everest in climbing, the Col du Lurenberg, weeks in a row, the red zone, bravos, a first place… Each has its tiers, and everything you have already ridden counts.
+👥 Put three on your card: every member sees them. The others are your choice: your followers only, or every member.

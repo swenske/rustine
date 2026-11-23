@@ -134,6 +134,9 @@ pub struct ServerInfo {
     /// Whether it keeps players' vaults (`/me/vault`, `crate::vault`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub vault: bool,
+    /// Whether it works out what riders achieve (`crate::achievements`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub achievements: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

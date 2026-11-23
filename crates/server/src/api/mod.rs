@@ -2,6 +2,9 @@
 //! under `rustine_net::api::PREFIX`.
 
 mod account;
+mod achievements;
+#[cfg(test)]
+mod achievements_flows;
 mod activities;
 mod admin;
 #[cfg(test)]
@@ -119,6 +122,11 @@ pub fn router() -> Router<AppState> {
         .route("/me/vault/items", get(vault::items))
         .route("/me/vault/items/{kind}", put(vault::put_item))
         .route("/me/fitness", get(fitness::get).put(fitness::set))
+        .route(
+            "/me/achievements",
+            get(achievements::mine).put(achievements::choose),
+        )
+        .route("/riders/{name}/achievements", get(achievements::rider))
         .route("/me/fitness/decline", post(fitness::decline))
         .route(
             "/me/avatar",

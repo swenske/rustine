@@ -441,6 +441,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`fitness_declined`); with the year they were born and their sex (on
   their profile), all for them alone (whole journeys in
   `api/fitness_flows.rs`).
+  `achievements.rs` works out what riders achieve
+  (`rustine_net::achievements`: a catalogue of keys and their tiers, a
+  secret one kept so until reached) from what the server keeps (what
+  rides add up to, their bests against the FTP of their day, the
+  boards, bravos, proposals, fitness marks), never from what a game
+  says; a tier kept with when it was first reached, never lost;
+  measured again when a ride comes, when a rider or another member
+  looks, and every hour. Each rider says who sees theirs
+  (`users.achievements_audience`: their accepted followers at first, or
+  every member) and puts three on their card (`users.showcase`), which
+  every member sees either way (`api/achievements.rs`; whole journeys in
+  `api/achievements_flows.rs`).
   `api/routes.rs` shares routes with the members
   (`rustine_net::routes`): an administrator sends a route file from the
   website's admin page, the server reads it as the game does
@@ -525,6 +537,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   from their name in the Community and the best times. The pictures of
   the riders a page shows are asked for once a session each, drawn round
   (else their initial on a colour of their own, `screens/avatar.rs`).
+  `menus/achievements.rs` is what the rider achieves
+  (`Screen::Achievements`, from the profile, on a server that says
+  `achievements`; `crates/godot`'s `screens/achievements.rs`): a badge
+  each, a hexagon in the colour of its group once reached (its tier
+  under it), grey with how far along before; who sees them; three to
+  put on the card, which shows them to the other members. Asked for once
+  a session and again when a ride reached the server; what was reached
+  since the player last looked carries a red dot
+  (`Config::achievements_seen`). `--preview achievements` shows it.
   `menus/fitness.rs` is the rider's fitness (`Screen::Fitness`, from the
   profile, on a server that says `fitness`): their FTP and highest heart
   rate, typed or taken from what their rides of 90 days say (or, for the
