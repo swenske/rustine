@@ -393,6 +393,27 @@ impl FlatMesh {
         out
     }
 
+    /// A copy of the triangles of a colour among `colors` that stand
+    /// upright (a wall's, not a roof's), in their colours, a little in
+    /// front of them: stained glass, lit.
+    pub fn upright_of(&self, colors: &[[f32; 4]]) -> FlatMesh {
+        let mut out = FlatMesh::new();
+        for k in (0..self.positions.len()).step_by(3) {
+            let normal = Vec3::from_array(self.normals[k]);
+            if !colors.contains(&self.colors[k]) || normal.y.abs() > 0.3 {
+                continue;
+            }
+            let lift = normal * 0.02;
+            for corner in k..k + 3 {
+                let at = Vec3::from_array(self.positions[corner]) + lift;
+                out.positions.push(at.to_array());
+                out.normals.push(self.normals[corner]);
+                out.colors.push(self.colors[corner]);
+            }
+        }
+        out
+    }
+
     /// Adds all of another mesh to this one.
     pub fn append(&mut self, mut other: FlatMesh) {
         self.positions.append(&mut other.positions);

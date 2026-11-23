@@ -157,6 +157,28 @@ pub fn glowing(albedo: [f32; 4], glow: [f32; 3]) -> (Gd<StandardMaterial3D>, f32
     (material, strongest)
 }
 
+/// How much brighter than their colours stained glass and clock faces
+/// lit from behind are, before the camera's dimming.
+const BACKLIT: f32 = 4.0;
+
+/// What is lit from behind in its own colours, its corners' (stained
+/// glass, a clock's face): under no light, in the haze; as strong as
+/// [`backlit_at`] says.
+pub fn backlit() -> Gd<StandardMaterial3D> {
+    let mut material = StandardMaterial3D::new_gd();
+    material.set_shading_mode(godot::classes::base_material_3d::ShadingMode::UNSHADED);
+    material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material
+}
+
+/// Brings what is lit from behind to its strength, `by` the painted
+/// colours' dimming (`light::painted_dim`).
+pub fn backlit_at(material: &mut Gd<StandardMaterial3D>, by: f32) {
+    let k = BACKLIT * by;
+    material.set_albedo(godot::builtin::Color::from_rgba(k, k, k, 1.0));
+}
+
 /// A glowing material as strong as the Bevy game's, `by` the painted
 /// colours' dimming (`light::painted_dim`).
 pub fn glow_at(material: &mut Gd<StandardMaterial3D>, strongest: f32, by: f32) {

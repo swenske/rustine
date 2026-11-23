@@ -111,7 +111,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Spain the street goes through a tunnel under it): the route goes under
   it the same way, the railway on a deck (`build(embankment_=True)`). Every
   cell of water lies level, the bank sloping down to it; water that flows
-  (a river, a canal) has the tint 1, a lake, a pond or the sea 0. A
+  (a river, a canal) has the tint 1, a lake, a pond or the sea 0 (a
+  game draws a stream's line only where it is no water). A
   bathing place (the BD TOPO's `Baignade surveillée`, often a square of
   a few metres around a point: then what lies within 22 m of it) is a
   beach where it is not water; in Spain OpenStreetMap's beaches. The
@@ -228,7 +229,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a low one of a floor, lower and shorter windows),
   windows of its era, and a chimney if it is old. A building
   nothing is known of is drawn as it always was. A church's or a
-  chapel's windows are lancets of stained glass (`stained_glass`).
+  chapel's windows are lancets of stained glass (`stained_glass`), one in
+  every bay between its buttresses and on every side of its apse, lit
+  from behind at night in their colours (`World::stained`, crates/godot's
+  `mesh::backlit`); a steeple (`steeple.rs`) rises above its nave, a
+  clock on each face of its tower (their hands at the world's hour,
+  drawn again once a minute, crates/godot's `clocks.rs`; their faces lit
+  at night) and an iron cross on its spire.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). What the menus show of a route is its
   `Overview` (`Route::overview` reads the road and passes the rest over:

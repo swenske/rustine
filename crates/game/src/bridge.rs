@@ -1050,13 +1050,25 @@ mod tests {
             let at = on_the_bridge(&route);
             (route.line[at[0]], route.line[at[at.len() - 1]])
         };
+        // Its line where it is a stream, its water where it is as wide as
+        // water.
         let water = rgb(0x5b90b4);
-        let under = drawn.faces().any(|(corners, color)| {
-            same(color, water)
-                && corners
+        let as_water = route.grid.cover_at(RIVER_X, 0.0) == Some(rustine_world::Cover::Water);
+        let under = if as_water {
+            let (_, water) = crate::route::terrain_parts(&route, false, Default::default());
+            water.faces().any(|(corners, _)| {
+                corners
                     .iter()
-                    .all(|p| (p.x - RIVER_X).abs() < 3.0 && p.z.abs() < 2.0)
-        });
+                    .all(|p| (p.x - RIVER_X).abs() < 12.0 && p.z.abs() < 12.0)
+            })
+        } else {
+            drawn.faces().any(|(corners, color)| {
+                same(color, water)
+                    && corners
+                        .iter()
+                        .all(|p| (p.x - RIVER_X).abs() < 3.0 && p.z.abs() < 2.0)
+            })
+        };
         assert!(under, "no river under the bridge");
         let footbridge = drawn.faces().filter(|(corners, color)| {
             same(*color, rgb(PARAPET)) && corners.iter().all(|p| (p.z - 60.0).abs() < 2.0)

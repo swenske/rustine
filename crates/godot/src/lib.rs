@@ -10,6 +10,7 @@
 //! "The Bevy game", in what is said here, is the game up to 0.26, which
 //! this one replaced and whose look it took (tag `v0.26.0`, `crates/client`).
 
+mod clocks;
 mod company;
 mod convert;
 mod course;

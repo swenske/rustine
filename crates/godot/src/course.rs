@@ -15,6 +15,7 @@ use rustine_game::traffic::{Car, Network};
 use rustine_world::Route;
 use tracing::info;
 
+use crate::clocks::Clocks;
 use crate::lap_board::BoardView;
 use crate::life::{Life, Models};
 use crate::rotors::Rotors;
@@ -36,6 +37,8 @@ pub struct Course {
     pub board: Option<BoardView>,
     /// The rotors of its wind turbines.
     pub rotors: Rotors,
+    /// The hands of its steeples' clocks.
+    pub clocks: Clocks,
 }
 
 impl Course {
@@ -111,6 +114,8 @@ impl Placing {
         }
         let rotors = Rotors::of(&self.route, material);
         root.add_child(&rotors.root);
+        let clocks = Clocks::of(&self.route, material);
+        root.add_child(&clocks.node);
         Course {
             route: self.route,
             root,
@@ -121,6 +126,7 @@ impl Placing {
             smoke,
             board,
             rotors,
+            clocks,
         }
     }
 }

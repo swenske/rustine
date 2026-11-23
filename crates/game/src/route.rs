@@ -2754,6 +2754,11 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                 if stream && !bridged && road.covers(middle, half) {
                     continue;
                 }
+                // A river wide enough to be water is drawn as water: its
+                // line on the map is not drawn over it.
+                if stream && g.cover_at(middle.x, middle.y) == Some(Cover::Water) {
+                    continue;
+                }
                 m.quad_facing(pair[0].0, pair[0].1, pair[1].1, pair[1].0, Vec3::Y, color);
                 if stream {
                     continue;
@@ -3243,6 +3248,12 @@ pub fn face(m: &mut FlatMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3, inside: Vec3, 
 
 /// The colour of a window's glass: what a lit window is told by.
 pub const GLASS: u32 = 0x3f4c5a;
+/// The colours of a church's stained glass: what lit stained glass is
+/// told by.
+pub const STAINED: [u32; 6] = [0x2c4a9e, 0x9e2236, 0xd4a12e, 0x2d7a4c, 0x5a3787, 0x4f86cf];
+/// How long a church's wall is at least to have a lancet: a bay between
+/// two buttresses.
+const LANCET_BAY_M: f32 = 1.8;
 
 /// The windows, shutters and door of a wall from `from` to `to` (at the
 /// foot of the wall), `tall` high, seen from the side `out` points to.
@@ -3310,7 +3321,13 @@ pub fn openings_in(
             _ => (3.3, 1.0, 1.25, 2.8),
         }
     };
-    let columns = (length / spacing).floor() as u32;
+    // A church has a lancet in every bay between its buttresses, and on
+    // every side of its apse.
+    let columns = if church && length >= LANCET_BAY_M {
+        ((length / spacing).floor() as u32).max(1)
+    } else {
+        (length / spacing).floor() as u32
+    };
     let mut storeys = ((tall - 0.6) / storey).floor().clamp(1.0, 4.0) as u32;
     let mut storey = storey;
     // As many rows as the house has floors, if they fit.
@@ -3491,7 +3508,6 @@ pub fn stained_glass(
     height: f32,
     n: u32,
 ) {
-    const PIECES: [u32; 6] = [0x2c4a9e, 0x9e2236, 0xd4a12e, 0x2d7a4c, 0x5a3787, 0x4f86cf];
     let (stone, lead) = (rgb(0xcbbf9f), rgb(0x2a2724));
     let point = width * 0.6;
     let quad = |m: &mut FlatMesh, x0: f32, x1: f32, y0: f32, y1: f32, off: f32, color| {
@@ -3527,7 +3543,7 @@ pub fn stained_glass(
     let rows = (height / 0.4).round().max(3.0) as u32;
     let (wide, high) = (width / 3.0, height / rows as f32);
     let gap = 0.025;
-    let color = |i: u32, j: u32| rgb(PIECES[(chance(n + i * 7 + j * 13, 17) * 6.0) as usize % 6]);
+    let color = |i: u32, j: u32| rgb(STAINED[(chance(n + i * 7 + j * 13, 17) * 6.0) as usize % 6]);
     for j in 0..rows {
         for i in 0..3 {
             let (x0, y0) = (-half + i as f32 * wide, j as f32 * high);
@@ -4901,23 +4917,7 @@ pub fn landmarks(route: &Route) -> FlatMesh {
                     brighten(concrete, 0.95),
                 );
             }
-            "steeple" => {
-                let tower = h * 0.55;
-                m.cuboid(
-                    foot + Vec3::Y * tower / 2.0,
-                    Vec3::new(2.6, tower / 2.0, 2.6),
-                    Quat::IDENTITY,
-                    stone,
-                );
-                m.cone(
-                    foot + Vec3::Y * tower,
-                    3.4,
-                    h - tower,
-                    4,
-                    std::f32::consts::FRAC_PI_4,
-                    slate,
-                );
-            }
+            crate::steeple::KIND => crate::steeple::steeple(&mut m, foot, h, stone, slate),
             "cross" => {
                 let stone = rgb(0xc9c2b2);
                 m.cuboid(
@@ -5024,6 +5024,9 @@ pub struct World {
     /// evening, those lit later, and the street lamps' heads, each with
     /// the darkness it lights up from (`daylight::Lamp`).
     pub glowing: Vec<(FlatMesh, f32)>,
+    /// What is lit from behind in its own colours, by squares, from the
+    /// evening: the churches' stained glass and the steeples' clocks.
+    pub stained: Vec<FlatMesh>,
     /// Where the night's lights go (`night.rs`).
     pub nightscape: Nightscape,
     /// The tops of the chimneys, which smoke now and then (`smoke.rs`).
@@ -5058,6 +5061,9 @@ impl World {
             )
         };
         let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
+        let landmarks = landmarks(route);
+        let mut stained = houses.upright_of(&STAINED.map(rgb));
+        stained.append(landmarks.upright_of(&[rgb(crate::steeple::DIAL)]));
         let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
         let (lamp_posts, lamp_heads, mut lamp_lights) = street_lamps(route);
         // Where their light falls, at night.
@@ -5094,7 +5100,7 @@ impl World {
             ("fallen leaves", fallen_leaves(route, look)),
             ("boulders and trunks", undergrowth.large),
             ("undergrowth", undergrowth.small),
-            ("landmarks", landmarks(route)),
+            ("landmarks", landmarks),
             ("lamps", lamp_posts),
             ("life", crate::life::still(route)),
             ("points of interest", crate::poi::place(route).still),
@@ -5119,6 +5125,7 @@ impl World {
             tiles: whole.tiles(TILE_M),
             water: water.tiles(TILE_M),
             glowing,
+            stained: stained.tiles(TILE_M),
             nightscape: Nightscape {
                 lamps: lamp_lights,
                 windows: window_lights,
@@ -5531,6 +5538,19 @@ pub mod tests {
         )];
         route.line.iter_mut().for_each(|p| p[1] -= 400.0);
         assert_eq!(buildings(&route).triangle_count(), 4 * 2 + 2 * 2 + 2);
+    }
+
+    #[test]
+    fn a_river_wide_enough_to_be_water_is_not_drawn_over_it() {
+        let (nx, nz) = MADE_UP;
+        let streams = |cover: u8| {
+            let mut route = made_up_on("", &vec![cover; nx * nz], &vec![0u8; nx * nz]);
+            route.ways.retain(|way| way.kind == Way::STREAM);
+            ways(&route).triangle_count()
+        };
+        // Over grass its line is drawn; over water (4) it is the water.
+        assert!(streams(0) > 10);
+        assert_eq!(streams(4), 0);
     }
 
     #[test]
