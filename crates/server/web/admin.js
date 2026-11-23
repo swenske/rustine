@@ -389,6 +389,69 @@ async function sendRoute(file, proposal) {
   return response.status >= 400 ? refusal({ status: response.status, body }) : null;
 }
 
+// Sends a route its poster in a language: a WebP picture. Says why not
+// when it is refused.
+async function sendPoster(route, lang, file) {
+  const response = await fetch(`/api/v1/admin/routes/${route.id}/poster?lang=${lang}`, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Accept-Language": LANG, "Content-Type": "image/webp" },
+    body: file,
+  });
+  if (response.status < 400) return null;
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    // Not JSON: the refusal says so in general terms.
+  }
+  return refusal({ status: response.status, body });
+}
+
+// The route and the language a poster's file is named for:
+// `Chaussée Jules-César.fr.webp`, as the route is named.
+function posterOf(name, routes) {
+  const found = /^(.+)\.(fr|en|de)\.webp$/i.exec(name.normalize("NFC"));
+  if (!found) return { problem: "admin.poster_badname" };
+  const wanted = found[1].trim().toLowerCase();
+  const route = routes.find((route) => route.name.normalize("NFC").trim().toLowerCase() === wanted);
+  return route ? { route, lang: found[2].toLowerCase() } : { problem: "admin.poster_unknown" };
+}
+
+// Sends the posters chosen, each to the route its file is named for, a
+// line each saying how it went.
+onSubmit(document.getElementById("posters-form"), async (form) => {
+  const files = form.getAll("poster").filter((file) => file && file.size);
+  if (!files.length) return t("admin.posters_choose");
+  const listed = await api("GET", "/routes");
+  if (listed.status !== 200) return refusal(listed);
+  const progress = document.getElementById("posters-progress");
+  progress.replaceChildren();
+  progress.hidden = false;
+  let refused = 0;
+  for (const file of files) {
+    const line = element("li", null, t("admin.poster_sending", { name: file.name }));
+    progress.append(line);
+    const meant = posterOf(file.name, listed.body);
+    let problem = meant.problem ? t(meant.problem) : null;
+    if (!problem) {
+      try {
+        problem = await sendPoster(meant.route, meant.lang, file);
+      } catch {
+        problem = t("no_answer");
+      }
+    }
+    if (problem) refused += 1;
+    line.textContent = problem
+      ? t("admin.route_refused", { name: file.name, problem })
+      : t("admin.poster_sent", { name: file.name, lang: meant.lang.toUpperCase(), route: meant.route.name });
+  }
+  await routes();
+  if (refused) return t("admin.posters_refused", { n: refused, count: files.length });
+  document.getElementById("posters-form").reset();
+  return null;
+});
+
 // Sends the route files chosen, one after the other, a line each saying
 // how it went.
 onSubmit(document.getElementById("route-form"), async (form) => {

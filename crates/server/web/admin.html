@@ -97,6 +97,14 @@
             <p class="error" hidden></p>
             <p><button class="button" type="submit">{{admin.route_send}}</button></p>
           </form>
+          <form id="posters-form">
+            <label>{{admin.posters_file}}
+              <input name="poster" type="file" accept="image/webp" multiple required>
+            </label>
+            <ul class="note" id="posters-progress" hidden></ul>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{admin.posters_send}}</button></p>
+          </form>
         </section>
 
         <section class="pane" id="directory" hidden>
