@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.61.0...v0.62.0) (2026-11-23)
+
+### Features
+
+* achievements, reached from the rides, shown on the riders' cards ([f8549a9](https://gitlab.sw-servers.net/swenske/rustine/commit/f8549a998d1038a8d3b0c84d517573f7a04acdd5))
+* Le Lac d'Annecy, N° 14 of the routes of Rustine, on the website ([018a2ae](https://gitlab.sw-servers.net/swenske/rustine/commit/018a2ae698fb50537833c746ad508210f98e33c1))
+
 ## [0.61.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.60.0...v0.61.0) (2026-11-23)
 
 ### Features
