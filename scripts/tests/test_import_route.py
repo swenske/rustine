@@ -282,7 +282,8 @@ class TheImporter(unittest.TestCase):
         pois = self.route["pois"]
         self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "bus_stop", "cafe", "calvary", "col", "cycle_route",
                                                                  "hydrant", "lavoir", "marker", "memorial", "picnic", "post_box", "restaurant",
-                                                                 "shop", "statue", "town", "town_end", "townhall", "transformer", "water"])
+                                                                 "river", "shop", "statue", "street", "town", "town_end", "townhall",
+                                                                 "transformer", "water"])
         # The bench out in the fields is too far to be seen; a post box among the shops is nothing to draw (those
         # of `osm-markings.json` are).
         self.assertEqual(sum(1 for poi in pois if poi["kind"] == "bench"), 1)
@@ -339,6 +340,21 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(set(things), {"bus_stop", "hydrant", "post_box"})
         self.assertEqual((things["bus_stop"].get("name"), things["bus_stop"].get("number")), ("Mairie", 1))
         self.assertIn("© OpenStreetMap (ODbL)", self.route["sources"])
+
+    def test_a_river_a_street_and_a_ruin_say_what_they_are(self):
+        line = [p[:2] for p in self.route["line"]]
+        pois = self.route["pois"]
+        # The river's name on its sign before the bridge, on the right; the side street's at its corner, not the
+        # village's own street.
+        rivers = [poi for poi in pois if poi["kind"] == "river"]
+        self.assertEqual([poi["name"] for poi in rivers], ["Le Ru"])
+        self.assertLess(rivers[0]["x"], village.RAVINE_X, "before the bridge, going east")
+        self.assertLess(off(line, rivers[0]["x"], rivers[0]["z"]), 6.0)
+        streets = [poi for poi in pois if poi["kind"] == "street"]
+        self.assertEqual([poi["name"] for poi in streets], ["Rue de l'Église"])
+        self.assertLess(abs(streets[0]["x"] - (-40)), 3.0)
+        # The ruin's walls, said to be.
+        self.assertEqual(sum(1 for wall in self.route["walls"] if wall.get("ruin")), 1)
 
     def test_a_village_has_its_signs_where_the_road_comes_in_and_leaves(self):
         # The village bears its commune's name: its sign where the road comes into it, barred where it leaves.
@@ -405,8 +421,8 @@ class TheImporter(unittest.TestCase):
     def test_pools_and_walls(self):
         self.assertEqual(len(self.route["pools"]), 2)
         walls = self.route["walls"]
-        # The bridge's parapet is not a wall; the wall across the single lane is cut where the road is.
-        self.assertEqual(len(walls), 4)
+        # The bridge's parapet is not a wall; the wall across the single lane is cut where the road is; the ruin's.
+        self.assertEqual(len(walls), 5)
         self.assertEqual(sum(1 for wall in walls if wall.get("retaining")), 1)
         line = [p[:2] for p in self.route["line"]]
         for wall in walls:

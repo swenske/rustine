@@ -391,6 +391,72 @@ pub fn bus_stop(
     out
 }
 
+/// How wide a plate or a sign is for a name, metres: so much a letter,
+/// within bounds.
+fn wide_for(name: &str, per_letter: f32, bounds: (f32, f32)) -> f32 {
+    (0.2 + name.chars().count() as f32 * per_letter).clamp(bounds.0, bounds.1)
+}
+
+/// How wide a street's plate is for its name, metres.
+pub fn street_plate_wide(name: &str) -> f32 {
+    wide_for(name, 0.055, (0.5, 1.4))
+}
+
+/// A street's name on its plate at its corner, as France's villages have
+/// them: white on blue, a white border, on a post as high as a wall's
+/// plate would be. Its face (+z) to the road.
+pub fn street_plate(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lettering> {
+    let wide = street_plate_wide(name);
+    let (high, up) = (0.24, 2.3);
+    let mut p = pen(m, at, turn);
+    p.block(
+        Vec3::new(0.0, (up - 0.3) / 2.0, -0.03),
+        Vec3::new(0.03, (up + 0.3) / 2.0, 0.03),
+        rgb(POST),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.0),
+        Vec3::new(wide / 2.0, high / 2.0, 0.008),
+        rgb(WHITE),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.006),
+        Vec3::new(wide / 2.0 - 0.02, high / 2.0 - 0.02, 0.004),
+        rgb(0x1f4e9c),
+    );
+    vec![words(
+        at,
+        turn,
+        name.to_string(),
+        up,
+        wide - 0.08,
+        0.1,
+        WHITE,
+    )]
+}
+
+/// How wide a river's sign is for its name, metres.
+pub fn river_sign_wide(name: &str) -> f32 {
+    wide_for(name, 0.12, (0.8, 2.6))
+}
+
+/// A stream's or a river's name on its sign before the bridge, as France
+/// has them: white on blue, on a post by the road.
+pub fn river_sign(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lettering> {
+    let wide = river_sign_wide(name);
+    let (high, up) = (0.4, 1.9);
+    board(m, at, turn, wide, high, up, 0x1f4e9c);
+    vec![words(
+        at,
+        turn,
+        name.to_string(),
+        up,
+        wide - 0.15,
+        0.2,
+        WHITE,
+    )]
+}
+
 /// How wide a town's sign is for its name, metres.
 pub fn town_sign_wide(name: &str) -> f32 {
     (0.5 + name.chars().count() as f32 * 0.16).clamp(1.1, 2.8)

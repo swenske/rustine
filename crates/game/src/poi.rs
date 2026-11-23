@@ -699,6 +699,7 @@ fn room_of(kind: PoiKind) -> f32 {
         PoiKind::BusStop => 1.6,
         PoiKind::Hydrant => 0.35,
         PoiKind::PostBox => 0.4,
+        PoiKind::Street => 0.35,
         _ => 0.0,
     }
 }
@@ -807,6 +808,9 @@ fn poi_sign(
         PoiKind::CycleRoute => (0.35, &|m, foot, turn| {
             heritage::cycle_sign(m, foot, turn, name)
         }),
+        PoiKind::River => (heritage::river_sign_wide(name) / 2.0, &|m, foot, turn| {
+            heritage::river_sign(m, foot, turn, name)
+        }),
         PoiKind::Town | PoiKind::TownEnd => {
             (heritage::town_sign_wide(name) / 2.0, &|m, foot, turn| {
                 heritage::town_sign(m, foot, turn, name, poi.kind == PoiKind::TownEnd)
@@ -817,7 +821,8 @@ fn poi_sign(
     let sign = Sign {
         at: Vec2::new(poi.x, poi.z),
         half,
-        keep_off: 8,
+        // A river's sign stands just before its bridge.
+        keep_off: if poi.kind == PoiKind::River { 1 } else { 8 },
         shifts: &AROUND,
         draw,
     };
@@ -1120,6 +1125,11 @@ pub fn place(route: &Route) -> Placed {
             PoiKind::Transformer => heritage::transformer(&mut placed.still, at, turn + PI, k),
             PoiKind::Hydrant => heritage::hydrant(&mut placed.still, at, turn + PI),
             PoiKind::PostBox => heritage::post_box(&mut placed.still, at, turn + PI),
+            PoiKind::Street => {
+                let name = poi.name.as_deref().unwrap_or_default();
+                let words = heritage::street_plate(&mut placed.still, at, turn + PI, name);
+                placed.letterings.extend(words);
+            }
             PoiKind::BusStop => {
                 let words = heritage::bus_stop(
                     &mut placed.still,
@@ -1156,8 +1166,9 @@ mod tests {
         // route's sign.
         // And the ravine's bridge, its sign before it; the village's sign
         // where the road comes into it, barred where it leaves; its bus
-        // stop, its fire hydrant and its post box.
-        assert_eq!(placed.counts[0], 17);
+        // stop, its fire hydrant and its post box; the river's name before
+        // the bridge, the side street's on its plate.
+        assert_eq!(placed.counts[0], 19);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 5);
@@ -1257,15 +1268,16 @@ mod tests {
     fn the_signs_by_the_road_say_their_words_to_whoever_comes() {
         let route = village();
         let placed = place(&route);
-        // The bus stop's board says so, and the stop's name, to the road.
-        let stop = ["BUS", "Mairie"];
+        // The bus stop's board says so, and the stop's name, to the road;
+        // so does the side street's plate.
+        let stop = ["BUS", "Mairie", "Rue de l'Église"];
         assert_eq!(
             placed
                 .letterings
                 .iter()
                 .filter(|l| stop.contains(&l.text.as_str()))
                 .count(),
-            2
+            3
         );
         let signs = || {
             placed
@@ -1283,6 +1295,7 @@ mod tests {
                 "Altitude 48 m",
                 "Col des Essais",
                 "D 914",
+                "Le Ru",
                 "Pont du Ru",
                 "V16",
                 "VILLENEUVE-LES-ESSAIS",

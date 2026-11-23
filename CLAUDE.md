@@ -159,7 +159,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   kilometre markers of the route's road. Where the route comes into a
   town or a village of the BD TOPO that bears its commune's name, and
   where it leaves it, its sign by the road (`town`, `town_end`: white
-  bordered in red, barred on the way out). In Spain a building whose parts have not all as many floors is
+  bordered in red, barred on the way out). Where it crosses a named
+  stream or river (the BD TOPO's, OpenStreetMap's in Spain), its name on
+  a blue sign before it (`river`; 30 m before the bridge over it); where
+  a named street opens onto it in a village, its name on a blue plate at
+  its corner (`street`, the BAN's names); the BD TOPO's ruins are broken
+  walls (`Wall::ruin`: low and high, gaps, mossy). In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's); its roof's colour is the
   PNOA's orthophotos', put right as in France. Railways in

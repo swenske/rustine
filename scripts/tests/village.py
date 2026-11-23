@@ -205,11 +205,11 @@ ROADS = [
     ("bridge", "Route à 1 chaussée", along_the_road(-226, -174), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1", **D914, **V16}),
     ("country beyond", "Route à 1 chaussée", along_the_road(-174, -150), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
     ("piece", "Route à 1 chaussée", along_the_road(-150, -135, 5), {"nombre_de_voies": 2, "largeur_de_chaussee": 6.0, "urbain": False, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
-    ("village", "Route à 1 chaussée", along_the_road(-135, 100), {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": True, "importance": "3", "sens_de_circulation": "Double sens", **D914, **V16}),
+    ("village", "Route à 1 chaussée", along_the_road(-135, 100), {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": True, "importance": "3", "sens_de_circulation": "Double sens", "nom_voie_ban_gauche": "Grande Rue", **D914, **V16}),
     ("single", "Route à 1 chaussée", along_the_road(100, 266), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", **D914}),
     ("culvert", "Route à 1 chaussée", along_the_road(266, 294), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", "position_par_rapport_au_sol": "1", **D914}),
     ("single beyond", "Route à 1 chaussée", along_the_road(294, 400), {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", **D914}),
-    ("side street", "Route à 1 chaussée", [(-40, -120), (-40, -80), (-40, -40), (-40, 0)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("side street", "Route à 1 chaussée", [(-40, -120), (-40, -80), (-40, -40), (-40, 0)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens", "nom_voie_ban_droite": "Rue de l'Église"}),
     ("one way", "Route à 1 chaussée", [(-100, -110), (-70, -110), (-40, -110)], {"nombre_de_voies": 1, "largeur_de_chaussee": 3.0, "urbain": True, "importance": "5", "sens_de_circulation": "Sens direct"}),
     ("shallow", "Route à 1 chaussée", [(150, 0), (170, 0), (190, 0), (230, -8), (270, -22), (330, -60), (380, -120)], {"nombre_de_voies": 2, "largeur_de_chaussee": 5.0, "urbain": False, "importance": "4", "sens_de_circulation": "Double sens"}),
     ("track", "Chemin", [(-250, -150), (-250, -60), (-250, 0), (-250, 60), (-250, 150)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
@@ -327,7 +327,8 @@ CALVARY, VIRGIN, WASH_HOUSE, FOUNTAIN, MEMORIAL = (-138, 9), (102, -11), (287, -
 WALLS = [("Mur", [(-48, -5), (-30, -5), (-10, -5), (8, -5)]),          # along the street, at the edge of its pavement
          ("Mur de soutènement", [(-300, 6), (-270, 6.5), (-240, 6)]),  # the country road's verge, the track through it
          ("Mur", [(200, -25), (200, 25)]),                             # across the single lane
-         ("Pont", [(-226, -3.5), (-174, -3.5)])]                       # the bridge's parapet
+         ("Pont", [(-226, -3.5), (-174, -3.5)]),                       # the bridge's parapet
+         ("Ruines", [(140, 40), (160, 42), (175, 55)])]                # the walls of a ruin beyond the village
 # road, number, where: a marker of the ridden road by the ravine (on each side of it), one of another road on the track
 MARKERS = [("D914", "3", (-300, 0)), ("D914", "3", (-300, 1)), ("D915", "4", (-250, 40))]
 PASS = (330, 20)
@@ -396,7 +397,8 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "haie": [line({}, points) for points in HEDGES],
         "eau": [polygon({"nature": "Plan d'eau"}, POND), polygon({"nature": "Cours d'eau"}, box(RAVINE_X - 6, -300, RAVINE_X + 6, 300))],
         "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM),
-                  line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, RIVER)],
+                  line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent",
+                        "cpx_toponyme_de_cours_d_eau": "le Ru"}, RIVER)],
         "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS), point({"nature": "Calvaire", "hauteur": None}, CALVARY),
                      point({"nature": "Transformateur", "hauteur": None}, TRANSFORMER),
                      point({"nature": "Croix", "nature_detaillee": "Vierge", "hauteur": None}, VIRGIN)],

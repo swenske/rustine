@@ -125,7 +125,12 @@ pub fn walls(route: &Route) -> FlatMesh {
     };
     for (n, wall) in route.walls.iter().enumerate() {
         let k = n as u32;
-        let stone = pick(stones, k, 41);
+        // A ruin's stones are older, mossy.
+        let stone = if wall.ruin {
+            crate::geometry::mix(pick(stones, k, 41), rgb(0x6f7a5a), 0.25)
+        } else {
+            pick(stones, k, 41)
+        };
         let coping = crate::geometry::mix(stone, rgb(0x7d776c), 0.3);
         let high = 1.5 + dice(k, 42) * 0.8;
         let spots = spots(route, &line, &ways, &houses, &wall.points);
@@ -144,11 +149,22 @@ pub fn walls(route: &Route) -> FlatMesh {
                 j += 1;
             }
             let q = spots[j].unwrap_or(p);
+            let piece = i as u32;
             i = j;
             let length = p.distance(q);
             if length < 0.2 {
                 continue;
             }
+            // A ruin has fallen here and there, and stands as high as
+            // what is left.
+            if wall.ruin && dice(k.wrapping_mul(97) ^ piece, 43) < 0.25 {
+                continue;
+            }
+            let high = if wall.ruin {
+                0.4 + dice(k.wrapping_mul(89) ^ piece, 44) * 2.0
+            } else {
+                high
+            };
             let along = (q - p) / length;
             let side = Vec2::new(-along.y, along.x);
             let middle = (p + q) / 2.0;
@@ -180,9 +196,10 @@ pub fn walls(route: &Route) -> FlatMesh {
                 turn,
                 stone,
             );
-            let near = line
-                .off(middle.x, middle.y)
-                .is_some_and(|(d, _, _)| d < COPED_WITHIN_M);
+            let near = !wall.ruin
+                && line
+                    .off(middle.x, middle.y)
+                    .is_some_and(|(d, _, _)| d < COPED_WITHIN_M);
             if near {
                 m.cuboid(
                     Vec3::new(middle.x, top + 0.06, middle.y),
@@ -207,7 +224,8 @@ mod tests {
     #[test]
     fn nothing_of_a_wall_stands_on_the_road_nor_beside_it() {
         let route = village();
-        assert_eq!(route.walls.len(), 4);
+        assert_eq!(route.walls.len(), 5);
+        assert_eq!(route.walls.iter().filter(|wall| wall.ruin).count(), 1);
         let m = walls(&route);
         assert!(m.triangle_count() > 0);
         let line = Line::of(&route);

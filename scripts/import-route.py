@@ -491,7 +491,8 @@ class France:
                    "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre")),
                    "ring": p.get("nature") == "Rond-point", "importance": int(p.get("importance") or 6) if str(p.get("importance") or "").isdigit() else 6,
                    "greenway": p.get("itineraire_vert") is True or p.get("nature") in self.QUIET or
-                               p.get("acces_vehicule_leger") in ("Physiquement impossible", "Restreint aux ayants droit", "Interdit")}
+                               p.get("acces_vehicule_leger") in ("Physiquement impossible", "Restreint aux ayants droit", "Interdit"),
+                   "name": p.get("nom_voie_ban_gauche") or p.get("nom_voie_ban_droite")}
 
     def covers(self):
         """What covers the ground, in the order it is painted: a kind, a tint, a shade (True: one at random for the
@@ -597,6 +598,21 @@ class France:
             if nature not in ("Mur", "Mur de soutènement") or f["properties"].get("etat_de_l_objet") not in (None, "En service"): continue
             for line in (g.get("coordinates") or [] if g.get("type") == "MultiLineString" else [g.get("coordinates") or []]):
                 if len(line) > 1: yield [self.local(c[0], c[1]) for c in line], nature == "Mur de soutènement"
+
+    def ruins(self):
+        """The walls of ruins, as lines."""
+        for f in self.load("lineaire"):
+            g = f["geometry"] or {}
+            if f["properties"].get("nature") != "Ruines": continue
+            for line in (g.get("coordinates") or [] if g.get("type") == "MultiLineString" else [g.get("coordinates") or []]):
+                if len(line) > 1: yield [self.local(c[0], c[1]) for c in line]
+
+    def rivers(self):
+        """The named streams and rivers: (name, line)."""
+        for f in self.load("cours"):
+            called = f["properties"].get("cpx_toponyme_de_cours_d_eau")
+            g = f["geometry"] or {}
+            if called and g.get("type") == "LineString": yield called, [self.local(c[0], c[1]) for c in g["coordinates"]]
 
     def heritage(self):
         """The small things a village is known by: (kind, x, z) of calvaries, statues, wash houses and fountains."""
@@ -958,7 +974,8 @@ class Spain:
                    "number": tags.get("ref"), "cycle": (), "ring": tags.get("junction") in ("roundabout", "circular"),
                    "importance": self.IMPORTANCE.get(highway, 6), "bridge": bridge_said(tags) if own > 0 else None,
                    "greenway": highway in ("cycleway", "track", "path", "footway", "bridleway") or
-                               tags.get("motor_vehicle") == "no" or tags.get("access") == "no"}
+                               tags.get("motor_vehicle") == "no" or tags.get("access") == "no",
+                   "name": tags.get("name")}
 
     def covers(self):
         for x, y in self.tiles(self.around):
@@ -1064,6 +1081,15 @@ class Spain:
     # What the BD TOPO gives France and Spain gets from OpenStreetMap (`osm_extras`), or not at all.
     def pitches(self): return []
     def walls(self): return []
+
+    def ruins(self): return []
+
+    def rivers(self):
+        for way in self.osm("way"):
+            tags = way["tags"]
+            if tags.get("waterway") in ("river", "stream", "canal") and tags.get("name"):
+                points = self.line(way)
+                if len(points) > 1: yield tags["name"], points
     def heritage(self): return []
 
     def agglomerations(self): return []                   # Spain's towns' signs are not France's
@@ -2812,7 +2838,8 @@ def straightened(points):
     for i in range(1, len(points) - 1):
         if to_segment(points[i][0], points[i][1], kept[-1], points[i + 1])[0] > 0.05: kept.append(points[i])
     return kept + [points[-1]]
-for points, retaining, from_osm in [(p, r, False) for p, r in SRC.walls()] + [(p, r, True) for p, r in osm_walls]:
+for points, retaining, from_osm, ruin in ([(p, r, False, False) for p, r in SRC.walls()] + [(p, r, True, False) for p, r in osm_walls]
+                                          + [(p, False, False, True) for p in SRC.ruins()]):
     if len(points) < 2: continue
     dense = densify(points, 2.0)
     if not any(SRC.on_the_grid(x, z) and route_distance(x, z, 17)[0] < WALLS_NEAR for x, z in dense[::10] + dense[-1:]): continue
@@ -2823,11 +2850,12 @@ for points, retaining, from_osm in [(p, r, False) for p, r in SRC.walls()] + [(p
         if len(piece) > 1 and math.dist(piece[0], piece[-1]) >= 2.0:
             wall = {"points": [[round(x, 1), round(z, 1)] for x, z in straightened(piece)]}
             if retaining: wall["retaining"] = True
+            if ruin: wall["ruin"] = True
             walls.append(wall)
             osm_used |= from_osm
         piece = []
 print(f"walls: {len(walls)} pieces, {sum(math.dist(a, b) for w in walls for a, b in zip(w['points'], w['points'][1:])) / 1000:.1f} km, "
-      f"{sum(1 for w in walls if w.get('retaining'))} holding the ground up")
+      f"{sum(1 for w in walls if w.get('retaining'))} holding the ground up, {sum(1 for w in walls if w.get('ruin'))} of ruins")
 
 # ---------------------------------------------------------------- tennis courts and football pitches
 # Those near the route (the BD TOPO's), as their outlines; none the route's road runs through.
@@ -3178,6 +3206,48 @@ for e in marked:
     more.append(thing)
     osm_used = True
 print(f"painted on the road: {sorted((k, sum(1 for m in markings if m['kind'] == k)) for k in set(m['kind'] for m in markings))}")
+# Where the route crosses a named stream or river, its name on a blue sign a dozen metres before it (30 m before
+# the bridge over it, clear of the bridge's own sign), on the right
+# (France's custom; OpenStreetMap's names in Spain), never in a tunnel, once a name in 300 m.
+def crossing(a, b, c, d):
+    """Whether segment ab crosses segment cd."""
+    def side(p, q, r): return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
+xs_route, zs_route = [p[0] for p in pts], [p[1] for p in pts]
+for called, river in SRC.rivers():
+    if max(x for x, _ in river) < min(xs_route) or min(x for x, _ in river) > max(xs_route) or \
+       max(z for _, z in river) < min(zs_route) or min(z for _, z in river) > max(zs_route): continue
+    called = " ".join(called.split())[:40]
+    called = called[:1].upper() + called[1:]
+    for a, b in zip(river, river[1:]):
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        reach = max(1, int(math.dist(a, b) / 2 / 25.0) + 2)
+        for i in route_hash.near(*middle, reach):
+            j = i + 1 if i + 1 < len(pts) else (0 if closed else None)
+            if j is None or tube[i] or not crossing(a, b, pts[i], pts[j]): continue
+            # Before the bridge it goes under, where there is one.
+            def spans(first, last): return first <= i <= last if first <= last else (i >= first or i <= last)
+            start = next((first for first, last in bridges if spans(first, last)), None)
+            # Clear of the bridge's own sign, a few metres before it.
+            k = wrap(i - max(1, round(12.0 / step))) if start is None else wrap(start - max(1, round(30.0 / step)))
+            x, z = by_the_road(k)
+            if any(p["kind"] == "river" and p["name"] == called and math.hypot(p["x"] - x, p["z"] - z) < 300.0 for p in more): continue
+            more.append({"kind": "river", "x": x, "z": z, "name": called})
+# Where a named street opens onto the route in a village, its name on a plate at its corner (the BD TOPO's names,
+# OpenStreetMap's in Spain): a few metres into it, which the game moves to the corner; not the route's own street.
+for road in roads_known:
+    called = " ".join((road.get("name") or "").split())[:40]
+    if not called or len(road["points"]) < 2: continue
+    for end, next_ in ((road["points"][0], road["points"][1]), (road["points"][-1], road["points"][-2])):
+        d, i = route_distance(end[0], end[1])
+        if i < 0 or tube[i] or profile[i] != STREET or d > HALF[surface[i]] + 4.0: continue
+        if along_road[i] is not None and " ".join((roads_known[along_road[i]].get("name") or "").split())[:40] == called: continue
+        dx, dz = next_[0] - end[0], next_[1] - end[1]
+        length = math.hypot(dx, dz) or 1.0
+        into = HALF[surface[i]] + 5.0 - d
+        x, z = round(end[0] + dx / length * into, 1), round(end[1] + dz / length * into, 1)
+        if any(p["kind"] == "street" and p["name"] == called and math.hypot(p["x"] - x, p["z"] - z) < 60.0 for p in more): continue
+        more.append({"kind": "street", "x": x, "z": z, "name": called})
 # Where the route comes into a town or a village, its sign (white, bordered in red), and where it leaves it, the
 # same barred: at the right of the road, a stay of 150 m at least, never in a tunnel.
 TOWN_STAY_M = 150.0

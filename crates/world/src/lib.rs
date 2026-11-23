@@ -725,6 +725,11 @@ pub enum PoiKind {
     Hydrant,
     /// A post box, yellow, on its post.
     PostBox,
+    /// A street's name (`name`) on a plate at its corner.
+    Street,
+    /// The name of a stream or a river (`name`) on its sign before the
+    /// road crosses it.
+    River,
     #[serde(other)]
     Other,
 }
@@ -765,7 +770,12 @@ impl Poi {
     pub fn by_the_road(&self) -> bool {
         matches!(
             self.kind,
-            PoiKind::Col | PoiKind::Marker | PoiKind::CycleRoute | PoiKind::Town | PoiKind::TownEnd
+            PoiKind::Col
+                | PoiKind::Marker
+                | PoiKind::CycleRoute
+                | PoiKind::Town
+                | PoiKind::TownEnd
+                | PoiKind::River
         )
     }
 }
@@ -827,6 +837,9 @@ pub struct Wall {
     pub points: Vec<[f32; 2]>,
     #[serde(default)]
     pub retaining: bool,
+    /// The walls of a ruin: broken, low and high, with gaps.
+    #[serde(default)]
+    pub ruin: bool,
 }
 
 /// A place the route enters: its name, and where along the route.
