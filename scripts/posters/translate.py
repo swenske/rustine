@@ -100,6 +100,9 @@ T_EN = {
     ('Le Lac d’Annecy</title>', 'Lake Annecy</title>'),
     ('>LE TOUR DU LAC<', '>ROUND THE LAKE<'),
     ('Entre les montagnes et l’eau turquoise', 'Mountains and turquoise water')],
+ 'Voyage-15-Astreinte': kicker('15') + climb('11,3', 98) + [
+    ('>LA BOUCLE D’ASTREINTE<', '>THE ON-CALL LOOP<'),
+    ('Jamais loin de la maison', 'Never far from home')],
  'Velodrome': [
     ('Rustine · Le vélodrome</title>', 'Rustine · The velodrome</title>'),
     ('font-size: 142px; line-height: 0.82', 'font-size: 140px; line-height: 0.82'),
@@ -306,6 +309,9 @@ T_DE = {
     ('Le Lac d’Annecy</title>', 'Lac d’Annecy</title>'),
     ('>LE TOUR DU LAC<', '>RUND UM DEN SEE<'),
     ('Entre les montagnes et l’eau turquoise', 'Berge und türkisblaues Wasser')],
+ 'Voyage-15-Astreinte': kicker_de('15') + climb_de('11,3', 98) + [
+    ('>LA BOUCLE D’ASTREINTE<', '>DIE BEREITSCHAFTSRUNDE<'),
+    ('Jamais loin de la maison', 'Nie weit von zu Hause')],
 }
 
 

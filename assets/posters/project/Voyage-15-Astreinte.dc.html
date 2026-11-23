@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rustine · N° 15 · On-call Loop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&amp;family=Ubuntu:wght@400;500;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#e76f51}a:hover{color:#2b2d42}
+.trunk{stroke:#6b4f4b;stroke-width:3;stroke-linecap:round}
+.bough{stroke:#6b4f4b;stroke-width:7;stroke-linecap:round}
+.dash{stroke:#fbf5ea;stroke-width:3;stroke-dasharray:14 16}
+.reed{stroke:#6a8a4f;stroke-width:2;stroke-linecap:round}
+.wheel{fill:none;stroke:#16171f;stroke-width:1.7}
+.frame{fill:none;stroke:#2a9d8f;stroke-width:1.6;stroke-linejoin:round}
+.limb{fill:none;stroke:#2b2d42;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.torso{fill:none;stroke:#e76f51;stroke-width:5.5;stroke-linecap:round}
+.trace{fill:none;stroke:#fbf5ea;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</helmet>
+<div style="width: 794px; height: 1123px; position: relative; overflow: hidden; background: #efe2c8; font-family: Ubuntu, 'Segoe UI', system-ui, sans-serif; color: #2b2d42">
+<svg viewBox="0 0 794 960" width="794" height="960" style="position: absolute; left: 0; top: 0; display: block" aria-hidden="true">
+<polygon points="182.0,452.0 166.0,479.7 134.0,479.7 118.0,452.0 134.0,424.3 166.0,424.3" fill="#e9c46a"></polygon>
+<polygon points="166,424.3 182,452 150,452" fill="#efd28a"></polygon>
+<polygon points="300,470 324,456 360,454 386,462 404,470" fill="#fbf5ea"></polygon>
+<polygon points="560,500 586,486 626,484 654,494 676,500" fill="#fbf5ea"></polygon>
+<polygon points="0,600 0,566 120,556 260,560 400,552 540,558 680,550 794,556 794,600" fill="#b8bfa2"></polygon>
+<g fill="#93a47e"><polygon points="89.0,560.0 84.5,567.8 75.5,567.8 71.0,560.0 75.5,552.2 84.5,552.2"></polygon><polygon points="106.0,562.0 102.0,568.9 94.0,568.9 90.0,562.0 94.0,555.1 102.0,555.1"></polygon><polygon points="438.0,554.0 434.0,560.9 426.0,560.9 422.0,554.0 426.0,547.1 434.0,547.1"></polygon><polygon points="455.0,556.0 450.5,563.8 441.5,563.8 437.0,556.0 441.5,548.2 450.5,548.2"></polygon><polygon points="728.0,552.0 724.0,558.9 716.0,558.9 712.0,552.0 716.0,545.1 724.0,545.1"></polygon></g>
+<rect x="612" y="512" width="8" height="40" fill="#e3dccd"></rect>
+<polygon points="598,512 634,512 628,494 604,494" fill="#efe9dc"></polygon>
+<rect x="602" y="490" width="28" height="5" fill="#d6cfbf"></rect>
+<g><rect x="206" y="548" width="16" height="10" fill="#e8dcc0"></rect><polygon points="203,548 214.0,542 225,548" fill="#b85c3a"></polygon><rect x="226" y="546" width="14" height="12" fill="#efe5cf"></rect><polygon points="223,546 233.0,539 243,546" fill="#c8643f"></polygon><rect x="286" y="550" width="14" height="9" fill="#e3d6b8"></rect><polygon points="283,550 293.0,545 303,550" fill="#b85c3a"></polygon></g>
+<rect x="248" y="530" width="12" height="28" fill="#efe5cf"></rect>
+<polygon points="246,530 254,506 262,530" fill="#3d405b"></polygon>
+<rect x="262" y="542" width="22" height="16" fill="#e8dcc0"></rect>
+<polygon points="260,542 273,534 286,542" fill="#3d405b"></polygon>
+<polygon points="0,600 794,600 794,640 0,646" fill="#d9b866"></polygon>
+<polygon points="0,646 794,640 794,690 0,700" fill="#8fab70"></polygon>
+<polygon points="0,700 794,690 794,750 0,770" fill="#e9c84a"></polygon>
+<polygon points="0,770 794,750 794,830 0,860" fill="#a8845f"></polygon>
+<g stroke="#8f6e4f" stroke-width="1.4" fill="none"><polyline points="0,786 794,764"></polyline><polyline points="0,804 794,780"></polyline><polyline points="0,824 794,798"></polyline><polyline points="0,842 794,814"></polyline></g>
+<polygon points="0,860 794,830 794,960 0,960" fill="#9db57a"></polygon>
+<g fill="#4f7a4c"><polygon points="513.0,612.0 506.5,623.3 493.5,623.3 487.0,612.0 493.5,600.7 506.5,600.7"></polygon><polygon points="543.0,610.0 535.5,623.0 520.5,623.0 513.0,610.0 520.5,597.0 535.5,597.0"></polygon><polygon points="572.0,612.0 566.0,622.4 554.0,622.4 548.0,612.0 554.0,601.6 566.0,601.6"></polygon><polygon points="604.0,610.0 597.0,622.1 583.0,622.1 576.0,610.0 583.0,597.9 597.0,597.9"></polygon><polygon points="632.0,612.0 626.0,622.4 614.0,622.4 608.0,612.0 614.0,601.6 626.0,601.6"></polygon></g>
+<g class="trunk"><line x1="500" y1="625" x2="500" y2="640"></line><line x1="528" y1="625" x2="528" y2="640"></line><line x1="560" y1="624" x2="560" y2="640"></line><line x1="590" y1="624" x2="590" y2="640"></line><line x1="620" y1="624" x2="620" y2="640"></line></g>
+<path d="M300,960 C330,860 420,800 380,740 C350,690 300,660 286,600 L298,600 C318,656 372,690 400,738 C444,808 368,866 380,960 Z" fill="#b9b2a4"></path>
+<path class="dash" d="M340,950 C368,860 420,804 390,742 C362,690 318,660 292,604" fill="none"></path>
+<g transform="translate(396,800) scale(1.7)">
+<circle class="wheel" cx="-9" cy="-6" r="6"></circle><circle class="wheel" cx="9" cy="-6" r="6"></circle>
+<polyline class="frame" points="-9,-6 -1,-6 -4,-15 -9,-6"></polyline><polyline class="frame" points="-1,-6 6,-15 -4,-15"></polyline><polyline class="frame" points="6,-15 9,-6"></polyline>
+<polyline class="limb" points="-4,-16 2,-11 -1,-6"></polyline><polyline class="torso" points="-4,-17 4,-23"></polyline><polyline class="limb" points="4,-23 7,-16"></polyline>
+<circle cx="6.5" cy="-26" r="3" fill="#fbf5ea" stroke="#2b2d42"></circle>
+</g>
+<g fill="#d64545"><circle cx="40" cy="900" r="5"></circle><circle cx="70" cy="920" r="4"></circle><circle cx="120" cy="890" r="4"></circle><circle cx="160" cy="930" r="5"></circle><circle cx="640" cy="900" r="5"></circle><circle cx="690" cy="930" r="4"></circle><circle cx="740" cy="890" r="4"></circle></g>
+<line class="bough" x1="700" y1="960" x2="704" y2="860"></line>
+<line class="bough" x1="704" y1="890" x2="672" y2="852"></line>
+<polygon points="762.0,822.0 739.0,861.8 693.0,861.8 670.0,822.0 693.0,782.2 739.0,782.2" fill="#5f8a5a"></polygon>
+<polygon points="693,782.2 739,782.2 762,822 716,822" fill="#6f9a5f"></polygon>
+<polygon points="688.0,850.0 671.0,879.4 637.0,879.4 620.0,850.0 637.0,820.6 671.0,820.6" fill="#e9a03b"></polygon>
+<polygon points="637,820.6 671,820.6 688,850 654,850" fill="#efb760"></polygon>
+<line class="bough" x1="90" y1="960" x2="94" y2="880"></line>
+<polygon points="136.0,852.0 116.0,886.6 76.0,886.6 56.0,852.0 76.0,817.4 116.0,817.4" fill="#4f7a4c"></polygon>
+<polygon points="76,817.4 116,817.4 136,852 96,852" fill="#5f8a5a"></polygon>
+</svg>
+<div style="position: absolute; left: 56px; right: 56px; top: 28px; display: flex; flex-direction: column; align-items: center; gap: 36px; text-align: center">
+<p style="margin: 0; font-size: 16px; font-weight: 500; letter-spacing: 0.24em; color: #2b2d42">LES PARCOURS DE RUSTINE · N° 15</p>
+<h1 style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 62%; font-weight: 900; font-size: 176px; line-height: 0.82; letter-spacing: 0.015em; color: #2b2d42"><span style="display: block">ON-CALL</span><span style="display: block">LOOP</span></h1>
+</div>
+<div style="position: absolute; left: 0; right: 0; top: 960px; height: 163px; box-sizing: border-box; padding: 0 56px; background: #2b2d42; display: flex; align-items: center; gap: 28px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<p style="margin: 0; font-family: Archivo, 'Arial Narrow', sans-serif; font-stretch: 75%; font-weight: 800; font-size: 28px; line-height: 1; letter-spacing: 0.02em; color: #fbf5ea">LA BOUCLE D’ASTREINTE</p>
+<p style="margin: 0; font-size: 17px; color: #fbf5ea">Jamais loin de la maison</p>
+<p style="margin: 0; font-size: 16px; color: #f2dcb3">11,3 km · 98 m de dénivelé</p>
+</div>
+<svg viewBox="0 0 300 56" width="200" height="56" preserveAspectRatio="none" aria-hidden="true"><path d="M0,56 L0.0,53.6 1.2,53.3 10.9,44.1 14.5,41.6 16.9,40.9 21.1,41.7 25.0,41.3 33.4,38.7 35.9,36.3 38.8,30.1 43.6,25.9 45.2,25.3 49.2,27.2 51.3,26.9 53.8,25.1 58.3,18.8 60.7,16.8 67.9,15.3 71.9,16.2 76.0,16.0 82.6,14.2 93.5,7.5 96.4,6.9 100.5,7.8 103.9,7.7 108.8,6.0 111.9,6.2 116.2,11.8 118.9,14.1 128.3,19.6 134.8,21.3 141.2,26.3 144.6,28.0 146.8,28.4 157.3,25.5 161.8,26.6 164.3,28.7 168.1,33.7 172.7,38.5 175.3,40.6 178.2,42.1 183.3,42.0 187.1,41.2 194.6,42.4 196.6,43.2 199.5,42.8 202.1,43.9 209.2,44.6 212.6,45.5 214.7,44.4 216.8,42.3 219.3,38.6 220.9,37.9 222.1,38.4 226.1,41.9 228.3,43.2 231.8,44.1 234.9,43.6 239.6,46.5 244.5,47.7 247.1,49.6 251.1,48.6 254.6,46.2 256.0,46.1 260.6,48.3 267.4,53.2 269.6,54.2 273.3,54.1 282.2,56.0 284.8,55.3 295.2,51.1 297.0,51.6 300.0,53.6 L300,56 Z" fill="#e76f51"></path></svg>
+<svg viewBox="0 0 256 256" width="84" height="84" style="flex: none; margin-bottom: 26px" aria-hidden="true"><rect x="12" y="12" width="232" height="232" rx="58" fill="#e76f51"></rect><rect x="50" y="50" width="156" height="156" rx="36" fill="#2b2d42"></rect><g transform="translate(68,68) scale(1.2)"><path class="trace" d="M100.0,81.6 88.2,83.8 81.4,83.7 73.2,81.8 63.2,81.5 54.8,80.3 48.7,80.0 42.5,77.6 29.0,76.7 20.9,72.9 10.6,69.4 3.5,66.4 0.2,66.6 0.0,66.2 0.3,62.8 6.6,57.4 11.4,50.5 14.3,46.9 16.7,45.1 33.9,23.5 39.5,20.6 41.2,17.9 41.2,16.5 43.7,16.3 44.7,16.7 47.3,19.7 49.6,21.0 56.9,21.2 58.9,22.1 65.3,27.6 69.2,32.0 75.0,35.6 88.6,38.6 94.2,41.1 90.4,52.6 82.4,62.1 81.8,64.6 83.0,66.8 98.6,78.8 100.0,81.5"></path><circle cx="100.0" cy="81.6" r="5" fill="#e76f51"></circle></g></svg>
+<div style="position: absolute; right: 56px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; color: #f4a261; line-height: 1.2"><p style="margin: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.04em">rustine</p><p style="margin: 0; font-size: 12px">rustine.sw-servers.net</p></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":794,"height":1123}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
