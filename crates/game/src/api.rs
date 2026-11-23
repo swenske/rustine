@@ -253,9 +253,23 @@ impl Client {
 
     /// A shared route's file, as the server keeps it: gzipped.
     pub fn shared_route(&self, token: &str, id: i64) -> Result<Vec<u8>, ApiError> {
+        self.bytes(&format!("/routes/{id}"), token, 64 << 20)
+    }
+
+    /// A shared route's poster in a language: a WebP picture.
+    pub fn shared_poster(&self, token: &str, id: i64, lang: &str) -> Result<Vec<u8>, ApiError> {
+        self.bytes(
+            &format!("/routes/{id}/poster?lang={lang}"),
+            token,
+            rustine_net::routes::MAX_POSTER_BYTES as u64,
+        )
+    }
+
+    /// What a path of the API answers, as it is, up to `limit` bytes.
+    fn bytes(&self, path: &str, token: &str, limit: u64) -> Result<Vec<u8>, ApiError> {
         let mut resp = self
             .agent
-            .get(&self.url(&format!("/routes/{id}")))
+            .get(&self.url(path))
             .header("Authorization", &format!("Bearer {token}"))
             .call()
             .map_err(|e| ApiError::Network(e.to_string()))?;
@@ -269,7 +283,7 @@ impl Client {
         }
         resp.body_mut()
             .with_config()
-            .limit(64 << 20)
+            .limit(limit)
             .read_to_vec()
             .map_err(|e| ApiError::Network(e.to_string()))
     }

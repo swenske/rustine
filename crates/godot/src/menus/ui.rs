@@ -723,6 +723,8 @@ impl Panel {
 pub enum Frame {
     Shell(Shell),
     Panel(Panel),
+    /// A route on its way: its poster (`screens/loading.rs`).
+    Poster(Box<super::screens::loading::Poster>),
 }
 
 impl Frame {
@@ -730,6 +732,7 @@ impl Frame {
         match self {
             Frame::Shell(shell) => shell.root.clone(),
             Frame::Panel(panel) => panel.root.clone(),
+            Frame::Poster(poster) => poster.root.clone(),
         }
     }
 
@@ -737,6 +740,7 @@ impl Frame {
         match self {
             Frame::Shell(shell) => &mut shell.footer,
             Frame::Panel(panel) => &mut panel.footer,
+            Frame::Poster(poster) => &mut poster.footer,
         }
     }
 
@@ -744,6 +748,7 @@ impl Frame {
         match self {
             Frame::Shell(shell) => shell.place(size),
             Frame::Panel(panel) => panel.place(size),
+            Frame::Poster(poster) => poster.place(size),
         }
     }
 }

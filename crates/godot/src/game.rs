@@ -1714,6 +1714,17 @@ impl RustineGame {
         self.stop_loading();
         if let Some(path) = self.chosen.take() {
             self.menus.loading = Default::default();
+            // Its poster, else what the poster the game draws is made of.
+            self.menus.loading.poster =
+                rustine_game::poster::of(&path, rustine_game::i18n::language());
+            self.menus.loading.overview = self
+                .found
+                .iter()
+                .find(|found| found.path == path)
+                .and_then(|found| match self.overviews.of(found) {
+                    rustine_game::overview::Known::Read(overview) => Some(overview.clone()),
+                    _ => None,
+                });
             self.decide_ride();
             self.ride_path = Some(path.clone());
             // What a problem on the way is said to have happened on.

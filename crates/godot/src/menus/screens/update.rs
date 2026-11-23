@@ -3,13 +3,13 @@
 
 use godot::classes::VBoxContainer;
 use godot::obj::Gd;
-use rustine_game::i18n::{self, number, t};
+use rustine_game::i18n::{self, t};
 use rustine_game::menus::Screen;
 use rustine_game::tr;
 use rustine_game::update::{Offer, Stage};
 
 use super::super::Action;
-use super::super::ui::{Actions, Panel, TEXT, button, primary, row, text};
+use super::super::ui::{Actions, Panel, TEXT, button, primary, text};
 use super::{Context, Live, bar, error, muted};
 
 /// The two things an update is made of, and how far each is: the
@@ -123,43 +123,6 @@ pub fn update(context: &Context, actions: &Actions) -> Option<Panel> {
         Stage::Idle | Stage::Available(_) => return None,
     };
     Some(panel)
-}
-
-/// A route on its way to the screen: its name, how long and how hilly, and
-/// how far it is; the way back, for who does not wait.
-pub fn loading(context: &Context, actions: &Actions) -> Panel {
-    let l = &context.menus.loading;
-    let mut panel = match &l.route {
-        Some((name, length_m, climb_m)) => Panel::new(
-            name,
-            &tr!(
-                "routes.detail",
-                km = number(f64::from(*length_m) / 1000.0, 1),
-                climb = format!("{climb_m:.0}")
-            ),
-        ),
-        None => Panel::new(t("loading.title"), ""),
-    };
-    let words = l
-        .step
-        .unwrap_or(rustine_game::prepare::Step::Reading)
-        .words();
-    bar(
-        &mut panel.body,
-        (words, Some(Live::LoadingWords)),
-        Live::Loading,
-        None,
-        context,
-    );
-    let mut r = row();
-    r.add_child(&button(
-        t("common.back"),
-        true,
-        actions,
-        Action::StopLoading,
-    ));
-    panel.body.add_child(&r);
-    panel
 }
 
 /// In a ride: is it to end? The ride goes on behind the question.

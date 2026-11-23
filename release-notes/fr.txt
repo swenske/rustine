@@ -1,1 +1,2 @@
+Pendant qu'un parcours se prépare, le jeu montre son affiche (ou en dessine une), et une fine ligne orange dit où il en est.
 Sur l'accueil du site, ce que tous les membres ont roulé ensemble : les kilomètres, le dénivelé et les heures en selle.

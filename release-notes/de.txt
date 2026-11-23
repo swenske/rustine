@@ -1,1 +1,2 @@
+Während eine Strecke vorbereitet wird, zeigt das Spiel ihr Plakat (oder zeichnet eines), und eine dünne orange Linie zeigt, wie weit es ist.
 Auf der Startseite der Website, was alle Mitglieder zusammen gefahren sind: die Kilometer, die Höhenmeter und die Stunden im Sattel.

@@ -1,1 +1,2 @@
+🗺️ While a route gets ready, the game shows its poster from the series “The routes of Rustine”, large, and a thin orange line above its band says how far it has got. A route without a poster has the one the game draws: its name, its line seen from above and its profile.
 📊 On the website's home page, what all the members have ridden together: the kilometres, the metres of climbing and the hours in the saddle, with what they amount to (so many times the Tour de France, so many times Everest).

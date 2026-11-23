@@ -41,6 +41,7 @@ pub mod picture;
 pub mod pitch;
 pub mod poi;
 pub mod pool;
+pub mod poster;
 pub mod prepare;
 pub mod presence;
 pub mod proven;

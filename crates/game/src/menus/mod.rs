@@ -122,6 +122,11 @@ pub struct Loading {
     pub step: Option<crate::prepare::Step>,
     /// How far, 0 to 1.
     pub share: f32,
+    /// Its travel poster (`poster.rs`), when it has one.
+    pub poster: Option<std::path::PathBuf>,
+    /// What the menus knew of it, for the poster the game draws of a
+    /// route that has none: its profile and its line.
+    pub overview: Option<rustine_world::Overview>,
 }
 
 /// Answers from background calls.
@@ -1237,11 +1242,36 @@ impl Menus {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = Screen::Locker;
             }
-            "loading" => {
-                self.loading = Loading {
-                    route: Some(("La corniche".to_string(), 43_800.0, 513.0)),
-                    step: Some(crate::prepare::Step::Ground),
-                    share: 0.3,
+            "loading" | "loading-poster" => {
+                // A route of no poster, whose poster the game draws; or
+                // the col's, which has its own.
+                let found = Found {
+                    path: std::path::PathBuf::from("corniche.route.json"),
+                    name: "La corniche".to_string(),
+                    length_m: 43_800.0,
+                    climb_m: 513.0,
+                    country: Some("FR".to_string()),
+                    unpaved: None,
+                    author: None,
+                };
+                let col = (screen == "loading-poster")
+                    .then(crate::listenbourg::col)
+                    .flatten();
+                self.loading = match col {
+                    Some(col) => Loading {
+                        poster: crate::poster::of(&col.path, crate::i18n::language()),
+                        route: Some((col.name, col.length_m, col.climb_m)),
+                        step: Some(crate::prepare::Step::Ground),
+                        share: 0.3,
+                        overview: None,
+                    },
+                    None => Loading {
+                        route: Some((found.name.clone(), found.length_m, found.climb_m)),
+                        step: Some(crate::prepare::Step::Ground),
+                        share: 0.3,
+                        poster: None,
+                        overview: Some(crate::overview::preview(&found)),
+                    },
                 };
                 self.ride_from = Screen::Routes;
                 self.screen = Screen::Loading;

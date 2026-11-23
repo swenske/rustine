@@ -429,7 +429,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the three languages, written with the change like the release notes),
   and a member hears, in one mail, of those that came since they were
   last told (and since they joined), unless they said no. `/stats` adds
-  up what all the members rode, for the game's home page.
+  up what all the members rode, for the game's home page; the website's
+  shows the same sums to everyone (`web.rs`' `together`: kilometres,
+  metres climbed, hours, no names; how many members waits until they are
+  more).
   `api/fitness.rs` keeps a rider's FTP and highest heart rate as they
   take them (`fitness_marks`, the latest theirs, how and from which ride),
   works out what each ride says of them when it comes (`activities.bests`;
@@ -443,7 +446,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   website's admin page, the server reads it as the game does
   (`rustine_world`) and keeps it gzipped in the data directory
   (`routes/`, out of the database and its daily copies); a file of the
-  same name replaces the route. Members list them and download them,
+  same name replaces the route, and keeps its travel posters (a WebP a
+  language, an administrator's to give and take back on the admin page,
+  beside the file: `routes/<id>.poster.<lang>.webp`, listed in
+  `SharedRoute::posters`). Members list them and download them,
   nobody else. A member may propose a track for a route
   (`api/proposals.rs`, `rustine_net::routes::NewProposal`, from the
   website's account page or the game): a GPX file, read by
@@ -619,7 +625,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   renamed into place only once it is byte for byte the one listed, and
   listed with this computer's routes (one of the same name and length
   is this computer's, and says whose track it was if the server's
-  does), offline too. A community route (made of a member's track) is
+  does), offline too; their posters with them, kept as listed. A route's
+  poster is a WebP beside its file (`poster.rs`: `<stem>.poster.<lang>.webp`,
+  the reader's language, else French first; the Col du Lurenberg's, the
+  website's, written by `listenbourg.rs`), which the loading screen
+  shows (`crates/godot`'s `screens/loading.rs`: the poster in the middle,
+  blurred behind itself, how far the route has got a thin orange line
+  along the top of its band); a route without one has the poster the
+  game draws, in the series' colours (its name, its line, its profile).
+  A community route (made of a member's track) is
   filed in a tab of its own, "Parcours communautaires", whatever its
   country, its author's name with it; on a server that takes proposals
   that tab is there without any, with the way to propose a track

@@ -11,6 +11,7 @@ mod feedback;
 mod fitness;
 mod ground;
 mod home;
+pub mod loading;
 mod locker;
 pub mod map;
 mod people;
@@ -212,7 +213,7 @@ impl Context<'_> {
         );
         if m.screen == Screen::Loading {
             let l = &m.loading;
-            s += &format!("|{:?}", l.route);
+            s += &format!("|{:?}|{:?}|{}", l.route, l.poster, l.overview.is_some());
         }
         if m.screen == Screen::Settings {
             s += &format!("|{:?}|{}", m.privacy.consent, self.devices.seen.len());
@@ -730,6 +731,13 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         controller_hints(&mut frame, context);
         return frame;
     }
+    // A route on its way: its poster.
+    if m.screen == Screen::Loading {
+        let mut frame = Frame::Poster(Box::new(loading::Poster::new(context, actions)));
+        footer(&mut frame, context, actions, false);
+        controller_hints(&mut frame, context);
+        return frame;
+    }
     let panel = match m.screen {
         Screen::Connect => account::connect(context, actions),
         Screen::Setup => account::setup(context, actions),
@@ -743,7 +751,6 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         Screen::Register => account::register(context, actions),
         Screen::Account => account::account(context, actions),
         Screen::Settings => settings::settings_panel(context, actions),
-        Screen::Loading => update::loading(context, actions),
         Screen::Ride => update::ending(context, actions),
         // The pages of an account, without one: back to where one starts.
         _ => {

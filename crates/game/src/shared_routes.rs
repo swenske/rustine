@@ -6,8 +6,9 @@
 //! What to fetch and what to drop is worked out from the server's list
 //! and what is here (`plan`). A file is written beside its place and
 //! renamed once it is the one listed, byte for byte, so a route on the
-//! disk is always whole. A route of this computer and one of the server
-//! with the same name and length are listed once: this computer's.
+//! disk is always whole. So are the routes' posters (`poster.rs`), beside
+//! their files, kept as listed. A route of this computer and one of the
+//! server with the same name and length are listed once: this computer's.
 
 use std::fs;
 use std::io::Read;
@@ -16,11 +17,13 @@ use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
 use flate2::read::GzDecoder;
-use rustine_net::routes::SharedRoute;
+use rustine_net::routes::{Poster, SharedRoute};
 use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
 use crate::api::{Client, normalize_server};
+use crate::i18n::Lang;
+use crate::poster;
 use crate::route::Found;
 
 /// How far fetching has gone, as the thread doing it says.
@@ -276,7 +279,13 @@ fn fetch_all(
     let plan = plan(&here, &listed);
     if !plan.drop.is_empty() {
         for id in &plan.drop {
-            let _ = fs::remove_file(file_of(dir, *id));
+            let file = file_of(dir, *id);
+            for lang in Lang::ALL {
+                if let Some(poster) = poster::beside(&file, lang) {
+                    let _ = fs::remove_file(poster);
+                }
+            }
+            let _ = fs::remove_file(file);
         }
         here.retain(|route| !plan.drop.contains(&route.id));
         keep(dir, &here)?;
@@ -301,10 +310,81 @@ fn fetch_all(
         }
         report(&|p| p.done += 1);
     }
+    // The posters of the routes here, as listed: one not here as listed
+    // comes, one no longer listed goes. One that does not come waits for
+    // the next session; its route is ridden all the same.
+    let mut posters_changed = false;
+    for route in &mut here {
+        let Some(listed) = listed.iter().find(|l| l.id == route.id) else {
+            continue;
+        };
+        let file = file_of(dir, route.id);
+        let mut kept = Vec::new();
+        for lang in Lang::ALL {
+            let Some(path) = poster::beside(&file, lang) else {
+                continue;
+            };
+            match listed.posters.iter().find(|p| p.lang == lang.code()) {
+                None => {
+                    let _ = fs::remove_file(&path);
+                }
+                Some(poster) if is_listed(&path, poster) => kept.push(poster.clone()),
+                Some(poster) => match fetch_poster(&client, token, &path, route.id, poster) {
+                    Ok(()) => {
+                        info!("poster of {} in {}", route.name, poster.lang);
+                        kept.push(poster.clone());
+                    }
+                    Err(e) => warn!("poster of {} in {}: {e}", route.name, poster.lang),
+                },
+            }
+        }
+        if route.posters != kept {
+            route.posters = kept;
+            posters_changed = true;
+        }
+    }
+    if posters_changed {
+        keep(dir, &here)?;
+    }
     if failed > 0 {
         return Err(format!("{failed} route(s) not fetched"));
     }
     Ok(())
+}
+
+/// Whether the picture at `path` is the poster listed, byte for byte.
+fn is_listed(path: &Path, poster: &Poster) -> bool {
+    fs::read(path).is_ok_and(|bytes| {
+        bytes.len() as u64 == poster.size && fingerprint(&bytes) == poster.sha256
+    })
+}
+
+fn fingerprint(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn fetch_poster(
+    client: &Client,
+    token: &str,
+    path: &Path,
+    id: i64,
+    poster: &Poster,
+) -> Result<(), String> {
+    let bytes = client
+        .shared_poster(token, id, &poster.lang)
+        .map_err(|e| e.message())?;
+    if bytes.len() as u64 != poster.size || fingerprint(&bytes) != poster.sha256 {
+        return Err("not the poster the server lists".to_string());
+    }
+    let part = path.with_extension("part");
+    let written = fs::write(&part, &bytes).and_then(|()| fs::rename(&part, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&part);
+    }
+    written.map_err(|e| e.to_string())
 }
 
 fn fetch(client: &Client, token: &str, dir: &Path, route: &SharedRoute) -> Result<(), String> {
@@ -444,6 +524,24 @@ mod tests {
         route.sha256 = "00".repeat(32);
         assert!(unpack(&gz, &route).is_err());
         assert!(unpack(b"not gzip", &route).is_err());
+    }
+
+    #[test]
+    fn a_poster_is_kept_only_as_listed() {
+        let dir = std::env::temp_dir().join(format!("rustine-posters-kept-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("1.poster.fr.webp");
+        let listed = Poster {
+            lang: "fr".into(),
+            sha256: fingerprint(b"picture"),
+            size: 7,
+        };
+        assert!(!is_listed(&path, &listed), "not there");
+        fs::write(&path, b"picture").unwrap();
+        assert!(is_listed(&path, &listed));
+        fs::write(&path, b"another").unwrap();
+        assert!(!is_listed(&path, &listed), "another picture");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //! (`rustine_world::listenbourg`), written once into the data directory
 //! (again when the game makes it otherwise, `VERSION`), listed with the
 //! routes of Listenbourg beside the velodrome; the FTP test is ridden on
-//! it (`ftp_test.rs`).
+//! it (`ftp_test.rs`). Its posters, the website's, go beside it
+//! (`poster.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +11,24 @@ use directories::ProjectDirs;
 use rustine_world::{Route, listenbourg};
 use tracing::{info, warn};
 
+use crate::i18n::Lang;
 use crate::route::Found;
+
+/// The col's poster in each language: the website's.
+const POSTERS: [(Lang, &[u8]); 3] = [
+    (
+        Lang::Fr,
+        include_bytes!("../../server/web/img/affiches/fr/lurenberg-large.webp"),
+    ),
+    (
+        Lang::En,
+        include_bytes!("../../server/web/img/affiches/en/lurenberg-large.webp"),
+    ),
+    (
+        Lang::De,
+        include_bytes!("../../server/web/img/affiches/de/lurenberg-large.webp"),
+    ),
+];
 
 /// Where the routes the game makes go.
 fn dir() -> Option<PathBuf> {
@@ -55,6 +73,19 @@ fn col_in(dir: &Path) -> Result<Found, String> {
             json
         }
     };
+    // Its posters, as this game has them.
+    for (lang, picture) in POSTERS {
+        if let Some(poster) = crate::poster::beside(&path, lang)
+            && std::fs::read(&poster).ok().as_deref() != Some(picture)
+        {
+            let aside = poster.with_extension("part");
+            let written =
+                std::fs::write(&aside, picture).and_then(|()| std::fs::rename(&aside, &poster));
+            if let Err(e) = written {
+                warn!("the poster of the {}: {e}", listenbourg::NAME);
+            }
+        }
+    }
     let route = Route::summary(&json)?;
     Ok(Found {
         path,
@@ -82,6 +113,15 @@ mod tests {
         assert_eq!(found.country.as_deref(), Some(rustine_world::LISTENBOURG));
         assert!(found.path.is_file());
         assert!(!dir.join("col-du-lurenberg-0.route.json").exists());
+        // Its posters beside it, in each language.
+        for lang in Lang::ALL {
+            let poster = crate::poster::of(&found.path, lang).unwrap();
+            assert!(
+                poster
+                    .to_string_lossy()
+                    .ends_with(&format!(".{}.webp", lang.code()))
+            );
+        }
         // Read again, not made again.
         let written = std::fs::metadata(&found.path).unwrap().modified().unwrap();
         assert_eq!(col_in(&dir).unwrap().path, found.path);
