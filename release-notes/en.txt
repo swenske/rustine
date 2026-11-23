@@ -1,1 +1,1 @@
-Fixed: the souvenirs of encrypted rides did not reach the server.
+Fixed: riding together, after a while, the others were seen moving on with a foot on the ground; and the souvenirs of encrypted rides did not reach the server.

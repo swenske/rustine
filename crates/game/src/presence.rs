@@ -14,7 +14,7 @@
 //! tell it where its rider is every frame, draw the others where
 //! [`Presence::place`] puts them, and leave when the ride ends.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Mutex;
@@ -48,10 +48,11 @@ const KEEPS_GOING_S: f64 = 1.5;
 const SNAP_M: f64 = 25.0;
 /// How quickly what is drawn closes in on what was said, 1/s.
 const CATCH_UP: f32 = 3.0;
-/// How much longer than the shortest seen a word may take to come as
-/// time goes, seconds a second: the two games' clocks drift apart, and
-/// the way between them may grow longer.
-const DRIFT: f64 = 0.002;
+/// How long the shortest way a word took is remembered, seconds: the two
+/// games' clocks may drift apart (one of 0.63 lost 0.4 % of the time, its
+/// rider seen stopped after a while), and the way between them grow
+/// longer; a word put at the time it was said follows them.
+const CLOCK_WINDOW_S: f64 = 30.0;
 /// Names are shown above the riders closer than this, metres.
 pub const NAMES_WITHIN_M: f32 = 120.0;
 /// Where a rider's head is, from the ground between its wheels: up the
@@ -249,25 +250,35 @@ impl Remote {
 }
 
 /// Another game's clock, against this one's.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Clock {
-    /// What to add to its time to make it this game's: the shortest a
-    /// word took, a little longer as time goes ([`DRIFT`]); and when that
-    /// was reckoned.
-    offset: Option<(f64, f64)>,
+    /// The words of the last [`CLOCK_WINDOW_S`]: when each came (this
+    /// game's clock) and how long it seemed to take, its own clock's
+    /// time against this one's; only those that may yet be the shortest.
+    took: VecDeque<(f64, f64)>,
 }
 
 impl Clock {
     /// When `at` on the other game's clock was on this one's, from a word
-    /// said then and come `now`: never later than now.
+    /// said then and come `now`: what to add to its time to make it this
+    /// game's is the shortest a word took over the last
+    /// [`CLOCK_WINDOW_S`], whatever the two clocks did before; never later
+    /// than now.
     fn time_of(&mut self, at: f64, now: f64) -> f64 {
         let took = now - at;
-        let offset = match self.offset {
-            Some((offset, since)) => (offset + DRIFT * (now - since).max(0.0)).min(took),
-            None => took,
-        };
-        self.offset = Some((offset, now));
-        at + offset
+        while self
+            .took
+            .front()
+            .is_some_and(|(came, _)| now - came > CLOCK_WINDOW_S)
+        {
+            self.took.pop_front();
+        }
+        while self.took.back().is_some_and(|(_, t)| *t >= took) {
+            self.took.pop_back();
+        }
+        self.took.push_back((now, took));
+        let offset = self.took.front().map_or(took, |(_, t)| *t);
+        (at + offset).min(now)
     }
 }
 
@@ -1158,6 +1169,33 @@ mod tests {
             }
             previous = Some(remote.drawn.distance_m);
         }
+    }
+
+    #[test]
+    fn a_clock_that_drifts_away_is_followed() {
+        // Its clock loses 0.4 % of the time (as an f32 one did), then
+        // gains as much; its words take 40 to 90 ms, ten a second, for
+        // an hour.
+        let mut clock = Clock::default();
+        let mut worst: f64 = 0.0;
+        for k in 0..36_000u32 {
+            let now = f64::from(k) * 0.1;
+            let theirs = if now < 1800.0 {
+                500.0 + now * 0.996
+            } else {
+                500.0 + 1800.0 * 0.996 + (now - 1800.0) * 1.004
+            };
+            let took = 0.04 + 0.05 * (f64::from(k) * 1.7).sin().abs();
+            let came = now + took;
+            let when = clock.time_of(theirs, came);
+            assert!(when <= came);
+            if now > 60.0 {
+                worst = worst.max(came - when);
+            }
+        }
+        // Never seen as said much longer ago than it was: never stopped.
+        assert!(worst < 0.4, "{worst}");
+        assert!(worst < KEEPS_GOING_S);
     }
 
     #[test]

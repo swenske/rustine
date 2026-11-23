@@ -146,7 +146,7 @@ pub struct RustineGame {
     /// And then put into Godot, a piece at a time.
     placing: Option<Placing>,
     /// Seconds spent loading routes: they do not count for `--screenshot`.
-    loading_s: f32,
+    loading_s: f64,
     recorder: Recorder,
     /// The time played, for what the game may tell.
     telemetry: Telemetry,
@@ -209,8 +209,11 @@ pub struct RustineGame {
     /// Where the camera is, once it is somewhere.
     eye: Option<Vec3>,
     shots: Option<Shots>,
-    /// Seconds since the game started.
-    seconds: f32,
+    /// Seconds since the game started: what riding together says its
+    /// words with (`presence.rs`), so in f64 (an f32 summed a frame at a
+    /// time lost 0.4 % of the time after forty minutes at 120 frames a
+    /// second, and the others saw the rider stopped).
+    seconds: f64,
     /// Up, Down, + and -, as they were held at the last frame.
     held: [bool; 4],
     /// The moves of `--moves` made so far.
@@ -223,10 +226,10 @@ pub struct RustineGame {
     inspection: Option<Inspection>,
     inspect_asks: Vec<Ask>,
     /// When the log last said what the devices read.
-    readings_at: f32,
+    readings_at: f64,
     /// When the mouse last moved or clicked (`seconds`), and whether its
     /// pointer is hidden since.
-    mouse_at: f32,
+    mouse_at: f64,
     pointer_hidden: bool,
     /// The graphics card, as its driver names it.
     gpu: String,
@@ -252,7 +255,7 @@ pub struct RustineGame {
     turning: bool,
     /// The file of the route ridden, and when its ride began.
     ride_path: Option<PathBuf>,
-    ride_began: f32,
+    ride_began: f64,
     /// The world's own seconds: they stand still with the photo mode's
     /// world.
     world_seconds: f32,
@@ -790,7 +793,7 @@ impl INode3D for RustineGame {
 
     fn process(&mut self, delta: f64) {
         let dt = (delta as f32).min(0.1);
-        self.seconds += delta as f32;
+        self.seconds += delta;
         // The card the settings name has drawn: its trial is over.
         if !self.drawn && Engine::singleton().get_frames_drawn() >= 3 {
             self.drawn = true;
@@ -798,9 +801,9 @@ impl INode3D for RustineGame {
                 info!("graphics card: {card} draws, as the settings say");
             }
         }
-        let now = f64::from(self.seconds);
+        let now = self.seconds;
         // A mouse left alone: its pointer goes, until it moves again.
-        if !self.pointer_hidden && self.seconds - self.mouse_at > POINTER_HIDES_AFTER_S {
+        if !self.pointer_hidden && self.seconds - self.mouse_at > f64::from(POINTER_HIDES_AFTER_S) {
             self.pointer_hidden = true;
             Keyboard::singleton().set_mouse_mode(MouseMode::HIDDEN);
         }
@@ -878,7 +881,7 @@ impl INode3D for RustineGame {
         let riding = screen == Screen::Ride;
         if screen == Screen::Loading {
             if self.preparing.is_some() || self.placing.is_some() {
-                self.loading_s += delta as f32;
+                self.loading_s += delta;
             }
             self.load_on(delta as f32);
         }
@@ -960,7 +963,7 @@ impl INode3D for RustineGame {
         let mut steps = self.devices.moves(now, in_menus);
         // `--moves`: as if from the bike, one every 0.8 s from the fifth
         // second on.
-        if !self.args.moves.is_empty() && self.seconds >= 5.0 + 0.8 * self.moved as f32 {
+        if !self.args.moves.is_empty() && self.seconds >= 5.0 + 0.8 * self.moved as f64 {
             steps.push(self.args.moves.remove(0));
             self.moved += 1;
         }
@@ -1006,11 +1009,10 @@ impl INode3D for RustineGame {
             .filter(|_| !self.args.simulate_power)
             .map(|p| (p, devices.cadence_rpm(now).unwrap_or(0.0)));
         // A demo's heart, where no strap beats: a little up and down.
-        let demo_heart = self
-            .args
-            .demo_heart
-            .filter(|_| self.args.demo)
-            .map(|bpm| (f32::from(bpm) + 3.0 * (self.seconds / 7.0).sin()).round() as u16);
+        let demo_heart =
+            self.args.demo_heart.filter(|_| self.args.demo).map(|bpm| {
+                (f32::from(bpm) + 3.0 * (self.seconds / 7.0).sin() as f32).round() as u16
+            });
         let input = Input {
             trainer,
             heart_rate: devices.heart_rate(now).or(demo_heart),
@@ -1020,7 +1022,8 @@ impl INode3D for RustineGame {
             brake,
             steer,
         };
-        if devices.bluetooth_on() && self.seconds - self.readings_at >= READINGS_EVERY_S {
+        if devices.bluetooth_on() && self.seconds - self.readings_at >= f64::from(READINGS_EVERY_S)
+        {
             self.readings_at = self.seconds;
             info!(
                 "devices: {}; trainer {:?}, controllers {:?}, heart strap {:?}; {:?} W, {:?} rpm, {:?} bpm",
@@ -1252,7 +1255,7 @@ impl INode3D for RustineGame {
             // Close, level with the rider and turning around it. The card
             // covers the left of the screen: the camera looks a little to
             // the rider's left, so that the rider stands on the right.
-            let a = self.seconds * 0.35;
+            let a = (self.seconds * 0.35 % std::f64::consts::TAU) as f32;
             let target = pose.position + Vec3::Y * 0.9;
             let around = pose.forward * a.cos() + pose.outward * a.sin();
             let eye = target + around * 3.6 + Vec3::Y * 0.5;
@@ -1262,7 +1265,7 @@ impl INode3D for RustineGame {
             (target - right * 0.9, eye)
         } else if !riding {
             // The menus: around the velodrome, slowly.
-            let a = self.seconds * 0.04;
+            let a = (self.seconds * 0.04 % std::f64::consts::TAU) as f32;
             (
                 Vec3::new(0.0, 2.0, 0.0),
                 Vec3::new(a.cos() * 95.0, 42.0, a.sin() * 70.0),
@@ -2708,7 +2711,7 @@ impl RustineGame {
     /// they are on the disk.
     fn capture(&mut self) {
         // Loading a route is not what a capture waits for.
-        let now = self.seconds - self.loading_s;
+        let now = (self.seconds - self.loading_s) as f32;
         let due = self.shots.as_mut().and_then(|shots| shots.due(now));
         if let Some(path) = due {
             let image = self

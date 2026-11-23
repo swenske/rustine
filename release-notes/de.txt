@@ -1,1 +1,1 @@
-Behoben: Die Erinnerungen verschlüsselter Fahrten kamen nicht beim Server an.
+Behoben: Beim gemeinsamen Fahren sah man die anderen nach einer Weile mit einem Fuß am Boden weiterrollen; und die Erinnerungen verschlüsselter Fahrten kamen nicht beim Server an.

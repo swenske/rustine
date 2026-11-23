@@ -1,1 +1,2 @@
+🔧 Fixed: riding together, after a while, the others were seen moving on with a foot on the ground, their legs still.
 🔧 Fixed: the souvenirs of encrypted rides did not reach the server; those of your next rides count.

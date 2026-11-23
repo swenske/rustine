@@ -1,1 +1,2 @@
+🔧 Behoben: Beim gemeinsamen Fahren sah man die anderen nach einer Weile mit einem Fuß am Boden und stillen Beinen weiterrollen.
 🔧 Behoben: Die Erinnerungen verschlüsselter Fahrten kamen nicht beim Server an; die deiner nächsten Fahrten zählen.
