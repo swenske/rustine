@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.60.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.59.0...v0.60.0) (2026-11-23)
+
+### Features
+
+* a server gives its shared routes their travel posters ([01c680e](https://gitlab.sw-servers.net/swenske/rustine/commit/01c680e47017b386b290d703f6c713743731f9bb))
+* the loading screen shows the route's poster ([975edd6](https://gitlab.sw-servers.net/swenske/rustine/commit/975edd6a304b7f96604063c22931134f02760422))
+* the website's home page says what all the members rode ([553872d](https://gitlab.sw-servers.net/swenske/rustine/commit/553872de25d70a252d21229ef50180233f131bf4))
+
 ## [0.59.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.58.1...v0.59.0) (2026-11-23)
 
 ### Features
