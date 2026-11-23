@@ -17,6 +17,7 @@ pub mod gpx;
 mod junction;
 pub mod listenbourg;
 mod near;
+mod rounded;
 mod tidy;
 
 pub use junction::Mouth;
@@ -1497,6 +1498,7 @@ impl Route {
         }
         route.railed = railed(&route);
         junction::tidy(&mut route);
+        rounded::round(&mut route);
         tidy::trees(&mut route);
         route.mouths = junction::mouths(&route);
         Ok(route)
@@ -2096,7 +2098,13 @@ mod tests {
         for way in &route.ways {
             let first = way.points[0];
             assert!(first[0] <= 101.0 && first[1] >= -1.0, "{first:?}");
-            assert_eq!(way.points[1], [104.0, -4.0]);
+            // On by the corner where the data turn, rounded.
+            let by = |p: &[f32; 2]| (p[0] - 104.0).hypot(p[1] + 4.0);
+            assert!(
+                way.points[1..].iter().any(|p| by(p) < 1.5),
+                "{:?}",
+                way.points
+            );
         }
         let mut opening: Vec<usize> = route.mouths.iter().map(|mouth| mouth.way).collect();
         opening.sort();

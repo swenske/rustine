@@ -88,7 +88,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   over it, no street, no crossing on the level, no sign in it
   (`build(tunnel=True)`, kept as `village-tunnel.route.json`); before
   each mouth, its cutting, the ground no higher than the road for 12 m
-  as wide as its portal. What the
+  as wide as its portal, right up to it (the cutting wins over the
+  ground raised over the bore: a node a metre before the portal is the
+  cutting's). What the
   data do not say: a road of the BD TOPO has its own heights, smooth
   (their bias against the relief taken out), where the relief, which
   knows nothing of a tunnel and leaves a bridge out, rises and falls;
@@ -97,7 +99,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and the surface model sees something at their level, over a bridge at
   those heights, 300 m long at most; never where the data's heights
   leap (steeper than 8 %: they are wrong there, not a bridge)
-  (`build(unsaid_=True)`). A
+  (`build(unsaid_=True)`); the data's road through such a tunnel, on
+  the ground in the data, is the route there and is not drawn over the
+  hill. A
   motorway never crosses a road on the level: where the route meets one
   (`Type autoroutier`, OSM's `motorway`; not their slip roads, which
   meet roundabouts on the level) that is neither in a tunnel nor on a
@@ -900,7 +904,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   smoothed along, never under the ground, and brought to the road's
   height over the last 25 m where they open onto it: roads meet on the
   level), with a bank where they stand above it, grown over as the
-  ground at its foot is; cars on them follow the same profile. So does
+  ground at its foot is; cars on them follow the same profile. Within
+  100 m of the route (`DRESSED_M`) a road of asphalt is built as the
+  route's own: its asphalt in pieces of slightly different shades, a
+  shoulder each side (the bank starting at its edge), a line along each
+  edge where it has two lanes, stopped where another way comes in, and
+  a street its darker gutters instead (`dress`). Reading a route rounds
+  the corners of every way but a bridge (`crates/world`'s `rounded.rs`):
+  an arc as wide as its kind is built round, leaving the data's line by
+  a metre (a street, a path) or two and a half at most, its ends where
+  they were. So does
   the route's road where it stands above the ground beside it. The
   tracks, the paths and the roads of stones or earth are painted on the
   ground (`paint_way`, laid by
@@ -909,7 +922,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   beside them, and what walks or rides on them goes on the ground. Within
   150 m of the route (`PAINTED_NEAR_M`) their edges are a little uneven
   and fade, ragged, into the ground's own colour (`ground_at`, under
-  every way's band), and within 60 m a track keeps grass between its
+  every way's band), and within 100 m a track keeps grass between its
   wheels and a path a darker worn line; further, a plain band. Beyond the shoulders of the
   route's own road of stones or earth, its colour fades into the ground
   the same way. Where the route turns off
