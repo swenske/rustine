@@ -210,7 +210,8 @@ Linux game publishes the installer alone: install the new one before):
 whoever steals the deployment key can publish nothing of their own, and
 whoever steals the signing key still has to get in. To go back to an
 older server: `ssh deploy@host "server 0.3.0"` from a job, or the
-re-deploy button of the environment. On `main`, the job `production`,
+re-deploy button of the environment (not below 0.58 once it has run:
+`docs/security.md`, "Going back to an older server"). On `main`, the job `production`,
 started by hand, asks the machine which server runs there and which game
 is published: it changes nothing, and says that the key is in place.
 

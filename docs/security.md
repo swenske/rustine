@@ -317,3 +317,19 @@ what was sealed.
 - **The limit**: the server reads every ride as it comes, and keeps what it
   works out of it; whoever runs it could keep more. The seal protects the
   samples kept from a copy of the database, not from the server itself.
+
+## Going back to an older server
+
+A server before 0.58 knows nothing of all this, and going back to one
+once this one has run is no way back:
+
+- an account that proves its password cannot sign in there: the hash it
+  finds of the password is of random bytes;
+- an account with a second factor signs in there without it;
+- Strava's tokens are sealed (`tokens_sealed`) and the columns it reads
+  are empty: no ride goes to Strava;
+- a sealed ride cannot be opened there.
+
+Going back is the older server with the copy of the database made
+before the migration (`data/backups/rustine-schema<N>-<time>.db`, kept
+30 days): what came since is lost.
