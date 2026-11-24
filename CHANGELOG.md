@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.67.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.66.0...v0.67.0) (2026-11-24)
+
+### Features
+
+* a town's sign where the road comes into it, barred where it leaves ([3c32a2c](https://gitlab.sw-servers.net/swenske/rustine/commit/3c32a2cdd4437449b8a1eff234c3fd25c2a7e1b7))
+* Catalonia's trees where its LiDAR saw them ([ffadbe0](https://gitlab.sw-servers.net/swenske/rustine/commit/ffadbe0ae9ed2ef248439553eaf96cc5fe8ac3a7))
+* crossings, speed tables, bus stops, hydrants and post boxes ([2756ef2](https://gitlab.sw-servers.net/swenske/rustine/commit/2756ef295a53df6463e6f4524ebaf1be6999c491))
+* rivers named before their bridges, street plates, ruins ([cd07cec](https://gitlab.sw-servers.net/swenske/rustine/commit/cd07cec586fb270978ef5724dcc6437d2a6333a2))
+* steeples with their clocks and cross, stained glass in every bay ([1ac8b90](https://gitlab.sw-servers.net/swenske/rustine/commit/1ac8b90e3d90a3ade62aba9c4530a79483e40e85))
+* the roads near the route built as the route's own ([cfca312](https://gitlab.sw-servers.net/swenske/rustine/commit/cfca3127c7366914042f24330aee04f4b45f9be8))
+* the streets near the route have their kerbs and pavements ([cb1d5eb](https://gitlab.sw-servers.net/swenske/rustine/commit/cb1d5eb48e8c51c5fe57a1d0eb451d89fb080130))
+
+### Bug Fixes
+
+* a tunnel's mouth is open, and nothing is drawn over it ([5826376](https://gitlab.sw-servers.net/swenske/rustine/commit/582637690d70a97b2a72a6ffd1ad4b9d17ad32fc))
+* the ride's clock starts with the first pedal stroke ([cd18aa2](https://gitlab.sw-servers.net/swenske/rustine/commit/cd18aa24bcefa460a84e180120b786b8f78fb2d7))
+
 ## [0.66.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.65.0...v0.66.0) (2026-11-23)
 
 ### Features
