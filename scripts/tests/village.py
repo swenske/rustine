@@ -261,6 +261,8 @@ WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
 PARK = box(-300, -300, 500, 300)                    # a regional park the road comes into, west of the ravine
 # The normals of the station that says them: mean temperatures and days of rain, January first.
 MEAN_C = [5.1, 5.6, 8.0, 10.2, 13.6, 16.6, 18.8, 18.7, 15.9, 12.6, 8.4, 5.6]
+LOW_C = [1.6, 1.4, 3.2, 4.8, 8.2, 11.0, 12.9, 12.8, 10.0, 7.5, 4.0, 2.0]
+HIGH_C = [8.0, 9.2, 12.5, 15.6, 19.0, 22.3, 24.9, 24.9, 21.0, 16.4, 11.4, 8.6]
 RAIN_DAYS = [12.0, 10.5, 10.0, 9.5, 9.0, 7.5, 6.5, 7.0, 8.0, 11.5, 13.0, 13.5]
 POPLARS = box(300, 60, 370, 130)                     # a poplar plantation south of the single lane, its rows 7 m apart
 # What is built at the water: a pontoon out into the pond from its east shore, a weir across the river, a quay
@@ -599,7 +601,11 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
                 f"{name}      Indicatif : {num}, alt : {alt}m, lat : 46°18'00\"N, lon : 02°12'00\"W;", "",
                 "            ;     Janv.;     Févr.;      Mars;     Avril;       Mai;      Juin;     Juil.;      Août;     Sept.;      Oct.;      Nov.;      Déc.;     Année;",
                 "", "Température moyenne (Moyenne en °C);",
-                "            ;" + ";".join(f"{t:10}" for t in MEAN_C) + ";      12.0;", ""]
+                "            ;" + ";".join(f"{t:10}" for t in MEAN_C) + ";      12.0;", "",
+                "Température minimale (Moyenne en °C);",
+                "            ;" + ";".join(f"{t:10}" for t in LOW_C) + ";       7.0;", "",
+                "Température maximale (Moyenne en °C);",
+                "            ;" + ";".join(f"{t:10}" for t in HIGH_C) + ";      17.0;", ""]
         if rain:
             rows += ["Nombre moyen de jours avec;", "Rr >=  1 mm ;" + ";".join(f"{d:10}" for d in RAIN_DAYS) + ";     120.0;"]
         return "\r\n".join(rows) + "\r\n"

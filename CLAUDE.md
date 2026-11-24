@@ -778,7 +778,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   band; beside it, three lines of what the route holds, `facts.rs`:
   its buildings and trees, its col, bridges and tunnels, what is off the
   asphalt, its cycle routes, its wash houses and calvaries, where to
-  stop); a route without one has the poster the game draws, in the
+  stop; under them, its weather in the month of the ride, its lows and
+  highs and its days of rain, `facts::climate`); a route without one has the poster the game draws, in the
   series' colours (its name, its line, its profile).
   A community route (made of a member's track) is
   filed in a tab of its own, "Parcours communautaires", whatever its
@@ -871,9 +872,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the same worked out from the daily readings of the Servei Meteorològic
   de Catalunya's stations (the XEMA, the Generalitat's open data) over
   those years, ten at least; its mean temperature brought to the route's
-  height and its days of rain; the month's days of rain make rides start wet and the
+  height, the means of its days' lows and highs (`low`, `high`, there too,
+  where the station says them) and its days of rain; the month's days of rain make rides start wet and the
   grey turn to rain more or less often, and snow falls and lies in winter
-  only where it is cold, `weather::Local`), turning now and
+  only where it is cold, `weather::Local`; and the HUD says how warm the
+  air is there and then, `weather::temperature`: from the month's low at
+  6 h to its high at 15 h, 6.5 °C a kilometre above the route's mean
+  height less, a narrower swing under grey skies and up to 3 °C less
+  where it falls), turning now and
   then over a minute (the rest holds a quarter to half an hour; a shower
   falls five minutes at most from its first drops to its last, thinning
   out over its last minute and a half: fewer of its layers of streaks

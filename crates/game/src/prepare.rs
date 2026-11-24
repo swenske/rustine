@@ -63,13 +63,15 @@ pub struct Ready {
 
 /// What the thread says as it goes.
 pub enum Event {
-    /// The file is read: its name, length (m) and climb (m), and what the
-    /// loading screen tells of it (`facts.rs`).
+    /// The file is read: its name, length (m) and climb (m), what the
+    /// loading screen tells of it (`facts.rs`) and what the weather is like
+    /// there, month by month, where it says.
     Read {
         name: String,
         length_m: f32,
         climb_m: f32,
         facts: Vec<String>,
+        normals: Option<rustine_world::Normals>,
     },
     Step(Step),
     Ready(Box<Ready>),
@@ -103,6 +105,7 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
             length_m: route.length,
             climb_m: route.climb,
             facts: crate::facts::of(&route),
+            normals: route.normals.clone(),
         });
         let _ = tx.send(Event::Step(Step::Ground));
         let world = World::build_in(&route, true, look);

@@ -3783,7 +3783,8 @@ print(f"roundabouts: {len(round_abouts)} near the route")
 # ---------------------------------------------------------------- the weather where it is
 # What the weather is like there month by month, as the station nearest to it (in distance and in height, 100 m as
 # much as a km) that says so over the years of 1991-2020: the mean temperature, brought to the route's mean height
-# (6.5 °C a kilometre), and the days with a millimetre of rain or more. In France, Météo-France's (its
+# (6.5 °C a kilometre), the mean of the days' lowest and highest temperatures (`low`, `high`: where the station
+# says them, brought to that height too), and the days with a millimetre of rain or more. In France, Météo-France's (its
 # climatological sheets, its normals of 1991-2020); in Catalonia, the Servei Meteorològic de Catalunya's (the
 # daily readings of its automatic stations, the XEMA, which the Generalitat opens: worked out here over the
 # years it read, ten at least). What is fetched is kept in the cache (`meteo/`, `meteocat/`); when it does not
@@ -3791,8 +3792,8 @@ print(f"roundabouts: {len(round_abouts)} near the route")
 METEO = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/REF_STATION"
 XEMA = "https://analisi.transparenciacatalunya.cat/resource"
 def climate_sheet(text):
-    """A sheet's station, its height, and its normals month by month: (name, metres, temperatures, rain days), or
-    None where it lacks either."""
+    """A sheet's station, its height, and its normals month by month: (name, metres, temperatures, rain days, lows,
+    highs), or None where it lacks the temperatures or the rain; the lows and highs None where it lacks them."""
     lines = text.splitlines()
     head = next((l for l in lines if "Indicatif" in l), "")
     found = re.search(r"^\s*(.*?)\s+Indicatif.*alt\s*:\s*(-?\d+)\s*m", head)
@@ -3807,31 +3808,40 @@ def climate_sheet(text):
         return None
     temperatures = row("Température moyenne (Moyenne en °C)")
     rain = row("Nombre moyen de jours avec", "Rr>=1mm")
+    lows, highs = row("Température minimale (Moyenne en °C)"), row("Température maximale (Moyenne en °C)")
     if not found or not temperatures or not rain: return None
-    return found.group(1).strip(), float(found.group(2)), temperatures, rain
+    if not lows or not highs: lows = highs = None
+    return found.group(1).strip(), float(found.group(2)), temperatures, rain, lows, highs
 def daily_normals(rows):
-    """From a station's daily readings (`data_lectura`, `codi_variable`: 1000 the mean temperature, 1300 the rain,
-    mm; `valor`), its normals month by month, (temperatures, rain days): of each month, the years it read nine days
-    in ten at least, ten years at least; None where it has not."""
+    """From a station's daily readings (`data_lectura`, `codi_variable`: 1000 the mean temperature, 1001 the
+    highest, 1002 the lowest, 1300 the rain, mm; `valor`), its normals month by month, (temperatures, rain days,
+    lows, highs): of each month, the years it read nine days in ten at least, ten years at least; None where it has
+    not; the lows and highs None where it has not for them."""
     months = {}
     for row in rows:
         try: value = float(row["valor"])
         except (KeyError, TypeError, ValueError): continue
         day = row["data_lectura"]
         months.setdefault((int(day[:4]), int(day[5:7])), {}).setdefault(row["codi_variable"], []).append(value)
-    temperatures, rain = [], []
+    temperatures, rain, lows, highs = [], [], [], []
     for month in range(1, 13):
-        heat, wet = [], []
+        heat, wet, low, high = [], [], [], []
         for (year, m), said in sorted(months.items()):
             if m != month: continue
             days = calendar.monthrange(year, m)[1]
             mean, fell = said.get("1000", []), said.get("1300", [])
             if len(mean) >= 0.9 * days: heat.append(sum(mean) / len(mean))
             if len(fell) >= 0.9 * days: wet.append(sum(1 for mm in fell if mm >= 1.0) * days / len(fell))
+            for code, into in (("1002", low), ("1001", high)):
+                said_ = said.get(code, [])
+                if len(said_) >= 0.9 * days: into.append(sum(said_) / len(said_))
         if len(heat) < 10 or len(wet) < 10: return None
         temperatures.append(round(sum(heat) / len(heat), 1))
         rain.append(round(sum(wet) / len(wet), 1))
-    return temperatures, rain
+        lows.append(round(sum(low) / len(low), 1) if len(low) >= 10 else None)
+        highs.append(round(sum(high) / len(high), 1) if len(high) >= 10 else None)
+    if None in lows or None in highs: lows = highs = None
+    return temperatures, rain, lows, highs
 def meteocat():
     """In Catalonia, the normals of the XEMA's station nearest in distance and in height that says them."""
     os.makedirs(f"{cache}/meteocat", exist_ok=True)
@@ -3847,24 +3857,31 @@ def meteocat():
         found = []
         for s in sorted(stations, key=km)[:8]:
             code = s["codi_estacio"]
-            path = f"{cache}/meteocat/{code}.json"
+            path = f"{cache}/meteocat/{code}-daily.json"
             if not os.path.exists(path):
-                where = (f"codi_estacio='{code}' AND codi_variable in('1000','1300') AND "
+                where = (f"codi_estacio='{code}' AND codi_variable in('1000','1001','1002','1300') AND "
                          "data_lectura between '1991-01-01T00:00:00' and '2020-12-31T23:59:59'")
-                query = {"$select": "data_lectura,codi_variable,valor", "$where": where, "$order": "data_lectura", "$limit": 50000}
+                query = {"$select": "data_lectura,codi_variable,valor", "$where": where, "$order": "data_lectura", "$limit": 100000}
                 open(path, "wb").write(get(f"{XEMA}/7bvh-jvq2.json?" + urllib.parse.urlencode(query)))
             said = daily_normals(json.load(open(path)))
             if said is not None:
                 altitude = float(s["altitud"])
                 found.append((km(s) + abs(altitude - height) / 100.0, km(s), code, s["nom_estacio"], altitude, said))
         if found:
-            _, away, code, station, altitude, (temperatures, rain) = min(found)
-            lapse = -0.0065 * (height - altitude)
+            _, away, code, station, altitude, (temperatures, rain, lows, highs) = min(found)
             print(f"the weather: {station} ({code}), {away:.1f} km away, {altitude:.0f} m against the route's {height:.0f} m")
-            return {"station": station, "temperature": [round(t + lapse, 1) for t in temperatures], "rain_days": rain}
+            return said_normals(station, altitude, height, temperatures, rain, lows, highs)
     except Exception as error:
         print(f"the Meteocat does not answer ({error}): the route goes without its weather")
     return None
+def said_normals(station, altitude, height, temperatures, rain, lows, highs):
+    """The normals as the file says them, the temperatures brought from the station's height to the route's."""
+    lapse = -0.0065 * (height - altitude)
+    said = {"station": station, "temperature": [round(t + lapse, 1) for t in temperatures], "rain_days": rain}
+    if lows and highs:
+        said["low"] = [round(t + lapse, 1) for t in lows]
+        said["high"] = [round(t + lapse, 1) for t in highs]
+    return said
 def normals():
     """What the weather is like there, and whose word it is: (normals, credit), or (None, None)."""
     if SRC.code == "fr":
@@ -3893,10 +3910,9 @@ def meteo_france():
             sheet = climate_sheet(open(path, encoding="utf-8", errors="replace").read())
             if sheet is not None: found.append((km(f) + abs(sheet[1] - height) / 100.0, km(f), num, sheet))
         if found:
-            _, away, num, (station, altitude, temperatures, rain) = min(found)
-            lapse = -0.0065 * (height - altitude)
+            _, away, num, (station, altitude, temperatures, rain, lows, highs) = min(found)
             print(f"the weather: {station} ({num}), {away:.1f} km away, {altitude:.0f} m against the route's {height:.0f} m")
-            return {"station": station, "temperature": [round(t + lapse, 1) for t in temperatures], "rain_days": rain}
+            return said_normals(station, altitude, height, temperatures, rain, lows, highs)
     except Exception as error:
         print(f"Météo-France does not answer ({error}): the route goes without its weather")
     return None

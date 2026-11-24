@@ -549,8 +549,9 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(normals["rain_days"], village.RAIN_DAYS)
         # Brought down from the station's 310 m to the route's height.
         height = self.route["base"] + sum(p[2] for p in self.route["line"]) / len(self.route["line"])
-        for said, mean in zip(normals["temperature"], village.MEAN_C):
-            self.assertAlmostEqual(said, mean - 0.0065 * (height - 310), delta=0.06)
+        for key, means in (("temperature", village.MEAN_C), ("low", village.LOW_C), ("high", village.HIGH_C)):
+            for said, mean in zip(normals[key], means):
+                self.assertAlmostEqual(said, mean - 0.0065 * (height - 310), delta=0.06)
         self.assertTrue(any("Météo-France" in source for source in self.route["sources"]))
 
     def test_fences_are_kept_near_the_road_and_cut_across_it(self):
@@ -973,13 +974,19 @@ class TheWeatherOfCatalonia(unittest.TestCase):
                 for day in range(1, calendar.monthrange(year, month)[1] + 1):
                     date = f"{year}-{month:02}-{day:02}T00:00:00.000"
                     rows.append({"data_lectura": date, "codi_variable": "1000", "valor": str(month + 0.5)})
+                    rows.append({"data_lectura": date, "codi_variable": "1001", "valor": str(month + 5.0)})
+                    rows.append({"data_lectura": date, "codi_variable": "1002", "valor": str(month - 3.0)})
                     rows.append({"data_lectura": date, "codi_variable": "1300", "valor": "2.4" if day <= month else "0.8"})
         return rows
 
     def test_a_month_is_its_mean_and_its_days_of_a_millimetre(self):
-        temperatures, rain = self.normals(self.readings(range(2001, 2013)))
+        temperatures, rain, lows, highs = self.normals(self.readings(range(2001, 2013)))
         self.assertEqual(temperatures, [m + 0.5 for m in range(1, 13)])
         self.assertEqual(rain, [float(m) for m in range(1, 13)])
+        self.assertEqual((lows, highs), ([m - 3.0 for m in range(1, 13)], [m + 5.0 for m in range(1, 13)]))
+        # Without the highs and lows, the rest.
+        plain = [row for row in self.readings(range(2001, 2013)) if row["codi_variable"] in ("1000", "1300")]
+        self.assertEqual(self.normals(plain)[2:], (None, None))
 
     def test_a_month_it_read_too_little_of_is_left_out(self):
         rows = self.readings(range(2001, 2013))
@@ -987,7 +994,7 @@ class TheWeatherOfCatalonia(unittest.TestCase):
         rows += [{"data_lectura": f"2014-01-{day:02}T00:00:00.000", "codi_variable": variable, "valor": value}
                  for day in range(1, 16) for variable, value in (("1000", "-20"), ("1300", "30"))]
         rows.append({"data_lectura": "2005-03-01T00:00:00.000", "codi_variable": "1300", "valor": None})
-        temperatures, rain = self.normals(rows)
+        temperatures, rain, _, _ = self.normals(rows)
         self.assertEqual((temperatures[0], rain[0]), (1.5, 1.0))
 
     def test_fewer_than_ten_years_say_nothing(self):

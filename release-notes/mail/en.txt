@@ -1,2 +1,2 @@
-🗺️ At village junctions, kerbs now curve round between two side streets too, and where a street comes in aslant.
-🔧 Fixed: the server's mail sending is better protected against tampering.
+🚴 The local climate: on the loading screen, the month's temperatures and rainy days ("In July: 12 to 25 °C, 7 days of rain"); while riding, the current temperature in the HUD, following the hour, the weather and the altitude.
+🗺️ At village junctions where several streets meet together, a small asphalt square instead of bits of pavement.

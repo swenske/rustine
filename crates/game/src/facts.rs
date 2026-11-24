@@ -2,11 +2,13 @@
 //! lines of what it holds, counted once it is read (`prepare.rs`): what
 //! stands along it, then what is most its own of its col, its bridges and
 //! tunnels, what is off the asphalt, the cycle routes it follows, what a
-//! village keeps of its past, where to stop for a coffee.
+//! village keeps of its past, where to stop for a coffee; and, under
+//! them, what the weather is like there in the month of the ride
+//! (`climate`).
 
-use rustine_world::{BridgeStyle, PoiKind, Route, Surface};
+use rustine_world::{BridgeStyle, Normals, PoiKind, Route, Surface};
 
-use crate::i18n::whole;
+use crate::i18n::{t, whole};
 use crate::{tr, trn};
 
 /// As many lines as the screen shows.
@@ -100,6 +102,31 @@ pub fn of(route: &Route) -> Vec<String> {
     lines
 }
 
+/// What the weather is like where the route is in a month, 1 to 12, as
+/// its normals say: its days' lows and highs (else its mean) and its days
+/// of rain.
+pub fn climate(normals: &Normals, month: u32) -> Option<String> {
+    let (mean, rain) = normals.month(month)?;
+    let name = t(crate::menus::rides::MONTHS.get(month as usize - 1)?);
+    let degrees = |c: f32| format!("{}", c.round() as i32);
+    let days = rain.round().max(0.0) as u64;
+    Some(match normals.range(month) {
+        Some((low, high)) => trn!(
+            "loading.fact_climate",
+            days,
+            month = name,
+            low = degrees(low),
+            high = degrees(high)
+        ),
+        None => trn!(
+            "loading.fact_climate_mean",
+            days,
+            month = name,
+            mean = degrees(mean)
+        ),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +146,29 @@ mod tests {
                 .any(|line| line == "Col du Lurenberg, 1\u{a0}616 m"),
             "{said:?}"
         );
+    }
+
+    #[test]
+    fn the_climate_of_the_month_in_a_line() {
+        let village =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let mut normals = village.normals.clone().expect("the village's normals");
+        let july = climate(&normals, 7).unwrap();
+        let (low, high) = normals.range(7).unwrap();
+        assert_eq!(
+            july,
+            format!(
+                "En juillet : {} à {} °C, 7 jours de pluie",
+                low.round(),
+                high.round()
+            )
+        );
+        normals.low.clear();
+        let mean = normals.month(7).unwrap().0.round();
+        assert_eq!(
+            climate(&normals, 7).unwrap(),
+            format!("En juillet : {mean} °C en moyenne, 7 jours de pluie")
+        );
+        assert!(climate(&normals, 13).is_none());
     }
 }

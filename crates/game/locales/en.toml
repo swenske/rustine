@@ -422,6 +422,7 @@ warm_up_failed = "The route could not be made ready: the track is yours."
 per_kg = "{wkg} W/kg"
 grade = "GRADE"
 altitude = "ALTITUDE"
+temperature = "TEMPERATURE"
 of_route = "{done} / {total} km · {climb} m of climbing"
 of_route_on = "{done} / {total} km · {climb} m of climbing · {surface}"
 surface_gravel = "gravel road"
@@ -744,6 +745,14 @@ traffic = "The cars…"
 placing = "Setting it all out…"
 failed = "This route cannot be ridden: {why}"
 broke = "the game met a problem while getting it ready."
+
+[loading.fact_climate]
+one = "In {month}: {low} to {high} °C, {n} day of rain"
+other = "In {month}: {low} to {high} °C, {n} days of rain"
+
+[loading.fact_climate_mean]
+one = "In {month}: {mean} °C on average, {n} day of rain"
+other = "In {month}: {mean} °C on average, {n} days of rain"
 
 [loading.fact_bridges]
 one = "{n} bridge"

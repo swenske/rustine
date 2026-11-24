@@ -193,6 +193,9 @@ pub struct RustineGame {
     /// world looks, decided before it loads (snow lies or not).
     ride_weather: Option<Weather>,
     ride_look: Look,
+    /// The month the ride is in, 1 to 12, as its weather has it: the
+    /// date's, or the middle of the season chosen.
+    ride_month: Option<u32>,
     fallen: f32,
     /// How far into a tunnel the camera is, as eyes take it: 0 outside, 1
     /// well inside (`tunnel::under`, eased).
@@ -342,6 +345,7 @@ impl INode3D for RustineGame {
             flaked: 0.0,
             ride_weather: None,
             ride_look: Look::default(),
+            ride_month: None,
             fallen: 0.0,
             tunnel_dark: 0.0,
             sound: None,
@@ -1536,6 +1540,19 @@ impl INode3D for RustineGame {
         if let Some(look) = &self.inspection {
             hud.inspecting(look, self.session.road_m());
         }
+        // How warm it is there, now.
+        if let (Some(route), Some(month)) = (route.as_deref(), self.ride_month)
+            && let Some(normals) = &route.normals
+            && let Some(celsius) = weather::temperature(
+                normals,
+                month,
+                self.clock.hour,
+                &self.weather.conditions,
+                route.altitude(self.session.road_m()) - route.mean_altitude(),
+            )
+        {
+            hud.temperature(celsius);
+        }
         if let Some(test) = &self.test {
             let zones = self.args.zones.unwrap_or(self.config.zones);
             hud.test = Some(test.words(self.session.motion.elapsed_s, zones));
@@ -1808,7 +1825,9 @@ impl RustineGame {
             .overview
             .as_ref()
             .and_then(|overview| overview.normals.as_ref());
-        let local = weather::Local::of(normals, Look::month_of(season, today));
+        let month = Look::month_of(season, today);
+        self.ride_month = Some(month);
+        let local = weather::Local::of(normals, month);
         let weather = Weather::starting_at(held, seed, season, local);
         self.ride_look = Look::of_at(season, weather.kind == Kind::Snow, seed, local.cold);
         self.ride_weather = Some(weather);
@@ -1890,10 +1909,20 @@ impl RustineGame {
                     name,
                     length_m,
                     climb_m,
-                    facts,
+                    mut facts,
+                    normals,
                 } => {
                     reports::on_route(Some(&name));
                     self.menus.loading.route = Some((name, length_m, climb_m));
+                    // Under what it holds, its weather in the month of the
+                    // ride.
+                    if let Some(line) = normals
+                        .as_ref()
+                        .zip(self.ride_month)
+                        .and_then(|(normals, month)| rustine_game::facts::climate(normals, month))
+                    {
+                        facts.push(line);
+                    }
                     self.menus.loading.facts = facts;
                 }
                 Event::Step(step) => {

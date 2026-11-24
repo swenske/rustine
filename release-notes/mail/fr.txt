@@ -1,2 +1,2 @@
-🗺️ Aux carrefours des villages, les bordures des trottoirs s'arrondissent aussi entre deux rues voisines, et quand une rue arrive de biais.
-🔧 Corrigé : l'envoi des mails du serveur est mieux protégé contre les détournements.
+🚴 Le climat du lieu : à l'écran de chargement, les températures du mois et ses jours de pluie (« En juillet : 12 à 25 °C, 7 jours de pluie ») ; pendant la sortie, la température du moment dans le HUD, qui suit l'heure, la météo et l'altitude.
+🗺️ Aux carrefours des villages où plusieurs rues arrivent ensemble, une petite place de bitume au lieu de bouts de trottoir.

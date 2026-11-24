@@ -1,2 +1,2 @@
-🗺️ An Kreuzungen im Ort sind die Bordsteine jetzt auch zwischen zwei Nebenstraßen gerundet, und wo eine Straße schräg einmündet.
-🔧 Behoben: Der Mailversand des Servers ist besser gegen Manipulation geschützt.
+🚴 Das Klima vor Ort: beim Laden die Temperaturen und Regentage des Monats („Im Juli: 12 bis 25 °C, 7 Regentage“); während der Fahrt die aktuelle Temperatur im HUD, nach Uhrzeit, Wetter und Höhe.
+🗺️ An Kreuzungen im Ort, wo mehrere Straßen zusammen einmünden, ein kleiner Asphaltplatz statt Gehwegstücken.

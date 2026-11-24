@@ -64,6 +64,42 @@ impl Local {
     }
 }
 
+/// The air's temperature where the rider is, °C, as the place has it in
+/// that month (`normals`: the means of its days' lowest and highest, else
+/// its mean and four degrees either side), at that hour: the lowest at
+/// dawn (6 h), the highest at 15 h; `above_m` metres above the route's
+/// mean height, 6.5 °C a kilometre less; and as the weather of the moment
+/// has it: grey skies narrow the day's swing by up to a half, and what
+/// falls cools it by up to 3 °C. None where the route says nothing of its
+/// weather.
+pub fn temperature(
+    normals: &rustine_world::Normals,
+    month: u32,
+    hour: f32,
+    conditions: &Conditions,
+    above_m: f32,
+) -> Option<f32> {
+    use std::f32::consts::PI;
+    let (mean, _) = normals.month(month)?;
+    let (low, high) = normals.range(month).unwrap_or((mean - 4.0, mean + 4.0));
+    let hour = hour.rem_euclid(24.0);
+    // How far from the night's cold to the day's warmth, 0 to 1.
+    let warm = if (DAWN_H..WARMEST_H).contains(&hour) {
+        (1.0 - (PI * (hour - DAWN_H) / (WARMEST_H - DAWN_H)).cos()) / 2.0
+    } else {
+        let since = (hour - WARMEST_H).rem_euclid(24.0);
+        (1.0 + (PI * since / (24.0 - WARMEST_H + DAWN_H)).cos()) / 2.0
+    };
+    let middle = (low + high) / 2.0;
+    let swing = (high - low) / 2.0 * (1.0 - 0.5 * conditions.grey.clamp(0.0, 1.0));
+    let falling = conditions.rain.max(conditions.snow).clamp(0.0, 1.0);
+    Some(middle + swing * (2.0 * warm - 1.0) - 3.0 * falling - 0.0065 * above_m)
+}
+
+/// The coldest hour of the day, and the warmest.
+const DAWN_H: f32 = 6.0;
+const WARMEST_H: f32 = 15.0;
+
 impl Default for Local {
     fn default() -> Self {
         Self::AS_EVER
@@ -802,6 +838,41 @@ mod tests {
     }
 
     #[test]
+    fn the_air_is_as_warm_as_the_place_the_hour_the_height_and_the_weather() {
+        let mut normals = rustine_world::Normals {
+            temperature: vec![18.0; 12],
+            rain_days: vec![8.0; 12],
+            low: vec![12.0; 12],
+            high: vec![25.0; 12],
+            ..Default::default()
+        };
+        let fine = Kind::Fine.conditions();
+        let at =
+            |normals: &rustine_world::Normals, hour: f32, conditions: &Conditions, above: f32| {
+                temperature(normals, 7, hour, conditions, above).unwrap()
+            };
+        // The lowest at dawn, the highest at 15 h, between them on the way.
+        assert!((at(&normals, 6.0, &fine, 0.0) - 12.0).abs() < 0.01);
+        assert!((at(&normals, 15.0, &fine, 0.0) - 25.0).abs() < 0.01);
+        let (morning, evening) = (
+            at(&normals, 10.0, &fine, 0.0),
+            at(&normals, 21.0, &fine, 0.0),
+        );
+        assert!(morning > 12.0 && morning < 25.0 && evening > 12.0 && evening < 25.0);
+        assert!(at(&normals, 3.0, &fine, 0.0) < evening);
+        // Up a col, colder; in the rain, colder; under grey skies, a day
+        // less warm.
+        assert!((at(&normals, 15.0, &fine, 500.0) - (25.0 - 3.25)).abs() < 0.01);
+        assert!(at(&normals, 15.0, &Kind::Rain.conditions(), 0.0) < 21.0);
+        assert!(at(&normals, 15.0, &Kind::Overcast.conditions(), 0.0) < 23.0);
+        // Without its lows and highs, its mean and four degrees either side;
+        // without normals for the month, nothing.
+        normals.low.clear();
+        assert!((at(&normals, 15.0, &fine, 0.0) - 22.0).abs() < 0.01);
+        assert!(temperature(&normals, 13, 15.0, &fine, 0.0).is_none());
+    }
+
+    #[test]
     fn the_weather_is_as_the_place_has_it() {
         let normals = rustine_world::Normals {
             station: "Somewhere".to_string(),
@@ -811,6 +882,7 @@ mod tests {
             rain_days: vec![
                 14.0, 12.0, 10.0, 9.0, 9.0, 3.0, 2.5, 3.0, 7.0, 11.0, 13.0, 15.0,
             ],
+            ..Default::default()
         };
         // Nothing said, or a month not known: as the game always had it.
         assert_eq!(Local::of(None, 7), Local::AS_EVER);

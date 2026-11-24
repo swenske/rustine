@@ -26,7 +26,7 @@ pub const LISTED: usize = 30;
 const WEEK_S: i64 = 7 * 86_400;
 
 /// The texts that name the months, January first.
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "month.january",
     "month.february",
     "month.march",

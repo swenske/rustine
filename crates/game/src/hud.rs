@@ -291,6 +291,26 @@ impl Hud {
 }
 
 impl Hud {
+    /// The air's temperature where the rider is (`weather::temperature`),
+    /// after the altitude.
+    pub fn temperature(&mut self, celsius: f32) {
+        let after = t("hud.altitude");
+        let at = self
+            .band
+            .line
+            .iter()
+            .position(|f| f.name == after)
+            .map_or(self.band.line.len(), |k| k + 1);
+        self.band.line.insert(
+            at,
+            figure(
+                t("hud.temperature"),
+                format!("{}", celsius.round() as i32),
+                "°C",
+            ),
+        );
+    }
+
     /// Looking the route over rather than riding it: the distance in
     /// metres, where the rider is and how it plays, and the keys for it.
     pub fn inspecting(&mut self, inspection: &Inspection, road_m: f64) {

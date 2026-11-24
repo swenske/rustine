@@ -1,2 +1,2 @@
-At village junctions, kerbs now curve round, between two side streets too.
-Fixed: the server's mail sending is better protected against tampering.
+The local climate: the month's temperatures and rainy days on the loading screen, and the current temperature in the HUD, cooler at the top of a col.
+Where several streets meet the road together, a small asphalt square.

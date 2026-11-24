@@ -422,6 +422,7 @@ warm_up_failed = "Die Strecke konnte nicht vorbereitet werden: die Bahn gehört 
 per_kg = "{wkg} W/kg"
 grade = "STEIGUNG"
 altitude = "HÖHE"
+temperature = "TEMPERATUR"
 of_route = "{done} / {total} km · {climb} Höhenmeter"
 of_route_on = "{done} / {total} km · {climb} Höhenmeter · {surface}"
 surface_gravel = "Schotterstraße"
@@ -744,6 +745,14 @@ traffic = "Die Autos…"
 placing = "Alles wird aufgestellt…"
 failed = "Diese Strecke kann nicht gefahren werden: {why}"
 broke = "Das Spiel ist beim Vorbereiten auf ein Problem gestoßen."
+
+[loading.fact_climate]
+one = "Im {month}: {low} bis {high} °C, {n} Regentag"
+other = "Im {month}: {low} bis {high} °C, {n} Regentage"
+
+[loading.fact_climate_mean]
+one = "Im {month}: im Mittel {mean} °C, {n} Regentag"
+other = "Im {month}: im Mittel {mean} °C, {n} Regentage"
 
 [loading.fact_bridges]
 one = "{n} Brücke"

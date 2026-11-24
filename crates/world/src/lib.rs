@@ -1231,13 +1231,19 @@ pub struct Overview {
 /// over thirty years (in France, Météo-France's normals of 1991-2020; in
 /// Catalonia, worked out from the daily readings of the Servei
 /// Meteorològic de Catalunya over those years): the mean temperature at
-/// the route's height, °C, and the days with a millimetre of rain or more.
+/// the route's height, °C, the days with a millimetre of rain or more,
+/// and, where the station says them, the means of the days' lowest and
+/// highest temperatures (`low`, `high`, at the route's height too).
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct Normals {
     #[serde(default)]
     pub station: String,
     pub temperature: Vec<f32>,
     pub rain_days: Vec<f32>,
+    #[serde(default)]
+    pub low: Vec<f32>,
+    #[serde(default)]
+    pub high: Vec<f32>,
 }
 
 impl Normals {
@@ -1246,10 +1252,27 @@ impl Normals {
         self.temperature.len() == 12 && self.rain_days.len() == 12
     }
 
+    /// The same, its lows and highs let go unless it says all twelve of
+    /// each.
+    fn kept(mut self) -> Option<Self> {
+        if self.low.len() != 12 || self.high.len() != 12 {
+            self.low.clear();
+            self.high.clear();
+        }
+        self.whole().then_some(self)
+    }
+
     /// The mean temperature and the days of rain of a month, 1 to 12.
     pub fn month(&self, month: u32) -> Option<(f32, f32)> {
         let k = month.checked_sub(1)? as usize;
         Some((*self.temperature.get(k)?, *self.rain_days.get(k)?))
+    }
+
+    /// The means of the days' lowest and highest temperatures of a month,
+    /// 1 to 12, where the file says them.
+    pub fn range(&self, month: u32) -> Option<(f32, f32)> {
+        let k = month.checked_sub(1)? as usize;
+        Some((*self.low.get(k)?, *self.high.get(k)?))
     }
 }
 
@@ -1495,7 +1518,7 @@ impl Route {
         }
         let surfaces = surfaces_along(file.line.len(), &file.surfaces);
         Ok(Overview {
-            normals: file.normals.filter(Normals::whole),
+            normals: file.normals.and_then(Normals::kept),
             ..Overview::of_line(
                 file.length,
                 file.climb,
@@ -1631,7 +1654,7 @@ impl Route {
             name: file.name,
             sources: file.sources,
             climate: file.climate,
-            normals: file.normals.filter(Normals::whole),
+            normals: file.normals.and_then(Normals::kept),
             country: file.country,
             geo: file.geo.filter(|geo| geo.len() == file.line.len()),
             closed: file.closed,
@@ -2027,6 +2050,13 @@ impl Route {
     /// The altitude of the road, metres above sea level.
     pub fn altitude(&self, distance: f64) -> f32 {
         self.base + self.along(distance).position[1]
+    }
+
+    /// The road's mean height above the sea, metres: that of its line's
+    /// points, at an even spacing.
+    pub fn mean_altitude(&self) -> f32 {
+        let n = self.line.len().max(1) as f32;
+        self.base + self.line.iter().map(|p| p[2]).sum::<f32>() / n
     }
 
     /// Where on Earth the road is `distance` metres from its start:
