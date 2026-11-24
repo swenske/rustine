@@ -13,7 +13,7 @@ The village is a route like any other: `rustine --demo --route scripts/tests/vil
 whose single lane goes through a ridge, village-tunnel.route.json, is kept the same way (the game's tests draw its
 tunnel).
 """
-import base64, json, math, os, struct, subprocess, sys, tempfile, unittest
+import ast, base64, calendar, json, math, os, struct, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import village
@@ -951,3 +951,44 @@ class UnderAMotorway(unittest.TestCase):
                 self.assertGreater(off([q[:2] for q in line], end[0], end[1]), 15.0)
         # Further away, on the ground.
         self.assertTrue(any("heights" not in way and max(z for _, z in way["points"]) > 100 for way in motorway))
+
+
+class TheWeatherOfCatalonia(unittest.TestCase):
+    """The normals the importer works out of the daily readings of a station of the XEMA (`daily_normals`), on
+    readings made up here: in a month m, every day at m + 0.5 °C and m days of rain."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(village.IMPORTER, encoding="utf-8") as source: tree = ast.parse(source.read())
+        found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "daily_normals"]
+        names = {"calendar": calendar}
+        exec(compile(ast.Module(found, []), village.IMPORTER, "exec"), names)
+        cls.normals = staticmethod(names["daily_normals"])
+
+    @staticmethod
+    def readings(years):
+        rows = []
+        for year in years:
+            for month in range(1, 13):
+                for day in range(1, calendar.monthrange(year, month)[1] + 1):
+                    date = f"{year}-{month:02}-{day:02}T00:00:00.000"
+                    rows.append({"data_lectura": date, "codi_variable": "1000", "valor": str(month + 0.5)})
+                    rows.append({"data_lectura": date, "codi_variable": "1300", "valor": "2.4" if day <= month else "0.8"})
+        return rows
+
+    def test_a_month_is_its_mean_and_its_days_of_a_millimetre(self):
+        temperatures, rain = self.normals(self.readings(range(2001, 2013)))
+        self.assertEqual(temperatures, [m + 0.5 for m in range(1, 13)])
+        self.assertEqual(rain, [float(m) for m in range(1, 13)])
+
+    def test_a_month_it_read_too_little_of_is_left_out(self):
+        rows = self.readings(range(2001, 2013))
+        # Half of a January, all of it wet and cold: not a month to count.
+        rows += [{"data_lectura": f"2014-01-{day:02}T00:00:00.000", "codi_variable": variable, "valor": value}
+                 for day in range(1, 16) for variable, value in (("1000", "-20"), ("1300", "30"))]
+        rows.append({"data_lectura": "2005-03-01T00:00:00.000", "codi_variable": "1300", "valor": None})
+        temperatures, rain = self.normals(rows)
+        self.assertEqual((temperatures[0], rain[0]), (1.5, 1.0))
+
+    def test_fewer_than_ten_years_say_nothing(self):
+        self.assertIsNone(self.normals(self.readings(range(2001, 2010))))

@@ -1228,9 +1228,10 @@ pub struct Overview {
 
 /// What the weather is like where a route is, month by month (January
 /// first), as the nearest station of the national weather service says
-/// over thirty years (in France, Météo-France's normals of 1991-2020): the
-/// mean temperature at the route's height, °C, and the days with a
-/// millimetre of rain or more.
+/// over thirty years (in France, Météo-France's normals of 1991-2020; in
+/// Catalonia, worked out from the daily readings of the Servei
+/// Meteorològic de Catalunya over those years): the mean temperature at
+/// the route's height, °C, and the days with a millimetre of rain or more.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct Normals {
     #[serde(default)]

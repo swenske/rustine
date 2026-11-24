@@ -37,7 +37,7 @@ A route made with OpenStreetMap is under the ODbL too when it is passed on.
 
 Standard library only. The route file is described in crates/world.
 """
-import array, base64, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile, zlib
+import array, base64, calendar, colorsys, gzip, io, json, math, os, random, re, struct, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile, zlib
 
 args, name_given, country, region_given = sys.argv[1:], None, None, None
 for option in ("--name", "--country", "--region"):
@@ -3781,12 +3781,15 @@ round_abouts = [[round(x, 2), round(z, 2), round(r, 2), round(w, 1)] for x, z, r
 print(f"roundabouts: {len(round_abouts)} near the route")
 
 # ---------------------------------------------------------------- the weather where it is
-# In France, what the weather is like there month by month, as the station of Météo-France nearest to it (in
-# distance and in height) that says so over thirty years (its climatological sheet, 1991-2020 normals): the mean temperature, brought to the route's
-# mean height (6.5 °C a kilometre), and the days with a millimetre of rain or more. Its list of stations and its
-# sheets are fetched once into the cache (`meteo/`); when it does not answer, the route goes without, and a game
-# draws its weather as it always did.
+# What the weather is like there month by month, as the station nearest to it (in distance and in height, 100 m as
+# much as a km) that says so over the years of 1991-2020: the mean temperature, brought to the route's mean height
+# (6.5 °C a kilometre), and the days with a millimetre of rain or more. In France, Météo-France's (its
+# climatological sheets, its normals of 1991-2020); in Catalonia, the Servei Meteorològic de Catalunya's (the
+# daily readings of its automatic stations, the XEMA, which the Generalitat opens: worked out here over the
+# years it read, ten at least). What is fetched is kept in the cache (`meteo/`, `meteocat/`); when it does not
+# answer, the route goes without, and a game draws its weather as it always did.
 METEO = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/REF_STATION"
+XEMA = "https://analisi.transparenciacatalunya.cat/resource"
 def climate_sheet(text):
     """A sheet's station, its height, and its normals month by month: (name, metres, temperatures, rain days), or
     None where it lacks either."""
@@ -3806,8 +3809,71 @@ def climate_sheet(text):
     rain = row("Nombre moyen de jours avec", "Rr>=1mm")
     if not found or not temperatures or not rain: return None
     return found.group(1).strip(), float(found.group(2)), temperatures, rain
+def daily_normals(rows):
+    """From a station's daily readings (`data_lectura`, `codi_variable`: 1000 the mean temperature, 1300 the rain,
+    mm; `valor`), its normals month by month, (temperatures, rain days): of each month, the years it read nine days
+    in ten at least, ten years at least; None where it has not."""
+    months = {}
+    for row in rows:
+        try: value = float(row["valor"])
+        except (KeyError, TypeError, ValueError): continue
+        day = row["data_lectura"]
+        months.setdefault((int(day[:4]), int(day[5:7])), {}).setdefault(row["codi_variable"], []).append(value)
+    temperatures, rain = [], []
+    for month in range(1, 13):
+        heat, wet = [], []
+        for (year, m), said in sorted(months.items()):
+            if m != month: continue
+            days = calendar.monthrange(year, m)[1]
+            mean, fell = said.get("1000", []), said.get("1300", [])
+            if len(mean) >= 0.9 * days: heat.append(sum(mean) / len(mean))
+            if len(fell) >= 0.9 * days: wet.append(sum(1 for mm in fell if mm >= 1.0) * days / len(fell))
+        if len(heat) < 10 or len(wet) < 10: return None
+        temperatures.append(round(sum(heat) / len(heat), 1))
+        rain.append(round(sum(wet) / len(wet), 1))
+    return temperatures, rain
+def meteocat():
+    """In Catalonia, the normals of the XEMA's station nearest in distance and in height that says them."""
+    os.makedirs(f"{cache}/meteocat", exist_ok=True)
+    try:
+        path = f"{cache}/meteocat/stations.json"
+        if not os.path.exists(path):
+            open(path, "wb").write(get(f"{XEMA}/yqwd-vj5e.json?" + urllib.parse.urlencode({"$limit": 1000})))
+        stations = [s for s in json.load(open(path)) if re.fullmatch(r"[A-Z0-9]{1,4}", s.get("codi_estacio", ""))]
+        lat, lon = sum(lats) / len(lats), sum(lons) / len(lons)
+        def km(s):
+            return math.hypot((float(s["longitud"]) - lon) * 111.32 * math.cos(math.radians(lat)), (float(s["latitud"]) - lat) * 110.54)
+        height = sum(ys) / len(ys)
+        found = []
+        for s in sorted(stations, key=km)[:8]:
+            code = s["codi_estacio"]
+            path = f"{cache}/meteocat/{code}.json"
+            if not os.path.exists(path):
+                where = (f"codi_estacio='{code}' AND codi_variable in('1000','1300') AND "
+                         "data_lectura between '1991-01-01T00:00:00' and '2020-12-31T23:59:59'")
+                query = {"$select": "data_lectura,codi_variable,valor", "$where": where, "$order": "data_lectura", "$limit": 50000}
+                open(path, "wb").write(get(f"{XEMA}/7bvh-jvq2.json?" + urllib.parse.urlencode(query)))
+            said = daily_normals(json.load(open(path)))
+            if said is not None:
+                altitude = float(s["altitud"])
+                found.append((km(s) + abs(altitude - height) / 100.0, km(s), code, s["nom_estacio"], altitude, said))
+        if found:
+            _, away, code, station, altitude, (temperatures, rain) = min(found)
+            lapse = -0.0065 * (height - altitude)
+            print(f"the weather: {station} ({code}), {away:.1f} km away, {altitude:.0f} m against the route's {height:.0f} m")
+            return {"station": station, "temperature": [round(t + lapse, 1) for t in temperatures], "rain_days": rain}
+    except Exception as error:
+        print(f"the Meteocat does not answer ({error}): the route goes without its weather")
+    return None
 def normals():
-    if SRC.code != "fr": return None
+    """What the weather is like there, and whose word it is: (normals, credit), or (None, None)."""
+    if SRC.code == "fr":
+        return meteo_france(), "Météo-France: fiches climatologiques 1991-2020 (Licence Ouverte 2.0)"
+    if region == "ES-CT":
+        return meteocat(), ("Generalitat de Catalunya. Servei Meteorològic de Catalunya: dades diàries de la XEMA "
+                            "(Llicència oberta d'ús d'informació - Catalunya)")
+    return None, None
+def meteo_france():
     os.makedirs(f"{cache}/meteo", exist_ok=True)
     try:
         if not os.path.exists(f"{cache}/meteo/stations.geojson"):
@@ -3834,8 +3900,8 @@ def normals():
     except Exception as error:
         print(f"Météo-France does not answer ({error}): the route goes without its weather")
     return None
-climate = normals()
-if climate: sources = sources + ["Météo-France: fiches climatologiques 1991-2020 (Licence Ouverte 2.0)"]
+climate, credit = normals()
+if climate: sources = sources + [credit]
 
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()

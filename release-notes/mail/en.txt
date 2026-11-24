@@ -1,5 +1,1 @@
-🚴 The weather follows each French route's climate, month by month, from Météo-France's normals: rides start wet and showers come as often as the month's days of rain say; in winter, snow falls and lies only where it is cold enough.
-🗺️ Rowing boats, motorboats and sailing yachts moored along the pontoons and quays, as on Lake Annecy.
-🗺️ The hands of the steeples' clocks turn smoothly.
-📊 The Fitness page says what share of people of your age and sex tested on a bike have a lower VO2max than yours (LowLands registry).
-🔧 Fixed: the pavements of two nearby streets meet at their corner, with no gap and nothing sticking out.
+🚴 The Catalan routes' weather follows their climate too, month by month, from more than twenty years of readings of the Servei Meteorològic de Catalunya: rarer showers than in Normandy, and no snow by the sea.

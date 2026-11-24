@@ -1,3 +1,1 @@
-The weather follows each route's climate, month by month: more showers in Normandy in winter, snow only where it is cold.
-Boats moored at pontoons and quays, steeple clock hands that turn smoothly; the Fitness page ranks your VO2max among people of your age.
-Fixed: the pavements of two streets meet at their corner.
+The Catalan routes' weather follows their climate too, month by month: rarer showers than in Normandy, and no snow by the sea.
