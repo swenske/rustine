@@ -294,7 +294,9 @@ struct Shooting {
 /// What a picture is for: a file in the pictures' folder, or a report of
 /// something wrong on the route, which it goes with.
 enum Shot {
-    File(PathBuf),
+    /// The file, and whether it is cut and brought down to the website's
+    /// size (`photo::WEBSITE`).
+    File(PathBuf, bool),
     Report(Box<rustine_net::feedback::NewReport>),
 }
 
@@ -3137,6 +3139,7 @@ impl RustineGame {
         let (Some(photo), Some(camera)) = (&self.photo, &self.camera) else {
             return;
         };
+        let website = photo.for_website();
         let Some(world) = self
             .base()
             .get_viewport()
@@ -3207,7 +3210,7 @@ impl RustineGame {
                     .join(photo::file_name(&route, rustine_game::clock::now()));
                 info!("photo: {width} x {height}, to {}", path.display());
                 self.photo_note = Some(i18n::t("photo.taking").to_string());
-                Shot::File(path)
+                Shot::File(path, website)
             }
         };
         self.shooting = Some(Shooting {
@@ -3235,12 +3238,32 @@ impl RustineGame {
             .get_texture()
             .and_then(|texture| texture.get_image());
         match shot.shot {
-            Shot::File(path) => {
+            Shot::File(path, website) => {
                 if let Some(dir) = path.parent()
                     && let Err(why) = std::fs::create_dir_all(dir)
                 {
                     warn!("{}: {why}", dir.display());
                 }
+                // The website's: its 16:9 middle, brought down to its size.
+                let image = match image {
+                    Some(image) if website => {
+                        let (w, h) = (image.get_width(), image.get_height());
+                        let (cw, ch) = photo::website_cut((w.max(1) as u32, h.max(1) as u32));
+                        let (cw, ch) = (cw as i32, ch as i32);
+                        image
+                            .get_region(godot::builtin::Rect2i::new(
+                                Vector2i::new((w - cw) / 2, (h - ch) / 2),
+                                Vector2i::new(cw, ch),
+                            ))
+                            .map(|mut cut| {
+                                cut.resize_ex(photo::WEBSITE.0 as i32, photo::WEBSITE.1 as i32)
+                                    .interpolation(godot::classes::image::Interpolation::LANCZOS)
+                                    .done();
+                                cut
+                            })
+                    }
+                    image => image,
+                };
                 let said = match image {
                     Some(image) => match image.save_png(&path.to_string_lossy().to_string()) {
                         Error::OK => tr!("photo.saved", path = path.display().to_string()),

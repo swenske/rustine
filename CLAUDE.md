@@ -741,7 +741,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   turned on the spot as asked (`Photo::facing_deg`, added to the ride's
   `heading`: the bike stays on the slope of the road), the world
   standing still or not; Enter takes the picture: rendered apart at one to three times the
-  window, supersampled (never multisampled: the lens's blur reads the
+  window, or at the website's size (`photo::WEBSITE`, 2480 × 1395: the
+  window's 16:9 middle, rendered at least as large and brought down),
+  supersampled (never multisampled: the lens's blur reads the
   depth, and its blur, so many pixels, is scaled to the picture), nothing
   over it, saved as a PNG in the pictures' folder (`Rustine/`). On a
   server that says `route_reports`, a player logged in reports from it

@@ -26,8 +26,14 @@ pub const FOCALS_MM: [f32; 12] = [
 pub const APERTURES: [f32; 9] = [1.4, 2.0, 2.8, 4.0, 5.6, 8.0, 11.0, 16.0, 22.0];
 /// The aperture a photo starts with: the game's own soft depth.
 pub const FIRST_APERTURE: usize = 4;
-/// The sizes of a picture: so many times the window, each way.
+/// The sizes of a picture: so many times the window, each way; after
+/// them, the website's (`WEBSITE`).
 pub const SIZES: [u32; 3] = [1, 2, 3];
+/// The size of the pictures of the website's home page, at their largest
+/// (`crates/server/web/img/`, the `-2x` ones: twice the 1240 × 698 they
+/// are shown at), 16:9: a picture of that size is the window's middle cut
+/// to 16:9, rendered at least as large and brought down to it.
+pub const WEBSITE: (u32, u32) = (2480, 1395);
 /// The size a photo starts with.
 pub const FIRST_SIZE: usize = 1;
 /// How high a full frame is, mm (its field of view, from a focal length),
@@ -202,7 +208,7 @@ pub struct Photo {
     pub facing_deg: f32,
     /// The world stands still: no time passes, nothing moves.
     pub still: bool,
-    /// One of `SIZES`.
+    /// One of `SIZES`, or after them the website's (`WEBSITE`).
     pub size: usize,
     /// Where it started, for `Ask::Reset`.
     start: (Vec3, f32, f32, f32, f32),
@@ -345,7 +351,7 @@ impl Photo {
                 })
             }
             Ask::Exposure(ev) => self.exposure = ev.clamp(-EXPOSURE_EV, EXPOSURE_EV),
-            Ask::Size(at) => self.size = at.min(SIZES.len() - 1),
+            Ask::Size(at) => self.size = at.min(SIZES.len()),
             Ask::Turn(across, down) => self.turn(across, down),
             Ask::Zoom(notches) => self.zoom(notches),
             Ask::Lens(by) => self.lens(by),
@@ -371,8 +377,22 @@ impl Photo {
         2f32.powf(self.exposure.clamp(-EXPOSURE_EV, EXPOSURE_EV))
     }
 
-    /// How large the picture is, from a window so large.
+    /// Whether the picture is the website's (`WEBSITE`).
+    pub fn for_website(&self) -> bool {
+        self.size >= SIZES.len()
+    }
+
+    /// How large the picture is, from a window so large: as rendered,
+    /// before the website's is cut and brought down to `WEBSITE`.
     pub fn picture_size(&self, window: (u32, u32)) -> (u32, u32) {
+        if self.for_website() {
+            let (w, _) = website_cut(window);
+            let scale = (WEBSITE.0 as f32 / w.max(1) as f32).max(1.0);
+            return (
+                (window.0 as f32 * scale).ceil() as u32,
+                (window.1 as f32 * scale).ceil() as u32,
+            );
+        }
         let times = SIZES[self.size.min(SIZES.len() - 1)];
         // No side larger than a texture may be.
         let largest = window.0.max(window.1).max(1) * times;
@@ -381,6 +401,17 @@ impl Photo {
             ((window.0 * times) as f32 * fit) as u32,
             ((window.1 * times) as f32 * fit) as u32,
         )
+    }
+}
+
+/// The middle of a picture `size` large cut to 16:9, the website's
+/// shape: its width and height.
+pub fn website_cut(size: (u32, u32)) -> (u32, u32) {
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    if w * 9.0 > h * 16.0 {
+        ((h * 16.0 / 9.0).round() as u32, size.1)
+    } else {
+        (size.0, (w * 9.0 / 16.0).round() as u32)
     }
 }
 
@@ -469,7 +500,7 @@ pub fn file_name(route: &str, unix: i64) -> String {
 
 /// What `--photo` asks, in order (`;` between): `turn=across,down`,
 /// `zoom=notches`, `slide=right,ahead,up`, `focal=mm`, `aperture=f` or
-/// `none`, `focus=m` or `auto`, `exposure=ev`, `size=times`, `hour=h`,
+/// `none`, `focus=m` or `auto`, `exposure=ev`, `size=times` or `web`, `hour=h`,
 /// `weather=fine|hazy|overcast|fog|rain|snow`,
 /// `season=spring|summer|autumn|winter`,
 /// `posture=now|foot|seated|dancing|beside|overhead`, `face=degrees`
@@ -525,6 +556,7 @@ pub fn script(text: &str) -> Result<Vec<Ask>, String> {
             "focus" if value == "auto" => Ask::Focus(None),
             "focus" => Ask::Focus(Some(one(value)?)),
             "exposure" => Ask::Exposure(one(value)?),
+            "size" if value == "web" => Ask::Size(SIZES.len()),
             "size" => {
                 let times = one(value)? as u32;
                 Ask::Size(SIZES.iter().position(|s| *s == times).unwrap_or(FIRST_SIZE))
@@ -1060,6 +1092,15 @@ mod tests {
         photo.size = 2;
         assert_eq!(photo.picture_size((1600, 900)), (4800, 2700));
         assert!(photo.picture_size((7680, 4320)).0 <= 16_384);
+        // The website's: its 16:9 middle at least as large as it wants.
+        photo.size = SIZES.len();
+        assert!(photo.for_website());
+        assert_eq!(photo.picture_size((1600, 900)), (2480, 1395));
+        assert_eq!(photo.picture_size((2560, 1600)), (2560, 1600));
+        assert_eq!(website_cut((2560, 1600)), (2560, 1440));
+        assert_eq!(website_cut((3440, 1440)), (2560, 1440));
+        let (w, h) = photo.picture_size((1280, 800));
+        assert!(website_cut((w, h)).0 >= WEBSITE.0, "{w} x {h}");
         assert!((photo.exposure_factor() - 1.0).abs() < 1e-6);
     }
 

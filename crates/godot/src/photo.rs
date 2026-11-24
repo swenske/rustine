@@ -21,7 +21,7 @@ use rustine_game::config::{SeasonChoice, WeatherChoice};
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::settings::{season_name, weather_name};
 use rustine_game::photo::{
-    APERTURES, Ask, EXPOSURE_EV, FOCALS_MM, NEAREST_M, POSTURES, Photo, Posture, SIZES,
+    APERTURES, Ask, EXPOSURE_EV, FOCALS_MM, NEAREST_M, POSTURES, Photo, Posture, SIZES, WEBSITE,
 };
 use rustine_game::season::Season;
 use rustine_game::tr;
@@ -358,7 +358,8 @@ impl PhotoView {
             Action::Photo(Ask::Still)
         });
         s.add_child(&still);
-        let sizes: Vec<String> = SIZES.iter().map(|times| format!("{times}×")).collect();
+        let mut sizes: Vec<String> = SIZES.iter().map(|times| format!("{times}×")).collect();
+        sizes.push(t("photo.size_website").to_string());
         let size = choice(&sizes, &actions, Ask::Size);
         labelled(&mut s, t("photo.size"), &size);
         let take = primary(t("photo.take"), true, &actions, Action::Photo(Ask::Take));
@@ -603,6 +604,14 @@ impl PhotoView {
             if self.size.get_item_text(k as i32).to_string() != said {
                 self.size.set_item_text(k as i32, &said);
             }
+        }
+        let website = tr!(
+            "photo.size_website",
+            width = WEBSITE.0.to_string(),
+            height = WEBSITE.1.to_string()
+        );
+        if self.size.get_item_text(SIZES.len() as i32).to_string() != website {
+            self.size.set_item_text(SIZES.len() as i32, &website);
         }
         pick(&mut self.size, photo.size);
         let said = scene.note.as_deref().unwrap_or_default();
