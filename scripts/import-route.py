@@ -207,6 +207,22 @@ def densify(points, step):
         out += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(1, k + 1)]
     return out
 
+# What is left of a road that runs along the route (the other carriageway of a dual road, dropped where it runs
+# within 6.5 m as the route itself): a short piece beside the route all along and running its way, which a game
+# would draw as a stub of road in the grass.
+BESIDE_M, BESIDE_LONGEST_M = 12.0, 60.0
+def only_beside(piece, near):
+    """Whether a piece of road (its points, x and z first) lies all along within BESIDE_M of the route, running its
+    way, and is shorter than BESIDE_LONGEST_M; `near(x, z)` says how far the route's line is and which way it runs
+    there (a unit vector)."""
+    dense = densify([p[:2] for p in piece], 2.0)
+    if sum(math.dist(a, b) for a, b in zip(dense, dense[1:])) >= BESIDE_LONGEST_M: return False
+    for a, b in zip(dense, dense[1:]):
+        d, (hx, hz) = near((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        length = math.dist(a, b) or 1.0
+        if d > BESIDE_M or abs(((b[0] - a[0]) * hx + (b[1] - a[1]) * hz) / length) < 0.9: return False
+    return True
+
 class Hash:
     def __init__(self, size): self.size, self.cells = size, {}
     def key(self, x, z): return int(math.floor(x / self.size)), int(math.floor(z / self.size))
@@ -230,6 +246,49 @@ def smooth(values, radius, loop):
             for c in range(len(acc)): acc[c] += values[j][c] * w
         out.append(tuple(a / wsum for a in acc))
     return out
+
+# Where the route comes by again (back along the same street, or onto it from another), its stretches there are one
+# road: each was smoothed along its own way, and one that climbs away soon after had lifted the other's heights
+# where they ran together, a road over a road. A point of the line within AGAIN_M of a point of another stretch (at
+# least AGAIN_APART_M further along) takes the mean of the two; the change eases out over AGAIN_EASE_M along each
+# stretch where it leaves the other. Not on a bridge, in a tunnel or under a deck (`fixed`): their heights are theirs.
+AGAIN_M, AGAIN_APART_M, AGAIN_EASE_M = 4.0, 100.0, 40.0
+def one_road(pts, ys, fixed, closed, step):
+    """The heights of the line `pts` (`ys`) with its stretches that run together as high as each other, and how many
+    points were moved so."""
+    n = len(pts)
+    apart, ease = int(AGAIN_APART_M / step), max(1, int(round(AGAIN_EASE_M / step)))
+    def gap(i, j): return min(abs(i - j), n - abs(i - j)) if closed else abs(i - j)
+    cells = {}
+    for i, (x, z) in enumerate(pts): cells.setdefault((int(math.floor(x / 8.0)), int(math.floor(z / 8.0))), []).append(i)
+    shift = {}
+    for i, (x, z) in enumerate(pts):
+        if fixed[i]: continue
+        cx, cz = int(math.floor(x / 8.0)), int(math.floor(z / 8.0))
+        near = [(math.dist(pts[j], (x, z)), j) for dx in (-1, 0, 1) for dz in (-1, 0, 1)
+                for j in cells.get((cx + dx, cz + dz), ()) if gap(i, j) > apart and not fixed[j]]
+        near = [(d, j) for d, j in near if d < AGAIN_M]
+        if near: shift[i] = (ys[min(near)[1]] - ys[i]) / 2
+    if not shift: return ys, 0
+    out = list(ys)
+    for i, s in shift.items(): out[i] += s
+    # Eased out from each end of a run of such points, along the stretch that leaves the other: the nearest run's
+    # change, less and less.
+    for i in range(n):
+        if i in shift or fixed[i]: continue
+        best = None
+        for d in range(1, ease + 1):
+            for q in (i - d, i + d):
+                if closed: q %= n
+                elif not 0 <= q < n: continue
+                if q in shift:
+                    best = (d, shift[q])
+                    break
+            if best: break
+        if best:
+            t = best[0] / (ease + 1)
+            out[i] += best[1] * (1 - t * t * (3 - 2 * t))
+    return out, len(shift)
 
 def fill(poly, cell, x0, z0, nx, nz, paint):
     """Scan-line fill of a polygon (outer ring and holes, even-odd) over a grid of cells, by their centres."""
@@ -2165,6 +2224,9 @@ for lo, hi, level in underpasses:
     what = "a railway" if any(lo <= k <= hi for k in under_rails) else "a motorway"
     print(f"under {what} at km {middle * step / 1000:.2f}: the route {natural_ys[middle] - ys[middle]:.1f} m down, "
           f"{level - UNDER_DECK - ys[middle]:.1f} m under its deck; {steepest * 100:.1f} % at most within 120 m")
+ys, again = one_road(pts, ys, [bridge_at[i] is not None or tube[i] or i in level_at for i in range(count_pts)],
+                     closed, step)
+if again: print(f"the route by the same road again: {again} points as high as the other stretch there")
 climb = sum(max(0.0, ys[(i + 1) % len(ys)] - ys[i]) for i in range(len(ys) - (0 if closed else 1)))
 grades = [(ys[(i + 1) % len(ys)] - ys[i - 1]) / (2 * step) for i in (range(len(ys)) if closed else range(1, len(ys) - 1))]
 print(f"route: {LENGTH/1000:.2f} km, {len(pts)} points, {min(ys):.0f}..{max(ys):.0f} m, climb {climb:.0f} m, steepest {max(grades)*100:.1f} % up / {min(grades)*100:.1f} % down, {sum(1 for b in bridge_at if b is not None)} points on bridges")
@@ -2826,6 +2888,13 @@ def over_the_cutting(piece):
 
 roads, dropped = [], 0
 ridden = set(along_road)
+def along_the_route(x, z):
+    """How far the route's line is from (x, z), and which way it runs there."""
+    d, k = route_distance(x, z, 2)
+    if k < 0: return math.inf, (1.0, 0.0)
+    (ax, az), (bx, bz) = pts[wrap(k - 1)], pts[wrap(k + 1)]
+    length = math.hypot(bx - ax, bz - az) or 1.0
+    return d, ((bx - ax) / length, (bz - az) / length)
 for n, road in enumerate(roads_known):
     kind = road["kind"]
     if kind is None or road["above"] < 0: continue                      # what goes through a tunnel is not seen
@@ -2888,6 +2957,9 @@ for n, road in enumerate(roads_known):
     if road.get("through") and level_at and not own: kept = [part for piece, _ in kept for part in over_the_cutting(piece)]
     for piece, own_heights in kept:
         if len(piece) < 2 or sum(math.dist(a[:2], b[:2]) for a, b in zip(piece, piece[1:])) < 8.0: continue
+        if not own_heights and kind < 2 and only_beside(piece, along_the_route):
+            dropped += 1
+            continue
         way = {"kind": kind, "width": width, "points": [[round(p[0], 1), round(p[1], 1)] for p in piece]}
         if own_heights: way["heights"] = [round(h - BASE, 2) for h in own_heights]
         # What it is made of, where that is not what its kind says (a road asphalt, a track earth, a path a path): a

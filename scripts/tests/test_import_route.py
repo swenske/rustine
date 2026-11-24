@@ -970,6 +970,70 @@ class UnderAMotorway(unittest.TestCase):
         self.assertTrue(any("heights" not in way and max(z for _, z in way["points"]) > 100 for way in motorway))
 
 
+def importer_parts(*names):
+    """The importer's functions and constants of these names, taken from its source, to be tried alone."""
+    with open(village.IMPORTER, encoding="utf-8") as source: tree = ast.parse(source.read())
+    found = [node for node in tree.body
+             if (isinstance(node, ast.FunctionDef) and node.name in names)
+             or (isinstance(node, ast.Assign) and any(isinstance(t, ast.Tuple) and any(isinstance(e, ast.Name) and e.id in names for e in t.elts)
+                                                      or isinstance(t, ast.Name) and t.id in names for t in node.targets))]
+    scope = {"math": math}
+    exec(compile(ast.Module(found, []), village.IMPORTER, "exec"), scope)
+    return scope
+
+
+class TheRouteByTheSameRoadAgain(unittest.TestCase):
+    """Where the route comes by again (`one_road`): its stretches along the same street are as high as each other."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.parts = importer_parts("one_road", "AGAIN_M", "AGAIN_APART_M", "AGAIN_EASE_M")
+
+    def test_two_stretches_along_one_street_are_one_road(self):
+        # East along z = 0 from x = 0 to 400 (at 9 m), then round a block and back west along z = 2 from x = 400 to
+        # 100 (at 9.8 m: smoothed with the climb that follows), then up a hill to the north.
+        step = 4.0
+        out = [(x, 0.0) for x in range(0, 401, 4)]
+        round_ = [(400.0, float(z)) for z in range(4, 200, 4)] + [(float(x), 200.0) for x in range(396, 300, -4)]
+        back = [(float(x), 2.0) for x in range(400, 99, -4)]
+        pts = out + round_ + back
+        ys = [9.0] * len(out) + [9.0] * len(round_) + [9.8] * len(back)
+        fixed = [False] * len(pts)
+        heights, moved = self.parts["one_road"](pts, ys, fixed, False, step)
+        self.assertGreater(moved, 100)
+        # Where they run together, as high as each other.
+        for i, (x, z) in enumerate(back):
+            if 120 <= x <= 380:
+                j = int(x // 4)
+                self.assertAlmostEqual(heights[len(out) + len(round_) + i], heights[j], delta=0.01)
+        # Nothing moved where the route runs alone (round the block).
+        self.assertEqual(heights[len(out) + 20], 9.0)
+        # Not where a stretch is fixed (a bridge): its heights are its own.
+        held, _ = self.parts["one_road"](pts, ys, [True] * len(pts), False, step)
+        self.assertEqual(held, ys)
+
+
+class AStubOfRoadBesideTheRoute(unittest.TestCase):
+    """What is left of the other carriageway of a dual road (`only_beside`) is let go, not a road that leaves."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.parts = importer_parts("only_beside", "densify", "BESIDE_M", "BESIDE_LONGEST_M")
+
+    @staticmethod
+    def near(x, z):
+        """The route along z = 0, eastwards."""
+        return abs(z), (1.0, 0.0)
+
+    def test_a_short_piece_along_the_route_is_left_out(self):
+        only_beside = self.parts["only_beside"]
+        self.assertTrue(only_beside([(10.0, 7.0), (30.0, 7.5)], self.near))
+        # Longer: a road of its own beside the route; leaving it; or further from it.
+        self.assertFalse(only_beside([(10.0, 7.0), (90.0, 7.5)], self.near))
+        self.assertFalse(only_beside([(10.0, 7.0), (25.0, 30.0)], self.near))
+        self.assertFalse(only_beside([(10.0, 15.0), (30.0, 15.0)], self.near))
+
+
 class TheWeatherOfCatalonia(unittest.TestCase):
     """The normals the importer works out of the daily readings of a station of the XEMA (`daily_normals`), on
     readings made up here: in a month m, every day at m + 0.5 °C and m days of rain."""
