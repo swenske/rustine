@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.73.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.72.0...v0.73.0) (2026-11-24)
+
+### Features
+
+* a ride's title says its laps, and the warm-up can be kept as a ride ([9142778](https://gitlab.sw-servers.net/swenske/rustine/commit/9142778fbe55ca2721f7f64e1808e63fd207a8aa))
+* an achievement for the laps of the velodrome ([77b2dc4](https://gitlab.sw-servers.net/swenske/rustine/commit/77b2dc4f672213ce946af66c7bd62ef4b1b9f9bd))
+* report a problem on a route from the photo mode, and read one's reports on the website ([cf1ce02](https://gitlab.sw-servers.net/swenske/rustine/commit/cf1ce022adf3a2242be467e03caf1e515480fcbd))
+* stained glass with saints and cyclists, deep at night, and clocks lit warm ([9d73f9e](https://gitlab.sw-servers.net/swenske/rustine/commit/9d73f9e1e021e0832a0d474f16165027b8850eb0))
+* street plates on the corner house, balises on tight bends over a ravine, signs that fit their names ([ae6fde9](https://gitlab.sw-servers.net/swenske/rustine/commit/ae6fde98e89da5c57180fdd3642fa50f812ab708))
+* technical details under the FPS, the server's round trip among them ([60b0a09](https://gitlab.sw-servers.net/swenske/rustine/commit/60b0a0972b373e60b3d8b5af19a0cd4531903f6c))
+* the pacers have names, and ride for Listenbourg under its flag ([af285eb](https://gitlab.sw-servers.net/swenske/rustine/commit/af285eb0ef181ebd50003fd7a3344c126189bbf3))
+* the photo mode offers the website's size ([7250f65](https://gitlab.sw-servers.net/swenske/rustine/commit/7250f650a793910cd942cf162daf099bd180d7ba))
+
+### Bug Fixes
+
+* looking a loop over counts its laps ([d6a04c1](https://gitlab.sw-servers.net/swenske/rustine/commit/d6a04c18d4ef7b3eda598b85fd679d9b9e50da8a))
+* no more holes in the walls and roofs of houses ([d80fc75](https://gitlab.sw-servers.net/swenske/rustine/commit/d80fc75338e8fb5af7ceafa2ed6fead6d3ecc4c6))
+* only the laps ridden on a trainer count for the velodrome's achievement ([57539e6](https://gitlab.sw-servers.net/swenske/rustine/commit/57539e6ad65725a9e97cba18beb352ecfe96bd39))
+* the update's panel no longer fills the screen for a few frames ([474d70d](https://gitlab.sw-servers.net/swenske/rustine/commit/474d70def36bf8a5ae355996f99e98cb83bd9b95))
+
 ## [0.72.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.71.0...v0.72.0) (2026-11-24)
 
 ### Features
