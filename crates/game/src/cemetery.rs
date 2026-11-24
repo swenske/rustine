@@ -1,6 +1,8 @@
-//! Cemeteries: a wall of stone around each, open on the side of the
-//! nearest road, a cross in the middle and, near the route, graves in
-//! rows (the cypresses along the wall are trees of the file).
+//! Cemeteries: a wall of stone around each, its gate in the middle of the
+//! side that runs along the nearest road, a cross in the middle and, near
+//! the route, graves in rows (the cypresses along the wall are trees of
+//! the file). A way that runs along the wall leaves it whole; one that
+//! goes through it opens it.
 
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Line, Route, Way, Ways};
@@ -60,6 +62,23 @@ pub fn cemeteries(route: &Route) -> FlatMesh {
                     off_the_road && !on_a_way
                 }
         };
+        // Where its wall, running `along`, may stand: as the rest, but a
+        // way opens it only where it goes through it, not where it runs
+        // along it.
+        let wall_here = |p: Vec2, along: Vec2| {
+            !near_houses
+                .iter()
+                .any(|outline| crate::life::touches(outline, p, 0.6))
+                && line
+                    .off(p.x, p.y)
+                    .is_none_or(|(d, k, _)| d > route.half_width_at(k) + route.shoulder_at(k) + 0.5)
+                && ways
+                    .intrusion(p.x, p.y, |way| {
+                        (way.kind != Way::STREAM && way.heights.is_none())
+                            .then_some(way.width / 2.0 + 0.4)
+                    })
+                    .is_none_or(|(_, _, runs)| Vec2::from(runs).dot(along).abs() > ALONG_COS)
+        };
         // The roads, tracks and paths about it, and the route's road: what
         // its gate opens towards.
         let mut roads: Vec<Vec2> = route.line.iter().map(|p| Vec2::new(p[0], p[1])).collect();
@@ -73,7 +92,7 @@ pub fn cemeteries(route: &Route) -> FlatMesh {
                 );
             }
         }
-        wall(&mut m, route, &roads, &outline, &free_here);
+        wall(&mut m, route, &roads, &outline, &wall_here);
         let close = route
             .line
             .iter()
@@ -111,20 +130,24 @@ fn to_outline(outline: &[Vec2], p: Vec2) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
-/// The wall, a couple of metres at a time, each piece level and stepped
-/// where the ground slopes, with a coping; open where the gate is, on the
-/// side nearest the road, and wherever it would stand on a road or a way.
-fn wall(
-    m: &mut FlatMesh,
-    route: &Route,
-    roads: &[Vec2],
-    outline: &[Vec2],
-    free: &dyn Fn(Vec2) -> bool,
-) {
+/// Within so much of the nearest a side comes to a road, it runs along it,
+/// metres.
+const ALONG_THE_ROAD_M: f32 = 3.0;
+/// A way runs along the wall when it turns from it by less than this
+/// angle's cosine (some 35°).
+const ALONG_COS: f32 = 0.82;
+/// How far behind the wall the ground it holds up is looked at, metres.
+const HELD_M: f32 = 1.5;
+
+/// Where the gate is, and how far from a road: on the side of the wall
+/// nearest a road, away from its corners, in the middle of the stretch of
+/// it that runs along the road (not at the end that happens to come
+/// nearest, against a corner).
+fn gate_of(roads: &[Vec2], outline: &[Vec2]) -> (f32, Vec2) {
     let n = outline.len();
-    // The gate: the point of the wall nearest a road, away from its
-    // corners.
-    let mut gate = (f32::MAX, Vec2::ZERO);
+    // Every point of the sides a gate may be at: its side, where, how far
+    // from a road.
+    let mut spots: Vec<(usize, Vec2, f32)> = Vec::new();
     for k in 0..n {
         let (a, b) = (outline[k], outline[(k + 1) % n]);
         let pieces = (a.distance(b) / 2.0).ceil().max(1.0) as usize;
@@ -134,12 +157,35 @@ fn wall(
                 continue;
             }
             let d = roads.iter().map(|q| q.distance(p)).fold(f32::MAX, f32::min);
-            if d < gate.0 {
-                gate = (d, p);
-            }
+            spots.push((k, p, d));
         }
     }
+    let Some(&(side, _, nearest)) = spots.iter().min_by(|a, b| a.2.total_cmp(&b.2)) else {
+        return (f32::MAX, Vec2::ZERO);
+    };
+    let along: Vec<Vec2> = spots
+        .iter()
+        .filter(|(k, _, d)| *k == side && *d <= nearest + ALONG_THE_ROAD_M)
+        .map(|(_, p, _)| *p)
+        .collect();
+    let (first, last) = (along[0], along[along.len() - 1]);
+    (nearest, (first + last) / 2.0)
+}
+
+/// The wall, a couple of metres at a time, each piece level and stepped
+/// where the ground slopes, with a coping; open where the gate is, on the
+/// side nearest the road, and wherever it would stand on a road or a way.
+fn wall(
+    m: &mut FlatMesh,
+    route: &Route,
+    roads: &[Vec2],
+    outline: &[Vec2],
+    free: &dyn Fn(Vec2, Vec2) -> bool,
+) {
+    let n = outline.len();
+    let gate = gate_of(roads, outline);
     let stone = rgb(WALL);
+    let clockwise = crate::route::twice_area(outline) < 0.0;
     for k in 0..n {
         let (a, b) = (outline[k], outline[(k + 1) % n]);
         let length = a.distance(b);
@@ -148,6 +194,14 @@ fn wall(
         }
         let pieces = (length / 2.0).ceil() as usize;
         let along = (b - a) / length;
+        // Into the cemetery: where its ground stands higher than the
+        // wall's foot (a cemetery up a slope from the road), the wall holds
+        // it up and still stands its height above it.
+        let into = if clockwise {
+            -along.perp()
+        } else {
+            along.perp()
+        };
         for i in 0..pieces {
             let (p, q) = (
                 a.lerp(b, i as f32 / pieces as f32),
@@ -155,11 +209,13 @@ fn wall(
             );
             let middle = (p + q) / 2.0;
             let at_the_gate = crate::route::to_segment(gate.1, p, q) < GATE_M / 2.0;
-            if at_the_gate || !free(p) || !free(q) {
+            if at_the_gate || !free(p, along) || !free(middle, along) || !free(q, along) {
                 continue;
             }
             let (gp, gq) = (route.grid.height(p.x, p.y), route.grid.height(q.x, q.y));
-            let (low, top) = (gp.min(gq) - 0.4, gp.max(gq) + WALL_M);
+            let behind = middle + into * HELD_M;
+            let gi = route.grid.height(behind.x, behind.y);
+            let (low, top) = (gp.min(gq) - 0.4, gp.max(gq).max(gi) + WALL_M);
             let turn = Quat::from_rotation_y((-along.y).atan2(along.x));
             let half = Vec3::new(
                 p.distance(q) / 2.0 + 0.02,
@@ -192,7 +248,7 @@ fn wall(
         let along = (outline[(k + 1) % n] - outline[k]).normalize_or(Vec2::X);
         for side in [-1.0, 1.0] {
             let p = gate.1 + along * side * (GATE_M / 2.0 + 0.3);
-            if free(p) {
+            if free(p, along) {
                 let g = route.grid.height(p.x, p.y);
                 m.cuboid(
                     Vec3::new(p.x, g + 1.15, p.y),
@@ -358,5 +414,79 @@ mod tests {
         }
         // A route without cemeteries has none.
         assert_eq!(cemeteries(&made_up()).triangle_count(), 0);
+    }
+
+    /// The pieces of a cemetery's wall: their lowest and highest corners.
+    fn wall_spans(m: &FlatMesh) -> Vec<(Vec3, Vec3)> {
+        m.faces()
+            .filter(|(_, c)| *c == rgb(WALL))
+            .map(|(corners, _)| {
+                let lo = corners[0].min(corners[1]).min(corners[2]);
+                let hi = corners[0].max(corners[1]).max(corners[2]);
+                (lo, hi)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_way_along_the_wall_leaves_it_whole_and_one_through_it_opens_it() {
+        let mut route = village();
+        let track = |points: Vec<[f32; 2]>| Way {
+            kind: Way::TRACK,
+            width: 3.0,
+            points,
+            heights: None,
+            lanes: None,
+            oneway: 0,
+            street: false,
+            foot: false,
+            surface: None,
+            speed: None,
+            parking: false,
+        };
+        // Along the west side, its middle 1.7 m out of it; through the
+        // south side.
+        route.ways.push(track(vec![[18.3, -88.0], [18.3, -42.0]]));
+        route.ways.push(track(vec![[45.0, -95.0], [45.0, -65.0]]));
+        let spans = wall_spans(&cemeteries(&route));
+        let covered = |on_side: &dyn Fn(&Vec3) -> bool, along: &dyn Fn(&Vec3) -> f32, at: f32| {
+            spans
+                .iter()
+                .any(|(lo, hi)| on_side(lo) && on_side(hi) && along(lo) <= at && at <= along(hi))
+        };
+        let west = |p: &Vec3| (p.x - 20.0).abs() < 0.5;
+        for k in 2..118 {
+            let at = k as f32 * 0.25;
+            assert!(
+                covered(&west, &|p| p.z + 80.0, at),
+                "the west side open at {at}"
+            );
+        }
+        let south = |p: &Vec3| (p.z + 80.0).abs() < 0.5;
+        assert!(
+            !covered(&south, &|p| p.x - 20.0, 25.0),
+            "the track goes through"
+        );
+    }
+
+    #[test]
+    fn the_gate_is_in_the_middle_of_the_side_along_the_road() {
+        // A square 40 m a side; a road along its north side, 5 m out,
+        // coming 2 m nearer at its east end.
+        let outline = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(40.0, 0.0),
+            Vec2::new(40.0, 40.0),
+            Vec2::new(0.0, 40.0),
+        ];
+        let roads: Vec<Vec2> = (0..=50)
+            .map(|k| {
+                let x = -5.0 + k as f32;
+                Vec2::new(x, -5.0 + (x / 40.0).clamp(0.0, 1.0) * 2.0)
+            })
+            .collect();
+        let (_, gate) = gate_of(&roads, &outline);
+        assert!(gate.y.abs() < 1e-3, "{gate}");
+        assert!((gate.x - 20.0).abs() < 6.0, "{gate}");
     }
 }
