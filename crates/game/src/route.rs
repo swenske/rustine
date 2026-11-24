@@ -2885,11 +2885,66 @@ fn dress(
 /// its width. It goes over a dip rather than into it, and up a rise.
 /// Where it meets the route's road (a mouth), it comes to the road's
 /// height over the last twenty-five metres, as far as the ground lets it:
-/// two roads meet on the level.
+/// two roads meet on the level. A road the data cut in pieces (one street,
+/// piece after piece, where nothing else comes in) has one profile along
+/// them all: no step where one piece meets the next.
 pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
     let g = &route.grid;
     let stream = way.kind == Way::STREAM;
-    let piece = if stream { 2.0 } else { 5.0 };
+    let (flat, own) = subdivided(way);
+    let n = flat.len();
+    if stream || painted(way) || own.iter().any(Option::is_some) || n < 2 {
+        return flat
+            .iter()
+            .zip(&own)
+            .map(|(p, y)| Vec3::new(p.x, y.unwrap_or_else(|| g.height(p.x, p.y)), p.y))
+            .collect();
+    }
+    let Some(index) = route.ways.iter().position(|other| std::ptr::eq(other, way)) else {
+        let heights = profile(route, &flat, &vec![way.width / 2.0; n], &[]);
+        return flat
+            .iter()
+            .zip(heights)
+            .map(|(p, y)| Vec3::new(p.x, y, p.y))
+            .collect();
+    };
+    // The whole street, in its order: each piece's points (backwards
+    // where it runs so), the point where two meet once.
+    let chain = chain_of(route, index);
+    let (mut all, mut halves) = (Vec::<Vec2>::new(), Vec::<f32>::new());
+    let mut mine = (0, 0, false);
+    for &(m, back) in &chain {
+        let (mut points, _) = subdivided(&route.ways[m]);
+        if back {
+            points.reverse();
+        }
+        let start = all.len().saturating_sub(1);
+        let skip = usize::from(!all.is_empty());
+        if m == index {
+            mine = (start, start + points.len(), back);
+        }
+        halves.extend(std::iter::repeat_n(
+            route.ways[m].width / 2.0,
+            points.len() - skip,
+        ));
+        all.extend(points.into_iter().skip(skip));
+    }
+    let members: Vec<usize> = chain.iter().map(|(m, _)| *m).collect();
+    let heights = profile(route, &all, &halves, &members);
+    let mut heights = heights[mine.0..mine.1].to_vec();
+    if mine.2 {
+        heights.reverse();
+    }
+    flat.iter()
+        .zip(heights)
+        .map(|(p, y)| Vec3::new(p.x, y, p.y))
+        .collect()
+}
+
+/// A way's points every few metres (two for a stream, five for the rest),
+/// and its own height at each where it says them (a bridge).
+fn subdivided(way: &Way) -> (Vec<Vec2>, Vec<Option<f32>>) {
+    let piece = if way.kind == Way::STREAM { 2.0 } else { 5.0 };
     let mut flat: Vec<Vec2> = Vec::new();
     let mut own: Vec<Option<f32>> = Vec::new();
     for (k, pair) in way.points.windows(2).enumerate() {
@@ -2906,23 +2961,96 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
             });
         }
     }
-    let n = flat.len();
-    if stream || painted(way) || own.iter().any(Option::is_some) || n < 2 {
-        return flat
-            .iter()
-            .zip(&own)
-            .map(|(p, y)| Vec3::new(p.x, y.unwrap_or_else(|| g.height(p.x, p.y)), p.y))
-            .collect();
+    (flat, own)
+}
+
+/// How near one piece of road's end is to the next's for the two to be
+/// one road, metres.
+const JOINED_M: f32 = 0.5;
+
+/// The pieces of road (of asphalt, on a profile of its own) way `n` goes
+/// on into where nothing else meets it: each with whether it runs
+/// backwards, in the order of the road, `n` among them.
+fn chain_of(route: &Route, n: usize) -> Vec<(usize, bool)> {
+    let joins = |m: usize| {
+        let way = &route.ways[m];
+        way.kind != Way::STREAM && !painted(way) && way.heights.is_none() && way.points.len() >= 2
+    };
+    let first = |m: usize| Vec2::from(route.ways[m].points[0]);
+    let last = |m: usize| Vec2::from(*route.ways[m].points.last().unwrap());
+    // The other pieces that end at `p` (and whether at their last point),
+    // when no more than one does.
+    let alone_at = |p: Vec2, not: usize| -> Option<(usize, bool)> {
+        let mut found = None;
+        for (m, way) in route.ways.iter().enumerate() {
+            if m == not || way.points.len() < 2 || !joins(m) {
+                continue;
+            }
+            let at = if first(m).distance(p) < JOINED_M {
+                false
+            } else if last(m).distance(p) < JOINED_M {
+                true
+            } else {
+                continue;
+            };
+            if found.is_some() {
+                return None;
+            }
+            found = Some((m, at));
+        }
+        found
+    };
+    let mut chain = std::collections::VecDeque::from([(n, false)]);
+    let mut seen = std::collections::HashSet::from([n]);
+    // On from its last point: a piece that starts there runs forwards,
+    // one that ends there backwards.
+    let (mut at, mut back) = (n, false);
+    while chain.len() < 64 {
+        let end = if back { first(at) } else { last(at) };
+        let Some((m, at_last)) = alone_at(end, at) else {
+            break;
+        };
+        if !seen.insert(m) {
+            break;
+        }
+        chain.push_back((m, at_last));
+        (at, back) = (m, at_last);
     }
+    // And back from its first point: a piece that ends there runs
+    // forwards before it, one that starts there backwards.
+    let (mut at, mut back) = (n, false);
+    while chain.len() < 64 {
+        let start = if back { last(at) } else { first(at) };
+        let Some((m, at_last)) = alone_at(start, at) else {
+            break;
+        };
+        if !seen.insert(m) {
+            break;
+        }
+        chain.push_front((m, !at_last));
+        (at, back) = (m, !at_last);
+    }
+    chain.into()
+}
+
+/// The profile of a road of asphalt along `flat` (half its width at each
+/// point, `halves`): level across, never under the ground anywhere across
+/// it, the ground's smoothed over some fifteen metres each way, a dip
+/// between two rises narrower than twenty metres filled (the edge of its
+/// band brushing a bank now and then makes no bumps), and down, or up, to
+/// the route's road where one of `members` opens onto it.
+fn profile(route: &Route, flat: &[Vec2], halves: &[f32], members: &[usize]) -> Vec<f32> {
+    let g = &route.grid;
+    let piece = 5.0;
+    let n = flat.len();
     // The highest ground under the band around each point: across all its
     // width, and halfway to the next points.
-    let half = way.width / 2.0;
     let high: Vec<f32> = (0..n)
         .map(|k| {
             let before = (flat[k] - flat[k.saturating_sub(1)]).normalize_or_zero();
             let after = (flat[(k + 1).min(n - 1)] - flat[k]).normalize_or_zero();
             let along = (before + after).normalize_or(Vec2::X);
-            let across = along.perp() * half;
+            let across = along.perp() * halves[k];
             let mut high = f32::MIN;
             for ahead in [-piece / 2.0, 0.0, piece / 2.0] {
                 for side in [-1.0, -0.5, 0.0, 0.5, 1.0] {
@@ -2933,36 +3061,51 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
             high
         })
         .collect();
+    // Its dips between rises filled: the most around each point, then the
+    // least of that around it.
+    let around = |heights: &[f32], k: usize, most: bool| {
+        let (from, to) = (k.saturating_sub(FILLED), (k + FILLED).min(n - 1));
+        let values = heights[from..=to].iter().copied();
+        if most {
+            values.fold(f32::MIN, f32::max)
+        } else {
+            values.fold(f32::MAX, f32::min)
+        }
+    };
+    let most: Vec<f32> = (0..n).map(|k| around(&high, k, true)).collect();
+    let filled: Vec<f32> = (0..n).map(|k| around(&most, k, false)).collect();
     let smooth = |heights: &[f32]| -> Vec<f32> {
         (0..n)
             .map(|k| {
                 let (from, to) = (k.saturating_sub(3), (k + 3).min(n - 1));
                 let even = heights[from..=to].iter().sum::<f32>() / (to - from + 1) as f32;
-                even.max(high[k])
+                even.max(filled[k])
             })
             .collect()
     };
-    let mut heights = smooth(&smooth(&high));
+    let mut heights = smooth(&smooth(&filled));
     // Down, or up, to the road it opens onto.
-    if let Some(n) = route.ways.iter().position(|other| std::ptr::eq(other, way)) {
-        for mouth in route.mouths.iter().filter(|mouth| mouth.way == n) {
-            let (at, road) = (Vec2::from(mouth.at), route.line[mouth.index][2]);
-            for (k, p) in flat.iter().enumerate() {
-                let off = (p.distance(at) - 2.0).max(0.0) / MEETS_M;
-                if off >= 1.0 {
-                    continue;
-                }
-                let keep = off * off * (3.0 - 2.0 * off);
-                let level = road + (heights[k] - road) * keep;
-                heights[k] = level.max(g.height(p.x, p.y));
+    for mouth in route
+        .mouths
+        .iter()
+        .filter(|mouth| members.contains(&mouth.way))
+    {
+        let (at, road) = (Vec2::from(mouth.at), route.line[mouth.index][2]);
+        for (k, p) in flat.iter().enumerate() {
+            let off = (p.distance(at) - 2.0).max(0.0) / MEETS_M;
+            if off >= 1.0 {
+                continue;
             }
+            let keep = off * off * (3.0 - 2.0 * off);
+            let level = road + (heights[k] - road) * keep;
+            heights[k] = level.max(g.height(p.x, p.y));
         }
     }
-    flat.iter()
-        .zip(heights)
-        .map(|(p, y)| Vec3::new(p.x, y, p.y))
-        .collect()
+    heights
 }
+
+/// How many points of a way's profile each way a dip is filled within.
+const FILLED: usize = 2;
 
 /// Over how far a way comes to the height of the road it opens onto.
 const MEETS_M: f32 = 25.0;
@@ -7844,6 +7987,79 @@ pub mod tests {
         assert!((WIRE_CLEARS_M - 1e-3..15.0).contains(&low), "{low}");
         let hilly = hanging(from, to, &|_, _| 11.0);
         assert!(hilly.iter().all(|p| p.y >= 11.0 + WIRE_CLEARS_M - 1e-3));
+    }
+
+    #[test]
+    fn the_pieces_of_one_street_meet_at_one_height() {
+        // Level ground to the west, rising at 30 % to the east: a street in
+        // two pieces end to end at x = 60 (the second given backwards),
+        // and another road from (5, 20) to (115, 20) in one.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let rising = |i: usize, _: usize| (i.saturating_sub(6) * 30) as i16;
+        let route = made_up_ground(
+            r#""roads":[{"kind":0,"width":4,"points":[[5,70],[35,70],[60,70]]},
+                        {"kind":0,"width":4,"points":[[115,70],[90,70],[60,70]]},
+                        {"kind":0,"width":4,"points":[[5,20],[115,20]]}],"#,
+            &grass,
+            &grass,
+            10,
+            &rising,
+        );
+        // The same street from either piece, the other way round.
+        assert_eq!(chain_of(&route, 0), vec![(0, false), (1, true)]);
+        assert_eq!(chain_of(&route, 1), vec![(1, false), (0, true)]);
+        assert_eq!(chain_of(&route, 2), vec![(2, false)]);
+        let (west, east) = (
+            way_line(&route, &route.ways[0]),
+            way_line(&route, &route.ways[1]),
+        );
+        let (joint_west, joint_east) = (*west.last().unwrap(), *east.last().unwrap());
+        assert!(
+            joint_west.distance(joint_east) < 0.01,
+            "{joint_west} {joint_east}"
+        );
+        // And it climbs as the one road in one piece does, there.
+        let whole = way_line(&route, &route.ways[2]);
+        let at_60 = whole.iter().find(|p| (p.x - 60.0).abs() < 0.5).unwrap();
+        assert!(
+            (at_60.y - joint_west.y).abs() < 0.05,
+            "{at_60} {joint_west}"
+        );
+    }
+
+    #[test]
+    fn a_bank_at_the_edge_of_a_side_road_makes_no_bumps() {
+        // Level ground, but for mounds now and then just north of a road
+        // along z = 70: its edge brushes them, and its profile goes over
+        // them without dipping between.
+        let (nx, nz) = MADE_UP;
+        let grass = vec![0u8; nx * nz];
+        let mounds = |i: usize, j: usize| if j == 8 && i.is_multiple_of(2) { 40 } else { 0 };
+        let route = made_up_ground(
+            r#""roads":[{"kind":0,"width":6,"points":[[5,70],[115,70]]}],"#,
+            &grass,
+            &grass,
+            10,
+            &mounds,
+        );
+        let line = way_line(&route, &route.ways[0]);
+        let ys: Vec<f32> = line.iter().map(|p| p.y).collect();
+        for k in 1..ys.len() - 1 {
+            let before = ys[k.saturating_sub(4)..k]
+                .iter()
+                .copied()
+                .fold(f32::MIN, f32::max);
+            let after = ys[k + 1..(k + 5).min(ys.len())]
+                .iter()
+                .copied()
+                .fold(f32::MIN, f32::max);
+            assert!(
+                ys[k] > before.min(after) - 0.05,
+                "a dip at {}: {ys:?}",
+                line[k]
+            );
+        }
     }
 
     #[test]

@@ -62,7 +62,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the route kept there again; `scripts/route-diff.py` says what a change
   moved in a real route). Where the track goes out and back on itself (a
   few tens of metres the wrong way and back; a hairpin's legs go
-  opposite ways and are kept), the route goes straight on. A bridge is
+  opposite ways and are kept), the route goes straight on. Where it
+  comes by again along the same street, its stretches are as high as
+  each other there (`one_road`: each was smoothed along its own way), and
+  what is left of a road running beside it (the other carriageway of a
+  dual road, short and within 12 m all along, `only_beside`) is let go,
+  not drawn as a stub of road in the grass. A bridge is
   decided whole, from bank to bank,
   over something well below its ends (over a stream in a pipe it is a
   road); its deck is the surface model's where that sees it, else as high
@@ -1023,9 +1028,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   it.
   The other roads of asphalt (`route::ways`) are drawn as roads are made, on a
   profile of their own (`way_line`: level across, the ground's height
-  smoothed along, never under the ground, and brought to the road's
+  smoothed along, never under the ground, a dip narrower than some
+  twenty metres between two rises filled so that the edge of a band
+  brushing a bank makes no bumps, and brought to the road's
   height over the last 25 m where they open onto it: roads meet on the
-  level), with a bank where they stand above it, grown over as the
+  level; one profile along the pieces the data cut a street in, end to
+  end where nothing else meets them, `chain_of`: no step from one to the
+  next), with a bank where they stand above it, grown over as the
   ground at its foot is; cars on them follow the same profile. Within
   100 m of the route (`DRESSED_M`) a road of asphalt is built as the
   route's own: its asphalt in pieces of slightly different shades, a
