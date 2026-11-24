@@ -3781,8 +3781,8 @@ round_abouts = [[round(x, 2), round(z, 2), round(r, 2), round(w, 1)] for x, z, r
 print(f"roundabouts: {len(round_abouts)} near the route")
 
 # ---------------------------------------------------------------- the weather where it is
-# In France, what the weather is like there month by month, as the nearest station of Météo-France that says so
-# over thirty years (its climatological sheet, 1991-2020 normals): the mean temperature, brought to the route's
+# In France, what the weather is like there month by month, as the station of Météo-France nearest to it (in
+# distance and in height) that says so over thirty years (its climatological sheet, 1991-2020 normals): the mean temperature, brought to the route's
 # mean height (6.5 °C a kilometre), and the days with a millimetre of rain or more. Its list of stations and its
 # sheets are fetched once into the cache (`meteo/`); when it does not answer, the route goes without, and a game
 # draws its weather as it always did.
@@ -3818,15 +3818,18 @@ def normals():
             slon, slat = f["geometry"]["coordinates"][:2]
             return math.hypot((slon - lon) * 111.32 * math.cos(math.radians(lat)), (slat - lat) * 110.54)
         height = sum(ys) / len(ys)
+        # Of the eight nearest that say it, the one nearest in distance and in height (100 m as much as a km).
+        found = []
         for f in sorted(stations, key=km)[:8]:
             num = f["properties"]["num"]
             path = f"{cache}/meteo/FICHECLIM_{num}.data"
             if not os.path.exists(path): open(path, "wb").write(get(f"{METEO}/FICHECLIM_{num}.data"))
             sheet = climate_sheet(open(path, encoding="utf-8", errors="replace").read())
-            if sheet is None: continue
-            station, altitude, temperatures, rain = sheet
+            if sheet is not None: found.append((km(f) + abs(sheet[1] - height) / 100.0, km(f), num, sheet))
+        if found:
+            _, away, num, (station, altitude, temperatures, rain) = min(found)
             lapse = -0.0065 * (height - altitude)
-            print(f"the weather: {station} ({num}), {km(f):.1f} km away, {altitude:.0f} m against the route's {height:.0f} m")
+            print(f"the weather: {station} ({num}), {away:.1f} km away, {altitude:.0f} m against the route's {height:.0f} m")
             return {"station": station, "temperature": [round(t + lapse, 1) for t in temperatures], "rain_days": rain}
     except Exception as error:
         print(f"Météo-France does not answer ({error}): the route goes without its weather")
