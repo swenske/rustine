@@ -7,7 +7,7 @@
 //! sill and the foam of the water falling over it.
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Climate, Cover, Line, Route, WaterworkKind};
+use rustine_world::{Climate, Cover, Route, WaterworkKind};
 
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::life::dice;
@@ -108,7 +108,7 @@ pub fn waterworks(route: &Route) -> FlatMesh {
         return m;
     }
     let g = &route.grid;
-    let line = Line::of(route);
+    let near = crate::route::Nearness::of(route);
     let south = route.climate == Climate::Mediterranean;
     let stone = rgb(if south { 0xb3a58e } else { 0x8f8a80 });
     let concrete = rgb(0xa29e94);
@@ -177,7 +177,7 @@ pub fn waterworks(route: &Route) -> FlatMesh {
                 let near = work
                     .points
                     .iter()
-                    .any(|p| line.off(p[0], p[1]).is_some_and(|(d, ..)| d < POSTS_NEAR_M));
+                    .any(|p| near.within(p[0], p[1], POSTS_NEAR_M));
                 if near {
                     let posts = densified(&work.points, POST_EVERY_M);
                     for (j, p) in posts.iter().enumerate() {

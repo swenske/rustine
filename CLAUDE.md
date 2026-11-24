@@ -1035,7 +1035,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   anything. At sea (water at the sea's level, 30 ha at least): sailing
   yachts going round out from the shore, a motor yacht in summer, a
   llaüt fishing, and boats at anchor in a cove near the road, all turned
-  the same way (`at_sea`). The water is drawn apart from the ground
+  the same way (`at_sea`). Along the pontoons and the quays within 400 m
+  (`moored_at_the_works`), boats moored here and there, nobody aboard: a
+  rowing boat, a small motorboat, at a long pontoon a sailing yacht, all
+  on the water and clear of the other works. The water is drawn apart from the ground
   (`route::terrain_parts`) and shines (`crates/godot`'s `mesh::water`:
   smooth, small waves of noise that drift, the sun glittering on them;
   darker and dull at night); where the sea meets a side of the world, it

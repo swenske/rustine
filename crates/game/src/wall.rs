@@ -234,6 +234,7 @@ pub fn fences(route: &Route) -> FlatMesh {
         Houses::of(&route.buildings),
     );
     let g = &route.grid;
+    let nearness = crate::route::Nearness::of(route);
     let ground = |p: Vec2| Vec3::new(p.x, g.height(p.x, p.y), p.y);
     let (wood, wire, metal) = (rgb(0x8a6a48), rgb(0x8a8d8f), rgb(0x3a3d40));
     for (n, fence) in route.fences.iter().enumerate() {
@@ -261,10 +262,10 @@ pub fn fences(route: &Route) -> FlatMesh {
             }
             last = spot;
         }
-        let near = fence.points.iter().any(|p| {
-            line.off(p[0], p[1])
-                .is_some_and(|(d, ..)| d < FINE_WITHIN_M)
-        });
+        let near = fence
+            .points
+            .iter()
+            .any(|p| nearness.within(p[0], p[1], FINE_WITHIN_M));
         let board = pick(&[0x7a5c40, 0x6e5238, 0x86684a], k, 61);
         for pair in posts.windows(2) {
             let (Some(a), Some(b)) = (pair[0], pair[1]) else {

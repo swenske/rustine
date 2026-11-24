@@ -21,7 +21,7 @@ use std::f32::consts::{PI, TAU};
 use std::fmt;
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Cover, Houses, Line, Route, Way, Ways};
+use rustine_world::{Cover, Houses, Line, Near, Route, WaterworkKind, Way, Ways, to_segment};
 
 use crate::bridge::{Pier, piers_of};
 use crate::geometry::{FlatMesh, mix, rgb};
@@ -689,6 +689,131 @@ pub fn life(route: &Route) -> Vec<Lake> {
     }
     let piers = piers_of(route);
     rivers(route, &cells, &from_road, placed, &ways, &piers, &mut out);
+    out.extend(moored_at_the_works(route));
+    out
+}
+
+/// How near the road boats are moored at the pontoons and the quays,
+/// metres.
+const MOORED_NEAR_M: f32 = 400.0;
+
+/// The boats moored along the pontoons and the quays near the road: here
+/// and there along what of them is over the water, on either side of a
+/// pontoon and on the water's side of a quay, along it; a rowing boat, a
+/// small motorboat or, at a pontoon long enough, a sailing yacht, its
+/// sails furled, nobody aboard. Each lies all on the water, clear of the
+/// other works and of the other boats.
+fn moored_at_the_works(route: &Route) -> Vec<Lake> {
+    let near = crate::route::Nearness::of(route);
+    let wet = |p: Vec2| cover_at(route, p) == Some(Cover::Water);
+    let mut works: Near<usize> = Near::new();
+    for (n, work) in route.waterworks.iter().enumerate() {
+        for pair in work.points.windows(2) {
+            works.add_along(pair[0], pair[1], n);
+        }
+    }
+    // Within `reach` of a work but the one it is moored at.
+    let crowded = |p: Vec2, reach: f32, own: usize| {
+        works.around(p.x, p.y).any(|n| {
+            n != own && {
+                let work = &route.waterworks[n];
+                work.points.windows(2).any(|pair| {
+                    to_segment(p.x, p.y, pair[0], pair[1]).0 < reach + work.kind.width() / 2.0
+                })
+            }
+        })
+    };
+    let mut boats: Vec<(Vec2, f32)> = Vec::new();
+    let mut out = Vec::new();
+    for (n, work) in route.waterworks.iter().enumerate() {
+        let (every, kind) = match work.kind {
+            WaterworkKind::Pontoon => (6.0, work.kind),
+            WaterworkKind::Quay => (9.0, work.kind),
+            _ => continue,
+        };
+        if !work
+            .points
+            .iter()
+            .any(|p| near.within(p[0], p[1], MOORED_NEAR_M))
+        {
+            continue;
+        }
+        let over: f32 = work
+            .points
+            .windows(2)
+            .map(|pair| Vec2::from(pair[0]).distance(Vec2::from(pair[1])))
+            .sum();
+        let mut m = FlatMesh::new();
+        let mut walked = 0.0;
+        for pair in work.points.windows(2) {
+            let (a, b) = (Vec2::from(pair[0]), Vec2::from(pair[1]));
+            let length = a.distance(b);
+            if length < 1.0 {
+                continue;
+            }
+            let along = (b - a) / length;
+            let mut t = every / 2.0;
+            while t < length {
+                let at = a + along * t;
+                let k = n as u32 * 977 + (walked + t) as u32;
+                t += every;
+                if dice(k, 82) > 0.55 {
+                    continue;
+                }
+                // What lies there: a yacht only at a long pontoon.
+                let pick_of = dice(k, 83);
+                let (half, beam, model) =
+                    if kind == WaterworkKind::Pontoon && over > 14.0 && pick_of < 0.3 {
+                        let length = 9.0 + (k % LOOKS) as f32 * 1.5;
+                        (length / 2.0, 1.4 + length * 0.07, 2)
+                    } else if pick_of < 0.65 {
+                        (3.6, 1.0, 1)
+                    } else {
+                        (1.75, 0.6, 0)
+                    };
+                let sides: &[f32] = match kind {
+                    WaterworkKind::Pontoon if dice(k, 84) < 0.5 => &[1.0, -1.0],
+                    _ => &[-1.0, 1.0],
+                };
+                for &side in sides {
+                    let out_by = Vec2::new(-along.y, along.x) * side;
+                    let centre = at + out_by * (work.kind.width() / 2.0 + beam + 0.35);
+                    let footprint = [-1.0f32, -0.5, 0.0, 0.5, 1.0].into_iter().flat_map(|f| {
+                        [beam + 0.2, -(beam + 0.2)]
+                            .map(|w| centre + along * (half * f) + out_by * w)
+                    });
+                    let fits = footprint.clone().all(wet)
+                        && !footprint.clone().any(|p| crowded(p, 0.4, n))
+                        && boats.iter().all(|(q, r)| q.distance(centre) > r + half);
+                    if !fits {
+                        continue;
+                    }
+                    boats.push((centre, half));
+                    let level = route.grid.height(centre.x, centre.y) + 0.02;
+                    let turn = facing(along * if dice(k, 85) < 0.5 { 1.0 } else { -1.0 });
+                    let mut boat = FlatMesh::new();
+                    match model {
+                        2 => {
+                            let mut p = pen(&mut boat, Vec3::ZERO, 0.0);
+                            sailing_yacht(&mut p, k, false);
+                        }
+                        1 => motorboat_hull(&mut boat, k),
+                        _ => rowboat_hull(&mut boat, k),
+                    }
+                    let set = placed(&boat, Vec3::new(centre.x, level, centre.y), turn);
+                    for (corners, color) in set.faces() {
+                        m.tri(corners[0], corners[1], corners[2], color);
+                    }
+                    // One boat a place: the other side waits for the next.
+                    break;
+                }
+            }
+            walked += length;
+        }
+        if m.triangle_count() > 0 {
+            out.push(Lake::Moored(Still(m)));
+        }
+    }
     out
 }
 
@@ -1755,6 +1880,15 @@ fn moored(k: u32) -> FlatMesh {
 }
 
 fn motorboat(m: &mut FlatMesh, k: u32) {
+    motorboat_hull(m, k);
+    person(m, Vec3::new(0.35, 0.15, 0.1), 0.0, k, true);
+    if k.is_multiple_of(2) {
+        person(m, Vec3::new(-0.35, 0.15, 0.9), 0.0, k ^ 0x55, true);
+    }
+}
+
+/// A small motorboat along -Z, nobody aboard.
+fn motorboat_hull(m: &mut FlatMesh, k: u32) {
     let trim = pick(&[0x24406e, 0xb23a3a, 0x2f6b4f], k, 62);
     let mut p = pen(m, Vec3::ZERO, 0.0);
     p.block(
@@ -1780,10 +1914,6 @@ fn motorboat(m: &mut FlatMesh, k: u32) {
         Vec3::new(0.18, 0.4, 0.18),
         rgb(0x2b2d33),
     );
-    person(m, Vec3::new(0.35, 0.15, 0.1), 0.0, k, true);
-    if k.is_multiple_of(2) {
-        person(m, Vec3::new(-0.35, 0.15, 0.9), 0.0, k ^ 0x55, true);
-    }
 }
 
 fn jet_ski(m: &mut FlatMesh, k: u32) {
@@ -1875,6 +2005,21 @@ fn swan(m: &mut FlatMesh) {
 }
 
 fn rowboat(m: &mut FlatMesh, k: u32) {
+    rowboat_hull(m, k);
+    // The rower faces the stern; the oars out on both sides.
+    person(m, Vec3::new(0.0, 0.06, 0.15), PI, k, true);
+    for side in [-1.0, 1.0] {
+        m.beam(
+            Vec3::new(side * 0.25, 0.72, -0.05),
+            Vec3::new(side * 2.1, -0.02, 0.25),
+            0.05,
+            rgb(0xc9a46b),
+        );
+    }
+}
+
+/// A rowing boat along -Z, nobody in it, its oars aboard.
+fn rowboat_hull(m: &mut FlatMesh, k: u32) {
     let hull = rgb(HULLS[k as usize % HULLS.len()]);
     let inside = rgb(0x8b6a48);
     let mut p = pen(m, Vec3::ZERO, 0.0);
@@ -1903,16 +2048,6 @@ fn rowboat(m: &mut FlatMesh, k: u32) {
         Vec3::new(0.5, 0.03, 0.14),
         inside,
     );
-    // The rower faces the stern; the oars out on both sides.
-    person(m, Vec3::new(0.0, 0.06, 0.15), PI, k, true);
-    for side in [-1.0, 1.0] {
-        m.beam(
-            Vec3::new(side * 0.25, 0.72, -0.05),
-            Vec3::new(side * 2.1, -0.02, 0.25),
-            0.05,
-            rgb(0xc9a46b),
-        );
-    }
 }
 
 fn pedalo(m: &mut FlatMesh, k: u32) {
@@ -2352,5 +2487,29 @@ mod tests {
             .filter(|n| fish_jump(7, *n as f32 * 0.05).is_some())
             .count();
         assert!((10..300).contains(&out), "{out}");
+    }
+
+    #[test]
+    fn boats_are_moored_along_a_pontoon_on_the_water() {
+        // A pontoon out across the village's pond.
+        let mut route = crate::route::tests::village();
+        route.waterworks = vec![rustine_world::Waterwork {
+            kind: WaterworkKind::Pontoon,
+            points: vec![[-279.0, 85.0], [-326.0, 85.0]],
+        }];
+        let moored = moored_at_the_works(&route);
+        let [Lake::Moored(Still(m))] = &moored[..] else {
+            panic!("{moored:?}");
+        };
+        assert!(m.triangle_count() > 20, "{}", m.triangle_count());
+        // All of them on the water, beside the deck, not under it.
+        for p in m.positions() {
+            let at = Vec2::new(p[0], p[2]);
+            assert_eq!(cover_at(&route, at), Some(Cover::Water), "{p:?}");
+            assert!((p[2] - 85.0).abs() > 1.0, "{p:?}");
+        }
+        // Nobody aboard, and none far from the road.
+        route.waterworks[0].points = vec![[-279.0, 2000.0], [-326.0, 2000.0]];
+        assert!(moored_at_the_works(&route).is_empty());
     }
 }
