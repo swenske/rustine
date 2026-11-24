@@ -34,7 +34,7 @@ directories = "6.0.0"
 futures = "0.3.34"
 http-body-util = "0.1.5"
 include_dir = "0.7.4"
-lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
+lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
 minisign-verify = "0.3.0"
 getrandom = "0.4.3"
 # The GPX tracks players propose (`rustine_world::gpx`): read only.

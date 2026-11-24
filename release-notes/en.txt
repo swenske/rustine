@@ -1,2 +1,1 @@
-The Catalan routes' weather follows their climate too, month by month: rarer showers than in Normandy, and no snow by the sea.
-At village junctions, the kerbs curve round into the street that comes in.
+Fixed: the server's mail sending is better protected against tampering.

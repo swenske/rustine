@@ -1,2 +1,1 @@
-Auch das Wetter der katalanischen Strecken folgt ihrem Klima, Monat für Monat: seltener Schauer als in der Normandie und kein Schnee am Meer.
-An Kreuzungen im Ort biegen die Bordsteine in einer Rundung in die einmündende Straße.
+Behoben: Der Mailversand des Servers ist besser gegen Manipulation geschützt.
