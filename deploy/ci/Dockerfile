@@ -36,12 +36,12 @@ RUN base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION
  && touch _sc_ \
  && rm editor.zip templates.tpz
 
-FROM rust:1.99.1-trixie
+FROM rust:1.100.0-trixie
 
 # cargo-xwin builds for Microsoft's toolchain from Linux; cargo-about lists
 # the licences of what the game is made of (`make notices`).
 # renovate: datasource=crate depName=cargo-xwin
-ARG CARGO_XWIN_VERSION=0.23.1
+ARG CARGO_XWIN_VERSION=0.24.1
 # renovate: datasource=crate depName=cargo-about
 ARG CARGO_ABOUT_VERSION=0.9.3
 

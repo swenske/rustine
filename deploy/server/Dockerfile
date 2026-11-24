@@ -2,7 +2,7 @@
 # Build from the repository root:
 #   docker build -f deploy/server/Dockerfile -t rustine-server .
 
-FROM rust:1.99.1-trixie AS build
+FROM rust:1.100.0-trixie AS build
 WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

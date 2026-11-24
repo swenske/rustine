@@ -155,7 +155,7 @@ dockerfiles:
 
 commits:
   stage: check
-  image: node:24-alpine
+  image: node:26-alpine
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   variables:
