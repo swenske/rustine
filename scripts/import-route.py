@@ -665,6 +665,7 @@ class France:
             if f["properties"].get("nature") == "Mairie": yield ("townhall", *self.centre(f))
             # A stud farm or a riding centre: the herds around it are horses.
             elif f["properties"].get("nature") in ("Haras", "Centre équestre"): yield ("stables", *self.centre(f))
+            elif f["properties"].get("nature") == "Habitation troglodytique": yield ("troglodyte", *self.centre(f))
         for f, x, z in self.spots("hydro_detail"):
             kind = {"Lavoir": "lavoir", "Fontaine": "water"}.get(f["properties"].get("nature"))
             if kind: yield kind, x, z
@@ -3461,7 +3462,7 @@ osm_used |= bool(pois)
 # towers of the transformers, the town halls (the BD TOPO's), war memorials and wash houses (OpenStreetMap's);
 # one both have is kept once.
 HERITAGE_NEAR = {"calvary": 150, "statue": 150, "lavoir": 150, "memorial": 150, "transformer": 150, "townhall": 150, "water": POI_NEAR["water"],
-                 "stables": 500}
+                 "stables": 500, "troglodyte": 150}
 MEMORIALS = {"war_memorial": "memorial", "obelisk": "memorial", "stele": "memorial", "statue": "statue"}
 found = [(kind, x, z, False) for kind, x, z in SRC.heritage()]
 for e in extras:

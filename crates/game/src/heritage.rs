@@ -457,6 +457,52 @@ pub fn river_sign(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lett
     )]
 }
 
+/// A house dug into a cliff, as the Seine's chalk has them: its front of
+/// chalk at the foot of the rock, the rock behind it (the ground rises
+/// there), a door, its windows, a chimney out of the hillside above. Its
+/// front (+z) to the road.
+pub fn troglodyte(m: &mut FlatMesh, at: Vec3, turn: f32, k: u32) {
+    let chalk = pick(&[0xe6dfcc, 0xdcd4bd, 0xece6d6], k, 63);
+    let (wood, glass) = (rgb(0x5a4430), rgb(0x2e3a48));
+    let mut p = pen(m, at, turn);
+    // The front, set into the hillside behind.
+    p.block(Vec3::new(0.0, 2.0, -0.9), Vec3::new(3.5, 2.6, 0.9), chalk);
+    p.block(
+        Vec3::new(0.0, 4.55, -0.85),
+        Vec3::new(3.6, 0.1, 0.95),
+        crate::geometry::mix(chalk, rgb(0x8f8a80), 0.25),
+    );
+    // Its door, its windows.
+    p.block(
+        Vec3::new(-1.7, 1.05, 0.02),
+        Vec3::new(0.5, 1.05, 0.04),
+        wood,
+    );
+    for (x, y) in [(0.3, 1.55), (1.9, 1.55), (0.3, 3.3), (1.9, 3.3)] {
+        p.block(Vec3::new(x, y, 0.02), Vec3::new(0.42, 0.5, 0.04), glass);
+        p.block(
+            Vec3::new(x, y - 0.56, 0.06),
+            Vec3::new(0.5, 0.05, 0.08),
+            chalk,
+        );
+    }
+    // Its chimney, out of the hillside above.
+    p.block(
+        Vec3::new(2.4, 5.4, -2.2),
+        Vec3::new(0.3, 1.1, 0.3),
+        crate::geometry::mix(chalk, rgb(0xa0846a), 0.4),
+    );
+    // The rock it is dug into, behind it (where the ground rises, the
+    // hill's own).
+    let rock = pick(&[0xd9d2bf, 0xcfc7b2], k, 64);
+    m.icosahedron(
+        place(at, turn, Vec3::new(0.0, 2.2, -5.6)),
+        Vec3::new(4.6, 3.8, 4.6),
+        rock,
+        crate::geometry::mix(rock, rgb(0x6f8a4a), 0.5),
+    );
+}
+
 /// A park's name in two lines, split at the space nearest its middle.
 fn two_lines(name: &str) -> (String, String) {
     let middle = name.chars().count() / 2;

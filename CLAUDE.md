@@ -1051,7 +1051,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   across the mouth of a ring's piece where the route goes onto it.
   `poi.rs` draws the points of interest: benches, picnic tables,
   fountains, calvaries, statues, wash houses and war memorials
-  (`heritage.rs`) where they stand (off the road, the ways, the houses
+  (`heritage.rs`; and the houses dug into the cliffs, the BD TOPO's
+  troglodytes, their front at the foot of the rock) where they stand (off the road, the ways, the houses
   and the water, as much room around them as they take, facing the road
   when it is near); the signs a rider reads stand on the verge beyond
   all that lies beside the road, never on a bridge, turned to the rider

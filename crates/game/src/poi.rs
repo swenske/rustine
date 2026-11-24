@@ -700,6 +700,7 @@ fn room_of(kind: PoiKind) -> f32 {
         PoiKind::Hydrant => 0.35,
         PoiKind::PostBox => 0.4,
         PoiKind::Street => 0.35,
+        PoiKind::Troglodyte => 3.6,
         _ => 0.0,
     }
 }
@@ -1132,6 +1133,7 @@ pub fn place(route: &Route) -> Placed {
             PoiKind::Transformer => heritage::transformer(&mut placed.still, at, turn + PI, k),
             PoiKind::Hydrant => heritage::hydrant(&mut placed.still, at, turn + PI),
             PoiKind::PostBox => heritage::post_box(&mut placed.still, at, turn + PI),
+            PoiKind::Troglodyte => heritage::troglodyte(&mut placed.still, at, turn + PI, k),
             PoiKind::Street => {
                 let name = poi.name.as_deref().unwrap_or_default();
                 let words = heritage::street_plate(&mut placed.still, at, turn + PI, name);
@@ -1175,8 +1177,9 @@ mod tests {
         // where the road comes into it, barred where it leaves; its bus
         // stop, its fire hydrant and its post box; the river's name before
         // the bridge, the side street's on its plate; the regional park's
-        // sign where the road comes into it.
-        assert_eq!(placed.counts[0], 20);
+        // sign where the road comes into it; the house dug into the
+        // hillside.
+        assert_eq!(placed.counts[0], 21);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 5);

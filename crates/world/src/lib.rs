@@ -807,6 +807,8 @@ pub enum PoiKind {
     /// A stud farm or a riding centre: nothing drawn, but the herds in the
     /// meadows around it are horses.
     Stables,
+    /// A house dug into a cliff: its front at the foot of the rock.
+    Troglodyte,
     #[serde(other)]
     Other,
 }
