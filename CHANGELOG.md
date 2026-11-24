@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.71.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.70.0...v0.71.0) (2026-11-24)
+
+### Features
+
+* kerbs go round between two streets, and into a street that comes in aslant ([8510ad7](https://gitlab.sw-servers.net/swenske/rustine/commit/8510ad7c3bcb9fcbb9ef0dab233e6b367dd892c0))
+
+### Bug Fixes
+
+* **deps:** update anyhow, clap, toml, ureq and uuid ([a0337bf](https://gitlab.sw-servers.net/swenske/rustine/commit/a0337bfcf71e40305b4eec520907c021e15834c3))
+* **deps:** update godot-rust, glam, rusqlite, tungstenite, egui's fonts, Rust and cargo-xwin ([c986a0a](https://gitlab.sw-servers.net/swenske/rustine/commit/c986a0a7545ef09eba727f743de42f3ae36cd27a))
+* **deps:** update lettre to 0.11.24 (RUSTSEC-2026-0560, RUSTSEC-2026-0561) ([7e6f585](https://gitlab.sw-servers.net/swenske/rustine/commit/7e6f585f39d77e6246479e3a158d2103357b50c3))
+
 ## [0.70.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.69.0...v0.70.0) (2026-11-24)
 
 ### Features
