@@ -223,6 +223,8 @@ ROADS = [
     ("footbridge", "Sentier", [(-226, 60), (-213, 60), (-200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet", "position_par_rapport_au_sol": "1"}),
     ("footbridge beyond", "Sentier", [(-174, 60), (-187, 60), (-200, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet", "position_par_rapport_au_sol": "1"}),
     ("path from the footbridge", "Sentier", [(-174, 60), (-140, 60)], {"nombre_de_voies": None, "largeur_de_chaussee": None, "urbain": False, "importance": "6", "sens_de_circulation": "Sans objet"}),
+    ("car park entrance", "Route à 1 chaussée", [(-80, -110), (-80, -120)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens"}),
+    ("car park aisle", "Route à 1 chaussée", [(-80, -120), (-80, -136), (-70, -136)], {"nombre_de_voies": 1, "largeur_de_chaussee": 4.0, "urbain": True, "importance": "5", "sens_de_circulation": "Double sens"}),
 ]
 # The fifth village's single lane beyond the culvert, in three pieces, the middle one in a tunnel through the ridge.
 SINGLE = {"nombre_de_voies": 1, "largeur_de_chaussee": 3.5, "urbain": False, "importance": "5", "sens_de_circulation": "Double sens", **D914}
@@ -355,6 +357,8 @@ MARKERS = [("D914", "3", (-300, 0)), ("D914", "3", (-300, 1)), ("D915", "4", (-2
 PASS = (330, 20)
 POOL, GARDEN_POOL = box(120, 25, 132, 33), box(-118, -30, -110, -24)
 CAMPSITE = box(140, 45, 195, 110)        # a campsite south of the single lane
+CAR_PARK = box(-95, -142, -65, -118)     # a car park north of the one-way street, its aisle from it
+STREET_PARKING = box(150, 6, 175, 26)    # one beside the street that leaves the village, OpenStreetMap's only
 TENNIS, FOOTBALL = box(140, -60, 158, -24), box(-120, 150, -20, 215)
 TRANSFORMER, TOWN_HALL = (-100, -30), box(-60, -16, -50, -7)          # a tower by the side street; the house that is the town hall
 
@@ -442,6 +446,7 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "habitation": [polygon({"nature": "Lieu-dit habité", "toponyme": NAME, "importance": "5",
                                 "commune": NAME.upper().replace("-", " ")}, VILLAGE)],
         "cimetiere": [polygon({"nature": "Civil", "toponyme": None}, CEMETERY)],
+        "transport": [polygon({"nature": "Parking", "nature_detaillee": None}, CAR_PARK)],
         "voie_ferree": [feature(properties, "LineString", [lambert(x, z) + [round(ground(x, z), 2) if fixed is None else fixed] for x, z in points])
                         for _, points, properties, fixed in RAILWAYS],
         "sport": [polygon({"nature": "Bassin de natation"}, POOL), polygon({"nature": "Terrain de tennis"}, TENNIS),
@@ -631,6 +636,11 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         "medium": {"updated": "2026-07-03", "geometries": [{"type": "LineString", "coordinates": [lonlat(*p) for p in MEDIUM_LINE]}]},
         "low": {"updated": "2026-07-06", "geometries": [{"type": "LineString", "coordinates": [lonlat(*p) for p in LOW_LINE]}]},
         "poles": {"updated": "2026-07-07", "geometries": [{"type": "Point", "coordinates": lonlat(*p)} for p in POLES]}}))
+    # Its car parks: the BD TOPO's again (kept once), one beside the street it does not have, one underground.
+    write("osm-parkings.json", json.dumps({"elements": [
+        way(501, CAR_PARK, {"amenity": "parking", "parking": "surface"}),
+        way(502, STREET_PARKING, {"amenity": "parking", "parking": "street_side"}),
+        way(503, box(-140, 30, -120, 50), {"amenity": "parking", "parking": "underground"})]}))
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')

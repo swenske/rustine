@@ -3680,9 +3680,11 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                 // Near the route, a road of asphalt is built as its own:
                 // its asphalt laid in pieces of a slightly different shade,
                 // a shoulder each side (a street has its gutters instead),
-                // lines along its edges where it has two lanes.
+                // lines along its edges where it has two lanes. A car
+                // park's aisle is its asphalt, nothing beside it.
                 let built = way.kind == Way::ROAD
                     && way.surface() == Surface::Paved
+                    && !way.parking
                     && dressed.has(middle.x, middle.y);
                 let shade = if built {
                     brighten(color, 0.97 + chance(n as u32 ^ k as u32, 7) * 0.06)
@@ -6728,6 +6730,7 @@ impl World {
             ("tunnels", tunnels.stone),
             ("railways", crate::railway::railways(route)),
             ("cemeteries", crate::cemetery::cemeteries(route)),
+            ("car parks", crate::car_park::car_parks(route)),
             ("campsites", crate::camping::campsites(route, look.season)),
             ("walls", crate::wall::walls(route)),
             ("waterworks", crate::waterworks::waterworks(route)),
@@ -7902,6 +7905,7 @@ pub mod tests {
             foot: false,
             surface: None,
             speed: None,
+            parking: false,
         };
         // A road along z = 62, a path across it; a track that comes onto
         // the route's road (along x, at z = 40) at a slant.
@@ -8345,6 +8349,7 @@ pub mod tests {
             foot: false,
             surface: None,
             speed: None,
+            parking: false,
         });
         let m = ways_in(&route, Look::default());
         let pavement = rgb(PAVEMENT);

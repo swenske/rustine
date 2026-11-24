@@ -602,6 +602,10 @@ pub struct Way {
     /// asphalt, a track earth and a path a path.
     #[serde(default)]
     pub surface: Option<u8>,
+    /// An aisle of a car park (`Route::car_parks`): drawn as its asphalt,
+    /// with nothing beside it.
+    #[serde(default)]
+    pub parking: bool,
     /// How fast a car goes along it on average, km/h, when the file says.
     #[serde(default)]
     pub speed: Option<f32>,
@@ -1122,6 +1126,8 @@ struct File {
     cemeteries: Vec<Vec<[f32; 2]>>,
     #[serde(default)]
     campsites: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    car_parks: Vec<Vec<[f32; 2]>>,
     /// What is known of each building's looks, building by building.
     #[serde(default)]
     styles: Vec<Vec<i32>>,
@@ -1452,6 +1458,9 @@ pub struct Route {
     /// The campsites near the road: their outlines, which the game fills
     /// with tents, caravans and mobile homes.
     pub campsites: Vec<Vec<[f32; 2]>>,
+    /// The car parks near the road (the BD TOPO's, OpenStreetMap's in
+    /// Spain): their outlines, which the game paves.
+    pub car_parks: Vec<Vec<[f32; 2]>>,
     /// The points of interest by the road (those this build knows).
     pub pois: Vec<Poi>,
     /// The outlines of the outdoor pools.
@@ -1772,6 +1781,11 @@ impl Route {
                 .into_iter()
                 .filter(|ring| ring.len() >= 3)
                 .collect(),
+            car_parks: file
+                .car_parks
+                .into_iter()
+                .filter(|ring| ring.len() >= 3)
+                .collect(),
             pois: file
                 .pois
                 .into_iter()
@@ -1962,6 +1976,22 @@ impl Route {
         self.grid
             .cell_at(x, z)
             .is_some_and(|(i, j)| self.railed.get(j * self.grid.nx + i) == Some(&true))
+    }
+
+    /// Whether a point is in a car park (`car_parks`).
+    pub fn in_a_car_park(&self, x: f32, z: f32) -> bool {
+        self.car_parks.iter().any(|ring| {
+            let mut hit = false;
+            for (k, a) in ring.iter().enumerate() {
+                let b = ring[(k + 1) % ring.len()];
+                if (a[1] <= z) != (b[1] <= z)
+                    && x < a[0] + (z - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+                {
+                    hit = !hit;
+                }
+            }
+            hit
+        })
     }
 
     /// The species of the `n`th tree (not said where the file says none).

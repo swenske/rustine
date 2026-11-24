@@ -213,7 +213,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   PNOA's orthophotos', put right as in France. Railways in
   service and cemeteries come from the BD TOPO (OpenStreetMap in Spain),
   and so do the campsites within 300 m (`campsites`; in Spain fetched
-  once, `osm-camps.json`). Where the route runs on a greenway, a cycle
+  once, `osm-camps.json`). The car parks within 300 m (`car_parks`):
+  OpenStreetMap's in the open (on the surface or beside the street, not
+  underground nor in a building; fetched once, `osm-parkings.json`), and
+  in France the BD TOPO's equipements de transport of nature "Parking"
+  where it draws one (the many it marks with a square of 25 m² are let
+  go), one both have kept once; a road of the data that runs mostly in
+  one is its aisle (`Way::parking`: no street, drawn as its asphalt, with
+  nothing beside it). Where the route runs on a greenway, a cycle
   path or a track no car takes (the BD TOPO's access and kind of way,
   OpenStreetMap's `highway` and `motor_vehicle`), 200 m at least, the file
   says so (`greenways`).
@@ -1124,8 +1131,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   its deck), never on a house, a way, the water, a pool, the road nor
   against a tree; fewer tents out of summer, none in winter.
   `cemetery.rs` walls a
-  cemetery, opens its gate towards the nearest road, puts a cross in its
-  middle and graves in rows in those near the route.
+  cemetery (a way that runs along its wall leaves it whole, one that
+  goes through it opens it; where its ground stands higher than the
+  wall's foot, the wall holds it up and still stands its height above
+  it), opens its gate in the middle of the side that runs along the
+  nearest road, puts a cross in its
+  middle and graves in rows in those near the route. `car_park.rs` paves
+  the car parks, their asphalt laid on the ground as paint is (under the
+  paths and tracks that cross them), and near the route paints their
+  bays along their sides; nothing of the undergrowth grows in one.
   `lake.rs` is life on and by the water near the road (a body of water
   of 2000 m² at least): ducks and swans (not at sea), rowing boats, and on still
   water pedalos and windsurfers on a larger lake, going round rings that

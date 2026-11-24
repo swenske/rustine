@@ -113,6 +113,19 @@ class TheImporter(unittest.TestCase):
         self.assertTrue(any(s.startswith("Enedis:") and "2026-07-06" in s and "2026-07-07" in s
                             for s in self.route["sources"]))
 
+    def test_a_car_park_is_kept_and_its_aisle_is_no_street(self):
+        # The BD TOPO's (OpenStreetMap's again, kept once) and the one beside the street OpenStreetMap alone has;
+        # not the one underground.
+        boxes = sorted((min(x for x, _ in p), max(x for x, _ in p), min(z for _, z in p), max(z for _, z in p))
+                       for p in self.route["car_parks"])
+        self.assertEqual(boxes, [(-95.0, -65.0, -142.0, -118.0), (150.0, 175.0, 6.0, 26.0)])
+        # Its aisle, and the short piece of road into it, its entrance: no street.
+        aisles = [w for w in self.route["roads"] if w.get("parking")]
+        self.assertEqual(len(aisles), 2)
+        self.assertTrue(all("street" not in w for w in aisles))
+        self.assertTrue(any([-80.0, -136.0] in w["points"] for w in aisles))
+        self.assertTrue(any(w["points"][0] == [-80.0, -110.0] for w in aisles))
+
     def test_a_campsite_near_the_road_is_kept(self):
         [camp] = self.route["campsites"]
         xs, zs = [x for x, _ in camp], [z for _, z in camp]
@@ -650,7 +663,8 @@ class TheImporter(unittest.TestCase):
         for way in self.route["roads"]:
             if way["kind"] != ROAD: continue
             self.assertTrue(any(off(line, *p) >= 6.5 for p in way["points"]), f"the road is drawn again from {way['points'][0]} to {way['points'][-1]}")
-        self.assertEqual(sum(1 for way in self.route["roads"] if way["kind"] == ROAD), 5)
+        # And the car park's entrance and aisle.
+        self.assertEqual(sum(1 for way in self.route["roads"] if way["kind"] == ROAD), 7)
 
 
 if __name__ == "__main__":

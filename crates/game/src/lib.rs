@@ -8,6 +8,7 @@ pub mod api;
 pub mod args;
 pub mod bridge;
 pub mod camping;
+pub mod car_park;
 pub mod cemetery;
 pub mod clock;
 pub mod company;

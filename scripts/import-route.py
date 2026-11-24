@@ -419,6 +419,7 @@ class France:
               "reservoir": "BDTOPO_V3:reservoir", "habitation": "BDTOPO_V3:zone_d_habitation", "cimetiere": "BDTOPO_V3:cimetiere",
               "sport": "BDTOPO_V3:terrain_de_sport", "voie_ferree": "BDTOPO_V3:troncon_de_voie_ferree",
               "zone": "BDTOPO_V3:zone_d_activite_ou_d_interet", "lineaire": "BDTOPO_V3:construction_lineaire",
+              "transport": "BDTOPO_V3:equipement_de_transport",
               "hydro_detail": "BDTOPO_V3:detail_hydrographique", "oro_detail": "BDTOPO_V3:detail_orographique",
               "repere": "BDTOPO_V3:point_de_repere", "foret": "LANDCOVER.FORESTINVENTORY.V2:formation_vegetale",
               "parc": "BDTOPO_V3:parc_ou_reserve", "estran": "BDTOPO_V3:zone_d_estran",
@@ -795,6 +796,15 @@ class France:
     def campsites(self):
         for f in self.load("zone"):
             if f["properties"].get("nature") != "Camping": continue
+            for poly in self.rings_of(f): yield poly[0]
+
+    def car_parks(self):
+        """The outlines of its car parks in the open: its equipements de transport of nature "Parking" (not
+        those underground nor in a building of their own)."""
+        for f in self.load("transport"):
+            p = f["properties"]
+            if p.get("nature") != "Parking" or any(w in (p.get("nature_detaillee") or "").lower() for w in ("souterrain", "silo", "étage")):
+                continue
             for poly in self.rings_of(f): yield poly[0]
 
     def place_at(self, x, z):
@@ -1426,6 +1436,8 @@ class Spain:
                    or tags.get("gauge", "1435") not in ("1435", "1668", "1435;1668", "1668;1435"), "above": above}
 
     def campsites(self): return []
+
+    def car_parks(self): return []                     # OpenStreetMap's, fetched apart (osm_parkings)
 
     def cemeteries(self):
         for way in self.osm("way", more=True):
@@ -2592,6 +2604,50 @@ for ring in SRC.cemeteries():
     cemeteries.append(ring)
 print(f"cemeteries: {len(cemeteries)}")
 
+# ---------------------------------------------------------------- car parks
+# Those near the route, as their outlines: OpenStreetMap's car parks in the open (on the surface, or beside the
+# street; not underground, nor in a building of their own), fetched once into the cache (when it does not answer, the
+# route goes without, and the next import asks again); in France the BD TOPO's too, where it draws one (its
+# equipements de transport of nature "Parking": the many it marks with a square of 25 m² are let go), one both have
+# kept once. The game paves them; a road of the data that runs mostly in one is its aisle (`parking`), drawn as its
+# asphalt, with no kerb, pavement nor line beside it.
+CAR_PARKS_NEAR, CAR_PARKS_PATH = 300.0, f"{cache}/osm-parkings.json"
+CAR_PARK_LEAST_M2 = 60.0                               # under this, a car park is a mark, not its outline
+OPEN_PARKINGS = {None, "surface", "street_side"}
+def osm_parkings():
+    if not os.path.exists(CAR_PARKS_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        try: data = overpass(['way["amenity"="parking"]'], around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no car parks from it this time")
+            return []
+        open(CAR_PARKS_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's car parks: {len(json.loads(data)['elements'])} elements")
+    return [[local(*SRC.project(q["lat"], q["lon"])) for q in e.get("geometry") or ()]
+            for e in json.load(open(CAR_PARKS_PATH))["elements"]
+            if e["type"] == "way" and e.get("tags", {}).get("parking") in OPEN_PARKINGS]
+car_parks, car_parks_from_osm = [], False
+for ring, from_osm in [(r, False) for r in SRC.car_parks()] + [(r, True) for r in osm_parkings()]:
+    if len(ring) < 3: continue
+    if ring[0] != ring[-1]: ring = ring + [ring[0]]
+    if area_of(ring) < CAR_PARK_LEAST_M2: continue
+    cx, cz = middle_of(ring)
+    if not SRC.on_the_grid(cx, cz) or route_distance(cx, cz, int(CAR_PARKS_NEAR // 25) + 2)[0] > CAR_PARKS_NEAR: continue
+    # One the BD TOPO has already, or that holds one it has: kept once.
+    if from_osm and any(inside([kept], cx, cz) or inside([ring], *middle_of(kept)) for kept in car_parks): continue
+    car_parks.append(ring)
+    car_parks_from_osm |= from_osm
+car_park_boxes = [(min(x for x, _ in r), max(x for x, _ in r), min(z for _, z in r), max(z for _, z in r)) for r in car_parks]
+def in_a_car_park(x, z):
+    return any(b[0] <= x <= b[1] and b[2] <= z <= b[3] and inside([r], x, z) for r, b in zip(car_parks, car_park_boxes))
+def an_aisle(points):
+    """Whether a road runs mostly in a car park: its aisle."""
+    dense = densify([p[:2] for p in points], 2.0)
+    return bool(car_parks) and sum(1 for x, z in dense if in_a_car_park(x, z)) >= 0.6 * len(dense)
+print(f"car parks: {len(car_parks)}")
+
 def canopy(x, z): return sample(MNS, x, z) - sample(MNT, x, z)
 trees = []                                            # x, z, height, kind
 for j in range(NZ):
@@ -2965,14 +3021,27 @@ for n, road in enumerate(roads_known):
         # What it is made of, where that is not what its kind says (a road asphalt, a track earth, a path a path): a
         # game draws it as the route's road made of the same. Games up to 0.41 draw it by its kind.
         if road["surface"] != {0: PAVED, 1: PAVED, 2: TRACK, 3: PATH}[kind]: way["surface"] = road["surface"]
+        # A car park's aisle: drawn as its asphalt, nothing beside it (games up to 0.74 draw it as a road).
+        aisle = kind == 0 and not own and an_aisle(piece)
+        if aisle: way["parking"] = True
         if kind < 2:
             # What is known of a road, and only that: a game takes the rest as it always did.
             if road["lanes"]: way["lanes"] = int(road["lanes"])
             if road["oneway"]: way["oneway"] = road["oneway"]
-            if road["street"]: way["street"] = True
+            if road["street"] and not aisle: way["street"] = True
             if road["foot"]: way["foot"] = True
             if road.get("speed"): way["speed"] = int(road["speed"])
         roads.append(way)
+# A short piece of road that comes into an aisle is the car park's entrance: an aisle too.
+ENTRANCE_M = 25.0
+aisle_ends = [p for w in roads if w.get("parking") for p in (w["points"][0], w["points"][-1])]
+for way in roads:
+    if way["kind"] != 0 or way.get("parking") or way.get("heights") or not aisle_ends: continue
+    ends = (way["points"][0], way["points"][-1])
+    if sum(math.dist(a, b) for a, b in zip(way["points"], way["points"][1:])) < ENTRANCE_M and \
+       any(math.dist(e, a) < 1.0 for e in ends for a in aisle_ends):
+        way["parking"] = True
+        way.pop("street", None)
 def beside_the_road(points, half):
     """A stream that runs on the route's road, wider than the real one, is moved to its edge, on the side it
     comes from; one that crosses does it once, straight across. Under a bridge it is left alone."""
@@ -3072,7 +3141,7 @@ def osm_markings():
         print(f"fetched OpenStreetMap's crossings, humps, bus stops, hydrants, post boxes and markers: {len(json.loads(data)['elements'])} elements")
     return json.load(open(MARKINGS_PATH))["elements"]
 marked = osm_markings() or []
-osm_used = False                                        # whether the route has something of these
+osm_used = car_parks_from_osm                           # whether the route has something of these
 def element_line(e): return [local(*SRC.project(p["lat"], p["lon"])) for p in e.get("geometry") or ()]
 def element_at(e):
     """Where an element of OpenStreetMap is, in the route's metres: a node, or the middle of a way."""
@@ -4222,6 +4291,8 @@ if any(roof >= 0 for roof in roofs): route["roofs"] = roofs
 # unknown (crates/world, Style::shape).
 if any(shape >= 0 for shape in shapes): route["roof_shapes"] = shapes
 if cemeteries: route["cemeteries"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in cemeteries]
+# Car parks: their outlines (crates/world, `car_parks`).
+if car_parks: route["car_parks"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in car_parks]
 # Campsites: their outlines (crates/world, `campsites`).
 if campsites: route["campsites"] = [[[round(x, 1), round(z, 1)] for x, z in ring[:-1]] for ring in campsites]
 # Points of interest (crates/world, Poi): a kind, where, and the name of a café, a restaurant, a bar or a shop.

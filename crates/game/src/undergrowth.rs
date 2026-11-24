@@ -9,8 +9,8 @@
 //! positions (`dice`), so the same at every ride and on every machine: a
 //! square of ground a few metres across holds one thing at most. Nothing
 //! lies on a road or a way, on what lies beside the road, in a house, the
-//! water, a pool, a pitch, a cemetery or a roundabout's island, by a
-//! railway, against a wall or a tree's trunk.
+//! water, a pool, a pitch, a cemetery, a car park or a roundabout's
+//! island, by a railway, against a wall or a tree's trunk.
 
 use std::f32::consts::TAU;
 
@@ -726,8 +726,8 @@ pub struct Room<'a> {
     houses: Houses<'a>,
     trunks: Near<usize>,
     walls: Near<(usize, usize)>,
-    /// The outlines of the pools, the pitches and the cemeteries, filed
-    /// under every square they cover.
+    /// The outlines of the pools, the pitches, the cemeteries and the car
+    /// parks, filed under every square they cover.
     shapes: Vec<&'a [[f32; 2]]>,
     filed: Near<usize>,
 }
@@ -752,6 +752,7 @@ impl<'a> Room<'a> {
             .map(Vec::as_slice)
             .chain(route.pitches.iter().map(|pitch| pitch.points.as_slice()))
             .chain(route.cemeteries.iter().map(Vec::as_slice))
+            .chain(route.car_parks.iter().map(Vec::as_slice))
             .collect();
         let mut filed = Near::new();
         let side = Near::<usize>::SQUARE_M;

@@ -298,8 +298,9 @@ route:
 - in both, OpenStreetMap for the points of interest by the road (benches,
   picnic tables, fountains, cafés, restaurants, bars and shops, with their
   names), which no mapping agency publishes one by one, war memorials, wash
-  houses and mountain passes, and the pools of French gardens and the walls
-  of Spain: a route that has some is under the ODbL too, and says so.
+  houses and mountain passes, the car parks, and the pools of French
+  gardens and the walls of Spain: a route that has some is under the ODbL
+  too, and says so.
 
 Whose data a route is made of is written in it, and shown while it is
 ridden. The road of a route is wider than many a village
