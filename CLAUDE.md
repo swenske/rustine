@@ -693,7 +693,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   route's. `--demo --route F --warm-up
   N` shows it.
   `company.rs` is who rides a route with the rider, for them alone:
-  pacers the game makes up, at 1.5 to 4 W/kg (`PACERS`), who wait on
+  pacers the game makes up, at 1.5 to 4 W/kg (`PACERS`), named to make
+  a cyclist smile in each language (`company.names`) and riding for
+  Listenbourg under its flag (`listenbourg::FLAG`), who wait on
   the line a few metres ahead, set off with the rider, go round for as
   long as the ride lasts, ease off down the hills and go by a slower one
   on its left; and ghosts, the laps of the route's board as they went
@@ -713,7 +715,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   "Rouler"): the rider set along the road (`RideSession::place`), played
   at a chosen pace or paused, moved ten
   or a hundred metres by the arrows or to any place by a click on the
-  HUD's profile, the distance in metres; nothing kept, nobody met, the
+  HUD's profile, the distance in metres, round a loop its laps (one
+  more over its line going on, one less going back); nothing kept,
+  nobody met, the
   trainer left alone as in a demo. `--demo --route F --inspect` shows
   it. P opens its photo mode, paused (`photo.rs`, `crates/godot`'s
   `photo.rs`): no HUD but its panel (H hides it, G draws the thirds),
@@ -834,7 +838,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   them holds, the light mode first; "Show FPS", `Video::fps`, puts the
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
-  `fps.rs`; where the computer has two graphics cards, the one to draw
+  `fps.rs`; under them, smaller, "Show technical details",
+  `Video::details`, `details.rs`: a frame's time and what it draws, the
+  memory and processor the game takes (sysinfo), and riding together
+  the round trip to the server, a WebSocket ping it answers by itself,
+  and the positions sent and heard a second; where the computer has two graphics cards, the one to draw
   with, `Video::gpu`, none being Godot's choice, a dedicated card first:
   from the next start or at once with "Restart the game now",
   `rustine_game::gpu`; a game started on a card is a trial, marked
@@ -1101,7 +1109,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   and the water, as much room around them as they take, facing the road
   when it is near); the signs a rider reads stand on the verge beyond
   all that lies beside the road, never on a bridge, turned to the rider
-  who comes, their words `Lettering`s in their colour, none on another;
+  who comes, their words `Lettering`s in their colour, none on another
+  and none wider than its board (`Lettering::wide_m`: the game shell
+  measures them with its font); a street's plate on the wall of the
+  house at its corner, along the street near the road, where one stands
+  there (`on_the_corner`), else on its post; along the outside of a
+  tight bend (`BEND_RADIUS_M`) of a road whose ground falls away beyond
+  it (the ravine's side, `falls_away`), blue balises with a white
+  chevron pointing the way it turns (France's J4, `bend_balise`);
   on a climb (`climbs`: 3 km and 120 m at 3 % at least), a cyclist's
   milestone a kilometre apart before its top, on the right: the col's
   name when its sign stands there, how far the summit is, how steep the
@@ -1176,7 +1191,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   ride them, `ride::lean_into`; `together.rs` for the others, their
   names above them, their country's flag before: `flags.rs`, one picture
   of them all, `assets/flags.png`, written by `scripts/make-flags.sh`
-  from flag-icons, MIT, whose licence the notices carry: never by
+  from flag-icons, MIT, whose licence the notices carry, and after them
+  Listenbourg's, the game's own, `assets/listenbourg.svg`: never by
   hand), the HUD (`hud.rs`, read from three metres away on a bike: a
   band at the top, the power large (both it and the heart in the colour
   of their zone, `ui::zone_colour`) and
@@ -1195,7 +1211,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the devices in a corner changed in place (`menus/devices.rs`), and so
   is what changes as it goes, a bar and its words (`screens::Live`: an
   update, a route getting ready, the server's routes on their way),
-  never a reason to build a page again. A
+  never a reason to build a page again; a panel is shown once it wants
+  the same height twice (its words laid out at their width), the page
+  it replaces staying until then. A
   `FlatMesh` becomes Godot's mesh with each triangle's corners turned the
   other way (Godot's front faces) and its colours linear (`mesh.rs`):
   one material for what is lit, others for what is painted (the sky)
