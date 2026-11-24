@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.68.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.67.0...v0.68.0) (2026-11-24)
+
+### Features
+
+* cars go as fast as they do on each road ([8819cfb](https://gitlab.sw-servers.net/swenske/rustine/commit/8819cfb78624d80310f809a4ec165428f433cfda))
+* horses by the stud farms, Catalonia's walls and terraces ([24fbe76](https://gitlab.sw-servers.net/swenske/rustine/commit/24fbe76bf81bea25334e867ecf1a2f91fd38c964))
+* the beaches between the tides ([538fe42](https://gitlab.sw-servers.net/swenske/rustine/commit/538fe427972a8d6b4e55f0742cd820ef8025a0b2))
+* the fences near the road ([9d1a38a](https://gitlab.sw-servers.net/swenske/rustine/commit/9d1a38a35387916c3d96d6cb6062ea108117d15a))
+* the houses dug into the cliffs ([a680575](https://gitlab.sw-servers.net/swenske/rustine/commit/a6805753c4386e248b6383eed5c60146c9f51ead))
+* the woods' species, what is built at the water, the parks' signs ([f2e37a5](https://gitlab.sw-servers.net/swenske/rustine/commit/f2e37a56c748def96f1b73cab167d9f1c3459045))
+
 ## [0.67.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.66.0...v0.67.0) (2026-11-24)
 
 ### Features
