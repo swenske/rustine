@@ -76,10 +76,11 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         None => 0.0,
     };
     // The laps of the velodrome: the whole laps of each ride without a
-    // route, from the distance the server worked out.
+    // route, on a trainer (not at the keys, nor a power made up), from
+    // the distance the server worked out.
     let track_laps: f64 = conn.query_row(
         "SELECT COALESCE(SUM(CAST(distance_m / ?2 AS INTEGER)), 0) FROM activities \
-         WHERE user_id = ?1 AND route IS NULL",
+         WHERE user_id = ?1 AND route IS NULL AND source = 'trainer'",
         params![user, f64::from(rustine_net::activity::TRACK_LAP_M)],
         |r| r.get::<_, i64>(0),
     )? as f64;

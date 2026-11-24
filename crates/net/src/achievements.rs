@@ -43,7 +43,7 @@ pub enum Key {
     Everesting,
     /// The Col du Lurenberg ridden to its top; then under an hour.
     Lurenberg,
-    /// So many laps of the velodrome, in all.
+    /// So many laps of the velodrome, in all, on a trainer.
     TrackLaps,
     /// Every shared route of a country ridden whole; then every one.
     Explorer,

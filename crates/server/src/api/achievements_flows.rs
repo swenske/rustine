@@ -218,7 +218,8 @@ async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
     let admin = server.admin().await;
     let lea = server.player(&admin, "lea").await;
     // On the track (no route): 70 whole laps, then 42.9 (a warm-up kept,
-    // its last lap not done); the long climb, on a route, counts none.
+    // its last lap not done); the long climb, on a route, counts none,
+    // nor do 40 laps ridden at the keys.
     let track = |id: u32, metres: u32| {
         let seconds = metres / 10 + 1;
         let count = seconds as usize;
@@ -241,6 +242,10 @@ async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
         track(1, 17_500),
         track(2, 10_725),
         a_long_climb(3, crate::db::now() - 100_000),
+        NewActivity {
+            source: Source::Keyboard,
+            ..track(4, 10_000)
+        },
     ] {
         let (status, _) = server
             .call(
