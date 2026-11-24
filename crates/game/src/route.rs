@@ -2097,6 +2097,9 @@ pub const ASPHALT: u32 = 0x6a6661;
 pub const STONES: u32 = 0xb3a88f;
 pub const EARTH: u32 = 0xa08a66;
 pub const VERGE: u32 = 0xa39a7c;
+/// How finely a street's pavement goes up to another road's edge, metres.
+const CORNER_STEP_M: f32 = 0.8;
+
 pub const KERB: u32 = 0xd2ccbe;
 pub const PAVEMENT: u32 = 0xb9b1a2;
 
@@ -2201,25 +2204,71 @@ fn dress(
             shoulder_edge(g, b, flat(b) + outward[1] * side * shoulder),
         );
         // A street's kerb and pavement, up to where houses may stand,
-        // and its side down to the ground; not across another road.
+        // and its side down to the ground; not across another road. Where
+        // a piece would go across one (a street that comes in, the one it
+        // comes into), metre by metre up to its edge: the pavements of two
+        // streets meet at their corner.
         if way.street && !way.foot && shoulder > 0.0 {
-            let across =
-                |t: f32| (flat(a) + flat(b)) / 2.0 + (outward[0] + outward[1]) / 2.0 * side * t;
-            if [0.3, shoulder / 2.0, shoulder]
-                .iter()
-                .all(|t| clear(across(*t)))
-            {
-                let up = Vec3::Y * PAVEMENT_UP_M;
-                let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
-                let out = Vec3::new(outward[0].x, 0.0, outward[0].y) * side;
+            // Clear at its start, its middle and its end.
+            let clear_between = |a: Vec3, b: Vec3, out: Vec2| {
+                [flat(a), (flat(a) + flat(b)) / 2.0, flat(b)]
+                    .iter()
+                    .all(|at| {
+                        [0.3, shoulder / 2.0, shoulder]
+                            .iter()
+                            .all(|t| clear(*at + out * side * *t))
+                    })
+            };
+            let out_of = |t: f32| outward[0].lerp(outward[1], t).normalize_or(outward[0]);
+            let pieces = if clear_between(a, b, (outward[0] + outward[1]) / 2.0) {
+                1
+            } else {
+                (flat(a).distance(flat(b)) / CORNER_STEP_M).ceil().max(1.0) as usize
+            };
+            let drawn: Vec<bool> = (0..pieces)
+                .map(|piece| {
+                    let (t0, t1) = (
+                        piece as f32 / pieces as f32,
+                        (piece + 1) as f32 / pieces as f32,
+                    );
+                    pieces == 1
+                        || clear_between(a.lerp(b, t0), a.lerp(b, t1), out_of((t0 + t1) / 2.0))
+                })
+                .collect();
+            let up = Vec3::Y * PAVEMENT_UP_M;
+            let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
+            let out = Vec3::new(outward[0].x, 0.0, outward[0].y) * side;
+            let top = |p: Vec3, o: Vec3| Vec3::new(o.x, p.y + PAVEMENT_UP_M, o.z);
+            let kerb_top = |p: Vec3| p + out * KERB_M + up;
+            for piece in (0..pieces).filter(|piece| drawn[*piece]) {
+                let (t0, t1) = (
+                    piece as f32 / pieces as f32,
+                    (piece + 1) as f32 / pieces as f32,
+                );
+                let (a, b, oa, ob) = (
+                    a.lerp(b, t0),
+                    a.lerp(b, t1),
+                    oa.lerp(ob, t0),
+                    oa.lerp(ob, t1),
+                );
                 m.quad_facing(a, b, b + up, a + up, -out, kerb);
-                let top = |p: Vec3, o: Vec3| Vec3::new(o.x, p.y + PAVEMENT_UP_M, o.z);
                 let (ta, tb) = (top(a, oa), top(b, ob));
-                let kerb_top = |p: Vec3| p + out * KERB_M + up;
                 m.quad_facing(a + up, b + up, kerb_top(b), kerb_top(a), Vec3::Y, kerb);
                 m.quad_facing(kerb_top(a), kerb_top(b), tb, ta, Vec3::Y, pavement);
                 if ta.y - oa.y > 0.03 || tb.y - ob.y > 0.03 {
                     m.quad_facing(ta, tb, ob, oa, out, brighten(pavement, 0.9));
+                }
+                // Where it stops short of another road, its end down to
+                // the road: no hollow to look into.
+                let along = (b - a).normalize_or(Vec3::X);
+                for (edge, outer, toward, open) in [
+                    (a, oa, -along, piece > 0 && !drawn[piece - 1]),
+                    (b, ob, along, piece + 1 < pieces && !drawn[piece + 1]),
+                ] {
+                    if open {
+                        let foot = Vec3::new(outer.x, edge.y, outer.z);
+                        m.quad_facing(edge, edge + up, top(edge, outer), foot, toward, kerb);
+                    }
                 }
             }
         } else if shoulder > 0.0 {
@@ -7026,6 +7075,50 @@ pub mod tests {
         let (north, south) = closest(Way::TRACK, -250.0);
         assert!((north + bend - kept(-250.0)).abs() < 0.3, "{north}");
         assert!((south - bend - kept(-250.0)).abs() < 0.3, "{south}");
+    }
+
+    #[test]
+    fn the_pavements_of_two_streets_meet_at_their_corner() {
+        // A street comes into the village's side street from the west,
+        // 50 m from the route: the pavement along its north side goes on
+        // up to the side street's edge (x = -42), not a piece short of it.
+        let mut route = village();
+        route.ways.push(Way {
+            kind: Way::ROAD,
+            width: 4.0,
+            points: vec![[-80.0, -50.0], [-40.0, -50.0]],
+            heights: None,
+            lanes: None,
+            oneway: 0,
+            street: true,
+            foot: false,
+            surface: None,
+            speed: None,
+        });
+        let m = ways_in(&route, Look::default());
+        let pavement = rgb(PAVEMENT);
+        let tops: Vec<Vec3> = m
+            .faces()
+            .filter(|(_, color)| *color == pavement)
+            .flat_map(|(corners, _)| corners)
+            .collect();
+        let reach = tops
+            .iter()
+            .filter(|p| p.z < -52.0 && p.z > -53.6 && p.x < -38.0 && p.x > -60.0)
+            .map(|p| p.x)
+            .fold(f32::MIN, f32::max);
+        assert!(reach > -43.0 && reach <= -41.9, "{reach}");
+        // Neither goes across the other's road: none on the side
+        // street's asphalt, none of the side street's across the mouth.
+        let across = |p: &&Vec3| {
+            (p.x > -41.8 && p.x < -38.2 && p.z > -53.0 && p.z < -47.0)
+                || (p.x < -42.0 && p.x > -43.5 && p.z > -51.8 && p.z < -48.2)
+        };
+        assert!(
+            !tops.iter().any(|p| across(&p)),
+            "{:?}",
+            tops.iter().filter(across).collect::<Vec<_>>()
+        );
     }
 
     #[test]
