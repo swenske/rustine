@@ -67,9 +67,32 @@ impl Look {
     /// it starts in the snow, and on one ride in three anyway (`seed`: the
     /// ride's own dice).
     pub fn of(season: Season, snowing: bool, seed: u32) -> Self {
+        Self::of_at(season, snowing, seed, 1.0)
+    }
+
+    /// The same where it is only so cold (`cold`, 0 to 1: how much of
+    /// what falls in winter is snow, `weather::Local`): snow lies on as
+    /// many fewer rides.
+    pub fn of_at(season: Season, snowing: bool, seed: u32, cold: f32) -> Self {
         Self {
             season,
-            snow: season == Season::Winter && (snowing || dice(seed, 141) < 1.0 / 3.0),
+            snow: season == Season::Winter && (snowing || dice(seed, 141) < cold / 3.0),
+        }
+    }
+
+    /// The month a ride in `season` is in: today's for the season of the
+    /// date, else the middle of the season.
+    pub fn month_of(season: Season, today: bool) -> u32 {
+        if today {
+            use chrono::Datelike;
+            chrono::Local::now().month()
+        } else {
+            match season {
+                Season::Winter => 1,
+                Season::Spring => 4,
+                Season::Summer => 7,
+                Season::Autumn => 10,
+            }
         }
     }
 }

@@ -23,7 +23,7 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   along the road and across the path, a second wood (conifers) the track goes through, an orchard, a poplar
   plantation; the BD Forêt's species of the woods (chestnuts, Douglas firs, poplars); a pontoon and a slipway on
   the pond, a weir across the river and a quay along it; a regional park the road comes into;
-  OpenStreetMap's fences; a riding centre by the meadow; a house dug into the hillside south of the single lane;
+  OpenStreetMap's fences; a riding centre by the meadow; two stations of Météo-France; a house dug into the hillside south of the single lane;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
   line; two fields and two vineyards; the village's name; the orthophotos of the square kilometres its houses stand in, the
@@ -259,6 +259,9 @@ RIVER = [(RAVINE_X, -300), (RAVINE_X, -100), (RAVINE_X, 0), (RAVINE_X, 100), (RA
 LAMP, BARGE = (-207.5, 2.5), -192.5          # a pixel of the surface model on the deck, and a column of them
 WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
 PARK = box(-300, -300, 500, 300)                    # a regional park the road comes into, west of the ravine
+# The normals of the station that says them: mean temperatures and days of rain, January first.
+MEAN_C = [5.1, 5.6, 8.0, 10.2, 13.6, 16.6, 18.8, 18.7, 15.9, 12.6, 8.4, 5.6]
+RAIN_DAYS = [12.0, 10.5, 10.0, 9.5, 9.0, 7.5, 6.5, 7.0, 8.0, 11.5, 13.0, 13.5]
 POPLARS = box(300, 60, 370, 130)                     # a poplar plantation south of the single lane, its rows 7 m apart
 # What is built at the water: a pontoon out into the pond from its east shore, a weir across the river, a quay
 # along its west bank, a slipway into the pond (the BD TOPO's natures and nature_detaillee), and a pontoon too far.
@@ -584,6 +587,24 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         node(304, (-90, 7.0), {"highway": "bus_stop", "name": "Mairie", "shelter": "yes"}),
         node(305, (10, -6.0), {"emergency": "fire_hydrant"}),
         node(306, (-40, 6.5), {"amenity": "post_box"})]}))
+    # The weather there: two stations of Météo-France, the nearer one's sheet without its rain (as some are), the
+    # other's whole, 300 m higher than the village (its temperatures come down by 6.5 °C a kilometre).
+    os.makedirs(os.path.join(cache, "meteo"), exist_ok=True)
+    lat, lon = unproject(l93, E0, N0)
+    write("meteo/stations.geojson", json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"num": "99001001", "nom": "VILLENEUVE"}, "geometry": {"type": "Point", "coordinates": [lon, lat]}},
+        {"type": "Feature", "properties": {"num": "99002001", "nom": "LES ESSAIS"}, "geometry": {"type": "Point", "coordinates": [lon + 0.05, lat]}}]}))
+    def sheet(name, num, alt, rain):
+        rows = [f"FICHE CLIMATOLOGIQUE;", ";", "Statistiques  1991-2020  et  records;",
+                f"{name}      Indicatif : {num}, alt : {alt}m, lat : 46°18'00\"N, lon : 02°12'00\"W;", "",
+                "            ;     Janv.;     Févr.;      Mars;     Avril;       Mai;      Juin;     Juil.;      Août;     Sept.;      Oct.;      Nov.;      Déc.;     Année;",
+                "", "Température moyenne (Moyenne en °C);",
+                "            ;" + ";".join(f"{t:10}" for t in MEAN_C) + ";      12.0;", ""]
+        if rain:
+            rows += ["Nombre moyen de jours avec;", "Rr >=  1 mm ;" + ";".join(f"{d:10}" for d in RAIN_DAYS) + ";     120.0;"]
+        return "\r\n".join(rows) + "\r\n"
+    write("meteo/FICHECLIM_99001001.data", sheet("VILLENEUVE (99)", "99001001", 10, False))
+    write("meteo/FICHECLIM_99002001.data", sheet("LES ESSAIS (99)", "99002001", 310, True))
     # Its fences: wire along the meadow, pickets in front of a house of the street, one across the road (cut there),
     # one too far away.
     write("osm-fences.json", json.dumps({"elements": [

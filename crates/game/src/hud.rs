@@ -605,7 +605,11 @@ mod tests {
             .and_then(|p| p.source.as_deref())
             .unwrap();
         assert!(
-            source.starts_with("IGN") && source.ends_with("© OpenStreetMap (ODbL)"),
+            source.starts_with("IGN")
+                && source.contains("© OpenStreetMap (ODbL)")
+                && source.ends_with(
+                    "Météo-France: fiches climatologiques 1991-2020 (Licence Ouverte 2.0)"
+                ),
             "{source}"
         );
         assert!(hud.bottom.unwrap().contains("Espace"));

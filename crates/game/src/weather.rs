@@ -7,7 +7,10 @@
 //! rain thinning out over its last minute and a half; when the sun comes
 //! out after it, a rainbow stands opposite the sun for a while
 //! ([`Weather::rainbow`], `rainbow.rs`). Elsewhere (the menus) it is
-//! fine.
+//! fine. Where a route says what the weather is like there month by month
+//! (`rustine_world::Normals`), the month's days of rain make the rides
+//! start wet and the grey turn to rain more or less often, and snow falls
+//! and lies in winter only where it is cold enough ([`Local`]).
 //!
 //! What it changes, blended: how much of the sun gets through, how grey
 //! the sky is, how many clouds there are (more layers of them shown), how
@@ -29,6 +32,43 @@ use crate::config::WeatherChoice;
 use crate::geometry::{FlatMesh, rgb};
 use crate::life::dice;
 use crate::season::Season;
+
+/// What the weather is like where a route is, in the month of the ride:
+/// how often it rains against most places (1, as the game has always had
+/// it; the month's days with a millimetre of rain, over ten), and how
+/// much of what falls in winter is snow and lies (1 where the month's mean
+/// is at freezing, none from 5 °C).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Local {
+    pub wet: f32,
+    pub cold: f32,
+}
+
+impl Local {
+    /// Where nothing is said: as the game has always had it.
+    pub const AS_EVER: Self = Self {
+        wet: 1.0,
+        cold: 1.0,
+    };
+
+    /// From what a route says of its weather (nothing: as ever), in a
+    /// month, 1 to 12.
+    pub fn of(normals: Option<&rustine_world::Normals>, month: u32) -> Self {
+        match normals.and_then(|normals| normals.month(month)) {
+            Some((mean_c, rain_days)) => Self {
+                wet: (rain_days / 10.0).clamp(0.25, 2.0),
+                cold: ((5.0 - mean_c) / 5.0).clamp(0.0, 1.0),
+            },
+            None => Self::AS_EVER,
+        }
+    }
+}
+
+impl Default for Local {
+    fn default() -> Self {
+        Self::AS_EVER
+    }
+}
 
 /// The kinds of weather.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +126,20 @@ impl Kind {
     /// rain at once, nor fog to fine; after a shower the sky clears, or
     /// stays grey.
     pub fn next(self, roll: f32) -> Self {
+        self.next_in(roll, Local::AS_EVER)
+    }
+
+    /// The same where it rains more or less often than most places
+    /// (`local.wet`): the grey turns to rain as often as that.
+    pub fn next_in(self, roll: f32, local: Local) -> Self {
+        if self == Self::Overcast {
+            let rain = (2.0 / 3.0 * local.wet).clamp(0.15, 0.9);
+            return if roll < rain / 2.0 || roll >= 1.0 - rain / 2.0 {
+                Self::Rain
+            } else {
+                Self::Hazy
+            };
+        }
         let choices: &[Self] = match self {
             Self::Fine => &[Self::Hazy, Self::Hazy, Self::Fog],
             Self::Hazy => &[Self::Fine, Self::Overcast, Self::Fine],
@@ -99,12 +153,30 @@ impl Kind {
 
     /// The weather a ride starts with: fine more often than not.
     pub fn first(roll: f32) -> Self {
+        Self::first_in(roll, Local::AS_EVER)
+    }
+
+    /// The same where it rains more or less often than most places: as
+    /// many rides start in the rain, and grey, as that.
+    pub fn first_in(roll: f32, local: Local) -> Self {
+        let rain = (0.12 * local.wet).min(0.3);
+        let overcast = (0.15 * local.wet.sqrt()).min(0.25);
+        let fine = 1.0 - rain - overcast - 0.08 - 0.20;
         match roll {
-            r if r < 0.45 => Self::Fine,
-            r if r < 0.65 => Self::Hazy,
-            r if r < 0.80 => Self::Overcast,
-            r if r < 0.88 => Self::Fog,
+            r if r < fine => Self::Fine,
+            r if r < fine + 0.20 => Self::Hazy,
+            r if r < fine + 0.20 + overcast => Self::Overcast,
+            r if r < 1.0 - rain => Self::Fog,
             _ => Self::Rain,
+        }
+    }
+
+    /// What falls, as the season and the cold have it: in winter snow,
+    /// where it is cold enough (`roll` against `local.cold`), else rain.
+    pub fn in_season_at(self, season: Season, local: Local, roll: f32) -> Self {
+        match self.in_season(season) {
+            Self::Snow if roll >= local.cold => Self::Rain,
+            kind => kind,
         }
     }
 
@@ -235,6 +307,8 @@ pub struct Weather {
     pub conditions: Conditions,
     /// What falls is snow in winter.
     pub season: Season,
+    /// What the weather is like where the ride is.
+    pub local: Local,
     /// Seconds since a shower gave way to the sun, for a while after.
     pub cleared_s: Option<f32>,
 }
@@ -254,6 +328,7 @@ impl Weather {
             roll,
             conditions: kind.conditions(),
             season: Season::Summer,
+            local: Local::AS_EVER,
             cleared_s: None,
         }
     }
@@ -261,9 +336,17 @@ impl Weather {
     /// A ride's weather as it starts: the one the player holds, else
     /// drawn by `seed` (the ride's own dice), as the season has it.
     pub fn starting(held: Option<Kind>, seed: u32, season: Season) -> Self {
-        let kind = held.unwrap_or_else(|| Kind::first(dice(seed, 90)).in_season(season));
+        Self::starting_at(held, seed, season, Local::AS_EVER)
+    }
+
+    /// The same where the weather is as `local` says.
+    pub fn starting_at(held: Option<Kind>, seed: u32, season: Season, local: Local) -> Self {
+        let kind = held.unwrap_or_else(|| {
+            Kind::first_in(dice(seed, 90), local).in_season_at(season, local, dice(seed, 92))
+        });
         Self {
             season,
+            local,
             ..Self::of(kind, seed)
         }
     }
@@ -276,6 +359,7 @@ impl Weather {
                 if self.kind != kind || self.turning.is_some() {
                     *self = Self {
                         season: self.season,
+                        local: self.local,
                         ..Self::of(kind, self.roll)
                     };
                 }
@@ -309,7 +393,10 @@ impl Weather {
             None => {
                 self.left_s -= dt;
                 if self.left_s <= 0.0 {
-                    let to = self.kind.next(dice(self.roll, 91)).in_season(self.season);
+                    let to = self
+                        .kind
+                        .next_in(dice(self.roll, 91), self.local)
+                        .in_season_at(self.season, self.local, dice(self.roll, 93));
                     self.turning = Some((to, 0.0));
                 }
             }
@@ -712,5 +799,58 @@ mod tests {
                 assert_ne!(kind.next(roll), kind);
             }
         }
+    }
+
+    #[test]
+    fn the_weather_is_as_the_place_has_it() {
+        let normals = rustine_world::Normals {
+            station: "Somewhere".to_string(),
+            temperature: vec![
+                1.0, 2.0, 6.0, 9.0, 13.0, 16.0, 19.0, 19.0, 15.0, 11.0, 6.0, 2.5,
+            ],
+            rain_days: vec![
+                14.0, 12.0, 10.0, 9.0, 9.0, 3.0, 2.5, 3.0, 7.0, 11.0, 13.0, 15.0,
+            ],
+        };
+        // Nothing said, or a month not known: as the game always had it.
+        assert_eq!(Local::of(None, 7), Local::AS_EVER);
+        assert_eq!(Local::of(Some(&normals), 13), Local::AS_EVER);
+        assert!((0..100).all(|k| {
+            let roll = k as f32 / 100.0;
+            Kind::first(roll) == Kind::first_in(roll, Local::AS_EVER)
+                && Kind::Overcast.next(roll) == Kind::Overcast.next_in(roll, Local::AS_EVER)
+        }));
+        let wet = |local: Local| {
+            (0..1000)
+                .filter(|k| Kind::first_in(*k as f32 / 1000.0, local) == Kind::Rain)
+                .count()
+        };
+        assert_eq!(wet(Local::AS_EVER), 120);
+        // A dry July starts wet a quarter as often; a wet December more.
+        let (july, december) = (Local::of(Some(&normals), 7), Local::of(Some(&normals), 12));
+        assert!(
+            wet(july) < 40 && wet(december) > 150,
+            "{july:?} {december:?}"
+        );
+        // At freezing in January, what falls is snow; at 6 °C, rain.
+        let (january, mild) = (
+            Local::of(Some(&normals), 1),
+            Local {
+                wet: 1.0,
+                cold: 0.0,
+            },
+        );
+        assert!(january.cold > 0.75);
+        assert!((0..100).all(|k| {
+            Kind::Rain.in_season_at(Season::Winter, mild, k as f32 / 100.0) == Kind::Rain
+        }));
+        assert_eq!(
+            Kind::Rain.in_season_at(Season::Winter, Local::AS_EVER, 0.99),
+            Kind::Snow
+        );
+        // Nor does snow lie where it is mild.
+        assert!(
+            (0..300).all(|seed| !crate::season::Look::of_at(Season::Winter, false, seed, 0.0).snow)
+        );
     }
 }

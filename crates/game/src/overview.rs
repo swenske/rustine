@@ -254,6 +254,7 @@ pub fn preview(found: &Found) -> Overview {
         plan,
         max_grade: 0.02 + found.climb_m / found.length_m.max(1.0) * 4.0,
         unpaved_m,
+        normals: None,
     }
 }
 
@@ -274,6 +275,7 @@ mod tests {
             plan: (0..=10).map(|k| [length * k as f32 / 10.0, 0.0]).collect(),
             max_grade: 0.0,
             unpaved_m: 0.0,
+            normals: None,
         }
     }
 

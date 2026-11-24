@@ -3780,6 +3780,60 @@ round_abouts = [[round(x, 2), round(z, 2), round(r, 2), round(w, 1)] for x, z, r
                  if route_distance(x, z, 12)[0] <= 300.0]
 print(f"roundabouts: {len(round_abouts)} near the route")
 
+# ---------------------------------------------------------------- the weather where it is
+# In France, what the weather is like there month by month, as the nearest station of Météo-France that says so
+# over thirty years (its climatological sheet, 1991-2020 normals): the mean temperature, brought to the route's
+# mean height (6.5 °C a kilometre), and the days with a millimetre of rain or more. Its list of stations and its
+# sheets are fetched once into the cache (`meteo/`); when it does not answer, the route goes without, and a game
+# draws its weather as it always did.
+METEO = "https://meteofrance.s3.sbg.io.cloud.ovh.net/data/synchro_ftp/REF_STATION"
+def climate_sheet(text):
+    """A sheet's station, its height, and its normals month by month: (name, metres, temperatures, rain days), or
+    None where it lacks either."""
+    lines = text.splitlines()
+    head = next((l for l in lines if "Indicatif" in l), "")
+    found = re.search(r"^\s*(.*?)\s+Indicatif.*alt\s*:\s*(-?\d+)\s*m", head)
+    def row(after, label=None):
+        for k, line in enumerate(lines):
+            if line.strip().startswith(after):
+                for nxt in lines[k + 1:k + 12]:
+                    cells = [c.strip() for c in nxt.split(";")]
+                    if (label is None and cells[0] == "") or (label is not None and cells[0].replace(" ", "") == label):
+                        values = [0.0 if c == "." else float(c) if re.fullmatch(r"-?[\d.]+", c) else None for c in cells[1:13]]
+                        return values if len(values) == 12 and None not in values else None
+        return None
+    temperatures = row("Température moyenne (Moyenne en °C)")
+    rain = row("Nombre moyen de jours avec", "Rr>=1mm")
+    if not found or not temperatures or not rain: return None
+    return found.group(1).strip(), float(found.group(2)), temperatures, rain
+def normals():
+    if SRC.code != "fr": return None
+    os.makedirs(f"{cache}/meteo", exist_ok=True)
+    try:
+        if not os.path.exists(f"{cache}/meteo/stations.geojson"):
+            open(f"{cache}/meteo/stations.geojson", "wb").write(get(f"{METEO}/liste_fiches_clim.geojson"))
+        stations = json.load(open(f"{cache}/meteo/stations.geojson"))["features"]
+        lat, lon = sum(lats) / len(lats), sum(lons) / len(lons)
+        def km(f):
+            slon, slat = f["geometry"]["coordinates"][:2]
+            return math.hypot((slon - lon) * 111.32 * math.cos(math.radians(lat)), (slat - lat) * 110.54)
+        height = sum(ys) / len(ys)
+        for f in sorted(stations, key=km)[:8]:
+            num = f["properties"]["num"]
+            path = f"{cache}/meteo/FICHECLIM_{num}.data"
+            if not os.path.exists(path): open(path, "wb").write(get(f"{METEO}/FICHECLIM_{num}.data"))
+            sheet = climate_sheet(open(path, encoding="utf-8", errors="replace").read())
+            if sheet is None: continue
+            station, altitude, temperatures, rain = sheet
+            lapse = -0.0065 * (height - altitude)
+            print(f"the weather: {station} ({num}), {km(f):.1f} km away, {altitude:.0f} m against the route's {height:.0f} m")
+            return {"station": station, "temperature": [round(t + lapse, 1) for t in temperatures], "rain_days": rain}
+    except Exception as error:
+        print(f"Météo-France does not answer ({error}): the route goes without its weather")
+    return None
+climate = normals()
+if climate: sources = sources + ["Météo-France: fiches climatologiques 1991-2020 (Licence Ouverte 2.0)"]
+
 # ---------------------------------------------------------------- the file
 b64 = lambda data: base64.b64encode(bytes(data)).decode()
 route = {
@@ -3810,6 +3864,7 @@ route = {
 if SRC.climate != "temperate": route["climate"] = SRC.climate
 if any(tree_species): route["tree_species"] = tree_species
 if waterworks: route["waterworks"] = waterworks
+if climate: route["normals"] = climate
 if fences: route["fences"] = fences
 if markings: route["markings"] = markings
 if off_asphalt:

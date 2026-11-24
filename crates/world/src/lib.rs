@@ -1025,6 +1025,8 @@ struct File {
     #[serde(default)]
     climate: Climate,
     #[serde(default)]
+    normals: Option<Normals>,
+    #[serde(default)]
     country: Option<String>,
     closed: bool,
     length: f32,
@@ -1173,6 +1175,8 @@ fn counted<'de, D: serde::Deserializer<'de>>(list: D) -> Result<usize, D::Error>
 #[derive(Deserialize)]
 struct RoadFile {
     format: u32,
+    #[serde(default)]
+    normals: Option<Normals>,
     closed: bool,
     length: f32,
     #[serde(default)]
@@ -1218,6 +1222,34 @@ pub struct Overview {
     pub max_grade: f32,
     /// Metres off the asphalt.
     pub unpaved_m: f32,
+    /// What the weather is like there month by month, when the file says.
+    pub normals: Option<Normals>,
+}
+
+/// What the weather is like where a route is, month by month (January
+/// first), as the nearest station of the national weather service says
+/// over thirty years (in France, Météo-France's normals of 1991-2020): the
+/// mean temperature at the route's height, °C, and the days with a
+/// millimetre of rain or more.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+pub struct Normals {
+    #[serde(default)]
+    pub station: String,
+    pub temperature: Vec<f32>,
+    pub rain_days: Vec<f32>,
+}
+
+impl Normals {
+    /// Whether it says every month.
+    fn whole(&self) -> bool {
+        self.temperature.len() == 12 && self.rain_days.len() == 12
+    }
+
+    /// The mean temperature and the days of rain of a month, 1 to 12.
+    pub fn month(&self, month: u32) -> Option<(f32, f32)> {
+        let k = month.checked_sub(1)? as usize;
+        Some((*self.temperature.get(k)?, *self.rain_days.get(k)?))
+    }
 }
 
 impl Overview {
@@ -1261,6 +1293,7 @@ impl Overview {
             plan,
             max_grade,
             unpaved_m,
+            normals: None,
         }
     }
 
@@ -1296,6 +1329,8 @@ pub struct Route {
     /// Whose data it is made of: to be shown with it.
     pub sources: Vec<String>,
     pub climate: Climate,
+    /// What the weather is like there month by month, when the file says.
+    pub normals: Option<Normals>,
     /// The code of the country it is in, when the file says.
     pub country: Option<String>,
     /// Where each point of the line is on Earth: latitude and longitude,
@@ -1458,15 +1493,18 @@ impl Route {
             return Err("a route needs a line".to_string());
         }
         let surfaces = surfaces_along(file.line.len(), &file.surfaces);
-        Ok(Overview::of_line(
-            file.length,
-            file.climb,
-            file.closed,
-            file.base,
-            &file.line,
-            &surfaces,
-            points,
-        ))
+        Ok(Overview {
+            normals: file.normals.filter(Normals::whole),
+            ..Overview::of_line(
+                file.length,
+                file.climb,
+                file.closed,
+                file.base,
+                &file.line,
+                &surfaces,
+                points,
+            )
+        })
     }
 
     /// Reads a route file.
@@ -1592,6 +1630,7 @@ impl Route {
             name: file.name,
             sources: file.sources,
             climate: file.climate,
+            normals: file.normals.filter(Normals::whole),
             country: file.country,
             geo: file.geo.filter(|geo| geo.len() == file.line.len()),
             closed: file.closed,

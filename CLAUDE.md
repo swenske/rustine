@@ -854,7 +854,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   lie on the tracks and the paths under the broadleaves
   (`fallen_leaves`). Summer without snow is the world as it always was
   (tested).
-  `weather.rs` is the weather: drawn at a ride's start, turning now and
+  `weather.rs` is the weather: drawn at a ride's start (as the place
+  has it in that month where the route says: `normals`, the nearest
+  station of Météo-France's normals of 1991-2020, fetched once by the
+  importer, its mean temperature brought to the route's height and its
+  days of rain; the month's days of rain make rides start wet and the
+  grey turn to rain more or less often, and snow falls and lies in winter
+  only where it is cold, `weather::Local`), turning now and
   then over a minute (the rest holds a quarter to half an hour; a shower
   falls five minutes at most from its first drops to its last, thinning
   out over its last minute and a half: fewer of its layers of streaks

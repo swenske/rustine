@@ -35,7 +35,7 @@ use godot::global::{Error, Key, MouseButton, MouseButtonMask};
 use godot::prelude::*;
 use rustine_game::args::Args;
 use rustine_game::company::Company;
-use rustine_game::config::Config;
+use rustine_game::config::{Config, SeasonChoice};
 use rustine_game::daylight::{Clock, Daylight, EVENING};
 use rustine_game::devices::Devices;
 use rustine_game::ftp_test::FtpTest;
@@ -1800,8 +1800,17 @@ impl RustineGame {
         let season = self.season();
         let held = weather::held(self.args.weather, self.config.ambiance.weather);
         let seed = weather::fresh_seed();
-        let weather = Weather::starting(held, seed, season);
-        self.ride_look = Look::of(season, weather.kind == Kind::Snow, seed);
+        // As the weather is there in that month, where the route says.
+        let today = self.args.season.unwrap_or(self.config.ambiance.season) == SeasonChoice::Today;
+        let normals = self
+            .menus
+            .loading
+            .overview
+            .as_ref()
+            .and_then(|overview| overview.normals.as_ref());
+        let local = weather::Local::of(normals, Look::month_of(season, today));
+        let weather = Weather::starting_at(held, seed, season, local);
+        self.ride_look = Look::of_at(season, weather.kind == Kind::Snow, seed, local.cold);
         self.ride_weather = Some(weather);
     }
 

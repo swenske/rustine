@@ -543,6 +543,16 @@ class TheImporter(unittest.TestCase):
         self.assertRegex(self.log, r"poplars: [1-9]\d* in rows")
         self.assertIn("BD Forêt", self.route["sources"][0])
 
+    def test_the_weather_where_it_is_comes_from_the_nearest_station_that_says_it(self):
+        normals = self.route["normals"]
+        self.assertEqual(normals["station"], "LES ESSAIS (99)")
+        self.assertEqual(normals["rain_days"], village.RAIN_DAYS)
+        # Brought down from the station's 310 m to the route's height.
+        height = self.route["base"] + sum(p[2] for p in self.route["line"]) / len(self.route["line"])
+        for said, mean in zip(normals["temperature"], village.MEAN_C):
+            self.assertAlmostEqual(said, mean - 0.0065 * (height - 310), delta=0.06)
+        self.assertTrue(any("Météo-France" in source for source in self.route["sources"]))
+
     def test_fences_are_kept_near_the_road_and_cut_across_it(self):
         fences = self.route["fences"]
         kinds = sorted(fence.get("kind", "wire") for fence in fences)
