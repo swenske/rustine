@@ -284,7 +284,9 @@ rectangle around the track, and keeps what it gets in a cache next to the
 route:
 
 - in France, the mapping agency's data (IGN: RGE ALTI, LiDAR HD, BD TOPO,
-  BD ORTHO, the Registre parcellaire graphique; Licence Ouverte 2.0);
+  BD ORTHO, the Registre parcellaire graphique; Licence Ouverte 2.0), and
+  Enedis's overhead medium and low voltage lines (Licence Ouverte 2.0) and
+  their poles (ODbL);
 - in Spain, the relief and the orthophotos of the Instituto Geográfico
   Nacional (MDT05, PNOA: the colour of the roofs; CC BY 4.0 scne.es), the
   use of every parcel of land (SIGPAC), the buildings and

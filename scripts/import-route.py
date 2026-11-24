@@ -189,6 +189,16 @@ def utm(lat, lon, zone):
     y = 0.9996 * (M + N * math.tan(phi) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * e2 / (1 - e2)) * A ** 6 / 720))
     return x, y
 
+def kv_of(said, per_kv):
+    """A voltage as data say it (a number, or several separated by ";"), in kV: the highest; 0 when it says none."""
+    try: return int(round(max(float(v) for v in said.replace(",", ".").split(";") if v.strip()) / per_kv))
+    except ValueError: return 0
+
+
+# Under this, a power line is the distribution network's, kV: drawn on poles, not pylons.
+DISTRIBUTION_KV = 45
+
+
 def densify(points, step):
     out = [points[0]]
     for a, b in zip(points, points[1:]):
@@ -608,6 +618,12 @@ class France:
 
     def wires(self):
         return [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("ligne")]
+
+    def wire_kv(self):
+        """The voltage of each of its lines, kV (0 unknown), in the order of `wires`: the BD TOPO's "63 kV"."""
+        return [kv_of((f["properties"].get("voltage") or "").replace("kV", "").strip(), 1) for f in self.load("ligne")]
+
+    def distribution(self): return []                 # Enedis's, fetched apart (`power`)
 
     STATUES = {"Vierge", "Statue"}                        # the BD TOPO files them as crosses
 
@@ -1324,8 +1340,18 @@ class Spain:
             if self.on_the_grid(x, z): out.append({"kind": what[0], "x": round(x, 1), "z": round(z, 1), "height": round(height, 1)})
         return out
 
-    def wires(self):
-        return [line for line in (self.line(way) for way in self.osm("way") if way["tags"].get("power") == "line") if len(line) > 1]
+    def lines(self):
+        """Its power lines and their voltage, kV (0 unknown): OpenStreetMap's, in volts."""
+        return [(line, kv_of(way["tags"].get("voltage", ""), 1000)) for line, way in
+                ((self.line(way), way) for way in self.osm("way") if way["tags"].get("power") == "line") if len(line) > 1]
+
+    def wires(self): return [line for line, kv in self.lines() if not 0 < kv < DISTRIBUTION_KV]
+
+    def wire_kv(self): return [kv for _, kv in self.lines() if not 0 < kv < DISTRIBUTION_KV]
+
+    def distribution(self):
+        """The lines of the distribution network among its power lines: under DISTRIBUTION_KV, medium voltage."""
+        return [("medium", line) for line, kv in self.lines() if 0 < kv < DISTRIBUTION_KV]
 
     def railways(self):
         for way in self.osm("way", more=True):
@@ -3312,6 +3338,138 @@ print(f"trees of a known species: {sorted(named.items())}")
 
 landmarks = SRC.landmarks(canopy)
 wires = [[[round(x, 1), round(z, 1)] for x, z in wire] for wire in SRC.wires()]
+# The voltage of each, kV (0 unknown): the game draws their pylons by it.
+wire_kv = SRC.wire_kv()
+
+# ---------------------------------------------------------------- the distribution network's lines and poles
+# Its overhead lines, of medium voltage (HTA, some 20 kV) and low (BT), and their poles: Enedis's in France (the
+# lines under the Licence Ouverte 2.0, the poles under the ODbL), OpenStreetMap's minor lines and poles in Spain;
+# fetched once into the cache (when the source does not answer, the route goes without, and the next import asks
+# again). A line near the route is written as its supports, in order (crates/world, PowerLine): a pole where the
+# data have one; where a low line runs along a house, a hook on its wall (`walls`: their indices); else a pole at
+# each point of a medium line, and where a low one turns; and more poles on a span longer than they stand apart.
+POWER_NEAR = {"medium": 400.0, "low": 250.0}           # how near the route a line comes, to be drawn
+POLE_EVERY = {"medium": 100.0, "low": 40.0}            # how far apart a line's poles stand, at most, metres
+POLE_SNAP_M, WALL_SNAP_M = 3.0, 1.0                    # how near a point of a line a pole, or a wall, is its support
+ENEDIS = "https://opendata.enedis.fr/api/explore/v2.1/catalog/datasets"
+ENEDIS_SETS = {"medium": ("reseau-hta", "lignes-aeriennes-moyenne-tension-hta"),
+               "low": ("reseau-bt", "lignes-aeriennes-basse-tension-bt"),
+               "poles": ("position-geographique-des-poteaux-hta-et-bt", "position-geographique-des-poteaux-hta-et-bt")}
+POWER_PATH = f"{cache}/enedis.json" if SRC.code == "fr" else f"{cache}/osm-power.json"
+def power_around():
+    """The rectangle the network is asked for: the track's, and 500 m around it (longitude, latitude)."""
+    lat_pad = 500 / 111_000
+    lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+    return [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+def power_source():
+    """The network's lines [(kind, points)], its poles [(x, z)], in the route's metres, and what to credit."""
+    def at(lon, lat): return local(*SRC.project(lat, lon))
+    if SRC.code != "fr":
+        if not os.path.exists(POWER_PATH):
+            try: data = overpass(['way["power"="minor_line"]', 'node["power"="pole"]'], power_around(), must=False)
+            except Exception as e:
+                print(f"OpenStreetMap does not answer ({e}): no minor power lines from it this time")
+                return SRC.distribution(), [], None
+            open(POWER_PATH, "wb").write(data)
+            print(f"fetched OpenStreetMap's minor power lines and poles: {len(json.loads(data)['elements'])} elements")
+        elements = json.load(open(POWER_PATH))["elements"]
+        lines = [("medium", element_line(e)) for e in elements if e["type"] == "way"]
+        poles = [at(e["lon"], e["lat"]) for e in elements if e["type"] == "node"]
+        return SRC.distribution() + lines, poles, None
+    if not os.path.exists(POWER_PATH):
+        box = ", ".join(str(v) for v in power_around())
+        got = {}
+        try:
+            for name, (dataset, slug) in ENEDIS_SETS.items():
+                query = urllib.parse.urlencode({"where": f"in_bbox(geometry, {box})"})
+                features = json.loads(get(f"{ENEDIS}/{dataset}/exports/geojson?{query}", timeout=600))["features"]
+                updated = (json_of(f"https://www.data.gouv.fr/api/1/datasets/{slug}/").get("last_update") or "")[:10]
+                got[name] = {"updated": updated, "geometries": [f["geometry"] for f in features if f.get("geometry")]}
+        except Exception as e:
+            print(f"Enedis does not answer ({e}): no distribution lines this time")
+            return [], [], None
+        json.dump(got, open(POWER_PATH, "w"))
+        print("fetched Enedis's network: " + ", ".join(f"{k} {len(v['geometries'])}" for k, v in got.items()))
+    got = json.load(open(POWER_PATH))
+    lines = []
+    for kind in ("medium", "low"):
+        for g in got[kind]["geometries"]:
+            parts = [g["coordinates"]] if g["type"] == "LineString" else g["coordinates"] if g["type"] == "MultiLineString" else []
+            lines += [(kind, [at(lon, lat) for lon, lat, *_ in part]) for part in parts]
+    poles = [at(*g["coordinates"][:2]) for g in got["poles"]["geometries"] if g["type"] == "Point"]
+    lines_updated = max(got["medium"]["updated"], got["low"]["updated"])
+    credit = (f"Enedis: lignes aériennes HTA et BT (Licence Ouverte 2.0, {lines_updated}), "
+              f"poteaux (ODbL, {got['poles']['updated']})") if lines else None
+    return lines, poles, credit
+network, network_poles, power_credit = power_source()
+pole_hash = Hash(10.0)
+for x, z in network_poles:
+    if SRC.on_the_grid(x, z): pole_hash.add(x, z, (x, z))
+wall_hash = Hash(20.0)
+for _, _, outline in buildings:
+    for a, b in zip(outline, outline[1:] + outline[:1]):
+        for x, z in densify([a, b], 10.0): wall_hash.add(x, z, (tuple(a), tuple(b)))
+def pole_near(x, z):
+    near = [p for p in pole_hash.near(x, z) if math.dist(p, (x, z)) < POLE_SNAP_M]
+    return min(near, key=lambda p: math.dist(p, (x, z))) if near else None
+def wall_near(x, z):
+    """The point of a house's wall within WALL_SNAP_M of (x, z), a hand's breadth out of it; None."""
+    best = None
+    for a, b in set(wall_hash.near(x, z)):
+        d, px, pz = to_segment(x, z, a, b)
+        if d < WALL_SNAP_M and (best is None or d < best[0]): best = (d, px, pz, a, b)
+    if best is None: return None
+    _, px, pz, a, b = best
+    # Out of the wall, on the side the line is.
+    nx, nz = b[1] - a[1], a[0] - b[0]
+    length = math.hypot(nx, nz) or 1.0
+    side = 1.0 if (x - px) * nx + (z - pz) * nz >= 0 else -1.0
+    return px + side * nx / length * 0.1, pz + side * nz / length * 0.1
+def turns(a, b, c):
+    """How much a line turns at b, radians."""
+    h1, h2 = math.atan2(b[1] - a[1], b[0] - a[0]), math.atan2(c[1] - b[1], c[0] - b[0])
+    return abs((h2 - h1 + math.pi) % (2 * math.pi) - math.pi)
+power = []
+for kind, points in network:
+    pieces, piece = [], []
+    for x, z in points:
+        if SRC.on_the_grid(x, z): piece.append((x, z)); continue
+        if len(piece) > 1: pieces.append(piece)
+        piece = []
+    if len(piece) > 1: pieces.append(piece)
+    reach = int(POWER_NEAR[kind] // 25) + 2
+    for piece in pieces:
+        if not any(route_distance(x, z, reach)[0] < POWER_NEAR[kind] for x, z in densify(piece, 20.0)): continue
+        supports = []                                  # (x, z, on a wall)
+        for i, (x, z) in enumerate(piece):
+            pole = pole_near(x, z)
+            wall = wall_near(x, z) if kind == "low" and pole is None else None
+            end = i in (0, len(piece) - 1)
+            if pole is not None: support = (*pole, False)
+            elif wall is not None: support = (*wall, True)
+            elif kind == "medium" or end or turns(piece[i - 1], piece[i], piece[i + 1]) > math.radians(20): support = (x, z, False)
+            else: continue
+            if supports and math.dist(supports[-1][:2], support[:2]) < 1.0: continue
+            supports.append(support)
+        # More poles on a span longer than they stand apart (but along a wall, or where one would stand on the
+        # route's road or by it: the span stays as it is).
+        spaced = supports[:1]
+        for a, b in zip(supports, supports[1:]):
+            span = math.dist(a[:2], b[:2])
+            if not (a[2] and b[2]) and span > POLE_EVERY[kind] * 1.5:
+                n = math.ceil(span / POLE_EVERY[kind])
+                more = [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n, False) for k in range(1, n)]
+                if not any(route_distance(x, z)[0] < HALF[PAVED] + 3.0 for x, z, _ in more): spaced += more
+            spaced.append(b)
+        if len(spaced) < 2: continue
+        line = {"kind": kind, "points": [[round(x, 1), round(z, 1)] for x, z, _ in spaced]}
+        hooks = [i for i, (_, _, on) in enumerate(spaced) if on]
+        if hooks: line["walls"] = hooks
+        power.append(line)
+        osm_used |= SRC.code != "fr"
+print(f"distribution lines: {sorted((k, sum(1 for l in power if l['kind'] == k)) for k in ('medium', 'low'))}, "
+      f"{sum(len(l['points']) - len(l.get('walls', [])) for l in power)} poles, "
+      f"{sum(len(l.get('walls', [])) for l in power)} hooks on walls")
 
 # ---------------------------------------------------------------- names: where the route enters a place
 signs, current = [], None
@@ -3675,6 +3833,7 @@ sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.s
 if getattr(SRC, "icgc_used", False): sources = sources + ["ICGC: LiDAR de Catalunya 2021-2023 (CC BY 4.0)"]
 if getattr(SRC, "mfe_used", False): sources = sources + ["MITECO: Mapa Forestal de España (CC BY 4.0)"]
 if getattr(SRC, "topography_used", False): sources = sources + ["ICGC: Topografia territorial (CC BY 4.0)"]
+if power and power_credit: sources = sources + [power_credit]
 
 # ---------------------------------------------------------------- the ground near the road, finer
 # The grid's cells of 10 m blur the ground beside the road (a bank, a ditch, a road on a dike), and the bench under
@@ -3951,6 +4110,10 @@ if any(tree_species): route["tree_species"] = tree_species
 if waterworks: route["waterworks"] = waterworks
 if climate: route["normals"] = climate
 if fences: route["fences"] = fences
+# The voltage of each power line, kV, in the order of `wires` (0 unknown); and the distribution network's lines, as
+# their supports (crates/world, PowerLine).
+if any(wire_kv): route["wire_kv"] = wire_kv
+if power: route["power"] = power
 if markings: route["markings"] = markings
 if off_asphalt:
     # From this point of the line on, this surface.

@@ -337,6 +337,12 @@ RAILWAYS = [
 ]
 CROSS, PYLON = (-160, -6), (350, 150)
 WIRE = [(-450, 180), (350, 150), (480, 140)]
+# Enedis's network: a medium line from the south to the transformer's tower, and from there a low one across the
+# road to the house of the street, along whose wall it runs; the poles Enedis knows (none at the tower, one a little
+# off the low line's bend), and one far from any line.
+MEDIUM_LINE = [(-100, -250), (-100, -140), (-100, -30)]
+LOW_LINE = [(-100, -30), (-70, -15), (-20, 6.8), (-15, 6.8), (-10.2, 6.8)]
+POLES = [(-100, -250), (-100, -140), (-71.5, -15.5), (300, -250)]
 CALVARY, VIRGIN, WASH_HOUSE, FOUNTAIN, MEMORIAL = (-138, 9), (102, -11), (287, -62), (6, -21), (-15, -22)
 # nature, points
 WALLS = [("Mur", [(-48, -5), (-30, -5), (-10, -5), (8, -5)]),          # along the street, at the edge of its pavement
@@ -431,7 +437,7 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "oro_detail": [point({"nature": "Col", "toponyme": "Col des Essais"}, PASS), point({"nature": "Vallée", "toponyme": "Vallée du Ru"}, (300, -100))],
         "repere": [point({"route": road, "numero": number, "type_de_pr": "PR", "statut": "PR valide", "cote": "U"}, at) for road, number, at in MARKERS],
         "pylone": [point({"hauteur": 30.0}, PYLON)],
-        "ligne": [line({}, WIRE)],
+        "ligne": [line({"voltage": "63 kV"}, WIRE)],
         "reservoir": [],
         "habitation": [polygon({"nature": "Lieu-dit habité", "toponyme": NAME, "importance": "5",
                                 "commune": NAME.upper().replace("-", " ")}, VILLAGE)],
@@ -618,6 +624,13 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         way(402, [(-20, 18.5), (-10, 18.5)], {"barrier": "fence", "fence_type": "pickets"}),
         way(403, [(120, -30), (120, 30)], {"barrier": "fence", "fence_type": "wood"}),
         way(404, [(-480, -280), (-470, -280)], {"barrier": "fence"})]}))
+    def lonlat(x, z):
+        lat, lon = unproject(l93, *lambert(x, z))
+        return [round(lon, 7), round(lat, 7)]
+    write("enedis.json", json.dumps({
+        "medium": {"updated": "2026-07-03", "geometries": [{"type": "LineString", "coordinates": [lonlat(*p) for p in MEDIUM_LINE]}]},
+        "low": {"updated": "2026-07-06", "geometries": [{"type": "LineString", "coordinates": [lonlat(*p) for p in LOW_LINE]}]},
+        "poles": {"updated": "2026-07-07", "geometries": [{"type": "Point", "coordinates": lonlat(*p)} for p in POLES]}}))
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')

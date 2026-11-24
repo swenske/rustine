@@ -1,8 +1,1 @@
-🗺️ Stimmt etwas auf einer Strecke nicht? Im Fotomodus schickt „Hier ein Problem melden“ es mit Foto und Ort an die Administratoren; ihre Antwort verfolgst du unter „Meine Meldungen“ in deinem Konto auf der Website, mit deinen Streckenvorschlägen.
-🚴 Die Tempomacher haben Namen (Otto Bus, Kurt Bel, Max Watt…) und fahren für Listenbourg, samt Flagge.
-🏆 Neuer Erfolg „Bahnfahrer“: von 100 bis 5000 Runden im Velodrom von Lurenberg, auf dem Rollentrainer.
-🚴 Der Titel einer Fahrt nennt ihre Runden, und das Aufwärmen im Velodrom kann eine eigene Fahrt werden („Aufwärmen im Velodrom von Lurenberg (4 Runden)“).
-🗺️ Tiefere Kirchenfenster mit Heiligen und ab und zu einem Radfahrer, Kirchturmuhren in wärmerem Weiß beleuchtet.
-🗺️ Straßenschilder an Eckhäusern, und in den Bergen blaue Kurvenbaken mit Winkeln auf der Talseite enger Kurven.
-⚙️ Technische Details unter den FPS: Bildzeit, Speicher, Prozessor, Hin- und Rückweg zum Server; der Fotomodus bietet die Bildgröße der Website.
-🔧 Behoben: Löcher in Wänden und Dächern mancher Häuser, zu lange Ortsnamen auf Schildern, Bushaltestellenschilder, Runden beim Anschauen einer Strecke, springendes Update-Fenster.
+🗺️ Stromleitungen wie in Wirklichkeit: Masten so groß wie ihre Spannung (63 bis 400 kV), und rund um die Straße die Mittel- und Niederspannungsleitungen auf Beton- oder Holzmasten, ihre Kabel an den Hausfassaden der Dörfer (in Frankreich nach Enedis, in Spanien nach OpenStreetMap).

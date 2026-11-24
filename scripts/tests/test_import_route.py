@@ -97,6 +97,22 @@ class TheImporter(unittest.TestCase):
         self.assertEqual(ravine.get("style"), "arches")
         self.assertAlmostEqual(ravine["high"], village.RAVINE_DEEP, delta=3.0)
 
+    def test_a_power_line_says_its_voltage_and_the_network_its_poles_and_hooks(self):
+        # The BD TOPO's line of 63 kV.
+        self.assertEqual(self.route["wire_kv"], [63])
+        # Enedis's medium line, a pole at each of its points; its low line, a pole where Enedis has one (moved
+        # there), at its end by the tower, and hooks along the house's wall; credited.
+        [medium] = [l for l in self.route["power"] if l["kind"] == "medium"]
+        self.assertEqual([tuple(p) for p in medium["points"]], [(-100.0, -250.0), (-100.0, -140.0), (-100.0, -30.0)])
+        self.assertNotIn("walls", medium)
+        [low] = [l for l in self.route["power"] if l["kind"] == "low"]
+        self.assertEqual(low["points"][:2], [[-100.0, -30.0], [-71.5, -15.5]])
+        self.assertEqual(low["walls"], [2, 3, 4])
+        for k in low["walls"]:
+            self.assertAlmostEqual(low["points"][k][1], 6.9, delta=0.01)
+        self.assertTrue(any(s.startswith("Enedis:") and "2026-07-06" in s and "2026-07-07" in s
+                            for s in self.route["sources"]))
+
     def test_a_campsite_near_the_road_is_kept(self):
         [camp] = self.route["campsites"]
         xs, zs = [x for x, _ in camp], [z for _, z in camp]

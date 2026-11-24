@@ -6078,6 +6078,21 @@ pub fn column(
 const ARMS: [(f32, f32); 3] = [(0.72, 5.0), (0.86, 7.0), (1.0, 5.0)];
 /// A pylon the data leaves out where a line turns, metres.
 const PYLON_M: f32 = 27.0;
+
+/// How high a pylon of a line of `kv` stands where the data say not, and
+/// how wide it is against one whose voltage is not known (`PYLON_M`, its
+/// legs `PYLON_LEGS_M` apart, its `ARMS`): a line of 63 kV on slim
+/// pylons, one of 400 kV on tall and wide ones.
+fn pylon_size(kv: u16) -> (f32, f32) {
+    match kv {
+        0 => (PYLON_M, 1.0),
+        1..=70 => (21.0, 0.7),
+        71..=120 => (25.0, 0.85),
+        121..=180 => (30.0, 1.0),
+        181..=300 => (36.0, 1.2),
+        _ => (45.0, 1.5),
+    }
+}
 /// The least a wire hangs above the ground, metres.
 const WIRE_CLEARS_M: f32 = 8.0;
 
@@ -6089,13 +6104,13 @@ const PYLON_LEGS_M: f32 = 3.2;
 /// Where a pylon of the data stands: where the data put it, unless its
 /// legs would stand on the rider's road or its shoulder, in which case it
 /// is moved back from the road until they clear it.
-fn pylon_spot(route: &Route, line: &Line, x: f32, z: f32) -> Vec2 {
+fn pylon_spot(route: &Route, line: &Line, x: f32, z: f32, wide: f32) -> Vec2 {
     let at = Vec2::new(x, z);
     let Some((d, k, away)) = line.off(x, z) else {
         return at;
     };
     // The legs, a diagonal from the middle, whichever way it is turned.
-    let reach = PYLON_LEGS_M * std::f32::consts::SQRT_2 + 0.4;
+    let reach = PYLON_LEGS_M * wide * std::f32::consts::SQRT_2 + 0.4;
     let clear = route.half_width_at(k) + route.shoulder_at(k) + 0.3 + reach;
     if d >= clear || route.on_bridge(k) {
         return at;
@@ -6104,30 +6119,35 @@ fn pylon_spot(route: &Route, line: &Line, x: f32, z: f32) -> Vec2 {
     at + away * (clear - d)
 }
 
-fn pylon(m: &mut FlatMesh, foot: Vec3, h: f32, across: Vec3, steel: [f32; 4]) {
+fn pylon(m: &mut FlatMesh, foot: Vec3, h: f32, across: Vec3, wide: f32, steel: [f32; 4]) {
     let along = Vec3::new(across.z, 0.0, -across.x);
     let top = foot + Vec3::Y * h;
     for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
         m.beam(
-            foot + (across * dx + along * dz) * PYLON_LEGS_M,
-            top + (across * dx + along * dz) * 0.5,
+            foot + (across * dx + along * dz) * PYLON_LEGS_M * wide,
+            top + (across * dx + along * dz) * 0.5 * wide,
             0.35,
             steel,
         );
     }
     for (level, arm) in ARMS {
         let at = top.with_y(foot.y + h * level);
-        m.beam(at - across * arm, at + across * arm, 0.3, steel);
+        m.beam(
+            at - across * arm * wide,
+            at + across * arm * wide,
+            0.3,
+            steel,
+        );
     }
 }
 
 /// Where a pylon's wires hang from: the end of each arm, a little under it.
-fn arm_ends(foot: Vec3, h: f32, across: Vec3) -> [Vec3; 6] {
+fn arm_ends(foot: Vec3, h: f32, across: Vec3, wide: f32) -> [Vec3; 6] {
     let mut ends = [Vec3::ZERO; 6];
     for (k, (level, arm)) in ARMS.into_iter().enumerate() {
         let at = foot + Vec3::Y * (h * level - 0.6);
-        ends[2 * k] = at - across * arm;
-        ends[2 * k + 1] = at + across * arm;
+        ends[2 * k] = at - across * arm * wide;
+        ends[2 * k + 1] = at + across * arm * wide;
     }
     ends
 }
@@ -6139,6 +6159,8 @@ struct Tower {
     height: f32,
     /// The way its arms point: across the line, level.
     across: Vec3,
+    /// How wide it is, by its line's voltage (`pylon_size`).
+    wide: f32,
     /// The landmark it is, when the data has it.
     mark: Option<usize>,
 }
@@ -6166,14 +6188,15 @@ fn power_lines(route: &Route, on_ground: &dyn Fn(f32, f32) -> Vec3) -> Vec<Vec<T
         .enumerate()
         .filter(|(_, mark)| mark.kind == "pylon")
         .map(|(n, mark)| {
-            let at = pylon_spot(route, &line, mark.x, mark.z);
+            let at = pylon_spot(route, &line, mark.x, mark.z, 1.0);
             (n, on_ground(at.x, at.y), mark.height.max(2.0))
         })
         .collect();
     let mut lines = Vec::new();
-    for line in &route.wires {
+    for (n, wire) in route.wires.iter().enumerate() {
+        let (height, wide) = pylon_size(route.kv_of(n));
         let mut stretches: Vec<Vec<Vec2>> = vec![Vec::new()];
-        for p in line {
+        for p in wire {
             if g.cell_at(p[0], p[1]).is_some() {
                 stretches.last_mut().unwrap().push(Vec2::from(*p));
             } else if !stretches.last().unwrap().is_empty() {
@@ -6196,16 +6219,22 @@ fn power_lines(route: &Route, on_ground: &dyn Fn(f32, f32) -> Vec3) -> Vec<Vec<T
                             d(&p.1).total_cmp(&d(&q.1))
                         });
                     match near {
-                        Some(&(mark, foot, height)) => Some(Tower {
-                            foot,
-                            height,
+                        Some(&(mark, _, data_height)) => Some(Tower {
+                            foot: {
+                                let (x, z) = (route.landmarks[mark].x, route.landmarks[mark].z);
+                                let at = pylon_spot(route, &line, x, z, wide);
+                                on_ground(at.x, at.y)
+                            },
+                            height: data_height,
                             across,
+                            wide,
                             mark: Some(mark),
                         }),
                         None => room(at).then(|| Tower {
                             foot: on_ground(at.x, at.y),
-                            height: PYLON_M,
+                            height,
                             across,
+                            wide,
                             mark: None,
                         }),
                     }
@@ -6224,11 +6253,12 @@ pub fn landmarks(route: &Route) -> FlatMesh {
     let (steel, concrete, stone, slate) =
         (rgb(0x8d949b), rgb(0xd3ccbf), rgb(0xdccfb0), rgb(0x5f6672));
     let lines = power_lines(route, &on_ground);
-    // Which way the arms of the data's pylons point: across their line.
-    let across_of: HashMap<usize, Vec3> = lines
+    // Which way the arms of the data's pylons point (across their line),
+    // and how wide they are (by its voltage).
+    let across_of: HashMap<usize, (Vec3, f32)> = lines
         .iter()
         .flatten()
-        .filter_map(|tower| tower.mark.map(|mark| (mark, tower.across)))
+        .filter_map(|tower| tower.mark.map(|mark| (mark, (tower.across, tower.wide))))
         .collect();
     let line = Line::of(route);
     for (n, mark) in route.landmarks.iter().enumerate() {
@@ -6236,9 +6266,9 @@ pub fn landmarks(route: &Route) -> FlatMesh {
         let h = mark.height.max(2.0);
         match mark.kind.as_str() {
             "pylon" => {
-                let across = across_of.get(&n).copied().unwrap_or(Vec3::X);
-                let at = pylon_spot(route, &line, mark.x, mark.z);
-                pylon(&mut m, on_ground(at.x, at.y), h, across, steel);
+                let (across, wide) = across_of.get(&n).copied().unwrap_or((Vec3::X, 1.0));
+                let at = pylon_spot(route, &line, mark.x, mark.z, wide);
+                pylon(&mut m, on_ground(at.x, at.y), h, across, wide, steel);
             }
             "water_tower" => {
                 column(&mut m, foot, [3.0, 2.6], h * 0.68, 8, concrete);
@@ -6316,10 +6346,17 @@ pub fn landmarks(route: &Route) -> FlatMesh {
     let wire = rgb(0x4a4d52);
     for towers in &lines {
         for tower in towers.iter().filter(|tower| tower.mark.is_none()) {
-            pylon(&mut m, tower.foot, tower.height, tower.across, steel);
+            pylon(
+                &mut m,
+                tower.foot,
+                tower.height,
+                tower.across,
+                tower.wide,
+                steel,
+            );
         }
         for pair in towers.windows(2) {
-            let ends = |t: &Tower| arm_ends(t.foot, t.height, t.across);
+            let ends = |t: &Tower| arm_ends(t.foot, t.height, t.across, t.wide);
             let (a, b) = (ends(&pair[0]), ends(&pair[1]));
             for (from, to) in a.into_iter().zip(b) {
                 for piece in hanging(from, to, &|x, z| g.height(x, z)).windows(2) {
@@ -6452,6 +6489,7 @@ impl World {
             ("boulders and trunks", undergrowth.large),
             ("undergrowth", undergrowth.small),
             ("landmarks", landmarks),
+            ("power lines", crate::power::network(route)),
             ("lamps", lamp_posts),
             ("life", crate::life::still(route)),
             ("points of interest", crate::poi::place(route).still),
@@ -7507,12 +7545,15 @@ pub mod tests {
         // back; one twenty metres off stays where it is.
         let route = made_up();
         let line = Line::of(&route);
-        let near = pylon_spot(&route, &line, 50.0, 46.0);
+        let near = pylon_spot(&route, &line, 50.0, 46.0, 1.0);
         assert!((near.x - 50.0).abs() < 1e-3 && near.y > 46.0, "{near}");
         let (d, k, _) = line.off(near.x, near.y).unwrap();
         let edge = route.half_width_at(k) + route.shoulder_at(k);
         assert!(d - PYLON_LEGS_M * std::f32::consts::SQRT_2 > edge, "{d}");
-        assert_eq!(pylon_spot(&route, &line, 50.0, 60.0), Vec2::new(50.0, 60.0));
+        assert_eq!(
+            pylon_spot(&route, &line, 50.0, 60.0, 1.0),
+            Vec2::new(50.0, 60.0)
+        );
     }
 
     #[test]

@@ -1,8 +1,1 @@
-🗺️ Un souci sur un parcours ? Dans le mode photo, « Signaler un problème ici » l'envoie aux administrateurs avec la photo et l'endroit ; tu suis leur réponse dans « Mes signalements », sur ton compte du site, avec tes propositions de parcours.
-🚴 Les meneurs ont des noms (Otto Bus, Guy Don, Max Watt…) et roulent pour le Listenbourg, drapeau compris.
-🏆 Nouveau haut fait « Pistard » : de 100 à 5 000 tours du Vélodrome de Lurenberg, sur home-trainer.
-🚴 Le titre d'une sortie dit son nombre de tours, et l'échauffement au vélodrome peut devenir une sortie à part (« Échauffement au Vélodrome de Lurenberg (4 tours) »).
-🗺️ Des vitraux plus profonds, avec des saints et parfois un cycliste, et des horloges d'église éclairées d'un blanc plus chaud.
-🗺️ Les plaques de rue sur les maisons d'angle, et en montagne, des balises bleues à chevrons côté ravin dans les virages serrés.
-⚙️ Infos techniques sous les FPS : temps d'image, mémoire, processeur, aller-retour avec le serveur ; le mode photo propose la taille des images du site.
-🔧 Corrigé : les trous dans les murs et les toits de certaines maisons, les noms de villes qui débordaient de leur panneau, les panneaux d'arrêt de bus, les tours en inspection, le panneau de mise à jour qui sautait.
+🗺️ Les lignes électriques telles qu'elles sont : des pylônes à la taille de leur tension (de 63 à 400 kV), et autour de la route les lignes moyenne et basse tension, sur leurs poteaux de béton ou de bois, avec leurs câbles accrochés aux façades des villages (en France d'après Enedis, en Espagne d'après OpenStreetMap).

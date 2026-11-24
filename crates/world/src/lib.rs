@@ -950,6 +950,39 @@ pub enum FenceKind {
     Other,
 }
 
+/// A line of the distribution network near the road, medium or low
+/// voltage (Enedis's in France, OpenStreetMap's minor lines in Spain), as
+/// its supports in order: a pole at each of its points, but at those
+/// `walls` names (their indices), where a low line is hooked to the wall
+/// of a house.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PowerLine {
+    pub kind: PowerKind,
+    pub points: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub walls: Vec<usize>,
+}
+
+impl PowerLine {
+    /// Whether its support `k` is a hook on a wall, not a pole.
+    pub fn on_wall(&self, k: usize) -> bool {
+        self.walls.contains(&k)
+    }
+}
+
+/// What a line of the distribution network is: what a newer file says
+/// that this build does not know is `Other`, and drawn as nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerKind {
+    /// Medium voltage (HTA, some 20 kV): three bare wires on a crossarm.
+    Medium,
+    /// Low voltage (BT): one twisted cable, black.
+    Low,
+    #[serde(other)]
+    Other,
+}
+
 /// What is built at the water's edge or in it, near the road (the BD
 /// TOPO's quays, pontoons, groynes, jetties, slipways and weirs;
 /// OpenStreetMap's in Spain): its kind and its line.
@@ -1076,6 +1109,10 @@ struct File {
     landmarks: Vec<Landmark>,
     #[serde(default)]
     wires: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    wire_kv: Vec<u16>,
+    #[serde(default)]
+    power: Vec<PowerLine>,
     #[serde(default)]
     signs: Vec<Sign>,
     #[serde(default)]
@@ -1402,6 +1439,12 @@ pub struct Route {
     pub mouths: Vec<Mouth>,
     pub landmarks: Vec<Landmark>,
     pub wires: Vec<Vec<[f32; 2]>>,
+    /// The voltage of each of `wires`, kV, where the file says it (0
+    /// where it does not): see [`Route::kv_of`].
+    pub wire_kv: Vec<u16>,
+    /// The distribution network's lines near the road (those this build
+    /// knows).
+    pub power: Vec<PowerLine>,
     pub signs: Vec<Sign>,
     pub railways: Vec<Railway>,
     /// The outlines of the cemeteries.
@@ -1700,6 +1743,12 @@ impl Route {
             ways: file.roads,
             mouths: Vec::new(),
             landmarks: file.landmarks,
+            wire_kv: file.wire_kv,
+            power: file
+                .power
+                .into_iter()
+                .filter(|line| line.kind != PowerKind::Other && line.points.len() >= 2)
+                .collect(),
             wires: file.wires,
             signs: file.signs,
             railways: file
@@ -1883,6 +1932,12 @@ impl Route {
     /// metres, if somebody did.
     pub fn carriageway_at(&self, index: usize) -> Option<f32> {
         self.carriageways[index.min(self.carriageways.len() - 1)]
+    }
+
+    /// The voltage of power line `n` of `wires`, kV: 0 where the file does
+    /// not say it.
+    pub fn kv_of(&self, n: usize) -> u16 {
+        self.wire_kv.get(n).copied().unwrap_or(0)
     }
 
     /// Half the width of the road at a point of the line.
@@ -2308,6 +2363,26 @@ mod tests {
             (track.lanes, track.oneway, track.street, track.foot),
             (None, 0, false, false)
         );
+    }
+
+    #[test]
+    fn a_file_says_its_lines_voltage_and_its_distribution_network() {
+        // Said nothing: as before.
+        let before = square();
+        assert!(before.wire_kv.is_empty() && before.power.is_empty());
+        assert_eq!(before.kv_of(0), 0);
+        let route = square_with(
+            r#""wire_kv":[63],"power":[{"kind":"medium","points":[[0,0],[40,0]]},{"kind":"low","points":[[0,5],[8,5],[12,5]],"walls":[1,2]},{"kind":"hvdc","points":[[0,0],[1,1]]},{"kind":"low","points":[[3,3]]}],"#,
+            "[]",
+        );
+        assert_eq!((route.kv_of(0), route.kv_of(7)), (63, 0));
+        // What this build does not know, and a line of one support, are
+        // let go.
+        assert_eq!(route.power.len(), 2);
+        assert_eq!(route.power[0].kind, PowerKind::Medium);
+        let low = &route.power[1];
+        assert_eq!(low.kind, PowerKind::Low);
+        assert!(!low.on_wall(0) && low.on_wall(1) && low.on_wall(2));
     }
 
     #[test]

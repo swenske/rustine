@@ -1,8 +1,1 @@
-🗺️ Something wrong on a route? In the photo mode, "Report a problem here" sends it to the administrators with the picture and the place; follow their answer in "My reports" on your account on the website, with your route proposals.
-🚴 The pacers have names (Otto Bus, Rhoda Bike, Max Watt…) and ride for Listenbourg, flag and all.
-🏆 A new achievement, "Track rider": from 100 to 5,000 laps of the Lurenberg velodrome, on a trainer.
-🚴 A ride's title says how many laps it had, and the velodrome warm-up can become a ride of its own ("Warm-up at the Lurenberg velodrome (4 laps)").
-🗺️ Deeper stained glass, with saints and now and then a cyclist, and church clocks lit a warmer white.
-🗺️ Street plates on corner houses, and in the mountains, blue chevron markers on the ravine side of tight bends.
-⚙️ Technical details under the FPS: frame time, memory, processor, round trip to the server; the photo mode offers the size of the website's pictures.
-🔧 Fixed: holes in the walls and roofs of some houses, town names running off their signs, bus stop signs, laps when looking a route over, the update panel jumping.
+🗺️ Power lines as they really are: pylons sized by their voltage (from 63 to 400 kV), and around the road the medium and low voltage lines on their concrete or wooden poles, their cables hooked to the house fronts of the villages (in France from Enedis, in Spain from OpenStreetMap).

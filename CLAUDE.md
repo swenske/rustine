@@ -185,7 +185,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   rails, pickets, railings, panels; fetched once, `osm-fences.json`), cut
   where they would stand on the route's carriageway; `wall.rs` puts them
   up as it does the walls, and the game puts no paddock fence of its own
-  where a real one runs. In Catalonia, the ICGC's Topografia
+  where a real one runs. The power lines say their voltage, kV (`wire_kv`,
+  beside `wires`: the BD TOPO's 63 to 400 kV, OpenStreetMap's in Spain,
+  where a line under 45 kV is the distribution network's). That network
+  near the road (`power`, `PowerLine`: within 400 m a medium voltage
+  line, 250 m a low one) is Enedis's in France (its overhead HTA and BT
+  lines under the Licence Ouverte 2.0, its poles under the ODbL, credited
+  with their dates; fetched once, `enedis.json`) and OpenStreetMap's minor
+  lines and poles in Spain (`osm-power.json`), each line written as its
+  supports: a pole where the data have one, a hook on a house's wall
+  where a low line runs along it (`walls`), else a pole at each point of
+  a medium line and where a low one turns, and more on a span longer than
+  they stand apart (none on the route's road). In Catalonia, the ICGC's Topografia
   territorial (CC BY 4.0; a GeoPackage of ten gigabytes the importer reads
   where it lies on the machine, `ICGC_TOPOGRAPHY`, and does not download,
   what of it is near the route kept in the cache, `icgc-topography.json`)
@@ -1042,7 +1053,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   pylons whose arms are across the line, sag between them and keep clear
   of the ground; a pylon the data leaves out is never set on a road, and
   one the data has whose legs would stand on the rider's road is moved
-  back from it.
+  back from it; a pylon is as tall and wide as its line's voltage
+  (`pylon_size`: slim at 63 kV, tall at 400; as ever where it is not
+  said). `power.rs` draws the distribution network: a medium line's
+  concrete poles, its three bare wires on insulators along a crossarm; a
+  low line's lower poles of concrete or wood, its one black twisted
+  cable, and the brackets that hook it to a wall, tight along it; a pole
+  the data put on the rider's road or its shoulder moved back from it,
+  the wires sagging less where they would come too near the ground.
   `bridge.rs` holds up the road where the route says it is on a bridge:
   the deck's sides and underside (as thick as the importer reckoned),
   parapets, piers never on a way nor in the middle of a stream, and an

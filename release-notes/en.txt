@@ -1,3 +1,1 @@
-Report a problem on a route from the photo mode, with its picture, and follow your reports on your account on the website; the photo mode also offers the website's picture size.
-The pacers have names and ride for Listenbourg; a ride's title says its laps, the velodrome warm-up can be kept as a ride and the "Track rider" achievement counts laps of the track; stained glass with figures, clocks lit a warmer white, street plates on corner houses, bend markers on the ravine side, technical details under the FPS.
-Fixed: holes in some houses, town names running off their signs, bus stop signs, laps when looking a route over, the update panel jumping.
+Power lines as they really are: pylons sized by their voltage, and around the road the distribution network, its concrete or wooden poles and its cables hooked to the house fronts.
