@@ -75,6 +75,14 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         Some(_) => 1.0,
         None => 0.0,
     };
+    // The laps of the velodrome: the whole laps of each ride without a
+    // route, from the distance the server worked out.
+    let track_laps: f64 = conn.query_row(
+        "SELECT COALESCE(SUM(CAST(distance_m / ?2 AS INTEGER)), 0) FROM activities \
+         WHERE user_id = ?1 AND route IS NULL",
+        params![user, f64::from(rustine_net::activity::TRACK_LAP_M)],
+        |r| r.get::<_, i64>(0),
+    )? as f64;
     // The shared routes ridden whole: a country's, then all of them.
     let finished: Vec<String> = conn
         .prepare("SELECT DISTINCT room FROM activities WHERE user_id = ?1 AND best_s IS NOT NULL")?
@@ -229,6 +237,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::EverestMonth, month),
         (Key::Everesting, highest.min(EVEREST_M * 2.0)),
         (Key::Lurenberg, lurenberg),
+        (Key::TrackLaps, track_laps),
         (Key::Explorer, explorer),
         (Key::Pioneer, pioneer),
         (Key::Builder, builder.min(1.0)),

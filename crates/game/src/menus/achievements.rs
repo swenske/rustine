@@ -175,6 +175,7 @@ pub fn name(key: Key) -> &'static str {
         Key::EverestMonth => "achievements.everest_month",
         Key::Everesting => "achievements.everesting",
         Key::Lurenberg => "achievements.lurenberg",
+        Key::TrackLaps => "achievements.track_laps",
         Key::Explorer => "achievements.explorer",
         Key::Pioneer => "achievements.pioneer",
         Key::Builder => "achievements.builder",
@@ -213,6 +214,7 @@ pub fn takes(key: Key, tier: u8) -> String {
         Key::Everesting => tr!("achievements.everesting_takes", m = m),
         Key::Lurenberg if tier >= 2 => t("achievements.lurenberg_hour").to_string(),
         Key::Lurenberg => t("achievements.lurenberg_takes").to_string(),
+        Key::TrackLaps => tr!("achievements.track_laps_takes", n = n),
         Key::Explorer if tier >= 2 => t("achievements.explorer_all").to_string(),
         Key::Explorer => t("achievements.explorer_takes").to_string(),
         Key::Pioneer => t("achievements.pioneer_takes").to_string(),
@@ -240,6 +242,7 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
     let counted = matches!(
         key,
         Key::Kilometres
+            | Key::TrackLaps
             | Key::Everest
             | Key::EverestMonth
             | Key::Regular

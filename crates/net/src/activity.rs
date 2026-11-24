@@ -35,6 +35,9 @@ pub const MIN_METRES: f32 = 200.0;
 const MOVING_CMS: u16 = 50;
 /// A route shorter than this has no laps that count.
 pub const MIN_LAP_M: u32 = 200;
+/// A lap of the velodrome, metres: a ride without a route is ridden
+/// there, and its laps are counted from its distance.
+pub const TRACK_LAP_M: f32 = 250.0;
 /// A lap counts on a route's board only where the trainer followed at
 /// least this much of the road's grade all along it, percent.
 pub const MIN_GRADE_PCT: u8 = 50;

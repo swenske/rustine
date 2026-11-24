@@ -34,7 +34,9 @@ const VIOLET: u32 = 0x8a6cc0;
 fn colour(key: Key) -> u32 {
     match key {
         Key::FirstRide | Key::Kilometres | Key::Century | Key::VerticalKm => CORAL,
-        Key::Everest | Key::EverestMonth | Key::Everesting | Key::Lurenberg => ORANGE,
+        Key::Everest | Key::EverestMonth | Key::Everesting | Key::Lurenberg | Key::TrackLaps => {
+            ORANGE
+        }
         Key::Explorer | Key::Pioneer | Key::Builder | Key::First => GREEN,
         Key::Climber => 0xd94f3d,
         Key::Rainbow | Key::ShootingStar | Key::Storm | Key::Snowfall | Key::NightRide => VIOLET,
@@ -51,6 +53,8 @@ fn glyph(key: Key) -> &'static str {
         Key::VerticalKm => "1000",
         Key::Everest | Key::EverestMonth | Key::Everesting => "8849",
         Key::Lurenberg => "1616",
+        // The track's lap, metres.
+        Key::TrackLaps => "250",
         Key::Explorer => "◎",
         Key::Pioneer | Key::First => "#1",
         Key::Climber => "⛰",

@@ -12,7 +12,8 @@ use glam::{Quat, Vec3};
 
 use crate::geometry::{FlatMesh, mix, rgb};
 
-pub const LAP_M: f32 = 250.0;
+/// A lap: the server counts a rider's laps by the same.
+pub const LAP_M: f32 = rustine_net::activity::TRACK_LAP_M;
 pub const RADIUS_M: f32 = 22.0;
 pub const WIDTH_M: f32 = 7.0;
 /// The flat blue band ("côte d'azur") inside the track.

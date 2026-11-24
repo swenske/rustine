@@ -10,7 +10,7 @@ use serde_json::json;
 use super::flows::{code, open_server};
 use crate::testutil::{TestServer, parse};
 
-/// A ride of 100.4 km in three hours, climbing 1 100 m.
+/// A ride of 100.4 km in three hours, climbing 1 100 m, on a route.
 fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
     let seconds = 10_800u32;
     let count = seconds as usize;
@@ -22,7 +22,7 @@ fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
         started_at,
         utc_offset_s: Some(3600),
         title: "Le grand tour".to_string(),
-        route: None,
+        route: Some("Le grand tour".to_string()),
         country: Some("FR".to_string()),
         source: Source::Trainer,
         route_length_m: None,
@@ -210,4 +210,51 @@ async fn what_a_ride_saw_is_a_souvenir_as_its_game_said() {
     assert_eq!(tier(Key::Storm), None);
     let rainbows = mine.progress.iter().find(|p| p.key == Key::Rainbow);
     assert_eq!(rainbows.map(|p| p.value), Some(2.0));
+}
+
+#[tokio::test]
+async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    // On the track (no route): 70 whole laps, then 42.9 (a warm-up kept,
+    // its last lap not done); the long climb, on a route, counts none.
+    let track = |id: u32, metres: u32| {
+        let seconds = metres / 10 + 1;
+        let count = seconds as usize;
+        NewActivity {
+            title: "Vélodrome de Lurenberg".to_string(),
+            route: None,
+            country: Some(rustine_world::LISTENBOURG.to_string()),
+            samples: Samples {
+                distance_dm: (0..seconds).map(|k| (k * 100).min(metres * 10)).collect(),
+                speed_cms: vec![1000; count],
+                power_w: vec![220; count],
+                cadence_rpm: vec![90; count],
+                altitude_dm: Vec::new(),
+                ..Samples::default()
+            },
+            ..a_long_climb(id, crate::db::now() - 20_000 * i64::from(id))
+        }
+    };
+    for ride in [
+        track(1, 17_500),
+        track(2, 10_725),
+        a_long_climb(3, crate::db::now() - 100_000),
+    ] {
+        let (status, _) = server
+            .call(
+                "POST",
+                "/activities",
+                Some(&lea.token),
+                Some(serde_json::to_value(ride).unwrap()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let mine = server.mine(&lea).await;
+    let laps = mine.progress.iter().find(|p| p.key == Key::TrackLaps);
+    assert_eq!(laps.map(|p| p.value), Some(112.0));
+    let got = mine.got.iter().find(|g| g.key == Key::TrackLaps);
+    assert_eq!(got.map(|g| g.tier), Some(1));
 }

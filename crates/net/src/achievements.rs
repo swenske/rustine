@@ -43,6 +43,8 @@ pub enum Key {
     Everesting,
     /// The Col du Lurenberg ridden to its top; then under an hour.
     Lurenberg,
+    /// So many laps of the velodrome, in all.
+    TrackLaps,
     /// Every shared route of a country ridden whole; then every one.
     Explorer,
     /// The first member to ride a shared route whole.
@@ -107,7 +109,7 @@ const fn souvenir(key: Key, tiers: &'static [f64]) -> Def {
 }
 
 /// Everything there is to achieve, in the order a page shows it.
-pub const CATALOGUE: [Def; 24] = [
+pub const CATALOGUE: [Def; 25] = [
     def(Key::FirstRide, &[1.0]),
     def(Key::Kilometres, &[100.0, 1000.0, 3400.0, 10_000.0]),
     def(Key::Century, &[100.0]),
@@ -121,6 +123,7 @@ pub const CATALOGUE: [Def; 24] = [
         souvenir: false,
     },
     def(Key::Lurenberg, &[1.0, 2.0]),
+    def(Key::TrackLaps, &[100.0, 500.0, 1000.0, 2000.0, 5000.0]),
     def(Key::Explorer, &[1.0, 2.0]),
     def(Key::Pioneer, &[1.0]),
     def(Key::Builder, &[1.0]),
@@ -243,6 +246,7 @@ mod tests {
             assert!(def.tiers.windows(2).all(|w| w[0] < w[1]), "{:?}", def.key);
         }
         assert_eq!(Key::Kilometres.as_str(), "kilometres");
+        assert_eq!(Key::TrackLaps.as_str(), "track_laps");
         // Each souvenir is counted by one, which says so.
         for souvenir in crate::activity::Souvenir::ALL {
             let counted: Vec<Def> = CATALOGUE
