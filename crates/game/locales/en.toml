@@ -110,6 +110,8 @@ times_rule = "A time counts when the trainer follows at least {pct} % of the gra
 rating = { one = "★ {stars} ({n} rating)", other = "★ {stars} ({n} ratings)" }
 warm_up = "Warm up on the velodrome"
 warm_up_laps = { one = "{n} lap", other = "{n} laps" }
+warm_up_keep = "Keep the warm-up as a ride of its own"
+warm_up_keep_hint = "Its laps of the track are kept and sent as a ride of their own, before the route's."
 column_name = "NAME"
 column_time = "TIME AT {wkg} W/KG"
 estimate = "TIME AT {wkg} W/KG"
@@ -520,6 +522,10 @@ end_hint = "It goes on meanwhile."
 end = "End the ride"
 quit = "Quit the game"
 resume = "Keep riding"
+
+[ride_title]
+warm_up = "Warm-up at the Lurenberg velodrome"
+laps = { one = "{name} ({n} lap)", other = "{name} ({n} laps)" }
 
 [footer]
 controllers = "Controllers: the pad to choose, A to take, B to go back, the shifters to change tabs"

@@ -110,6 +110,8 @@ times_rule = "Eine Zeit zählt, wenn der Rollentrainer mindestens {pct} % der St
 rating = { one = "★ {stars} ({n} Bewertung)", other = "★ {stars} ({n} Bewertungen)" }
 warm_up = "Aufwärmen im Velodrom"
 warm_up_laps = { one = "{n} Runde", other = "{n} Runden" }
+warm_up_keep = "Aufwärmen als eigene Fahrt speichern"
+warm_up_keep_hint = "Die Runden auf der Bahn werden als eigene Fahrt gespeichert und gesendet, vor der Fahrt auf der Strecke."
 column_name = "NAME"
 column_time = "ZEIT BEI {wkg} W/KG"
 estimate = "ZEIT BEI {wkg} W/KG"
@@ -520,6 +522,10 @@ end_hint = "Sie geht inzwischen weiter."
 end = "Fahrt beenden"
 quit = "Spiel beenden"
 resume = "Weiterfahren"
+
+[ride_title]
+warm_up = "Aufwärmen im Velodrom von Lurenberg"
+laps = { one = "{name} ({n} Runde)", other = "{name} ({n} Runden)" }
 
 [footer]
 controllers = "Controller: Steuerkreuz zum Wählen, A zum Bestätigen, B zurück, Schalthebel für die Reiter"

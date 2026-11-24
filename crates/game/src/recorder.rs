@@ -10,7 +10,8 @@
 //! A ride starts being kept when the rider first moves, and what it keeps
 //! ends when the rider last moved: waiting at the roadside is not riding.
 //! Time is the ride's own (a slow computer stretches it, it does not skip
-//! seconds), one line for each of its seconds.
+//! seconds), one line for each of its seconds. Once it is over, its title
+//! says its laps, when it has more than one ([`titled`]).
 
 //!
 //! What the game shell does: start a recording when a ride starts, write
@@ -25,7 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
-use rustine_net::activity::{Climb, NewActivity, Samples, Source, Souvenir};
+use rustine_net::activity::{Climb, MAX_TITLE_CHARS, NewActivity, Samples, Source, Souvenir};
 use rustine_world::Route;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
@@ -33,7 +34,7 @@ use tracing::{info, warn};
 use crate::api::{ApiError, Client};
 use crate::i18n::t;
 use crate::ride::{PowerSource, RideSession};
-use crate::{clock, velodrome};
+use crate::{clock, trn, velodrome};
 
 /// The first line of a journal: whose ride it is, and what it is called.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,10 +136,32 @@ struct Recording {
     from_s: f64,
     /// What the ride saw (`souvenirs.rs`): each a line of the journal.
     souvenirs: Vec<Souvenir>,
+    /// The laps of a warm-up on the track, kept as a ride of their own.
+    warm_up: bool,
 }
 
 /// A journal's line that says what the ride saw: `souvenir,rainbow`.
 const SOUVENIR: &str = "souvenir,";
+/// A journal's last line, once the ride is over: what it is called, its
+/// laps said (`title,Tour du lac (3 tours)`).
+const TITLE: &str = "title,";
+
+/// What a ride on `name` is called once over, `laps` ridden: the name,
+/// and its laps when there are more than one (a warm-up's, however many
+/// it rode); the name shortened if the whole would be too long a title.
+pub fn titled(name: &str, warm_up: bool, laps: u32) -> String {
+    if laps < if warm_up { 1 } else { 2 } {
+        return name.to_string();
+    }
+    let title = trn!("ride_title.laps", laps, name = name);
+    let over = title.chars().count().saturating_sub(MAX_TITLE_CHARS);
+    if over == 0 {
+        return title;
+    }
+    let kept = name.chars().count().saturating_sub(over + 1);
+    let name: String = name.chars().take(kept).chain(['…']).collect();
+    trn!("ride_title.laps", laps, name = name)
+}
 
 #[derive(Default)]
 pub struct Recorder {
@@ -203,7 +226,12 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
     // the ride saw is said between its seconds.
     let mut seconds: Vec<Second> = Vec::new();
     let mut souvenirs: Vec<Souvenir> = Vec::new();
+    let mut title = None;
     for line in lines.map_while(Result::ok) {
+        if let Some(said) = line.strip_prefix(TITLE) {
+            title = Some(said.to_string());
+            continue;
+        }
         if let Some(said) = line.strip_prefix(SOUVENIR) {
             let souvenir = Souvenir::from_text(said);
             if souvenir != Souvenir::Unknown && !souvenirs.contains(&souvenir) {
@@ -266,7 +294,8 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         id: head.id.clone(),
         started_at: head.started_at,
         utc_offset_s: Some(head.utc_offset_s),
-        title: head.title.clone(),
+        // Its laps said, once it was over; else as it started.
+        title: title.unwrap_or_else(|| head.title.clone()),
         route: head.route.clone(),
         country: head.country.clone(),
         source,
@@ -481,13 +510,16 @@ fn source_of(source: PowerSource) -> Source {
 impl Recorder {
     /// A ride starts: kept if it is to be (`keep`: a ride started from the
     /// menu of an account, on a server that keeps rides; not a demo, nor a
-    /// try without an account), for this server and account.
+    /// try without an account), for this server and account. A
+    /// `warm_up`'s laps of the track, kept as a ride of their own, are
+    /// called so.
     pub fn start(
         &mut self,
         keep: bool,
         server: Option<&str>,
         username: Option<&str>,
         route: Option<&Route>,
+        warm_up: bool,
     ) {
         self.ride = None;
         let (Some(server), Some(username), Some(dir)) = (server, username, dir()) else {
@@ -506,8 +538,12 @@ impl Recorder {
                 started_at: now,
                 utc_offset_s: clock::local_offset_s(now),
                 // In the rider's own language: the route's name, or the
-                // track's.
-                title: route.map_or_else(|| t("routes.velodrome").to_string(), |r| r.name.clone()),
+                // track's (a warm-up's).
+                title: match route {
+                    Some(route) => route.name.clone(),
+                    None if warm_up => t("ride_title.warm_up").to_string(),
+                    None => t("routes.velodrome").to_string(),
+                },
                 route: route.map(|r| r.name.clone()),
                 country: route.map_or(Some(rustine_world::LISTENBOURG.to_string()), |r| {
                     r.country.clone()
@@ -521,6 +557,7 @@ impl Recorder {
             from_m: 0.0,
             from_s: 0.0,
             souvenirs: Vec::new(),
+            warm_up,
         });
     }
 
@@ -622,12 +659,23 @@ impl Recorder {
         self.ride.is_some()
     }
 
-    /// The ride is over: its journal is closed, and sent.
-    pub fn finish(&mut self, server: Option<&str>, token: Option<&str>, username: Option<&str>) {
+    /// The ride is over, `laps` ridden (`RideSession::laps_ridden`): its
+    /// journal says what it is called, is closed, and sent.
+    pub fn finish(
+        &mut self,
+        laps: u32,
+        server: Option<&str>,
+        token: Option<&str>,
+        username: Option<&str>,
+    ) {
         let Some(ride) = self.ride.take() else {
             return;
         };
         if let Some(mut file) = ride.journal {
+            let title = titled(&ride.head.title, ride.warm_up, laps);
+            if title != ride.head.title {
+                let _ = writeln!(file, "{TITLE}{}", title.replace(['\n', '\r'], " "));
+            }
             let _ = file.flush();
             let _ = file.sync_data();
         }
@@ -792,6 +840,17 @@ mod tests {
         assert_eq!(saw.samples.len(), 120);
         assert_eq!(saw.souvenirs, [Souvenir::Rainbow, Souvenir::Night]);
         assert!(ride.souvenirs.is_empty());
+        assert_eq!(saw.title, "Le tour", "no laps said");
+        // Over, its laps said: the title it ends with.
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("title,Le tour (3 tours)\n");
+        fs::write(&path, text).unwrap();
+        let Journal::Ride(first, named) = read_journal(&path) else {
+            panic!("not a ride");
+        };
+        assert_eq!(named.title, "Le tour (3 tours)");
+        assert_eq!(first.title, "Le tour");
+        assert_eq!(named.samples.len(), 120);
         // Half a minute is not a ride; nor is a file of something else.
         let brief = journal(&dir, &head("lea"), 30, 0, true);
         assert_eq!(read_journal(&brief), Journal::Nothing);
@@ -799,6 +858,31 @@ mod tests {
         assert_eq!(read_journal(&dir.join("other.rec")), Journal::Nothing);
         assert_eq!(read_journal(&dir.join("none.rec")), Journal::Nothing);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_title_says_the_laps_when_more_than_one() {
+        // Tests read French.
+        assert_eq!(titled("Tour du lac", false, 0), "Tour du lac");
+        assert_eq!(titled("Tour du lac", false, 1), "Tour du lac");
+        assert_eq!(titled("Tour du lac", false, 3), "Tour du lac (3 tours)");
+        // A warm-up's, however many.
+        let warm_up = t("ride_title.warm_up");
+        assert_eq!(warm_up, "Échauffement au Vélodrome de Lurenberg");
+        assert_eq!(titled(warm_up, true, 0), warm_up);
+        assert_eq!(
+            titled(warm_up, true, 1),
+            "Échauffement au Vélodrome de Lurenberg (1 tour)"
+        );
+        assert_eq!(
+            titled(warm_up, true, 4),
+            "Échauffement au Vélodrome de Lurenberg (4 tours)"
+        );
+        // A name so long the laps would not fit: shortened, not the laps.
+        let long = "é".repeat(MAX_TITLE_CHARS - 3);
+        let title = titled(&long, false, 12);
+        assert_eq!(title.chars().count(), MAX_TITLE_CHARS);
+        assert!(title.ends_with("… (12 tours)"), "{title}");
     }
 
     #[test]

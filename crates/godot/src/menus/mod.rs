@@ -122,6 +122,8 @@ pub enum Action {
     /// The warm-up before a route: wanted or not, a lap more or fewer.
     WarmUp(bool),
     WarmUpLaps(i32),
+    /// Its laps kept as a ride of their own, or not.
+    WarmUpKeep(bool),
     /// A pacer chosen or left, by its tenths of a watt a kilo.
     Pacer(u8),
     /// A ghost chosen or left.

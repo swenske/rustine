@@ -114,9 +114,17 @@ pub const DETAILS: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The warm-up's laps kept as a ride of their own, under the warm-up on
+/// the choice of a road (0.73).
+pub const WARM_UP_RIDE: New = New {
+    key: "warm_up_ride",
+    screen: Screen::Routes,
+    tab: None,
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 13] = [
+pub const NEWS: [New; 14] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -130,6 +138,7 @@ pub const NEWS: [New; 13] = [
     KIT,
     COMPANY,
     DETAILS,
+    WARM_UP_RIDE,
 ];
 
 /// Whether the player has not seen it yet.

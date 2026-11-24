@@ -95,6 +95,9 @@ pub struct RideSession {
     /// On a road that is not a loop, the distance ridden when the rider
     /// last went back to its start (see [`end_of_road`]).
     pub pass_from_m: f64,
+    /// How many times the end of a road that is not a loop sent the rider
+    /// back to its start: the times it was ridden whole.
+    pub passes: u32,
     /// Seconds since the rider went back to the start of the road, while
     /// the picture comes back.
     pub back_since_s: Option<f32>,
@@ -144,6 +147,7 @@ impl Default for RideSession {
             wheel_angle: 0.0,
             backdrop_m: f64::from(velodrome::finish_line_m()) - 60.0,
             pass_from_m: 0.0,
+            passes: 0,
             back_since_s: None,
             dark: 0.0,
             drink: 0.0,
@@ -157,6 +161,20 @@ impl Default for RideSession {
 impl RideSession {
     pub fn laps(&self) -> u32 {
         (self.motion.distance_m / f64::from(LAP_M)) as u32
+    }
+
+    /// The laps ridden, as the boards count them: of the track (no
+    /// route) from its finish line, of a loop from its start; of a road
+    /// with ends, the times it was ridden to its end.
+    pub fn laps_ridden(&self, route: Option<&Route>) -> u32 {
+        match route {
+            None => crate::lap_board::laps_done(
+                self.track_m() - f64::from(velodrome::finish_line_m()),
+                LAP_M,
+            ),
+            Some(route) if route.closed => crate::lap_board::laps_done(self.road_m(), route.length),
+            Some(_) => self.passes,
+        }
     }
 
     /// Where the rider is on a route's road, metres from its start: the
@@ -340,6 +358,7 @@ impl RideSession {
             (self.dark, back, self.back_since_s) = end_of_road(left, self.back_since_s, dt);
             if back {
                 self.pass_from_m = self.motion.distance_m;
+                self.passes += 1;
             }
             let speed = self.motion.speed_mps;
             (self.lateral_m, self.heading) =
@@ -402,6 +421,7 @@ impl RideSession {
     /// were ridden there), with no power, no physics and no dark.
     pub fn place(&mut self, route: Option<&Route>, at: f64, speed_mps: f32, dt: f32) {
         self.pass_from_m = 0.0;
+        self.passes = 0;
         self.back_since_s = None;
         self.dark = 0.0;
         self.motion.distance_m = at;
@@ -810,6 +830,27 @@ mod tests {
             session.step(&still, Some(&route), true, 0.1);
         }
         assert!((session.motion.elapsed_s - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_laps_are_counted_as_the_boards_count_them() {
+        // The track: from its finish line, which a ride starts before.
+        let mut session = RideSession::start(Rider::default(), None, None, 0.0);
+        let to_line = f64::from(velodrome::finish_line_m()) - start_m();
+        let to_line = to_line.rem_euclid(f64::from(LAP_M));
+        session.motion.distance_m = to_line + 3.0 * f64::from(LAP_M) - 1.0;
+        assert_eq!(session.laps_ridden(None), 2);
+        session.motion.distance_m += 2.0;
+        assert_eq!(session.laps_ridden(None), 3);
+        // A loop, from its start.
+        let ring = ring(50.0, true);
+        session.motion.distance_m = 2.5 * f64::from(ring.length);
+        assert_eq!(session.laps_ridden(Some(&ring)), 2);
+        // A road with ends: the times its end sent the rider back.
+        let road = road_of(&[(0.0, 0.0), (0.0, 4.0), (0.0, 8.0)]);
+        assert_eq!(session.laps_ridden(Some(&road)), 0);
+        session.passes = 3;
+        assert_eq!(session.laps_ridden(Some(&road)), 3);
     }
 
     #[test]

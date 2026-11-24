@@ -1,6 +1,8 @@
 //! A warm-up on the velodrome before a route: a few laps while the route
 //! gets ready behind, then the picture fades out and back in on the road.
-//! Nothing of the laps is kept: the ride recorded is the route's.
+//! The laps are kept only where the player asks (`config::WarmUp::keep`):
+//! as a ride of their own, over once the road is reached; the route's is
+//! recorded from there.
 //!
 //! The laps are counted from the finish line (a ride starts a little
 //! before it), and the last one ends on it. If the route is not ready by

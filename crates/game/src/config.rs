@@ -286,6 +286,9 @@ pub struct WarmUp {
     pub on: bool,
     /// How many.
     pub laps: u32,
+    /// The laps kept as a ride of their own, beside the route's: off at
+    /// first.
+    pub keep: bool,
 }
 
 impl WarmUp {
@@ -300,7 +303,11 @@ impl WarmUp {
 
 impl Default for WarmUp {
     fn default() -> Self {
-        Self { on: false, laps: 4 }
+        Self {
+            on: false,
+            laps: 4,
+            keep: false,
+        }
     }
 }
 
@@ -573,6 +580,11 @@ mod tests {
         let (config, _) = Config::read(r#"{"warm_up":{"on":true,"laps":99,"pace":"easy"}}"#);
         assert!(config.warm_up.on);
         assert_eq!(config.warm_up.laps(), 20);
+        // Its laps are not kept as a ride of their own unless asked.
+        assert!(!config.warm_up.keep && !WarmUp::default().keep);
+        let (mut config, _) = Config::read(r#"{"warm_up":{"on":true,"laps":6,"keep":true}}"#);
+        assert!(config.warm_up.keep && config.warm_up.laps() == 6);
+        config.warm_up.keep = false;
         let again = Config::read(&serde_json::to_string(&config).unwrap()).0;
         assert_eq!(again.warm_up, config.warm_up);
     }

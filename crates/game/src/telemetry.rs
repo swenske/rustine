@@ -183,6 +183,7 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
     put("ambiance.season", format!("{:?}", ambiance.season));
     put("warm_up", on(config.warm_up.on));
     put("warm_up.laps", config.warm_up.laps().to_string());
+    put("warm_up.keep", on(config.warm_up.keep));
     // Not the weight: it is the player's vault's (`rustine_net::vault`).
     all
 }

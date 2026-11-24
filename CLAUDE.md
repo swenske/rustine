@@ -684,8 +684,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   behind (out of the scene, a quarter of each frame), then the ride goes
   onto it in the dark as it was ridden (`RideSession::onto`), from the
   finish line once the laps are done; a route that will not come leaves
-  the track to the rider. Nothing of the laps is kept nor ridden with
-  others: the ride recorded, and ridden with those who ride it, is the
+  the track to the rider. Nothing of the laps is ridden with others, and
+  they are kept only where the player asks (`WarmUp::keep`, off at
+  first, ticked under the laps where rides are kept): then as a ride of
+  their own on the track, "Échauffement au Vélodrome de Lurenberg (4
+  tours)", over and sent once the ride goes onto the route; the ride
+  recorded from there, and ridden with those who ride it, is the
   route's. `--demo --route F --warm-up
   N` shows it.
   `company.rs` is who rides a route with the rider, for them alone:
@@ -758,7 +762,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   for each second of the ride's own clock in a journal
   (`rides/<id>.rec` in the data directory), and a line for what the ride
   saw as soon as it is seen (`souvenir,rainbow`: `souvenirs.rs`, from
-  what the picture shows, ten minutes of dark for the night), locked
+  what the picture shows, ten minutes of dark for the night), and once
+  it is over what it is called, its laps said when more than one
+  (`title,Tour du lac (3 tours)`: `recorder::titled`, the laps as the
+  boards count them, `RideSession::laps_ridden`), locked
   while it is written,
   sent when the ride ends or at the next login, and deleted once the
   server has it; a journal is only ever sent to the server and the

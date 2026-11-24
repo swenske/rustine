@@ -2014,16 +2014,20 @@ impl RustineGame {
         self.signs.forget();
         self.eye = None;
         self.ride_began = self.seconds;
-        // A warm-up is not kept, and ridden alone: its route is. A route
-        // looked over is not kept either.
+        // A warm-up is ridden alone, and kept only if asked, as a ride of
+        // its own: its route is kept from where it starts. A route looked
+        // over is not kept.
         let warming = self.warm_up.is_some() && route.is_none();
-        let keep = self.keeps_this_ride() && !warming && self.inspection.is_none();
+        let keep = self.keeps_this_ride()
+            && (!warming || self.config.warm_up.keep)
+            && self.inspection.is_none();
         self.souvenirs = Watch::default();
         self.recorder.start(
             keep,
             self.config.server.as_deref(),
             self.config.username.as_deref(),
             route.as_deref(),
+            warming,
         );
         // Together only from the menu of a logged-in player: on the track,
         // or on a route with those who ride it where the server has them;
@@ -2147,6 +2151,14 @@ impl RustineGame {
         else {
             return;
         };
+        // The warm-up's laps, when kept: a ride of their own, over.
+        let laps = self.session.laps_ridden(None);
+        self.recorder.finish(
+            laps,
+            self.config.server.as_deref(),
+            self.config.token.as_deref(),
+            self.config.username.as_deref(),
+        );
         let course = placing.finish(material, models);
         self.base_mut().add_child(&course.root);
         let route = course.route.clone();
@@ -2167,6 +2179,7 @@ impl RustineGame {
             self.config.server.as_deref(),
             self.config.username.as_deref(),
             Some(&route),
+            false,
         );
         // The laps were ridden alone: the route is ridden with those who
         // ride it, and its company.
@@ -2201,6 +2214,10 @@ impl RustineGame {
         {
             self.menus.test_done(outcome);
         }
+        // The laps ridden, which the ride's title says.
+        let laps = self
+            .session
+            .laps_ridden(self.course.as_ref().map(|course| &*course.route));
         self.leave_photo();
         self.reseason = None;
         self.photo_weather = None;
@@ -2210,6 +2227,7 @@ impl RustineGame {
         self.route_ready = false;
         self.route_failed = false;
         self.recorder.finish(
+            laps,
             self.config.server.as_deref(),
             self.config.token.as_deref(),
             self.config.username.as_deref(),
@@ -2429,6 +2447,10 @@ impl RustineGame {
             Action::Country(country) => m.look_at(country),
             Action::WarmUp(on) => {
                 self.config.warm_up.on = on;
+                let _ = self.config.save();
+            }
+            Action::WarmUpKeep(keep) => {
+                self.config.warm_up.keep = keep;
                 let _ = self.config.save();
             }
             Action::WarmUpLaps(by) => {

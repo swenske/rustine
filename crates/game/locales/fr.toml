@@ -111,6 +111,8 @@ times_rule = "Un temps compte quand le home-trainer suit la pente à {pct} % au 
 rating = { one = "★ {stars} ({n} avis)", other = "★ {stars} ({n} avis)" }
 warm_up = "Échauffement au vélodrome"
 warm_up_laps = { one = "{n} tour", other = "{n} tours" }
+warm_up_keep = "Garder l'échauffement comme une sortie à part"
+warm_up_keep_hint = "Ses tours de piste sont gardés et envoyés comme une sortie à eux, avant celle du parcours."
 column_name = "NOM"
 column_time = "TEMPS À {wkg} W/KG"
 estimate = "TEMPS À {wkg} W/KG"
@@ -521,6 +523,10 @@ end_hint = "Elle continue en attendant."
 end = "Terminer la sortie"
 quit = "Quitter le jeu"
 resume = "Continuer à rouler"
+
+[ride_title]
+warm_up = "Échauffement au Vélodrome de Lurenberg"
+laps = { one = "{name} ({n} tour)", other = "{name} ({n} tours)" }
 
 [footer]
 controllers = "Manettes : croix pour choisir, A pour valider, B pour revenir, vitesses pour changer d'onglet"

@@ -366,7 +366,8 @@ pub async fn create(
         return Err(invalid("a ride starts at a date that can be"));
     }
     // What people typed, or their game worded, goes in as text, bounded.
-    ride.title = clean(Some(&ride.title), 120).ok_or_else(|| invalid("a ride needs a title"))?;
+    ride.title = clean(Some(&ride.title), rustine_net::activity::MAX_TITLE_CHARS)
+        .ok_or_else(|| invalid("a ride needs a title"))?;
     ride.route = clean(ride.route.as_deref(), 120);
     ride.country = clean(ride.country.as_deref(), 8);
     ride.utc_offset_s = ride.utc_offset_s.filter(|s| s.abs() <= 16 * 3600);

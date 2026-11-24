@@ -697,9 +697,19 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                     grid.set_v_size_flags(SizeFlags::SHRINK_CENTER);
                     figures.add_child(&grid);
                     d.add_child(&figures);
-                    // A few laps of the track first, while it gets ready.
+                    // A few laps of the track first, while it gets ready;
+                    // where rides are kept, those laps kept as a ride of
+                    // their own if asked (new beside the warm-up until
+                    // that box shows).
                     let warm_up = context.config.warm_up;
                     let laps = warm_up.laps();
+                    let kept = !context.demo && context.config.token.is_some() && m.keeps_rides();
+                    let new = kept && news::is_new(context.config, news::WARM_UP_RIDE);
+                    let dot = || {
+                        let mut dot = CenterContainer::new_alloc();
+                        dot.add_child(&badge(None));
+                        dot
+                    };
                     let mut warm = row();
                     warm.add_child(&check(
                         t("routes.warm_up"),
@@ -707,6 +717,9 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                         actions,
                         Action::WarmUp,
                     ));
+                    if new && !warm_up.on {
+                        warm.add_child(&dot());
+                    }
                     warm.add_child(&spring());
                     if warm_up.on {
                         warm.add_child(&button(
@@ -724,6 +737,22 @@ pub fn routes(context: &Context, actions: &Actions) -> Shell {
                         ));
                     }
                     d.add_child(&warm);
+                    if kept && warm_up.on {
+                        let mut keep = row();
+                        let mut ticked = check(
+                            t("routes.warm_up_keep"),
+                            warm_up.keep,
+                            actions,
+                            Action::WarmUpKeep,
+                        );
+                        ticked.set_tooltip_text(t("routes.warm_up_keep_hint"));
+                        keep.add_child(&ticked);
+                        if new {
+                            keep.add_child(&dot());
+                        }
+                        keep.add_child(&spring());
+                        d.add_child(&keep);
+                    }
                     pacers(d, context, actions);
                 }
                 Action::Ride(route.map(|r| r.path.clone()))
