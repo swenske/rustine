@@ -1083,6 +1083,10 @@ pub fn place(route: &Route) -> Placed {
             }
             continue;
         }
+        // What only says what lives around it.
+        if poi.kind == PoiKind::Stables {
+            continue;
+        }
         if poi.indoors() {
             if let Some(front) = front_of(route, &line, p) {
                 shop_front(route, poi, &front, &mut placed);

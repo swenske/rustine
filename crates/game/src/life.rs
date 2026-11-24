@@ -28,7 +28,9 @@ use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Beside, Building, Climate, Cover, Line, Near, Route, Tree, Way, Ways};
+use rustine_world::{
+    Beside, Building, Climate, Cover, Line, Near, PoiKind, Route, Tree, Way, Ways,
+};
 use tracing::{debug, info};
 
 use crate::geometry::{FlatMesh, mix, rgb};
@@ -1421,6 +1423,24 @@ pub fn houses_by_the_road(route: &Route, roadside: &Roadside) -> Vec<(usize, f32
     found
 }
 
+/// How far from a stud farm or a riding centre the herds are horses,
+/// metres.
+const STABLES_M: f32 = 600.0;
+
+/// What a herd in the meadow at `centre` is, as a die: cows mostly (below
+/// 0.55), a flock of sheep (below 0.85), or a few horses; horses only
+/// around a stud farm or a riding centre.
+fn herd_of(route: &Route, centre: Vec2, seed: u32) -> f32 {
+    let stables = route.pois.iter().any(|poi| {
+        poi.kind == PoiKind::Stables && Vec2::new(poi.x, poi.z).distance(centre) < STABLES_M
+    });
+    if stables {
+        0.85 + dice(seed, 58) * 0.15
+    } else {
+        dice(seed, 58)
+    }
+}
+
 /// What stands still along a route and goes into its own meshes: the cows
 /// in the meadows and the fences along them, the cars parked by the
 /// houses, the posts at the edges of country roads, the bales in the
@@ -1452,8 +1472,7 @@ pub fn still(route: &Route) -> FlatMesh {
             }
             herds += 1;
             first_herd.get_or_insert(km(k));
-            // Cows mostly; a flock of sheep, or a few horses.
-            let kind = dice(seed, 58);
+            let kind = herd_of(route, centre, seed);
             let (count, spread) = match kind {
                 k if k < 0.55 => (3 + (dice(seed, 54) * 5.0) as u32, 13.0),
                 k if k < 0.85 => (6 + (dice(seed, 54) * 9.0) as u32, 9.0),
@@ -3134,5 +3153,19 @@ mod tests {
         }
         // The people in the stand, and the cars behind it.
         assert!(velodrome_still().triangle_count() > 2000);
+    }
+
+    #[test]
+    fn around_a_riding_centre_the_herds_are_horses() {
+        let route = crate::route::tests::village();
+        let stables = route
+            .pois
+            .iter()
+            .find(|poi| poi.kind == rustine_world::PoiKind::Stables)
+            .expect("the village's riding centre");
+        let near = Vec2::new(stables.x, stables.z) + Vec2::new(30.0, -40.0);
+        assert!((0..50).all(|seed| herd_of(&route, near, seed) >= 0.85));
+        let far = Vec2::new(stables.x, stables.z) + Vec2::new(STABLES_M + 10.0, 0.0);
+        assert!((0..50).any(|seed| herd_of(&route, far, seed) < 0.55));
     }
 }

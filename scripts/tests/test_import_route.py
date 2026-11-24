@@ -282,7 +282,7 @@ class TheImporter(unittest.TestCase):
         pois = self.route["pois"]
         self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "bus_stop", "cafe", "calvary", "col", "cycle_route",
                                                                  "hydrant", "lavoir", "marker", "memorial", "park", "picnic", "post_box", "restaurant",
-                                                                 "river", "shop", "statue", "street", "town", "town_end", "townhall",
+                                                                 "river", "shop", "stables", "statue", "street", "town", "town_end", "townhall",
                                                                  "transformer", "water"])
         # The bench out in the fields is too far to be seen; a post box among the shops is nothing to draw (those
         # of `osm-markings.json` are).

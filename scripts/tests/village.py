@@ -23,7 +23,7 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   along the road and across the path, a second wood (conifers) the track goes through, an orchard, a poplar
   plantation; the BD Forêt's species of the woods (chestnuts, Douglas firs, poplars); a pontoon and a slipway on
   the pond, a weir across the river and a quay along it; a regional park the road comes into;
-  OpenStreetMap's fences;
+  OpenStreetMap's fences; a riding centre by the meadow;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
   line; two fields and two vineyards; the village's name; the orthophotos of the square kilometres its houses stand in, the
@@ -440,7 +440,8 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
                  polygon({"categorie": "Sport", "nature": "Baignade surveillée", "toponyme": None}, BATHING_POINT),
                  polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130)),
                  polygon({"categorie": "Administratif ou militaire", "nature": "Mairie", "toponyme": "Mairie"}, TOWN_HALL),
-                 polygon({"categorie": "Culture et loisirs", "nature": "Camping", "toponyme": "Camping du Ru"}, CAMPSITE)],
+                 polygon({"categorie": "Culture et loisirs", "nature": "Camping", "toponyme": "Camping du Ru"}, CAMPSITE),
+                 polygon({"categorie": "Sport", "nature": "Centre équestre", "toponyme": None}, box(-190, 112, -170, 118))],
         "parc": [polygon({"nature": "Parc naturel régional", "toponyme": "Parc Naturel Régional des Monts du Ru"}, PARK),
                  polygon({"nature": "Site Natura 2000", "toponyme": "Vallée du Ru"}, box(-500, -300, 500, 300))],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW), polygon({"code_cultu": "VRC"}, VINES_FIELD)],

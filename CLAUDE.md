@@ -183,7 +183,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   rails, pickets, railings, panels; fetched once, `osm-fences.json`), cut
   where they would stand on the route's carriageway; `wall.rs` puts them
   up as it does the walls, and the game puts no paddock fence of its own
-  where a real one runs. In Spain a building whose parts have not all as many floors is
+  where a real one runs. In Catalonia, the ICGC's Topografia
+  territorial (CC BY 4.0; a GeoPackage of ten gigabytes the importer reads
+  where it lies on the machine, `ICGC_TOPOGRAPHY`, and does not download,
+  what of it is near the route kept in the cache, `icgc-topography.json`)
+  gives the walls in place of OpenStreetMap's, the retaining walls, the
+  top edges of the terraces' banks within 200 m (dry-stone walls holding
+  the ground up), wire fences and hedges. In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's); its roof's colour is the
   PNOA's orthophotos', put right as in France. Railways in
@@ -896,7 +902,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `life.rs` puts life around the road and the track (people, some
   running, under an umbrella when it rains, out on the paths and tracks
   at night with a torch, a runner a lamp on its forehead, which light the
-  ground as the night's lights do; dogs, cows, sheep, horses, roe deer, cars, tractors, birds and
+  ground as the night's lights do; dogs, cows, sheep, horses (the
+  herds around a stud farm or a riding centre, the BD TOPO's, `stables`),
+  roe deer, cars, tractors, birds and
   birds of prey, squirrels, rabbits, other cyclists on the tracks, an
   airliner that crosses the sky the camera shows; in the mountains,
   paragliders turning in thermals over the slopes 150 m or more above

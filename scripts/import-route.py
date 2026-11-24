@@ -637,6 +637,8 @@ class France:
             for line in (g.get("coordinates") or [] if g.get("type") == "MultiLineString" else [g.get("coordinates") or []]):
                 if len(line) > 1: yield kind, [self.local(c[0], c[1]) for c in line]
 
+    def fences(self): return []                       # OpenStreetMap's (osm_fences)
+
     def ruins(self):
         """The walls of ruins, as lines."""
         for f in self.load("lineaire"):
@@ -661,6 +663,8 @@ class France:
             elif p.get("nature_detaillee") in self.STATUES: yield "statue", x, z
         for f in self.load("zone"):
             if f["properties"].get("nature") == "Mairie": yield ("townhall", *self.centre(f))
+            # A stud farm or a riding centre: the herds around it are horses.
+            elif f["properties"].get("nature") in ("Haras", "Centre équestre"): yield ("stables", *self.centre(f))
         for f, x, z in self.spots("hydro_detail"):
             kind = {"Lavoir": "lavoir", "Fontaine": "water"}.get(f["properties"].get("nature"))
             if kind: yield kind, x, z
@@ -1071,7 +1075,90 @@ class Spain:
             if what[0] == WATER and way["tags"].get("water") in ("river", "canal", "stream", "ditch", "drain"): yield WATER, 1, 0, [[points]]
             else: yield what[0], what[1], None, [[points]]
 
-    def hedges(self): return []
+    def hedges(self):
+        return [points for kind, points in self.topography() if kind == "hedge"]
+
+    # In Catalonia, the ICGC's Topografia territorial (CC BY 4.0): a GeoPackage of ten gigabytes the importer does
+    # not download itself, read where it lies on this machine (ICGC_TOPOGRAPHY says where, else TOPOGRAPHY), what
+    # of it lies near the route kept in the cache. What it says, as what the route has: walls, retaining walls, the
+    # top edges of the terraces' banks (the dry-stone walls of the Cap de Creus), wire fences, hedges.
+    TOPOGRAPHY = os.environ.get("ICGC_TOPOGRAPHY") or os.path.expanduser("~/icgc/topografia-territorial-v1r0-2024.gpkg")
+    TOPOGRAPHY_KINDS = {"mur, tàpia": "wall", "mur de contenció": "retaining", "marge superior de bancal": "terrace",
+                        "filat": "fence", "tanca de vegetació": "hedge"}
+    TOPOGRAPHY_NEAR = 400.0
+
+    def topography(self):
+        """What the ICGC's topography says near the route: (kind, points); nothing outside Catalonia, nor without
+        it (the walls come from OpenStreetMap alone then)."""
+        if hasattr(self, "topo"): return self.topo
+        self.topo = []
+        if not (self.zone == 31 and self.region() == "ES-CT"): return self.topo
+        path = f"{cache}/icgc-topography.json"
+        if not os.path.exists(path):
+            if not os.path.exists(self.TOPOGRAPHY):
+                print(f"the ICGC's topography is not at {self.TOPOGRAPHY}: Catalonia's walls and terraces come from OpenStreetMap alone")
+                return self.topo
+            json.dump(self.read_topography(), open(path, "w"))
+        self.topo = [(kind, [self.local(e, n) for e, n in line]) for kind, line in json.load(open(path))]
+        if self.topo: self.topography_used = True
+        return self.topo
+
+    def read_topography(self):
+        """The lines of TOPOGRAPHY_KINDS near the route, read from the GeoPackage (UTM 31 metres): its R-trees
+        asked square by square along the route, each geometry (the GeoPackage's header, then WKB) read as lines."""
+        import sqlite3
+        db = sqlite3.connect(f"file:{self.TOPOGRAPHY}?mode=ro", uri=True)
+        kinds = {}
+        for table in ("construccions_tipus", "relleu_tipus", "cobertes_sol_tipus"):
+            for code, name in db.execute(f'select tipus, "descripció_tipus" from {table}'):
+                if name in self.TOPOGRAPHY_KINDS: kinds[code] = self.TOPOGRAPHY_KINDS[name]
+        columns = dict(db.execute("select table_name, column_name from gpkg_geometry_columns"))
+        side = 250.0
+        squares = set()
+        reach = int(self.TOPOGRAPHY_NEAR // side) + 1
+        for x, z in pts[::10]:
+            e, n = x + E0, N0 - z
+            for i in range(-reach, reach + 1):
+                for j in range(-reach, reach + 1): squares.add((int(e // side) + i, int(n // side) + j))
+        def lines_of(blob):
+            flags = blob[3]
+            at = 8 + {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[(flags >> 1) & 7]
+            out = []
+            def read(at):
+                order = "<" if blob[at] == 1 else ">"
+                kind, = struct.unpack_from(order + "I", blob, at + 1)
+                dims = 3 if kind & 0x80000000 or 1000 <= (kind & 0xffff) < 3000 else 2
+                if kind & 0x40000000 or (kind & 0xffff) >= 3000: dims += 1
+                base = (kind & 0xffff) % 1000
+                at += 5
+                if base == 2:
+                    count, = struct.unpack_from(order + "I", blob, at); at += 4
+                    values = struct.unpack_from(order + "d" * (count * dims), blob, at)
+                    out.append([(round(values[k], 1), round(values[k + 1], 1)) for k in range(0, len(values), dims)])
+                    return at + 8 * count * dims
+                if base == 5:
+                    count, = struct.unpack_from(order + "I", blob, at); at += 4
+                    for _ in range(count): at = read(at)
+                    return at
+                raise ValueError(f"a geometry of WKB type {kind}")
+            read(at)
+            return out
+        found = []
+        for table in ("_25_construccions_l", "_65_relleu_l", "_70_cobertes_sol_l"):
+            if table not in columns: continue
+            key = [row[1] for row in db.execute(f"pragma table_info({table})") if row[5]][0]
+            ids = set()
+            for i, j in squares:
+                ids.update(row[0] for row in db.execute(
+                    f"select id from rtree_{table}_{columns[table]} where minx <= ? and maxx >= ? and miny <= ? and maxy >= ?",
+                    ((i + 1) * side, i * side, (j + 1) * side, j * side)))
+            ids = sorted(ids)
+            for k in range(0, len(ids), 500):
+                chunk = ids[k:k + 500]
+                for code, blob in db.execute(f"select tipus, {columns[table]} from {table} where {key} in ({','.join('?' * len(chunk))})", chunk):
+                    if code in kinds and blob: found += [(kinds[code], line) for line in lines_of(blob) if len(line) > 1]
+        print(f"read the ICGC's topography: {sorted((kind, sum(1 for k, _ in found if k == kind)) for kind in set(k for k, _ in found))}")
+        return found
 
     # The Mapa Forestal's species (its scientific names), and what it does not name stays as it is.
     SPECIES = {"Quercus suber": CORK_OAK, "Quercus ilex": HOLM_OAK, "Quercus rotundifolia": HOLM_OAK, "Pinus pinea": UMBRELLA_PINE,
@@ -1179,7 +1266,17 @@ class Spain:
 
     # What the BD TOPO gives France and Spain gets from OpenStreetMap (`osm_extras`), or not at all.
     def pitches(self): return []
-    def walls(self): return []
+
+    def walls(self):
+        """In Catalonia, the walls of the ICGC's topography: (points, whether it holds the ground up); the tops of
+        the terraces' banks, dry-stone walls holding the ground up, within 200 m of the road."""
+        for kind, points in self.topography():
+            if kind in ("wall", "retaining"): yield points, kind == "retaining"
+            elif kind == "terrace" and any(route_distance(x, z, 17)[0] < 200.0 for x, z in points[::4] + points[-1:]):
+                yield points, True
+
+    def fences(self):
+        return [points for kind, points in self.topography() if kind == "fence"]
 
     def waterworks(self): return []                    # OpenStreetMap's, fetched apart (osm_waterworks)
 
@@ -2976,8 +3073,10 @@ print(f"pools: {len(pools)} near the route")
 # pavements and the verges, and off the other ways).
 WALLS_NEAR = 400.0
 walls = []
+# In Catalonia, the ICGC's walls where its topography is read, rather than OpenStreetMap's.
 osm_walls = [(element_line(e), e["tags"]["barrier"] == "retaining_wall") for e in extras
-             if e["type"] == "way" and e.get("tags", {}).get("barrier") in ("wall", "retaining_wall")]
+             if e["type"] == "way" and e.get("tags", {}).get("barrier") in ("wall", "retaining_wall")
+             and not (SRC.code == "es" and any(kind in ("wall", "retaining") for kind, _ in SRC.topography()))]
 def on_carriageway(x, z):
     d, k = route_distance(x, z)
     return k >= 0 and d < HALF[surface[k]] + 0.3
@@ -3072,7 +3171,7 @@ def osm_fences():
     return [(FENCE_KINDS.get(e.get("tags", {}).get("fence_type")), element_line(e))
             for e in json.load(open(FENCES_PATH))["elements"] if e["type"] == "way"]
 fences = []
-for kind, points in osm_fences():
+for kind, points, from_osm in [(k, p, True) for k, p in osm_fences()] + [(None, p, False) for p in SRC.fences()]:
     if len(points) < 2: continue
     dense = densify(points, 2.0)
     if not any(SRC.on_the_grid(x, z) and route_distance(x, z, 17)[0] < FENCES_NEAR for x, z in dense[::10] + dense[-1:]): continue
@@ -3084,7 +3183,7 @@ for kind, points in osm_fences():
             fence = {"points": [[round(x, 1), round(z, 1)] for x, z in straightened(piece)]}
             if kind: fence["kind"] = kind
             fences.append(fence)
-            osm_used = True
+            osm_used |= from_osm
         piece = []
 print(f"fences: {len(fences)} pieces, {sum(math.dist(a, b) for f in fences for a, b in zip(f['points'], f['points'][1:])) / 1000:.1f} km")
 
@@ -3361,7 +3460,8 @@ osm_used |= bool(pois)
 # The small things a village is known by, near the road: calvaries, statues, wash houses and fountains, the old
 # towers of the transformers, the town halls (the BD TOPO's), war memorials and wash houses (OpenStreetMap's);
 # one both have is kept once.
-HERITAGE_NEAR = {"calvary": 150, "statue": 150, "lavoir": 150, "memorial": 150, "transformer": 150, "townhall": 150, "water": POI_NEAR["water"]}
+HERITAGE_NEAR = {"calvary": 150, "statue": 150, "lavoir": 150, "memorial": 150, "transformer": 150, "townhall": 150, "water": POI_NEAR["water"],
+                 "stables": 500}
 MEMORIALS = {"war_memorial": "memorial", "obelisk": "memorial", "stele": "memorial", "statue": "statue"}
 found = [(kind, x, z, False) for kind, x, z in SRC.heritage()]
 for e in extras:
@@ -3569,6 +3669,7 @@ pois = sorted(pois + more, key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
 if getattr(SRC, "icgc_used", False): sources = sources + ["ICGC: LiDAR de Catalunya 2021-2023 (CC BY 4.0)"]
 if getattr(SRC, "mfe_used", False): sources = sources + ["MITECO: Mapa Forestal de España (CC BY 4.0)"]
+if getattr(SRC, "topography_used", False): sources = sources + ["ICGC: Topografia territorial (CC BY 4.0)"]
 
 # ---------------------------------------------------------------- the ground near the road, finer
 # The grid's cells of 10 m blur the ground beside the road (a bank, a ditch, a road on a dike), and the bench under

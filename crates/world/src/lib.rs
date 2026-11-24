@@ -804,6 +804,9 @@ pub enum PoiKind {
     /// A regional or a national park (`name`), on its sign where the road
     /// comes into it.
     Park,
+    /// A stud farm or a riding centre: nothing drawn, but the herds in the
+    /// meadows around it are horses.
+    Stables,
     #[serde(other)]
     Other,
 }
