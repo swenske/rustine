@@ -33,8 +33,11 @@ use crate::state::AppState;
 pub const MAX_BODY_BYTES: usize = 512 << 10;
 /// The largest body a report's picture comes in.
 pub const MAX_PICTURE_BODY_BYTES: usize = MAX_PICTURE_BYTES + 1024;
-/// As many reports as an account sends in an hour.
+/// As many reports as an account sends in an hour; and of a problem on a
+/// route, which a player looking a route over finds one after another,
+/// counted apart.
 const HOURLY: u32 = 10;
+const ROUTE_HOURLY: u32 = 30;
 /// As many as the admin page lists, and a player's own.
 const LISTED: i64 = 300;
 const OWN_LISTED: i64 = 100;
@@ -99,7 +102,12 @@ pub async fn send(
     auth: Auth,
     Json(mut report): Json<NewReport>,
 ) -> ApiResult<(StatusCode, Json<Sent>)> {
-    state.limit("feedback", &auth.user.username, HOURLY, 3600)?;
+    match report.kind {
+        ReportKind::Route => {
+            state.limit("route_reports", &auth.user.username, ROUTE_HOURLY, 3600)?
+        }
+        _ => state.limit("feedback", &auth.user.username, HOURLY, 3600)?,
+    }
     // What people typed, or their game said, goes in as text, bounded.
     report.text = written(&report.text, MAX_TEXT_CHARS).unwrap_or_default();
     report.version = clean(Some(&report.version), 32).unwrap_or_default();
@@ -155,8 +163,10 @@ pub async fn send(
             .chars()
             .take(QUOTED_CHARS)
             .collect();
+        // Every administrator but the one who sent it.
         let mails = db::admin_mailboxes(&conn)?
             .iter()
+            .filter(|(_, to, _)| auth.user.email.as_deref() != Some(to.as_str()))
             .map(|(_, to, lang)| {
                 let texts = texts.speaking(*lang);
                 let who = &auth.user.username;

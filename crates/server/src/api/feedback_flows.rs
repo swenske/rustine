@@ -438,4 +438,30 @@ async fn a_game_that_keeps_reporting_is_held_back() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(code(err), Some(ErrorCode::RateLimited));
     assert_eq!(server.new_mails().len(), 10);
+    // The problems a player finds on a route are counted apart: more of
+    // them in an hour.
+    let route = json!({ "kind": "route", "text": "Un arbre sur la route.", "version": "0.74.0",
+                        "route": "Le grand tour", "place": { "road_m": 1200.0, "length_m": 30000.0 } });
+    for _ in 0..30 {
+        let (status, _) = server
+            .call("POST", "/feedback", Some(&lea.token), Some(route.clone()))
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (status, _) = server
+        .call("POST", "/feedback", Some(&lea.token), Some(route))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn an_administrator_is_not_mailed_of_their_own_report() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let comment = json!({ "kind": "comment", "text": "Note pour moi.", "version": "0.74.0" });
+    let (status, _) = server
+        .call("POST", "/feedback", Some(&admin.token), Some(comment))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(server.new_mails().is_empty());
 }
