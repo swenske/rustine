@@ -1,1 +1,3 @@
-🗺️ Power lines as they really are: pylons sized by their voltage (from 63 to 400 kV), and around the road the medium and low voltage lines on their concrete or wooden poles, their cables hooked to the house fronts of the villages (in France from Enedis, in Spain from OpenStreetMap).
+🗺️ Car parks by the road are paved with their bays painted (from OpenStreetMap and the BD TOPO), and their aisles are no longer streets with pavements.
+🗺️ Cemeteries keep their walls along the tracks, their gate is in the middle of the side along the road, and on a slope their wall holds the ground up.
+🔧 Fixed thanks to the problems reported from the photo mode: side roads at the wrong level, stepped or bumpy, bits of road in the grass, street lamps on the road, low houses half underground on slopes, missing pavement at junctions in bends; and up to 30 route problems can now be reported an hour.
