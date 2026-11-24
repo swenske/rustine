@@ -117,6 +117,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   cell of water lies level, the bank sloping down to it; water that flows
   (a river, a canal) has the tint 1, a lake, a pond or the sea 0 (a
   game draws a stream's line only where it is no water). A
+  foreshore (the BD TOPO's `zone_d_estran`) is sand where it is sand or
+  shingle, rock where it is rock; a
   bathing place (the BD TOPO's `Baignade surveillée`, often a square of
   a few metres around a point: then what lies within 22 m of it) is a
   beach where it is not water; in Spain OpenStreetMap's beaches. The

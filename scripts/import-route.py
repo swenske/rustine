@@ -352,7 +352,7 @@ class France:
               "zone": "BDTOPO_V3:zone_d_activite_ou_d_interet", "lineaire": "BDTOPO_V3:construction_lineaire",
               "hydro_detail": "BDTOPO_V3:detail_hydrographique", "oro_detail": "BDTOPO_V3:detail_orographique",
               "repere": "BDTOPO_V3:point_de_repere", "foret": "LANDCOVER.FORESTINVENTORY.V2:formation_vegetale",
-              "parc": "BDTOPO_V3:parc_ou_reserve",
+              "parc": "BDTOPO_V3:parc_ou_reserve", "estran": "BDTOPO_V3:zone_d_estran",
               "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
@@ -523,6 +523,10 @@ class France:
             elif nature in ("Bois", "Peupleraie") or nature.startswith("Forêt"): kind, tint = FOREST, 0
             else: kind, tint = GRASS, 1                      # heath and the like
             yield kind, tint, True, self.rings_of(f)
+        # The foreshore, between the tides: sand and shingle are a beach, rocks rock.
+        for f in self.load("estran"):
+            kind = {"Sable": SAND, "Graviers ou galets": SAND, "Rocher": ROCK}.get(f["properties"].get("nature"))
+            if kind is not None: yield kind, 0, None, list(self.rings_of(f))
         # A bathing place is a beach where it is not water (the water comes after it). The BD TOPO often marks
         # one by a square of a few metres around a point: the beach is then what lies within BEACH_M of it.
         for name, kind in (("sport", SPORT), ("cimetiere", CEMETERY), ("zone", SAND), ("eau", WATER)):

@@ -443,6 +443,7 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
                  polygon({"categorie": "Culture et loisirs", "nature": "Camping", "toponyme": "Camping du Ru"}, CAMPSITE),
                  polygon({"categorie": "Sport", "nature": "Centre équestre", "toponyme": None}, box(-190, 112, -170, 118)),
                  polygon({"categorie": "Divers privé", "nature": "Habitation troglodytique", "toponyme": None}, box(248, 28, 252, 32))],
+        "estran": [],
         "parc": [polygon({"nature": "Parc naturel régional", "toponyme": "Parc Naturel Régional des Monts du Ru"}, PARK),
                  polygon({"nature": "Site Natura 2000", "toponyme": "Vallée du Ru"}, box(-500, -300, 500, 300))],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW), polygon({"code_cultu": "VRC"}, VINES_FIELD)],
