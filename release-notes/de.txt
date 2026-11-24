@@ -1,1 +1,2 @@
+An Kreuzungen im Ort sind die Bordsteine jetzt gerundet, auch zwischen zwei Nebenstraßen.
 Behoben: Der Mailversand des Servers ist besser gegen Manipulation geschützt.

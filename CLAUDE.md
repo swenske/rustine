@@ -308,7 +308,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   road (verge, kerb, pavement, bank, lines) stops at the other's asphalt,
   a pavement in a kerb down to it (`route::Again`); and the corners of
   pavement a mouth leaves lie on neither the road nor a way that comes in
-  there. Where a road of asphalt comes into the route's street, the
+  there. Where a road of asphalt comes into the route's street, alone
+  and no more than some 60° aslant (where several come in together, the
+  ground between them is the junction's, drawn as it was), the
   street's kerb and pavement go on past its mouth (`paved_past`), cut
   where its band comes in, and go round into its edges (`route::Rounded`:
   an arc as round as keeps it within the pavement's width, 3 m at most),
@@ -964,7 +966,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a street its darker gutters, its kerbs and its pavements instead
   (none across another road nor on the route's, up to the edge of the
   road it meets, metre by metre there: the pavements of two streets meet
-  at their corner; a street for people on foot none) (`dress`). Reading a route rounds
+  at their corner, each kerb going round into the other road's edge, an
+  arc as round as the pavement is wide, the corner asphalt; not beyond
+  the end of a road that comes in, nor along one that goes on; a street
+  for people on foot none) (`dress`). Reading a route rounds
   the corners of every way but a bridge (`crates/world`'s `rounded.rs`):
   an arc as wide as its kind is built round, leaving the data's line by
   a metre (a street, a path) or two and a half at most, its ends where

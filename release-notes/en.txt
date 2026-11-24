@@ -1,1 +1,2 @@
+At village junctions, kerbs now curve round, between two side streets too.
 Fixed: the server's mail sending is better protected against tampering.

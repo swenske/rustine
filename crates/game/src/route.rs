@@ -1647,10 +1647,20 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     // Where a street comes in, its pavement on from the route's up to
     // where its own band starts, beyond the mouth (`dress` draws it on
     // from there), its kerb along its edge.
-    for (mouth, corners, _) in &rounded {
+    for (mouth, corners, way) in &rounded {
         if !route.ways[mouth.way].street {
             continue;
         }
+        // Within the street's own pavement, as its line goes (its last
+        // metres are moved to meet the road square).
+        let strip = |p: Vec3| {
+            let p = Vec2::new(p.x, p.z);
+            let d = way
+                .windows(2)
+                .map(|pair| to_segment(p, pair[0], pair[1]))
+                .fold(f32::INFINITY, f32::min);
+            (d - mouth.half).min(mouth.half + WAY_PAVEMENT_M - d)
+        };
         let (at, away) = (Vec2::from(mouth.at), Vec2::from(mouth.away));
         let throat = (Vec2::from(mouth.throat) - at).dot(away) + 0.4;
         for corner in corners {
@@ -1668,14 +1678,23 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
                     p.y,
                 )
             };
-            m.quad_facing(
-                up(start),
-                up(end),
-                up(end + back * WAY_PAVEMENT_M),
-                up(start + back * WAY_PAVEMENT_M),
-                Vec3::Y,
-                pavement,
-            );
+            const ALONG: usize = 4;
+            const ACROSS: usize = 3;
+            for i in 0..ALONG {
+                for j in 0..ACROSS {
+                    let at = |i: usize, j: usize| {
+                        let s = start.lerp(end, i as f32 / ALONG as f32);
+                        up(s + back * WAY_PAVEMENT_M * j as f32 / ACROSS as f32)
+                    };
+                    fan_clear(
+                        &mut m,
+                        &[at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)],
+                        &strip,
+                        pavement,
+                        None,
+                    );
+                }
+            }
             let down = Vec3::Y * PAVEMENT_UP_M;
             let toward = Vec3::new(-back.x, 0.0, -back.y);
             m.quad_facing(
@@ -2202,9 +2221,9 @@ impl Rounded {
         }
         let along = heading(route, k);
         let (at, away) = (Vec2::from(mouth.at), Vec2::from(mouth.away));
-        // Not where it comes in aslant, by more than some 45°: its mouth
+        // Not where it comes in aslant, by more than some 60°: its mouth
         // is wider than its band.
-        if away.dot(along).abs() > 0.7 {
+        if away.dot(along).abs() > 0.87 {
             return Vec::new();
         }
         let pavement = route.shoulder_at(k);
@@ -2370,6 +2389,8 @@ pub const EARTH: u32 = 0xa08a66;
 pub const VERGE: u32 = 0xa39a7c;
 /// How finely a street's pavement goes up to another road's edge, metres.
 const CORNER_STEP_M: f32 = 0.8;
+/// How finely it goes round into another road's edge, metres.
+const ROUND_STEP_M: f32 = 0.25;
 
 pub const KERB: u32 = 0xd2ccbe;
 pub const PAVEMENT: u32 = 0xb9b1a2;
@@ -2456,6 +2477,7 @@ fn dress(
     shoulder: f32,
     asphalt: [f32; 4],
     clear: &dyn Fn(Vec2) -> bool,
+    near: &dyn Fn(Vec2, Vec2) -> f32,
 ) {
     let g = &route.grid;
     let flat = |p: Vec3| Vec2::new(p.x, p.z);
@@ -2491,10 +2513,32 @@ fn dress(
                     })
             };
             let out_of = |t: f32| outward[0].lerp(outward[1], t).normalize_or(outward[0]);
-            let pieces = if clear_between(a, b, (outward[0] + outward[1]) / 2.0) {
+            // Near the edge of another road that comes across, its kerb
+            // goes round into it: an arc as round as the pavement is wide,
+            // the corner between asphalt (how far in from the edge, of a
+            // point of it, `inset`).
+            let runs = (flat(b) - flat(a)).normalize_or(Vec2::X);
+            let inset = |p: Vec3| {
+                let d = near(flat(p), runs).max(0.0);
+                if d >= shoulder {
+                    0.0
+                } else {
+                    shoulder
+                        - (shoulder * shoulder - (shoulder - d).powi(2))
+                            .max(0.0)
+                            .sqrt()
+                }
+            };
+            let rounding = [a, a.lerp(b, 0.5), b]
+                .iter()
+                .any(|p| near(flat(*p), runs) < shoulder + 0.5);
+            let length = flat(a).distance(flat(b));
+            let pieces = if rounding {
+                (length / ROUND_STEP_M).ceil().max(1.0) as usize
+            } else if clear_between(a, b, (outward[0] + outward[1]) / 2.0) {
                 1
             } else {
-                (flat(a).distance(flat(b)) / CORNER_STEP_M).ceil().max(1.0) as usize
+                (length / CORNER_STEP_M).ceil().max(1.0) as usize
             };
             let drawn: Vec<bool> = (0..pieces)
                 .map(|piece| {
@@ -2522,6 +2566,18 @@ fn dress(
                     oa.lerp(ob, t0),
                     oa.lerp(ob, t1),
                 );
+                // Round a corner: asphalt from the edge to the kerb, and
+                // the kerb that far in; none where nothing is left of it.
+                let (ka, kb) = (inset(a), inset(b));
+                if ka > 0.0 || kb > 0.0 {
+                    let (fa, fb) = (a + out * ka.min(shoulder), b + out * kb.min(shoulder));
+                    m.quad_facing(a, b, fb, fa, Vec3::Y, asphalt);
+                }
+                let room = shoulder - KERB_M - 0.03;
+                if ka >= room && kb >= room {
+                    continue;
+                }
+                let (a, b) = (a + out * ka.min(room), b + out * kb.min(room));
                 m.quad_facing(a, b, b + up, a + up, -out, kerb);
                 let (ta, tb) = (top(a, oa), top(b, ob));
                 m.quad_facing(a + up, b + up, kerb_top(b), kerb_top(a), Vec3::Y, kerb);
@@ -3268,6 +3324,25 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                                 .then_some(other.width / 2.0)
                             })
                     };
+                    // How far the edge of another road that comes across
+                    // (not one that runs along it: the same street on) is,
+                    // beside it (not beyond its end: a street that comes
+                    // in ends in the middle of the one it comes into).
+                    let near = |p: Vec2, runs: Vec2| {
+                        const REACH: f32 = 3.0;
+                        roads
+                            .intrusion(p.x, p.y, |other| {
+                                (matches!(other.kind, Way::ROAD | Way::MOTORWAY)
+                                    && !std::ptr::eq(other, way))
+                                .then_some(other.width / 2.0 + REACH)
+                            })
+                            .filter(|(_, out, along)| {
+                                let along = Vec2::from(*along);
+                                along.dot(runs).abs() < 0.7
+                                    && along.dot(Vec2::from(*out)).abs() < 0.3
+                            })
+                            .map_or(f32::INFINITY, |(depth, _, _)| REACH - depth)
+                    };
                     dress(
                         &mut m,
                         route,
@@ -3280,6 +3355,7 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                         shoulder,
                         color,
                         &clear,
+                        &near,
                     );
                 }
                 // Where it stands well above the ground, a bank down to it
@@ -7414,6 +7490,25 @@ pub mod tests {
             "{:?}",
             tops.iter().filter(across).collect::<Vec<_>>()
         );
+        // Its kerb goes round into the side street's edge: in the corner,
+        // 20 cm from both edges, asphalt; within the arc, pavement.
+        let on = |color: [f32; 4], p: Vec2| {
+            m.faces().any(|(c, face)| {
+                face == color && {
+                    let [a, b, c] = c.map(|q| Vec2::new(q.x, q.z));
+                    let (d1, d2, d3) = (
+                        (b - a).perp_dot(p - a),
+                        (c - b).perp_dot(p - b),
+                        (a - c).perp_dot(p - c),
+                    );
+                    (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0)
+                }
+            })
+        };
+        let corner = Vec2::new(-42.2, -52.2);
+        let asphalt = way_color(route.ways.last().unwrap());
+        assert!(on(asphalt, corner) && !on(pavement, corner));
+        assert!(on(pavement, Vec2::new(-42.7, -53.1)));
     }
 
     #[test]

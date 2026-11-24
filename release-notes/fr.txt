@@ -1,1 +1,2 @@
+Aux carrefours des villages, les bordures des trottoirs s'arrondissent, aussi entre deux rues voisines.
 Corrigé : l'envoi des mails du serveur est mieux protégé contre les détournements.
