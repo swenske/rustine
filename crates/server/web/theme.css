@@ -1001,3 +1001,13 @@ img.qr {
 div.note p:last-child {
   margin-bottom: 0;
 }
+
+/* An API key just made, shown once: whole, on as many lines as it needs. */
+.made-key code {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(43, 45, 66, 0.08);
+  word-break: break-all;
+  user-select: all;
+}

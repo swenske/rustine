@@ -287,6 +287,8 @@ const SECRET_FIELDS: &[&str] = &[
     "current_proof",
     "migrate",
     "token",
+    // An API key, when it is made (`rustine_net::keys::MadeKey`).
+    "api_key",
     "challenge",
     "secret",
     "codes",

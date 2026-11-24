@@ -77,6 +77,10 @@ pub enum EventKind {
     RecoveryKeyRenewed,
     /// The vault was given up, and what it held deleted.
     VaultDeleted,
+    /// An administrator made an API key (`crate::keys`).
+    ApiKeyCreated,
+    /// One was taken back.
+    ApiKeyRevoked,
     /// Something a newer server knows of.
     #[serde(other)]
     Unknown,
@@ -84,7 +88,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind this version knows, `Unknown` aside.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 30] = [
         Self::PasswordChanged,
         Self::PasswordReset,
         Self::ResetLinkMade,
@@ -113,6 +117,8 @@ impl EventKind {
         Self::VaultUnlocked,
         Self::RecoveryKeyRenewed,
         Self::VaultDeleted,
+        Self::ApiKeyCreated,
+        Self::ApiKeyRevoked,
     ];
 
     /// Its name, as stored and sent.
@@ -146,6 +152,8 @@ impl EventKind {
             Self::VaultUnlocked => "vault_unlocked",
             Self::RecoveryKeyRenewed => "recovery_key_renewed",
             Self::VaultDeleted => "vault_deleted",
+            Self::ApiKeyCreated => "api_key_created",
+            Self::ApiKeyRevoked => "api_key_revoked",
             Self::Unknown => "unknown",
         }
     }

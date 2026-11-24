@@ -26,7 +26,7 @@ use rustine_net::feedback::{
 use super::{clean, written};
 use crate::db::{self, PictureKept};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{Admin, Auth};
+use crate::extract::{Admin, Auth, FeedbackReader};
 use crate::state::AppState;
 
 /// The largest body a report comes in: its log, its stack, its words.
@@ -250,14 +250,17 @@ pub async fn my_picture(
 }
 
 /// The reports, the latest first, for an administrator.
-pub async fn list(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Vec<Report>>> {
+pub async fn list(
+    State(state): State<AppState>,
+    _admin: FeedbackReader,
+) -> ApiResult<Json<Vec<Report>>> {
     Ok(Json(db::reports(&state.db(), LISTED)?))
 }
 
 /// One report, with its log, for an administrator.
 pub async fn one(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: FeedbackReader,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Report>> {
     let (mut report, log) = db::report(&state.db(), id)?.ok_or_else(ApiError::not_found)?;
@@ -268,7 +271,7 @@ pub async fn one(
 /// A report's picture, for an administrator.
 pub async fn picture(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: FeedbackReader,
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
     let picture = db::report_picture(&state.db(), id, None)?.ok_or_else(ApiError::not_found)?;
@@ -279,7 +282,7 @@ pub async fn picture(
 /// sender or not; its sender is told by mail.
 pub async fn answer(
     State(state): State<AppState>,
-    Admin(admin): Admin,
+    FeedbackReader(admin): FeedbackReader,
     Path(id): Path<i64>,
     Json(answer): Json<ReportAnswer>,
 ) -> ApiResult<Json<Report>> {
@@ -303,7 +306,11 @@ pub async fn answer(
         .chars()
         .take(RECALLED_CHARS)
         .collect();
+        // Its sender is told, unless they answered it themselves.
         let mail = db::user_by_id(&conn, user_id)?.and_then(|user| {
+            if user.id == admin.id {
+                return None;
+            }
             let to = user.email.clone()?;
             Some(texts.speaking(user.lang).report_answered(
                 &to,
@@ -325,7 +332,7 @@ pub async fn answer(
 /// An administrator dealt with a report.
 pub async fn done(
     State(state): State<AppState>,
-    _admin: Admin,
+    _admin: FeedbackReader,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     if db::set_report_done(&state.db(), id, true)? {

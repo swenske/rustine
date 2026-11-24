@@ -249,6 +249,14 @@ no_proposals = "Kein Vorschlag."
 telemetry = "Was die Spiele mitteilen"
 telemetry_intro = "Was die Spieler ihr Spiel mitteilen lassen, ein Computer nach dem anderen: sein System, die genutzten Geräte, die Spielzeit und die Einstellungen. Nur, wozu jeder eingewilligt hat; was er zurücknimmt, wird gelöscht."
 no_telemetry = "Noch nichts."
+keys = "API-Schlüssel"
+keys_intro = "Schlüssel für deine Werkzeuge: Jeder handelt in deinem Namen, ohne Sitzung, für eine einzige Sache und solange du Administrator bist. Er wird nur einmal gezeigt, wenn er erstellt wird."
+no_keys = "Noch kein Schlüssel."
+key_name = "Wofür er ist"
+key_scope = "Was er darf"
+key_scope_feedback = "Die Rückmeldungen der Spieler lesen und beantworten"
+key_make = "Schlüssel erstellen"
+key_shown_once = "Hier ist der Schlüssel: Kopiere ihn jetzt, er wird nicht mehr gezeigt. Bewahre ihn wie ein Passwort auf."
 enrol_first = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst unter „Mein Konto“."
 
 [web.reset]
@@ -395,6 +403,7 @@ not_linked = "Dieses Konto ist nicht mit Strava verknüpft."
 invalid_poster = "Ein Plakat ist ein hochkant stehendes WebP-Bild, 400 bis 5.000 Pixel breit, in einer der Sprachen des Spiels."
 invalid_route = "Diese Datei ist keine Strecke, die das Spiel lesen kann."
 invalid_track = "Diese Datei ist keine GPX-Aufzeichnung, aus der sich eine Strecke machen lässt (mindestens 1 km)."
+invalid_key = "Ein API-Schlüssel braucht einen Namen und das, was er darf."
 too_many_proposals = "Du hast schon fünf wartende Vorschläge: Warte, bis ein Administrator sie ansieht."
 already_decided = "Dieser Vorschlag wurde schon bearbeitet: Lade die Seite neu."
 update_required = "Dafür braucht es eine neuere Version des Spiels."
@@ -472,6 +481,8 @@ vault_locked = "Verschlüsselte Daten durch das neue Passwort gesperrt: Der Wied
 vault_unlocked = "Verschlüsselte Daten wieder geöffnet"
 recovery_key_renewed = "Neuer Wiederherstellungsschlüssel"
 vault_deleted = "Verschlüsselte Daten gelöscht"
+api_key_created = "API-Schlüssel erstellt"
+api_key_revoked = "API-Schlüssel entfernt"
 
 [js.account.by]
 owner = "durch dich"
@@ -581,6 +592,11 @@ revoke_key = "Schlüssel widerrufen"
 confirm_revoke_key = "Den Schlüssel von {name} widerrufen? Spiele lehnen jeden Server ab, der ihn nachweist, bis zu einem neuen Nachweis."
 new_listing = "Neuer Nachweis…"
 paste_listing = "Die Zeile „listing: …“, die rustine-server identity auf dem Server von {name} anzeigt:"
+key_made = "erstellt von {name} am {date}"
+key_used = "benutzt {date}"
+key_unused = "nie benutzt"
+key_revoke = "Entfernen"
+confirm_key_revoke = "Den Schlüssel „{name}“ entfernen? Die Werkzeuge, die ihn benutzen, können dann nichts mehr tun."
 
 [js.admin.report]
 problem = "Problem"
@@ -952,6 +968,17 @@ Wenn du darum gebeten hast, ist nichts zu tun. Sonst behalte sie, indem du diese
 
 Wenn du dich bis dahin mit deinem zweiten Faktor einloggst, bleibt sie auch."""
 
+[mail.api_key_created]
+subject = "{instance}: Ein API-Schlüssel wurde erstellt"
+body = """
+Hallo {name},
+
+auf deinem Administratorkonto wurde gerade ein API-Schlüssel erstellt: „{device}“. Er liest und beantwortet die Rückmeldungen der Spieler, solange du Administrator bist.
+
+Wenn du es nicht warst, hat sich jemand in dein Konto eingeloggt: Entferne ihn auf der Administrationsseite, wähle ein neues Passwort und sag den anderen Administratoren Bescheid.
+
+Alles, was deinem Konto geschieht, steht auf der Seite „Mein Konto“: {account}"""
+
 [mail.passkey_added]
 subject = "{instance}: Ein Sicherheitsschlüssel wurde hinzugefügt"
 body = """
@@ -1107,3 +1134,6 @@ other = "Stunden im Sattel"
 [together.days]
 one = "mehr als ein ganzer Tag"
 other = "mehr als {n} ganze Tage"
+
+[js.admin.scope]
+feedback = "Rückmeldungen der Spieler"

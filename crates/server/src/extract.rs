@@ -117,6 +117,25 @@ impl FromRequestParts<AppState> for Admin {
     }
 }
 
+/// An administrator, by their session or by an API key they made that may
+/// read and answer the players' reports (`rustine_net::keys`).
+pub struct FeedbackReader(pub User);
+
+impl FromRequestParts<AppState> for FeedbackReader {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        if let Some(key) = bearer(&parts.headers) {
+            let hash = auth::token_hash(key);
+            let scope = rustine_net::keys::Scope::Feedback;
+            if let Some(user) = db::api_key_admin(&state.db(), &hash, scope, db::now())? {
+                return Ok(Self(user));
+            }
+        }
+        Ok(Self(Admin::from_request_parts(parts, state).await?.0))
+    }
+}
+
 fn bearer(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)?

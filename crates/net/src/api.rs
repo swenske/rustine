@@ -608,6 +608,9 @@ pub enum ErrorCode {
     VaultExists,
     /// An item of the vault changed since it was read: read it again.
     StaleRevision,
+    /// Not an API key that can be made: a name, and what it may do
+    /// (`crate::keys`).
+    InvalidKey,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

@@ -255,6 +255,14 @@ no_proposals = "Aucune proposition."
 telemetry = "Ce que les jeux disent"
 telemetry_intro = "Ce que les joueurs laissent leur jeu dire, un ordinateur à chaque fois : son système, le matériel utilisé, le temps de jeu et les réglages. Seulement ce à quoi chacun a consenti ; ce qu'il retire est effacé."
 no_telemetry = "Rien pour l'instant."
+keys = "Clés d'API"
+keys_intro = "Des clés pour tes outils : chacune agit en ton nom, sans session, pour une seule chose et tant que tu es administrateur. Elle n'est montrée qu'une fois, à sa création."
+no_keys = "Aucune clé pour l'instant."
+key_name = "À quoi elle sert"
+key_scope = "Ce qu'elle peut faire"
+key_scope_feedback = "Lire les retours des joueurs et y répondre"
+key_make = "Créer la clé"
+key_shown_once = "Voici la clé : copie-la maintenant, elle ne sera plus montrée. Garde-la comme un mot de passe."
 enrol_first = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur Mon compte."
 
 [web.reset]
@@ -401,6 +409,7 @@ not_linked = "Ce compte n'est pas relié à Strava."
 invalid_poster = "Une affiche est une image WebP en hauteur, de 400 à 5 000 pixels de large, dans l'une des langues du jeu."
 invalid_route = "Ce fichier n'est pas un parcours que le jeu sait lire."
 invalid_track = "Ce fichier n'est pas une trace GPX dont on peut faire un parcours (1 km au moins)."
+invalid_key = "Une clé d'API a besoin d'un nom et de ce qu'elle peut faire."
 too_many_proposals = "Tu as déjà cinq propositions en attente : attends qu'un administrateur les regarde."
 already_decided = "Cette proposition a déjà été traitée : recharge la page."
 update_required = "Il faut une version plus récente du jeu pour cela."
@@ -478,6 +487,8 @@ vault_locked = "Données chiffrées verrouillées par le nouveau mot de passe : 
 vault_unlocked = "Données chiffrées rouvertes"
 recovery_key_renewed = "Nouvelle clé de récupération"
 vault_deleted = "Données chiffrées effacées"
+api_key_created = "Clé d'API créée"
+api_key_revoked = "Clé d'API retirée"
 
 [js.account.by]
 owner = "par toi"
@@ -587,6 +598,11 @@ revoke_key = "Révoquer la clé"
 confirm_revoke_key = "Révoquer la clé de {name} ? Les jeux refuseront tout serveur qui la prouve, jusqu'à une nouvelle preuve."
 new_listing = "Nouvelle preuve…"
 paste_listing = "La ligne « listing: … » que rustine-server identity affiche sur le serveur de {name} :"
+key_made = "créée par {name} le {date}"
+key_used = "utilisée {date}"
+key_unused = "jamais utilisée"
+key_revoke = "Retirer"
+confirm_key_revoke = "Retirer la clé « {name} » ? Les outils qui s'en servent ne pourront plus rien faire."
 
 [js.admin.report]
 problem = "problème"
@@ -958,6 +974,17 @@ Si c'est toi qui l'as demandé, il n'y a rien à faire. Sinon, garde-la en ouvra
 
 Te connecter avec ton second facteur d'ici là la garde aussi."""
 
+[mail.api_key_created]
+subject = "{instance} : une clé d'API créée"
+body = """
+Bonjour {name},
+
+Une clé d'API vient d'être créée sur ton compte d'administrateur : « {device} ». Elle lit et répond aux retours des joueurs, tant que tu es administrateur.
+
+Si ce n'est pas toi, quelqu'un s'est connecté à ton compte : retire-la depuis la page d'administration, choisis un nouveau mot de passe et préviens les autres administrateurs.
+
+Tout ce qui arrive à ton compte est noté sur la page Mon compte : {account}"""
+
 [mail.passkey_added]
 subject = "{instance} : une clé de sécurité ajoutée"
 body = """
@@ -1113,3 +1140,6 @@ other = "heures en selle"
 [together.days]
 one = "plus d'un jour entier"
 other = "plus de {n} jours entiers"
+
+[js.admin.scope]
+feedback = "retours des joueurs"

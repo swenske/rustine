@@ -619,6 +619,20 @@ const MIGRATIONS: &[&str] = &[
         kept_at    INTEGER NOT NULL
     );
 ",
+    // The API keys administrators make for their tools
+    // (`rustine_net::keys`): kept as their SHA-256, what each may do, and
+    // whose they are (gone with them).
+    r"
+    CREATE TABLE api_keys (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name       TEXT NOT NULL,
+        key_hash   TEXT NOT NULL UNIQUE,
+        scope      TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        used_at    INTEGER
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3333,6 +3347,82 @@ pub fn create_session(
 
 /// The user behind a session token, if the session exists, has not
 /// expired, and the account may still log in.
+/// Keeps a new API key of `user_id`'s (its SHA-256): its number.
+pub fn create_api_key(
+    conn: &Connection,
+    user_id: i64,
+    name: &str,
+    key_hash: &str,
+    scope: rustine_net::keys::Scope,
+    now: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO api_keys (user_id, name, key_hash, scope, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![user_id, name, key_hash, scope.as_str(), now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// The API keys there are, the latest first.
+pub fn api_keys(conn: &Connection) -> Result<Vec<rustine_net::keys::ApiKey>> {
+    let mut query = conn.prepare(
+        "SELECT k.id, k.name, k.scope, u.username, k.created_at, k.used_at
+         FROM api_keys k JOIN users u ON u.id = k.user_id ORDER BY k.id DESC",
+    )?;
+    let rows = query.query_map([], |r| {
+        Ok(rustine_net::keys::ApiKey {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            scope: rustine_net::keys::Scope::from_text(&r.get::<_, String>(2)?),
+            owner: r.get(3)?,
+            created_at: r.get(4)?,
+            used_at: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whose key `id` is, if it is.
+pub fn api_key_owner(conn: &Connection, id: i64) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row("SELECT user_id FROM api_keys WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+pub fn delete_api_key(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.execute("DELETE FROM api_keys WHERE id = ?1", [id])? == 1)
+}
+
+/// The administrator an API key of `scope` stands for, while they are one
+/// and active; the key's use noted.
+pub fn api_key_admin(
+    conn: &Connection,
+    key_hash: &str,
+    scope: rustine_net::keys::Scope,
+    now: i64,
+) -> Result<Option<User>> {
+    let user = conn
+        .query_row(
+            &format!(
+                "SELECT {USER_COLUMNS} FROM api_keys k JOIN users u ON u.id = k.user_id
+                 WHERE k.key_hash = ?1 AND k.scope = ?2 AND u.is_admin AND u.state = 'active'"
+            ),
+            params![key_hash, scope.as_str()],
+            user_from,
+        )
+        .optional()?;
+    if user.is_some() {
+        conn.execute(
+            "UPDATE api_keys SET used_at = ?2 WHERE key_hash = ?1",
+            params![key_hash, now],
+        )?;
+    }
+    Ok(user)
+}
+
 pub fn session_user(conn: &Connection, token_hash: &str) -> Result<Option<User>> {
     Ok(conn
         .query_row(

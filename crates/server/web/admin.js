@@ -629,6 +629,51 @@ async function instances() {
   counted("directory", answer.body.filter((listing) => listing.state === "pending").length, true);
 }
 
+// The API keys administrators made for their tools: never the keys
+// themselves, which are shown once, when made.
+async function keys() {
+  const answer = await api("GET", "/admin/keys");
+  const section = document.getElementById("keys");
+  section.hidden = answer.status !== 200;
+  if (answer.status !== 200) return;
+  const list = document.getElementById("key-list");
+  list.replaceChildren();
+  for (const key of answer.body) {
+    const item = element("li");
+    const title = element("p", "who");
+    title.append(element("strong", null, key.name), ` · ${named("admin.scope.", key.scope)}`);
+    item.append(title);
+    const used = key.used_at ? t("admin.key_used", { date: moment(key.used_at) }) : t("admin.key_unused");
+    item.append(element("p", "meta", `${t("admin.key_made", { name: key.owner, date: when(key.created_at) })} · ${used}`));
+    item.append(buttons(button(t("admin.key_revoke"), "button quiet", key.name,
+      () => api("DELETE", `/admin/keys/${key.id}`), t("admin.confirm_key_revoke", { name: key.name }))));
+    list.append(lined(item));
+  }
+  document.getElementById("no-keys").hidden = answer.body.length > 0;
+  counted("keys", answer.body.length, false);
+}
+
+document.getElementById("key-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const error = form.querySelector(".error");
+  error.hidden = true;
+  const answer = await api("POST", "/admin/keys", {
+    name: form.elements.name.value,
+    scope: form.elements.scope.value,
+  });
+  if (answer.status !== 201) {
+    error.textContent = refusal(answer);
+    error.hidden = false;
+    return;
+  }
+  form.reset();
+  // Shown this once: copied by whoever made it.
+  document.getElementById("made-key-value").textContent = answer.body.api_key;
+  show("made-key");
+  await keys();
+});
+
 function person(user) {
   const item = element("li");
   const title = element("p", "who");
@@ -711,6 +756,7 @@ async function lists() {
   await proposals();
   await routes();
   await instances();
+  await keys();
   choose();
 }
 

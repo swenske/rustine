@@ -34,6 +34,19 @@ the server they chose, beyond telling them what happens to their account.
 - A stranger never learns whether an address has an account: the same
   answer either way, and a mail to the address's owner.
 
+## API keys
+
+- An administrator may make a key for a tool, on the admin page
+  (`rustine_net::keys`): 32 random bytes behind `rk_`, shown once, kept
+  as its SHA-256, sent as a bearer token. It does one kind of thing only
+  (`Scope::Feedback`: read the players' reports, their logs and pictures,
+  and answer them; never delete one), and stands for the administrator
+  who made it while they are one and their account is active: a key never
+  logs in, never makes a key, never reaches an account's pages.
+- Its making goes in its maker's security journal and is mailed to them;
+  any administrator may take a key back, and its maker's journal says so.
+  The page shows when each was last used, never the key.
+
 ## Passwords the server never sees
 
 Where a server says `sign_in` 2 (`rustine_net::proof`), the password does

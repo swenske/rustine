@@ -249,6 +249,14 @@ no_proposals = "No proposal."
 telemetry = "What the games tell"
 telemetry_intro = "What the players let their game tell, one computer at a time: its system, the equipment used, the play time and the settings. Only what each consented to; what they take back is erased."
 no_telemetry = "Nothing yet."
+keys = "API keys"
+keys_intro = "Keys for your tools: each acts on your behalf, without a session, for one thing only and as long as you are an administrator. It is shown once, when it is made."
+no_keys = "No key yet."
+key_name = "What it is for"
+key_scope = "What it may do"
+key_scope_feedback = "Read the players' reports and answer them"
+key_make = "Make the key"
+key_shown_once = "Here is the key: copy it now, it will not be shown again. Keep it as you would a password."
 enrol_first = "This server requires two-step verification: turn it on first on My account."
 
 [web.reset]
@@ -395,6 +403,7 @@ not_linked = "This account is not linked with Strava."
 invalid_poster = "A poster is an upright WebP picture, 400 to 5,000 pixels wide, in one of the game's languages."
 invalid_route = "This file is not a route the game can read."
 invalid_track = "This file is not a GPX track a route can be made of (1 km at least)."
+invalid_key = "An API key needs a name and what it may do."
 too_many_proposals = "You already have five proposals waiting: wait for an administrator to look at them."
 already_decided = "This proposal was already dealt with: reload the page."
 update_required = "This needs a newer version of the game."
@@ -472,6 +481,8 @@ vault_locked = "Encrypted data locked by the new password: the recovery key open
 vault_unlocked = "Encrypted data opened again"
 recovery_key_renewed = "New recovery key"
 vault_deleted = "Encrypted data erased"
+api_key_created = "API key made"
+api_key_revoked = "API key taken back"
 
 [js.account.by]
 owner = "by you"
@@ -581,6 +592,11 @@ revoke_key = "Revoke the key"
 confirm_revoke_key = "Revoke the key of {name}? Games will refuse any server proving it, until a new proof."
 new_listing = "New proof…"
 paste_listing = "The line “listing: …” that rustine-server identity prints on the server of {name}:"
+key_made = "made by {name} on {date}"
+key_used = "used {date}"
+key_unused = "never used"
+key_revoke = "Take back"
+confirm_key_revoke = "Take back the key “{name}”? The tools that use it will no longer be able to do anything."
 
 [js.admin.report]
 problem = "problem"
@@ -952,6 +968,17 @@ If you asked for it, there is nothing to do. If not, keep it by opening this lin
 
 Logging in with your second factor before then keeps it too."""
 
+[mail.api_key_created]
+subject = "{instance}: an API key made"
+body = """
+Hello {name},
+
+An API key was just made on your administrator's account: “{device}”. It reads and answers the players' reports, as long as you are an administrator.
+
+If it was not you, someone logged in to your account: take it back from the admin page, choose a new password and tell the other administrators.
+
+Everything that happens to your account is noted on the My account page: {account}"""
+
 [mail.passkey_added]
 subject = "{instance}: a security key added"
 body = """
@@ -1107,3 +1134,6 @@ other = "hours in the saddle"
 [together.days]
 one = "more than a whole day"
 other = "more than {n} whole days"
+
+[js.admin.scope]
+feedback = "players' reports"

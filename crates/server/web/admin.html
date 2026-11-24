@@ -57,6 +57,7 @@
         <a href="#routes">{{admin.routes}} <span class="count"></span></a>
         <a href="#directory">{{admin.directory}} <span class="count"></span></a>
         <a href="#telemetry">{{admin.telemetry}} <span class="count"></span></a>
+        <a href="#keys">{{admin.keys}} <span class="count"></span></a>
       </nav>
       <div class="panes">
         <section class="pane" id="requests">
@@ -117,6 +118,29 @@
           <p class="meta">{{admin.telemetry_intro}}</p>
           <p class="note" id="no-telemetry" hidden>{{admin.no_telemetry}}</p>
           <ul class="people rows" id="computers"></ul>
+        </section>
+
+        <section class="pane" id="keys" hidden>
+          <h2>{{admin.keys}}</h2>
+          <p class="meta">{{admin.keys_intro}}</p>
+          <p class="note" id="no-keys" hidden>{{admin.no_keys}}</p>
+          <ul class="people rows" id="key-list"></ul>
+          <form id="key-form">
+            <label>{{admin.key_name}}
+              <input name="name" type="text" maxlength="60" required>
+            </label>
+            <label>{{admin.key_scope}}
+              <select name="scope">
+                <option value="feedback">{{admin.key_scope_feedback}}</option>
+              </select>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button" type="submit">{{admin.key_make}}</button></p>
+          </form>
+          <div class="made-key" id="made-key" hidden>
+            <p class="note">{{admin.key_shown_once}}</p>
+            <p><code id="made-key-value"></code></p>
+          </div>
         </section>
       </div>
     </div>

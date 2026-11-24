@@ -18,6 +18,9 @@ mod fitness;
 mod fitness_flows;
 #[cfg(test)]
 mod flows;
+mod keys;
+#[cfg(test)]
+mod keys_flows;
 mod mfa;
 #[cfg(test)]
 mod mfa_flows;
@@ -246,6 +249,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/feedback/{id}/picture", get(feedback::picture))
         .route("/admin/feedback/{id}/answer", post(feedback::answer))
         .route("/admin/feedback/{id}/done", post(feedback::done))
+        .route("/admin/keys", get(keys::list).post(keys::create))
+        .route("/admin/keys/{id}", delete(keys::revoke))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))
         .route("/admin/users/{id}/approve", post(admin::approve))

@@ -441,6 +441,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   one the address names (a mail links to `/admin#feedback`); the way
   around the site shows an administrator logged in their page, which the
   server renders (`{{admin_hidden}}`).
+  `api/keys.rs` is the administrators' API keys (`rustine_net::keys`,
+  `docs/security.md`, "API keys"): made on the admin page for a tool,
+  shown once, kept hashed, each for one kind of thing (`Scope::Feedback`:
+  read and answer the reports, `extract::FeedbackReader`), worth what
+  their maker is.
   `api/feedback.rs` is what players tell the administrators
   (`rustine_net::feedback`): a problem their game met, a comment, or
   something wrong they saw on a route (from the photo mode: what they

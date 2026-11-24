@@ -505,6 +505,7 @@ impl Texts<'_> {
                 | EventKind::MfaResetKept
                 | EventKind::MfaResetDone
                 | EventKind::PasskeyAdded
+                | EventKind::ApiKeyCreated
                 | EventKind::RecoveryKeyRenewed
                 | EventKind::VaultDeleted
         );
