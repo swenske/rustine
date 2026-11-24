@@ -43,6 +43,7 @@ use rustine_game::gpu::{self, Cards};
 use rustine_game::hud::{Hud, Signs};
 use rustine_game::inspect::{Ask, Inspection, LONG_STEP_M, STEP_M};
 use rustine_game::lap_board::{LapBoard, laps_done};
+use rustine_game::menus::feedback::RouteReport;
 use rustine_game::menus::rides::GARMIN_IMPORT;
 use rustine_game::menus::routes::{Pick, sorted_by};
 use rustine_game::menus::settings::{Change, Tab};
@@ -72,6 +73,7 @@ use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{environment, i18n, logfile, reports, tr, velodrome};
+use rustine_net::feedback::MAX_PICTURE_BYTES;
 use rustine_net::social::MailChange;
 use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
@@ -252,6 +254,11 @@ pub struct RustineGame {
     photo_asks: Vec<PhotoAsk>,
     photo_note: Option<String>,
     shooting: Option<Shooting>,
+    /// The form that reports something wrong on the route, while it is
+    /// open: what is written in it; and whether its report went to the
+    /// menus to send (the form closes once it is sent).
+    photo_report: Option<String>,
+    photo_report_handed: bool,
     /// The route's world made again in another season, on its way.
     reseason: Option<Reseason>,
     /// The weather the photo mode holds.
@@ -281,7 +288,14 @@ pub struct RustineGame {
 struct Shooting {
     viewport: Gd<SubViewport>,
     frames: u32,
-    path: PathBuf,
+    shot: Shot,
+}
+
+/// What a picture is for: a file in the pictures' folder, or a report of
+/// something wrong on the route, which it goes with.
+enum Shot {
+    File(PathBuf),
+    Report(Box<rustine_net::feedback::NewReport>),
 }
 
 /// The route's world made again in another season: made ready on a
@@ -375,6 +389,8 @@ impl INode3D for RustineGame {
             photo_asks: Vec::new(),
             photo_note: None,
             shooting: None,
+            photo_report: None,
+            photo_report_handed: false,
             reseason: None,
             photo_weather: None,
             turning: false,
@@ -725,6 +741,8 @@ impl INode3D for RustineGame {
         {
             let once = !key.is_echo();
             let ask = match key.get_keycode() {
+                // Escape closes the report's form first.
+                Key::ESCAPE if once && self.photo_report.is_some() => Some(PhotoAsk::Report),
                 Key::P | Key::ESCAPE if once => Some(PhotoAsk::Toggle),
                 Key::H if once => Some(PhotoAsk::Hud),
                 Key::G if once => Some(PhotoAsk::Grid),
@@ -864,11 +882,16 @@ impl INode3D for RustineGame {
         self.menus.want_avatars(self.config.token.as_deref());
 
         // `--preview ride`: from the menu straight to the track, or to
-        // the route `--route` names, as if picked there.
+        // the route `--route` names, as if picked there (with `--inspect`,
+        // to look it over).
         #[cfg(debug_assertions)]
         if self.args.preview.as_deref() == Some("ride") && self.menus.screen == Screen::Menu {
             self.args.preview = None;
             match self.args.route.as_deref() {
+                Some(asked) if self.args.inspect => {
+                    let path = roads::named(asked, &self.found);
+                    self.apply(Action::Inspect(Some(path)));
+                }
                 Some(asked) => {
                     let path = roads::named(asked, &self.found);
                     self.apply(Action::Ride(Some(path)));
@@ -2896,7 +2919,12 @@ impl RustineGame {
         if self.turning && !keys.is_mouse_button_pressed(MouseButton::RIGHT) {
             self.turning = false;
         }
-        if let Some(photo) = &mut self.photo {
+        // The arrows held move the camera, unless they move in the words
+        // of a report.
+        let typing = self.photo_view.as_ref().is_some_and(PhotoView::typing);
+        if let Some(photo) = &mut self.photo
+            && !typing
+        {
             let on = |key: Key| f32::from(u8::from(keys.is_key_pressed(key)));
             let fast = if keys.is_key_pressed(Key::SHIFT) {
                 4.0
@@ -2928,7 +2956,18 @@ impl RustineGame {
                     self.enter_photo();
                 }
             }
-            PhotoAsk::Take => self.take_photo(),
+            PhotoAsk::Take => self.take_photo(None),
+            // The report's form: only where the server takes reports.
+            PhotoAsk::Report if self.menus.takes_route_reports() => {
+                self.photo_report = match self.photo_report {
+                    Some(_) => None,
+                    None => Some(String::new()),
+                };
+            }
+            PhotoAsk::ReportText(words) if self.menus.takes_route_reports() => {
+                self.photo_report = Some(words);
+            }
+            PhotoAsk::SendReport => self.send_report(),
             PhotoAsk::Folder => {
                 let dir = self.photos_dir();
                 if let Err(why) = std::fs::create_dir_all(&dir) {
@@ -2983,6 +3022,11 @@ impl RustineGame {
         self.photo = Some(Photo::from_view(eye, pivot, FOV_DEG));
         self.photo_weather = Some(self.weather.kind);
         self.photo_note = None;
+        // What a report sent before became is not this photo's to say.
+        self.photo_report = None;
+        if self.menus.feedback.route_report != RouteReport::Sending {
+            self.menus.feedback.route_report = RouteReport::Idle;
+        }
         let view = PhotoView::new();
         self.base_mut().add_child(&view.layer);
         self.photo_view = Some(view);
@@ -3005,6 +3049,7 @@ impl RustineGame {
         if let Some(light) = &mut self.light {
             light.unphoto();
         }
+        (self.photo_report, self.photo_report_handed) = (None, false);
         (self.session.stand, self.session.lean, self.session.heading) = self.rider_was;
         self.turning = false;
         self.since_painted = PAINT_EVERY_S;
@@ -3031,11 +3076,61 @@ impl RustineGame {
         base.join("Rustine")
     }
 
+    /// What the report's form says, sent: the picture as the camera sees
+    /// it, made a few frames later (`shooting_on`), with where it was
+    /// seen; or why not.
+    fn send_report(&mut self) {
+        let Some(words) = self.photo_report.clone() else {
+            return;
+        };
+        if self.shooting.is_some() || !self.menus.takes_route_reports() {
+            return;
+        }
+        if self.menus.feedback.route_report == RouteReport::Sending {
+            return;
+        }
+        let Some(photo) = &self.photo else {
+            return;
+        };
+        let route = self.course.as_ref().map(|course| course.route.clone());
+        // Where the camera is, as it is put (`photo_view`).
+        let eye = match route.as_deref() {
+            Some(route) => photo.eye_over(|x, z| route.grid.height(x, z)),
+            None => photo.eye_over(environment::height),
+        };
+        let name = route.as_ref().map_or_else(
+            || i18n::t("routes.velodrome").to_string(),
+            |route| route.name.clone(),
+        );
+        let seen = photo::Seen {
+            route: route.as_deref(),
+            name: &name,
+            road_m: self.session.road_m(),
+            eye,
+            target: photo.pivot,
+            focal_mm: photo.focal_mm,
+            hour: self.clock.hour,
+            weather: self.weather.kind,
+            season: self.clock.season,
+        };
+        let system = system(&self.gpu, self.args.low || self.config.low_graphics);
+        match photo::route_report(&words, &seen, system) {
+            Some(report) => {
+                info!("photo: a report of the route, at {:.0} m", seen.road_m);
+                self.menus.feedback.route_report = RouteReport::Idle;
+                self.take_photo(Some(report));
+            }
+            None => self.photo_note = Some(i18n::t("photo.report_empty").to_string()),
+        }
+    }
+
     /// The picture: the world as the camera sees it, rendered apart at
     /// the size asked (larger than the window), at its finest (every
     /// edge smoothed eight times, the finest shadows and details) and
-    /// nothing over it; saved a few frames later (`shooting_on`).
-    fn take_photo(&mut self) {
+    /// nothing over it; saved a few frames later (`shooting_on`). For a
+    /// report (`report`), as large as the window, some 1920 pixels across
+    /// at most, and sent with it.
+    fn take_photo(&mut self, report: Option<rustine_net::feedback::NewReport>) {
         if self.shooting.is_some() {
             return;
         }
@@ -3053,7 +3148,11 @@ impl RustineGame {
             .base()
             .get_window()
             .map_or(Vector2i::new(1600, 900), |window| window.get_size());
-        let (width, height) = photo.picture_size((window.x.max(1) as u32, window.y.max(1) as u32));
+        let window_px = (window.x.max(1) as u32, window.y.max(1) as u32);
+        let (width, height) = match report {
+            Some(_) => photo::report_size(window_px),
+            None => photo.picture_size(window_px),
+        };
         let mut viewport = SubViewport::new_alloc();
         viewport.set_size(Vector2i::new(width as i32, height as i32));
         viewport.set_world_3d(&world);
@@ -3092,19 +3191,29 @@ impl RustineGame {
         self.base_mut().add_child(&viewport);
         lens.make_current();
         RenderingServer::singleton().directional_shadow_atlas_set_size(8192, true);
-        let route = self.course.as_ref().map_or_else(
-            || i18n::t("routes.velodrome").to_string(),
-            |course| course.route.name.clone(),
-        );
-        let path = self
-            .photos_dir()
-            .join(photo::file_name(&route, rustine_game::clock::now()));
-        info!("photo: {width} x {height}, to {}", path.display());
-        self.photo_note = Some(i18n::t("photo.taking").to_string());
+        let shot = match report {
+            Some(report) => {
+                info!("photo: {width} x {height}, for a report");
+                self.photo_note = Some(i18n::t("photo.report_sending").to_string());
+                Shot::Report(Box::new(report))
+            }
+            None => {
+                let route = self.course.as_ref().map_or_else(
+                    || i18n::t("routes.velodrome").to_string(),
+                    |course| course.route.name.clone(),
+                );
+                let path = self
+                    .photos_dir()
+                    .join(photo::file_name(&route, rustine_game::clock::now()));
+                info!("photo: {width} x {height}, to {}", path.display());
+                self.photo_note = Some(i18n::t("photo.taking").to_string());
+                Shot::File(path)
+            }
+        };
         self.shooting = Some(Shooting {
             viewport,
             frames: 6,
-            path,
+            shot,
         });
     }
 
@@ -3125,20 +3234,47 @@ impl RustineGame {
         let image = viewport
             .get_texture()
             .and_then(|texture| texture.get_image());
-        if let Some(dir) = shot.path.parent()
-            && let Err(why) = std::fs::create_dir_all(dir)
-        {
-            warn!("{}: {why}", dir.display());
+        match shot.shot {
+            Shot::File(path) => {
+                if let Some(dir) = path.parent()
+                    && let Err(why) = std::fs::create_dir_all(dir)
+                {
+                    warn!("{}: {why}", dir.display());
+                }
+                let said = match image {
+                    Some(image) => match image.save_png(&path.to_string_lossy().to_string()) {
+                        Error::OK => tr!("photo.saved", path = path.display().to_string()),
+                        error => tr!("photo.failed", why = format!("{error:?}")),
+                    },
+                    None => tr!("photo.failed", why = "-"),
+                };
+                info!("photo: {said}");
+                self.photo_note = Some(said);
+            }
+            // A JPEG, under what a server takes: the menus send it.
+            Shot::Report(report) => {
+                let jpeg = image.map(|image| {
+                    let at = |quality: f32| image.save_jpg_to_buffer_ex().quality(quality).done();
+                    let mut bytes = at(photo::REPORT_QUALITY);
+                    if bytes.len() > MAX_PICTURE_BYTES * 9 / 10 {
+                        bytes = at(photo::REPORT_QUALITY_LOW);
+                    }
+                    bytes.to_vec()
+                });
+                match jpeg {
+                    Some(jpeg) if !jpeg.is_empty() && jpeg.len() <= MAX_PICTURE_BYTES => {
+                        info!("photo: the report's picture, {} bytes", jpeg.len());
+                        self.photo_note = None;
+                        self.photo_report_handed = true;
+                        self.menus
+                            .send_route_report(self.config.token.clone(), *report, jpeg);
+                    }
+                    _ => {
+                        self.photo_note = Some(tr!("photo.report_failed", why = "JPEG"));
+                    }
+                }
+            }
         }
-        let said = match image {
-            Some(image) => match image.save_png(&shot.path.to_string_lossy().to_string()) {
-                Error::OK => tr!("photo.saved", path = shot.path.display().to_string()),
-                error => tr!("photo.failed", why = format!("{error:?}")),
-            },
-            None => tr!("photo.failed", why = "-"),
-        };
-        info!("photo: {said}");
-        self.photo_note = Some(said);
         viewport.queue_free();
         let fine = self.make_picture().fine_shadows;
         RenderingServer::singleton()
@@ -3237,12 +3373,30 @@ impl RustineGame {
             .base()
             .get_window()
             .map_or(Vector2i::new(1600, 900), |window| window.get_size());
-        let note = match &self.reseason {
-            Some(re) => Some(tr!(
+        // A report handed to the menus: once sent, its form closes; what
+        // became of it is said.
+        let report = self.menus.feedback.route_report.clone();
+        if self.photo_report_handed && report != RouteReport::Sending {
+            self.photo_report_handed = false;
+            if report == RouteReport::Sent {
+                self.photo_report = None;
+            }
+        }
+        let note = match (&self.reseason, &report) {
+            (Some(re), _) => Some(tr!(
                 "photo.preparing",
                 pct = format!("{:.0}", re.share * 100.0)
             )),
-            None => self.photo_note.clone(),
+            (None, RouteReport::Sending) => Some(i18n::t("photo.report_sending").to_string()),
+            (None, RouteReport::Sent) => Some(i18n::t("photo.report_sent").to_string()),
+            (None, RouteReport::Failed(why)) => Some(tr!("photo.report_failed", why = why.clone())),
+            (None, RouteReport::Idle) => self.photo_note.clone(),
+        };
+        let can_report = self.menus.takes_route_reports() && self.config.token.is_some();
+        let place = if can_report && self.photo_report.is_some() {
+            self.report_place()
+        } else {
+            String::new()
         };
         let scene = Scene {
             hour: self.clock.hour,
@@ -3250,9 +3404,36 @@ impl RustineGame {
             season: self.clock.season,
             window: (window.x.max(1) as u32, window.y.max(1) as u32),
             note,
+            can_report,
+            report: self.photo_report.clone(),
+            place,
+            sending: report == RouteReport::Sending || self.shooting.is_some(),
         };
         if let (Some(photo), Some(view)) = (&self.photo, &mut self.photo_view) {
             view.show(photo, &scene);
+        }
+    }
+
+    /// Where a report would say it was seen, in the player's words: how
+    /// far along the route, and where on Earth.
+    fn report_place(&self) -> String {
+        let route = self.course.as_ref().map(|course| &course.route);
+        let road_m = self.session.road_m();
+        let road_m = match route {
+            Some(route) if route.closed && route.length > 0.0 => {
+                road_m.rem_euclid(f64::from(route.length))
+            }
+            _ => road_m,
+        };
+        let km = i18n::number(road_m / 1000.0, 2);
+        match route.and_then(|route| route.position(road_m)) {
+            Some((lat, lon)) => tr!(
+                "photo.report_place_geo",
+                km = km,
+                lat = i18n::number(lat, 5),
+                lon = i18n::number(lon, 5)
+            ),
+            None => tr!("photo.report_place", km = km),
         }
     }
 

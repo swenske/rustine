@@ -11,7 +11,7 @@ use rustine_net::api::{
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
 use rustine_net::directory::{self, Instance};
-use rustine_net::feedback::NewReport;
+use rustine_net::feedback::{NewReport, Sent, picture_type};
 use rustine_net::fitness::{Decline, Fitness, SetFitness};
 use rustine_net::identity::{InstanceProof, SignedDirectory};
 use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
@@ -584,6 +584,41 @@ impl Client {
             .header("Content-Type", "application/json")
             .header("Accept-Language", language().code())
             .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Self::answer::<serde::de::IgnoredAny>(resp).map(|_| ())
+        }
+    }
+
+    /// Tells the administrators of the server what the player saw wrong
+    /// on a route, then sends the picture they saw it in
+    /// (`rustine_net::feedback::Sent` says which report it goes to).
+    pub fn report_route(
+        &self,
+        token: &str,
+        report: &NewReport,
+        picture: &[u8],
+    ) -> Result<(), ApiError> {
+        let json = serde_json::to_string(report).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .post(&self.url("/feedback"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        let sent: Sent = Self::answer(resp)?;
+        let media_type = picture_type(picture).unwrap_or("application/octet-stream");
+        let resp = self
+            .agent
+            .put(&self.url(&format!("/feedback/{}/picture", sent.id)))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", media_type)
+            .header("Accept-Language", language().code())
+            .send(picture)
             .map_err(|e| ApiError::Network(e.to_string()))?;
         if resp.status().is_success() {
             Ok(())

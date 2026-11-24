@@ -91,7 +91,9 @@ pub struct Args {
     /// while the route gets ready.
     #[arg(long, hide = true)]
     pub warm_up: Option<u32>,
-    /// With --demo and --route: look the route over rather than ride it.
+    /// With --demo and --route: look the route over rather than ride it
+    /// (and in a debug build, with `--preview ride` and `--route`, on a
+    /// server: the photo mode reports to it).
     #[arg(long, hide = true)]
     pub inspect: bool,
     /// With --demo and --route: these pacers ride along, their power a

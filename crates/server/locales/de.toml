@@ -165,7 +165,10 @@ propose_note = "Ein Wort für die Administratoren (optional)"
 propose_warning = "Veröffentlicht wird die Strecke allen Mitgliedern angeboten, mit deinem Namen, und zeigt, wo deine Aufzeichnung entlangführt: Sende keine Aufzeichnung, die bei dir zu Hause beginnt."
 proposed = "Aufzeichnung gesendet: Die Administratoren sehen sie sich an."
 propose = "Aufzeichnung senden"
-my_proposals = "Meine Vorschläge"
+menu_reports = "Meine Meldungen"
+reports_heading = "Meine Meldungen"
+reports_intro = "Was du den Administratoren gemeldet hast (Probleme des Spiels, deine Kommentare, was auf einer Strecke nicht stimmt) und die Aufzeichnungen, die du vorgeschlagen hast: wie es um jede steht und was sie dir geantwortet haben. Du wirst auch per E-Mail informiert."
+no_reports = "Noch nichts."
 security_heading = "Sicherheitsaktivität"
 security_intro = "Was deinem Konto im letzten Jahr Wichtiges geschehen ist: wer es getan hat, wann und von welcher Adresse. Wenn etwas nicht von dir kam, ändere dein Passwort und sag den Administratoren des Servers Bescheid."
 no_events = "Bisher nichts."
@@ -238,7 +241,7 @@ route_send = "Hinzufügen oder ersetzen"
 posters_file = "Plakate mehrerer Strecken auf einmal (WebP, jedes nach seiner Strecke und Sprache benannt: „Chaussée Jules-César.fr.webp“, .en oder .de)"
 posters_send = "Plakate senden"
 feedback = "Rückmeldungen der Spieler"
-feedback_intro = "Die Probleme, auf die das Spiel der Spieler gestoßen ist, mit ihrer Zustimmung gesendet, und ihre Kommentare. Du wirst über jede per E-Mail informiert."
+feedback_intro = "Die Probleme, auf die das Spiel der Spieler gestoßen ist, mit ihrer Zustimmung gesendet, ihre Kommentare und was sie auf einer Strecke falsch gesehen haben, mit Foto und Ort. Du wirst über jede per E-Mail informiert. Sag, wie es um jede steht, mit einem Wort, wenn du willst: Der Spieler wird per E-Mail informiert und liest es in seinem Konto nach."
 no_feedback = "Noch keine Rückmeldung."
 proposals = "Vorgeschlagene Strecken"
 proposals_intro = "Die GPX-Aufzeichnungen, die Mitglieder vorschlagen. Lade eine herunter, mache mit dem Importer ihre Strecke, und veröffentliche diese Datei dann hier: Die Strecke sagt, wessen Aufzeichnung es ist. Oder lehne sie ab, mit einem Wort, wenn du willst. Das Mitglied wird per E-Mail informiert, und die Aufzeichnung wird gelöscht."
@@ -334,8 +337,8 @@ rides_strava = "Wenn du dein Strava-Konto verknüpfst, sofern dieser Server es a
 rides_routes = "Die Strecken, die die Administratoren hinzufügen, werden allen Mitgliedern angeboten, deren Spiel sie herunterlädt. Eine Strecke aus der Aufzeichnung einer Person zeigt allen, wo sie entlangführt: Ein Administrator fügt eine solche nur mit dem Einverständnis dieser Person hinzu."
 rides_proposals = "Wenn du eine Aufzeichnung für eine Strecke vorschlägst, behält der Server ihre Datei (wo sie entlangführt, mit ihren Uhrzeiten, falls sie welche hat), bis ein Administrator entscheidet, und löscht sie dann. Veröffentlicht wird die daraus gemachte Strecke allen Mitgliedern mit deinem Namen angeboten; das Löschen deines Kontos entfernt deinen Namen, nicht die Strecke: Bitte die Administratoren, sie zu entfernen."
 feedback = "Was du meldest"
-feedback_what = "Wenn dein Spiel auf ein Problem stößt, bietet es an, den Administratoren dieses Servers einen Bericht zu senden, und sendet ihn nur, wenn du es sagst: was schiefging, die Version des Spiels, dein System und was das Bild zeichnet, die Strecke, auf der du warst, und das Ende des Spielprotokolls (was es getan hat, ohne den Namen deines persönlichen Ordners). Du siehst all das, bevor du es sendest. Ein Kommentar aus dem Menü geht mit der Version des Spiels und deinem System, und das Protokoll nur, wenn du das Kästchen ankreuzt."
-feedback_who = "Nur die Administratoren lesen sie. Sie bleiben, bis ein Administrator sie löscht oder bis du dein Konto löschst."
+feedback_what = "Wenn dein Spiel auf ein Problem stößt, bietet es an, den Administratoren dieses Servers einen Bericht zu senden, und sendet ihn nur, wenn du es sagst: was schiefging, die Version des Spiels, dein System und was das Bild zeichnet, die Strecke, auf der du warst, und das Ende des Spielprotokolls (was es getan hat, ohne den Namen deines persönlichen Ordners). Du siehst all das, bevor du es sendest. Ein Kommentar aus dem Menü geht mit der Version des Spiels und deinem System, und das Protokoll nur, wenn du das Kästchen ankreuzt. Was du aus dem Fotomodus zu einer Strecke meldest, geht mit dem, was du geschrieben hast (das ist nötig), dem Foto, wie du es siehst (ohne das Bedienfeld), der Strecke und der Entfernung von ihrem Start, den Koordinaten deines Fahrers, der Kamera und dessen, worauf sie blickt, der Position der Kamera und ihrem Objektiv, der Uhrzeit, dem Wetter und der Jahreszeit des Spiels, seiner Version und deinem System."
+feedback_who = "Nur die Administratoren lesen sie. Sie können sagen, wie es um jede steht, und dir antworten: Du liest es unter Mein Konto, mit deinen Streckenvorschlägen, und wirst per E-Mail informiert. Sie bleiben, bis ein Administrator sie löscht oder bis du dein Konto löschst."
 telemetry = "Was dein Spiel mitteilt, wenn du willst"
 telemetry_what = "In den Einstellungen des Spiels (Datenschutz) oder beim Anfragen deines Kontos kannst du das Spiel den Administratoren dieses Servers mitteilen lassen, jedes für sich: deine Geräte (Name, Hersteller, Modell und Firmware-Versionen deines Rollentrainers, Herzfrequenzmessers und deiner Controller, nie ihre Seriennummer), deine Spielzeit (in den Menüs und beim Fahren, die Zahl der Fahrten) und die genutzten Einstellungen, deinen Computer (sein System und dessen Version, Prozessor, Arbeitsspeicher, Grafikkarte, Bildschirm, die Bilder pro Sekunde beim Fahren, den Bluetooth-Adapter). Nichts wird mitgeteilt, solange du es nicht angekreuzt hast. Jeder Computer wird mit einer Zahl bezeichnet, die das Spiel zufällig zieht, nichts von der Maschine."
 telemetry_who = "Nur die Administratoren sehen sie. Der Server behält den letzten Stand jeder Sache und die zusammengezählte Spielzeit; was du abwählst, wird sofort gelöscht, wie alles andere, wenn du dein Konto löschst."
@@ -413,6 +416,10 @@ confirm_delete = "Dein Konto endgültig löschen?"
 proposal_km = "{km} km"
 proposal_route = "Strecke „{name}“"
 propose_choose = "Wähle zuerst eine GPX-Aufzeichnung."
+report_route = "Strecke „{name}“"
+report_km = "km {km}"
+report_answer = "Antwort der Administratoren am {date}:"
+report_picture = "Das gesendete Foto"
 by_administrator = "durch den Administrator {name}"
 event_from = "von {ip}"
 mfa_required_now = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie, um dein Konto zu nutzen."
@@ -477,6 +484,19 @@ waiting = "wartet"
 published = "veröffentlicht"
 declined = "abgelehnt"
 
+[js.account.report]
+problem = "Problem des Spiels"
+comment = "Kommentar"
+route = "Problem auf einer Strecke"
+proposal = "Streckenvorschlag"
+unknown = "Meldung"
+
+[js.account.status]
+received = "erhalten"
+in_progress = "in Arbeit"
+done = "erledigt"
+declined = "nicht übernommen"
+
 [js.admin]
 remove_avatar = "Bild entfernen"
 confirm_remove_avatar = "Das Profilbild von {name} entfernen?"
@@ -521,12 +541,23 @@ poster_send = "Plakat senden"
 poster_choose = "Wähle zuerst ein WebP-Bild."
 poster_remove = "Plakat {lang} entfernen"
 confirm_poster_remove = "Das Plakat {lang} von „{name}“ entfernen?"
-report_done = "erledigt"
 report_version = "Version {version}"
 report_route = "Strecke „{name}“"
 report_details = "Was passiert ist"
 report_log = "Ende des Spielprotokolls:"
-report_mark_done = "Als erledigt markieren"
+report_status = "Stand"
+report_answer = "Ein Wort für den Spieler (freiwillig)"
+report_send = "Speichern und den Spieler informieren"
+report_answered = "Beantwortet am {date}:"
+report_km = "km {km}"
+report_map = "Auf der Karte ansehen"
+report_rider = "Fahrer"
+report_camera = "Kamera"
+report_looked_at = "Blickpunkt"
+report_lens = "Objektiv {mm} mm, um {hour} · {weather} · {season}"
+report_frame = "Im Bezugssystem der Strecke: Kamera {eye}, Blickpunkt {target}"
+report_picture = "Das Foto von {name}"
+report_no_picture = "Das Foto ist nicht angekommen."
 confirm_report_delete = "Diese Rückmeldung löschen?"
 proposal_facts = "{km} km · {points} Punkte"
 proposal_route = "Strecke „{name}“"
@@ -554,6 +585,27 @@ paste_listing = "Die Zeile „listing: …“, die rustine-server identity auf d
 [js.admin.report]
 problem = "Problem"
 comment = "Kommentar"
+route = "Problem auf einer Strecke"
+
+[js.admin.status]
+received = "erhalten"
+in_progress = "in Arbeit"
+done = "erledigt"
+declined = "nicht übernommen"
+
+[js.admin.weather]
+fine = "schön"
+hazy = "dunstig"
+overcast = "bedeckt"
+fog = "Nebel"
+rain = "Regen"
+snow = "Schnee"
+
+[js.admin.season]
+spring = "Frühling"
+summer = "Sommer"
+autumn = "Herbst"
+winter = "Winter"
 
 [js.admin.state]
 unverified = "Adresse zu bestätigen"
@@ -971,6 +1023,31 @@ Hallo,
 {text}
 
 Zum Lesen aller Rückmeldungen: {link}"""
+
+[mail.route_report]
+subject = "{instance}: {username} meldet ein Problem auf „{route}“"
+body = """
+Hallo,
+
+„{username}“ hat auf der Strecke „{route}“ bei km {km} etwas gesehen, das nicht stimmt:
+
+{text}
+
+Um das Foto und den Ort zu sehen und zu antworten: {link}"""
+
+[mail.report_answered]
+subject = "{instance}: Antwort auf deine Meldung"
+body = """
+Hallo {name},
+
+Die Administratoren von „{instance}“ haben sich deine Meldung „{report}“ angesehen: {state}.{answer}
+
+Alle deine Meldungen und wie es um sie steht: {link}"""
+answer = "Ihr Wort: {text}"
+received = "sie haben sie erhalten"
+in_progress = "sie kümmern sich darum"
+done = "es ist erledigt"
+declined = "sie wird nicht übernommen"
 
 [mail.proposal]
 subject = "{instance}: {username} schlägt eine Strecke vor"

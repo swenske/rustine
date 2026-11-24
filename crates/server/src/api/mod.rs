@@ -230,11 +230,21 @@ pub fn router() -> Router<AppState> {
             "/feedback",
             post(feedback::send).layer(DefaultBodyLimit::max(feedback::MAX_BODY_BYTES)),
         )
+        // A report of a route sends its picture apart.
+        .route(
+            "/feedback/{id}/picture",
+            put(feedback::put_picture)
+                .layer(DefaultBodyLimit::max(feedback::MAX_PICTURE_BODY_BYTES)),
+        )
+        .route("/me/feedback", get(feedback::mine))
+        .route("/me/feedback/{id}/picture", get(feedback::my_picture))
         .route("/admin/feedback", get(feedback::list))
         .route(
             "/admin/feedback/{id}",
             get(feedback::one).delete(feedback::remove),
         )
+        .route("/admin/feedback/{id}/picture", get(feedback::picture))
+        .route("/admin/feedback/{id}/answer", post(feedback::answer))
         .route("/admin/feedback/{id}/done", post(feedback::done))
         .route("/admin/users", get(admin::list))
         .route("/admin/users/{id}", delete(admin::delete))

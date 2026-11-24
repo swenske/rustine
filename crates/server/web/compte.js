@@ -1,6 +1,7 @@
 // "Mon compte": logging in, then changing one's password or address,
-// proposing a track for a route, reading what happened to the account,
-// or deleting it.
+// proposing a track for a route, reading again what one reported and
+// proposed and what the administrators answered, reading what happened
+// to the account, or deleting it.
 "use strict";
 
 const section = (id) => document.getElementById(id);
@@ -27,7 +28,7 @@ async function start() {
   section("address").textContent = me.body.email || t("account.no_email");
   show("account");
   opened(true);
-  await Promise.all([proposals(), events(), mfa()]);
+  await Promise.all([proposals(), reports(), events(), mfa()]);
   choose();
 }
 
@@ -253,32 +254,102 @@ function who(event) {
   return t(by);
 }
 
-// The tracks this member proposed, where the server takes some.
-async function proposals() {
-  const server = await api("GET", "/server");
-  const open = server.status === 200 && server.body.proposals;
-  section("proposals").hidden = !open;
-  if (!open) return;
-  const answer = await api("GET", "/routes/proposals/mine");
-  const list = section("my-proposals");
-  list.replaceChildren();
-  for (const proposal of answer.status === 200 ? answer.body : []) {
-    const item = element("li");
-    item.append(element("p", "who", proposal.name));
-    const km = (proposal.length_m / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
-    // Where it stands, in the reader's words.
-    const state = "account.proposal." + proposal.state;
-    const facts = [
-      new Date(proposal.created_at * 1000).toLocaleDateString(LOCALE, { dateStyle: "medium" }),
-      t("account.proposal_km", { km }),
-      t(state),
-    ];
-    if (proposal.route) facts.push(t("account.proposal_route", { name: proposal.route }));
-    item.append(element("p", "meta", facts.join(" · ")));
-    if (proposal.answer) item.append(element("p", "message", proposal.answer));
-    list.append(lined(item));
+// What this server does, once asked.
+let serving = null;
+async function server() {
+  if (!serving) {
+    const answer = await api("GET", "/server");
+    serving = answer.status === 200 ? answer.body : {};
   }
-  section("my-proposals-heading").hidden = list.children.length === 0;
+  return serving;
+}
+
+// Proposing a track, where the server takes some.
+async function proposals() {
+  section("proposals").hidden = !(await server()).proposals;
+}
+
+// A word of the server's (a kind, a state) in the reader's words, or as
+// the server names it when this page does not know it yet.
+const said = (prefix, word) =>
+  (window.RUSTINE_TEXTS || {})[prefix + word] !== undefined ? t(prefix + word) : word;
+
+// What this member told the administrators and the tracks they proposed,
+// the latest first: where each stands, and what the administrators
+// answered.
+async function reports() {
+  const info = await server();
+  const open = Boolean(info.feedback || info.proposals);
+  section("reports").hidden = !open;
+  if (!open) return;
+  const [told, proposed] = await Promise.all([
+    info.feedback ? api("GET", "/me/feedback") : null,
+    info.proposals ? api("GET", "/routes/proposals/mine") : null,
+  ]);
+  const items = [];
+  for (const report of told && told.status === 200 ? told.body : []) {
+    items.push({ at: report.created_at, node: reported(report) });
+  }
+  for (const proposal of proposed && proposed.status === 200 ? proposed.body : []) {
+    items.push({ at: proposal.created_at, node: proposalItem(proposal) });
+  }
+  items.sort((a, b) => b.at - a.at);
+  const list = section("my-reports");
+  list.replaceChildren(...items.map((item) => lined(item.node)));
+  section("no-reports").hidden = items.length > 0;
+}
+
+// A report: what it was, when and where it stands, what was written, its
+// picture, and the administrators' answer.
+function reported(report) {
+  const item = element("li");
+  const title = element("p", "who", said("account.report.", report.kind));
+  item.append(title);
+  const facts = [day(report.created_at), said("account.status.", report.status)];
+  if (report.route) facts.push(t("account.report_route", { name: report.route }));
+  if (report.road_m !== undefined && report.road_m !== null) {
+    const km = (report.road_m / 1000).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    facts.push(t("account.report_km", { km }));
+  }
+  item.append(element("p", "meta", facts.join(" · ")));
+  if (report.text) item.append(element("p", "message", report.text));
+  if (report.has_picture) {
+    const address = `/api/v1/me/feedback/${report.id}/picture`;
+    const link = element("a", "report-picture");
+    link.href = address;
+    link.target = "_blank";
+    link.rel = "noopener";
+    const picture = element("img");
+    picture.src = address;
+    picture.alt = t("account.report_picture");
+    picture.loading = "lazy";
+    link.append(picture);
+    item.append(link);
+  }
+  if (report.answer) item.append(answered(report.answer, report.answered_at));
+  return item;
+}
+
+// What the administrators answered, and when.
+function answered(text, at) {
+  const box = element("div", "answer");
+  if (at) box.append(element("p", "meta", t("account.report_answer", { date: day(at) })));
+  box.append(element("p", "message", text));
+  return box;
+}
+
+// A track proposed: its name, when, how long, where it stands, and the
+// administrators' word.
+function proposalItem(proposal) {
+  const item = element("li");
+  item.append(element("p", "who", `${t("account.report.proposal")} · ${proposal.name}`));
+  const km = (proposal.length_m / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
+  const facts = [day(proposal.created_at), said("account.proposal.", proposal.state), t("account.proposal_km", { km })];
+  if (proposal.route) facts.push(t("account.proposal_route", { name: proposal.route }));
+  item.append(element("p", "meta", facts.join(" · ")));
+  if (proposal.note) item.append(element("p", "message", proposal.note));
+  if (proposal.answer) item.append(answered(proposal.answer, proposal.decided_at));
+  return item;
 }
 
 // A track chosen: the name it gives itself, as the route's, unless one
@@ -342,7 +413,7 @@ accountForm("proposal", async (form) => {
     gpx: await file.text(),
   });
   if (answer.status !== 201) return refusal(answer);
-  await proposals();
+  await reports();
   return null;
 });
 

@@ -63,9 +63,106 @@ function moment(seconds) {
   return new Date(seconds * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 }
 
-// What the players told the administrators: the problems their games met
-// and their comments, the latest first; a problem's stack and the game's
-// log are fetched when asked for.
+// A place on Earth, as a link to the map there.
+function onTheMap(label, [lat, lon]) {
+  const where = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  const link = element("a", null, `${label} ${where}`);
+  link.href = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lon.toFixed(6)}#map=18/${lat.toFixed(6)}/${lon.toFixed(6)}`;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.title = t("admin.report_map");
+  return link;
+}
+
+// Where a report of a route was seen: how far along it, on the map, and
+// what the camera saw it through.
+function place(report) {
+  const box = element("div", "report-place");
+  const where = element("p", "meta");
+  const km = (report.place.road_m / 1000).toLocaleString(LOCALE, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  where.append(t("admin.report_km", { km }));
+  for (const [label, at] of [
+    [t("admin.report_rider"), report.place.rider],
+    [t("admin.report_camera"), report.place.camera],
+    [t("admin.report_looked_at"), report.place.looked_at],
+  ]) {
+    if (at) where.append(" · ", onTheMap(label, at));
+  }
+  box.append(where);
+  const hours = Math.floor(report.place.hour);
+  const minutes = Math.round((report.place.hour - hours) * 60);
+  const lens = t("admin.report_lens", {
+    mm: Math.round(report.place.focal_mm),
+    hour: `${hours}:${String(minutes).padStart(2, "0")}`,
+    weather: named("admin.weather.", report.place.weather || "-"),
+    season: named("admin.season.", report.place.season || "-"),
+  });
+  box.append(element("p", "meta", lens));
+  const xyz = (v) => v.map((n) => n.toFixed(1)).join(", ");
+  box.append(element("p", "meta", t("admin.report_frame", { eye: xyz(report.place.eye), target: xyz(report.place.target) })));
+  return box;
+}
+
+// A report's picture, opened whole in a tab of its own.
+function reportPicture(report) {
+  const address = `/api/v1/admin/feedback/${report.id}/picture`;
+  const link = element("a", "report-picture");
+  link.href = address;
+  link.target = "_blank";
+  link.rel = "noopener";
+  const picture = element("img");
+  picture.src = address;
+  picture.alt = t("admin.report_picture", { name: report.from.display_name });
+  picture.loading = "lazy";
+  link.append(picture);
+  return link;
+}
+
+// Where a report stands and a word for its sender: saved, its sender is
+// told by mail.
+function answerForm(report) {
+  const form = element("form", "answer-form");
+  const status = element("select");
+  status.name = "status";
+  status.setAttribute("aria-label", t("admin.report_status"));
+  for (const code of ["received", "in_progress", "done", "declined"]) {
+    const option = element("option", null, t(`admin.status.${code}`));
+    option.value = code;
+    option.selected = code === report.status;
+    status.append(option);
+  }
+  const words = element("textarea");
+  words.name = "answer";
+  words.rows = 2;
+  words.maxLength = 4000;
+  words.value = report.answer || "";
+  words.setAttribute("aria-label", t("admin.report_answer"));
+  words.placeholder = t("admin.report_answer");
+  const send = element("button", "button quiet", t("admin.report_send"));
+  send.type = "submit";
+  form.append(status, words, send);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    send.disabled = true;
+    hide("problem");
+    const answer = await api("POST", `/admin/feedback/${report.id}/answer`, {
+      status: status.value,
+      answer: words.value,
+    });
+    if (answer.status >= 400) {
+      const problem = document.getElementById("problem");
+      problem.textContent = t("admin.problem", { name: report.from.username, problem: refusal(answer) });
+      show("problem");
+    }
+    await lists();
+  });
+  return form;
+}
+
+// What the players told the administrators: the problems their games met,
+// their comments, and what they saw wrong on a route, the latest first;
+// where each stands, and what was answered; a problem's stack and the
+// game's log are fetched when asked for.
 async function feedback() {
   const answer = await api("GET", "/admin/feedback");
   const list = document.getElementById("reports");
@@ -77,14 +174,23 @@ async function feedback() {
     title.append(
       element("strong", null, report.from.display_name),
       ` (${report.from.username}) · ${named("admin.report.", report.kind)}`,
+      ` · ${named("admin.status.", report.status || (report.done ? "done" : "received"))}`,
     );
-    if (report.done) title.append(` · ${t("admin.report_done")}`);
     item.append(title);
     const facts = [moment(report.created_at), t("admin.report_version", { version: report.version })];
     if (report.system) facts.push(report.system);
     if (report.route) facts.push(t("admin.report_route", { name: report.route }));
     item.append(element("p", "meta", facts.join(" · ")));
     if (report.text) item.append(element("p", "message", report.text));
+    if (report.place) item.append(place(report));
+    if (report.has_picture) item.append(reportPicture(report));
+    else if (report.kind === "route") item.append(element("p", "meta", t("admin.report_no_picture")));
+    if (report.answer) {
+      const said = element("div", "answer");
+      if (report.answered_at) said.append(element("p", "meta", t("admin.report_answered", { date: moment(report.answered_at) })));
+      said.append(element("p", "message", report.answer));
+      item.append(said);
+    }
     if (report.problem || report.has_log) {
       const details = element("details");
       details.append(element("summary", null, t("admin.report_details")));
@@ -103,14 +209,9 @@ async function feedback() {
       item.append(details);
     }
     const name = report.from.username;
-    const row = [];
-    if (!report.done) {
-      row.push(button(t("admin.report_mark_done"), "button quiet", name,
-        () => api("POST", `/admin/feedback/${report.id}/done`)));
-    }
-    row.push(button(t("admin.delete"), "button quiet", name,
-      () => api("DELETE", `/admin/feedback/${report.id}`), t("admin.confirm_report_delete")));
-    item.append(buttons(...row));
+    item.append(answerForm(report));
+    item.append(buttons(button(t("admin.delete"), "button quiet", name,
+      () => api("DELETE", `/admin/feedback/${report.id}`), t("admin.confirm_report_delete"))));
     list.append(lined(item));
   }
   document.getElementById("no-feedback").hidden = list.children.length > 0;

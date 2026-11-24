@@ -836,6 +836,61 @@ html:has(.lightbox[open]) {
   font-size: 14px;
 }
 
+/* A report of a route: its picture, as wide as the line allows, opened
+   whole in a tab of its own; the administrators' answer set apart, and
+   the form that gives it. */
+.report-picture {
+  display: block;
+  margin: 6px 0;
+}
+
+.report-picture img {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  border-radius: 6px;
+}
+
+.people .answer {
+  margin: 6px 0;
+  padding: 6px 10px;
+  background: rgb(42 157 143 / 10%);
+  border-radius: 6px;
+}
+
+.people .answer .message {
+  border-left-color: var(--green);
+}
+
+.answer-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: flex-start;
+  margin: 6px 0 0;
+}
+
+.answer-form select {
+  width: auto;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.answer-form textarea {
+  flex: 1 1 260px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+
+.answer-form .button {
+  padding: 4px 11px;
+  font-size: 14px;
+}
+
 /* What all the members rode, on the home page (web.rs, `together`): three
    large figures, each with what it amounts to. */
 .together .figures {

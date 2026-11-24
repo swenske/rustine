@@ -171,7 +171,10 @@ propose_note = "Un mot pour les administrateurs (facultatif)"
 propose_warning = "Publié, le parcours est proposé à tous les membres, avec ton nom, et montre par où passe ta trace : n'envoie pas une trace qui part de chez toi."
 proposed = "Trace envoyée : les administrateurs vont la regarder."
 propose = "Envoyer la trace"
-my_proposals = "Mes propositions"
+menu_reports = "Mes signalements"
+reports_heading = "Mes signalements"
+reports_intro = "Ce que tu as signalé aux administrateurs (les problèmes du jeu, tes commentaires, ce qui ne va pas sur un parcours) et les traces que tu as proposées : où chacun en est, et ce qu'ils t'ont répondu. Tu en es aussi prévenu par mail."
+no_reports = "Rien pour l'instant."
 security_heading = "Activité de sécurité"
 security_intro = "Ce qui est arrivé d'important à ton compte, depuis un an : qui l'a fait, quand, et depuis quelle adresse. Si quelque chose ne vient pas de toi, change ton mot de passe et préviens les administrateurs du serveur."
 no_events = "Rien pour l'instant."
@@ -244,7 +247,7 @@ route_send = "Ajouter ou remplacer"
 posters_file = "Affiches de plusieurs parcours à la fois (WebP, chacune au nom de son parcours et de sa langue : « Chaussée Jules-César.fr.webp », .en ou .de)"
 posters_send = "Envoyer les affiches"
 feedback = "Retours des joueurs"
-feedback_intro = "Les problèmes que le jeu des joueurs a rencontrés, envoyés avec leur accord, et leurs commentaires. Tu es prévenu de chacun par mail."
+feedback_intro = "Les problèmes que le jeu des joueurs a rencontrés, envoyés avec leur accord, leurs commentaires, et ce qu'ils ont vu de faux sur un parcours, avec la photo et l'endroit. Tu es prévenu de chacun par mail. Dis où chacun en est, avec un mot si tu veux : le joueur en est prévenu par mail et le relit sur son compte."
 no_feedback = "Aucun retour pour l'instant."
 proposals = "Parcours proposés"
 proposals_intro = "Les traces GPX que les membres proposent. Télécharge-en une, fais-en le parcours avec l'importeur, puis publie ce fichier ici : le parcours dira de qui est la trace. Ou refuse-la, avec un mot si tu veux. Le membre est prévenu par mail, et la trace est oubliée."
@@ -340,8 +343,8 @@ rides_strava = "Si tu relies ton compte Strava, quand ce serveur le propose : le
 rides_routes = "Les parcours que les administrateurs ajoutent sont proposés à tous les membres, dont le jeu les télécharge. Un parcours fait de la trace de quelqu'un montre à tous par où elle passe : un administrateur n'en ajoute un qu'avec l'accord de cette personne."
 rides_proposals = "Si tu proposes une trace pour un parcours, le serveur garde son fichier (par où elle passe, avec ses heures si elle en a) jusqu'à ce qu'un administrateur décide, puis l'oublie. Publié, le parcours qui en est fait est proposé à tous les membres avec ton nom ; supprimer ton compte en retire ton nom, pas le parcours : demande aux administrateurs de le retirer."
 feedback = "Ce que tu signales"
-feedback_what = "Quand ton jeu rencontre un problème, il propose d'envoyer un rapport aux administrateurs de ce serveur, et ne l'envoie que si tu le lui dis : ce qui s'est mal passé, la version du jeu, ton système et ce qui dessine l'image, le parcours où tu étais, et la fin du journal du jeu (ce qu'il a fait, sans le nom de ton dossier personnel). Tu vois tout cela avant de l'envoyer. Un commentaire envoyé du menu part avec la version du jeu et ton système, et le journal seulement si tu coches la case."
-feedback_who = "Seuls les administrateurs les lisent. Ils sont gardés jusqu'à ce qu'un administrateur les supprime, ou que tu supprimes ton compte."
+feedback_what = "Quand ton jeu rencontre un problème, il propose d'envoyer un rapport aux administrateurs de ce serveur, et ne l'envoie que si tu le lui dis : ce qui s'est mal passé, la version du jeu, ton système et ce qui dessine l'image, le parcours où tu étais, et la fin du journal du jeu (ce qu'il a fait, sans le nom de ton dossier personnel). Tu vois tout cela avant de l'envoyer. Un commentaire envoyé du menu part avec la version du jeu et ton système, et le journal seulement si tu coches la case. Ce que tu signales sur un parcours, depuis le mode photo, part avec ce que tu as écrit (c'est obligatoire), la photo telle que tu la vois (sans le panneau), le parcours et la distance depuis son départ, les coordonnées de ton coureur, de la caméra et de ce qu'elle regarde, la position de la caméra et son objectif, l'heure, la météo et la saison du jeu, sa version et ton système."
+feedback_who = "Seuls les administrateurs les lisent. Ils peuvent dire où chacun en est et te répondre : tu le lis sur Mon compte, avec tes propositions de parcours, et tu en es prévenu par mail. Ils sont gardés jusqu'à ce qu'un administrateur les supprime, ou que tu supprimes ton compte."
 telemetry = "Ce que ton jeu dit, si tu le veux"
 telemetry_what = "Dans les paramètres du jeu (Confidentialité), ou en demandant ton compte, tu peux laisser le jeu dire aux administrateurs de ce serveur, chaque chose séparément : ton matériel (le nom, le fabricant, le modèle et les versions de firmware de ton home-trainer, de ton cardio et de tes manettes, jamais leur numéro de série), ton temps de jeu (dans les menus et à rouler, le nombre de sorties) et les réglages utilisés, ton ordinateur (son système et sa version, son processeur, sa mémoire, sa carte graphique, son écran, les images par seconde en roulant, l'adaptateur Bluetooth). Rien n'est dit tant que tu ne l'as pas coché. Chaque ordinateur est désigné par un numéro tiré au hasard par le jeu, rien de la machine."
 telemetry_who = "Seuls les administrateurs les voient. Le serveur garde le dernier état de chaque chose et le temps de jeu additionné ; ce que tu décoches est effacé aussitôt, comme tout le reste quand tu supprimes ton compte."
@@ -419,6 +422,10 @@ confirm_delete = "Supprimer définitivement ton compte ?"
 proposal_km = "{km} km"
 proposal_route = "parcours « {name} »"
 propose_choose = "Choisis d'abord une trace GPX."
+report_route = "parcours « {name} »"
+report_km = "km {km}"
+report_answer = "Réponse des administrateurs, le {date} :"
+report_picture = "La photo envoyée"
 by_administrator = "par l'administrateur {name}"
 event_from = "depuis {ip}"
 mfa_required_now = "Ce serveur exige la vérification en deux étapes : active-la pour utiliser ton compte."
@@ -483,6 +490,19 @@ waiting = "en attente"
 published = "publiée"
 declined = "refusée"
 
+[js.account.report]
+problem = "Problème du jeu"
+comment = "Commentaire"
+route = "Problème sur un parcours"
+proposal = "Proposition de parcours"
+unknown = "Signalement"
+
+[js.account.status]
+received = "reçu"
+in_progress = "en cours"
+done = "traité"
+declined = "non retenu"
+
 [js.admin]
 remove_avatar = "Retirer la photo"
 confirm_remove_avatar = "Retirer la photo de profil de {name} ?"
@@ -527,12 +547,23 @@ poster_send = "Envoyer l'affiche"
 poster_choose = "Choisis d'abord une image WebP."
 poster_remove = "Retirer l'affiche {lang}"
 confirm_poster_remove = "Retirer l'affiche {lang} de « {name} » ?"
-report_done = "traité"
 report_version = "version {version}"
 report_route = "parcours « {name} »"
 report_details = "Ce qui s'est passé"
 report_log = "Fin du journal du jeu :"
-report_mark_done = "Marquer comme traité"
+report_status = "Où il en est"
+report_answer = "Un mot pour le joueur (facultatif)"
+report_send = "Enregistrer et prévenir le joueur"
+report_answered = "Répondu le {date} :"
+report_km = "km {km}"
+report_map = "Voir sur la carte"
+report_rider = "coureur"
+report_camera = "caméra"
+report_looked_at = "visée"
+report_lens = "objectif de {mm} mm, à {hour} · {weather} · {season}"
+report_frame = "Dans le repère du parcours : caméra {eye}, visée {target}"
+report_picture = "La photo envoyée par {name}"
+report_no_picture = "La photo n'est pas arrivée."
 confirm_report_delete = "Supprimer ce retour ?"
 proposal_facts = "{km} km · {points} points"
 proposal_route = "parcours « {name} »"
@@ -560,6 +591,27 @@ paste_listing = "La ligne « listing: … » que rustine-server identity affiche
 [js.admin.report]
 problem = "problème"
 comment = "commentaire"
+route = "problème sur un parcours"
+
+[js.admin.status]
+received = "reçu"
+in_progress = "en cours"
+done = "traité"
+declined = "non retenu"
+
+[js.admin.weather]
+fine = "beau temps"
+hazy = "brume"
+overcast = "ciel couvert"
+fog = "brouillard"
+rain = "pluie"
+snow = "neige"
+
+[js.admin.season]
+spring = "printemps"
+summer = "été"
+autumn = "automne"
+winter = "hiver"
 
 [js.admin.state]
 unverified = "adresse à confirmer"
@@ -977,6 +1029,31 @@ Bonjour,
 {text}
 
 Pour lire tous les retours : {link}"""
+
+[mail.route_report]
+subject = "{instance} : {username} signale un problème sur « {route} »"
+body = """
+Bonjour,
+
+« {username} » a vu quelque chose qui ne va pas sur le parcours « {route} », au km {km} :
+
+{text}
+
+Pour voir la photo et l'endroit, et lui répondre : {link}"""
+
+[mail.report_answered]
+subject = "{instance} : réponse à ton signalement"
+body = """
+Bonjour {name},
+
+Les administrateurs de « {instance} » ont regardé ton signalement « {report} » : {state}.{answer}
+
+Tous tes signalements, et où ils en sont : {link}"""
+answer = "Leur mot : {text}"
+received = "ils l'ont bien reçu"
+in_progress = "ils s'en occupent"
+done = "c'est fait"
+declined = "ils ne le retiennent pas"
 
 [mail.proposal]
 subject = "{instance} : {username} propose un parcours"

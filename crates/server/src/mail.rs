@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 
 use crate::i18n::{self, Lang};
 use rustine_i18n::Value;
+use rustine_net::feedback::ReportStatus;
 use rustine_net::security::EventKind;
 
 /// Mails waiting to be sent; more are dropped.
@@ -694,6 +695,72 @@ impl Texts<'_> {
         )
     }
 
+    /// To an administrator: `username` saw something wrong on the route
+    /// `route`, `road_m` metres from its start, and says what (`text`).
+    pub fn route_reported(
+        &self,
+        to: &str,
+        username: &str,
+        route: &str,
+        road_m: f64,
+        text: &str,
+    ) -> Mail {
+        let km = format!("{:.2}", road_m / 1000.0);
+        let link = format!("{}#feedback", self.page("/admin"));
+        self.mail(
+            to,
+            "route_report",
+            &[
+                value("username", &username),
+                value("route", &route),
+                value("km", &km),
+                value("text", &text),
+                value("link", &link),
+            ],
+        )
+    }
+
+    /// To a player (`who`): an administrator says where their report
+    /// (which began with `recalled`) stands, with a word or not.
+    pub fn report_answered(
+        &self,
+        to: &str,
+        who: &str,
+        recalled: &str,
+        status: ReportStatus,
+        answer: Option<&str>,
+    ) -> Mail {
+        let state = i18n::format(
+            self.lang,
+            &format!("mail.report_answered.{}", status.as_str()),
+            &[],
+        );
+        let answer = answer
+            .map(str::trim)
+            .filter(|answer| !answer.is_empty())
+            .map(|answer| {
+                let line = i18n::format(
+                    self.lang,
+                    "mail.report_answered.answer",
+                    &[value("text", &answer)],
+                );
+                format!("\n\n{line}")
+            })
+            .unwrap_or_default();
+        let link = format!("{}#reports", self.page("/compte"));
+        self.mail(
+            to,
+            "report_answered",
+            &[
+                value("name", &who),
+                value("report", &recalled),
+                value("state", &state),
+                value("answer", &answer),
+                value("link", &link),
+            ],
+        )
+    }
+
     /// To a rider (`name`): what others did, in one mail; none when there
     /// is nothing to tell. One thing alone has a mail of its own.
     pub fn notices(&self, to: &str, name: &str, told: &[Notice<'_>]) -> Option<Mail> {
@@ -872,6 +939,17 @@ mod tests {
                 texts.problem_reported(to, "lea", "0.49.0", "le parcours ne se lit pas", ""),
                 texts.problem_reported(to, "lea", "0.49.0", "panic", "C'était au départ."),
                 texts.comment(to, "lea", "0.49.0", "Bravo pour le jeu !"),
+                texts.route_reported(to, "lea", "Tour du lac", 12_345.0, "Un arbre sur la route."),
+                texts.report_answered(to, "Léa", "Un arbre", ReportStatus::Received, None),
+                texts.report_answered(
+                    to,
+                    "Léa",
+                    "Un arbre",
+                    ReportStatus::InProgress,
+                    Some("Je regarde."),
+                ),
+                texts.report_answered(to, "Léa", "Un arbre", ReportStatus::Done, Some("Merci !")),
+                texts.report_answered(to, "Léa", "Un arbre", ReportStatus::Declined, None),
                 texts.proposal(to, "lea", "Tour du lac", 24_600.0, ""),
                 texts.proposal(to, "lea", "Tour du lac", 24_600.0, "Ma boucle du dimanche."),
                 texts.proposal_published(to, "Léa", "Lac", "Tour du lac"),

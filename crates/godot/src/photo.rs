@@ -1,6 +1,8 @@
 //! The photo mode's panel (`rustine_game::photo`): the lens, the light,
 //! the hour, the weather and the season of the picture, what is in it
-//! (the rider, how it stands and which way it faces), its size, and the buttons that take it and open its folder; and the
+//! (the rider, how it stands and which way it faces), its size, and the buttons that take it and open its folder; the
+//! form that reports something wrong on the route with the picture, where
+//! the server takes such reports; and the
 //! grid of thirds over the picture. Built once when the mode starts; what
 //! it shows follows the photo as it changes, without building it again
 //! (a slider would be let go of as it moves).
@@ -11,8 +13,8 @@ use std::rc::Rc;
 use godot::builtin::{Color, Vector2};
 use godot::classes::control::{FocusMode, LayoutPreset, MouseFilter, SizeFlags};
 use godot::classes::{
-    CanvasLayer, CheckBox, ColorRect, Control, HSlider, Label, MarginContainer, OptionButton,
-    VBoxContainer,
+    Button, CanvasLayer, CheckBox, ColorRect, Control, HSlider, Label, MarginContainer,
+    OptionButton, TextEdit, VBoxContainer,
 };
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{SeasonChoice, WeatherChoice};
@@ -27,7 +29,8 @@ use rustine_game::weather::Kind;
 
 use crate::menus::Action;
 use crate::menus::ui::{
-    Actions, SOFT, TEXT, boxed, button, check, column, primary, row, strong, text, theme, word,
+    Actions, SOFT, TEXT, boxed, button, check, column, primary, row, strong, text, text_area,
+    theme, word,
 };
 
 /// The weathers a picture can be taken in.
@@ -56,8 +59,18 @@ pub struct Scene {
     pub season: Season,
     /// The window, pixels.
     pub window: (u32, u32),
-    /// What it last said: a picture taken, a season on its way.
+    /// What it last said: a picture taken, a season on its way, a report
+    /// sent.
     pub note: Option<String>,
+    /// Whether something wrong on the route can be reported here (a
+    /// player logged in on a server that takes such reports), and the
+    /// form to do it, while it is open: what is written in it, and where
+    /// the report would say it was.
+    pub can_report: bool,
+    pub report: Option<String>,
+    pub place: String,
+    /// A report on its way: the form waits.
+    pub sending: bool,
 }
 
 pub struct PhotoView {
@@ -84,6 +97,13 @@ pub struct PhotoView {
     still: Gd<CheckBox>,
     size: Gd<OptionButton>,
     note: Gd<Label>,
+    report: Gd<Button>,
+    report_box: Gd<VBoxContainer>,
+    report_text: Gd<TextEdit>,
+    report_goes: Gd<Label>,
+    report_send: Gd<Button>,
+    /// The camera's settings, which the report's form takes the place of.
+    settings: Gd<VBoxContainer>,
 }
 
 /// A row: what it is, then the control.
@@ -243,9 +263,34 @@ impl PhotoView {
 
         let mut b = column(8);
         b.set_custom_minimum_size(Vector2::new(420.0, 0.0));
-        b.add_child(&strong(t("photo.title"), 26, TEXT));
-        b.add_child(&text(t("photo.keys_camera"), 13, SOFT));
-        b.add_child(&text(t("photo.keys_more"), 13, SOFT));
+        // The title, and beside it the way to report something wrong on
+        // the route, where the server takes such reports: its form then
+        // takes the place of the camera's settings.
+        let mut head = row();
+        let mut title = strong(t("photo.title"), 26, TEXT);
+        title.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        head.add_child(&title);
+        let mut report = button(
+            t("photo.report"),
+            true,
+            &actions,
+            Action::Photo(Ask::Report),
+        );
+        report.add_theme_font_size_override("font_size", 14);
+        report.set_v_size_flags(SizeFlags::SHRINK_CENTER);
+        report.set_visible(false);
+        head.add_child(&report);
+        b.add_child(&head);
+        // What it last said, under the title, where it is seen whatever
+        // the height of the window.
+        let mut note = text("", 15, TEXT);
+        note.set_autowrap_mode(godot::classes::text_server::AutowrapMode::WORD_SMART);
+        note.set_custom_minimum_size(Vector2::new(400.0, 0.0));
+        note.set_visible(false);
+        b.add_child(&note);
+        let mut s = column(8);
+        s.add_child(&text(t("photo.keys_camera"), 13, SOFT));
+        s.add_child(&text(t("photo.keys_more"), 13, SOFT));
 
         let mut apertures = vec![t("photo.sharp").to_string()];
         apertures.extend(
@@ -254,23 +299,23 @@ impl PhotoView {
                 .map(|n| format!("f/{}", number(f64::from(*n), 1))),
         );
         let aperture = choice(&apertures, &actions, |k| Ask::Aperture(k.checked_sub(1)));
-        labelled(&mut b, t("photo.aperture"), &aperture);
+        labelled(&mut s, t("photo.aperture"), &aperture);
         let focals: Vec<String> = FOCALS_MM
             .iter()
             .map(|mm| tr!("photo.focal_value", mm = format!("{mm:.0}")))
             .collect();
         let focal = choice(&focals, &actions, Ask::Focal);
-        labelled(&mut b, t("photo.focal"), &focal);
+        labelled(&mut s, t("photo.focal"), &focal);
         let focus_auto = check(t("photo.focus_auto"), true, &actions, |on| {
             Action::Photo(Ask::Focus(if on { None } else { Some(-1.0) }))
         });
-        labelled(&mut b, t("photo.focus"), &focus_auto);
+        labelled(&mut s, t("photo.focus"), &focus_auto);
         let (focus, focus_said) =
             slider(0.0, 1.0, 0.001, &actions, |v| Ask::Focus(Some(focus_m(v))));
         let mut r = row();
         r.add_child(&focus);
         r.add_child(&focus_said);
-        b.add_child(&r);
+        s.add_child(&r);
         let (exposure, exposure_said) = slider(
             f64::from(-EXPOSURE_EV),
             f64::from(EXPOSURE_EV),
@@ -278,46 +323,46 @@ impl PhotoView {
             &actions,
             |v| Ask::Exposure(v as f32),
         );
-        slid(&mut b, t("photo.exposure"), &exposure, &exposure_said);
+        slid(&mut s, t("photo.exposure"), &exposure, &exposure_said);
         let (hour, hour_said) = slider(0.0, 24.0, 0.25, &actions, |v| Ask::Hour(v as f32));
-        slid(&mut b, t("photo.hour"), &hour, &hour_said);
+        slid(&mut s, t("photo.hour"), &hour, &hour_said);
         let weathers: Vec<String> = WEATHERS
             .iter()
             .map(|kind| weather_name(weather_choice(*kind)).to_string())
             .collect();
         let weather = choice(&weathers, &actions, |k| Ask::Weather(WEATHERS[k]));
-        labelled(&mut b, t("photo.weather"), &weather);
+        labelled(&mut s, t("photo.weather"), &weather);
         let seasons: Vec<String> = SEASONS
             .iter()
             .map(|season| season_name(season_choice(*season)).to_string())
             .collect();
         let season = choice(&seasons, &actions, |k| Ask::Season(SEASONS[k]));
-        labelled(&mut b, t("photo.season"), &season);
+        labelled(&mut s, t("photo.season"), &season);
         let rider = check(t("photo.rider"), true, &actions, |_| {
             Action::Photo(Ask::Rider)
         });
-        b.add_child(&rider);
+        s.add_child(&rider);
         let postures: Vec<String> = POSTURES
             .iter()
             .map(|posture| t(posture_key(*posture)).to_string())
             .collect();
         let posture = choice(&postures, &actions, |k| Ask::Posture(POSTURES[k]));
-        labelled(&mut b, t("photo.posture"), &posture);
+        labelled(&mut s, t("photo.posture"), &posture);
         let (facing, facing_said) = slider(-180.0, 180.0, 5.0, &actions, |v| Ask::Face(v as f32));
-        slid(&mut b, t("photo.facing"), &facing, &facing_said);
+        slid(&mut s, t("photo.facing"), &facing, &facing_said);
         let grid_box = check(t("photo.grid"), false, &actions, |_| {
             Action::Photo(Ask::Grid)
         });
-        b.add_child(&grid_box);
+        s.add_child(&grid_box);
         let still = check(t("photo.still"), true, &actions, |_| {
             Action::Photo(Ask::Still)
         });
-        b.add_child(&still);
+        s.add_child(&still);
         let sizes: Vec<String> = SIZES.iter().map(|times| format!("{times}×")).collect();
         let size = choice(&sizes, &actions, Ask::Size);
-        labelled(&mut b, t("photo.size"), &size);
+        labelled(&mut s, t("photo.size"), &size);
         let take = primary(t("photo.take"), true, &actions, Action::Photo(Ask::Take));
-        b.add_child(&take);
+        s.add_child(&take);
         let mut r = row();
         let folder = button(
             t("photo.folder"),
@@ -328,10 +373,46 @@ impl PhotoView {
         let leave = button(t("photo.leave"), true, &actions, Action::Photo(Ask::Toggle));
         r.add_child(&folder);
         r.add_child(&leave);
-        b.add_child(&r);
+        s.add_child(&r);
+        b.add_child(&s);
+        let mut report_box = column(6);
+        report_box.add_child(&strong(t("photo.report_title"), 18, TEXT));
+        let report_text = text_area(
+            &mut report_box,
+            t("photo.report_ask"),
+            "",
+            "",
+            "photo-report",
+            96.0,
+            &actions,
+            Some(Box::new(|typed| Action::Photo(Ask::ReportText(typed)))),
+        );
+        let mut report_goes = text("", 13, SOFT);
+        report_goes.set_autowrap_mode(godot::classes::text_server::AutowrapMode::WORD_SMART);
+        report_goes.set_custom_minimum_size(Vector2::new(400.0, 0.0));
+        report_box.add_child(&report_goes);
+        let mut r = row();
+        let report_send = primary(
+            t("photo.report_send"),
+            true,
+            &actions,
+            Action::Photo(Ask::SendReport),
+        );
+        let report_cancel = button(
+            t("photo.report_cancel"),
+            true,
+            &actions,
+            Action::Photo(Ask::Report),
+        );
+        r.add_child(&report_send);
+        r.add_child(&report_cancel);
+        report_box.add_child(&r);
+        report_box.set_visible(false);
+        b.add_child(&report_box);
         // The keys are the camera's: nothing of the panel takes them (an
-        // arrow would move a slider, Enter press a button).
-        let controls: [Gd<Control>; 17] = [
+        // arrow would move a slider, Enter press a button), but the words
+        // of a report, written once clicked into.
+        let controls: [Gd<Control>; 20] = [
             aperture.clone().upcast(),
             focal.clone().upcast(),
             focus_auto.clone().upcast(),
@@ -349,14 +430,15 @@ impl PhotoView {
             take.upcast(),
             folder.upcast(),
             leave.upcast(),
+            report.clone().upcast(),
+            report_send.clone().upcast(),
+            report_cancel.upcast(),
         ];
         for mut control in controls {
             control.set_focus_mode(FocusMode::NONE);
         }
-        let mut note = text("", 15, TEXT);
-        note.set_autowrap_mode(godot::classes::text_server::AutowrapMode::WORD_SMART);
-        note.set_custom_minimum_size(Vector2::new(400.0, 0.0));
-        b.add_child(&note);
+        let mut report_text = report_text;
+        report_text.set_focus_mode(FocusMode::CLICK);
 
         let mut margin = MarginContainer::new_alloc();
         for side in ["margin_left", "margin_top"] {
@@ -390,7 +472,19 @@ impl PhotoView {
             still,
             size,
             note,
+            report,
+            report_box,
+            report_text,
+            report_goes,
+            report_send,
+            settings: s,
         }
+    }
+
+    /// Whether the words of a report are being written: the keys are
+    /// theirs, not the camera's.
+    pub fn typing(&self) -> bool {
+        self.report_box.is_visible() && self.report_text.has_focus()
     }
 
     /// What was asked on the panel since the last frame.
@@ -511,6 +605,35 @@ impl PhotoView {
             }
         }
         pick(&mut self.size, photo.size);
-        say(&mut self.note, scene.note.as_deref().unwrap_or_default());
+        let said = scene.note.as_deref().unwrap_or_default();
+        say(&mut self.note, said);
+        if self.note.is_visible() == said.is_empty() {
+            self.note.set_visible(!said.is_empty());
+        }
+        // The report: its button where it can be sent, its form once
+        // asked for, the words in it as written (put back only when they
+        // differ: the caret stays where it is).
+        let open = scene.can_report && scene.report.is_some();
+        self.report
+            .set_visible(scene.can_report && scene.report.is_none());
+        if self.report_box.is_visible() != open {
+            self.report_box.set_visible(open);
+            self.settings.set_visible(!open);
+            if open {
+                self.report_text.grab_focus();
+            } else {
+                self.report_text.release_focus();
+            }
+        }
+        if let Some(words) = &scene.report
+            && self.report_text.get_text().to_string() != *words
+        {
+            self.report_text.set_text(words);
+        }
+        say(
+            &mut self.report_goes,
+            &tr!("photo.report_goes", place = scene.place.clone()),
+        );
+        self.report_send.set_disabled(scene.sending);
     }
 }

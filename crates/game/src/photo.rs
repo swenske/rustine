@@ -75,6 +75,14 @@ pub enum Ask {
     Take,
     /// The folder the pictures go to, opened.
     Folder,
+    /// The form to report something wrong on the route, opened or closed
+    /// (where the server takes such reports).
+    Report,
+    /// What the player writes in it, as if typed (`--photo`): the form
+    /// opened with these words.
+    ReportText(String),
+    /// What the form says sent, with the picture as the camera sees it.
+    SendReport,
     /// The aperture: one of `APERTURES`, or none (everything sharp).
     Aperture(Option<usize>),
     /// A wider aperture (-1) or a narrower one (+1).
@@ -468,7 +476,8 @@ pub fn file_name(route: &str, unix: i64) -> String {
 /// (to the rider's right), and `hud`, `grid`,
 /// `rider`,
 /// `still`, `reset`, `take`: a picture made without a person at the
-/// keys.
+/// keys. `report=words` opens the form that reports something wrong on
+/// the route with those words in it, `send` sends it.
 pub fn script(text: &str) -> Result<Vec<Ask>, String> {
     let numbers = |value: &str| -> Result<Vec<f32>, String> {
         value
@@ -553,15 +562,285 @@ pub fn script(text: &str) -> Result<Vec<Ask>, String> {
             "still" => Ask::Still,
             "reset" => Ask::Reset,
             "take" => Ask::Take,
+            // The form opened, with these words in it.
+            "report" => Ask::ReportText(value.to_string()),
+            "send" => Ask::SendReport,
             _ => return Err(format!("not understood: {item}")),
         });
     }
     Ok(asks)
 }
 
+/// The longest side of the picture a report of a route goes with,
+/// pixels: enough to see what is wrong, well under what a server takes.
+pub const REPORT_PICTURE_PX: u32 = 1920;
+/// The JPEG's quality, 0 to 1, and the lower one tried if it is too large.
+pub const REPORT_QUALITY: f32 = 0.85;
+pub const REPORT_QUALITY_LOW: f32 = 0.6;
+
+/// How large the picture of a report is, from a window so large: as the
+/// window, its longest side `REPORT_PICTURE_PX` at most.
+pub fn report_size(window: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (window.0.max(1), window.1.max(1));
+    let fit = (REPORT_PICTURE_PX as f32 / width.max(height) as f32).min(1.0);
+    (
+        ((width as f32 * fit).round() as u32).max(1),
+        ((height as f32 * fit).round() as u32).max(1),
+    )
+}
+
+/// What the photo mode saw when the player reported something wrong on a
+/// route: the route (none: the track), where the rider was along it, the
+/// camera, the lens, the hour, the weather and the season.
+pub struct Seen<'a> {
+    pub route: Option<&'a rustine_world::Route>,
+    pub name: &'a str,
+    pub road_m: f64,
+    pub eye: Vec3,
+    pub target: Vec3,
+    pub focal_mm: f32,
+    pub hour: f32,
+    pub weather: Kind,
+    pub season: Season,
+}
+
+/// What a player wrote of what is wrong, as it goes: none when there is
+/// nothing to say (they must say something).
+pub fn report_text(typed: &str) -> Option<String> {
+    let text: String = typed
+        .trim()
+        .chars()
+        .take(rustine_net::feedback::MAX_TEXT_CHARS)
+        .collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The report of what a player saw wrong on a route, as it goes to the
+/// server: what they wrote, where it was ([`Place`]: on the road, on
+/// Earth, and the camera), the game and the `system` it runs on. None
+/// with nothing written.
+///
+/// [`Place`]: rustine_net::feedback::Place
+pub fn route_report(
+    typed: &str,
+    seen: &Seen<'_>,
+    system: String,
+) -> Option<rustine_net::feedback::NewReport> {
+    use rustine_net::feedback::{NewReport, Place, ReportKind};
+    let text = report_text(typed)?;
+    let (road_m, length_m, rider, camera, looked_at) = match seen.route {
+        Some(route) => {
+            let length = f64::from(route.length);
+            let road_m = if route.closed && length > 0.0 {
+                seen.road_m.rem_euclid(length)
+            } else {
+                seen.road_m.clamp(0.0, length)
+            };
+            (
+                road_m,
+                length,
+                route.position(road_m).map(|(lat, lon)| [lat, lon]),
+                geo_of(route, seen.eye),
+                geo_of(route, seen.target),
+            )
+        }
+        None => (seen.road_m, 0.0, None, None, None),
+    };
+    let weather = match seen.weather {
+        Kind::Fine => "fine",
+        Kind::Hazy => "hazy",
+        Kind::Overcast => "overcast",
+        Kind::Fog => "fog",
+        Kind::Rain => "rain",
+        Kind::Snow => "snow",
+    };
+    let season = match seen.season {
+        Season::Spring => "spring",
+        Season::Summer => "summer",
+        Season::Autumn => "autumn",
+        Season::Winter => "winter",
+    };
+    let round = |v: Vec3| [v.x, v.y, v.z].map(|n| (n * 100.0).round() / 100.0);
+    Some(NewReport {
+        kind: ReportKind::Route,
+        text,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        system,
+        route: Some(seen.name.to_string()),
+        problem: None,
+        log: None,
+        place: Some(Place {
+            road_m: (road_m * 10.0).round() / 10.0,
+            length_m: length_m.round(),
+            rider,
+            camera,
+            looked_at,
+            eye: round(seen.eye),
+            target: round(seen.target),
+            focal_mm: seen.focal_mm,
+            hour: (seen.hour.rem_euclid(24.0) * 100.0).round() / 100.0,
+            weather: weather.to_string(),
+            season: season.to_string(),
+        }),
+    })
+}
+
+/// Metres in a degree of latitude, about.
+const METRES_A_DEGREE: f64 = 111_195.0;
+
+/// Where on Earth a point of a route's world is (`x` east, `z` south):
+/// latitude and longitude, degrees, from the point of the road's line
+/// nearest to it, turned and scaled as the line runs there on Earth
+/// (what the map's projection does to it). None for a route that does
+/// not say where it is.
+pub fn geo_of(route: &rustine_world::Route, at: Vec3) -> Option<[f64; 2]> {
+    let line = &route.line;
+    if line.len() < 2 {
+        return None;
+    }
+    let nearest = (0..line.len()).min_by(|a, b| {
+        let d = |k: usize| (line[k][0] - at.x).powi(2) + (line[k][1] - at.z).powi(2);
+        d(*a).total_cmp(&d(*b))
+    })?;
+    // The stretch of line from it: the next point, or the one before at
+    // the end of a road.
+    let other = if route.closed {
+        (nearest + 1) % line.len()
+    } else if nearest + 1 < line.len() {
+        nearest + 1
+    } else {
+        nearest - 1
+    };
+    let step = f64::from(route.step());
+    let (g0, g1) = (
+        route.position(nearest as f64 * step)?,
+        route.position(other as f64 * step)?,
+    );
+    // East and north, metres: on the line, on Earth along it, and to the
+    // point.
+    let across = METRES_A_DEGREE * g0.0.to_radians().cos();
+    let east_north =
+        |from: [f32; 3], x: f32, z: f32| (f64::from(x - from[0]), -f64::from(z - from[1]));
+    let world = east_north(line[nearest], line[other][0], line[other][1]);
+    let earth = ((g1.1 - g0.1) * across, (g1.0 - g0.0) * METRES_A_DEGREE);
+    let (turn, scale) = match (world.0.hypot(world.1), earth.0.hypot(earth.1)) {
+        (w, e) if w > 1e-3 && e > 1e-3 => (earth.1.atan2(earth.0) - world.1.atan2(world.0), e / w),
+        _ => (0.0, 1.0),
+    };
+    let (east, north) = east_north(line[nearest], at.x, at.z);
+    let (sin, cos) = turn.sin_cos();
+    let (east, north) = (
+        scale * (east * cos - north * sin),
+        scale * (east * sin + north * cos),
+    );
+    Some([g0.0 + north / METRES_A_DEGREE, g0.1 + east / across])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A road 200 m long going east, as a file says it, with where it is
+    /// on Earth: at 48.5° N, from 2.25° E.
+    fn road_east() -> rustine_world::Route {
+        let across = METRES_A_DEGREE * 48.5f64.to_radians().cos();
+        let lon = |x: f64| 2.25 + x / across;
+        let json = format!(
+            r#"{{"format":1,"name":"La route","closed":false,"length":200,"climb":0,"base":0,
+                "line":[[0,0,0],[100,0,0],[200,0,0]],
+                "geo":[[48.5,{}],[48.5,{}],[48.5,{}]],
+                "grid":{{"x0":0,"z0":0,"cell":4,"nx":1,"nz":1,"heights":"AAAAAAAAAAA=","cover":"AA==","detail":"AA=="}}}}"#,
+            lon(0.0),
+            lon(100.0),
+            lon(200.0)
+        );
+        rustine_world::Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_point_of_the_world_is_found_on_earth() {
+        let route = road_east();
+        let across = METRES_A_DEGREE * 48.5f64.to_radians().cos();
+        // 50 m north of the middle of the road (north is -z).
+        let [lat, lon] = geo_of(&route, Vec3::new(100.0, 3.0, -50.0)).unwrap();
+        assert!(
+            (lat - (48.5 + 50.0 / METRES_A_DEGREE)).abs() < 1e-7,
+            "{lat}"
+        );
+        assert!((lon - (2.25 + 100.0 / across)).abs() < 1e-7, "{lon}");
+        // Beyond its end, east and south.
+        let [lat, lon] = geo_of(&route, Vec3::new(230.0, 0.0, 10.0)).unwrap();
+        assert!(
+            (lat - (48.5 - 10.0 / METRES_A_DEGREE)).abs() < 1e-7,
+            "{lat}"
+        );
+        assert!((lon - (2.25 + 230.0 / across)).abs() < 1e-7, "{lon}");
+    }
+
+    #[test]
+    fn a_report_of_a_route_says_where_and_how_it_was_seen() {
+        let route = road_east();
+        let seen = Seen {
+            route: Some(&route),
+            name: "La route",
+            road_m: 120.04,
+            eye: Vec3::new(110.0, 4.0, 8.0),
+            target: Vec3::new(120.0, 1.0, 0.0),
+            focal_mm: 35.0,
+            hour: 14.5,
+            weather: Kind::Rain,
+            season: Season::Autumn,
+        };
+        // Nothing written, nothing sent.
+        assert_eq!(route_report("  \n", &seen, "Linux".to_string()), None);
+        let report = route_report(" Un arbre au milieu.\n", &seen, "Linux".to_string()).unwrap();
+        assert_eq!(report.kind, rustine_net::feedback::ReportKind::Route);
+        assert_eq!(report.text, "Un arbre au milieu.");
+        assert_eq!(report.route.as_deref(), Some("La route"));
+        assert_eq!(report.system, "Linux");
+        let place = report.place.unwrap();
+        assert_eq!((place.road_m, place.length_m), (120.0, 200.0));
+        // The rider 4 cm short of where the camera looks: the same place,
+        // within a few millionths of a degree.
+        let (rider, looked_at) = (place.rider.unwrap(), place.looked_at.unwrap());
+        assert!((rider[0] - looked_at[0]).abs() < 1e-6 && (rider[1] - looked_at[1]).abs() < 1e-6);
+        assert!(
+            place.camera.unwrap()[0] < rider[0],
+            "the camera south of the road"
+        );
+        assert_eq!(place.eye, [110.0, 4.0, 8.0]);
+        assert_eq!((place.focal_mm, place.hour), (35.0, 14.5));
+        assert_eq!(
+            (place.weather.as_str(), place.season.as_str()),
+            ("rain", "autumn")
+        );
+        // On the track, nothing on Earth.
+        let track = route_report(
+            "Le virage",
+            &Seen {
+                route: None,
+                ..seen
+            },
+            String::new(),
+        );
+        let place = track.unwrap().place.unwrap();
+        assert_eq!((place.rider, place.camera), (None, None));
+    }
+
+    #[test]
+    fn a_report_s_picture_is_as_the_window_and_not_larger() {
+        assert_eq!(report_size((1600, 900)), (1600, 900));
+        assert_eq!(report_size((3840, 2160)), (1920, 1080));
+        assert_eq!(report_size((1080, 2400)), (864, 1920));
+        assert_eq!(report_size((0, 0)), (1, 1));
+        assert_eq!(
+            script("report=Un poteau sur la route;send").unwrap(),
+            vec![
+                Ask::ReportText("Un poteau sur la route".to_string()),
+                Ask::SendReport
+            ]
+        );
+    }
 
     #[test]
     fn what_is_asked_goes_to_the_camera_or_back_to_the_shell() {

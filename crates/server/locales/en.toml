@@ -165,7 +165,10 @@ propose_note = "A word for the administrators (optional)"
 propose_warning = "Published, the route is offered to every member, with your name, and shows where your track goes: do not send a track that starts from your home."
 proposed = "Track sent: the administrators will look at it."
 propose = "Send the track"
-my_proposals = "My proposals"
+menu_reports = "My reports"
+reports_heading = "My reports"
+reports_intro = "What you told the administrators (the game's problems, your comments, what is wrong on a route) and the tracks you proposed: where each stands, and what they answered. You are also told by mail."
+no_reports = "Nothing yet."
 security_heading = "Security activity"
 security_intro = "What important happened to your account over the past year: who did it, when, and from which address. If something was not you, change your password and tell the server's administrators."
 no_events = "Nothing so far."
@@ -238,7 +241,7 @@ route_send = "Add or replace"
 posters_file = "Posters of several routes at once (WebP, each named after its route and its language: “Chaussée Jules-César.fr.webp”, .en or .de)"
 posters_send = "Send the posters"
 feedback = "Players' feedback"
-feedback_intro = "The problems the players' games met, sent with their consent, and their comments. You are told of each by mail."
+feedback_intro = "The problems the players' games met, sent with their consent, their comments, and what they saw wrong on a route, with the picture and the place. You are told of each by mail. Say where each stands, with a word if you like: the player is told by mail and reads it again on their account."
 no_feedback = "No feedback yet."
 proposals = "Proposed routes"
 proposals_intro = "The GPX tracks members propose. Download one, make its route with the importer, then publish that file here: the route will say whose track it is. Or decline it, with a word if you like. The member is told by mail, and the track is let go."
@@ -334,8 +337,8 @@ rides_strava = "If you link your Strava account, where this server offers it: th
 rides_routes = "The routes the administrators add are offered to every member, whose game downloads them. A route made from someone's track shows everyone where it goes: an administrator adds one only with that person's consent."
 rides_proposals = "If you propose a track for a route, the server keeps its file (where it goes, with its times if it has any) until an administrator decides, then lets it go. Published, the route made of it is offered to every member with your name; deleting your account takes your name off it, not the route: ask the administrators to remove it."
 feedback = "What you report"
-feedback_what = "When your game meets a problem, it offers to send a report to this server's administrators, and sends it only if you tell it to: what went wrong, the game's version, your system and what draws the picture, the route you were on, and the end of the game's log (what it did, without the name of your personal folder). You see all of it before sending it. A comment sent from the menu goes with the game's version and your system, and the log only if you tick the box."
-feedback_who = "Only the administrators read them. They are kept until an administrator deletes them, or until you delete your account."
+feedback_what = "When your game meets a problem, it offers to send a report to this server's administrators, and sends it only if you tell it to: what went wrong, the game's version, your system and what draws the picture, the route you were on, and the end of the game's log (what it did, without the name of your personal folder). You see all of it before sending it. A comment sent from the menu goes with the game's version and your system, and the log only if you tick the box. What you report on a route, from the photo mode, goes with what you wrote (which it needs), the picture as you see it (without the panel), the route and how far from its start, the coordinates of your rider, of the camera and of what it looks at, the camera's position and lens, the game's hour, weather and season, its version and your system."
+feedback_who = "Only the administrators read them. They may say where each stands and answer you: you read it on My account, with your route proposals, and are told by mail. They are kept until an administrator deletes them, or until you delete your account."
 telemetry = "What your game tells, if you wish"
 telemetry_what = "In the game's settings (Privacy), or when asking for your account, you can let the game tell this server's administrators, each thing apart: your equipment (the name, maker, model and firmware versions of your trainer, heart rate monitor and controllers, never their serial number), your play time (in the menus and riding, the number of rides) and the settings in use, your computer (its system and version, processor, memory, graphics card, screen, the frames per second while riding, the Bluetooth adapter). Nothing is told until you ticked it. Each computer is named by a number the game draws at random, nothing of the machine."
 telemetry_who = "Only the administrators see them. The server keeps the last state of each thing and the play time added up; what you untick is erased at once, as is everything else when you delete your account."
@@ -413,6 +416,10 @@ confirm_delete = "Delete your account for good?"
 proposal_km = "{km} km"
 proposal_route = "route “{name}”"
 propose_choose = "Choose a GPX track first."
+report_route = "route “{name}”"
+report_km = "km {km}"
+report_answer = "The administrators' answer, on {date}:"
+report_picture = "The picture sent"
 by_administrator = "by the administrator {name}"
 event_from = "from {ip}"
 mfa_required_now = "This server requires two-step verification: turn it on to use your account."
@@ -477,6 +484,19 @@ waiting = "waiting"
 published = "published"
 declined = "declined"
 
+[js.account.report]
+problem = "A problem of the game"
+comment = "Comment"
+route = "A problem on a route"
+proposal = "Route proposal"
+unknown = "Report"
+
+[js.account.status]
+received = "received"
+in_progress = "in progress"
+done = "done"
+declined = "not taken up"
+
 [js.admin]
 remove_avatar = "Remove the picture"
 confirm_remove_avatar = "Remove the profile picture of {name}?"
@@ -521,12 +541,23 @@ poster_send = "Send the poster"
 poster_choose = "Choose a WebP picture first."
 poster_remove = "Remove the {lang} poster"
 confirm_poster_remove = "Remove the {lang} poster of “{name}”?"
-report_done = "dealt with"
 report_version = "version {version}"
 report_route = "route “{name}”"
 report_details = "What happened"
 report_log = "End of the game's log:"
-report_mark_done = "Mark as dealt with"
+report_status = "Where it stands"
+report_answer = "A word for the player (optional)"
+report_send = "Save and tell the player"
+report_answered = "Answered on {date}:"
+report_km = "km {km}"
+report_map = "See on the map"
+report_rider = "rider"
+report_camera = "camera"
+report_looked_at = "looking at"
+report_lens = "{mm} mm lens, at {hour} · {weather} · {season}"
+report_frame = "In the route's frame: camera {eye}, looking at {target}"
+report_picture = "The picture {name} sent"
+report_no_picture = "The picture did not arrive."
 confirm_report_delete = "Delete this feedback?"
 proposal_facts = "{km} km · {points} points"
 proposal_route = "route “{name}”"
@@ -554,6 +585,27 @@ paste_listing = "The line “listing: …” that rustine-server identity prints
 [js.admin.report]
 problem = "problem"
 comment = "comment"
+route = "problem on a route"
+
+[js.admin.status]
+received = "received"
+in_progress = "in progress"
+done = "done"
+declined = "not taken up"
+
+[js.admin.weather]
+fine = "fine"
+hazy = "hazy"
+overcast = "overcast"
+fog = "fog"
+rain = "rain"
+snow = "snow"
+
+[js.admin.season]
+spring = "spring"
+summer = "summer"
+autumn = "autumn"
+winter = "winter"
 
 [js.admin.state]
 unverified = "address to confirm"
@@ -971,6 +1023,31 @@ Hello,
 {text}
 
 To read all the feedback: {link}"""
+
+[mail.route_report]
+subject = "{instance}: {username} reports a problem on “{route}”"
+body = """
+Hello,
+
+“{username}” saw something wrong on the route “{route}”, at km {km}:
+
+{text}
+
+To see the picture and the place, and to answer: {link}"""
+
+[mail.report_answered]
+subject = "{instance}: an answer to your report"
+body = """
+Hello {name},
+
+The administrators of “{instance}” looked at your report “{report}”: {state}.{answer}
+
+All your reports, and where they stand: {link}"""
+answer = "Their words: {text}"
+received = "they have received it"
+in_progress = "they are on it"
+done = "it is done"
+declined = "they are not taking it up"
 
 [mail.proposal]
 subject = "{instance}: {username} proposes a route"

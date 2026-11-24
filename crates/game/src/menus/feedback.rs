@@ -49,9 +49,24 @@ impl Form {
     }
 }
 
+/// What became of what the player saw wrong on a route, sent from the
+/// photo mode (`photo.rs`): the photo mode says it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum RouteReport {
+    /// Nothing sent yet.
+    #[default]
+    Idle,
+    Sending,
+    Sent,
+    /// It did not go, and why.
+    Failed(String),
+}
+
 /// The form, and what the player typed and ticked in it.
 #[derive(Debug, Default)]
 pub struct Feedback {
+    /// What the photo mode last sent.
+    pub route_report: RouteReport,
     pub form: Option<Form>,
     pub text: String,
     /// The name of a route proposed.
@@ -88,6 +103,43 @@ impl Menus {
     /// by a player logged in.
     pub fn takes_feedback(&self) -> bool {
         self.user.is_some() && self.server_info.as_ref().is_some_and(|i| i.feedback)
+    }
+
+    /// Whether a player logged in may tell the administrators of this
+    /// server what they saw wrong on a route, with its picture.
+    pub fn takes_route_reports(&self) -> bool {
+        self.user.is_some() && self.server_info.as_ref().is_some_and(|i| i.route_reports)
+    }
+
+    /// Sends what the player saw wrong on a route (`report`, made by the
+    /// photo mode, `photo::route_report`) and the picture they saw it in,
+    /// with nobody waiting: the photo mode says how it went.
+    pub fn send_route_report(
+        &mut self,
+        token: Option<String>,
+        report: NewReport,
+        picture: Vec<u8>,
+    ) {
+        if self.feedback.route_report == RouteReport::Sending {
+            return;
+        }
+        let Some(token) = token.filter(|_| self.takes_route_reports()) else {
+            self.feedback.route_report = RouteReport::Failed(t("error.not_logged_in").to_string());
+            return;
+        };
+        self.feedback.route_report = RouteReport::Sending;
+        let server = self.server.clone();
+        self.run_quietly(move || {
+            Reply::RouteReported(Client::patient(&server).report_route(&token, &report, &picture))
+        });
+    }
+
+    /// What the server said of what the photo mode sent.
+    pub(super) fn route_reported(&mut self, sent: Result<(), crate::api::ApiError>) {
+        self.feedback.route_report = match sent {
+            Ok(()) => RouteReport::Sent,
+            Err(e) => RouteReport::Failed(e.message()),
+        };
     }
 
     /// The comment's form is up.
@@ -164,6 +216,7 @@ impl Menus {
                 route: pending.route.clone(),
                 problem: Some(pending.problem()),
                 log: Some(pending.log.clone()).filter(|log| !log.is_empty()),
+                place: None,
             },
             _ => NewReport {
                 kind: ReportKind::Comment,
@@ -173,6 +226,7 @@ impl Menus {
                 route: None,
                 problem: None,
                 log: None,
+                place: None,
             },
         };
         let server = self.server.clone();
@@ -288,6 +342,39 @@ mod tests {
         m.open_comment();
         m.close_feedback();
         assert!(m.feedback.text.is_empty());
+    }
+
+    #[test]
+    fn a_route_s_problem_goes_only_where_the_server_takes_them() {
+        let mut m = menus(true);
+        assert!(!m.takes_route_reports(), "a server before them");
+        m.server_info = serde_json::from_str(
+            r#"{"name":"R","version":"0","initialized":true,"feedback":true,"route_reports":true}"#,
+        )
+        .ok();
+        assert!(m.takes_route_reports());
+        let report = NewReport {
+            kind: ReportKind::Route,
+            text: "Un arbre sur la route".to_string(),
+            version: "0.73.0".to_string(),
+            system: String::new(),
+            route: Some("Tour du lac".to_string()),
+            problem: None,
+            log: None,
+            place: None,
+        };
+        // Without a session, it says so rather than send.
+        m.send_route_report(None, report, vec![0xff, 0xd8, 0xff]);
+        assert!(matches!(m.feedback.route_report, RouteReport::Failed(_)));
+        m.route_reported(Ok(()));
+        assert_eq!(m.feedback.route_report, RouteReport::Sent);
+        m.route_reported(Err(crate::api::ApiError::Network("down".to_string())));
+        assert!(
+            matches!(m.feedback.route_report, RouteReport::Failed(ref why) if why.contains("down"))
+        );
+        // Logged out, none.
+        m.user = None;
+        assert!(!m.takes_route_reports());
     }
 
     #[test]

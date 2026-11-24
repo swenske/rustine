@@ -141,6 +141,10 @@ pub struct ServerInfo {
     /// (`crate::routes::Ghost`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ghosts: bool,
+    /// Whether its players may report something wrong they saw on a
+    /// route, with its picture and its place (`crate::feedback::Place`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub route_reports: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

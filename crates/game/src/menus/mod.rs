@@ -186,6 +186,9 @@ pub enum Reply {
     Mails(Result<social::MailSettings, ApiError>),
     /// What the player told the administrators went, or not.
     Reported(Result<(), ApiError>),
+    /// What the player saw wrong on a route went, with its picture, or
+    /// not.
+    RouteReported(Result<(), ApiError>),
     /// A route's board, by its room.
     Board(String, Result<rustine_net::routes::Board, ApiError>),
     /// What all the members rode.
@@ -1159,6 +1162,7 @@ impl Menus {
                 }
             }
             Reply::Reported(sent) => self.reported(sent),
+            Reply::RouteReported(sent) => self.route_reported(sent),
             Reply::Board(room, answer) => self.board_came(room, answer),
             Reply::Stats(Ok(stats)) => self.stats = Some(stats),
             Reply::Avatar(username, answer) => self.avatar_came(username, answer),

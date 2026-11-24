@@ -426,9 +426,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   around the site shows an administrator logged in their page, which the
   server renders (`{{admin_hidden}}`).
   `api/feedback.rs` is what players tell the administrators
-  (`rustine_net::feedback`): a problem their game met, or a comment,
-  kept with the end of the game's log when it came with it; each mailed
-  to the administrators, who alone read them, on the admin page.
+  (`rustine_net::feedback`): a problem their game met, a comment, or
+  something wrong they saw on a route (from the photo mode: what they
+  wrote, which it needs, where it was, `Place`, and its picture, a JPEG
+  sent apart once by its sender, `report_pictures`, checked by its first
+  bytes), kept with the end of the game's log when it came with it; each
+  mailed to the administrators, who alone read them, on the admin page,
+  and say where each stands with a word to its sender (`ReportStatus`,
+  `/answer`: the sender mailed); a player reads theirs again, with their
+  route proposals, on their account's page (`/me/feedback`, `#reports`).
   `api/telemetry.rs` is what players let their game tell
   (`rustine_net::telemetry`): kind by kind (their devices with their
   firmware, their play time and settings, their computer), chosen with
@@ -737,7 +743,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   standing still or not; Enter takes the picture: rendered apart at one to three times the
   window, supersampled (never multisampled: the lens's blur reads the
   depth, and its blur, so many pixels, is scaled to the picture), nothing
-  over it, saved as a PNG in the pictures' folder (`Rustine/`).
+  over it, saved as a PNG in the pictures' folder (`Rustine/`). On a
+  server that says `route_reports`, a player logged in reports from it
+  something wrong on the route: what they write (it needs words), and
+  the picture as the camera sees it, the window's size up to 1920 pixels
+  across, a JPEG, with where it was (`photo::route_report`: the distance
+  along the road, the rider's, the camera's and the point's latitude and
+  longitude, `photo::geo_of`, the camera, the lens, the hour, the
+  weather and the season), sent by the menus (`send_route_report`).
   `--photo "…"` asks it things (`photo::script`) and `--press "…"`
   presses keys and moves the mouse, without anyone at them.
   `lap_board.rs` says the laps a rider has done (none until the first

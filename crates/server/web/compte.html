@@ -55,6 +55,7 @@
         <a href="#email">{{account.menu_email}}</a>
         <a href="#security">{{account.security_heading}}</a>
         <a href="#proposals">{{account.propose_heading}}</a>
+        <a href="#reports">{{account.menu_reports}}</a>
         <a href="#delete" class="away">{{account.delete_heading}}</a>
       </nav>
       <div class="panes">
@@ -209,9 +210,14 @@
             <p class="note good" hidden>{{account.proposed}}</p>
             <p><button class="button quiet" type="submit">{{account.propose}}</button></p>
           </form>
-          <h3 id="my-proposals-heading" hidden>{{account.my_proposals}}</h3>
-          <ul class="people rows" id="my-proposals"></ul>
         </div>
+
+        <section class="pane" id="reports" hidden>
+          <h2>{{account.reports_heading}}</h2>
+          <p>{{account.reports_intro}}</p>
+          <ul class="people rows reports" id="my-reports"></ul>
+          <p class="meta" id="no-reports" hidden>{{account.no_reports}}</p>
+        </section>
 
         <section class="pane" id="security">
           <h2>{{account.security_heading}}</h2>

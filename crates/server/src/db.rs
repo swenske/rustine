@@ -11,7 +11,7 @@ use rustine_net::api::{AccountState, AdminUser, ServerStats, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
-use rustine_net::feedback::{NewReport, Report, ReportKind};
+use rustine_net::feedback::{NewReport, OwnReport, Place, Report, ReportKind, ReportStatus};
 use rustine_net::fitness::{Bests, Declined, How, Kind, Mark, Ridden};
 use rustine_net::identity::Rotation;
 use rustine_net::mfa::{self, DeviceKind};
@@ -601,6 +601,23 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (activity_id, from_m, to_m)
     );
     CREATE INDEX climb_times_room ON climb_times(room, from_m, to_m, time_s);
+",
+    // Where a report stands and what an administrator answered its sender
+    // (`rustine_net::feedback::ReportStatus`; none: `done` says, as
+    // before); where a report of a route was seen, as JSON
+    // (`rustine_net::feedback::Place`), and its picture as it came.
+    r"
+    ALTER TABLE reports ADD COLUMN status TEXT;
+    ALTER TABLE reports ADD COLUMN answer TEXT;
+    ALTER TABLE reports ADD COLUMN answered_at INTEGER;
+    ALTER TABLE reports ADD COLUMN place TEXT;
+    CREATE INDEX reports_user ON reports(user_id, created_at DESC);
+    CREATE TABLE report_pictures (
+        report_id  INTEGER PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
+        media_type TEXT NOT NULL,
+        data       BLOB NOT NULL,
+        kept_at    INTEGER NOT NULL
+    );
 ",
 ];
 
@@ -4473,8 +4490,27 @@ pub fn rate(conn: &Connection, user_id: i64, room: &str, stars: u8, now: i64) ->
     Ok(())
 }
 
-const REPORT_COLUMNS: &str = "r.id, r.kind, u.username, u.display_name, u.country, \
-     r.created_at, r.text, r.version, r.system, r.route, r.problem, r.log IS NOT NULL, r.done";
+/// Where a report stands: as an administrator said, else as `done` says
+/// (a report kept before there were statuses).
+const REPORT_STATUS: &str = "COALESCE(r.status, CASE WHEN r.done THEN 'done' ELSE 'received' END)";
+
+/// How many columns `report_columns` names: where what a query adds
+/// starts.
+const REPORT_COLUMN_COUNT: usize = 18;
+
+fn report_columns() -> String {
+    format!(
+        "r.id, r.kind, u.username, u.display_name, u.country, r.created_at, r.text, \
+         r.version, r.system, r.route, r.problem, r.log IS NOT NULL, r.done, {REPORT_STATUS}, \
+         r.answer, r.answered_at, r.place, \
+         EXISTS (SELECT 1 FROM report_pictures p WHERE p.report_id = r.id)"
+    )
+}
+
+/// A place as it is kept; none where it does not read.
+fn place_from(json: Option<String>) -> Option<Place> {
+    json.and_then(|json| serde_json::from_str(&json).ok())
+}
 
 fn report_from(row: &Row<'_>) -> rusqlite::Result<Report> {
     Ok(Report {
@@ -4490,6 +4526,11 @@ fn report_from(row: &Row<'_>) -> rusqlite::Result<Report> {
         has_log: row.get(11)?,
         log: None,
         done: row.get(12)?,
+        status: ReportStatus::from_text(&row.get::<_, String>(13)?),
+        answer: row.get(14)?,
+        answered_at: row.get(15)?,
+        place: place_from(row.get(16)?),
+        has_picture: row.get(17)?,
     })
 }
 
@@ -4502,9 +4543,14 @@ pub fn keep_report(
     log: Option<&[u8]>,
     now: i64,
 ) -> Result<i64> {
+    let place = report
+        .place
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
     conn.execute(
         "INSERT INTO reports (user_id, kind, text, version, system, route, problem, log, \
-         created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         created_at, place) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             user_id,
             report.kind.as_str(),
@@ -4514,17 +4560,126 @@ pub fn keep_report(
             report.route,
             report.problem,
             log,
-            now
+            now,
+            place
         ],
     )?;
     Ok(conn.last_insert_rowid())
 }
 
+/// What became of a picture sent for a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureKept {
+    Kept,
+    /// No report of this number from this player.
+    NoReport,
+    /// It has one already.
+    Already,
+}
+
+/// Keeps the picture of `user_id`'s report `id`, of `media_type`: only
+/// theirs, and only once.
+pub fn keep_report_picture(
+    conn: &Connection,
+    id: i64,
+    user_id: i64,
+    media_type: &str,
+    data: &[u8],
+    now: i64,
+) -> Result<PictureKept> {
+    let theirs: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM reports WHERE id = ?1 AND user_id = ?2",
+            params![id, user_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if theirs.is_none() {
+        return Ok(PictureKept::NoReport);
+    }
+    let added = conn.execute(
+        "INSERT INTO report_pictures (report_id, media_type, data, kept_at) \
+         VALUES (?1, ?2, ?3, ?4) ON CONFLICT(report_id) DO NOTHING",
+        params![id, media_type, data, now],
+    )?;
+    Ok(if added > 0 {
+        PictureKept::Kept
+    } else {
+        PictureKept::Already
+    })
+}
+
+/// The picture of report `id`, its media type and its bytes: for
+/// `user_id` only, when said (its sender), else for whoever asks (an
+/// administrator).
+pub fn report_picture(
+    conn: &Connection,
+    id: i64,
+    user_id: Option<i64>,
+) -> Result<Option<(String, Vec<u8>)>> {
+    Ok(conn
+        .query_row(
+            "SELECT p.media_type, p.data FROM report_pictures p \
+             JOIN reports r ON r.id = p.report_id \
+             WHERE p.report_id = ?1 AND (?2 IS NULL OR r.user_id = ?2)",
+            params![id, user_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// What an administrator says of report `id`: where it stands, and a word
+/// to its sender (none taking back the one said before). Its sender's
+/// number, if there is such a report.
+pub fn answer_report(
+    conn: &Connection,
+    id: i64,
+    status: ReportStatus,
+    answer: Option<&str>,
+    now: i64,
+) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "UPDATE reports SET status = ?2, done = ?3, answer = ?4, answered_at = ?5 \
+             WHERE id = ?1 RETURNING user_id",
+            params![id, status.as_str(), status.closed(), answer, now],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// The reports `user_id` sent, the latest first, as they read them again.
+pub fn reports_of(conn: &Connection, user_id: i64, limit: i64) -> Result<Vec<OwnReport>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT r.id, r.kind, r.created_at, r.text, r.route, r.place, {REPORT_STATUS}, \
+         r.answer, r.answered_at, \
+         EXISTS (SELECT 1 FROM report_pictures p WHERE p.report_id = r.id) \
+         FROM reports r WHERE r.user_id = ?1 \
+         ORDER BY r.created_at DESC, r.id DESC LIMIT ?2"
+    ))?;
+    let rows = query.query_map(params![user_id, limit], |row| {
+        Ok(OwnReport {
+            id: row.get(0)?,
+            kind: ReportKind::from_text(&row.get::<_, String>(1)?),
+            created_at: row.get(2)?,
+            text: row.get(3)?,
+            route: row.get(4)?,
+            road_m: place_from(row.get(5)?).map(|place| place.road_m),
+            status: ReportStatus::from_text(&row.get::<_, String>(6)?),
+            answer: row.get(7)?,
+            answered_at: row.get(8)?,
+            has_picture: row.get(9)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The reports, the latest first, without their logs.
 pub fn reports(conn: &Connection, limit: i64) -> Result<Vec<Report>> {
     let mut query = conn.prepare(&format!(
-        "SELECT {REPORT_COLUMNS} FROM reports r JOIN users u ON u.id = r.user_id \
-         ORDER BY r.created_at DESC, r.id DESC LIMIT ?1"
+        "SELECT {} FROM reports r JOIN users u ON u.id = r.user_id \
+         ORDER BY r.created_at DESC, r.id DESC LIMIT ?1",
+        report_columns()
     ))?;
     let rows = query.query_map([limit], report_from)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -4535,11 +4690,12 @@ pub fn report(conn: &Connection, id: i64) -> Result<Option<(Report, Option<Vec<u
     Ok(conn
         .query_row(
             &format!(
-                "SELECT {REPORT_COLUMNS}, r.log FROM reports r \
-                 JOIN users u ON u.id = r.user_id WHERE r.id = ?1"
+                "SELECT {}, r.log FROM reports r \
+                 JOIN users u ON u.id = r.user_id WHERE r.id = ?1",
+                report_columns()
             ),
             [id],
-            |row| Ok((report_from(row)?, row.get(13)?)),
+            |row| Ok((report_from(row)?, row.get(REPORT_COLUMN_COUNT)?)),
         )
         .optional()?)
 }
@@ -4547,7 +4703,8 @@ pub fn report(conn: &Connection, id: i64) -> Result<Option<(Report, Option<Vec<u
 /// Marks a report dealt with, or not: whether there is one.
 pub fn set_report_done(conn: &Connection, id: i64, done: bool) -> Result<bool> {
     Ok(conn.execute(
-        "UPDATE reports SET done = ?2 WHERE id = ?1",
+        "UPDATE reports SET done = ?2, status = CASE WHEN ?2 THEN 'done' ELSE status END \
+         WHERE id = ?1",
         params![id, done],
     )? > 0)
 }

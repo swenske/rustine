@@ -1,10 +1,11 @@
 //! What players tell the administrators, as both meet it: a game sends a
-//! problem or a comment, the administrators are mailed and read it on the
-//! website.
+//! problem, a comment, or what it saw wrong on a route with its picture,
+//! the administrators are mailed and read it on the website, and answer;
+//! its sender reads it again.
 
 use axum::http::StatusCode;
 use rustine_net::api::{ErrorCode, ServerInfo};
-use rustine_net::feedback::{Report, ReportKind};
+use rustine_net::feedback::{MAX_PICTURE_BYTES, OwnReport, Report, ReportKind, ReportStatus, Sent};
 use serde_json::json;
 
 use super::flows::{PASSWORD, SITE, code, open_server};
@@ -154,6 +155,269 @@ async fn a_problem_and_a_comment_reach_the_administrators() {
         .call("GET", "/admin/feedback", Some(&admin.token), None)
         .await;
     assert!(parse::<Vec<Report>>(list).is_empty());
+}
+
+/// A JPEG's first bytes, and something of a picture after them.
+fn jpeg() -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10];
+    bytes.extend(b"JFIF\0 un peu de photo".iter());
+    bytes
+}
+
+#[tokio::test]
+async fn a_route_s_problem_comes_with_its_picture_and_is_answered() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    server.new_mails();
+
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).route_reports);
+
+    // Seen from the photo mode: what is wrong, where, and how it looked.
+    let seen = json!({
+        "kind": "route",
+        "text": "Un arbre pousse au milieu de la route.",
+        "version": "0.73.0",
+        "system": "Linux · llvmpipe",
+        "route": "Tour du lac",
+        "place": {
+            "road_m": 12345.6, "length_m": 24600.0,
+            "rider": [45.123456, 5.654321], "camera": [45.1235, 5.6542],
+            "looked_at": [45.1234, 5.6543],
+            "eye": [10.0, 3.5, -4.0], "target": [12.0, 1.0, -8.0],
+            "focal_mm": 35.0, "hour": 14.5, "weather": "fine", "season": "summer"
+        },
+        // A log or a stack goes with a problem of the game, not this.
+        "problem": "une pile",
+    });
+    let (status, sent) = server
+        .call("POST", "/feedback", Some(&lea.token), Some(seen))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = parse::<Sent>(sent).id;
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert!(
+        mails[0].subject.contains("Tour du lac"),
+        "{}",
+        mails[0].subject
+    );
+    assert!(mails[0].body.contains("km 12.35"), "{}", mails[0].body);
+    assert!(mails[0].body.contains("Un arbre pousse"));
+
+    // Nothing to say is no report.
+    let (status, err) = server
+        .call(
+            "POST",
+            "/feedback",
+            Some(&lea.token),
+            Some(json!({ "kind": "route", "text": " ", "version": "0.73.0" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(err), Some(ErrorCode::InvalidReport));
+
+    // Its picture, from its sender only, a picture only, once.
+    let path = format!("/feedback/{id}/picture");
+    let answer = server.send("PUT", &path, &tom.token, jpeg()).await;
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    let answer = server
+        .send("PUT", &path, &lea.token, b"<svg onload=alert(1)>".to_vec())
+        .await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    let answer = server.send("PUT", &path, &lea.token, jpeg()).await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+    let answer = server.send("PUT", &path, &lea.token, jpeg()).await;
+    assert_eq!(answer.status, StatusCode::CONFLICT);
+    let too_large = [jpeg(), vec![0; MAX_PICTURE_BYTES]].concat();
+    let answer = server
+        .send("PUT", "/feedback/9999/picture", &lea.token, too_large)
+        .await;
+    assert_ne!(answer.status, StatusCode::NO_CONTENT);
+
+    // The administrators read where it was and see it.
+    let (_, list) = server
+        .call("GET", "/admin/feedback", Some(&admin.token), None)
+        .await;
+    let report = parse::<Vec<Report>>(list).remove(0);
+    assert_eq!(report.kind, ReportKind::Route);
+    assert_eq!(report.status, ReportStatus::Received);
+    assert!(report.has_picture && !report.has_log && report.problem.is_none());
+    let place = report.place.expect("its place");
+    assert_eq!(place.road_m, 12345.6);
+    assert_eq!(place.looked_at, Some([45.1234, 5.6543]));
+    assert_eq!((place.weather.as_str(), place.focal_mm), ("fine", 35.0));
+    let picture = format!("/api/v1/admin/feedback/{id}/picture");
+    let bearer = |token: &str| format!("Bearer {token}");
+    let answer = server
+        .request(
+            "GET",
+            &picture,
+            &[("authorization", &bearer(&admin.token))],
+            None,
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    assert_eq!(answer.header("content-type"), "image/jpeg");
+    assert_eq!(answer.header("x-content-type-options"), "nosniff");
+    assert_eq!(answer.body, jpeg());
+    let answer = server
+        .request(
+            "GET",
+            &picture,
+            &[("authorization", &bearer(&lea.token))],
+            None,
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+
+    // Its sender reads it again, and sees its picture; nobody else.
+    let (status, mine) = server
+        .call("GET", "/me/feedback", Some(&lea.token), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let mine: Vec<OwnReport> = parse(mine);
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].road_m, Some(12345.6));
+    assert_eq!(mine[0].route.as_deref(), Some("Tour du lac"));
+    assert!(mine[0].has_picture && mine[0].answer.is_none());
+    let (_, theirs) = server
+        .call("GET", "/me/feedback", Some(&tom.token), None)
+        .await;
+    assert!(parse::<Vec<OwnReport>>(theirs).is_empty());
+    let own = format!("/api/v1/me/feedback/{id}/picture");
+    let answer = server
+        .request("GET", &own, &[("authorization", &bearer(&lea.token))], None)
+        .await;
+    assert_eq!((answer.status, answer.body), (StatusCode::OK, jpeg()));
+    let answer = server
+        .request("GET", &own, &[("authorization", &bearer(&tom.token))], None)
+        .await;
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+
+    // An administrator says where it stands, with a word: its sender is
+    // told, in their language, and reads it on their account.
+    let answer_path = format!("/admin/feedback/{id}/answer");
+    let (status, _) = server
+        .call(
+            "POST",
+            &answer_path,
+            Some(&lea.token),
+            Some(json!({ "status": "done" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, answered) = server
+        .call(
+            "POST",
+            &answer_path,
+            Some(&admin.token),
+            Some(json!({ "status": "in_progress", "answer": " Je regarde ce virage.\n " })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let answered: Report = parse(answered);
+    assert_eq!(answered.status, ReportStatus::InProgress);
+    assert!(!answered.done);
+    assert_eq!(answered.answer.as_deref(), Some("Je regarde ce virage."));
+    let mails = server.new_mails();
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, "lea@example.org");
+    assert!(
+        mails[0]
+            .body
+            .contains("Un arbre pousse au milieu de la route.")
+    );
+    assert!(
+        mails[0].body.contains("ils s'en occupent"),
+        "{}",
+        mails[0].body
+    );
+    assert!(mails[0].body.contains("Je regarde ce virage."));
+    assert!(mails[0].body.contains(&format!("{SITE}/fr/compte#reports")));
+    let (_, mine) = server
+        .call("GET", "/me/feedback", Some(&lea.token), None)
+        .await;
+    let mine: Vec<OwnReport> = parse(mine);
+    assert_eq!(mine[0].status, ReportStatus::InProgress);
+    assert_eq!(mine[0].answer.as_deref(), Some("Je regarde ce virage."));
+    assert!(mine[0].answered_at.is_some());
+
+    // Done, without a word: the word before is taken back.
+    let (_, answered) = server
+        .call(
+            "POST",
+            &answer_path,
+            Some(&admin.token),
+            Some(json!({ "status": "done" })),
+        )
+        .await;
+    let answered: Report = parse(answered);
+    assert!(answered.done && answered.answer.is_none());
+    assert!(server.new_mails()[0].body.contains("c'est fait"));
+    // A status this server does not know, or a report that is not, no.
+    let (status, _) = server
+        .call(
+            "POST",
+            &answer_path,
+            Some(&admin.token),
+            Some(json!({ "status": "lost" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = server
+        .call(
+            "POST",
+            "/admin/feedback/9999/answer",
+            Some(&admin.token),
+            Some(json!({ "status": "done" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(server.new_mails().is_empty());
+
+    // A report of the old kind, marked done as before, reads as done.
+    let comment = json!({ "kind": "comment", "text": "Merci !", "version": "0.49.0" });
+    let (_, sent) = server
+        .call("POST", "/feedback", Some(&tom.token), Some(comment))
+        .await;
+    let comment = parse::<Sent>(sent).id;
+    server
+        .call(
+            "POST",
+            &format!("/admin/feedback/{comment}/done"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    let (_, theirs) = server
+        .call("GET", "/me/feedback", Some(&tom.token), None)
+        .await;
+    assert_eq!(
+        parse::<Vec<OwnReport>>(theirs)[0].status,
+        ReportStatus::Done
+    );
+
+    // A deleted report takes its picture along.
+    server
+        .call(
+            "DELETE",
+            &format!("/admin/feedback/{id}"),
+            Some(&admin.token),
+            None,
+        )
+        .await;
+    let answer = server
+        .request(
+            "GET",
+            &picture,
+            &[("authorization", &bearer(&admin.token))],
+            None,
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
