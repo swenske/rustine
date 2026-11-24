@@ -309,12 +309,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a pavement in a kerb down to it (`route::Again`); and the corners of
   pavement a mouth leaves lie on neither the road nor a way that comes in
   there. Where a road of asphalt comes into the route's street, alone
-  and no more than some 60° aslant (where several come in together, the
-  ground between them is the junction's, drawn as it was), the
+  and no more than some 60° aslant, the
   street's kerb and pavement go on past its mouth (`paved_past`), cut
   where its band comes in, and go round into its edges (`route::Rounded`:
   an arc as round as keeps it within the pavement's width, 3 m at most),
   the corner they leave asphalt; a street's pavement joins the route's.
+  Where several come in together on the same side (their stretches of
+  the edge overlap), all roads of asphalt across it, the ground from the
+  edge to where each one's band starts is a small square of asphalt
+  (`route::Square`, the convex shape that holds them), the route's
+  pavement stopping at it, and only its two outer corners round (`Past`).
   On a bridge (`Route::bridges`, `on_bridge`) the
   road has a kerb and a footway up to a parapet (`deck_half_width_at`),
   nowhere to park nor to pull over, no tree near it, and nothing opens
