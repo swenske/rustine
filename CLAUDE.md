@@ -271,7 +271,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   from behind at night in their colours (`World::stained`, crates/godot's
   `mesh::backlit`); a steeple (`steeple.rs`) rises above its nave, a
   clock on each face of its tower (their hands at the world's hour,
-  drawn again once a minute, crates/godot's `clocks.rs`; their faces lit
+  drawn again every tenth of a minute, crates/godot's `clocks.rs`; their faces lit
   at night) and an iron cross on its spire.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). What the menus show of a route is its

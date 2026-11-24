@@ -3,7 +3,8 @@
 //! the nave it stands on, a clock on each of its four faces, a spire of
 //! slate and its iron cross on top ([`steeple`], into the world's
 //! meshes). The clocks' hands tell the world's hour ([`hands`]: the game
-//! shell draws them again when the minute changes), and their faces are
+//! shell draws them again every tenth of the world's minute, [`tick_of`],
+//! so that they go round smoothly), and their faces are
 //! lit at night (their colour, [`DIAL`], is what the lit faces are told
 //! by).
 
@@ -159,14 +160,16 @@ pub fn steeple(m: &mut FlatMesh, foot: Vec3, height: f32, stone: [f32; 4], slate
     );
 }
 
-/// The minute `hour` (of the day) is in: the hands move once a minute.
-pub fn minute_of(hour: f32) -> u32 {
-    (hour.rem_euclid(24.0) * 60.0).floor() as u32
+/// How many tenths of a minute into the day `hour` is: the hands are
+/// drawn again at each (half a second of a ride: the minute hand moves
+/// 0.6°, which the eye takes for going round).
+pub fn tick_of(hour: f32) -> u32 {
+    (hour.rem_euclid(24.0) * 600.0).floor() as u32
 }
 
-/// The hands of `clocks` at `hour` (of the day), to the minute.
+/// The hands of `clocks` at `hour` (of the day), as it is.
 pub fn hands(clocks: &[Clock], hour: f32) -> FlatMesh {
-    let minute = minute_of(hour) as f32;
+    let minute = hour.rem_euclid(24.0) * 60.0;
     let black = rgb(0x1c1b1a);
     let mut m = FlatMesh::new();
     for clock in clocks {
@@ -250,9 +253,14 @@ mod tests {
         assert_eq!(m.triangle_count(), 4);
         let right = m.positions().iter().filter(|p| p[0] > 0.5).count();
         assert_eq!(right, 6, "{:?}", m.positions());
-        // Once a minute.
-        assert_eq!(minute_of(3.25), 195);
-        assert_eq!(minute_of(3.2666), 195);
-        assert_eq!(minute_of(27.0), 180);
+        // Drawn again every tenth of a minute, the hands where the hour
+        // is between.
+        assert_eq!(tick_of(3.25), 1950);
+        assert_eq!(tick_of(3.2502), 1950);
+        assert_eq!(tick_of(3.252), 1951);
+        assert_eq!(tick_of(27.0), 1800);
+        let half_past = hands(&[clock], 3.5 + 0.5 / 60.0);
+        let below = half_past.positions().iter().filter(|p| p[1] < -0.5).count();
+        assert_eq!(below, 3, "the minute hand at half past, pointing down");
     }
 }

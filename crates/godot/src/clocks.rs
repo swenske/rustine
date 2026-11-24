@@ -1,9 +1,9 @@
 //! The hands of the steeples' clocks (`rustine_game::steeple`): one mesh
-//! for all of a route's, made again when the world's minute changes.
+//! for all of a route's, made again every tenth of the world's minute.
 
 use godot::classes::{MeshInstance3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
-use rustine_game::steeple::{Clock, clocks, hands, minute_of};
+use rustine_game::steeple::{Clock, clocks, hands, tick_of};
 use rustine_world::Route;
 
 use crate::mesh::array_mesh;
@@ -11,7 +11,7 @@ use crate::mesh::array_mesh;
 pub struct Clocks {
     pub node: Gd<MeshInstance3D>,
     clocks: Vec<Clock>,
-    minute: Option<u32>,
+    tick: Option<u32>,
 }
 
 impl Clocks {
@@ -23,17 +23,17 @@ impl Clocks {
         Self {
             node,
             clocks: clocks(route),
-            minute: None,
+            tick: None,
         }
     }
 
     /// Their hands at `hour` of the world's day.
     pub fn show(&mut self, hour: f32) {
-        let minute = minute_of(hour);
-        if self.clocks.is_empty() || self.minute == Some(minute) {
+        let tick = tick_of(hour);
+        if self.clocks.is_empty() || self.tick == Some(tick) {
             return;
         }
-        self.minute = Some(minute);
+        self.tick = Some(tick);
         self.node.set_mesh(&array_mesh(&hands(&self.clocks, hour)));
     }
 }
