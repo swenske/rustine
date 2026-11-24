@@ -267,12 +267,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   windows of its era, and a chimney if it is old. A building
   nothing is known of is drawn as it always was. A church's or a
   chapel's windows are lancets of stained glass (`stained_glass`), one in
-  every bay between its buttresses and on every side of its apse, lit
-  from behind at night in their colours (`World::stained`, crates/godot's
-  `mesh::backlit`); a steeple (`steeple.rs`) rises above its nave, a
-  clock on each face of its tower (their hands at the world's hour,
-  drawn again every tenth of a minute, crates/godot's `clocks.rs`; their faces lit
-  at night) and an iron cross on its spire.
+  every bay between its buttresses and on every side of its apse: deep
+  glass in its lead, a border, a ground of small pieces and on it a
+  saint under a gable, or now and then a cyclist in a medallion of sky;
+  drawn apart from the world (`World::stained`), lit by the day, and at
+  night instead lit from behind in their colours (`World::stained_lit`,
+  crates/godot's `mesh::backlit`, not so bright that the tone mapping
+  washes them out to pastels); a steeple (`steeple.rs`) rises above its
+  nave, a clock on each face of its tower (their hands at the world's
+  hour, drawn again every tenth of a minute, crates/godot's `clocks.rs`;
+  their faces lit at night, a warm white, `DIAL_LIT`) and an iron cross
+  on its spire.
   `crates/game`'s `route.rs` builds their world and `ride.rs` rides them
   (the slope goes to the physics). What the menus show of a route is its
   `Overview` (`Route::overview` reads the road and passes the rest over:

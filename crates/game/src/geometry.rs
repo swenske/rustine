@@ -393,25 +393,42 @@ impl FlatMesh {
         out
     }
 
-    /// A copy of the triangles of a colour among `colors` that stand
-    /// upright (a wall's, not a roof's), in their colours, a little in
-    /// front of them: stained glass, lit.
-    pub fn upright_of(&self, colors: &[[f32; 4]]) -> FlatMesh {
+    /// The triangles of a colour among `colors` that stand upright (a
+    /// wall's, not a roof's), taken out of this mesh into one of their
+    /// own: stained glass, drawn apart.
+    pub fn take_upright(&mut self, colors: &[[f32; 4]]) -> FlatMesh {
         let mut out = FlatMesh::new();
+        let mut kept = 0;
         for k in (0..self.positions.len()).step_by(3) {
             let normal = Vec3::from_array(self.normals[k]);
-            if !colors.contains(&self.colors[k]) || normal.y.abs() > 0.3 {
-                continue;
-            }
-            let lift = normal * 0.02;
-            for corner in k..k + 3 {
-                let at = Vec3::from_array(self.positions[corner]) + lift;
-                out.positions.push(at.to_array());
-                out.normals.push(self.normals[corner]);
-                out.colors.push(self.colors[corner]);
+            let taken = colors.contains(&self.colors[k]) && normal.y.abs() <= 0.3;
+            for c in k..k + 3 {
+                if taken {
+                    out.positions.push(self.positions[c]);
+                    out.normals.push(self.normals[c]);
+                    out.colors.push(self.colors[c]);
+                } else {
+                    self.positions[kept] = self.positions[c];
+                    self.normals[kept] = self.normals[c];
+                    self.colors[kept] = self.colors[c];
+                    kept += 1;
+                }
             }
         }
+        self.positions.truncate(kept);
+        self.normals.truncate(kept);
+        self.colors.truncate(kept);
         out
+    }
+
+    /// The same triangles, each corner in the colour `paint` gives its
+    /// own.
+    pub fn repainted(&self, paint: impl Fn([f32; 4]) -> [f32; 4]) -> FlatMesh {
+        FlatMesh {
+            positions: self.positions.clone(),
+            normals: self.normals.clone(),
+            colors: self.colors.iter().map(|c| paint(*c)).collect(),
+        }
     }
 
     /// Adds all of another mesh to this one.

@@ -25,9 +25,10 @@ pub struct Drawn {
     pub cloud_layers: Vec<(Gd<MeshInstance3D>, f32)>,
     /// What the lamps glow with, and how strongly in the Bevy game.
     lamp: Option<(Gd<StandardMaterial3D>, f32)>,
-    /// What is lit from behind in its own colours (stained glass, clock
-    /// faces), and what it is drawn with.
-    stained: Vec<Gd<MeshInstance3D>>,
+    /// Stained glass and clock faces as the day lights them, and as they
+    /// are lit from behind at night, in their colours; and what the
+    /// latter are drawn with.
+    stained: Vec<(Gd<MeshInstance3D>, Gd<MeshInstance3D>)>,
     stained_material: Option<Gd<StandardMaterial3D>>,
     /// Where the night's lights go, on a route.
     pub nightscape: Option<Nightscape>,
@@ -130,15 +131,19 @@ impl Building {
             root.add_child(&node);
             lamps.push((node, *from));
         }
-        // Stained glass and clock faces, lit from behind in their colours.
+        // Stained glass and clock faces: lit as all else by day, lit from
+        // behind in their colours from the evening; never both.
         let backlit = crate::mesh::backlit();
         let mut stained = Vec::new();
-        for tile in &world.stained {
-            let mut node = instance(tile, &backlit);
-            node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-            node.set_visible(false);
-            root.add_child(&node);
-            stained.push(node);
+        for (day, night) in world.stained.iter().zip(&world.stained_lit) {
+            let mut by_day = instance(day, material);
+            by_day.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            root.add_child(&by_day);
+            let mut lit = instance(night, &backlit);
+            lit.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            lit.set_visible(false);
+            root.add_child(&lit);
+            stained.push((by_day, lit));
         }
         // The water, shining.
         let water = crate::mesh::water();
@@ -213,9 +218,10 @@ impl Drawn {
         if let Some(material) = &mut self.stained_material {
             crate::mesh::backlit_at(material, by);
         }
-        for node in &mut self.stained {
-            if node.is_visible() != lit {
-                node.set_visible(lit);
+        for (by_day, at_night) in &mut self.stained {
+            if at_night.is_visible() != lit {
+                at_night.set_visible(lit);
+                by_day.set_visible(!lit);
             }
         }
         for (layer, from) in &mut self.cloud_layers {

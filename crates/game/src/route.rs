@@ -4043,9 +4043,71 @@ pub fn face(m: &mut FlatMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3, inside: Vec3, 
 
 /// The colour of a window's glass: what a lit window is told by.
 pub const GLASS: u32 = 0x3f4c5a;
+/// The glass of a church's windows, as deep as the old masters' pot
+/// metal: cobalt, ruby, gold, emerald, violet, azure, and the pale glass
+/// of faces and hands.
+const COBALT: u32 = 0x1b3a94;
+const RUBY: u32 = 0x9c0f26;
+const GOLD: u32 = 0xd89a16;
+const EMERALD: u32 = 0x13703a;
+const VIOLET: u32 = 0x4a1f80;
+const AZURE: u32 = 0x2468c0;
+const FLESH: u32 = 0xe6caa0;
 /// The colours of a church's stained glass: what lit stained glass is
 /// told by.
-pub const STAINED: [u32; 6] = [0x2c4a9e, 0x9e2236, 0xd4a12e, 0x2d7a4c, 0x5a3787, 0x4f86cf];
+pub const STAINED: [u32; 7] = [COBALT, RUBY, GOLD, EMERALD, VIOLET, AZURE, FLESH];
+/// The lead between the pieces of stained glass, and how wide it shows,
+/// metres, at most.
+const LEAD: u32 = 0x2a2724;
+const LEAD_M: f32 = 0.018;
+/// How far in front of the one before each layer of a window's figure
+/// is, metres: its lead, then its glass halfway.
+const LAYER_M: f32 = 0.005;
+/// How many of the lancets show a cyclist rather than a saint.
+const CYCLISTS: f32 = 0.18;
+
+/// The colour stained glass or a clock's face glows in at night, lit
+/// from behind: the glass its own, deep; a face a warm white, not as
+/// bright as its paint by day.
+pub fn lit_from_behind(color: [f32; 4]) -> [f32; 4] {
+    if color == rgb(crate::steeple::DIAL) {
+        rgb(crate::steeple::DIAL_LIT)
+    } else {
+        color
+    }
+}
+
+/// A piece of glass as it shows in its lead: a convex outline drawn in
+/// by the lead's width, or less on a small piece.
+fn in_its_lead(corners: &[Vec2]) -> Vec<Vec2> {
+    let n = corners.len();
+    let area = twice_area(corners);
+    let perimeter: f32 = (0..n)
+        .map(|k| corners[k].distance(corners[(k + 1) % n]))
+        .sum();
+    if n < 3 || perimeter <= 0.0 {
+        return corners.to_vec();
+    }
+    // As wide as the lead, but no more than a third of the piece's
+    // narrowest (twice its area over its perimeter, for a round one).
+    let lead = LEAD_M.min(area.abs() / perimeter * 0.35);
+    let turn = area.signum();
+    let side = |k: usize| {
+        let (a, b) = (corners[k], corners[(k + 1) % n]);
+        let along = (b - a).normalize_or_zero();
+        (a + Vec2::new(-along.y, along.x) * turn * lead, along)
+    };
+    (0..n)
+        .map(|k| {
+            let ((p, d), (q, e)) = (side((k + n - 1) % n), side(k));
+            let across = d.perp_dot(e);
+            if across.abs() < 1e-4 {
+                return q;
+            }
+            p + d * (q - p).perp_dot(e) / across
+        })
+        .collect()
+}
 /// How long a church's wall is at least to have a lancet: a bay between
 /// two buttresses.
 const LANCET_BAY_M: f32 = 1.8;
@@ -4287,9 +4349,13 @@ pub fn drawn_in(outline: &[Vec2], d: f32) -> Option<Vec<Vec2>> {
     Some(inner)
 }
 
-/// A church's window: a lancet of stained glass, coloured pieces in their
-/// lead, its point above, in a frame of stone; `foot` the middle of its
-/// sill on the wall, `along` the wall, `out` the way it faces.
+/// A church's window: a lancet of stained glass in a frame of stone, its
+/// point above; `foot` the middle of its sill on the wall, `along` the
+/// wall, `out` the way it faces. Its glass is in pieces held by lead, as
+/// in the old windows: down each side a border, gold between pieces of
+/// its colour; between them a ground of small pieces; on it a saint, a
+/// halo round the head and a book in hand, or now and then, in a
+/// medallion of sky, a cyclist (with a halo too: the riders' own saint).
 pub fn stained_glass(
     m: &mut FlatMesh,
     foot: Vec3,
@@ -4299,82 +4365,231 @@ pub fn stained_glass(
     height: f32,
     n: u32,
 ) {
-    let (stone, lead) = (rgb(0xcbbf9f), rgb(0x2a2724));
-    let point = width * 0.6;
-    let quad = |m: &mut FlatMesh, x0: f32, x1: f32, y0: f32, y1: f32, off: f32, color| {
-        let at = |x: f32, y: f32| foot + along * x + Vec3::Y * y + out * off;
-        m.quad_facing(at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), out, color);
+    let (stone, lead) = (rgb(0xcbbf9f), rgb(LEAD));
+    let v = Vec2::new;
+    let at = |p: Vec2, off: f32| foot + along * p.x + Vec3::Y * p.y + out * off;
+    // A piece `off` in front of the wall: a convex outline, flat.
+    let piece = |m: &mut FlatMesh, corners: &[Vec2], off: f32, color: [f32; 4]| {
+        for k in 1..corners.len().saturating_sub(1) {
+            m.tri_facing(
+                at(corners[0], off),
+                at(corners[k], off),
+                at(corners[k + 1], off),
+                out,
+                color,
+            );
+        }
     };
-    let tri = |m: &mut FlatMesh, a: (f32, f32), b: (f32, f32), c: (f32, f32), off: f32, color| {
-        let at = |(x, y): (f32, f32)| foot + along * x + Vec3::Y * y + out * off;
-        m.tri_facing(at(a), at(b), at(c), out, color);
+    // A piece of glass on the lead behind it, which shows round it.
+    let glass = |m: &mut FlatMesh, corners: &[Vec2], off: f32, color: u32| {
+        piece(m, &in_its_lead(corners), off, rgb(color));
+    };
+    // One laid over others, in its own lead: on the figure's `layer`.
+    let back = 0.065;
+    let over = |m: &mut FlatMesh, corners: &[Vec2], layer: u32, color: u32| {
+        let off = back + (layer + 1) as f32 * LAYER_M;
+        piece(m, corners, off, lead);
+        piece(m, &in_its_lead(corners), off + LAYER_M / 2.0, rgb(color));
+    };
+    let round = |middle: Vec2, r: f32, sides: u32| -> Vec<Vec2> {
+        (0..sides)
+            .map(|k| {
+                let a = (k as f32 + 0.5) / sides as f32 * std::f32::consts::TAU;
+                middle + v(a.cos(), a.sin()) * r
+            })
+            .collect()
     };
     let half = width / 2.0;
+    let point = width * 0.6;
     // The stone round it, and the lead behind the pieces.
+    let arch = |wider: f32, below: f32, above: f32| {
+        [
+            v(-half - wider, -below),
+            v(half + wider, -below),
+            v(half + wider, height),
+            v(0.0, height + point + above),
+            v(-half - wider, height),
+        ]
+    };
     let rim = 0.12;
-    quad(m, -half - rim, half + rim, -rim, height, 0.04, stone);
-    tri(
-        m,
-        (-half - rim, height),
-        (half + rim, height),
-        (0.0, height + point + rim * 1.6),
-        0.04,
-        stone,
-    );
-    quad(m, -half, half, 0.0, height, 0.055, lead);
-    tri(
-        m,
-        (-half, height),
-        (half, height),
-        (0.0, height + point),
-        0.055,
-        lead,
-    );
-    // The pieces: three across, rows of about forty centimetres.
-    let rows = (height / 0.4).round().max(3.0) as u32;
-    let (wide, high) = (width / 3.0, height / rows as f32);
-    let gap = 0.025;
-    let color = |i: u32, j: u32| rgb(STAINED[(chance(n + i * 7 + j * 13, 17) * 6.0) as usize % 6]);
+    piece(m, &arch(rim, rim, rim * 1.6), 0.04, stone);
+    piece(m, &arch(0.0, 0.0, 0.0), 0.055, lead);
+    // A ground of cobalt in a border of ruby, or the other way round, a
+    // lighter piece here and there.
+    let (ground, border, lighter) = if chance(n, 41) < 0.35 {
+        (RUBY, COBALT, VIOLET)
+    } else {
+        (COBALT, RUBY, AZURE)
+    };
+    let side = (width * 0.14).clamp(0.07, 0.16);
+    let rows = ((height / 0.3).round() as u32).max(2);
+    let high = height / rows as f32;
     for j in 0..rows {
-        for i in 0..3 {
-            let (x0, y0) = (-half + i as f32 * wide, j as f32 * high);
-            quad(
+        let (y0, y1) = (j as f32 * high, (j + 1) as f32 * high);
+        let color = if j % 2 == 0 { border } else { GOLD };
+        for (x0, x1) in [(-half, -half + side), (half - side, half)] {
+            glass(
                 m,
-                x0 + gap,
-                x0 + wide - gap,
-                y0 + gap,
-                y0 + high - gap,
-                0.065,
-                color(i, j),
+                &[v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y1)],
+                back,
+                color,
             );
         }
     }
-    // Its point: a piece each side, one in the middle.
-    let top = height + gap;
-    tri(
+    let (left, field) = (-half + side, width - 2.0 * side);
+    let rows = ((height / 0.26).round() as u32).max(2);
+    let high = height / rows as f32;
+    for j in 0..rows {
+        for i in 0..2u32 {
+            let (x0, x1) = (
+                left + field * i as f32 / 2.0,
+                left + field * (i + 1) as f32 / 2.0,
+            );
+            let (y0, y1) = (j as f32 * high, (j + 1) as f32 * high);
+            let color = if chance(n + i * 7 + j * 13, 17) < 0.2 {
+                lighter
+            } else {
+                ground
+            };
+            glass(
+                m,
+                &[v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y1)],
+                back,
+                color,
+            );
+        }
+    }
+    // Its point: a piece of the border's colour each side, gold above.
+    let (top, tip) = (height, height + point);
+    glass(
         m,
-        (-half + gap, top),
-        (-gap, top),
-        (-gap, top + point * 0.5),
-        0.065,
-        color(0, rows),
+        &[v(-half, top), v(0.0, top), v(0.0, top + point * 0.5)],
+        back,
+        border,
     );
-    tri(
+    glass(
         m,
-        (gap, top),
-        (half - gap, top),
-        (gap, top + point * 0.5),
-        0.065,
-        color(2, rows),
+        &[v(0.0, top), v(half, top), v(0.0, top + point * 0.5)],
+        back,
+        border,
     );
-    tri(
+    glass(
         m,
-        (-half * 0.45, top + point * 0.55),
-        (half * 0.45, top + point * 0.55),
-        (0.0, top + point - 0.05),
-        0.065,
-        color(1, rows),
+        &[
+            v(-half * 0.45, top + point * 0.55),
+            v(half * 0.45, top + point * 0.55),
+            v(0.0, tip),
+        ],
+        back,
+        GOLD,
     );
+    // The figure, turned one way or the other.
+    let facing = if chance(n, 46) < 0.5 { 1.0 } else { -1.0 };
+    if chance(n, 43) >= CYCLISTS {
+        // A saint standing on a mound: a robe, a mantle over it, a book.
+        let tall = (height * 0.62).min(field * 2.6);
+        let base = (height - tall) * 0.4;
+        let s = |x: f32, y: f32| v(x * tall * facing, base + y * tall);
+        let pick = |salt: u32, not: &[u32]| {
+            let options: Vec<u32> = [RUBY, EMERALD, VIOLET, COBALT, AZURE]
+                .into_iter()
+                .filter(|c| !not.contains(c))
+                .collect();
+            options[(chance(n, salt) * options.len() as f32) as usize % options.len()]
+        };
+        let robe = pick(44, &[ground, lighter]);
+        let mantle = pick(45, &[ground, lighter, robe]);
+        let mound = if robe == EMERALD { GOLD } else { EMERALD };
+        over(
+            m,
+            &[s(-0.19, -0.05), s(0.19, -0.05), s(0.19, 0.0), s(-0.19, 0.0)],
+            0,
+            mound,
+        );
+        over(m, &round(s(0.0, 0.815), 0.1 * tall, 10), 0, GOLD);
+        // Under a gable of gold.
+        over(m, &[s(-0.22, 0.95), s(0.22, 0.95), s(0.0, 1.12)], 0, GOLD);
+        over(
+            m,
+            &[s(-0.12, 0.975), s(0.12, 0.975), s(0.0, 1.07)],
+            1,
+            border,
+        );
+        over(
+            m,
+            &[s(-0.17, 0.0), s(0.17, 0.0), s(0.085, 0.72), s(-0.085, 0.72)],
+            1,
+            robe,
+        );
+        over(
+            m,
+            &[s(-0.17, 0.0), s(-0.03, 0.0), s(0.07, 0.55), s(-0.085, 0.7)],
+            2,
+            mantle,
+        );
+        over(
+            m,
+            &[s(0.0, 0.42), s(0.12, 0.45), s(0.11, 0.54), s(-0.01, 0.51)],
+            3,
+            GOLD,
+        );
+        over(m, &round(s(0.0, 0.8), 0.062 * tall, 8), 3, FLESH);
+    } else {
+        // In a medallion of sky, a cyclist in the yellow jersey.
+        let r = (field * 0.5).min(height * 0.3);
+        let middle = v(0.0, height * 0.45);
+        let c = |x: f32, y: f32| middle + v(x * facing, y) * r;
+        let bar = |a: Vec2, b: Vec2, wide: f32| {
+            let along = (b - a).normalize_or_zero();
+            let across = v(-along.y, along.x) * wide * r / 2.0;
+            [a - across, b - across, b + across, a + across]
+        };
+        over(m, &round(middle, r, 14), 0, GOLD);
+        over(m, &round(middle, r * 0.84, 14), 1, AZURE);
+        // Its wheels: a tyre of lead round the sky.
+        for x in [-0.42, 0.42] {
+            let hub = c(x, -0.3);
+            piece(m, &round(hub, 0.28 * r, 12), back + 3.0 * LAYER_M, lead);
+            glass(m, &round(hub, 0.22 * r, 12), back + 3.5 * LAYER_M, AZURE);
+        }
+        let (rear, bracket, saddle, stem, front) = (
+            c(-0.42, -0.3),
+            c(0.0, -0.3),
+            c(-0.12, 0.12),
+            c(0.33, 0.1),
+            c(0.42, -0.3),
+        );
+        for (a, b) in [
+            (rear, bracket),
+            (rear, saddle),
+            (bracket, saddle),
+            (saddle, stem),
+            (bracket, stem),
+            (stem, front),
+        ] {
+            over(m, &bar(a, b, 0.09), 3, RUBY);
+        }
+        let (hip, knee, pedal, shoulder, hands) = (
+            c(-0.1, 0.16),
+            c(0.12, -0.02),
+            c(0.02, -0.32),
+            c(0.2, 0.42),
+            c(0.36, 0.14),
+        );
+        over(m, &bar(knee, pedal, 0.09), 4, FLESH);
+        over(m, &bar(hip, knee, 0.13), 5, COBALT);
+        over(m, &round(c(0.3, 0.58), 0.15 * r, 10), 5, GOLD);
+        over(m, &bar(hip, shoulder, 0.17), 6, GOLD);
+        over(m, &bar(shoulder, hands, 0.07), 7, FLESH);
+        over(m, &round(c(0.3, 0.56), 0.09 * r, 8), 7, FLESH);
+        let helmet: Vec<Vec2> = (0..=6)
+            .map(|k| {
+                let a = k as f32 / 6.0 * std::f32::consts::PI;
+                c(0.3 + 0.1 * a.cos(), 0.58 + 0.1 * a.sin())
+            })
+            .collect();
+        over(m, &helmet, 8, EMERALD);
+    }
 }
 
 /// Cuts a simple outline into triangles: ears off, one at a time. A
@@ -6151,9 +6366,12 @@ pub struct World {
     /// evening, those lit later, and the street lamps' heads, each with
     /// the darkness it lights up from (`daylight::Lamp`).
     pub glowing: Vec<(FlatMesh, f32)>,
-    /// What is lit from behind in its own colours, by squares, from the
-    /// evening: the churches' stained glass and the steeples' clocks.
+    /// The churches' stained glass and the steeples' clock faces, by
+    /// squares: lit as all else by day.
     pub stained: Vec<FlatMesh>,
+    /// The same squares, in the colours they glow in from the evening,
+    /// lit from behind (`lit_from_behind`): drawn instead.
+    pub stained_lit: Vec<FlatMesh>,
     /// Where the night's lights go (`night.rs`).
     pub nightscape: Nightscape,
     /// The tops of the chimneys, which smoke now and then (`smoke.rs`).
@@ -6178,7 +6396,7 @@ impl World {
 
     /// The same, as the season has it (`look`).
     pub fn build_in(route: &Route, slabs: bool, look: Look) -> Self {
-        let (houses, chimneys) = houses(route);
+        let (mut houses, chimneys) = houses(route);
         // Behind a window in five a lamp is lit from the evening, behind
         // one more in three at night: which, by where it is.
         let behind = |corner: Vec3| {
@@ -6188,9 +6406,13 @@ impl World {
             )
         };
         let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
-        let landmarks = landmarks(route);
-        let mut stained = houses.upright_of(&STAINED.map(rgb));
-        stained.append(landmarks.upright_of(&[rgb(crate::steeple::DIAL)]));
+        let mut landmarks = landmarks(route);
+        // Stained glass and clock faces, drawn apart: as all else by day,
+        // lit from behind at night (rather than a copy in front of them,
+        // which hid their lead and the hours' marks).
+        let mut stained = houses.take_upright(&STAINED.map(rgb));
+        stained.append(landmarks.take_upright(&[rgb(crate::steeple::DIAL)]));
+        let stained_lit = stained.repainted(lit_from_behind);
         let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
         let (lamp_posts, lamp_heads, mut lamp_lights) = street_lamps(route);
         // Where their light falls, at night.
@@ -6234,12 +6456,18 @@ impl World {
             ("life", crate::life::still(route)),
             ("points of interest", crate::poi::place(route).still),
         ];
-        let (mut whole, mut shares) = (FlatMesh::new(), vec![("water", water_triangles)]);
+        let (mut whole, mut shares) = (
+            FlatMesh::new(),
+            vec![
+                ("water", water_triangles),
+                ("stained glass", stained.triangle_count()),
+            ],
+        );
         for (name, part) in parts {
             shares.push((name, part.triangle_count()));
             whole.append(part);
         }
-        let triangles = whole.triangle_count() + water_triangles;
+        let triangles = whole.triangle_count() + water_triangles + stained.triangle_count();
         let mut glowing = Vec::new();
         // A tunnel's lamps are lit day and night.
         for (lights, from) in [
@@ -6255,6 +6483,7 @@ impl World {
             water: water.tiles(TILE_M),
             glowing,
             stained: stained.tiles(TILE_M),
+            stained_lit: stained_lit.tiles(TILE_M),
             nightscape: Nightscape {
                 lamps: lamp_lights,
                 windows: window_lights,
@@ -8259,6 +8488,71 @@ pub mod tests {
                 "the side from {a:?} to {b:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_lancet_shows_a_saint_or_a_cyclist_in_deep_glass() {
+        let (width, height) = (0.9, 4.0);
+        let tip = height + width * 0.6;
+        let glass = STAINED.map(rgb);
+        let mut seen = [false; 2];
+        for n in 0..60 {
+            let mut m = FlatMesh::new();
+            stained_glass(&mut m, Vec3::ZERO, Vec3::X, Vec3::Z, width, height, n);
+            let faces: Vec<([Vec3; 3], [f32; 4])> = m.faces().collect();
+            // A face of pale glass in a halo of gold, on a ground of deep
+            // pieces in their lead.
+            for color in [FLESH, GOLD, RUBY, COBALT] {
+                assert!(
+                    faces.iter().any(|(_, c)| *c == rgb(color)),
+                    "{n}: {color:x}"
+                );
+            }
+            for ([a, b, c], color) in &faces {
+                if !glass.contains(color) {
+                    continue;
+                }
+                // Within its window, facing out, in front of the lead.
+                for p in [a, b, c] {
+                    assert!(p.x.abs() <= width / 2.0 + 1e-4, "{n}: {p}");
+                    assert!((-1e-4..=tip + 1e-4).contains(&p.y), "{n}: {p}");
+                    assert!(p.z > 0.06 && p.z < 0.12, "{n}: {p}");
+                }
+                assert!((*b - *a).cross(*c - *a).z > 0.0);
+            }
+            assert!(m.triangle_count() < 400, "{}", m.triangle_count());
+            seen[usize::from(chance(n, 43) < CYCLISTS)] = true;
+        }
+        // Saints, and a cyclist now and then.
+        assert_eq!(seen, [true, true]);
+    }
+
+    #[test]
+    fn stained_glass_is_drawn_apart_and_glows_in_its_colours() {
+        let world = World::build(&village(), true);
+        let glass = STAINED.map(rgb);
+        let colors = |tiles: &[FlatMesh]| -> Vec<[f32; 4]> {
+            tiles.iter().flat_map(|t| t.colors().to_vec()).collect()
+        };
+        // None of it is left in the world's meshes, under it.
+        assert!(!colors(&world.tiles).iter().any(|c| glass.contains(c)));
+        let day = colors(&world.stained);
+        assert!(
+            day.iter().any(|c| glass.contains(c)),
+            "the church's windows"
+        );
+        // At night the same pieces: the glass in its own colours, a
+        // clock's face a warm white, not as bright as by day.
+        assert_eq!(world.stained.len(), world.stained_lit.len());
+        let night = colors(&world.stained_lit);
+        assert_eq!(day.len(), night.len());
+        for (by_day, at_night) in day.iter().zip(&night) {
+            assert_eq!(*at_night, lit_from_behind(*by_day));
+        }
+        let (dial, lit) = (rgb(crate::steeple::DIAL), rgb(crate::steeple::DIAL_LIT));
+        assert_eq!(lit_from_behind(dial), lit);
+        let light = |c: [f32; 4]| c[0] + c[1] + c[2];
+        assert!(lit[0] > lit[2] * 1.8 && light(lit) < light(dial));
     }
 
     #[test]

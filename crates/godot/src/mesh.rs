@@ -158,8 +158,9 @@ pub fn glowing(albedo: [f32; 4], glow: [f32; 3]) -> (Gd<StandardMaterial3D>, f32
 }
 
 /// How much brighter than their colours stained glass and clock faces
-/// lit from behind are, before the camera's dimming.
-const BACKLIT: f32 = 4.0;
+/// lit from behind are, before the camera's dimming: brighter, the
+/// tone mapping washes the glass's deep colours out to pastels.
+const BACKLIT: f32 = 2.6;
 
 /// What is lit from behind in its own colours, its corners' (stained
 /// glass, a clock's face): under no light, in the haze; as strong as

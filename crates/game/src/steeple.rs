@@ -19,6 +19,9 @@ use crate::geometry::{FlatMesh, rgb};
 pub const KIND: &str = "steeple";
 /// The colour of a clock's face: what a lit face is told by.
 pub const DIAL: u32 = 0xf1ead6;
+/// The colour a face glows in at night, lit from behind: the warm white
+/// of a lamp through opal glass, not too bright.
+pub const DIAL_LIT: u32 = 0xf6dcb0;
 /// How wide a steeple's tower is, half of it, metres.
 const HALF_M: f32 = 2.6;
 /// How high a tower rises at least: above the eaves and the roof of most
