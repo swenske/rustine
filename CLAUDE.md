@@ -273,7 +273,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   slopes, or hipped on a recent house; one with wings whose roof slopes
   rises from every wall, `hipped`), as many rows of windows as it
   has floors (none whose sill the ground in front of it, or the street's
-  pavement, would cover: a house stands on the lowest of its ground;
+  pavement, would cover: a house stands on the lowest of its ground,
+  and on a slope shows four fifths of its height at least on its
+  uphill side, its downhill side a basement more, `standing`;
   a low one of a floor, lower and shorter windows),
   windows of its era, and a chimney if it is old. A building
   nothing is known of is drawn as it always was. A church's or a
@@ -327,9 +329,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   there. Where a road of asphalt comes into the route's street, alone
   and no more than some 60° aslant, the
   street's kerb and pavement go on past its mouth (`paved_past`), cut
-  where its band comes in, and go round into its edges (`route::Rounded`:
-  an arc as round as keeps it within the pavement's width, 3 m at most),
-  the corner they leave asphalt; a street's pavement joins the route's.
+  where its band comes in (on its own side of the road only), and go
+  round into its edges (`route::Rounded`: an arc as round as keeps it
+  within the pavement's width, 3 m at most, where each edge of the way
+  meets the route's edge as it is drawn: in a bend, one before it and
+  the other after, `mouth_edge`), the corner they leave asphalt; a
+  street's pavement joins the route's. Ways that end together get a
+  patch of the widest's ground (`patches`), but not on the route's road,
+  whose mouths join them to it.
   Where several come in together on the same side (their stretches of
   the edge overlap), all roads of asphalt across it, the ground from the
   edge to where each one's band starts is a small square of asphalt
@@ -1192,7 +1199,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   windows, a fire on a beach, cars and walkers' torches as the rider
   goes, and the bike's
   own lamps (the rear one brighter under the brakes). A light is never a
-  new material: lamps are shown or hidden.
+  new material: lamps are shown or hidden. The street lamps
+  (`street_lamps`: every 30 m along a street, one side then the other,
+  at the kerb) stand on no asphalt: not on the route's road where it
+  comes by again, nor on a road that comes in.
   `traffic.rs` drives the cars: the other roads are a network (ends that
   meet are a junction, an end by the rider's road a turning onto it),
   each road driven as fast as cars go there on average where the file
