@@ -147,9 +147,85 @@ pub fn median_vo2max(age: i32, sex: Sex) -> f32 {
     young + (old - young) * share
 }
 
+/// The VO2max measured on a cycle ergometer of people of each age group
+/// of the LowLands Fitness Registry (van der Steeg and Takken, European
+/// Journal of Applied Physiology, 2021, CC BY: 4612 tests in the
+/// Netherlands and Flanders, its tables 1 and 2): the group's mean age,
+/// and its VO2max's mean and standard deviation, mL/kg/min; men, then
+/// women.
+const LOWLANDS: [[(f32, f32, f32); 2]; 6] = [
+    [(18.33, 50.63, 7.97), (17.57, 40.53, 6.29)],
+    [(25.60, 47.67, 6.49), (25.24, 39.51, 8.76)],
+    [(35.01, 45.50, 7.62), (35.30, 35.84, 8.03)],
+    [(45.16, 42.61, 8.40), (44.54, 34.19, 8.66)],
+    [(53.94, 38.50, 8.97), (54.22, 31.00, 8.81)],
+    [(62.52, 38.54, 8.90), (61.96, 29.45, 7.83)],
+];
+
+/// What share of people of an age and sex tested on a bicycle have a
+/// lower VO2max than `vo2`, in percent: against the LowLands registry's
+/// groups, their mean and spread in a straight line between their mean
+/// ages (as at either end beyond), the spread taken as a bell curve's.
+/// About, then: 1 to 99.
+pub fn vo2max_rank(vo2: f32, age: i32, sex: Sex) -> u8 {
+    let (mean, spread) = lowlands(age, sex);
+    let below = 0.5 * (1.0 + erf((vo2 - mean) / (spread * std::f32::consts::SQRT_2)));
+    (below * 100.0).round().clamp(1.0, 99.0) as u8
+}
+
+/// The mean and the spread of the VO2max of the LowLands registry's people
+/// of an age and sex: between its groups in a straight line, beyond them
+/// as at either end.
+fn lowlands(age: i32, sex: Sex) -> (f32, f32) {
+    let column = usize::from(sex == Sex::Female);
+    let age = age as f32;
+    let groups = LOWLANDS.map(|group| group[column]);
+    match groups.iter().position(|(at, ..)| *at >= age) {
+        Some(0) => (groups[0].1, groups[0].2),
+        None => (groups[5].1, groups[5].2),
+        Some(k) => {
+            let ((a, m0, s0), (b, m1, s1)) = (groups[k - 1], groups[k]);
+            let t = (age - a) / (b - a);
+            (m0 + (m1 - m0) * t, s0 + (s1 - s0) * t)
+        }
+    }
+}
+
+/// The error function, within a few millionths (Abramowitz and Stegun,
+/// 7.1.26).
+fn erf(x: f32) -> f32 {
+    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
+    let poly = t
+        * (0.254_829_6
+            + t * (-0.284_496_74 + t * (1.421_413_7 + t * (-1.453_152_1 + t * 1.061_405_4))));
+    let y = 1.0 - poly * (-x * x).exp();
+    if x < 0.0 { -y } else { y }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vo2max_is_ranked_among_those_of_its_age_and_sex() {
+        // At the mean, half are below; a spread above, about 84 %; a
+        // spread below, 16.
+        let (mean, spread) = lowlands(30, Sex::Male);
+        assert_eq!(vo2max_rank(mean, 30, Sex::Male), 50);
+        assert_eq!(vo2max_rank(mean + spread, 30, Sex::Male), 84);
+        assert_eq!(vo2max_rank(mean - spread, 30, Sex::Male), 16);
+        // Between two groups, between their means; beyond, as at the ends.
+        let (forty, _) = lowlands(40, Sex::Male);
+        assert!(forty < 45.50 && forty > 42.61, "{forty}");
+        assert_eq!(lowlands(75, Sex::Male), (38.54, 8.90));
+        assert_eq!(lowlands(12, Sex::Female), (40.53, 6.29));
+        // Women's own.
+        assert!(lowlands(30, Sex::Female).0 < lowlands(30, Sex::Male).0);
+        // Never none nor all.
+        assert_eq!(vo2max_rank(5.0, 30, Sex::Male), 1);
+        assert_eq!(vo2max_rank(95.0, 30, Sex::Female), 99);
+        assert!((erf(1.0) - 0.842_700_8).abs() < 1e-5);
+    }
 
     #[test]
     fn seven_zones_of_power_from_the_ftp() {

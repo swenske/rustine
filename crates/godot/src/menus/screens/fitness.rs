@@ -395,6 +395,9 @@ pub fn fitness(context: &Context, actions: &Actions) -> Shell {
                     ),
                 );
             }
+            if let Some(rank) = m.vo2max_rank(vo2, now) {
+                muted(b, &tr!("fitness.vo2max_rank", share = rank));
+            }
         }
         _ => muted(b, t("fitness.vo2max_none")),
     }

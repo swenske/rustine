@@ -387,6 +387,18 @@ impl Menus {
         ))
     }
 
+    /// What share of riders of the age and sex on the page have a lower
+    /// VO2max than this one, in percent (about).
+    pub fn vo2max_rank(&self, vo2: f32, now: i64) -> Option<u8> {
+        let year = self.fitness.birth_year.filter(|y| *y > 0)?;
+        let sex = Sex::of(self.fitness.sex.as_deref())?;
+        Some(zones::vo2max_rank(
+            vo2,
+            zones::age(year, zones::year_of(now)),
+            sex,
+        ))
+    }
+
     /// The zones the page's values make.
     pub fn page_zones(&self) -> Zones {
         Zones {
