@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.69.0...v0.70.0) (2026-11-24)
+
+### Features
+
+* the Catalan routes' weather as their place has it ([5a3aa02](https://gitlab.sw-servers.net/swenske/rustine/commit/5a3aa02a63b6814fc066606ae8b1673895a6273d))
+* the kerbs of a village street go round into the street that comes in ([463195f](https://gitlab.sw-servers.net/swenske/rustine/commit/463195fb179dbb08bf865f7b40c9fca0cb2cbd64))
+
 ## [0.69.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.68.0...v0.69.0) (2026-11-24)
 
 ### Features
