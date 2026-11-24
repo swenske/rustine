@@ -277,6 +277,9 @@ pub struct MenusView {
     /// The world behind the pages, blurred.
     backdrop: Gd<ColorRect>,
     page: Option<Frame>,
+    /// The page the last one replaced, shown until that one has its size
+    /// (`Frame::settled`): never a panel as high as the screen for a frame.
+    leaving: Option<Gd<Control>>,
     devices: DevicesView,
     /// The place the page keeps for the devices, if it keeps one.
     slot: Option<Gd<Control>>,
@@ -306,6 +309,7 @@ impl MenusView {
             root,
             backdrop,
             page: None,
+            leaving: None,
             devices,
             slot: None,
             live: Vec::new(),
@@ -394,6 +398,11 @@ impl MenusView {
         if self.built == Some(signature) {
             if let Some(page) = &mut self.page {
                 page.place(size);
+                if page.settled()
+                    && let Some(mut old) = self.leaving.take()
+                {
+                    old.queue_free();
+                }
             }
             self.show_devices(context, size, false);
             self.show_live(context);
@@ -406,9 +415,11 @@ impl MenusView {
             .and_then(|viewport| viewport.gui_get_focus_owner())
             .filter(|control| control.has_meta(FOCUS))
             .map(|control| control.get_meta(FOCUS).to_string());
-        if let Some(page) = self.page.take() {
-            let mut old = page.root();
+        if let Some(mut old) = self.leaving.take() {
             old.queue_free();
+        }
+        if let Some(page) = self.page.take() {
+            self.leaving = Some(page.root());
         }
         tracing::debug!("page built: {:?}", screen);
         let mut page = screens::page(context, &self.actions);
@@ -417,6 +428,11 @@ impl MenusView {
         // Under the devices' corner.
         self.root.move_child(&root, 1);
         page.place(size);
+        if page.settled()
+            && let Some(mut old) = self.leaving.take()
+        {
+            old.queue_free();
+        }
         self.page = Some(page);
         self.built = Some(signature);
         self.slot = find_meta(root.clone().upcast(), DEVICES_SLOT);

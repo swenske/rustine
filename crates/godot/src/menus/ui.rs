@@ -687,6 +687,12 @@ pub struct Panel {
     pub body: Gd<VBoxContainer>,
     pub footer: Gd<HBoxContainer>,
     scroll: Gd<ScrollContainer>,
+    /// How high its body wanted to be when last placed: until it wants
+    /// the same twice, its words have not been laid out at their width
+    /// (a label that wraps is as high as a column of letters before), and
+    /// it is not shown.
+    wanted: Option<f32>,
+    settled: bool,
 }
 
 impl Panel {
@@ -720,11 +726,15 @@ impl Panel {
         look.set_shadow_offset(Vector2::new(0.0, 8.0));
         panel.add_theme_stylebox_override("panel", &look);
         root.add_child(&panel);
+        // Shown once it has its size.
+        root.set_modulate(Color::from_rgba(1.0, 1.0, 1.0, 0.0));
         Self {
             root: root.upcast(),
             body,
             footer,
             scroll,
+            wanted: None,
+            settled: false,
         }
     }
 
@@ -735,6 +745,11 @@ impl Panel {
         let wanted = self.body.get_combined_minimum_size().y;
         self.scroll
             .set_custom_minimum_size(Vector2::new(PANEL_WIDTH, wanted.min(room)));
+        if !self.settled && self.wanted == Some(wanted) {
+            self.settled = true;
+            self.root.set_modulate(Color::WHITE);
+        }
+        self.wanted = Some(wanted);
     }
 }
 
@@ -768,6 +783,15 @@ impl Frame {
             Frame::Shell(shell) => shell.place(size),
             Frame::Panel(panel) => panel.place(size),
             Frame::Poster(poster) => poster.place(size),
+        }
+    }
+
+    /// Whether it is shown at its size: a panel once its words are laid
+    /// out, anything else at once.
+    pub fn settled(&self) -> bool {
+        match self {
+            Frame::Panel(panel) => panel.settled,
+            _ => true,
         }
     }
 }
