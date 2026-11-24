@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.72.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.71.0...v0.72.0) (2026-11-24)
+
+### Features
+
+* a small square of asphalt where several streets come in together ([bfc778f](https://gitlab.sw-servers.net/swenske/rustine/commit/bfc778f82f53f2cacc4460b5a4866f8d7243324c))
+* the local climate on the loading screen and the air's temperature in the HUD ([22900dc](https://gitlab.sw-servers.net/swenske/rustine/commit/22900dca052cfceaa4c7899e34044e4b12ca9c55))
+
 ## [0.71.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.70.0...v0.71.0) (2026-11-24)
 
 ### Features
