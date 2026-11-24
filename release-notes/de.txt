@@ -1,2 +1,3 @@
-Das Klima vor Ort: Temperaturen und Regentage des Monats beim Laden, die aktuelle Temperatur im HUD, kühler oben am Pass.
-Wo mehrere Straßen zusammen einmünden, ein kleiner Asphaltplatz.
+Melde ein Problem auf einer Strecke aus dem Fotomodus, mit Foto, und verfolge deine Meldungen in deinem Konto auf der Website; der Fotomodus bietet auch die Bildgröße der Website.
+Die Tempomacher haben Namen und fahren für Listenbourg; der Titel einer Fahrt nennt ihre Runden, das Aufwärmen im Velodrom kann eine eigene Fahrt werden und der Erfolg „Bahnfahrer“ zählt die Bahnrunden; Kirchenfenster mit Figuren, Uhren in wärmerem Weiß, Straßenschilder an Eckhäusern, Kurvenbaken auf der Talseite, technische Details unter den FPS.
+Behoben: Löcher in manchen Häusern, zu lange Ortsnamen auf Schildern, Bushaltestellenschilder, Runden beim Anschauen einer Strecke, springendes Update-Fenster.

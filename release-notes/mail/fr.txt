@@ -1,2 +1,8 @@
-🚴 Le climat du lieu : à l'écran de chargement, les températures du mois et ses jours de pluie (« En juillet : 12 à 25 °C, 7 jours de pluie ») ; pendant la sortie, la température du moment dans le HUD, qui suit l'heure, la météo et l'altitude.
-🗺️ Aux carrefours des villages où plusieurs rues arrivent ensemble, une petite place de bitume au lieu de bouts de trottoir.
+🗺️ Un souci sur un parcours ? Dans le mode photo, « Signaler un problème ici » l'envoie aux administrateurs avec la photo et l'endroit ; tu suis leur réponse dans « Mes signalements », sur ton compte du site, avec tes propositions de parcours.
+🚴 Les meneurs ont des noms (Otto Bus, Guy Don, Max Watt…) et roulent pour le Listenbourg, drapeau compris.
+🏆 Nouveau haut fait « Pistard » : de 100 à 5 000 tours du Vélodrome de Lurenberg, sur home-trainer.
+🚴 Le titre d'une sortie dit son nombre de tours, et l'échauffement au vélodrome peut devenir une sortie à part (« Échauffement au Vélodrome de Lurenberg (4 tours) »).
+🗺️ Des vitraux plus profonds, avec des saints et parfois un cycliste, et des horloges d'église éclairées d'un blanc plus chaud.
+🗺️ Les plaques de rue sur les maisons d'angle, et en montagne, des balises bleues à chevrons côté ravin dans les virages serrés.
+⚙️ Infos techniques sous les FPS : temps d'image, mémoire, processeur, aller-retour avec le serveur ; le mode photo propose la taille des images du site.
+🔧 Corrigé : les trous dans les murs et les toits de certaines maisons, les noms de villes qui débordaient de leur panneau, les panneaux d'arrêt de bus, les tours en inspection, le panneau de mise à jour qui sautait.
