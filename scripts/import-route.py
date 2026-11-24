@@ -492,6 +492,8 @@ class France:
                    "above": (level > 0) - (level < 0),
                    "width": p.get("largeur_de_chaussee"), "surface": self.SURFACES.get(p.get("nature"), PAVED),
                    "lanes": p.get("nombre_de_voies"), "measured": p.get("largeur_de_chaussee"),
+                   # A car's average speed along it, km/h (the BD TOPO says 0 or 1 of a track or a path).
+                   "speed": p.get("vitesse_moyenne_vl") if isinstance(p.get("vitesse_moyenne_vl"), (int, float)) and p.get("vitesse_moyenne_vl") >= 15 else None,
                    "oneway": {"Sens direct": 1, "Sens inverse": -1}.get(p.get("sens_de_circulation"), 0),
                    "street": p.get("urbain"), "marked": None, "foot": False, "usual": LINED,
                    "number": p.get("cpx_numero"), "cycle": cycle_codes(p.get("cpx_toponyme_itineraire_autre")),
@@ -1035,6 +1037,7 @@ class Spain:
             yield {"points": [(x, z, None) for x, z in points], "kind": kind, "snap": snap, "above": own, "width": width, "surface": surface,
                    "through": highway == "motorway",
                    "lanes": lanes, "measured": measured, "oneway": oneway, "street": street,
+                   "speed": int(tags["maxspeed"]) if tags.get("maxspeed", "").isdigit() and int(tags["maxspeed"]) >= 15 else None,
                    "marked": False if tags.get("lane_markings") == "no" else None, "foot": highway == "pedestrian",
                    "usual": SINGLE if highway in ("unclassified", "service", "road", "track", "cycleway") else LINED,
                    "number": tags.get("ref"), "cycle": (), "ring": tags.get("junction") in ("roundabout", "circular"),
@@ -2768,6 +2771,7 @@ for n, road in enumerate(roads_known):
             if road["oneway"]: way["oneway"] = road["oneway"]
             if road["street"]: way["street"] = True
             if road["foot"]: way["foot"] = True
+            if road.get("speed"): way["speed"] = int(road["speed"])
         roads.append(way)
 def beside_the_road(points, half):
     """A stream that runs on the route's road, wider than the real one, is moved to its edge, on the side it
@@ -3222,6 +3226,22 @@ while i < len(profile):
     i = j
 print("road:", ", ".join(f"{name} {100 * sum(1 for k in profile if k == code) / len(profile):.0f} %" for code, name in ((LINED, "two lanes"), (SINGLE, "single lane"), (STREET, "street"))),
       f"| width measured on {100 * sum(1 for w in carriageway if w) / len(carriageway):.0f} %")
+# How fast cars go along it, km/h (the BD TOPO's average speed of a car on each piece of road, OpenStreetMap's
+# limit in Spain; 0 where nothing is said): all along a stretch of road, as the most of it says.
+road_speed, i = [0] * len(pts), 0
+while i < len(pts):
+    j = i
+    while j < len(pts) and along_road[j] == along_road[i]: j += 1
+    said = roads_known[along_road[i]].get("speed") if along_road[i] is not None and surface[i] == PAVED else None
+    road_speed[i:j] = [int(said or 0)] * (j - i)
+    i = j
+i = 0
+while i < len(road_speed):
+    j = i
+    while j < len(road_speed) and road_speed[j] == road_speed[i]: j += 1
+    if j - i < 10 and i > 0: road_speed[i:j] = [road_speed[i - 1]] * (j - i)
+    i = j
+print(f"cars' speeds said on {100 * sum(1 for v in road_speed if v) / len(road_speed):.0f} % of the road")
 
 # ---------------------------------------------------------------- where the road is on Earth
 def unproject(e, n, lat, lon):
@@ -3653,6 +3673,7 @@ if off_asphalt:
 # two lanes all along, nor of one nobody measured.
 if any(profile): route["profiles"] = [[i, k] for i, k in enumerate(profile) if i == 0 or k != profile[i - 1]]
 if any(carriageway): route["widths"] = [[i, w] for i, w in enumerate(carriageway) if i == 0 or w != carriageway[i - 1]]
+if any(road_speed): route["speeds"] = [[i, v] for i, v in enumerate(road_speed) if i == 0 or v != road_speed[i - 1]]
 # Where the road is on a bridge: from a point of the line to another (to one before it, round the start of a loop).
 def said_of_bridge(first, last):
     name, arches, high = bridge_of([wrap(i) for i in range(first, first + ((last - first) % count_pts if closed else last - first) + 1)])

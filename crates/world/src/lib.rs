@@ -602,6 +602,9 @@ pub struct Way {
     /// asphalt, a track earth and a path a path.
     #[serde(default)]
     pub surface: Option<u8>,
+    /// How fast a car goes along it on average, km/h, when the file says.
+    #[serde(default)]
+    pub speed: Option<f32>,
 }
 
 impl Way {
@@ -1011,6 +1014,10 @@ struct File {
     /// where nobody measured it.
     #[serde(default)]
     widths: Vec<(usize, f32)>,
+    /// From this point of the line on, cars go this fast on average,
+    /// km/h; 0 where nothing is said.
+    #[serde(default)]
+    speeds: Vec<(usize, f32)>,
     /// Where the road is on a bridge.
     #[serde(default)]
     bridges: Vec<Bridge>,
@@ -1276,6 +1283,8 @@ pub struct Route {
     /// measured, metres (None: nobody did).
     pub profiles: Vec<Profile>,
     carriageways: Vec<Option<f32>>,
+    /// How fast cars go at each point, km/h, where the file says.
+    speeds: Vec<Option<f32>>,
     /// Half the width of the road at each point: the surface's, eased
     /// from one surface to the next.
     widths: Vec<f32>,
@@ -1477,6 +1486,10 @@ impl Route {
             .into_iter()
             .map(|width| (width > 0.0).then_some(width))
             .collect();
+        let speeds: Vec<Option<f32>> = runs(&file.speeds)
+            .into_iter()
+            .map(|speed| (speed > 0.0).then_some(speed))
+            .collect();
         // As wide as what it is made of, or as its kind of asphalt road;
         // and a road does not change width at a point: over a dozen
         // metres each way.
@@ -1552,6 +1565,7 @@ impl Route {
             surfaces,
             profiles,
             carriageways,
+            speeds,
             widths,
             bridges,
             decks,
@@ -1751,6 +1765,13 @@ impl Route {
     /// What kind of road it is `distance` metres from its start.
     pub fn profile(&self, distance: f64) -> Profile {
         self.profiles[self.segment(distance).0]
+    }
+
+    /// How fast cars go on average at a distance along the road, km/h,
+    /// where the file says.
+    pub fn speed_at(&self, distance: f64) -> Option<f32> {
+        let index = self.segment(distance).0;
+        self.speeds.get(index).copied().flatten()
     }
 
     /// How wide the carriageway was measured at a point of the line,

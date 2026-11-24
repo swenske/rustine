@@ -1077,7 +1077,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   own lamps (the rear one brighter under the brakes). A light is never a
   new material: lamps are shown or hidden.
   `traffic.rs` drives the cars: the other roads are a network (ends that
-  meet are a junction, an end by the rider's road a turning onto it), and
+  meet are a junction, an end by the rider's road a turning onto it),
+  each road driven as fast as cars go there on average where the file
+  says (`Way::speed` and the route's `speeds`, km/h: the BD TOPO's
+  `vitesse_moyenne_vl`, OpenStreetMap's `maxspeed` in Spain), and
   a car on the rider's road follows the rules at the top of that file
   (`manners`, tested; with riders together, for the one nearest to it,
   and giving way to all): it gives way at a turning, keeps to the half of

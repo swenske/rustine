@@ -543,6 +543,19 @@ class TheImporter(unittest.TestCase):
         self.assertRegex(self.log, r"poplars: [1-9]\d* in rows")
         self.assertIn("BD Forêt", self.route["sources"][0])
 
+    def test_cars_go_as_fast_as_the_bd_topo_says(self):
+        # Along the route's road: 72 km/h in the country, 38 through the village, nothing said of the single lane.
+        speeds = dict(map(tuple, self.route["speeds"]))
+        line = self.route["line"]
+        def speed_at(x):
+            k = min(range(len(line)), key=lambda k: abs(line[k][0] - x))
+            return speeds[max(i for i in speeds if i <= k)]
+        self.assertEqual((speed_at(-300), speed_at(0), speed_at(200)), (72, 38, 0))
+        # And on the side street; a track says no speed of a car.
+        said = {way.get("speed") for way in self.route["roads"]}
+        self.assertIn(22, said)
+        self.assertNotIn(1, said)
+
     def test_a_park_has_its_sign_where_the_road_comes_into_it(self):
         # Once, its name as France writes it; nothing for a site of Natura 2000.
         parks = [poi for poi in self.route["pois"] if poi["kind"] == "park"]

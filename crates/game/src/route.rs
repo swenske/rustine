@@ -6673,6 +6673,7 @@ pub mod tests {
             street: false,
             foot: false,
             surface: None,
+            speed: None,
         };
         // A road along z = 62, a path across it; a track that comes onto
         // the route's road (along x, at z = 40) at a slant.

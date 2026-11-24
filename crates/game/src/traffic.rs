@@ -131,6 +131,11 @@ struct Road {
     ends: [End; 2],
 }
 
+/// How fast a car cruises where cars go `kmh` on average, m/s.
+fn cruise_of(kmh: f32) -> f32 {
+    (kmh / 3.6).clamp(5.0, 36.0)
+}
+
 /// The other roads of the route being ridden.
 pub struct Network {
     route: Arc<Route>,
@@ -237,13 +242,13 @@ fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
             if let Some(path) = Path::new(stretch).filter(|path| path.length() > 30.0) {
                 found.push(Road {
                     path,
-                    // Slowly between the houses.
-                    cruise: if motorway {
-                        29.0
-                    } else if way.street {
-                        8.0
-                    } else {
-                        14.0
+                    // As fast as cars go there on average, where the file
+                    // says; else slowly between the houses.
+                    cruise: match way.speed {
+                        Some(speed) => cruise_of(speed),
+                        None if motorway => 29.0,
+                        None if way.street => 8.0,
+                        None => 14.0,
                     },
                     lane: (way.width / 4.0).clamp(1.0, 2.6),
                     oneway: way.oneway.signum(),
@@ -656,7 +661,8 @@ impl Network {
                     };
                 }
                 Place::WithRider { d, way } => {
-                    let cruise = 16.0 * car.keenness;
+                    let cruise =
+                        self.route.speed_at(f64::from(d)).map_or(16.0, cruise_of) * car.keenness;
                     let lane = self.lane(d);
                     let (mut wanted, mut speed) = match self.nearest(riders, d) {
                         Some(rider) => manners(
@@ -835,6 +841,24 @@ mod tests {
         assert_eq!(network.turning_between(480.0, 510.0), Some((0, 0)));
         assert_eq!(network.turning_between(510.0, 480.0), Some((0, 0)));
         assert_eq!(network.turning_between(100.0, 480.0), None);
+    }
+
+    #[test]
+    fn cars_go_as_fast_as_the_file_says() {
+        // The village: 72 km/h in the country, 38 through the village, its
+        // side street 22; what says nothing as ever.
+        let route = Arc::new(crate::route::tests::village());
+        let network = Network::of(route.clone(), &Roadside::of(&route));
+        assert!(
+            network
+                .roads
+                .iter()
+                .any(|road| (road.cruise - 22.0 / 3.6).abs() < 1e-3)
+        );
+        assert!(network.roads.iter().any(|road| road.cruise == 14.0));
+        assert_eq!(route.speed_at(100.0), Some(72.0));
+        assert_eq!(route.speed_at(450.0), Some(38.0));
+        assert_eq!(cruise_of(130.0), 36.0);
     }
 
     #[test]
