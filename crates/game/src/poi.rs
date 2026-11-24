@@ -811,6 +811,9 @@ fn poi_sign(
         PoiKind::River => (heritage::river_sign_wide(name) / 2.0, &|m, foot, turn| {
             heritage::river_sign(m, foot, turn, name)
         }),
+        PoiKind::Park => (heritage::park_sign_wide(name) / 2.0, &|m, foot, turn| {
+            heritage::park_sign(m, foot, turn, name)
+        }),
         PoiKind::Town | PoiKind::TownEnd => {
             (heritage::town_sign_wide(name) / 2.0, &|m, foot, turn| {
                 heritage::town_sign(m, foot, turn, name, poi.kind == PoiKind::TownEnd)
@@ -1167,8 +1170,9 @@ mod tests {
         // And the ravine's bridge, its sign before it; the village's sign
         // where the road comes into it, barred where it leaves; its bus
         // stop, its fire hydrant and its post box; the river's name before
-        // the bridge, the side street's on its plate.
-        assert_eq!(placed.counts[0], 19);
+        // the bridge, the side street's on its plate; the regional park's
+        // sign where the road comes into it.
+        assert_eq!(placed.counts[0], 20);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
         assert_eq!(placed.counts[1], 5);
@@ -1296,10 +1300,12 @@ mod tests {
                 "Col des Essais",
                 "D 914",
                 "Le Ru",
+                "Parc naturel régional",
                 "Pont du Ru",
                 "V16",
                 "VILLENEUVE-LES-ESSAIS",
-                "VILLENEUVE-LES-ESSAIS"
+                "VILLENEUVE-LES-ESSAIS",
+                "des Monts du Ru",
             ]
         );
         // Turned to the rider who rides east, and beyond the road's strips.

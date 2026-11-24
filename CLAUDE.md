@@ -169,7 +169,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a blue sign before it (`river`; 30 m before the bridge over it); where
   a named street opens onto it in a village, its name on a blue plate at
   its corner (`street`, the BAN's names); the BD TOPO's ruins are broken
-  walls (`Wall::ruin`: low and high, gaps, mossy). In Spain a building whose parts have not all as many floors is
+  walls (`Wall::ruin`: low and high, gaps, mossy). Where it comes into a
+  regional or a national park (the BD TOPO's `parc_ou_reserve`, 400 m in
+  it at least, not where it starts), the park's sign, brown (`park`). What
+  is built at the water within 300 m (`waterworks`, `Waterwork`: the BD
+  TOPO's quays, pontoons, groynes, jetties, slipways and weirs, by the
+  `nature_detaillee` of its `Quai` and `Barrage`; in Spain
+  OpenStreetMap's piers, breakwaters and weirs, fetched once,
+  `osm-water.json`), cut where it would stand on the route's
+  carriageway; no tree stands on it, and no boat, swimmer nor towel
+  (`Route::by_the_works`); `waterworks.rs` draws it. In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's); its roof's colour is the
   PNOA's orthophotos', put right as in France. Railways in
@@ -194,7 +203,18 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   is not benched: the ground rises from the verge to its own height
   within some ten metres (the grid's cells allow no closer; the relief's
   pixels of 5 m blurred those banks, and the bench levelled them);
-  `build(sunken=True)` is the village whose single lane is one. Within
+  `build(sunken=True)` is the village whose single lane is one. Where
+  the forests' maps name what grows in a wood (the BD Forêt's species in
+  France, the Mapa Forestal de España's, MITECO, CC BY 4.0, in Spain), its
+  trees are of that species, in its shares (`tree_species`, beside
+  `trees`; `Species` in `crates/world`): a conifer of a wood of conifers
+  whatever a mixed wood's dice said, and the game draws each as it grows
+  (`route.rs`' `trees_in`: a poplar tall and narrow, an oak wide, a
+  beech's grey bark, a Scots pine's crown high on its orange trunk, an
+  Aleppo pine leaning, a cork oak's red foot, the evergreen oaks green in
+  winter, a larch gold then bare; a tree whose species is not said is
+  drawn as ever); a poplar plantation near the road (300 m) has its trees
+  in rows 7 m apart along its longest side. Within
   50 m of the road the ground is finer (`grid.fine`, `crates/world`'s
   `fine.rs`; a game that does not read it has the grid's): the cells
   cut in squares of 2.5 m (within 25 m) or 5 m, at the height of the

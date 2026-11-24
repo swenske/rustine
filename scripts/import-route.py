@@ -62,6 +62,11 @@ TREES = 60_000       # as many trees as a route may have
 # What covers a cell of ground, and the kinds of trees: as crates/world reads them.
 GRASS, CROP, MEADOW, FOREST, WATER, GARDEN, ORCHARD, FALLOW, SPORT, CEMETERY, SCRUB, VINEYARD, OLIVES, ROCK, SAND = range(15)
 BROADLEAF, CONIFER, HEDGE, FRUIT_TREE, OLIVE_TREE, PINE = range(6)
+# The species of a tree, where the forests' maps name it (`tree_species`; 0, not said): as crates/world reads them.
+(OAK, BEECH, CHESTNUT, POPLAR, DOUGLAS, FIR, SCOTS_PINE, BLACK_PINE, LARCH, UMBRELLA_PINE, ALEPPO_PINE, CORK_OAK, HOLM_OAK,
+ MARITIME_PINE) = range(1, 15)
+NEEDLES = {DOUGLAS, FIR, SCOTS_PINE, BLACK_PINE, LARCH, UMBRELLA_PINE, ALEPPO_PINE, MARITIME_PINE}
+SOUTHERN_PINES = {UMBRELLA_PINE, ALEPPO_PINE, MARITIME_PINE}        # the game's PINE, a wide crown on a bare trunk
 # What a road is made of, and half its width: asphalt, stones, the earth of a track, a path.
 PAVED, GRAVEL, TRACK, PATH = range(4)
 HALF = {PAVED: ROAD_HALF, GRAVEL: 1.9, TRACK: 1.5, PATH: 0.75}
@@ -338,7 +343,7 @@ class France:
     """The Géoplateforme of the Institut national de l'information géographique et forestière."""
     code, climate, sea = "fr", "temperate", True
     wood = (9.0, 8.0)        # a tree the surface model says nothing of: at least so tall, and up to so much more
-    sources = ["IGN: RGE ALTI, LiDAR HD, BD TOPO, Registre parcellaire graphique (Licence Ouverte 2.0)"]
+    sources = ["IGN: RGE ALTI, LiDAR HD, BD TOPO, BD Forêt, Registre parcellaire graphique (Licence Ouverte 2.0)"]
     LAYERS = {"batiment": "BDTOPO_V3:batiment", "vegetation": "BDTOPO_V3:zone_de_vegetation", "haie": "BDTOPO_V3:haie",
               "route": "BDTOPO_V3:troncon_de_route", "eau": "BDTOPO_V3:surface_hydrographique", "cours": "BDTOPO_V3:troncon_hydrographique",
               "ponctuel": "BDTOPO_V3:construction_ponctuelle", "pylone": "BDTOPO_V3:pylone", "ligne": "BDTOPO_V3:ligne_electrique",
@@ -346,7 +351,8 @@ class France:
               "sport": "BDTOPO_V3:terrain_de_sport", "voie_ferree": "BDTOPO_V3:troncon_de_voie_ferree",
               "zone": "BDTOPO_V3:zone_d_activite_ou_d_interet", "lineaire": "BDTOPO_V3:construction_lineaire",
               "hydro_detail": "BDTOPO_V3:detail_hydrographique", "oro_detail": "BDTOPO_V3:detail_orographique",
-              "repere": "BDTOPO_V3:point_de_repere",
+              "repere": "BDTOPO_V3:point_de_repere", "foret": "LANDCOVER.FORESTINVENTORY.V2:formation_vegetale",
+              "parc": "BDTOPO_V3:parc_ou_reserve",
               "rpg": "IGNF_RPG_PARCELLES-AGRICOLES-CATEGORISEES_2024:parcelles_agricole_categorisees_2024"}
     RASTERS = {"mnt": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES", "mns": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES.MNS"}
     ROADS = {"Route à 1 chaussée": 0, "Route à 2 chaussées": 0, "Rond-point": 0, "Type autoroutier": 1, "Bretelle": 1, "Route empierrée": 2, "Chemin": 2, "Sentier": 3}
@@ -533,6 +539,21 @@ class France:
                 if name == "eau" and nature in self.FLOWING: yield kind, 1, 0, rings
                 else: yield kind, 0, None, rings
 
+    # The BD Forêt's species of a wood (its `essence`, that of three quarters of its trees at least, or of the most
+    # in a mixture of pines), and what it does not name: broadleaves, conifers, a mixture.
+    ESSENCES = {"Chênes décidus": ((OAK, 1.0),), "Chênes sempervirents": ((HOLM_OAK, 1.0),), "Hêtre": ((BEECH, 1.0),),
+                "Châtaignier": ((CHESTNUT, 1.0),), "Peuplier": ((POPLAR, 1.0),), "Douglas": ((DOUGLAS, 1.0),),
+                "Sapin, épicéa": ((FIR, 1.0),), "Pin sylvestre": ((SCOTS_PINE, 1.0),), "Pin laricio, pin noir": ((BLACK_PINE, 1.0),),
+                "Pin maritime": ((MARITIME_PINE, 1.0),), "Pin d'Alep": ((ALEPPO_PINE, 1.0),),
+                "Pin à crochets, pin cembro": ((SCOTS_PINE, 1.0),), "Pins mélangés": ((SCOTS_PINE, 0.5), (BLACK_PINE, 0.5)),
+                "Mélèze": ((LARCH, 1.0),)}
+
+    def woods(self):
+        """The woods whose species the BD Forêt names: (polygons, ((species, share), …))."""
+        for f in self.load("foret"):
+            mix = self.ESSENCES.get(f["properties"].get("essence") or "")
+            if mix and f.get("geometry"): yield list(self.rings_of(f)), mix
+
     def hedges(self):
         lines = [[self.local(c[0], c[1]) for c in f["geometry"]["coordinates"]] for f in self.load("haie")]
         for f in self.load("vegetation"):
@@ -598,6 +619,21 @@ class France:
             if nature not in ("Mur", "Mur de soutènement") or f["properties"].get("etat_de_l_objet") not in (None, "En service"): continue
             for line in (g.get("coordinates") or [] if g.get("type") == "MultiLineString" else [g.get("coordinates") or []]):
                 if len(line) > 1: yield [self.local(c[0], c[1]) for c in line], nature == "Mur de soutènement"
+
+    # What the BD TOPO builds at the water (its constructions linéaires of nature Quai and Barrage, by their
+    # nature_detaillee), as crates/world's WaterworkKind says them.
+    WORKS = {("Quai", None): "quay", ("Quai", "Ponton"): "pontoon", ("Quai", "Débarcadère"): "pontoon", ("Quai", "Epi"): "groyne",
+             ("Quai", "Jetée"): "jetty", ("Quai", "Jetée de dérivation"): "jetty", ("Quai", "Digue"): "jetty",
+             ("Quai", "Cale"): "slipway", ("Barrage", None): "weir", ("Barrage", "Seuil"): "weir", ("Barrage", "Vanne"): "weir"}
+
+    def waterworks(self):
+        """Quays, pontoons, groynes, jetties, slipways and weirs, as lines: (kind, points)."""
+        for f in self.load("lineaire"):
+            p, g = f["properties"], f["geometry"] or {}
+            kind = self.WORKS.get((p.get("nature"), p.get("nature_detaillee")))
+            if not kind or p.get("etat_de_l_objet") not in (None, "En service"): continue
+            for line in (g.get("coordinates") or [] if g.get("type") == "MultiLineString" else [g.get("coordinates") or []]):
+                if len(line) > 1: yield kind, [self.local(c[0], c[1]) for c in line]
 
     def ruins(self):
         """The walls of ruins, as lines."""
@@ -689,6 +725,18 @@ class France:
     def places(self):
         return [{"name": p["toponyme"], "x": round(cx, 1), "z": round(cz, 1), "importance": int(p.get("importance") or 6)}
                 for f in self.load("habitation") for p in [f["properties"]] if p.get("toponyme") for cx, cz in [self.centre(f)]]
+
+    def parks(self):
+        """The regional and national parks, whose signs stand where a road comes into them: (name, polygons). The
+        BD TOPO writes their names with capitals France does not ("Parc Naturel Régional du Vexin Français")."""
+        for f in self.load("parc"):
+            p = f["properties"]
+            if p.get("nature") not in ("Parc naturel régional", "Parc national") or not p.get("toponyme") or not f.get("geometry"): continue
+            words = p["toponyme"].split()
+            for k, word in enumerate(words[1:], 1):
+                if word in ("Naturel", "Régional", "National", "Français", "Française") or word.lower() in ("du", "des", "de", "la", "le"):
+                    words[k] = word.lower()
+            yield " ".join(words), list(self.rings_of(f))
 
     def agglomerations(self):
         """The towns and villages that have their signs where a road comes into them: (name, polygons). The
@@ -930,6 +978,24 @@ class Spain:
 
     def fetch_more(self, bbox, around):
         """What caches made before railways and cemeteries were read lack: they are asked for apart."""
+        if not os.path.exists(f"{cache}/mfe.json"):
+            # The Mapa Forestal's woods that have trees, and their species; when it does not answer, the woods go
+            # without, and the next import asks again.
+            try:
+                woods, start = [], 0
+                while True:
+                    q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": "foto_fija_mfe:ff_form_arbolada",
+                         "count": "1000", "startIndex": str(start), "outputFormat": "application/json", "srsName": "EPSG:4326",
+                         "propertyName": "nom_sp1,nm_o1,nom_sp2,nm_o2,nom_sp3,nm_o3,geom",
+                         "CQL_FILTER": f"id_sp1 > 0 AND BBOX(geom, {around[0]}, {around[1]}, {around[2]}, {around[3]}, 'EPSG:4326')"}
+                    page = json.loads(get("https://iepnb.gob.es/geoserver/foto_fija_mfe/wfs?" + urllib.parse.urlencode(q), timeout=180))["features"]
+                    woods += page
+                    if len(page) < 1000: break
+                    start += 1000
+                json.dump(woods, open(f"{cache}/mfe.json", "w"))
+                print(f"fetched the Mapa Forestal: {len(woods)} woods")
+            except Exception as error:
+                print(f"the Mapa Forestal does not answer ({error}): the woods go without their species")
         if not os.path.exists(f"{cache}/osm-more.json"):
             data = self.overpass(('way["railway"~"^(rail|narrow_gauge|light_rail|preserved)$"]', 'way["landuse"="cemetery"]',
                                   'way["amenity"="grave_yard"]'), around)
@@ -1003,6 +1069,36 @@ class Spain:
             else: yield what[0], what[1], None, [[points]]
 
     def hedges(self): return []
+
+    # The Mapa Forestal's species (its scientific names), and what it does not name stays as it is.
+    SPECIES = {"Quercus suber": CORK_OAK, "Quercus ilex": HOLM_OAK, "Quercus rotundifolia": HOLM_OAK, "Pinus pinea": UMBRELLA_PINE,
+               "Pinus halepensis": ALEPPO_PINE, "Pinus pinaster": MARITIME_PINE, "Pinus nigra": BLACK_PINE,
+               "Pinus sylvestris": SCOTS_PINE, "Pinus uncinata": SCOTS_PINE, "Castanea sativa": CHESTNUT, "Fagus sylvatica": BEECH,
+               "Abies alba": FIR, "Picea abies": FIR, "Pseudotsuga menziesii": DOUGLAS}
+
+    def species_named(self, name):
+        name = (name or "").strip()
+        if name in self.SPECIES: return self.SPECIES[name]
+        if name.startswith("Populus"): return POPLAR
+        if name.startswith("Larix"): return LARCH
+        if name.split(" ")[:1] == ["Quercus"] and name.split(" ")[1:2] in (["robur"], ["petraea"], ["pubescens"], ["humilis"],
+                                                                              ["faginea"], ["pyrenaica"], ["canariensis"]): return OAK
+        return 0
+
+    def woods(self):
+        """The woods whose species the Mapa Forestal names: (polygons, ((species, share), …)), each species its share
+        in tenths of its trees, the rest unnamed (0)."""
+        if not os.path.exists(f"{cache}/mfe.json"): return
+        for f in json.load(open(f"{cache}/mfe.json")):
+            p, g = f["properties"], f.get("geometry")
+            mix = [(self.species_named(p.get(f"nom_sp{k}")), p.get(f"nm_o{k}") or 0) for k in (1, 2, 3)]
+            mix = [(kind, share / 10.0) for kind, share in mix if share > 0]
+            if not g or not any(kind for kind, _ in mix): continue
+            rest = 1.0 - sum(share for _, share in mix)
+            if rest > 0.05: mix.append((0, rest))
+            polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+            self.mfe_used = True
+            yield [[[self.local(*self.project(lat, lon)) for lon, lat, *_ in ring] for ring in poly] for poly in polys], tuple(mix)
 
     def catastro(self):
         """The Catastro's files of the municipalities, those in the route's UTM zone: (name, archive)."""
@@ -1082,6 +1178,8 @@ class Spain:
     def pitches(self): return []
     def walls(self): return []
 
+    def waterworks(self): return []                    # OpenStreetMap's, fetched apart (osm_waterworks)
+
     def ruins(self): return []
 
     def rivers(self):
@@ -1093,6 +1191,7 @@ class Spain:
     def heritage(self): return []
 
     def agglomerations(self): return []                   # Spain's towns' signs are not France's
+    def parks(self): return []
     def passes(self): return []
     def markers(self): return []
 
@@ -2101,6 +2200,18 @@ for kind, tint, shade, polys in SRC.covers():
     def paint(k, kind=kind, value=0 if shade is None else (shade << 4) | tint): cover[k] = kind; detail[k] = value
     for poly in polys: fill(poly, CELL, X0, Z0, NX, NZ, paint)
 print("parcels by (cover, tint):", sorted(stats.items()))
+# The species of the woods, where the forests' maps name them: a mixture of species and their shares, per cell.
+mixes, wood_at, plantations = [()], array.array("H", bytes(2 * NX * NZ)), []
+for polys, mix in SRC.woods():
+    mixes.append(mix)
+    def mark(k, n=len(mixes) - 1): wood_at[k] = n
+    for poly in polys: fill(poly, CELL, X0, Z0, NX, NZ, mark)
+    # Poplars are planted, in rows.
+    if dict(mix).get(POPLAR, 0.0) >= 0.9: plantations += polys
+def mix_at(x, z):
+    i, j = int((x - X0) // CELL), int((z - Z0) // CELL)
+    return mixes[wood_at[j * NX + i]] if 0 <= i < NX and 0 <= j < NZ else ()
+print(f"woods whose species are known: {len(mixes) - 1}, {len(plantations)} of poplars")
 if SRC.sea:
     # The sea, and what lies as low: where the terrain model says 0.
     for j in range(NZ):
@@ -2321,6 +2432,33 @@ for j in range(NZ):
             h = min(max(h if h > 4 else SRC.wood[0] + random.random() * SRC.wood[1], 6.0), 30.0)
             conifer = tint == 2 or (tint == 1 and random.random() < 0.45)
             trees.append((tx, tz, h, (PINE if SRC.climate == "mediterranean" else CONIFER) if conifer else BROADLEAF))
+# A poplar plantation near the road: its trees in rows along its longest side, POPLAR_ROW_M apart each way, as tall
+# as the surface model says (else as poplars grow), in place of those its cells were given.
+POPLAR_ROW_M, POPLARS_NEAR = 7.0, 320.0
+def planted(x, z): return dict(mix_at(x, z)).get(POPLAR, 0.0) >= 0.9 and distance_class(x, z) < POPLARS_NEAR
+trees = [t for t in trees if not planted(t[0], t[1])]
+rows = 0
+for poly in plantations:
+    ring = poly[0]
+    a, b = max(zip(ring, ring[1:]), key=lambda ab: math.dist(*ab))
+    length = math.dist(a, b)
+    if length < 1: continue
+    ux, uz = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    us = [(x - a[0]) * ux + (z - a[1]) * uz for x, z in ring]
+    vs = [-(x - a[0]) * uz + (z - a[1]) * ux for x, z in ring]
+    u = math.floor(min(us) / POPLAR_ROW_M) * POPLAR_ROW_M + POPLAR_ROW_M / 2
+    while u < max(us):
+        v = math.floor(min(vs) / POPLAR_ROW_M) * POPLAR_ROW_M + POPLAR_ROW_M / 2
+        while v < max(vs):
+            x, z = a[0] + ux * u - uz * v, a[1] + uz * u + ux * v
+            i, j = int((x - X0) // CELL), int((z - Z0) // CELL)
+            if (0 <= i < NX and 0 <= j < NZ and cover[j * NX + i] == FOREST and inside(poly, x, z) and planted(x, z)):
+                h = canopy(x, z)
+                trees.append((x, z, min(max(h if h > 6 else 18.0 + 6.0 * ((i * 7919 + j * 104729) % 100) / 100, 8.0), 30.0), BROADLEAF))
+                rows += 1
+            v += POPLAR_ROW_M
+        u += POPLAR_ROW_M
+print(f"poplars: {rows} in rows")
 forest_trees = len(trees)
 def along(points, spacing):
     cumd = 0.0; nxt = spacing * random.random()
@@ -2864,6 +3002,49 @@ for points, retaining, from_osm, ruin in ([(p, r, False, False) for p, r in SRC.
 print(f"walls: {len(walls)} pieces, {sum(math.dist(a, b) for w in walls for a, b in zip(w['points'], w['points'][1:])) / 1000:.1f} km, "
       f"{sum(1 for w in walls if w.get('retaining'))} holding the ground up, {sum(1 for w in walls if w.get('ruin'))} of ruins")
 
+# ---------------------------------------------------------------- what is built at the water
+# The quays, pontoons, groynes, jetties, slipways and weirs near the route (the BD TOPO's; in Spain
+# OpenStreetMap's, fetched once into the cache: when it does not answer, the route goes without), cut where they
+# would stand on the route's carriageway.
+WORKS_NEAR = 300.0
+WATER_PATH = f"{cache}/osm-water.json"
+def osm_waterworks():
+    if SRC.code != "es": return []
+    if not os.path.exists(WATER_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        whats = ['way["man_made"~"^(pier|groyne|breakwater)$"]', 'way["waterway"~"^(weir|dam)$"]']
+        try: data = overpass(whats, around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no piers, breakwaters nor weirs from it this time")
+            return []
+        open(WATER_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's piers, breakwaters and weirs: {len(json.loads(data)['elements'])} elements")
+    works = []
+    for e in json.load(open(WATER_PATH))["elements"]:
+        tags = e.get("tags", {})
+        if e["type"] != "way" or tags.get("area") == "yes": continue
+        if tags.get("waterway") in ("weir", "dam"): kind = "weir"
+        elif tags.get("man_made") == "pier": kind = "pontoon" if tags.get("floating") == "yes" else "jetty"
+        else: kind = "jetty"                              # the Mediterranean's groynes and breakwaters are of rocks
+        works.append((kind, element_line(e)))
+    return works
+waterworks = []
+for kind, points in list(SRC.waterworks()) + osm_waterworks():
+    if len(points) < 2: continue
+    dense = densify(points, 1.0)
+    if not any(SRC.on_the_grid(x, z) and route_distance(x, z, 17)[0] < WORKS_NEAR for x, z in dense[::10] + dense[-1:]): continue
+    piece = []
+    for spot in dense + [None]:
+        if spot is not None and SRC.on_the_grid(*spot) and not on_carriageway(*spot):
+            piece.append(spot); continue
+        if len(piece) > 1 and math.dist(piece[0], piece[-1]) >= 1.5:
+            waterworks.append({"kind": kind, "points": [[round(x, 1), round(z, 1)] for x, z in straightened(piece)]})
+            osm_used |= SRC.code == "es"
+        piece = []
+print(f"waterworks: {sorted((k, sum(1 for w in waterworks if w['kind'] == k)) for k in set(w['kind'] for w in waterworks))}")
+
 # ---------------------------------------------------------------- tennis courts and football pitches
 # Those near the route (the BD TOPO's), as their outlines; none the route's road runs through.
 PITCHES_NEAR = 300.0
@@ -2917,13 +3098,17 @@ for n, outline in enumerate(pools):
 wall_parts = Hash(25.0)
 for wall in walls:
     for a, b in zip(wall["points"], wall["points"][1:]):
-        for x, z in densify([a, b], 12.0): wall_parts.add(x, z, (a, b))
+        for x, z in densify([a, b], 12.0): wall_parts.add(x, z, (a, b, 0.0))
+WORK_HALF = {"quay": 0.4, "pontoon": 1.0, "groyne": 0.15, "jetty": 2.0, "slipway": 2.0, "weir": 0.6}
+for work in waterworks:
+    for a, b in zip(work["points"], work["points"][1:]):
+        for x, z in densify([a, b], 12.0): wall_parts.add(x, z, (a, b, WORK_HALF[work["kind"]]))
 def in_a_pool_or_a_wall(x, z, margin):
-    """In a pool or within `margin` of its edge; or within `margin` of a wall."""
+    """In a pool or within `margin` of its edge; or within `margin` of a wall or of what is built at the water."""
     for n in set(pool_parts.near(x, z)):
         ring = pools[n] + [pools[n][0]]
         if inside([ring], x, z) or any(to_segment(x, z, a, b)[0] < margin for a, b in zip(ring, ring[1:])): return True
-    return any(to_segment(x, z, a, b)[0] < margin + 0.25 for a, b in wall_parts.near(x, z))
+    return any(to_segment(x, z, a, b)[0] < margin + 0.25 + half for a, b, half in wall_parts.near(x, z))
 def in_water(x, z):
     """Water at a point, as the game draws the ground (crates/world, Grid::cut_corner): the cell's cover, but for
     a corner of it that its three neighbours, alike and unlike it, take. On the cut itself, either."""
@@ -2958,6 +3143,25 @@ for x, z, h, kind in trees:
 print(f"trees: {moved_back} moved back from the road, {on_ways} left out on a way or in a stream, {in_the_water} in the water, "
       f"{in_houses} in a house, {by_pools} in a pool or a wall; {len(standing)} stand")
 trees = standing
+
+# The species of each tree in a wood the forests' maps name, drawn by its position among the wood's shares: a
+# conifer of a wood of conifers whatever the dice said where it was mixed, and the other way round. Hedges,
+# orchards, olive groves and what stands alone are as they were.
+tree_species, named = [], {}
+for n, (x, z, h, kind) in enumerate(trees):
+    species = 0
+    if kind in (BROADLEAF, CONIFER, PINE):
+        die = ((int(round(x * 10)) * 7919 + int(round(z * 10)) * 104729) % 1000) / 1000.0
+        for kind_of_wood, share in mix_at(x, z):
+            if die < share:
+                species = kind_of_wood
+                break
+            die -= share
+    if species:
+        trees[n] = (x, z, h, PINE if species in SOUTHERN_PINES else CONIFER if species in NEEDLES else BROADLEAF)
+        named[species] = named.get(species, 0) + 1
+    tree_species.append(species)
+print(f"trees of a known species: {sorted(named.items())}")
 
 landmarks = SRC.landmarks(canopy)
 wires = [[[round(x, 1), round(z, 1)] for x, z in wire] for wire in SRC.wires()]
@@ -3278,11 +3482,34 @@ for called, outlines in SRC.agglomerations():
                 if any(p["kind"] == kind and p["name"] == called[:40] and math.hypot(p["x"] - x, p["z"] - z) < 300.0 for p in more): continue
                 more.append({"kind": kind, "x": x, "z": z, "name": called[:40]})
         i = j
+# Where the route comes into a regional or a national park, its sign (brown): at the right of the road, 400 m in it
+# at least; none where the route starts in it. A park's outline has thousands of points: the route's line is looked
+# at every 40 m.
+PARK_STAY_M = 400.0
+every = max(1, round(40.0 / step))
+for called, outlines in SRC.parks():
+    boxes = [(min(p[0] for p in o[0]), max(p[0] for p in o[0]), min(p[1] for p in o[0]), max(p[1] for p in o[0]))
+             for o in outlines]
+    within = [any(b[0] <= x <= b[1] and b[2] <= z <= b[3] and inside(o, x, z) for o, b in zip(outlines, boxes))
+              for x, z in pts[::every]]
+    i = 0
+    while i < len(within):
+        if not within[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(within) and within[j]: j += 1
+        at = i * every
+        if (j - i) * every * step >= PARK_STAY_M and i > 0 and not tube[at]:
+            x, z = by_the_road(at)
+            more.append({"kind": "park", "x": x, "z": z, "name": called[:60]})
+        i = j
 more.sort(key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 print(f"by the road: {sorted((k, sum(1 for p in more if p['kind'] == k)) for k in set(p['kind'] for p in more))}")
 pois = sorted(pois + more, key=lambda poi: (poi["kind"], poi["x"], poi["z"]))
 sources = SRC.sources if not osm_used or any("OpenStreetMap" in s for s in SRC.sources) else SRC.sources + ["© OpenStreetMap (ODbL)"]
 if getattr(SRC, "icgc_used", False): sources = sources + ["ICGC: LiDAR de Catalunya 2021-2023 (CC BY 4.0)"]
+if getattr(SRC, "mfe_used", False): sources = sources + ["MITECO: Mapa Forestal de España (CC BY 4.0)"]
 
 # ---------------------------------------------------------------- the ground near the road, finer
 # The grid's cells of 10 m blur the ground beside the road (a bank, a ditch, a road on a dike), and the bench under
@@ -3416,6 +3643,8 @@ route = {
     "places": places,
 }
 if SRC.climate != "temperate": route["climate"] = SRC.climate
+if any(tree_species): route["tree_species"] = tree_species
+if waterworks: route["waterworks"] = waterworks
 if markings: route["markings"] = markings
 if off_asphalt:
     # From this point of the line on, this surface.

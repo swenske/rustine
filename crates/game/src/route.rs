@@ -16,7 +16,7 @@ use directories::ProjectDirs;
 use glam::{Quat, Vec2, Vec3};
 use rustine_world::{
     Building, Climate, Cover, Grid, KERB_M, Line, MarkingKind, Mouth, Near, PAVEMENT_UP_M, Profile,
-    ROAD_HALF_WIDTH, Rails, RoofShape, Route, SHOULDER_M, Style, Surface, Tree, Way, Ways,
+    ROAD_HALF_WIDTH, Rails, RoofShape, Route, SHOULDER_M, Species, Style, Surface, Tree, Way, Ways,
 };
 use tracing::{info, warn};
 
@@ -4601,6 +4601,198 @@ fn leafless(
     }
 }
 
+/// How a conifer of a species grows: the colour of its needles, its
+/// widest tier's radius against its height (and the least and most), its
+/// tiers (each its radius against the widest, its height and how high it
+/// starts, against the tree's).
+struct Needles {
+    color: u32,
+    of_height: f32,
+    least: f32,
+    most: f32,
+    tiers: &'static [(f32, f32, f32)],
+}
+
+/// The tiers of a slender conifer, a Douglas fir or a spruce.
+const SLENDER: [(f32, f32, f32); 4] = [
+    (1.0, 0.45, 0.15),
+    (0.78, 0.42, 0.36),
+    (0.55, 0.38, 0.55),
+    (0.32, 0.3, 0.72),
+];
+
+/// The conifers drawn in tiers of needles, as the season has them (a
+/// larch turns gold, then loses them).
+fn needles_of(species: Species, season: Season) -> Option<Needles> {
+    let (color, of_height, least, most, tiers): (u32, f32, f32, f32, &'static [_]) = match species {
+        Species::Douglas => (0x284a31, 0.17, 1.5, 4.0, &SLENDER),
+        Species::Fir => (0x1d3a2b, 0.15, 1.3, 3.5, &SLENDER),
+        Species::Larch => (
+            match season {
+                Season::Spring => 0x9cc25c,
+                Season::Summer => 0x7ea452,
+                Season::Autumn => 0xcf9a30,
+                Season::Winter => 0x8d7f6c,
+            },
+            0.18,
+            1.5,
+            4.0,
+            &[(1.0, 0.5, 0.18), (0.75, 0.45, 0.42), (0.5, 0.4, 0.62)],
+        ),
+        _ => return None,
+    };
+    Some(Needles {
+        color,
+        of_height,
+        least,
+        most,
+        tiers,
+    })
+}
+
+/// How a pine of a species grows: the colour of its needles, its crown's
+/// radius against its height (and the least and most), how flat it is,
+/// how much its trunk leans, whether a second, lower tuft hangs beside
+/// it, and the colour of its trunk's upper part where it is not its
+/// foot's.
+struct Pine {
+    color: u32,
+    of_height: f32,
+    least: f32,
+    most: f32,
+    flat: f32,
+    lean: f32,
+    tufts: u32,
+    upper: Option<u32>,
+}
+
+/// The pines drawn as such (the umbrella pine is the `PINE` every game
+/// knows).
+fn pine_of(species: Species) -> Option<Pine> {
+    let pine = |color, of_height, least, most, flat, lean, tufts, upper| Pine {
+        color,
+        of_height,
+        least,
+        most,
+        flat,
+        lean,
+        tufts,
+        upper,
+    };
+    match species {
+        // Its crown high on a trunk that turns orange.
+        Species::ScotsPine => Some(pine(
+            0x3e5d48,
+            0.17,
+            1.5,
+            3.6,
+            0.75,
+            0.03,
+            3,
+            Some(0x9a6650),
+        )),
+        // Dark and dense.
+        Species::BlackPine => Some(pine(0x223b29, 0.25, 2.0, 5.0, 0.75, 0.0, 1, None)),
+        Species::MaritimePine => Some(pine(
+            0x3a5833,
+            0.24,
+            2.0,
+            5.0,
+            0.55,
+            0.05,
+            2,
+            Some(0x7a4a30),
+        )),
+        // Light, open, its trunk leaning.
+        Species::AleppoPine => Some(pine(0x6b8550, 0.38, 2.0, 5.0, 0.42, 0.12, 2, None)),
+        _ => None,
+    }
+}
+
+/// How a broadleaf grows: its crown's radius against its height (and the
+/// least and most), how tall the crown is against that radius (and the
+/// lump that stands for it further), how far its middle is under the
+/// tree's top, and its bark (none: the trunk's colour of every tree).
+struct Crown {
+    of_height: f32,
+    least: f32,
+    most: f32,
+    tall: f32,
+    lumpy: f32,
+    under: f32,
+    bark: Option<u32>,
+}
+
+fn crown_of(species: Species) -> Crown {
+    let crown = |of_height, least, most, tall: f32, bark| Crown {
+        of_height,
+        least,
+        most,
+        tall,
+        lumpy: tall * 1.02,
+        under: tall * 0.966,
+        bark: Some(bark),
+    };
+    match species {
+        // Wide and low.
+        Species::Oak => crown(0.38, 2.5, 7.5, 0.72, 0x6a5240),
+        // Its smooth grey bark.
+        Species::Beech => crown(0.28, 2.0, 6.0, 1.05, 0x8e8c82),
+        Species::Chestnut => crown(0.34, 2.2, 6.5, 0.82, 0x6b4a34),
+        // Tall and narrow.
+        Species::Poplar => crown(0.13, 1.4, 3.2, 2.4, 0xa9a698),
+        Species::CorkOak => crown(0.42, 2.4, 6.0, 0.6, 0x5c4a3a),
+        Species::HolmOak => crown(0.36, 2.0, 5.0, 0.8, 0x5a5048),
+        // As every broadleaf has always been.
+        _ => Crown {
+            of_height: 0.3,
+            least: 2.0,
+            most: 6.5,
+            tall: 0.88,
+            lumpy: 0.9,
+            under: 0.85,
+            bark: None,
+        },
+    }
+}
+
+/// The leaves of a broadleaf of a species, as the season has them, where
+/// they are not every broadleaf's.
+fn leaves_of_species(species: Species, season: Season) -> Option<[u32; 3]> {
+    match (species, season) {
+        (Species::CorkOak, _) => Some([0x4a5e34, 0x435632, 0x51663a]),
+        (Species::HolmOak, _) => Some([0x3d4c2e, 0x37452a, 0x44532f]),
+        (Species::Beech, Season::Spring) => Some([0x9ccf5a, 0xa8d866, 0x8fc450]),
+        (Species::Beech, Season::Autumn) => Some([0xb5622a, 0xc27a34, 0x9c5426]),
+        (Species::Beech, Season::Winter) => Some([0xa86a3a, 0x9a5e30, 0xb47a46]),
+        (Species::Chestnut, Season::Summer) => Some([0x3f6a32, 0x4a7536, 0x456f30]),
+        (Species::Chestnut, Season::Autumn) => Some([0xb08a34, 0xa07a2c, 0xc29a40]),
+        (Species::Poplar, Season::Spring) => Some([0xa8cc66, 0x9cc25a, 0xb4d470]),
+        (Species::Poplar, Season::Summer) => Some([0x6f9a46, 0x7aa84c, 0x82ad52]),
+        (Species::Poplar, Season::Autumn) => Some([0xe0c040, 0xd4b236, 0xe6cc58]),
+        _ => None,
+    }
+}
+
+/// How many of the broadleaves of a species have lost their leaves in a
+/// season (`otherwise`, those whose species is not said): none of the
+/// evergreen oaks, fewer oaks, which keep their dead ones, every poplar
+/// in winter.
+fn shed_of(species: Species, season: Season, otherwise: f32) -> f32 {
+    if species.evergreen() {
+        return 0.0;
+    }
+    match (species, season) {
+        (Species::Oak, Season::Autumn) => 0.15,
+        (Species::Oak, Season::Winter) => 0.65,
+        (Species::Poplar, Season::Autumn) => 0.45,
+        (Species::Poplar, Season::Winter) => 1.0,
+        (Species::Chestnut, Season::Autumn) => 0.3,
+        (Species::Chestnut, Season::Winter) => 0.9,
+        _ => otherwise,
+    }
+}
+
 /// The trees as the season has them: their leaves' colours, some
 /// broadleaves without their leaves in autumn and most in winter (their
 /// branches near the road, a mass of twigs further), the others smaller
@@ -4638,11 +4830,102 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
         rgb(0x6b4c36)
     };
     let shed = leafless_share(look.season);
+    let evergreen = rgb(leaves_of(Season::Summer).2);
     for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
+        let species = route.species_of(n);
+        // What keeps its leaves catches the light as in summer.
+        let light = if species.evergreen() {
+            evergreen
+        } else {
+            light
+        };
         let n = n as u32;
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
         let close = near.within(x, z, TREES_NEAR_M);
         let turn = chance(n, 3) * 3.0;
+        if let Some(needles) = needles_of(species, look.season) {
+            // A conifer of a species: its tiers of needles, as dark as it
+            // is.
+            let color = white(rgb(needles.color));
+            let radius = (height * needles.of_height).clamp(needles.least, needles.most);
+            if close {
+                m.beam(
+                    base,
+                    base + Vec3::Y * height * 0.25,
+                    height * 0.035 + 0.15,
+                    trunk,
+                );
+                for (k, &(r, h, lift)) in needles.tiers.iter().enumerate() {
+                    m.cone(
+                        base + Vec3::Y * height * lift,
+                        radius * r,
+                        height * h,
+                        6,
+                        turn + k as f32,
+                        mix(color, light, 0.07 * k as f32),
+                    );
+                }
+            } else {
+                m.cone(
+                    base + Vec3::Y * height * 0.12,
+                    radius,
+                    height * 0.9,
+                    5,
+                    turn,
+                    color,
+                );
+            }
+            continue;
+        }
+        if let Some(pine) = pine_of(species) {
+            // A pine of a species: its crown on a bare trunk, leaning as it
+            // grows, a lower tuft beside it.
+            let radius = (height * pine.of_height).clamp(pine.least, pine.most);
+            let side = Vec3::new(turn.cos(), 0.0, turn.sin());
+            let crown =
+                base + Vec3::Y * (height - radius * pine.flat * 0.8) + side * height * pine.lean;
+            let color = white(brighten(rgb(pine.color), 0.9 + chance(n, 4) * 0.2));
+            if close {
+                let thick = height * 0.02 + 0.15;
+                match pine.upper {
+                    Some(upper) => {
+                        let middle = base.lerp(crown, 0.45);
+                        m.beam(base, middle, thick, trunk);
+                        m.beam(middle, crown, thick * 0.8, rgb(upper));
+                    }
+                    None => m.beam(base, crown, thick, trunk),
+                }
+                m.icosahedron(
+                    crown,
+                    Vec3::new(radius, radius * pine.flat, radius),
+                    color,
+                    mix(color, light, 0.3),
+                );
+                // Its lower tufts, on one side then the other.
+                for tuft in 1..pine.tufts {
+                    let away = if tuft % 2 == 1 { -side } else { side };
+                    let at = crown + away * radius * 0.55
+                        - Vec3::Y * radius * pine.flat * (0.9 + 0.7 * (tuft - 1) as f32)
+                        + side.cross(Vec3::Y) * radius * 0.3;
+                    m.icosahedron(
+                        at,
+                        Vec3::new(radius * 0.6, radius * pine.flat * 0.7, radius * 0.6),
+                        brighten(color, 0.92),
+                        mix(color, light, 0.25),
+                    );
+                }
+            } else {
+                lump(
+                    &mut m,
+                    crown,
+                    radius,
+                    radius * pine.flat * 1.05,
+                    color,
+                    mix(color, light, 0.25),
+                );
+            }
+            continue;
+        }
         match kind {
             Tree::CONIFER => {
                 let radius = (height * 0.2).clamp(1.6, 4.5);
@@ -4732,31 +5015,55 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 );
             }
             _ => {
+                let shape = crown_of(species);
                 // Orchards keep theirs till winter.
                 let shed = if kind == Tree::ORCHARD && look.season != Season::Winter {
                     0.0
                 } else {
-                    shed
+                    shed_of(species, look.season, shed)
                 };
                 let without = chance(n, 9) < shed;
-                let palette = if without { &twigs } else { &leaves };
-                let color = palette[(chance(n, 5) * palette.len() as f32) as usize % palette.len()];
+                let own = leaves_of_species(species, look.season).filter(|_| !without);
+                let color = match own {
+                    Some(own) => white(rgb(own[(chance(n, 5) * 3.0) as usize % 3])),
+                    None => {
+                        let palette = if without { &twigs } else { &leaves };
+                        palette[(chance(n, 5) * palette.len() as f32) as usize % palette.len()]
+                    }
+                };
+                // An evergreen oak is no smaller in winter.
+                let bare = if species.evergreen() { 1.0 } else { bare };
                 let (height, radius) = if kind == Tree::ORCHARD {
                     (height, 1.7 * bare)
                 } else {
-                    (height, (height * 0.3).clamp(2.0, 6.5) * bare)
+                    (
+                        height,
+                        (height * shape.of_height).clamp(shape.least, shape.most) * bare,
+                    )
+                };
+                let (trunk, bark) = match shape.bark {
+                    Some(own) if look.snow => (rgb(own), mix(rgb(own), rgb(0xe8ecef), 0.3)),
+                    Some(own) => (rgb(own), rgb(own)),
+                    None => (trunk, bark),
                 };
                 if without && near.within(x, z, BRANCHES_M) {
                     let twigs = near.within(x, z, TWIGS_M);
                     leafless(&mut m, base, height, radius, n, bark, twigs);
                     continue;
                 }
-                let crown = base + Vec3::Y * (height - radius * 0.85);
+                let crown = base + Vec3::Y * (height - radius * shape.under);
                 if close {
-                    m.beam(base, crown, height * 0.03 + 0.2, trunk);
+                    if species == Species::CorkOak {
+                        // Its foot stripped of its cork, red.
+                        let stripped = base + Vec3::Y * 1.8;
+                        m.beam(base, stripped, height * 0.03 + 0.24, rgb(0x8e3b23));
+                        m.beam(stripped, crown, height * 0.03 + 0.2, trunk);
+                    } else {
+                        m.beam(base, crown, height * 0.03 + 0.2, trunk);
+                    }
                     m.icosahedron(
                         crown,
-                        Vec3::new(radius, radius * 0.88, radius),
+                        Vec3::new(radius, radius * shape.tall, radius),
                         color,
                         mix(color, light, 0.45),
                     );
@@ -4765,7 +5072,7 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                         &mut m,
                         crown,
                         radius,
-                        radius * 0.9,
+                        radius * shape.lumpy,
                         color,
                         mix(color, light, 0.35),
                     );
@@ -4794,7 +5101,7 @@ pub fn fallen_leaves(route: &Route, look: Look) -> FlatMesh {
     }
     let mut broadleaves = rustine_world::Near::new();
     for (n, tree) in route.trees.iter().enumerate() {
-        if matches!(tree.3, Tree::BROADLEAF | Tree::ORCHARD) {
+        if matches!(tree.3, Tree::BROADLEAF | Tree::ORCHARD) && !route.species_of(n).evergreen() {
             broadleaves.add(tree.0, tree.1, n);
         }
     }
@@ -5300,6 +5607,7 @@ impl World {
             ("cemeteries", crate::cemetery::cemeteries(route)),
             ("campsites", crate::camping::campsites(route, look.season)),
             ("walls", crate::wall::walls(route)),
+            ("waterworks", crate::waterworks::waterworks(route)),
             ("pools", crate::pool::pools(route)),
             ("pitches", crate::pitch::pitches(route)),
             ("roundabouts", crate::roundabout::roundabouts(route)),
@@ -6320,8 +6628,10 @@ pub mod tests {
             at(Cover::Water, Climate::Temperate, snow),
             at(Cover::Water, Climate::Temperate, summer)
         );
-        // The trees: summer's leaves as before, autumn's of their own.
-        let route = village();
+        // The trees whose species is not said: summer's leaves as before,
+        // autumn's of their own.
+        let mut route = village();
+        route.species.clear();
         assert_eq!(
             trees_in(&route, summer).triangle_count(),
             trees(&route).triangle_count()
@@ -6714,6 +7024,78 @@ pub mod tests {
         let (north, south) = closest(Way::TRACK, -250.0);
         assert!((north + bend - kept(-250.0)).abs() < 0.3, "{north}");
         assert!((south - bend - kept(-250.0)).abs() < 0.3, "{south}");
+    }
+
+    #[test]
+    fn a_tree_is_drawn_as_its_species_grows() {
+        use rustine_world::Species;
+        let mut route = made_up();
+        let at = |route: &Route, n: usize| {
+            let tree = &route.trees[n];
+            (tree.0, tree.1, route.grid.height(tree.0, tree.1))
+        };
+        // Four trees 20 m high, near the road and far apart.
+        route.trees = vec![
+            Tree(30.0, 30.0, 20.0, Tree::BROADLEAF),
+            Tree(80.0, 30.0, 20.0, Tree::BROADLEAF),
+            Tree(130.0, 30.0, 20.0, Tree::CONIFER),
+            Tree(180.0, 30.0, 20.0, Tree::BROADLEAF),
+        ];
+        // What a file says of none is drawn as ever, and so is a species
+        // not said.
+        let before = trees_in(&route, Look::default());
+        route.species = vec![Species::Unknown; 4];
+        assert_eq!(
+            trees_in(&route, Look::default()).positions(),
+            before.positions()
+        );
+        route.species = vec![
+            Species::Poplar,
+            Species::Oak,
+            Species::ScotsPine,
+            Species::HolmOak,
+        ];
+        let drawn = trees_in(&route, Look::default());
+        // How wide and how high each crown goes.
+        let span = |n: usize| {
+            let (x, z, _) = at(&route, n);
+            let mine: Vec<Vec3> = drawn
+                .corners()
+                .filter(|p| (p.x - x).abs() < 12.0 && (p.z - z).abs() < 12.0)
+                .collect();
+            let wide = mine
+                .iter()
+                .map(|p| (p.x - x).hypot(p.z - z))
+                .fold(0.0, f32::max);
+            let low = mine.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            (wide, low)
+        };
+        let ((poplar, _), (oak, _)) = (span(0), span(1));
+        // A poplar tall and narrow, an oak wide.
+        assert!(poplar < 3.6 && oak > 6.5, "{poplar} {oak}");
+        // A Scots pine's trunk turns orange, and its crown is high on it.
+        let orange = rgb(0x9a6650);
+        assert!(drawn.colors().contains(&orange));
+        // In winter, the holm oak keeps its leaves, as green as in summer
+        // and as wide; the poplar has lost its own.
+        let winter = Look {
+            season: Season::Winter,
+            ..Look::default()
+        };
+        let cold = trees_in(&route, winter);
+        let of = |m: &FlatMesh, n: usize| -> Vec<([f32; 3], [f32; 4])> {
+            let (x, z, _) = at(&route, n);
+            m.positions()
+                .iter()
+                .zip(m.colors())
+                .filter(|(p, _)| (p[0] - x).abs() < 12.0 && (p[2] - z).abs() < 12.0)
+                .map(|(p, c)| (*p, *c))
+                .collect()
+        };
+        assert_eq!(of(&cold, 3), of(&drawn, 3));
+        assert_ne!(of(&cold, 0), of(&drawn, 0));
+        // An evergreen's leaves do not fall on the tracks in autumn.
+        assert!(Species::HolmOak.evergreen() && !Species::Oak.evergreen());
     }
 
     #[test]

@@ -281,7 +281,7 @@ class TheImporter(unittest.TestCase):
     def test_points_of_interest_by_the_road_with_their_names(self):
         pois = self.route["pois"]
         self.assertEqual(sorted({poi["kind"] for poi in pois}), ["bakery", "bench", "bus_stop", "cafe", "calvary", "col", "cycle_route",
-                                                                 "hydrant", "lavoir", "marker", "memorial", "picnic", "post_box", "restaurant",
+                                                                 "hydrant", "lavoir", "marker", "memorial", "park", "picnic", "post_box", "restaurant",
                                                                  "river", "shop", "statue", "street", "town", "town_end", "townhall",
                                                                  "transformer", "water"])
         # The bench out in the fields is too far to be seen; a post box among the shops is nothing to draw (those
@@ -517,6 +517,49 @@ class TheImporter(unittest.TestCase):
                 self.assertGreaterEqual(off(rail["points"], x, z), reach, f"a tree at {x}, {z} stands on the railway")
         wood = [tree for tree in self.route["trees"] if 220 < tree[0] < 420 and -230 < tree[1] < -170]
         self.assertGreater(len(wood), 20)
+
+    def test_the_trees_of_a_wood_are_of_its_species_and_poplars_stand_in_rows(self):
+        # As the BD Forêt names them: the chestnuts of the wood, the Douglas firs of the conifers (conifers all), the
+        # poplars of the plantation; nothing of the wood it says only "broadleaves" of, nor of a hedge or an orchard.
+        trees, species = self.route["trees"], self.route["tree_species"]
+        self.assertEqual(len(species), len(trees))
+        CHESTNUT, POPLAR, DOUGLAS = 3, 4, 5
+        def of(ring): return [(tree, kind) for tree, kind in zip(trees, species) if village.within(ring, tree[0], tree[1])]
+        wood, conifers, poplars = of(village.WOOD), of(village.CONIFERS), of(village.POPLARS)
+        self.assertGreater(len(wood), 100)
+        self.assertTrue(all(kind == CHESTNUT and tree[3] == BROADLEAF for tree, kind in wood), wood[:5])
+        self.assertGreater(len(conifers), 50)
+        self.assertTrue(all(kind == DOUGLAS and tree[3] == CONIFER for tree, kind in conifers), conifers[:5])
+        self.assertTrue(all(kind == 0 for tree, kind in zip(trees, species) if tree[3] in (HEDGE, FRUIT_TREE)))
+        self.assertTrue(all(kind == POPLAR for _, kind in poplars))
+        # The poplars in rows 7 m apart, along the plantation's sides: those the LiDAR does not see (beyond 60 m of
+        # the road) on the grid, each with a neighbour 7 m away, and none nearer.
+        line = [p[:2] for p in self.route["line"]]
+        far = [tree for tree, _ in poplars if off(line, tree[0], tree[1]) > 65]
+        self.assertGreater(len(far), 40)
+        for tree in far:
+            near = min(math.dist(tree[:2], other[:2]) for other, _ in poplars if other is not tree)
+            self.assertAlmostEqual(near, 7.0, delta=0.3, msg=f"a poplar at {tree[:2]}")
+        self.assertRegex(self.log, r"poplars: [1-9]\d* in rows")
+        self.assertIn("BD Forêt", self.route["sources"][0])
+
+    def test_a_park_has_its_sign_where_the_road_comes_into_it(self):
+        # Once, its name as France writes it; nothing for a site of Natura 2000.
+        parks = [poi for poi in self.route["pois"] if poi["kind"] == "park"]
+        self.assertEqual([poi["name"] for poi in parks], ["Parc naturel régional des Monts du Ru"])
+        self.assertLess(abs(parks[0]["x"] - (-300)), 60)
+
+    def test_what_is_built_at_the_water_is_kept_near_the_road(self):
+        # The pontoon, the weir, the quay and the slipway, as the BD TOPO has them; not the pontoon 300 m away.
+        works = {work["kind"]: work["points"] for work in self.route["waterworks"]}
+        self.assertEqual(sorted(works), ["pontoon", "quay", "slipway", "weir"])
+        self.assertEqual(works["pontoon"], [[-276.0, 70.0], [-296.0, 70.0]])
+        self.assertEqual(works["weir"], [[-209.0, 150.0], [-191.0, 150.0]])
+        # No tree on them.
+        for x, z, height, kind in self.route["trees"]:
+            for points in works.values():
+                self.assertGreater(off(points, x, z), 0.4, f"a tree at {x}, {z} stands on a waterwork")
+        self.assertRegex(self.log, r"waterworks: \[\('pontoon', 1\)")
 
     def test_a_cemetery_has_its_outline_and_cypresses(self):
         (outline,) = self.route["cemeteries"]

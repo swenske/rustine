@@ -39,6 +39,7 @@ fn reach(way: &Way) -> f32 {
 /// bridge, and moves back the bushes that hang over its road.
 pub(crate) fn trees(route: &mut Route) {
     let mut kept = Vec::with_capacity(route.trees.len());
+    let mut species = Vec::with_capacity(route.species.len());
     {
         let (line, ways, rails) = (Line::of(route), Ways::of(route), Rails::of(route));
         let houses = Houses::of(&route.buildings);
@@ -46,7 +47,7 @@ pub(crate) fn trees(route: &mut Route) {
         let on_a_way =
             |x: f32, z: f32| ways.within(x, z, |way| way.heights.is_none().then(|| reach(way)));
         let on_a_railway = |x: f32, z: f32| rails.near(x, z, 1.45);
-        for tree in &route.trees {
+        for (n, tree) in route.trees.iter().enumerate() {
             let mut tree = *tree;
             if let Some((d, k, away)) = line.off(tree.0, tree.1) {
                 // Where the road is on a bridge: its deck, and room beyond.
@@ -75,7 +76,11 @@ pub(crate) fn trees(route: &mut Route) {
                 continue;
             }
             kept.push(tree);
+            if let Some(said) = route.species.get(n) {
+                species.push(*said);
+            }
         }
     }
     route.trees = kept;
+    route.species = species;
 }

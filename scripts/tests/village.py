@@ -20,7 +20,9 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   crosses the ravine on a footbridge in two pieces, which the surface model does not see;
 - a stream that comes through a wood and goes under the road, a pond with a hedge that runs into it and a
   bathing place on its shore (a beach where it is not water), a hedge
-  along the road and across the path, a second wood (conifers) the track goes through, an orchard;
+  along the road and across the path, a second wood (conifers) the track goes through, an orchard, a poplar
+  plantation; the BD Forêt's species of the woods (chestnuts, Douglas firs, poplars); a pontoon and a slipway on
+  the pond, a weir across the river and a quay along it; a regional park the road comes into;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
   line; two fields and two vineyards; the village's name; the orthophotos of the square kilometres its houses stand in, the
@@ -255,6 +257,13 @@ STREAM = [(300, -280), (290, -150), (282, -40), (280, 3), (275, 100), (270, 250)
 RIVER = [(RAVINE_X, -300), (RAVINE_X, -100), (RAVINE_X, 0), (RAVINE_X, 100), (RAVINE_X, 300)]
 LAMP, BARGE = (-207.5, 2.5), -192.5          # a pixel of the surface model on the deck, and a column of them
 WOOD, CONIFERS = box(220, -260, 420, -40), box(-300, -150, -200, -50)
+PARK = box(-300, -300, 500, 300)                    # a regional park the road comes into, west of the ravine
+POPLARS = box(300, 60, 370, 130)                     # a poplar plantation south of the single lane, its rows 7 m apart
+# What is built at the water: a pontoon out into the pond from its east shore, a weir across the river, a quay
+# along its west bank, a slipway into the pond (the BD TOPO's natures and nature_detaillee), and a pontoon too far.
+WORKS = [("Quai", "Ponton", [(-276, 70), (-296, 70)]), ("Barrage", "Seuil", [(-209, 150), (-191, 150)]),
+         ("Quai", None, [(-206.5, 170), (-206.5, 230)]), ("Quai", "Cale", [(-300, 106), (-300, 116)]),
+         ("Quai", "Ponton", [(480, -290), (495, -290)])]
 ORCHARD, POND = box(-120, 40, -60, 100), box(-330, 60, -280, 110)
 BATHING = box(-345, 75, -305, 100)                   # a bathing place on the pond's west shore, half in its water
 BATHING_POINT = box(-277.5, 82.5, -272.5, 87.5)      # and one by its east shore, a square of 5 m around a point
@@ -346,6 +355,7 @@ def canopy(x, z):
         return deck(x) - ground(x, z) + (6.0 if abs(x - LAMP[0]) < 1 and abs(z - LAMP[1]) < 1 else 0.0)
     for ring in (WOOD, CONIFERS):
         if within(ring, x, z): return 12.0 + 3.0 * math.sin(x / 7) * math.cos(z / 9)
+    if within(POPLARS, x, z): return 20.0 + 2.0 * math.cos((x - 303.5) / 7 * 2 * math.pi) * math.cos((z - 63.5) / 7 * 2 * math.pi)
     for ring, _, _, height in BUILDINGS:
         if within(ring, x, z): return height
     for cx, cz in CROWNS:
@@ -393,7 +403,12 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "batiment": [polygon({"nature": nature, "usage_1": usage, "construction_legere": False, "hauteur": height, **looks(n)}, ring)
                      for n, (ring, nature, usage, height) in enumerate(BUILDINGS)],
         "vegetation": [polygon({"nature": "Bois"}, WOOD), polygon({"nature": "Forêt fermée de conifères"}, CONIFERS),
-                       polygon({"nature": "Verger"}, ORCHARD), polygon({"nature": "Vigne"}, VINES)],
+                       polygon({"nature": "Verger"}, ORCHARD), polygon({"nature": "Vigne"}, VINES),
+                       polygon({"nature": "Peupleraie"}, POPLARS)],
+        "foret": [polygon({"tfv": "Forêt fermée de châtaignier pur", "essence": "Châtaignier"}, WOOD),
+                  polygon({"tfv": "Forêt fermée de douglas pur", "essence": "Douglas"}, CONIFERS),
+                  polygon({"tfv": "Peupleraie", "essence": "Peuplier"}, POPLARS),
+                  polygon({"tfv": "Forêt fermée à mélange de feuillus", "essence": "Feuillus"}, box(-480, 200, -420, 280))],
         "haie": [line({}, points) for points in HEDGES],
         "eau": [polygon({"nature": "Plan d'eau"}, POND), polygon({"nature": "Cours d'eau"}, box(RAVINE_X - 6, -300, RAVINE_X + 6, 300))],
         "cours": [line({"nature": "Ecoulement naturel", "position_par_rapport_au_sol": "0", "persistance": "Permanent"}, STREAM),
@@ -402,7 +417,9 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
         "ponctuel": [point({"nature": "Croix", "hauteur": None}, CROSS), point({"nature": "Calvaire", "hauteur": None}, CALVARY),
                      point({"nature": "Transformateur", "hauteur": None}, TRANSFORMER),
                      point({"nature": "Croix", "nature_detaillee": "Vierge", "hauteur": None}, VIRGIN)],
-        "lineaire": [line({"nature": nature, "etat_de_l_objet": "En service"}, points) for nature, points in WALLS],
+        "lineaire": [line({"nature": nature, "etat_de_l_objet": "En service"}, points) for nature, points in WALLS]
+                    + [line({"nature": nature, "nature_detaillee": detail, "etat_de_l_objet": "En service"}, points)
+                       for nature, detail, points in WORKS],
         "hydro_detail": [point({"nature": "Lavoir", "toponyme": None}, WASH_HOUSE), point({"nature": "Fontaine", "toponyme": None}, FOUNTAIN),
                          point({"nature": "Source", "toponyme": None}, (300, -200))],
         "oro_detail": [point({"nature": "Col", "toponyme": "Col des Essais"}, PASS), point({"nature": "Vallée", "toponyme": "Vallée du Ru"}, (300, -100))],
@@ -423,6 +440,8 @@ def layers(motorway=False, roundabout=False, tunnel=False, unsaid_=False):
                  polygon({"categorie": "Culture et loisirs", "nature": "Aire de détente", "toponyme": None}, box(-120, 110, -90, 130)),
                  polygon({"categorie": "Administratif ou militaire", "nature": "Mairie", "toponyme": "Mairie"}, TOWN_HALL),
                  polygon({"categorie": "Culture et loisirs", "nature": "Camping", "toponyme": "Camping du Ru"}, CAMPSITE)],
+        "parc": [polygon({"nature": "Parc naturel régional", "toponyme": "Parc Naturel Régional des Monts du Ru"}, PARK),
+                 polygon({"nature": "Site Natura 2000", "toponyme": "Vallée du Ru"}, box(-500, -300, 500, 300))],
         "rpg": [polygon({"code_cultu": "BTH"}, WHEAT), polygon({"code_cultu": "PPH"}, MEADOW), polygon({"code_cultu": "VRC"}, VINES_FIELD)],
     }
 

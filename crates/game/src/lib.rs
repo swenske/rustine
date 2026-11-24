@@ -78,6 +78,7 @@ pub mod velodrome;
 pub mod vines;
 pub mod wall;
 pub mod warm_up;
+pub mod waterworks;
 pub mod weather;
 pub mod window;
 pub mod zones;

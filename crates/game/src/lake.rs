@@ -372,9 +372,10 @@ const SEA_SEEN_M: f32 = 900.0;
 const SEA_OUT_M: f32 = 80.0;
 
 /// Whether a point and the ground `margin` metres around it all lie in
-/// water.
+/// water, clear of what is built there.
 fn clear_water(route: &Route, p: Vec2, margin: f32) -> bool {
-    let wet = |q: Vec2| cover_at(route, q) == Some(Cover::Water);
+    // Water, and no pontoon nor jetty there.
+    let wet = |q: Vec2| cover_at(route, q) == Some(Cover::Water) && !route.by_the_works(q.x, q.y);
     wet(p)
         && (0..8).all(|n| {
             let a = n as f32 / 8.0 * TAU;
@@ -1160,7 +1161,12 @@ fn beach(
         let k = *c as u32 ^ (n as u32) << 20;
         let p = cells.centre(*c) + Vec2::new(dice(k, 1) - 0.5, dice(k, 2) - 0.5) * cell;
         let (towards, dir) = to_water(p);
-        if !sandy(p) || towards < 2.0 || !free(p) || spots.iter().any(|q| q.distance(p) < 2.4) {
+        if !sandy(p)
+            || towards < 2.0
+            || !free(p)
+            || route.by_the_works(p.x, p.y)
+            || spots.iter().any(|q| q.distance(p) < 2.4)
+        {
             continue;
         }
         let pose = match dice(k, 3) {

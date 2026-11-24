@@ -457,6 +457,39 @@ pub fn river_sign(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lett
     )]
 }
 
+/// A park's name in two lines, split at the space nearest its middle.
+fn two_lines(name: &str) -> (String, String) {
+    let middle = name.chars().count() / 2;
+    let split = name
+        .char_indices()
+        .filter(|(_, c)| *c == ' ')
+        .map(|(at, _)| at)
+        .min_by_key(|at| name[..*at].chars().count().abs_diff(middle));
+    match split {
+        Some(at) => (name[..at].to_string(), name[at + 1..].to_string()),
+        None => (name.to_string(), String::new()),
+    }
+}
+
+/// How wide a park's sign is for its name, metres.
+pub fn park_sign_wide(name: &str) -> f32 {
+    let (a, b) = two_lines(name);
+    wide_for(if a.len() > b.len() { &a } else { &b }, 0.13, (1.4, 3.0))
+}
+
+/// A regional or a national park's sign where the road comes into it:
+/// its name in white on brown, in two lines, on two posts.
+pub fn park_sign(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lettering> {
+    let wide = park_sign_wide(name);
+    let (high, up) = (0.8, 1.9);
+    board(m, at, turn, wide, high, up, 0x5b3b20);
+    let (first, second) = two_lines(name);
+    vec![
+        words(at, turn, first, up + 0.17, wide - 0.2, 0.2, WHITE),
+        words(at, turn, second, up - 0.17, wide - 0.2, 0.2, WHITE),
+    ]
+}
+
 /// How wide a town's sign is for its name, metres.
 pub fn town_sign_wide(name: &str) -> f32 {
     (0.5 + name.chars().count() as f32 * 0.16).clamp(1.1, 2.8)
@@ -717,5 +750,29 @@ pub fn flags(m: &mut FlatMesh, door: Vec3, out: Vec3, along: Vec3, reach: f32) {
             let face = reach.cross(Vec3::Y).normalize_or(Vec3::X);
             m.quad_both(a, b, b + hang, a + hang, face, rgb(colour));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_parks_name_goes_on_two_lines() {
+        assert_eq!(
+            two_lines("Parc naturel régional du Vexin français"),
+            (
+                "Parc naturel régional".to_string(),
+                "du Vexin français".to_string()
+            )
+        );
+        assert_eq!(
+            two_lines("Cévennes"),
+            ("Cévennes".to_string(), String::new())
+        );
+        let mut m = FlatMesh::new();
+        let words = park_sign(&mut m, Vec3::ZERO, 0.0, "Parc national des Cévennes");
+        assert_eq!(words.len(), 2);
+        assert!(m.triangle_count() > 0);
     }
 }

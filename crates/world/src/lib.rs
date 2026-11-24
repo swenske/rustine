@@ -507,6 +507,73 @@ impl Tree {
     pub const PINE: u8 = 5;
 }
 
+/// What species a tree is, where the forests' maps say (the BD Forêt in
+/// France, the Mapa Forestal in Spain): a game draws each as it grows. A
+/// tree's kind says whether it is a broadleaf, a conifer or a pine of the
+/// south whatever its species, for the games that know no species.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Species {
+    /// Not said: as its kind.
+    #[default]
+    Unknown,
+    Oak,
+    Beech,
+    Chestnut,
+    Poplar,
+    Douglas,
+    /// A fir or a spruce.
+    Fir,
+    ScotsPine,
+    /// A black pine or a Corsican one.
+    BlackPine,
+    Larch,
+    UmbrellaPine,
+    AleppoPine,
+    CorkOak,
+    HolmOak,
+    MaritimePine,
+}
+
+impl Species {
+    /// The species a file's number says (that of a species a game does
+    /// not know yet: not said).
+    pub fn of(said: u8) -> Self {
+        use Species::*;
+        const ALL: [Species; 15] = [
+            Unknown,
+            Oak,
+            Beech,
+            Chestnut,
+            Poplar,
+            Douglas,
+            Fir,
+            ScotsPine,
+            BlackPine,
+            Larch,
+            UmbrellaPine,
+            AleppoPine,
+            CorkOak,
+            HolmOak,
+            MaritimePine,
+        ];
+        ALL.get(said as usize).copied().unwrap_or(Unknown)
+    }
+
+    /// Whether it keeps its leaves all winter (its needles, or the
+    /// evergreen oaks of the south).
+    pub fn evergreen(self) -> bool {
+        !matches!(
+            self,
+            Species::Unknown
+                | Species::Oak
+                | Species::Beech
+                | Species::Chestnut
+                | Species::Poplar
+                | Species::Larch
+        )
+    }
+}
+
 /// Another road than the route's, a path or a stream.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Way {
@@ -731,6 +798,9 @@ pub enum PoiKind {
     /// The name of a stream or a river (`name`) on its sign before the
     /// road crosses it.
     River,
+    /// A regional or a national park (`name`), on its sign where the road
+    /// comes into it.
+    Park,
     #[serde(other)]
     Other,
 }
@@ -777,6 +847,7 @@ impl Poi {
                 | PoiKind::Town
                 | PoiKind::TownEnd
                 | PoiKind::River
+                | PoiKind::Park
         )
     }
 }
@@ -841,6 +912,51 @@ pub struct Wall {
     /// The walls of a ruin: broken, low and high, with gaps.
     #[serde(default)]
     pub ruin: bool,
+}
+
+/// What is built at the water's edge or in it, near the road (the BD
+/// TOPO's quays, pontoons, groynes, jetties, slipways and weirs;
+/// OpenStreetMap's in Spain): its kind and its line.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Waterwork {
+    pub kind: WaterworkKind,
+    pub points: Vec<[f32; 2]>,
+}
+
+/// What a waterwork is: what a newer file says that this build does not
+/// know is `Other`, and drawn as nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaterworkKind {
+    /// A quay's wall along the water.
+    Quay,
+    /// A pontoon or a landing stage: a deck of planks out over the water.
+    Pontoon,
+    /// A groyne down a beach into the sea: a row of wooden posts.
+    Groyne,
+    /// A jetty or a dyke: stone, wide, standing out of the water.
+    Jetty,
+    /// A slipway: a ramp of concrete down into the water.
+    Slipway,
+    /// A weir across a stream or a river, the water falling over it.
+    Weir,
+    #[serde(other)]
+    Other,
+}
+
+impl WaterworkKind {
+    /// How wide it is, metres.
+    pub fn width(self) -> f32 {
+        match self {
+            WaterworkKind::Quay => 0.8,
+            WaterworkKind::Pontoon => 2.0,
+            WaterworkKind::Groyne => 0.3,
+            WaterworkKind::Jetty => 4.0,
+            WaterworkKind::Slipway => 4.0,
+            WaterworkKind::Weir => 1.2,
+            WaterworkKind::Other => 0.0,
+        }
+    }
 }
 
 /// A place the route enters: its name, and where along the route.
@@ -909,6 +1025,9 @@ struct File {
     buildings: Vec<Building>,
     #[serde(default)]
     trees: Vec<Tree>,
+    /// The species of each tree, in the order of `trees` (0: not said).
+    #[serde(default)]
+    tree_species: Vec<u8>,
     #[serde(default)]
     roads: Vec<Way>,
     #[serde(default)]
@@ -943,6 +1062,8 @@ struct File {
     pools: Vec<Vec<[f32; 2]>>,
     #[serde(default)]
     walls: Vec<Wall>,
+    #[serde(default)]
+    waterworks: Vec<Waterwork>,
     #[serde(default)]
     pitches: Vec<Pitch>,
     #[serde(default)]
@@ -1170,6 +1291,9 @@ pub struct Route {
     pub grid: Grid,
     pub buildings: Vec<Building>,
     pub trees: Vec<Tree>,
+    /// The species of each tree where the file says it, in the order of
+    /// `trees` (empty where it says none: see [`Route::species_of`]).
+    pub species: Vec<Species>,
     pub ways: Vec<Way>,
     /// Where those ways open onto the road.
     pub mouths: Vec<Mouth>,
@@ -1187,6 +1311,9 @@ pub struct Route {
     /// The outlines of the outdoor pools.
     pub pools: Vec<Vec<[f32; 2]>>,
     pub walls: Vec<Wall>,
+    /// The quays, pontoons, groynes, jetties, slipways and weirs (those
+    /// this build knows).
+    pub waterworks: Vec<Waterwork>,
     /// The tennis courts and the football pitches (those this build knows).
     pub pitches: Vec<Pitch>,
     /// What is painted across the road (those this build knows), along it.
@@ -1196,6 +1323,9 @@ pub struct Route {
     /// Each cell of the terrain, whether a railway on the ground runs
     /// through it or close by: no field, no animal there.
     railed: Vec<bool>,
+    /// Each cell of the terrain, whether a waterwork stands in it or close
+    /// by: no boat goes there.
+    worked: Vec<bool>,
 }
 
 fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
@@ -1207,11 +1337,29 @@ fn bytes(name: &str, text: &str) -> Result<Vec<u8>, String> {
 /// The cells of a route's terrain a railway on the ground runs through,
 /// or within a couple of metres of.
 fn railed(route: &Route) -> Vec<bool> {
-    let g = &route.grid;
-    let mut railed = vec![false; g.nx * g.nz];
-    for rail in route.railways.iter().filter(|rail| rail.heights.is_none()) {
-        let reach = rail.half_width() + 2.0;
-        for pair in rail.points.windows(2) {
+    let lines = route
+        .railways
+        .iter()
+        .filter(|rail| rail.heights.is_none())
+        .map(|rail| (&rail.points[..], rail.half_width() + 2.0));
+    cells_along(&route.grid, lines)
+}
+
+/// The cells of a route's terrain a waterwork stands in, or within a
+/// couple of metres of.
+fn worked(route: &Route) -> Vec<bool> {
+    let lines = route
+        .waterworks
+        .iter()
+        .map(|work| (&work.points[..], work.kind.width() / 2.0 + 2.0));
+    cells_along(&route.grid, lines)
+}
+
+/// The cells of a grid that lines go through, or within their reach of.
+fn cells_along<'a>(g: &Grid, lines: impl Iterator<Item = (&'a [[f32; 2]], f32)>) -> Vec<bool> {
+    let mut marked = vec![false; g.nx * g.nz];
+    for (points, reach) in lines {
+        for pair in points.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
             if length < 1e-3 {
@@ -1227,13 +1375,13 @@ fn railed(route: &Route) -> Vec<bool> {
                         a[1] + uz * t + ux * across * reach,
                     );
                     if let Some((i, j)) = g.cell_at(x, z) {
-                        railed[j * g.nx + i] = true;
+                        marked[j * g.nx + i] = true;
                     }
                 }
             }
         }
     }
-    railed
+    marked
 }
 
 impl Route {
@@ -1426,6 +1574,14 @@ impl Route {
                 fine: None,
             },
             buildings,
+            species: if file.tree_species.len() == file.trees.len() {
+                file.tree_species
+                    .iter()
+                    .map(|&said| Species::of(said))
+                    .collect()
+            } else {
+                Vec::new()
+            },
             trees: file.trees,
             ways: file.roads,
             mouths: Vec::new(),
@@ -1468,6 +1624,11 @@ impl Route {
                 .into_iter()
                 .filter(|wall| wall.points.len() >= 2)
                 .collect(),
+            waterworks: file
+                .waterworks
+                .into_iter()
+                .filter(|work| work.kind != WaterworkKind::Other && work.points.len() >= 2)
+                .collect(),
             pitches: file
                 .pitches
                 .into_iter()
@@ -1491,12 +1652,14 @@ impl Route {
                 })
                 .collect(),
             railed: Vec::new(),
+            worked: Vec::new(),
         };
         if let Some(fine) = &g.fine {
             route.grid.fine = Some(fine::Fine::read(fine, &route.grid)?);
             fine::carve(&mut route);
         }
         route.railed = railed(&route);
+        route.worked = worked(&route);
         junction::tidy(&mut route);
         rounded::round(&mut route);
         tidy::trees(&mut route);
@@ -1618,6 +1781,19 @@ impl Route {
         self.grid
             .cell_at(x, z)
             .is_some_and(|(i, j)| self.railed.get(j * self.grid.nx + i) == Some(&true))
+    }
+
+    /// The species of the `n`th tree (not said where the file says none).
+    pub fn species_of(&self, n: usize) -> Species {
+        self.species.get(n).copied().unwrap_or_default()
+    }
+
+    /// Whether a waterwork stands at a point, or within a couple of metres
+    /// of it (as near as the cells of the terrain tell).
+    pub fn by_the_works(&self, x: f32, z: f32) -> bool {
+        self.grid
+            .cell_at(x, z)
+            .is_some_and(|(i, j)| self.worked.get(j * self.grid.nx + i) == Some(&true))
     }
 
     /// Whether a point of the line is on a bridge.
@@ -2453,6 +2629,34 @@ mod tests {
         );
         let stand: Vec<[f32; 2]> = route.trees.iter().map(|tree| [tree.0, tree.1]).collect();
         assert_eq!(stand, [[22.0, 14.0], [150.0, 95.0], [5.5, 16.0]]);
+    }
+
+    #[test]
+    fn a_tree_keeps_its_species_when_others_are_left_out() {
+        // The same four trees, of the species the file says: those that
+        // stand keep theirs, those left out take theirs along.
+        let route = square_with(
+            r#""tree_species":[3,4,0,13,5],"#,
+            "[[4.5,6.5,9,0],[22,14,9,0],[150,150,9,0],[150,95,9,0],[5.5,16,12.5,1]]",
+        );
+        assert_eq!(
+            route.species,
+            [Species::Poplar, Species::HolmOak, Species::Douglas]
+        );
+        assert_eq!(route.species_of(1), Species::HolmOak);
+        assert!(Species::HolmOak.evergreen() && !Species::Poplar.evergreen());
+        // A list that is not one a tree is let go, and so is a species not
+        // known yet.
+        let short = square_with(r#""tree_species":[3],"#, "[[22,14,9,0],[150,95,9,0]]");
+        assert!(short.species.is_empty());
+        assert_eq!(short.species_of(1), Species::Unknown);
+        assert_eq!(Species::of(200), Species::Unknown);
+        // The importer's village says the species of its woods.
+        let village =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        assert_eq!(village.species.len(), village.trees.len());
+        assert!(village.species.contains(&Species::Chestnut));
+        assert!(village.species.contains(&Species::Poplar));
     }
 
     #[test]
