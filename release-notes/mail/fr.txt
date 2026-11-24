@@ -1,5 +1,5 @@
-🗺️ Chaque bois a ses vraies essences, d'après les cartes forestières : pins sylvestres et Douglas de l'Ardèche, chênes et hêtres, pins parasols, pins d'Alep et chênes-lièges de la Costa Brava, peupleraies plantées en rangs.
-🗺️ Au bord de l'eau, les quais, les pontons du lac d'Annecy, les épis des plages normandes, les jetées, les cales et les seuils des rivières.
-🗺️ Les clôtures des jardins et des prés, là où OpenStreetMap les connaît ; en Catalogne, les murs de pierre sèche des terrasses du Cap de Creus.
-🗺️ Les panneaux d'entrée des parcs naturels régionaux, les maisons troglodytiques de Haute-Isle, des chevaux dans les prés autour des haras.
-🚴 Les voitures roulent à la vitesse moyenne réelle de chaque route.
+🚴 La météo suit le climat de chaque parcours français, mois par mois, d'après les normales de Météo-France : départs sous la pluie et averses aussi souvent que les jours de pluie du mois le disent ; en hiver, la neige ne tombe et ne tient que là où il fait assez froid.
+🗺️ Des barques, des bateaux à moteur et des voiliers amarrés le long des pontons et des quais, comme au lac d'Annecy.
+🗺️ Les aiguilles des horloges des clochers tournent sans à-coups.
+📊 La page Forme dit quelle part des personnes de ton âge et de ton sexe testées sur vélo ont une VO2max plus basse que la tienne (registre LowLands).
+🔧 Corrigé : les trottoirs de deux rues voisines se rejoignent à leur carrefour, sans trou ni débord.

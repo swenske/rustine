@@ -1,5 +1,5 @@
-🗺️ Jeder Wald hat seine echten Baumarten, nach den Forstkarten: Waldkiefern und Douglasien der Ardèche, Eichen und Buchen, Pinien, Aleppo-Kiefern und Korkeichen der Costa Brava, in Reihen gepflanzte Pappeln.
-🗺️ Am Wasser Kais, die Stege des Lac d'Annecy, die Buhnen der normannischen Strände, Molen, Slipanlagen und Wehre in den Flüssen.
-🗺️ Zäune um Gärten und Weiden, wo OpenStreetMap sie kennt; in Katalonien die Trockenmauern der Terrassen am Cap de Creus.
-🗺️ Schilder am Eingang der regionalen Naturparks, die in den Fels gegrabenen Häuser von Haute-Isle, Pferde auf den Weiden rund um die Gestüte.
-🚴 Autos fahren mit der echten Durchschnittsgeschwindigkeit jeder Straße.
+🚴 Das Wetter folgt dem Klima jeder französischen Strecke, Monat für Monat, nach den Normalwerten von Météo-France: Starts im Regen und Schauer so oft, wie es die Regentage des Monats sagen; im Winter fällt und liegt Schnee nur, wo es kalt genug ist.
+🗺️ Ruderboote, Motorboote und Segelyachten liegen an den Stegen und Kais, wie am Lac d'Annecy.
+🗺️ Die Zeiger der Turmuhren laufen gleichmäßig.
+📊 Die Fitness-Seite sagt, welcher Anteil der auf dem Rad getesteten Menschen deines Alters und Geschlechts eine niedrigere VO2max hat als du (LowLands-Register).
+🔧 Behoben: Die Gehwege zweier benachbarter Straßen treffen sich an ihrer Ecke, ohne Lücke und ohne Überstand.
