@@ -92,6 +92,8 @@ pub struct Video {
     /// The frames drawn a second, in a corner, with the graphics card
     /// that draws them.
     pub fps: bool,
+    /// Under them, smaller, the technical details (`details.rs`).
+    pub details: bool,
     /// The graphics card the game draws with; none is Godot's choice, a
     /// dedicated card first (`gpu.rs`).
     pub gpu: Option<GpuId>,
@@ -112,6 +114,7 @@ impl Default for Video {
             light_shafts: true,
             fine_shadows: true,
             fps: false,
+            details: false,
             gpu: None,
         }
     }

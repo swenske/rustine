@@ -1609,8 +1609,12 @@ impl INode3D for RustineGame {
             view.show(&context, size);
         }
         if let Some(fps) = &mut self.fps {
-            let shown = self.config.video.fps && !self.args.clean;
-            fps.show(shown, riding, size, delta as f32);
+            let video = &self.config.video;
+            let shown = (
+                video.fps && !self.args.clean,
+                video.details && !self.args.clean,
+            );
+            fps.show(shown, self.presence.talk(), riding, size, delta as f32);
         }
         self.show_photo();
 

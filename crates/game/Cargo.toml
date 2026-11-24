@@ -38,6 +38,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sys-locale.workspace = true
+sysinfo.workspace = true
 tracing.workspace = true
 tungstenite.workspace = true
 ureq.workspace = true

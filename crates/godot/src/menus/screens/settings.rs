@@ -274,6 +274,22 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
+            let mut r = row();
+            let mut details = tick(
+                t("video.details"),
+                video.details,
+                true,
+                actions,
+                Change::Details,
+            );
+            details.set_tooltip_text(t("video.details_hint"));
+            r.add_child(&details);
+            if news::is_new(config, news::DETAILS) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             gpu_choice(b, context, actions);
             title(b, t("video.picture"));
             let low = config.low_graphics || context.low_forced;

@@ -76,6 +76,9 @@ const POLL: Duration = Duration::from_millis(40);
 const SILENCE: Duration = Duration::from_secs(40);
 const RETRY_FIRST: Duration = Duration::from_secs(2);
 const RETRY_LAST: Duration = Duration::from_secs(20);
+/// How often the game asks the server how long a word takes to go and
+/// come back (a WebSocket ping, which it answers by itself).
+const PING_EVERY: Duration = Duration::from_secs(2);
 
 /// How the link to the others stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -282,6 +285,27 @@ impl Clock {
     }
 }
 
+/// What riding together does, for the technical details (`details.rs`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Talk {
+    pub link: Link,
+    /// How long a word took to the server and back, milliseconds.
+    pub latency_ms: Option<f32>,
+    /// Positions told the server, and heard of the others, a second.
+    pub sent_per_s: f32,
+    pub heard_per_s: f32,
+    pub riders: usize,
+}
+
+/// Positions told and heard over the second going on, and over the last.
+#[derive(Debug, Clone, Copy, Default)]
+struct Counts {
+    sent: u32,
+    heard: u32,
+    window_s: f32,
+    rates: (f32, f32),
+}
+
 /// Another rider, for the list of who is there.
 pub struct Other {
     pub name: String,
@@ -327,6 +351,8 @@ pub struct Presence {
     riders: HashMap<u64, Remote>,
     /// Seconds since the server was last told where this game's rider is.
     since_told: f32,
+    counts: Counts,
+    latency_ms: Option<f32>,
 }
 
 impl Presence {
@@ -342,6 +368,18 @@ impl Presence {
     /// Where this game rides with the others.
     pub fn course(&self) -> Course {
         self.course
+    }
+
+    /// What riding together does, while it does: none riding alone.
+    pub fn talk(&self) -> Option<Talk> {
+        self.connection.as_ref()?;
+        Some(Talk {
+            link: self.link,
+            latency_ms: self.latency_ms,
+            sent_per_s: self.counts.rates.0,
+            heard_per_s: self.counts.rates.1,
+            riders: self.riders.len(),
+        })
     }
 
     /// The others, the furthest ahead first, for this game's rider.
@@ -415,6 +453,8 @@ impl Presence {
     /// bodies are the game shell's to take away).
     pub fn leave(&mut self) {
         self.riders.clear();
+        self.counts = Counts::default();
+        self.latency_ms = None;
         self.connection = None;
         self.link = Link::Off;
         self.course = Course::Track;
@@ -467,7 +507,9 @@ impl Presence {
                     // Who is still there will be said again.
                     self.clear(&mut changes);
                     self.link = Link::Lost;
+                    self.latency_ms = None;
                 }
+                Event::Latency(ms) => self.latency_ms = Some(ms),
                 Event::Ended(link) => {
                     self.clear(&mut changes);
                     self.connection = None;
@@ -504,6 +546,7 @@ impl Presence {
                     self.remove(id, &mut changes);
                 }
                 Event::Message(ServerMessage::States { riders }) => {
+                    self.counts.heard += riders.len() as u32;
                     for position in riders {
                         if let Some(remote) = self.riders.get_mut(&position.id) {
                             // Never taken at a stranger's word, whatever
@@ -535,11 +578,21 @@ impl Presence {
         let Some(connection) = &self.connection else {
             return;
         };
+        let counts = &mut self.counts;
+        counts.window_s += dt;
+        if counts.window_s >= 1.0 {
+            counts.rates = (
+                counts.sent as f32 / counts.window_s,
+                counts.heard as f32 / counts.window_s,
+            );
+            (counts.sent, counts.heard, counts.window_s) = (0, 0, 0.0);
+        }
         self.since_told += dt;
         if self.since_told < 1.0 / STATES_PER_SECOND as f32 {
             return;
         }
         self.since_told = 0.0;
+        self.counts.sent += 1;
         let _ = connection.outgoing.send(RiderState {
             distance_m: self.course.mine(session),
             at_s: Some(now),
@@ -607,6 +660,8 @@ impl Presence {
 /// What the thread tells the game.
 enum Event {
     Message(ServerMessage),
+    /// How long a ping took to the server and back, milliseconds.
+    Latency(f32),
     /// The connection dropped, or could not be made; another try follows.
     Lost,
     /// No more tries, and why.
@@ -699,7 +754,20 @@ fn converse(
         return End::Lost;
     }
     let mut heard = Instant::now();
+    // Pings carry when they left, microseconds since the connection began.
+    let began = Instant::now();
+    let mut pinged = Instant::now();
     loop {
+        if pinged.elapsed() >= PING_EVERY {
+            pinged = Instant::now();
+            let at = began.elapsed().as_micros() as u64;
+            if socket
+                .send(Message::Ping(at.to_le_bytes().to_vec().into()))
+                .is_err()
+            {
+                return End::Lost;
+            }
+        }
         // Only the latest state matters.
         let mut latest = None;
         loop {
@@ -731,7 +799,18 @@ fn converse(
                 }
             }
             Ok(Message::Close(_)) => return End::Lost,
-            // Pings: the library answers them.
+            // The answer to one of the game's pings.
+            Ok(Message::Pong(said)) => {
+                heard = Instant::now();
+                if let Ok(at) = <[u8; 8]>::try_from(said.as_ref()) {
+                    let now = began.elapsed().as_micros() as u64;
+                    let took = now.saturating_sub(u64::from_le_bytes(at));
+                    if took < 60_000_000 {
+                        let _ = to_game.send(Event::Latency(took as f32 / 1000.0));
+                    }
+                }
+            }
+            // The server's pings: the library answers them.
             Ok(_) => heard = Instant::now(),
             Err(e) if timed_out(&e) => {}
             Err(_) => return End::Lost,
@@ -938,7 +1017,7 @@ mod tests {
         match events.recv_timeout(Duration::from_secs(30)) {
             Ok(Event::Ended(link)) => assert!(matches!(link, Link::Unsupported | Link::Refused)),
             Ok(Event::Lost) => panic!("the connection or its handshake failed"),
-            Ok(Event::Message(_)) => panic!("a track, there?"),
+            Ok(Event::Message(_) | Event::Latency(_)) => panic!("a track, there?"),
             Err(_) => panic!("no answer in time"),
         }
         thread.join().unwrap();

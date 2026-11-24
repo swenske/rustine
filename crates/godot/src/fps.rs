@@ -1,14 +1,19 @@
 //! The frames drawn a second, when the video settings say so
 //! (`config::Video::fps`), and under them the graphics card that draws
-//! them: over everything (the menus, the HUD, the photo mode's panel),
-//! in the top left corner during a ride, which the HUD leaves free, and
-//! in the bottom left one in the menus, under whose bar the top is. A
-//! picture of the photo mode, rendered apart, never has them.
+//! them; under those, smaller and dimmer, the technical details when the
+//! settings say so too (`config::Video::details`, `details.rs`): over
+//! everything (the menus, the HUD, the photo mode's panel), in the top
+//! left corner during a ride, which the HUD leaves free, and in the bottom
+//! left one in the menus, under whose bar the top is. A picture of the
+//! photo mode, rendered apart, never has them.
 
 use godot::builtin::{Side, Vector2};
 use godot::classes::control::MouseFilter;
-use godot::classes::{CanvasLayer, Engine, Label, PanelContainer, VBoxContainer};
+use godot::classes::performance::Monitor;
+use godot::classes::{CanvasLayer, Engine, Label, PanelContainer, Performance, VBoxContainer};
 use godot::obj::{Gd, NewAlloc, Singleton};
+use rustine_game::details::{self, Frames, Machine};
+use rustine_game::presence::Talk;
 use rustine_game::tr;
 
 use crate::menus::ui::{INK, SOFT, STRONG, TEXT, rgb, rgba, style, theme};
@@ -26,6 +31,10 @@ pub struct FpsView {
     pub layer: Gd<CanvasLayer>,
     panel: Gd<PanelContainer>,
     count: Gd<Label>,
+    card: Option<Gd<Label>>,
+    details: Gd<Label>,
+    /// Measured only while the details are shown.
+    machine: Option<Machine>,
     /// Seconds since the count was written.
     since: f32,
 }
@@ -59,37 +68,82 @@ impl FpsView {
         column.set_mouse_filter(MouseFilter::IGNORE);
         let count = label(22, TEXT, true);
         column.add_child(&count);
-        if !gpu.is_empty() {
+        let card = (!gpu.is_empty()).then(|| {
             let mut card = label(13, SOFT, false);
             card.set_text(gpu);
             column.add_child(&card);
-        }
+            card
+        });
+        let mut details = label(12, SOFT, false);
+        details.set_modulate(godot::builtin::Color::from_rgba(1.0, 1.0, 1.0, 0.85));
+        column.add_child(&details);
         panel.add_child(&column);
         layer.add_child(&panel);
         Self {
             layer,
             panel,
             count,
+            card,
+            details,
+            machine: None,
             since: EVERY_S,
         }
     }
 
-    /// Shown or not, in the corner of a ride or of the menus, in a window
-    /// of `size`; `dt` the frame's seconds.
-    pub fn show(&mut self, shown: bool, riding: bool, size: Vector2, dt: f32) {
+    /// Shown or not (the frames a second, `fps`, the technical details,
+    /// `details`, what riding together does, `talk`), in the corner of a
+    /// ride or of the menus, in a window of `size`; `dt` the frame's
+    /// seconds.
+    pub fn show(
+        &mut self,
+        (fps, details): (bool, bool),
+        talk: Option<Talk>,
+        riding: bool,
+        size: Vector2,
+        dt: f32,
+    ) {
+        let shown = fps || details;
         if self.layer.is_visible() != shown {
             self.layer.set_visible(shown);
+        }
+        if self.count.is_visible() != fps {
+            self.count.set_visible(fps);
+            if let Some(card) = &mut self.card {
+                card.set_visible(fps);
+            }
+        }
+        if self.details.is_visible() != details {
+            self.details.set_visible(details);
+        }
+        if !details {
+            self.machine = None;
         }
         if !shown {
             // Written at once when shown again.
             self.since = EVERY_S;
             return;
         }
+        if details {
+            self.machine.get_or_insert_with(Machine::new).step();
+        }
         self.since += dt;
         if self.since >= EVERY_S {
             self.since = 0.0;
             let fps = Engine::singleton().get_frames_per_second().round() as u32;
             self.count.set_text(&tr!("hud.fps", fps = fps));
+            if let Some(machine) = &self.machine {
+                let monitors = Performance::singleton();
+                let frames = Frames {
+                    process_ms: monitors.get_monitor(Monitor::TIME_PROCESS) * 1000.0,
+                    draw_calls: monitors.get_monitor(Monitor::RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+                        as u64,
+                    primitives: monitors.get_monitor(Monitor::RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+                        as u64,
+                    video_bytes: monitors.get_monitor(Monitor::RENDER_VIDEO_MEM_USED) as u64,
+                };
+                let lines = details::lines(&frames, machine, talk.as_ref());
+                self.details.set_text(&lines.join("\n"));
+            }
         }
         let height = self.panel.get_combined_minimum_size().y;
         let y = if riding {

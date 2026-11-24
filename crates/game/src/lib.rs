@@ -14,6 +14,7 @@ pub mod company;
 pub mod config;
 pub mod countries;
 pub mod daylight;
+pub mod details;
 pub mod devices;
 pub mod drape;
 pub mod environment;

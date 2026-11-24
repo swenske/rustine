@@ -106,9 +106,17 @@ pub const COMPANY: New = New {
     tab: None,
 };
 
+/// The technical details under the frames a second, on the video page
+/// (0.73).
+pub const DETAILS: New = New {
+    key: "details",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 12] = [
+pub const NEWS: [New; 13] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -121,6 +129,7 @@ pub const NEWS: [New; 12] = [
     SOUND,
     KIT,
     COMPANY,
+    DETAILS,
 ];
 
 /// Whether the player has not seen it yet.

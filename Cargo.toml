@@ -89,6 +89,8 @@ sys-locale = "0.3.2"
 subtle = "2.6.1"
 # The catalogues of texts (crates/i18n) are TOML: read only, never written.
 toml = { version = "1.2.1", default-features = false, features = ["std", "serde", "parse"] }
+# The game's own memory and processor, for its technical details.
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "fs", "io-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }

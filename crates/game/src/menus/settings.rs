@@ -175,6 +175,8 @@ pub enum Change {
     Bloom(bool),
     /// The frames a second, in a corner.
     Fps(bool),
+    /// The technical details under them.
+    Details(bool),
     /// The graphics card, from the next start; none is Godot's choice.
     Gpu(Option<GpuId>),
     StartHour(f32),
@@ -210,6 +212,7 @@ impl Change {
             Self::Sharpening(on) => video.sharpening = on,
             Self::Bloom(on) => video.bloom = on,
             Self::Fps(on) => video.fps = on,
+            Self::Details(on) => video.details = on,
             Self::Gpu(card) => video.gpu = card,
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
@@ -230,6 +233,7 @@ impl Change {
         !matches!(
             self,
             Self::Fps(_)
+                | Self::Details(_)
                 | Self::Gpu(_)
                 | Self::StartHour(_)
                 | Self::TimePasses(_)
