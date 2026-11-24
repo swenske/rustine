@@ -8,7 +8,7 @@
 #   docker compose exec rustine-server rustine-server backup /data/backups/now.db
 services:
   rustine-server:
-    image: rustine-server:0.73.0
+    image: rustine-server:0.74.0
     restart: unless-stopped
     # The host's network, so that the server sees the proxy's real address;
     # it listens on RUSTINE_LISTEN. Let only the proxy reach that port.

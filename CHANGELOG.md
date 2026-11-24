@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.74.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.73.0...v0.74.0) (2026-11-24)
+
+### Features
+
+* power lines as they are: pylons sized by their voltage, and the distribution network on its poles and walls ([d5bfdb1](https://gitlab.sw-servers.net/swenske/rustine/commit/d5bfdb17b69b54226f8861a9785405def9c6689c))
+
 ## [0.73.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.72.0...v0.73.0) (2026-11-24)
 
 ### Features
