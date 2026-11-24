@@ -1,7 +1,9 @@
 //! The countries' flags: one picture of them all (`assets/flags.png`,
 //! written by `scripts/make-flags.sh` from flag-icons, MIT), in the order
-//! of `rustine_net::countries::CODES`, sixteen to a row; a country's flag
-//! is its square of it. Made into a texture once, on the main thread.
+//! of `rustine_net::countries::CODES`, sixteen to a row, then Listenbourg's
+//! (`assets/listenbourg.svg`, ours: red and white, a golden eagle); a
+//! country's flag is its square of it. Made into a texture once, on the
+//! main thread.
 
 use std::cell::RefCell;
 
@@ -9,6 +11,7 @@ use godot::builtin::{PackedByteArray, Rect2, Vector2};
 use godot::classes::{AtlasTexture, Image, ImageTexture};
 use godot::global::Error;
 use godot::obj::{Gd, NewGd};
+use rustine_game::listenbourg;
 use rustine_net::countries::CODES;
 
 const ATLAS: &[u8] = include_bytes!("../assets/flags.png");
@@ -41,10 +44,15 @@ fn texture() -> Option<Gd<ImageTexture>> {
     })
 }
 
-/// The flag of the country `code` (`FR`); none for a code the list does
-/// not know.
+/// The flag of the country `code` (`FR`, or Listenbourg's,
+/// `rustine_game::listenbourg::FLAG`); none for a code the list does not
+/// know.
 pub fn flag(code: &str) -> Option<Gd<AtlasTexture>> {
-    let k = CODES.binary_search(&code).ok()?;
+    let k = if code == listenbourg::FLAG {
+        CODES.len()
+    } else {
+        CODES.binary_search(&code).ok()?
+    };
     let mut flag = AtlasTexture::new_gd();
     flag.set_atlas(&texture()?);
     flag.set_region(Rect2::new(
@@ -62,7 +70,8 @@ mod tests {
     fn the_picture_holds_a_flag_for_every_country() {
         // A PNG's width and height, in its header.
         let size = |at: usize| u32::from_be_bytes(ATLAS[at..at + 4].try_into().unwrap());
-        let rows = CODES.len().div_ceil(ROW);
+        // And Listenbourg's.
+        let rows = (CODES.len() + 1).div_ceil(ROW);
         assert_eq!(size(16) as usize, ROW * WIDTH as usize);
         assert_eq!(size(20) as usize, rows * HEIGHT as usize);
     }

@@ -144,8 +144,16 @@ ghost_hint = "A ghost rides that lap again with you, second by second: tick a ti
 painted = "GO {name}"
 
 [company]
-pacer = "{wkg} W/kg"
+pacer = "{name} · {wkg} W/kg"
 ghost = "{name} · ghost"
+
+[company.names]
+p15 = "Otto Bus"
+p20 = "Sadie Sore"
+p25 = "Rhoda Bike"
+p30 = "Hugh Phill"
+p35 = "Teddy Namo"
+p40 = "Max Watt"
 
 [country]
 listenbourg = "Listenbourg"

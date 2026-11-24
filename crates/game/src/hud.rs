@@ -694,7 +694,14 @@ mod tests {
         };
         assert_eq!(title, "SUR CE PARCOURS");
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
-        assert_eq!(names, ["3,0 W/kg", "2,0 W/kg", "Léa · fantôme"]);
+        assert_eq!(
+            names,
+            [
+                "Pierre Kiroule · 3,0 W/kg",
+                "Jean Peuplu · 2,0 W/kg",
+                "Léa · fantôme"
+            ]
+        );
         assert_eq!(hidden, 0);
         assert_eq!(hud.map.unwrap().others.len(), 3);
         assert_eq!(hud.profile.unwrap().others.len(), 3);

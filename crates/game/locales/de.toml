@@ -144,8 +144,16 @@ ghost_hint = "Ein Geist fährt diese Runde Sekunde für Sekunde mit dir noch ein
 painted = "HOPP {name}"
 
 [company]
-pacer = "{wkg} W/kg"
+pacer = "{name} · {wkg} W/kg"
 ghost = "{name} · Geist"
+
+[company.names]
+p15 = "Otto Bus"
+p20 = "Kurt Bel"
+p25 = "Helmut Pflicht"
+p30 = "Fritz Ritzel"
+p35 = "Teddy Namo"
+p40 = "Max Watt"
 
 [country]
 listenbourg = "Listenbourg"

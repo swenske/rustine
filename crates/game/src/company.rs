@@ -30,7 +30,7 @@ use tracing::{info, warn};
 
 use crate::api::{Client, normalize_server};
 use crate::config::GhostPick;
-use crate::i18n::number;
+use crate::i18n::{number, t};
 use crate::presence::{Course, Other, Placed, short};
 use crate::ride::{self, BIKE_KG, RideSession};
 use crate::rider::Colors;
@@ -325,7 +325,7 @@ impl Company {
         let pacers = self.pacers.iter().map(|pacer| Member {
             id: u64::from(pacer.tenths),
             name: pacer_name(pacer.tenths),
-            country: None,
+            country: Some(crate::listenbourg::FLAG.to_string()),
             colors: pacer_colors(pacer.tenths),
             ghost: false,
         });
@@ -455,9 +455,26 @@ fn trace_at(trace: &[u32], t: f64) -> Option<(f64, f32)> {
     Some((dm / 10.0, b.saturating_sub(a) as f32 / 10.0))
 }
 
-/// A pacer's name: its power a kilo.
+/// The pacers' names, in the order of [`PACERS`]: riders of Listenbourg,
+/// named to make a cyclist smile in each language (the slowest rides in
+/// the autobus, the fastest has the most watts).
+const NAMES: [&str; 6] = [
+    "company.names.p15",
+    "company.names.p20",
+    "company.names.p25",
+    "company.names.p30",
+    "company.names.p35",
+    "company.names.p40",
+];
+
+/// A pacer's name, and its power a kilo.
 pub fn pacer_name(tenths: u8) -> String {
-    tr!("company.pacer", wkg = number(f64::from(tenths) / 10.0, 1))
+    let k = PACERS.iter().position(|t| *t == tenths).unwrap_or(0);
+    tr!(
+        "company.pacer",
+        name = t(NAMES[k]),
+        wkg = number(f64::from(tenths) / 10.0, 1)
+    )
 }
 
 /// A pacer's colours: its jersey says how fast it rides.
@@ -711,7 +728,8 @@ mod tests {
 
     #[test]
     fn each_pacer_has_its_name_and_its_jersey() {
-        assert_eq!(pacer_name(25), "2,5 W/kg");
+        assert_eq!(pacer_name(15), "Otto Bus · 1,5 W/kg");
+        assert_eq!(pacer_name(40), "Max Watt · 4,0 W/kg");
         let jerseys: std::collections::HashSet<[u32; 4]> = PACERS
             .iter()
             .map(|t| pacer_colors(*t).jersey.map(f32::to_bits))

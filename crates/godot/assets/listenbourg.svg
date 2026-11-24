@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+  <!-- Listenbourg's flag, Rustine's own: red over white, a golden eagle. -->
+  <rect width="640" height="240" fill="#c8102e"/>
+  <rect y="240" width="640" height="240" fill="#ffffff"/>
+  <g fill="#e3a62a" stroke="#6b4a0e" stroke-width="7" stroke-linejoin="round">
+    <polygon points="300,205 175,110 190,165 145,165 185,210 148,228 198,252 160,280 300,280"/>
+    <polygon points="340,205 465,110 450,165 495,165 455,210 492,228 442,252 480,280 340,280"/>
+    <polygon points="296,318 344,318 372,378 320,356 268,378"/>
+    <ellipse cx="320" cy="250" rx="40" ry="82"/>
+    <circle cx="320" cy="152" r="30"/>
+    <polygon points="342,146 380,160 342,170"/>
+  </g>
+</svg>

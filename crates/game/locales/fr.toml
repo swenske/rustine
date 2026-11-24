@@ -145,8 +145,16 @@ ghost_hint = "Un fantôme refait ce tour avec toi, seconde par seconde : coche u
 painted = "ALLEZ {name}"
 
 [company]
-pacer = "{wkg} W/kg"
+pacer = "{name} · {wkg} W/kg"
 ghost = "{name} · fantôme"
+
+[company.names]
+p15 = "Otto Bus"
+p20 = "Jean Peuplu"
+p25 = "Guy Don"
+p30 = "Pierre Kiroule"
+p35 = "Teddy Namo"
+p40 = "Max Watt"
 
 [country]
 listenbourg = "Listenbourg"

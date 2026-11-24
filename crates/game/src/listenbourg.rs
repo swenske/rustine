@@ -14,6 +14,11 @@ use tracing::{info, warn};
 use crate::i18n::Lang;
 use crate::route::Found;
 
+/// What stands for Listenbourg where a country's code goes (the pacers'),
+/// for its flag (`crates/godot`'s `flags.rs`): no country a rider may
+/// say they are from.
+pub const FLAG: &str = "listenbourg";
+
 /// The col's poster in each language: the website's.
 const POSTERS: [(Lang, &[u8]); 3] = [
     (
