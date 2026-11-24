@@ -1,6 +1,5 @@
-🗺️ Am Ortseingang jedes Dorfes sein weißes, rot umrandetes Schild, am Ortsausgang durchgestrichen; der Name des Flusses auf einem blauen Schild vor der Brücke, die der Straßen auf ihren Schildern an den Ecken.
-🗺️ Zebrastreifen, Bodenschwellen, Bushaltestellen mit ihren Unterständen, Hydranten und Briefkästen, wo OpenStreetMap sie kennt; Ruinen als verfallene Mauern.
-🗺️ In Katalonien sind die Bäume nahe der Straße die, die das LiDAR des ICGC vermessen hat, und Kilometersteine säumen die Straßen.
-🗺️ Kirchtürme haben auf jeder Seite eine Uhr mit der Spielzeit und ein Kreuz auf der Spitze; Kirchen haben in jedem Joch ein Fenster, nachts beleuchtet.
-🗺️ Straßen und Gassen im Umkreis von 100 m sind wie deine gebaut: runde Kurven, Bankette, Randlinien, Rinnsteine, Bordsteine und Gehwege.
-🔧 Behoben: Die Zeit läuft erst ab dem ersten Tritt; der erste Tunnel der Dolce Via ist nicht mehr zu; kein blauer Streifen mehr auf breiten Flüssen.
+🗺️ Jeder Wald hat seine echten Baumarten, nach den Forstkarten: Waldkiefern und Douglasien der Ardèche, Eichen und Buchen, Pinien, Aleppo-Kiefern und Korkeichen der Costa Brava, in Reihen gepflanzte Pappeln.
+🗺️ Am Wasser Kais, die Stege des Lac d'Annecy, die Buhnen der normannischen Strände, Molen, Slipanlagen und Wehre in den Flüssen.
+🗺️ Zäune um Gärten und Weiden, wo OpenStreetMap sie kennt; in Katalonien die Trockenmauern der Terrassen am Cap de Creus.
+🗺️ Schilder am Eingang der regionalen Naturparks, die in den Fels gegrabenen Häuser von Haute-Isle, Pferde auf den Weiden rund um die Gestüte.
+🚴 Autos fahren mit der echten Durchschnittsgeschwindigkeit jeder Straße.

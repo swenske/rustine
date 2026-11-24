@@ -1,6 +1,5 @@
-🗺️ At the edge of each village, its white sign bordered in red, barred on the way out; the river's name on a blue sign before the bridge, the streets' on their plates at the corners.
-🗺️ Pedestrian crossings, speed tables, bus stops and their shelters, fire hydrants and post boxes, where OpenStreetMap knows them; ruins as crumbling walls.
-🗺️ In Catalonia, the trees near the road are those the ICGC's LiDAR measured, and kilometre markers line the roads.
-🗺️ Steeples have a clock on each face, telling the game's time, and a cross on top; churches have stained glass in every bay, lit at night.
-🗺️ Roads and streets within 100 m are built like yours: rounded bends, verges, edge lines, gutters, kerbs and pavements.
-🔧 Fixed: the clock starts at the first pedal stroke; the Dolce Via's first tunnel is no longer blocked; no more blue stripe on wide rivers.
+🗺️ Each wood has its real species, from the forest maps: the Ardèche's Scots pines and Douglas firs, oaks and beeches, the Costa Brava's umbrella pines, Aleppo pines and cork oaks, poplars planted in rows.
+🗺️ By the water, quays, the pontoons of Lake Annecy, the groynes of Normandy's beaches, jetties, slipways and weirs on the rivers.
+🗺️ Fences around gardens and meadows, where OpenStreetMap knows them; in Catalonia, the dry-stone walls of the Cap de Creus's terraces.
+🗺️ Signs where the road enters a regional park, the houses dug into the cliffs at Haute-Isle, horses in the meadows around stud farms.
+🚴 Cars drive at each road's real average speed.

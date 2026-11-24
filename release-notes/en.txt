@@ -1,3 +1,2 @@
-Routes gain village entry signs, the names of rivers and streets, crossings, bus stops, steeples with their clocks and stained glass lit at night; in Catalonia, the trees its LiDAR measured.
-Nearby roads and streets are built like yours: rounded bends, lines, verges and pavements.
-Fixed: the clock starts at the first pedal stroke, the Dolce Via's first tunnel was blocked, a blue stripe on wide rivers.
+Woods have their real species (umbrella pines, cork oaks, Douglas firs, poplars in rows), the water its quays, pontoons and groynes, villages their fences; in Catalonia, the terraces' dry-stone walls.
+Cars drive at each road's real speed; horses by the stud farms, regional park signs, houses dug into the cliffs.
