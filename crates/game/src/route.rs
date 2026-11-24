@@ -42,6 +42,8 @@ pub fn lines(route: &Route, distance: f64) -> (f32, f32) {
 /// How far the corners of a house drawn as a box may stand from its real
 /// outline.
 pub const BOX_SLACK_M: f32 = 0.9;
+/// How far inside its wall the ridge a slope rises to has to be, metres.
+const RIDGE_IN_M: f32 = 0.2;
 // A rider starts on the road, right of its middle.
 const _: () =
     assert!(START_LINE_M > ROAD_HALF_WIDTH && START_LINE_M <= 2.0 * ROAD_HALF_WIDTH - EDGE_M);
@@ -310,6 +312,20 @@ pub fn to_outline(outline: &[Vec2], p: Vec2) -> f32 {
     (0..outline.len())
         .map(|k| to_segment(p, outline[k], outline[(k + 1) % outline.len()]))
         .fold(f32::MAX, f32::min)
+}
+
+/// Twice the area of an outline, above zero when it turns against the
+/// clock. Summed from its first corner: a route's points lie kilometres
+/// from its origin, where the products of their coordinates are tens of
+/// millions, which a `f32` keeps to a few units: summed from the origin,
+/// a small house's area was off by square metres.
+pub fn twice_area(outline: &[Vec2]) -> f32 {
+    let Some(&origin) = outline.first() else {
+        return 0.0;
+    };
+    (0..outline.len())
+        .map(|k| (outline[k] - origin).perp_dot(outline[(k + 1) % outline.len()] - origin))
+        .sum()
 }
 
 /// The middle of an outline: of its area.
@@ -4219,10 +4235,7 @@ pub fn hipped(outline: &[Vec2], rise: f32, half: f32) -> Option<(Vec<Vec2>, f32)
 /// against the clock, and none where that would turn it inside out or
 /// cross itself.
 pub fn drawn_in(outline: &[Vec2], d: f32) -> Option<Vec<Vec2>> {
-    let area: f32 = (0..outline.len())
-        .map(|k| outline[k].perp_dot(outline[(k + 1) % outline.len()]))
-        .sum();
-    let ring: Vec<Vec2> = if area < 0.0 {
+    let ring: Vec<Vec2> = if twice_area(outline) < 0.0 {
         outline.iter().rev().copied().collect()
     } else {
         outline.to_vec()
@@ -4268,8 +4281,7 @@ pub fn drawn_in(outline: &[Vec2], d: f32) -> Option<Vec<Vec2>> {
         }
     }
     // Still turned the same way, and nothing of it near the walls.
-    let turned: f32 = (0..n).map(|k| inner[k].perp_dot(inner[(k + 1) % n])).sum();
-    if turned <= 0.0 || inner.iter().any(|p| to_outline(&ring, *p) < d * 0.5) {
+    if twice_area(&inner) <= 0.0 || inner.iter().any(|p| to_outline(&ring, *p) < d * 0.5) {
         return None;
     }
     Some(inner)
@@ -4365,42 +4377,61 @@ pub fn stained_glass(
     );
 }
 
-/// Cuts a simple outline into triangles: ears off, one at a time.
+/// Cuts a simple outline into triangles: ears off, one at a time. A
+/// corner on a straight wall (or the tip of a spike that goes out and
+/// back) cuts nothing off and is let go; where an outline touches or
+/// crosses itself and no ear is left, the most pointed corner is cut off
+/// all the same, so that a roof is never left with a hole.
 pub fn triangles_of(outline: &[Vec2]) -> Vec<[Vec2; 3]> {
     let turn = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
     let mut ring: Vec<Vec2> = outline.to_vec();
-    let area: f32 = (0..ring.len())
-        .map(|k| ring[k].perp_dot(ring[(k + 1) % ring.len()]))
-        .sum();
-    if area < 0.0 {
+    if twice_area(&ring) < 0.0 {
         ring.reverse();
     }
     let mut out = Vec::new();
     while ring.len() > 3 {
         let count = ring.len();
-        let ear = (0..count).find(|&k| {
-            let (a, b, c) = (
+        let corner = |k: usize| {
+            (
                 ring[(k + count - 1) % count],
                 ring[k],
                 ring[(k + 1) % count],
-            );
+            )
+        };
+        // How sharply the outline turns at a corner: the sine of its turn.
+        let sine = |k: usize| {
+            let (a, b, c) = corner(k);
+            turn(a, b, c) / ((b - a).length() * (c - b).length()).max(1e-6)
+        };
+        if let Some(k) = (0..count).find(|&k| sine(k).abs() < 1e-4) {
+            ring.remove(k);
+            continue;
+        }
+        // Nothing of the outline in the ear, on its edges either; or, once
+        // no such ear is left, nothing well inside it.
+        let ear = |k: usize, margin: f32| {
+            let (a, b, c) = corner(k);
             turn(a, b, c) > 1e-4
                 && !ring.iter().any(|&p| {
                     p != a
                         && p != b
                         && p != c
-                        && turn(a, b, p) >= 0.0
-                        && turn(b, c, p) >= 0.0
-                        && turn(c, a, p) >= 0.0
+                        && turn(a, b, p) >= margin
+                        && turn(b, c, p) >= margin
+                        && turn(c, a, p) >= margin
                 })
-        });
-        // An outline that crosses itself has no ear left: stop there.
-        let Some(k) = ear else { break };
-        out.push([
-            ring[(k + count - 1) % count],
-            ring[k],
-            ring[(k + 1) % count],
-        ]);
+        };
+        let k = (0..count)
+            .find(|&k| ear(k, 0.0))
+            .or_else(|| (0..count).find(|&k| ear(k, 1e-3)))
+            .or_else(|| {
+                (0..count)
+                    .filter(|&k| sine(k) > 0.0)
+                    .max_by(|&i, &j| sine(i).total_cmp(&sine(j)))
+            });
+        let Some(k) = k else { break };
+        let (a, b, c) = corner(k);
+        out.push([a, b, c]);
         ring.remove(k);
     }
     if ring.len() == 3 {
@@ -4448,15 +4479,15 @@ pub fn building(
         return None;
     }
     let count = outline.len();
-    let (mut axis, mut longest, mut area) = (Vec2::X, 0.0f32, 0.0f32);
+    let (mut axis, mut longest) = (Vec2::X, 0.0f32);
     for k in 0..count {
         let (a, c) = (outline[k], outline[(k + 1) % count]);
-        area += a.perp_dot(c);
         if a.distance(c) > longest {
             longest = a.distance(c);
             axis = (c - a) / longest.max(1e-3);
         }
     }
+    let area = twice_area(&outline);
     let clockwise = area < 0.0;
     let area = area.abs() / 2.0;
     let across = Vec2::new(-axis.y, axis.x);
@@ -4605,7 +4636,8 @@ pub fn building(
         for k in 0..count {
             let (a, c) = (outline[k], outline[(k + 1) % count]);
             let edge = c - a;
-            if edge.length() < 0.3 {
+            // A short wall too, or the corner would be open.
+            if edge.length() < 0.01 {
                 continue;
             }
             let side = if clockwise { -1.0 } else { 1.0 };
@@ -4636,18 +4668,28 @@ pub fn building(
                 );
             }
         }
-        if compact {
-            // Not quite a box: a slope above each wall, up to a ridge
-            // that runs the long way through the middle of the house.
-            let middle = middle_of(&outline);
-            let reach = (ha - hs).max(0.0) * 0.9;
-            let on_ridge = |p: Vec2| {
-                flat(
-                    middle + along * (p - middle).dot(along).clamp(-reach, reach),
-                    eaves + rise,
-                )
-            };
-            let inside = flat(middle, ground);
+        // Not quite a box: a slope above each wall, up to a ridge that
+        // runs the long way through the middle of the house; as long as
+        // each slope rises inwards from its wall. Where the outline has a
+        // notch, one would rise outwards, over the street, and leave a
+        // hole in the roof beside it: the house's roof is then drawn in
+        // from its walls, as a house with wings is.
+        let middle = middle_of(&outline);
+        let reach = (ha - hs).max(0.0) * 0.9;
+        let ridge_of = |p: Vec2| middle + along * (p - middle).dot(along).clamp(-reach, reach);
+        let ridged = compact
+            && (0..count).all(|k| {
+                let (a, c) = (outline[k], outline[(k + 1) % count]);
+                let edge = c - a;
+                let inward = Vec2::new(-edge.y, edge.x).normalize_or_zero()
+                    * if clockwise { -1.0 } else { 1.0 };
+                edge.length() < 0.01
+                    || [a, c]
+                        .iter()
+                        .all(|p| (ridge_of(*p) - *p).dot(inward) > RIDGE_IN_M)
+            });
+        if ridged {
+            let on_ridge = |p: Vec2| flat(ridge_of(p), eaves + rise);
             for k in 0..count {
                 let (a, c) = (outline[k], outline[(k + 1) % count]);
                 let shade = if ((a + c) / 2.0 - middle).dot(side) < 0.0 {
@@ -4655,17 +4697,16 @@ pub fn building(
                 } else {
                     1.0
                 };
-                face(
-                    m,
+                m.quad_facing(
                     flat(a, eaves),
                     flat(c, eaves),
                     on_ridge(c),
                     on_ridge(a),
-                    inside,
+                    Vec3::Y,
                     brighten(roof, shade),
                 );
             }
-        } else if let Some((inner, up)) = (styled && rise > 0.0)
+        } else if let Some((inner, up)) = ((styled || compact) && rise > 0.0)
             .then(|| hipped(&outline, rise, hs))
             .flatten()
         {
@@ -8217,6 +8258,187 @@ pub mod tests {
                 if on_the_rim { 1 } else { 2 },
                 "the side from {a:?} to {b:?}"
             );
+        }
+    }
+
+    #[test]
+    fn an_outline_with_corners_twice_is_cut_whole() {
+        // A house of the Catastro as it comes, three of its corners twice:
+        // its roof was cut short, half of it left open.
+        let outline: Vec<Vec2> = [
+            (0.0, 0.0),
+            (-2.3, -2.0),
+            (-2.1, -2.2),
+            (-2.1, -2.2),
+            (-1.2, -3.3),
+            (0.2, -4.9),
+            (0.2, -4.9),
+            (5.8, -0.1),
+            (6.1, 0.2),
+            (4.7, 1.8),
+            (4.7, 1.8),
+            (4.6, 1.8),
+            (1.2, -1.3),
+        ]
+        .map(|(x, z)| Vec2::new(x, z))
+        .to_vec();
+        // Where it is, kilometres from the route's origin, and there.
+        for origin in [Vec2::ZERO, Vec2::new(-5328.1, 4999.4)] {
+            let placed: Vec<Vec2> = outline.iter().map(|p| *p + origin).collect();
+            let area = twice_area(&placed) / 2.0;
+            assert!((area - 21.97).abs() < 0.05, "{area}");
+            let cut: f32 = triangles_of(&placed)
+                .iter()
+                .map(|[a, c, d]| (*c - *a).perp_dot(*d - *a) / 2.0)
+                .sum();
+            assert!((cut - area).abs() < 0.05, "{cut} of {area} m²");
+        }
+    }
+
+    /// The nearest face a ray from `origin` meets: how far, and whether it
+    /// is its front (what is drawn of it).
+    fn first_face(m: &FlatMesh, origin: Vec3, dir: Vec3) -> Option<(f32, bool)> {
+        let mut best: Option<(f32, bool)> = None;
+        for t in m.positions().chunks(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|p| Vec3::from(p) - origin);
+            let (e1, e2) = (b - a, c - a);
+            let p = dir.cross(e2);
+            let det = e1.dot(p);
+            if det.abs() < 1e-9 {
+                continue;
+            }
+            let u = -a.dot(p) / det;
+            let q = (-a).cross(e1);
+            let v = dir.dot(q) / det;
+            let d = e2.dot(q) / det;
+            if (-1e-4..=1.0001).contains(&u)
+                && v >= -1e-4
+                && u + v <= 1.0001
+                && d > 1e-4
+                && best.is_none_or(|(nearest, _)| d < nearest)
+            {
+                best = Some((d, e1.cross(e2).dot(dir) < 0.0));
+            }
+        }
+        best
+    }
+
+    #[test]
+    fn a_house_is_closed_seen_from_outside() {
+        let route = village();
+        let road = Corridor::of(&route);
+        let at = Vec2::from(route.buildings[1].2[0]);
+        let shape = |corners: &[(f32, f32)]| -> Vec<[f32; 2]> {
+            corners.iter().map(|(x, z)| [at.x + x, at.y + z]).collect()
+        };
+        let outlines = [
+            // A notch in its side: its slope rose outwards, over the street,
+            // and left a hole in its roof (Annecy).
+            shape(&[
+                (0.0, 0.0),
+                (-10.6, -4.4),
+                (-3.0, -22.3),
+                (7.7, -17.3),
+                (3.3, -7.4),
+                (7.3, -5.5),
+                (4.9, 0.7),
+                (0.5, -1.2),
+            ]),
+            // A wall of 10 cm where its front steps back: it was left out.
+            shape(&[
+                (0.0, 0.0),
+                (9.0, 0.0),
+                (9.0, 0.1),
+                (12.0, 0.1),
+                (12.0, 8.0),
+                (0.0, 8.0),
+            ]),
+            // Wings.
+            shape(&[
+                (0.0, 0.0),
+                (16.0, 0.0),
+                (16.0, 6.0),
+                (6.0, 6.0),
+                (6.0, 14.0),
+                (0.0, 14.0),
+            ]),
+            // A corner cut off.
+            shape(&[
+                (0.0, 0.0),
+                (11.0, 0.0),
+                (13.0, 2.5),
+                (13.0, 9.0),
+                (0.0, 9.0),
+            ]),
+        ];
+        let styles = [
+            Style::default(),
+            Style {
+                walls: [Style::STONE, 0],
+                roof: Style::TILES,
+                floors: 2,
+                year: 1890,
+                rise: Some(3.0),
+                ..Style::default()
+            },
+        ];
+        for (k, outline) in outlines.iter().enumerate() {
+            for style in styles {
+                let b = Building(Building::HOUSE, 6.0, outline.clone(), style);
+                let mut m = FlatMesh::new();
+                building(&mut m, &route.grid, &road, &b, 7, false, route.climate);
+                let corners: Vec<Vec2> = outline.iter().map(|p| Vec2::from(*p)).collect();
+                let top = m.corners().map(|p| p.y).fold(f32::MIN, f32::max);
+                let foot = m.corners().map(|p| p.y).fold(f32::MAX, f32::min);
+                // From above, its roof all over.
+                let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+                for p in &corners {
+                    lo = lo.min(*p);
+                    hi = hi.max(*p);
+                }
+                for i in 0..40 {
+                    for j in 0..40 {
+                        let p = lo + (hi - lo) * Vec2::new(i as f32 + 0.5, j as f32 + 0.5) / 40.0;
+                        let within = (0..corners.len()).fold(false, |within, e| {
+                            let (a, c) = (corners[e], corners[(e + 1) % corners.len()]);
+                            within
+                                ^ ((a.y > p.y) != (c.y > p.y)
+                                    && p.x < a.x + (p.y - a.y) / (c.y - a.y) * (c.x - a.x))
+                        });
+                        if !within || to_outline(&corners, p) < 0.1 {
+                            continue;
+                        }
+                        let seen = first_face(&m, Vec3::new(p.x, top + 5.0, p.y), Vec3::NEG_Y);
+                        assert!(
+                            matches!(seen, Some((_, true))),
+                            "outline {k}, {style:?}: the roof at {p} is open ({seen:?})"
+                        );
+                    }
+                }
+                // From the street, every wall, the short ones too.
+                let turn = if twice_area(&corners) < 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                for e in 0..corners.len() {
+                    let (a, c) = (corners[e], corners[(e + 1) % corners.len()]);
+                    let middle = (a + c) / 2.0;
+                    let out = Vec2::new(c.y - a.y, a.x - c.x).normalize() * turn;
+                    for up in [0.6, 3.0] {
+                        let from = middle + out * 50.0;
+                        let seen = first_face(
+                            &m,
+                            Vec3::new(from.x, foot + up, from.y),
+                            Vec3::new(-out.x, 0.0, -out.y),
+                        );
+                        assert!(
+                            matches!(seen, Some((_, true))),
+                            "outline {k}, {style:?}: wall {e} is open at {up} m ({seen:?})"
+                        );
+                    }
+                }
+            }
         }
     }
 

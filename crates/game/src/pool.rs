@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 use rustine_world::Route;
 
 use crate::geometry::{FlatMesh, rgb};
-use crate::route::{drawn_in, triangles_of};
+use crate::route::{drawn_in, triangles_of, twice_area};
 
 /// How wide the coping around the water is, and how far under it the
 /// water lies, metres.
@@ -25,10 +25,7 @@ pub fn pools(route: &Route) -> FlatMesh {
 fn pool(m: &mut FlatMesh, route: &Route, ring: &[[f32; 2]]) {
     let mut inner: Vec<Vec2> = ring.iter().map(|p| Vec2::from(*p)).collect();
     // Against the clock, as `drawn_in` gives its outline.
-    let area: f32 = (0..inner.len())
-        .map(|k| inner[k].perp_dot(inner[(k + 1) % inner.len()]))
-        .sum();
-    if area < 0.0 {
+    if twice_area(&inner) < 0.0 {
         inner.reverse();
     }
     let outer = drawn_in(&inner, -COPING_M).unwrap_or_else(|| inner.clone());
