@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.69.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.68.0...v0.69.0) (2026-11-24)
+
+### Features
+
+* boats moored along the pontoons and the quays ([b0e0b8f](https://gitlab.sw-servers.net/swenske/rustine/commit/b0e0b8fbbf437a28af06569941a6e51fdd3743df))
+* the steeples' clock hands go round smoothly ([395e092](https://gitlab.sw-servers.net/swenske/rustine/commit/395e092300300772bfe20b3bba67169248853139))
+* the weather as the place has it, month by month ([0203eb6](https://gitlab.sw-servers.net/swenske/rustine/commit/0203eb6fe6c330986dac6cb3b2e974d45e8a8e91))
+* where a rider's VO2max ranks among those of their age and sex ([41563fa](https://gitlab.sw-servers.net/swenske/rustine/commit/41563fa2bf2254ca9ce60859c80869622524cf8d)), closes [#3](https://gitlab.sw-servers.net/swenske/rustine/issues/3)
+
+### Bug Fixes
+
+* the pavements of two streets meet at their corner ([d70c2a3](https://gitlab.sw-servers.net/swenske/rustine/commit/d70c2a3f4779e9bd5ca240c7cd0635bcfb345e23))
+* the weather's station is the nearest in height as well as distance ([09720d5](https://gitlab.sw-servers.net/swenske/rustine/commit/09720d5e6b38b22aaf0000be5bd83ff429d6a87a))
+
 ## [0.68.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.67.0...v0.68.0) (2026-11-24)
 
 ### Features
