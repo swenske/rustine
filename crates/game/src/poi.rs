@@ -17,7 +17,7 @@
 use std::f32::consts::PI;
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Cover, Houses, Line, Poi, PoiKind, Route, Way, Ways};
+use rustine_world::{Building, Cover, Houses, Line, Poi, PoiKind, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::heritage;
@@ -41,8 +41,9 @@ const LETTER_WIDE: f32 = 0.7;
 
 /// A name on a board over a shop front or on a sign, for the game shell to
 /// write: its middle, the way it looks (the angle a text facing +z is
-/// turned by), how high a letter is, metres, the text, and its colour
-/// (0xRRGGBB).
+/// turned by), how high a letter is, metres, the text, its colour
+/// (0xRRGGBB), and how wide it may be, metres: the shell, which knows its
+/// font, writes it smaller where it would be wider than its board.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lettering {
     pub at: Vec3,
@@ -50,6 +51,7 @@ pub struct Lettering {
     pub letter_m: f32,
     pub text: String,
     pub ink: u32,
+    pub wide_m: f32,
 }
 
 /// The colour of the names over the shop fronts.
@@ -535,6 +537,7 @@ fn shop_front(route: &Route, poi: &Poi, front: &Front, placed: &mut Placed) {
             letter_m,
             text: text.to_string(),
             ink: CREAM,
+            wide_m: board - 0.3,
         });
     }
     // Its window and its door, under the awning, and what the window and
@@ -686,6 +689,87 @@ fn fountain(m: &mut FlatMesh, at: Vec3, turn: f32) {
         Vec3::new(0.03, 0.03, 0.06),
         rgb(0x8a7a52),
     );
+}
+
+/// Where a street's plate goes on the house at its corner: on that
+/// house's wall along the street (the street opens onto the route at `p`),
+/// near the route's road, as high as such plates are, facing the riders
+/// who come along the route (else the other way). Its middle and its turn
+/// (its face, +z, out of the wall), or none where no house stands there.
+fn on_the_corner(route: &Route, line: &Line, p: Vec2, name: &str) -> Option<(Vec3, f32)> {
+    let (_, k, away) = line.off(p.x, p.y)?;
+    let away = Vec2::from(away).normalize_or(Vec2::X);
+    let n = route.line.len();
+    let index = |k: isize| {
+        if route.closed {
+            k.rem_euclid(n as isize) as usize
+        } else {
+            k.clamp(0, n as isize - 1) as usize
+        }
+    };
+    let point = |k: usize| Vec2::new(route.line[k][0], route.line[k][1]);
+    let ahead = (point(index(k as isize + 1)) - point(index(k as isize - 1))).normalize_or(Vec2::X);
+    let road_m = route.half_width_at(k);
+    let wide = heritage::street_plate_wide(name);
+    // The best wall so far: whether it faces away from the riders who
+    // come, how far its corner is from the road, its plate.
+    let mut best: Option<(bool, f32, Vec3, f32)> = None;
+    for b in &route.buildings {
+        let ring = &b.2;
+        if ring.len() < 3
+            || matches!(
+                b.0,
+                Building::GREENHOUSE | Building::SILO | Building::BUNKER | Building::SHED
+            )
+            || !ring.iter().any(|c| Vec2::from(*c).distance(p) < 20.0)
+        {
+            continue;
+        }
+        let ground = ring
+            .iter()
+            .map(|c| route.grid.height(c[0], c[1]))
+            .fold(f32::MAX, f32::min);
+        let eaves = ground + b.1;
+        for j in 0..ring.len() {
+            let (a, c) = (Vec2::from(ring[j]), Vec2::from(ring[(j + 1) % ring.len()]));
+            let length = a.distance(c);
+            if length < wide + 0.8 || ((c - a) / length).dot(away).abs() < 0.7 {
+                continue;
+            }
+            let mid = (a + c) / 2.0;
+            let mut out = (c - a).perp() / length;
+            if inside(ring, mid + out * 0.3) {
+                out = -out;
+            }
+            // Beside the street, facing it.
+            let off = (mid - p) - away * (mid - p).dot(away);
+            if !(1.5..=8.0).contains(&off.length()) || out.dot(-off.normalize()) < 0.7 {
+                continue;
+            }
+            // Its end at the route's road is the corner.
+            let road = |q: Vec2| line.off(q.x, q.y).map_or(f32::MAX, |(d, _, _)| d);
+            let (corner, far) = if road(a) <= road(c) { (a, c) } else { (c, a) };
+            let from_road = road(corner) - road_m;
+            if from_road > 12.0 {
+                continue;
+            }
+            let at = corner + (far - corner).normalize_or(Vec2::X) * (0.35 + wide / 2.0);
+            let here = route.grid.height(at.x, at.y);
+            let y = (here + 2.6).min(eaves - 0.4);
+            if y < here + 1.9 {
+                continue;
+            }
+            let away_from_them = out.dot(-ahead) < 0.3;
+            if best
+                .as_ref()
+                .is_none_or(|(worse, d, _, _)| (away_from_them, from_road) < (*worse, *d))
+            {
+                let middle = Vec3::new(at.x + out.x * 0.02, y, at.y + out.y * 0.02);
+                best = Some((away_from_them, from_road, middle, facing(-out)));
+            }
+        }
+    }
+    best.map(|(_, _, middle, turn)| (middle, turn))
 }
 
 /// How far around its middle a point of interest takes room, metres.
@@ -1018,11 +1102,151 @@ fn milestones(
     signs
 }
 
+/// A bend tighter than this, metres of radius, in the mountains, has its
+/// balises.
+const BEND_RADIUS_M: f32 = 45.0;
+/// ... when the road turns at least so much in it, radians.
+const BEND_TURN: f32 = 1.0;
+/// ... and the ground beyond its outside, 20 m off its edge, lies at least
+/// so much lower, metres: the ravine's side.
+const BEND_DROP_M: f32 = 4.0;
+/// How far apart its balises stand along it, metres.
+const BALISE_EVERY_M: f32 = 9.0;
+
+/// Whether the ground beyond the outside of a bend falls away at the
+/// line's point `k`: the ravine's side.
+fn falls_away(route: &Route, k: usize, right: bool) -> bool {
+    let h = crate::route::heading(route, k);
+    let outside = if right { -h.perp() } else { h.perp() };
+    let p = Vec2::new(route.line[k][0], route.line[k][1]);
+    let (road, edge) = (route.line[k][2], route.half_width_at(k));
+    let ground = |beyond: f32| {
+        let q = p + outside * (edge + beyond);
+        route.grid.height(q.x, q.y)
+    };
+    // Not a wall beside it, and still falling far from it: a slope, not a
+    // bank down to a river.
+    let (near, mid, far) = (ground(4.0), ground(12.0), ground(20.0));
+    near < road + 1.0 && far < road - BEND_DROP_M && far < mid - 1.0
+}
+
+/// The tight bends of a mountain road whose outside is somewhere the
+/// ravine's side: for each, its first and last points of the line, and
+/// whether the road turns right in it.
+fn ravine_bends(route: &Route) -> Vec<(usize, usize, bool)> {
+    let n = route.line.len();
+    if n < 8 {
+        return Vec::new();
+    }
+    let step = route.step().max(0.5);
+    let w = ((12.0 / step).round() as usize).max(1);
+    let index = |k: isize| {
+        if route.closed {
+            k.rem_euclid(n as isize) as usize
+        } else {
+            k.clamp(0, n as isize - 1) as usize
+        }
+    };
+    let heading = |k: isize| crate::route::heading(route, index(k));
+    // How much the road turns from one point to the next, right positive
+    // (a heading's perp is its right, as the milestones have it).
+    let turn = |k: isize| {
+        let (a, b) = (heading(k), heading(k + 1));
+        a.perp_dot(b).atan2(a.dot(b))
+    };
+    let tight = |k: usize| {
+        let k = k as isize;
+        let over: f32 = (k - w as isize..k + w as isize).map(turn).sum();
+        (over.abs() * BEND_RADIUS_M > 2.0 * w as f32 * step).then_some(over > 0.0)
+    };
+    let mut bends = Vec::new();
+    let mut k = 0;
+    while k < n {
+        let Some(right) = tight(k) else {
+            k += 1;
+            continue;
+        };
+        let first = k;
+        while k + 1 < n && tight(k + 1) == Some(right) {
+            k += 1;
+        }
+        let last = k;
+        k += 1;
+        let turned: f32 = (first as isize - w as isize..last as isize + w as isize)
+            .map(turn)
+            .sum();
+        if turned.abs() < BEND_TURN
+            || (first..=last).any(|j| route.on_bridge(j) || route.in_tunnel(j))
+        {
+            continue;
+        }
+        // Somewhere in it, its outside falls away.
+        if (first..=last).any(|j| falls_away(route, j, right)) {
+            bends.push((first, last, right));
+        }
+    }
+    bends
+}
+
+/// Along the outside of each tight bend over a ravine, its balises (France's
+/// J4): a white chevron on blue pointing the way the road turns, facing
+/// whoever comes along the route.
+fn bend_balises(
+    route: &Route,
+    clear: &dyn Fn(Vec2) -> bool,
+    bends: &[(usize, usize, bool)],
+    placed: &mut Placed,
+) -> usize {
+    let step = route.step().max(0.5);
+    let every = ((BALISE_EVERY_M / step).round() as usize).max(1);
+    let mut count = 0;
+    for &(first, last, right) in bends {
+        let points = ((last - first) / every + 1).max(3);
+        // Spread over the bend, where its outside falls away; two at least.
+        let spots: Vec<(Vec2, Vec2)> = (0..points)
+            .map(|j| first + (last - first) * j / (points - 1))
+            .filter(|&k| falls_away(route, k, right))
+            .filter_map(|k| {
+                let h = crate::route::heading(route, k);
+                let outside = if right { -h.perp() } else { h.perp() };
+                let beside = route.beside(k);
+                let taken = [
+                    beside.edge + route.shoulder_at(k),
+                    beside.walk.1,
+                    beside.park.map_or(0.0, |park| park.1),
+                ]
+                .into_iter()
+                .fold(0.0, f32::max);
+                let spot = Vec2::new(route.line[k][0], route.line[k][1]) + outside * (taken + 1.0);
+                clear(spot).then_some((spot, h))
+            })
+            .collect();
+        if spots.len() < 2 {
+            continue;
+        }
+        for (spot, h) in spots {
+            if placed
+                .signs
+                .iter()
+                .any(|(other, room)| other.distance(spot) < room + 0.5)
+            {
+                continue;
+            }
+            placed.signs.push((spot, 0.3));
+            let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
+            heritage::bend_balise(&mut placed.still, foot, facing(h), right);
+            count += 1;
+        }
+    }
+    count
+}
+
 /// Where the points of interest of a route go, and what they look like.
 pub fn place(route: &Route) -> Placed {
     let mut placed = Placed::default();
     let climbing = !climbs(route).is_empty();
-    if route.pois.is_empty() && route.bridges.is_empty() && !climbing {
+    let bends = ravine_bends(route);
+    if route.pois.is_empty() && route.bridges.is_empty() && !climbing && bends.is_empty() {
         return placed;
     }
     let (line, ways) = (Line::of(route), Ways::of(route));
@@ -1057,6 +1281,7 @@ pub fn place(route: &Route) -> Placed {
     };
     placed.counts[0] += bridge_signs(route, &line, &clear, &mut placed);
     placed.counts[0] += milestones(route, &line, &clear, &mut placed);
+    placed.counts[0] += bend_balises(route, &clear, &bends, &mut placed);
     for poi in &route.pois {
         let p = Vec2::new(poi.x, poi.z);
         let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
@@ -1100,6 +1325,17 @@ pub fn place(route: &Route) -> Placed {
                 placed.counts[0] += 1;
             }
             continue;
+        }
+        // A street's plate goes on the house at its corner, where one
+        // stands there.
+        if poi.kind == PoiKind::Street {
+            let name = poi.name.as_deref().unwrap_or_default();
+            if let Some((middle, turn)) = on_the_corner(route, &line, p, name) {
+                let words = heritage::street_plate_on_wall(&mut placed.still, middle, turn, name);
+                placed.letterings.extend(words);
+                placed.counts[0] += 1;
+                continue;
+            }
         }
         // Where it stands, a step aside if the data put it on a way (a few
         // steps for what takes room).
@@ -1273,6 +1509,100 @@ mod tests {
             .iter()
             .sum::<usize>();
         assert!(loaves > 12, "{loaves}");
+    }
+
+    /// A road along +x that turns about to the left round a hairpin 15 m
+    /// across, on ground that falls away beyond `x = 5` (`drop` metres a
+    /// metre).
+    fn hairpin(drop: f32) -> Route {
+        use base64::Engine;
+        let mut line = Vec::new();
+        for k in 0..50 {
+            line.push([-200.0 + k as f32 * 4.0, 0.0, 0.0]);
+        }
+        for k in 0..=12 {
+            let t = k as f32 / 12.0 * PI;
+            line.push([15.0 * t.sin(), -15.0 + 15.0 * t.cos(), 0.0]);
+        }
+        for k in 1..50 {
+            line.push([-k as f32 * 4.0, -30.0, 0.0]);
+        }
+        let (nx, nz, cell) = (80usize, 40usize, 5.0f32);
+        let mut heights = Vec::new();
+        for _ in 0..=nz {
+            for i in 0..=nx {
+                let x = -250.0 + i as f32 * cell;
+                let h = -(x - 5.0).max(0.0) * drop;
+                heights.extend(((h * 10.0) as i16).to_le_bytes());
+            }
+        }
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let json = serde_json::json!({
+            "format": 1, "name": "Lacet", "closed": false, "length": 520.0, "base": 300.0,
+            "line": line,
+            "grid": {
+                "x0": -250.0, "z0": -100.0, "cell": cell, "nx": nx, "nz": nz,
+                "heights": b64(&heights), "cover": b64(&vec![0u8; nx * nz]),
+                "detail": b64(&vec![0u8; nx * nz]),
+            },
+            "buildings": [], "trees": [], "roads": [], "landmarks": [], "wires": [],
+        });
+        Route::parse(&json.to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_tight_bend_over_a_ravine_has_its_balises_and_a_village_none() {
+        assert!(ravine_bends(&village()).is_empty());
+        // On level ground, a hairpin has none.
+        let level = hairpin(0.0);
+        assert!(ravine_bends(&level).is_empty());
+        assert_eq!(place(&level).counts[0], 0);
+        // Over a ravine, some along its outside where the ground falls
+        // away, off the road, none on the inside.
+        let ravine = hairpin(0.6);
+        let bends = ravine_bends(&ravine);
+        assert_eq!(bends.len(), 1);
+        assert!(!bends[0].2, "it turns left");
+        let placed = place(&ravine);
+        assert!(placed.counts[0] >= 2, "{}", placed.counts[0]);
+        let line = Line::of(&ravine);
+        for (spot, _) in &placed.signs {
+            assert!(spot.x > 5.0, "{spot}");
+            assert!(Vec2::new(spot.x, spot.y).distance(Vec2::new(0.0, -15.0)) > 15.0);
+            let (d, k, _) = line.off(spot.x, spot.y).unwrap();
+            assert!(d > ravine.half_width_at(k) + 0.8, "{d}");
+        }
+    }
+
+    #[test]
+    fn a_street_plate_goes_on_the_house_at_its_corner() {
+        let plate = |route: &Route| {
+            place(route)
+                .letterings
+                .into_iter()
+                .find(|l| l.text == "Rue de l'Église")
+                .unwrap()
+        };
+        // No house at the side street's corner: its plate on a post.
+        let mut route = village();
+        let posted = plate(&route);
+        // A house at its corner, its wall along the street: the plate on
+        // that wall, near the road, as high as such plates are, its words
+        // out of the wall.
+        route.buildings.push(rustine_world::Building(
+            Building::HOUSE,
+            7.0,
+            vec![[-36.0, -5.5], [-28.0, -5.5], [-28.0, -14.0], [-36.0, -14.0]],
+            Default::default(),
+        ));
+        let walled = plate(&route);
+        assert_ne!(posted.at, walled.at);
+        assert!((walled.at.x + 36.0).abs() < 0.1, "{:?}", walled.at);
+        assert!((-8.0..-5.5).contains(&walled.at.z), "{:?}", walled.at);
+        let above = walled.at.y - route.grid.height(walled.at.x, walled.at.z);
+        assert!((1.9..3.0).contains(&above), "{above}");
+        let face = Quat::from_rotation_y(walled.turn) * Vec3::Z;
+        assert!(face.x < -0.99, "{face}");
     }
 
     #[test]

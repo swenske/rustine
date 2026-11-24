@@ -13,8 +13,8 @@ use godot::builtin::Color;
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::label_3d::DrawFlags;
-use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMaterial3D};
-use godot::obj::{Gd, NewAlloc};
+use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMaterial3D, ThemeDb};
+use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
     Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, PARAGLIDER_LOOKS, Pen, TORCH_LENS, TRACTORS,
@@ -218,14 +218,28 @@ pub fn part(
 }
 
 /// A name on a board over a shop front or on a sign, written on it in its
-/// colour: lit as the world is, seen up to some way off.
+/// colour: lit as the world is, seen up to some way off; smaller than said
+/// where the font makes it wider than its board.
 fn written(lettering: &Lettering) -> Gd<Label3D> {
     const FONT_PX: i32 = 64;
     let mut label = Label3D::new_alloc();
     label.set_text(&lettering.text);
     label.set_font_size(FONT_PX);
     // A capital is some seven tenths of the font's size.
-    label.set_pixel_size(lettering.letter_m / (FONT_PX as f32 * 0.72));
+    let mut pixel_m = lettering.letter_m / (FONT_PX as f32 * 0.72);
+    if let Some(font) = ThemeDb::singleton().get_fallback_font() {
+        label.set_font(&font);
+        let wide_px = font
+            .get_string_size_ex(&lettering.text)
+            .font_size(FONT_PX)
+            .done()
+            .x
+            + label.get_outline_size() as f32;
+        if wide_px * pixel_m > lettering.wide_m {
+            pixel_m = lettering.wide_m / wide_px.max(1.0);
+        }
+    }
+    label.set_pixel_size(pixel_m);
     let [_, r, g, b] = lettering.ink.to_be_bytes();
     label.set_modulate(Color::from_rgba8(r, g, b, 255));
     label.set_draw_flag(DrawFlags::DOUBLE_SIDED, false);

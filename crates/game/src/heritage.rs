@@ -226,6 +226,7 @@ fn words(
         letter_m: letter_m.min(wide / (chars * LETTER_WIDE)),
         text,
         ink,
+        wide_m: wide,
     }
 }
 
@@ -330,13 +331,15 @@ pub fn bus_stop(
         Vec3::new(0.035, 1.4, 0.035),
         rgb(POST),
     );
+    // Its boards on the pole's face, not through it.
+    let face = pole + Vec3::new(0.0, 0.0, 0.035 + 0.025);
     p.block(
-        pole + Vec3::new(0.0, 2.3, 0.0),
+        face + Vec3::new(0.0, 2.3, 0.0),
         Vec3::new(0.25, 0.2, 0.02),
         rgb(blue),
     );
     p.block(
-        pole + Vec3::new(0.0, 1.85, 0.0),
+        face + Vec3::new(0.0, 1.85, -0.005),
         Vec3::new(0.25, 0.18, 0.015),
         rgb(WHITE),
     );
@@ -369,7 +372,7 @@ pub fn bus_stop(
         );
     }
     let mut out = vec![words(
-        place(at, turn, pole),
+        place(at, turn, face),
         turn,
         "BUS".to_string(),
         2.3,
@@ -379,7 +382,7 @@ pub fn bus_stop(
     )];
     if let Some(name) = name {
         out.push(words(
-            place(at, turn, pole),
+            place(at, turn, face),
             turn,
             name.to_string(),
             1.85,
@@ -389,6 +392,42 @@ pub fn bus_stop(
         ));
     }
     out
+}
+
+/// A bend's balise (France's J4): a white chevron on blue, pointing right
+/// (as its front, +z, is seen) where the road turns right, else left, on a
+/// post.
+pub fn bend_balise(m: &mut FlatMesh, at: Vec3, turn: f32, right: bool) {
+    let (wide, high, up) = (0.5, 0.5, 1.25);
+    let mut p = pen(m, at, turn);
+    p.block(
+        Vec3::new(0.0, (up - 0.3) / 2.0, -0.03),
+        Vec3::new(0.03, (up + 0.3) / 2.0, 0.03),
+        rgb(POST),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.004),
+        Vec3::new(wide / 2.0, high / 2.0, 0.004),
+        rgb(0x8c9196),
+    );
+    p.block(
+        Vec3::new(0.0, up, 0.011),
+        Vec3::new(wide / 2.0 - 0.01, high / 2.0 - 0.01, 0.003),
+        rgb(0x1b4f9c),
+    );
+    // Two arms meeting at its tip.
+    let side = if right { 1.0 } else { -1.0 };
+    let (tip, back, reach) = (0.12 * side, -0.1 * side, 0.16);
+    let arm = Vec3::new(tip - back, -reach, 0.0);
+    let angle = arm.y.atan2(arm.x);
+    for (y, a) in [(1.0, angle), (-1.0, -angle)] {
+        p.tilted(
+            Vec3::new((tip + back) / 2.0, up + y * reach / 2.0, 0.016),
+            Vec3::new(arm.length() / 2.0 + 0.03, 0.045, 0.003),
+            Quat::from_rotation_z(a),
+            rgb(WHITE),
+        );
+    }
 }
 
 /// How wide a plate or a sign is for a name, metres: so much a letter,
@@ -406,33 +445,44 @@ pub fn street_plate_wide(name: &str) -> f32 {
 /// them: white on blue, a white border, on a post as high as a wall's
 /// plate would be. Its face (+z) to the road.
 pub fn street_plate(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lettering> {
-    let wide = street_plate_wide(name);
-    let (high, up) = (0.24, 2.3);
-    let mut p = pen(m, at, turn);
-    p.block(
+    let up = 2.3;
+    pen(m, at, turn).block(
         Vec3::new(0.0, (up - 0.3) / 2.0, -0.03),
         Vec3::new(0.03, (up + 0.3) / 2.0, 0.03),
         rgb(POST),
     );
+    plate(m, at + Vec3::Y * up, turn, name)
+}
+
+/// The same plate on the wall of the house at the corner: `middle` on the
+/// wall's face, its face (+z) out of the wall.
+pub fn street_plate_on_wall(
+    m: &mut FlatMesh,
+    middle: Vec3,
+    turn: f32,
+    name: &str,
+) -> Vec<Lettering> {
+    plate(m, middle, turn, name)
+}
+
+/// A street's plate, its middle `at`, its back against what holds it.
+fn plate(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lettering> {
+    let wide = street_plate_wide(name);
+    let high = 0.24;
+    let mut p = pen(m, at, turn);
     p.block(
-        Vec3::new(0.0, up, 0.0),
+        Vec3::new(0.0, 0.0, 0.008),
         Vec3::new(wide / 2.0, high / 2.0, 0.008),
         rgb(WHITE),
     );
     p.block(
-        Vec3::new(0.0, up, 0.006),
+        Vec3::new(0.0, 0.0, 0.014),
         Vec3::new(wide / 2.0 - 0.02, high / 2.0 - 0.02, 0.004),
         rgb(0x1f4e9c),
     );
-    vec![words(
-        at,
-        turn,
-        name.to_string(),
-        up,
-        wide - 0.08,
-        0.1,
-        WHITE,
-    )]
+    let mut written = words(at, turn, name.to_string(), 0.0, wide - 0.08, 0.1, WHITE);
+    written.at = place(at, turn, Vec3::new(0.0, 0.0, 0.035));
+    vec![written]
 }
 
 /// How wide a river's sign is for its name, metres.
@@ -538,7 +588,8 @@ pub fn park_sign(m: &mut FlatMesh, at: Vec3, turn: f32, name: &str) -> Vec<Lette
 
 /// How wide a town's sign is for its name, metres.
 pub fn town_sign_wide(name: &str) -> f32 {
-    (0.5 + name.chars().count() as f32 * 0.16).clamp(1.1, 2.8)
+    // Its name is in capitals, wider than most letters.
+    (0.5 + name.chars().count() as f32 * 0.19).clamp(1.1, 3.2)
 }
 
 /// A town's sign where the road comes into it, as France has them: white,
