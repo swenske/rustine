@@ -178,7 +178,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   OpenStreetMap's piers, breakwaters and weirs, fetched once,
   `osm-water.json`), cut where it would stand on the route's
   carriageway; no tree stands on it, and no boat, swimmer nor towel
-  (`Route::by_the_works`); `waterworks.rs` draws it. In Spain a building whose parts have not all as many floors is
+  (`Route::by_the_works`); `waterworks.rs` draws it. OpenStreetMap's fences
+  within 150 m (`fences`, `Fence`: wire where its kind is not said,
+  rails, pickets, railings, panels; fetched once, `osm-fences.json`), cut
+  where they would stand on the route's carriageway; `wall.rs` puts them
+  up as it does the walls, and the game puts no paddock fence of its own
+  where a real one runs. In Spain a building whose parts have not all as many floors is
   one building per part with floors, and its style says its floors and
   the year it was built (the Catastro's); its roof's colour is the
   PNOA's orthophotos', put right as in France. Railways in

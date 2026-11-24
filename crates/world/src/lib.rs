@@ -917,6 +917,34 @@ pub struct Wall {
     pub ruin: bool,
 }
 
+/// A fence near the road (OpenStreetMap's): its line, and what it is.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Fence {
+    pub points: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub kind: FenceKind,
+}
+
+/// What a fence is: what a newer file says that this build does not know
+/// is `Other`, and drawn as nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FenceKind {
+    /// Wire or mesh on posts: what a fence is when nothing more is said.
+    #[default]
+    Wire,
+    /// Wooden rails on posts.
+    Rails,
+    /// Pickets, or a palisade.
+    Pickets,
+    /// Metal railings.
+    Railing,
+    /// Solid boards or panels, higher than a man.
+    Panel,
+    #[serde(other)]
+    Other,
+}
+
 /// What is built at the water's edge or in it, near the road (the BD
 /// TOPO's quays, pontoons, groynes, jetties, slipways and weirs;
 /// OpenStreetMap's in Spain): its kind and its line.
@@ -1071,6 +1099,8 @@ struct File {
     walls: Vec<Wall>,
     #[serde(default)]
     waterworks: Vec<Waterwork>,
+    #[serde(default)]
+    fences: Vec<Fence>,
     #[serde(default)]
     pitches: Vec<Pitch>,
     #[serde(default)]
@@ -1323,6 +1353,8 @@ pub struct Route {
     /// The quays, pontoons, groynes, jetties, slipways and weirs (those
     /// this build knows).
     pub waterworks: Vec<Waterwork>,
+    /// The fences near the road (those this build knows).
+    pub fences: Vec<Fence>,
     /// The tennis courts and the football pitches (those this build knows).
     pub pitches: Vec<Pitch>,
     /// What is painted across the road (those this build knows), along it.
@@ -1642,6 +1674,11 @@ impl Route {
                 .waterworks
                 .into_iter()
                 .filter(|work| work.kind != WaterworkKind::Other && work.points.len() >= 2)
+                .collect(),
+            fences: file
+                .fences
+                .into_iter()
+                .filter(|fence| fence.kind != FenceKind::Other && fence.points.len() >= 2)
                 .collect(),
             pitches: file
                 .pitches

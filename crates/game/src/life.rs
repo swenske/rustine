@@ -1568,6 +1568,8 @@ pub fn fences(
     m: &mut FlatMesh,
 ) -> (f32, Option<usize>) {
     let (line, ways) = (Line::of(route), Ways::of(route));
+    // Where a real fence runs, none of the game's own.
+    let real = crate::wall::fences_near(route);
     let every = (3.0 / route.step().max(0.5)).round().max(1.0) as usize;
     let mut fenced = 0.0;
     let mut first: Option<usize> = None;
@@ -1578,8 +1580,9 @@ pub fn fences(
                 let beside = route.beside(k);
                 let at = roadside.points[k]
                     + right_of(heading_at(route, k)) * side * (beside.walk.1 + 1.3);
-                let may =
-                    !route.street_at(k) && by_the_road(route, &line, &ways, built, k, side, at);
+                let may = !route.street_at(k)
+                    && by_the_road(route, &line, &ways, built, k, side, at)
+                    && !crate::wall::fenced(route, &real, at, 6.0);
                 may.then(|| {
                     let meadow = cover_at(route, at) == Some(Cover::Meadow);
                     (on_ground(route, at), meadow)

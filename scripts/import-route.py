@@ -3049,6 +3049,45 @@ for kind, points in list(SRC.waterworks()) + osm_waterworks():
         piece = []
 print(f"waterworks: {sorted((k, sum(1 for w in waterworks if w['kind'] == k)) for k in set(w['kind'] for w in waterworks))}")
 
+# ---------------------------------------------------------------- fences
+# OpenStreetMap's fences within 150 m of the route (fetched once into the cache: when it does not answer, the route
+# goes without), as their kind says (wire where it says nothing), cut where they would stand on the route's
+# carriageway.
+FENCES_NEAR = 150.0
+FENCES_PATH = f"{cache}/osm-fences.json"
+FENCE_KINDS = {"wood": "rails", "split_rail": "rails", "rails": "rails", "pickets": "pickets", "palisade": "pickets",
+               "metal": "railing", "railing": "railing", "bars": "railing", "metal_bars": "railing", "panel": "panel",
+               "board": "panel", "hoarding": "panel", "concrete": "panel"}
+def osm_fences():
+    if not os.path.exists(FENCES_PATH):
+        lat_pad = 400 / 111_000
+        lon_pad = lat_pad / math.cos(math.radians(sum(lats) / len(lats)))
+        around = [round(min(lons) - lon_pad, 4), round(min(lats) - lat_pad, 4), round(max(lons) + lon_pad, 4), round(max(lats) + lat_pad, 4)]
+        try: data = overpass(['way["barrier"="fence"]'], around, must=False)
+        except Exception as e:
+            print(f"OpenStreetMap does not answer ({e}): no fences from it this time")
+            return []
+        open(FENCES_PATH, "wb").write(data)
+        print(f"fetched OpenStreetMap's fences: {len(json.loads(data)['elements'])} elements")
+    return [(FENCE_KINDS.get(e.get("tags", {}).get("fence_type")), element_line(e))
+            for e in json.load(open(FENCES_PATH))["elements"] if e["type"] == "way"]
+fences = []
+for kind, points in osm_fences():
+    if len(points) < 2: continue
+    dense = densify(points, 2.0)
+    if not any(SRC.on_the_grid(x, z) and route_distance(x, z, 17)[0] < FENCES_NEAR for x, z in dense[::10] + dense[-1:]): continue
+    piece = []
+    for spot in dense + [None]:
+        if spot is not None and SRC.on_the_grid(*spot) and not on_carriageway(*spot):
+            piece.append(spot); continue
+        if len(piece) > 1 and math.dist(piece[0], piece[-1]) >= 2.0:
+            fence = {"points": [[round(x, 1), round(z, 1)] for x, z in straightened(piece)]}
+            if kind: fence["kind"] = kind
+            fences.append(fence)
+            osm_used = True
+        piece = []
+print(f"fences: {len(fences)} pieces, {sum(math.dist(a, b) for f in fences for a, b in zip(f['points'], f['points'][1:])) / 1000:.1f} km")
+
 # ---------------------------------------------------------------- tennis courts and football pitches
 # Those near the route (the BD TOPO's), as their outlines; none the route's road runs through.
 PITCHES_NEAR = 300.0
@@ -3665,6 +3704,7 @@ route = {
 if SRC.climate != "temperate": route["climate"] = SRC.climate
 if any(tree_species): route["tree_species"] = tree_species
 if waterworks: route["waterworks"] = waterworks
+if fences: route["fences"] = fences
 if markings: route["markings"] = markings
 if off_asphalt:
     # From this point of the line on, this surface.

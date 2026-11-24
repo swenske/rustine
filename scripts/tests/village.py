@@ -23,6 +23,7 @@ Lambert-93 at a spot in the Bay of Biscay. One kilometre by six hundred metres:
   along the road and across the path, a second wood (conifers) the track goes through, an orchard, a poplar
   plantation; the BD Forêt's species of the woods (chestnuts, Douglas firs, poplars); a pontoon and a slipway on
   the pond, a weir across the river and a quay along it; a regional park the road comes into;
+  OpenStreetMap's fences;
 - sixteen buildings: fourteen houses, close enough to one another along the road for it to be a street (one of
   them three metres from its middle), a barn and a church, and the cemetery beside it; a cross, a pylon and its
   line; two fields and two vineyards; the village's name; the orthophotos of the square kilometres its houses stand in, the
@@ -580,6 +581,13 @@ def build(directory, motorway=False, spur=False, sunken=False, embankment_=False
         node(304, (-90, 7.0), {"highway": "bus_stop", "name": "Mairie", "shelter": "yes"}),
         node(305, (10, -6.0), {"emergency": "fire_hydrant"}),
         node(306, (-40, 6.5), {"amenity": "post_box"})]}))
+    # Its fences: wire along the meadow, pickets in front of a house of the street, one across the road (cut there),
+    # one too far away.
+    write("osm-fences.json", json.dumps({"elements": [
+        way(401, [(-190, 20), (-130, 20)], {"barrier": "fence"}),
+        way(402, [(-20, 18.5), (-10, 18.5)], {"barrier": "fence", "fence_type": "pickets"}),
+        way(403, [(120, -30), (120, 30)], {"barrier": "fence", "fence_type": "wood"}),
+        way(404, [(-480, -280), (-470, -280)], {"barrier": "fence"})]}))
     gpx = os.path.join(directory, "track.gpx")
     with open(gpx, "w", encoding="utf-8") as out:
         out.write(f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="rustine tests"><trk><name>{NAME}</name><trkseg>\n')

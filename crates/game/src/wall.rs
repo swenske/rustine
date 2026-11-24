@@ -3,10 +3,12 @@
 //! and a little more. Where a wall would stand on the road's pavement, its
 //! verge or the strip where cars park, it stands just beyond them, and so
 //! beside another way it runs along; it opens where a way goes through
-//! it, and stops at a railway, in water, in a house and on a bridge.
+//! it, and stops at a railway, in water, in a house and on a bridge. So
+//! do the fences (`Route::fences`, [`fences`]): posts and wire, rails,
+//! pickets, railings or panels.
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Climate, Cover, Houses, Line, Route, Way, Ways};
+use rustine_world::{Climate, Cover, FenceKind, Houses, Line, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::life::{dice, pick};
@@ -213,6 +215,172 @@ pub fn walls(route: &Route) -> FlatMesh {
     m
 }
 
+/// How far apart a fence's posts are, metres.
+const POST_EVERY_M: f32 = 2.5;
+/// How near the road a fence has its wires, pickets and bars drawn,
+/// metres: further, its posts and rails are what is seen of it.
+const FINE_WITHIN_M: f32 = 60.0;
+
+/// The fences: of each kind, along their lines where they may stand (as
+/// walls do).
+pub fn fences(route: &Route) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    if route.fences.is_empty() {
+        return m;
+    }
+    let (line, ways, houses) = (
+        Line::of(route),
+        Ways::of(route),
+        Houses::of(&route.buildings),
+    );
+    let g = &route.grid;
+    let ground = |p: Vec2| Vec3::new(p.x, g.height(p.x, p.y), p.y);
+    let (wood, wire, metal) = (rgb(0x8a6a48), rgb(0x8a8d8f), rgb(0x3a3d40));
+    for (n, fence) in route.fences.iter().enumerate() {
+        let k = n as u32;
+        let spots = spots(route, &line, &ways, &houses, &fence.points);
+        // Its posts along each run of spots it stands on.
+        let mut posts: Vec<Option<Vec2>> = Vec::new();
+        let mut since = f32::MAX;
+        let mut last: Option<Vec2> = None;
+        for spot in spots {
+            match (spot, last) {
+                (Some(p), Some(q)) => {
+                    since += p.distance(q);
+                    if since >= POST_EVERY_M {
+                        posts.push(Some(p));
+                        since = 0.0;
+                    }
+                }
+                (Some(p), None) => {
+                    posts.push(Some(p));
+                    since = 0.0;
+                }
+                (None, Some(_)) => posts.push(None),
+                (None, None) => {}
+            }
+            last = spot;
+        }
+        let near = fence.points.iter().any(|p| {
+            line.off(p[0], p[1])
+                .is_some_and(|(d, ..)| d < FINE_WITHIN_M)
+        });
+        let board = pick(&[0x7a5c40, 0x6e5238, 0x86684a], k, 61);
+        for pair in posts.windows(2) {
+            let (Some(a), Some(b)) = (pair[0], pair[1]) else {
+                continue;
+            };
+            let (from, to) = (ground(a), ground(b));
+            let across = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
+            let band = |m: &mut FlatMesh, low: f32, high: f32, color| {
+                m.quad_both(
+                    from + Vec3::Y * low,
+                    to + Vec3::Y * low,
+                    to + Vec3::Y * high,
+                    from + Vec3::Y * high,
+                    across,
+                    color,
+                );
+            };
+            let post = |m: &mut FlatMesh, at: Vec3, high: f32, thick: f32, color| {
+                m.cuboid(
+                    at + Vec3::Y * (high / 2.0 - 0.15),
+                    Vec3::new(thick, high / 2.0 + 0.15, thick),
+                    Quat::IDENTITY,
+                    color,
+                );
+            };
+            match fence.kind {
+                FenceKind::Wire => {
+                    post(&mut m, from, 1.2, 0.045, wood);
+                    if near {
+                        for high in [0.35, 0.75, 1.1] {
+                            band(&mut m, high - 0.012, high + 0.012, wire);
+                        }
+                    }
+                }
+                FenceKind::Rails => crate::life::fence(&mut m, from, to),
+                FenceKind::Pickets => {
+                    let pale = pick(&[0xd8d0bc, 0xc8b896, 0xe4e0d6], k, 62);
+                    band(&mut m, 0.25, 0.32, pale);
+                    band(&mut m, 0.78, 0.85, pale);
+                    let count = if near {
+                        (a.distance(b) / 0.16) as usize
+                    } else {
+                        0
+                    };
+                    for s in 0..count {
+                        let at = from.lerp(to, (s as f32 + 0.5) / count as f32);
+                        let half = (to - from).normalize_or(Vec3::X) * 0.04;
+                        m.quad_both(
+                            at - half,
+                            at + half,
+                            at + half + Vec3::Y * 1.0,
+                            at - half + Vec3::Y * 0.95,
+                            across,
+                            pale,
+                        );
+                    }
+                    post(&mut m, from, 1.05, 0.04, pale);
+                }
+                FenceKind::Railing => {
+                    post(&mut m, from, 1.3, 0.035, metal);
+                    band(&mut m, 1.22, 1.28, metal);
+                    band(&mut m, 0.12, 0.16, metal);
+                    let count = if near {
+                        (a.distance(b) / 0.14) as usize
+                    } else {
+                        0
+                    };
+                    for s in 0..count {
+                        let at = from.lerp(to, (s as f32 + 0.5) / count as f32);
+                        m.beam(at, at + Vec3::Y * 1.25, 0.02, metal);
+                    }
+                }
+                FenceKind::Panel => {
+                    post(&mut m, from, 1.85, 0.06, crate::route::brighten(board, 0.8));
+                    band(&mut m, 0.0, 1.8, board);
+                }
+                FenceKind::Other => {}
+            }
+        }
+        // The last post of each run.
+        for pair in posts.windows(2) {
+            if let (Some(a), None) = (pair[0], pair[1]) {
+                m.cuboid(
+                    ground(a) + Vec3::Y * 0.45,
+                    Vec3::new(0.045, 0.6, 0.045),
+                    Quat::IDENTITY,
+                    wood,
+                );
+            }
+        }
+    }
+    m
+}
+
+/// Whether a fence of the route runs within `reach` of a point: where the
+/// game would put a paddock's fence of its own, the real one stands.
+pub fn fenced(route: &Route, near: &rustine_world::Near<usize>, p: Vec2, reach: f32) -> bool {
+    near.around(p.x, p.y).any(|n| {
+        route.fences[n]
+            .points
+            .windows(2)
+            .any(|pair| rustine_world::to_segment(p.x, p.y, pair[0], pair[1]).0 < reach)
+    })
+}
+
+/// The fences of a route filed by where they run.
+pub fn fences_near(route: &Route) -> rustine_world::Near<usize> {
+    let mut near = rustine_world::Near::new();
+    for (n, fence) in route.fences.iter().enumerate() {
+        for pair in fence.points.windows(2) {
+            near.add_along(pair[0], pair[1], n);
+        }
+    }
+    near
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +421,24 @@ mod tests {
                 "a wall across the way at x = {x}"
             );
         }
+    }
+
+    #[test]
+    fn the_fences_stand_off_the_road_and_the_games_own_keep_off_them() {
+        let route = crate::route::tests::village();
+        assert_eq!(route.fences.len(), 4);
+        let m = fences(&route);
+        assert!(m.triangle_count() > 50, "{}", m.triangle_count());
+        // Nothing of them on the road.
+        let line = Line::of(&route);
+        for p in m.positions() {
+            if let Some((d, k, _)) = line.off(p[0], p[2]) {
+                assert!(d > route.half_width_at(k), "{p:?}");
+            }
+        }
+        // Along the meadow, the real fence: none of the game's there.
+        let near = fences_near(&route);
+        assert!(fenced(&route, &near, Vec2::new(-160.0, 21.0), 6.0));
+        assert!(!fenced(&route, &near, Vec2::new(-160.0, 40.0), 6.0));
     }
 }

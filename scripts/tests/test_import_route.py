@@ -543,6 +543,16 @@ class TheImporter(unittest.TestCase):
         self.assertRegex(self.log, r"poplars: [1-9]\d* in rows")
         self.assertIn("BD Forêt", self.route["sources"][0])
 
+    def test_fences_are_kept_near_the_road_and_cut_across_it(self):
+        fences = self.route["fences"]
+        kinds = sorted(fence.get("kind", "wire") for fence in fences)
+        # The one across the road in two pieces, either side of it.
+        self.assertEqual(kinds, ["pickets", "rails", "rails", "wire"])
+        line = [p[:2] for p in self.route["line"]]
+        for fence in fences:
+            for x, z in fence["points"]:
+                self.assertGreater(off(line, x, z), 2.75, f"a fence on the road at {x}, {z}")
+
     def test_cars_go_as_fast_as_the_bd_topo_says(self):
         # Along the route's road: 72 km/h in the country, 38 through the village, nothing said of the single lane.
         speeds = dict(map(tuple, self.route["speeds"]))

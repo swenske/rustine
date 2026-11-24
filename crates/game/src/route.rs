@@ -5608,6 +5608,7 @@ impl World {
             ("campsites", crate::camping::campsites(route, look.season)),
             ("walls", crate::wall::walls(route)),
             ("waterworks", crate::waterworks::waterworks(route)),
+            ("fences", crate::wall::fences(route)),
             ("pools", crate::pool::pools(route)),
             ("pitches", crate::pitch::pitches(route)),
             ("roundabouts", crate::roundabout::roundabouts(route)),
