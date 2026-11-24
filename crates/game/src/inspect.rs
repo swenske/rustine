@@ -1,7 +1,9 @@
 //! Looking a route over rather than riding it: the rider is set along the
 //! road, played forward at a chosen pace or paused, moved by hand a few
-//! metres or to any place of its profile. Nothing of it is kept, nobody is
-//! met, and the trainer is left alone (`trainer::wish`, as in a demo).
+//! metres or to any place of its profile. Round a loop, it counts the laps
+//! as a ride does: one more each time the line is crossed going on, one
+//! less going back. Nothing of it is kept, nobody is met, and the trainer
+//! is left alone (`trainer::wish`, as in a demo).
 
 use crate::i18n::number;
 use crate::tr;
@@ -29,6 +31,7 @@ pub enum Ask {
 pub struct Inspection {
     pub playing: bool,
     speed: usize,
+    laps: u32,
 }
 
 impl Default for Inspection {
@@ -36,6 +39,7 @@ impl Default for Inspection {
         Self {
             playing: false,
             speed: 2,
+            laps: 0,
         }
     }
 }
@@ -51,6 +55,25 @@ fn on_the_road(at: f64, length: f64, closed: bool) -> f64 {
 }
 
 impl Inspection {
+    /// The laps done round a loop.
+    pub fn laps(&self) -> u32 {
+        self.laps
+    }
+
+    /// From `at` to `to` metres (not yet put on the road): round a loop,
+    /// over its line one way or the other.
+    fn going(&mut self, to: f64, length: f64, closed: bool) -> f64 {
+        if closed {
+            let turns = (to / length.max(1.0)).floor();
+            if turns >= 1.0 {
+                self.laps += turns as u32;
+            } else if turns < 0.0 {
+                self.laps = self.laps.saturating_sub((-turns) as u32);
+            }
+        }
+        on_the_road(to, length, closed)
+    }
+
     pub fn speed_kmh(&self) -> f32 {
         SPEEDS_KMH[self.speed]
     }
@@ -70,7 +93,7 @@ impl Inspection {
             Ask::Toggle => self.playing = !self.playing,
             Ask::Faster => self.speed = (self.speed + 1).min(SPEEDS_KMH.len() - 1),
             Ask::Slower => self.speed = self.speed.saturating_sub(1),
-            Ask::By(by) => return on_the_road(at + by, length, closed),
+            Ask::By(by) => return self.going(at + by, length, closed),
             Ask::To(share) => return on_the_road(share.clamp(0.0, 1.0) * length, length, closed),
         }
         at
@@ -82,7 +105,7 @@ impl Inspection {
         if !self.playing {
             return at;
         }
-        let next = on_the_road(at + f64::from(self.speed_mps() * dt), length, closed);
+        let next = self.going(at + f64::from(self.speed_mps() * dt), length, closed);
         if !closed && next >= length - 0.5 {
             self.playing = false;
         }
@@ -141,5 +164,27 @@ mod tests {
         }
         assert_eq!(look.speed_kmh(), SPEEDS_KMH[0]);
         assert_eq!(look.words(1234.4), "Inspection · ⏸ 1234 m");
+    }
+
+    #[test]
+    fn round_a_loop_it_counts_the_laps() {
+        let mut look = Inspection::default();
+        look.ask(Ask::Toggle, 0.0, 1000.0, true);
+        // 30 km/h: over the line in two seconds, twice.
+        let at = look.advance(990.0, 1000.0, true, 2.0);
+        assert_eq!(look.laps(), 1);
+        let at = look.advance(at + 990.0, 1000.0, true, 2.0);
+        assert_eq!(look.laps(), 2);
+        // Back over the line by hand, then on again.
+        let at = look.ask(Ask::By(-LONG_STEP_M), at, 1000.0, true);
+        assert_eq!(look.laps(), 1);
+        look.ask(Ask::By(LONG_STEP_M), at, 1000.0, true);
+        assert_eq!(look.laps(), 2);
+        // Never fewer than none; a road with ends has none.
+        let mut back = Inspection::default();
+        back.ask(Ask::By(-LONG_STEP_M), 50.0, 1000.0, true);
+        assert_eq!(back.laps(), 0);
+        back.ask(Ask::By(LONG_STEP_M), 950.0, 1000.0, false);
+        assert_eq!(back.laps(), 0);
     }
 }

@@ -1557,19 +1557,25 @@ impl INode3D for RustineGame {
             let zones = self.args.zones.unwrap_or(self.config.zones);
             hud.test = Some(test.words(self.session.motion.elapsed_s, zones));
         }
-        // The laps done, on the boards that say them.
+        // The laps done, on the boards that say them; looking a loop over,
+        // those it went round.
         let dim = painted_dim(&self.daylight());
+        let looked = self.inspection.as_ref().map(Inspection::laps);
         match (&mut self.course, &mut self.scoreboard) {
             (Some(course), _) => {
                 if let Some(board) = &mut course.board {
-                    board.show(laps_done(self.session.road_m(), course.route.length), dim);
+                    let laps = looked
+                        .unwrap_or_else(|| laps_done(self.session.road_m(), course.route.length));
+                    board.show(laps, dim);
                 }
             }
             (None, Some(board)) => board.show(
-                laps_done(
-                    self.session.track_m() - f64::from(velodrome::finish_line_m()),
-                    velodrome::LAP_M,
-                ),
+                looked.unwrap_or_else(|| {
+                    laps_done(
+                        self.session.track_m() - f64::from(velodrome::finish_line_m()),
+                        velodrome::LAP_M,
+                    )
+                }),
                 dim,
             ),
             _ => {}

@@ -319,6 +319,11 @@ impl Hud {
             distance.value = number(road_m, 0);
             distance.unit = "m".to_string();
         }
+        // The track's laps, those it went round.
+        let laps = t("hud.laps");
+        if let Some(figure) = self.band.east.iter_mut().find(|f| f.name == laps) {
+            figure.value = inspection.laps().to_string();
+        }
         self.inspect = Some(inspection.words(road_m));
         self.bottom = Some(t("hud.hint_inspect").to_string());
     }
