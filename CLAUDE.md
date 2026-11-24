@@ -308,7 +308,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   road (verge, kerb, pavement, bank, lines) stops at the other's asphalt,
   a pavement in a kerb down to it (`route::Again`); and the corners of
   pavement a mouth leaves lie on neither the road nor a way that comes in
-  there. On a bridge (`Route::bridges`, `on_bridge`) the
+  there. Where a road of asphalt comes into the route's street, the
+  street's kerb and pavement go on past its mouth (`paved_past`), cut
+  where its band comes in, and go round into its edges (`route::Rounded`:
+  an arc as round as keeps it within the pavement's width, 3 m at most),
+  the corner they leave asphalt; a street's pavement joins the route's.
+  On a bridge (`Route::bridges`, `on_bridge`) the
   road has a kerb and a footway up to a parapet (`deck_half_width_at`),
   nowhere to park nor to pull over, no tree near it, and nothing opens
   onto it; in a tunnel (`Route::tunnels`, `in_tunnel`), a kerb and a
