@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.76.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.75.0...v0.76.0) (2026-11-25)
+
+### Features
+
+* a new HUD, A by default, each element placed and styled in the settings ([fb0961f](https://gitlab.sw-servers.net/swenske/rustine/commit/fb0961f188bf765308d3538d2ae56b8f35603f34))
+* the HUD's layout, its cameras, its icons' menu and what it adds up ([e8aed5b](https://gitlab.sw-servers.net/swenske/rustine/commit/e8aed5b788b922c2a0188ec484d0598e7daea690))
+* training sessions, plans and ERG; four new roads of Listenbourg ([ed7802f](https://gitlab.sw-servers.net/swenske/rustine/commit/ed7802fe6b8425296c8ab81fbb202e6aa2c863cd))
+
+### Bug Fixes
+
+* the HUD's dial, round map, zones' detail and open menu fit what they hold ([c08b710](https://gitlab.sw-servers.net/swenske/rustine/commit/c08b7100ad38c6dc98f98ff99d9a808782309708))
+
 ## [0.75.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.74.0...v0.75.0) (2026-11-25)
 
 ### Features
