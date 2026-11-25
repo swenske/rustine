@@ -2579,8 +2579,12 @@ fn verge_of(surface: Surface, climate: Climate) -> [f32; 4] {
 }
 
 /// The bank down to the ground of a way that stands above it: as the
-/// route's road's, beside the same.
+/// route's road's, beside the same; a car park's aisle's, paved as the car
+/// park round it is (level across, it stands above it where it slopes).
 pub fn way_bank(way: &Way, climate: Climate) -> [f32; 4] {
+    if way.parking {
+        return way_color(way);
+    }
     mix(
         verge_of(way.surface(), climate),
         rgb(grass_of(climate)),
@@ -3768,9 +3772,16 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
                         let at = Vec2::new(p.x, p.z) + out * side * 1.2;
                         on_ground(at, -0.02)
                     };
-                    // Grown over as the ground at its foot is.
+                    // Grown over as the ground at its foot is; in a car
+                    // park, its asphalt.
                     let (foot_a, foot_b) = (foot(a, outward[k]), foot(b, outward[k + 1]));
-                    let ground = |p: Vec3| ground_at(route, look, Vec2::new(p.x, p.z));
+                    let ground = |p: Vec3| {
+                        if way.parking {
+                            bank
+                        } else {
+                            ground_at(route, look, Vec2::new(p.x, p.z))
+                        }
+                    };
                     quad_shaded(
                         &mut m,
                         [a, b, foot_b, foot_a],
@@ -3788,9 +3799,10 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
             }
             // Dashes in the middle of a road that has two lanes and the
             // width for them; not round a roundabout, whose ring goes one
-            // way.
+            // way, nor along a car park's aisle.
             if way.kind == Way::ROAD
                 && way.surface() == Surface::Paved
+                && !way.parking
                 && way.lanes.is_some_and(|lanes| lanes >= 2)
                 && way.width >= 5.0
                 && !route
@@ -7242,6 +7254,18 @@ pub mod tests {
         // A street for people on foot: one surface, no kerb.
         let foot = road(r#","street":true,"foot":true"#);
         assert!(!foot.faces().any(|(_, color)| same(color, rgb(PAVEMENT))));
+        // A car park's aisle: its asphalt, no line on it, and its bank, where
+        // it stands above the car park, paved as the car park is.
+        let aisle = road(r#","parking":true"#);
+        assert!(!aisle.faces().any(|(_, color)| same(color, paint)));
+        assert!(aisle.faces().any(|(_, color)| same(color, rgb(ASPHALT))));
+        let route = made_up_with(
+            r#""roads":[{"kind":0,"width":6,"points":[[10,75],[110,75]],"lanes":2,"parking":true}],"#,
+        );
+        assert_eq!(
+            way_bank(&route.ways[0], route.climate),
+            way_color(&route.ways[0])
+        );
     }
 
     #[test]

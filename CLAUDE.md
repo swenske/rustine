@@ -220,7 +220,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   where it draws one (the many it marks with a square of 25 m² are let
   go), one both have kept once; a road of the data that runs mostly in
   one is its aisle (`Way::parking`: no street, drawn as its asphalt, with
-  nothing beside it). Where the route runs on a greenway, a cycle
+  nothing beside it, no line down its middle, its bank paved where it
+  stands above the car park). Where the route runs on a greenway, a cycle
   path or a track no car takes (the BD TOPO's access and kind of way,
   OpenStreetMap's `highway` and `motor_vehicle`), 200 m at least, the file
   says so (`greenways`).
