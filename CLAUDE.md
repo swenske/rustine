@@ -256,7 +256,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `fine.rs`; a game that does not read it has the grid's): the cells
   cut in squares of 2.5 m (within 25 m) or 5 m, at the height of the
   LiDAR's ground (in Spain, where none is served, all in squares of 5 m
-  at the relief's: no bench beside a mountain road), moved near the road by as much as the route's road
+  at the relief's: no bench beside a mountain road), and so are those a
+  car park lies in, however far, in its finest squares: its ground as it
+  is paved, which cells of 10 m blur into a slope its aisles stand
+  above; moved near the road by as much as the route's road
   was against the LiDAR's (1.5 m at most, so that what lay level with
   the road still does); a node on a side shared with a cell not cut
   (water, not flown) is the grid's, the middle of one shared by a cell
@@ -1140,7 +1143,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   middle and graves in rows in those near the route. `car_park.rs` paves
   the car parks, their asphalt laid on the ground as paint is (under the
   paths and tracks that cross them), and near the route paints their
-  bays along their sides; nothing of the undergrowth grows in one.
+  bays on both sides of their aisles, square to them (as deep as the car
+  park leaves room for, 3.5 m at least), or along their sides where they
+  have none, never one across another; nothing of the undergrowth grows
+  in one.
   `lake.rs` is life on and by the water near the road (a body of water
   of 2000 m² at least): ducks and swans (not at sea), rowing boats, and on still
   water pedalos and windsurfers on a larger lake, going round rings that

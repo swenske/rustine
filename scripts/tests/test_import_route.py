@@ -125,6 +125,16 @@ class TheImporter(unittest.TestCase):
         self.assertTrue(all("street" not in w for w in aisles))
         self.assertTrue(any([-80.0, -136.0] in w["points"] for w in aisles))
         self.assertTrue(any(w["points"][0] == [-80.0, -110.0] for w in aisles))
+        # Its ground, as it is paved: in squares of 2.5 m, though it lies 120 m from the road, at the LiDAR's height.
+        grid, cut = self.route["grid"], fine_of(self.route)
+        under = [(i, j) for j in range(grid["nz"]) for i in range(grid["nx"])
+                 if under_a_car_park(self.route, i, j) and grid["z0"] + j * grid["cell"] < -100]
+        self.assertGreaterEqual(len(under), 6)
+        for i, j in under:
+            self.assertEqual(cut[j * grid["nx"] + i][0], 4, f"cell {i}, {j}")
+        ground = ground_of(self.route)
+        for x, z in ((-90.0, -138.0), (-80.0, -130.0), (-70.0, -122.0)):
+            self.assertAlmostEqual(ground(x, z), village.ground(x, z), delta=0.15, msg=f"({x}, {z})")
 
     def test_a_campsite_near_the_road_is_kept(self):
         [camp] = self.route["campsites"]
@@ -418,6 +428,10 @@ class TheImporter(unittest.TestCase):
         for number, (s, nodes) in cut.items():
             i, j = number % nx, number // nx
             middle = (grid["x0"] + (i + 0.5) * cell, grid["z0"] + (j + 0.5) * cell)
+            # Under a car park, squares of 2.5 m however far it is.
+            if under_a_car_park(route, i, j, touching=True):
+                self.assertEqual(s, 4, f"cell {i}, {j} under a car park")
+                continue
             d = off(line, *middle)
             # Squares of 2.5 m near the road, of 5 m further, none beyond fifty metres nor in water.
             if abs(d - 25.0) > 1.0: self.assertEqual(s, 4 if d < 25.0 else 2, f"cell {i}, {j}, {d:.0f} m from the road")
@@ -674,6 +688,16 @@ if __name__ == "__main__":
 def triangles(nw, ne, sw, se, tx, tz):
     """A square's height, on the two triangles it is drawn with (split from its north-west to its south-east)."""
     return nw + (ne - nw) * tx + (se - ne) * tz if tx >= tz else nw + (sw - nw) * tz + (se - sw) * tx
+
+
+def under_a_car_park(route, i, j, touching=False):
+    """Whether cell (i, j) of the route's grid has some of a car park's box in it (or on its sides, `touching`)."""
+    grid = route["grid"]
+    x0, z0, cell = grid["x0"] + i * grid["cell"], grid["z0"] + j * grid["cell"], grid["cell"]
+    below = (lambda a, b: a <= b) if touching else (lambda a, b: a < b)
+    return any(below(min(x for x, _ in p), x0 + cell) and below(x0, max(x for x, _ in p))
+               and below(min(z for _, z in p), z0 + cell) and below(z0, max(z for _, z in p))
+               for p in route.get("car_parks", []))
 
 
 def fine_of(route):

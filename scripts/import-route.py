@@ -3985,6 +3985,9 @@ if power and power_credit: sources = sources + [power_credit]
 # LiDAR saw it (no more than ROAD_MOVED), so that what lay level with the road still does. The nodes on a side
 # shared with a cell that is not cut (water, where the LiDAR has not flown, beyond FINE_FAR) are the grid's, the
 # middles of a side shared by a cell of 2.5 m and one of 5 m lie between its ends: the ground has no cracks. The
+# cells a car park lies in (as far from the road as car parks are kept) are cut as finely as the data say, at the
+# ground's height: the ground it is paved on as it is, where the grid's cells blur it into a slope its aisles, level
+# across, stand above. The
 # file says each node as how far it is from the grid's own ground there, as the game reads that (two triangles a
 # cell, split from its north-west to its south-east node, its heights to the decimetre). The game keeps the ground
 # under the road and its strips (`fine.rs` of crates/world).
@@ -4034,6 +4037,19 @@ def fine_ground():
         s = near if d <= FINE_NEAR else per // 2
         if all(seen(i * per + a * (per // s), j * per + b * (per // s)) is not None for a in range(s + 1) for b in range(s + 1)):
             steps[j * NX + i] = s
+    # The cells a car park lies in: each that holds a point of its outline (every metre) or whose middle or corners
+    # lie in it.
+    for ring in car_parks:
+        cells = {(int((x - X0) // CELL), int((z - Z0) // CELL)) for x, z in densify(ring, 1.0)}
+        xs, zs = [x for x, _ in ring], [z for _, z in ring]
+        for j in range(max(int((min(zs) - Z0) // CELL), 0), min(int((max(zs) - Z0) // CELL), NZ - 1) + 1):
+            for i in range(max(int((min(xs) - X0) // CELL), 0), min(int((max(xs) - X0) // CELL), NX - 1) + 1):
+                if any(inside([ring], X0 + (i + a) * CELL, Z0 + (j + b) * CELL) for a, b in ((0.5, 0.5), (0, 0), (1, 0), (0, 1), (1, 1))):
+                    cells.add((i, j))
+        for i, j in sorted(cells):
+            if not (0 <= i < NX and 0 <= j < NZ) or cover[j * NX + i] == WATER or steps.get(j * NX + i) == near: continue
+            if all(seen(i * per + a * (per // near), j * per + b * (per // near)) is not None for a in range(near + 1) for b in range(near + 1)):
+                steps[j * NX + i] = near
     lattice = {}
     def at(I, J):
         if (I, J) in lattice: return lattice[(I, J)]

@@ -1,3 +1,3 @@
-🗺️ Car parks by the road are paved with their bays painted (from OpenStreetMap and the BD TOPO), and their aisles are no longer streets with pavements.
+🗺️ Car parks by the road are paved, lie on their real ground, and have their bays painted on both sides of their aisles (from OpenStreetMap and the BD TOPO), and those aisles are no longer streets with pavements.
 🗺️ Cemeteries keep their walls along the tracks, their gate is in the middle of the side along the road, and on a slope their wall holds the ground up.
 🔧 Fixed thanks to the problems reported from the photo mode: side roads at the wrong level, stepped or bumpy, bits of road in the grass, street lamps on the road, low houses half underground on slopes, missing pavement at junctions in bends; and up to 30 route problems can now be reported an hour.

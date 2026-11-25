@@ -1,3 +1,3 @@
-🗺️ Parkplätze an der Straße sind asphaltiert und haben aufgemalte Stellplätze (nach OpenStreetMap und der BD TOPO), und ihre Fahrgassen sind keine Straßen mit Gehwegen mehr.
+🗺️ Parkplätze an der Straße sind asphaltiert, liegen auf ihrem echten Boden und haben aufgemalte Stellplätze zu beiden Seiten ihrer Fahrgassen (nach OpenStreetMap und der BD TOPO), und diese Fahrgassen sind keine Straßen mit Gehwegen mehr.
 🗺️ Friedhöfe behalten ihre Mauern an den Wegen, ihr Tor liegt in der Mitte der Seite zur Straße, und am Hang hält ihre Mauer die Erde.
 🔧 Behoben dank der im Fotomodus gemeldeten Probleme: Nebenstraßen auf falscher Höhe, stufig oder holprig, Straßenstücke im Gras, Laternen auf der Fahrbahn, halb eingegrabene niedrige Häuser am Hang, fehlende Gehwege an Kreuzungen in Kurven; und bis zu 30 Streckenprobleme pro Stunde lassen sich jetzt melden.
