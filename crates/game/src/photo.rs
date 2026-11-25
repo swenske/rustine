@@ -115,6 +115,9 @@ pub enum Ask {
     Lens(i32),
     /// The pivot moved so far right, ahead and up, metres.
     Slide(f32, f32, f32),
+    /// The camera at this place of the world, looking at that one: where
+    /// a report's was (its `Place`'s `eye` and `target`).
+    View(Vec3, Vec3),
 }
 
 /// How the rider is in the picture: as it was when the photo mode began
@@ -356,6 +359,10 @@ impl Photo {
             Ask::Zoom(notches) => self.zoom(notches),
             Ask::Lens(by) => self.lens(by),
             Ask::Slide(right, ahead, up) => self.slide(right, ahead, up),
+            Ask::View(eye, target) => {
+                self.pivot = target;
+                (self.yaw, self.pitch, self.distance) = bearing(eye - target);
+            }
             other => return Some(other),
         }
         None
@@ -499,7 +506,8 @@ pub fn file_name(route: &str, unix: i64) -> String {
 }
 
 /// What `--photo` asks, in order (`;` between): `turn=across,down`,
-/// `zoom=notches`, `slide=right,ahead,up`, `focal=mm`, `aperture=f` or
+/// `zoom=notches`, `slide=right,ahead,up`, `view=x,y,z,x,y,z` (the camera
+/// there, looking at there: a report's `eye` and `target`), `focal=mm`, `aperture=f` or
 /// `none`, `focus=m` or `auto`, `exposure=ev`, `size=times` or `web`, `hour=h`,
 /// `weather=fine|hazy|overcast|fog|rain|snow`,
 /// `season=spring|summer|autumn|winter`,
@@ -542,6 +550,10 @@ pub fn script(text: &str) -> Result<Vec<Ask>, String> {
             "slide" => match numbers(value)?[..] {
                 [right, ahead, up] => Ask::Slide(right, ahead, up),
                 _ => return Err(format!("slide=right,ahead,up: {item}")),
+            },
+            "view" => match numbers(value)?[..] {
+                [ex, ey, ez, tx, ty, tz] => Ask::View(Vec3::new(ex, ey, ez), Vec3::new(tx, ty, tz)),
+                _ => return Err(format!("view=eye x,y,z,target x,y,z: {item}")),
             },
             "focal" => Ask::Focal(nearest_focal(one(value)?)),
             "aperture" if value == "none" => Ask::Aperture(None),
@@ -909,6 +921,17 @@ mod tests {
         assert!(script("posture=lying").is_err());
         assert_eq!(script("face=-45").unwrap(), [Ask::Face(-45.0)]);
         assert!(script("turn=1").is_err());
+        // A report's view, again.
+        let (eye, target) = (
+            Vec3::new(809.76, 11.92, -1074.64),
+            Vec3::new(814.89, 10.49, -1077.94),
+        );
+        let view = script("view=809.76,11.92,-1074.64,814.89,10.49,-1077.94").unwrap();
+        assert_eq!(view, [Ask::View(eye, target)]);
+        assert_eq!(photo.ask(view[0].clone()), None);
+        assert_eq!(photo.pivot, target);
+        assert!(photo.eye().distance(eye) < 1e-3);
+        assert!(script("view=1,2,3").is_err());
     }
 
     #[test]
