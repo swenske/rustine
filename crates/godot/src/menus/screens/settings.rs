@@ -520,6 +520,15 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 Change::WorldVolume,
             ));
             muted(b, t("sound.world_hint"));
+            title(b, t("sound.cues"));
+            b.add_child(&percent(
+                sound.cues_pct,
+                sound.on,
+                actions,
+                "cues_volume",
+                Change::CuesVolume,
+            ));
+            muted(b, t("sound.cues_hint"));
         }
         Tab::Privacy => {
             muted(b, &tr!("privacy.intro", instance = m.server_name()));

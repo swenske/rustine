@@ -59,6 +59,10 @@ impl<'a> Reader<'a> {
         self.take::<3>()
             .map(|[a, b, c]| u32::from_le_bytes([a, b, c, 0]))
     }
+
+    pub(crate) fn u32(&mut self) -> Option<u32> {
+        self.take().map(u32::from_le_bytes)
+    }
 }
 
 /// What kind of device an advertisement belongs to, as far as Rustine cares.

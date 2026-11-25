@@ -20,6 +20,7 @@ mod rider_profile;
 mod rides;
 mod routes;
 mod settings;
+mod training;
 mod update;
 
 use godot::builtin::Vector2;
@@ -54,6 +55,8 @@ pub struct Context<'a> {
     /// The server's routes being fetched: how many are done, of how many.
     pub fetching: Option<(usize, usize)>,
     pub demo: bool,
+    /// A session may be ridden in ERG (`trainer::erg_offered`).
+    pub erg_offered: bool,
     /// The previous run ended in a panic.
     pub crashed: bool,
     /// Rides this computer still holds for the server.
@@ -302,6 +305,32 @@ impl Context<'_> {
         if m.screen == Screen::Menu {
             s += &format!("|{:?}", m.stats);
         }
+        if matches!(m.screen, Screen::Training | Screen::SessionDone) {
+            let p = &m.training;
+            s += &format!("|{}|{}", self.erg_offered, p.erg(self.erg_offered));
+            s += &format!(
+                "|{:?}|{:?}",
+                p.own.iter().map(|own| &own.path).collect::<Vec<_>>(),
+                p.own_picked
+            );
+            s += &format!(
+                "|{:?}|{}|{}|{}|{:?}",
+                p.plan,
+                p.days,
+                p.reminder_hour.is_some(),
+                m.takes_training(),
+                self.config.training
+            );
+            s += &format!(
+                "|{}|{}|{:?}|{}|{}|{:?}",
+                p.picked,
+                p.ftp_w.is_none(),
+                p.road,
+                p.done.is_some(),
+                p.kept,
+                self.config.zones
+            );
+        }
         if m.screen == Screen::Achievements {
             let a = &m.achievements;
             s += &format!("|{:?}|{}", a.mine, a.failed);
@@ -362,7 +391,7 @@ impl Context<'_> {
     fn in_shell(&self) -> bool {
         let m = self.menus;
         match m.screen {
-            Screen::Routes => true,
+            Screen::Routes | Screen::Training | Screen::SessionDone => true,
             Screen::Menu
             | Screen::Rides
             | Screen::People
@@ -741,6 +770,8 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
             Screen::Profile => rider_profile::profile(context, actions),
             Screen::Fitness => fitness::fitness(context, actions),
             Screen::Achievements => achievements::achievements(context, actions),
+            Screen::Training => training::training(context, actions),
+            Screen::SessionDone => training::done(context, actions),
             _ => settings::settings_shell(context, actions),
         };
         bar::fill(&mut shell, context, actions);

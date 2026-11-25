@@ -45,18 +45,25 @@ pub fn wind(seed: u32) -> Vec3 {
     Vec3::new(towards.cos(), 0.0, towards.sin()) * strength
 }
 
-/// The chimneys that smoke, of `tops`, nearest to `from` first: `PLUMES`
-/// of them at most, within `PLUMES_WITHIN_M`; none when no fire is lit.
-pub fn plumes(tops: &[Vec3], from: Vec3, hour: f32, season: Season) -> Vec<Vec3> {
-    if !smoking(hour) {
-        return Vec::new();
+/// A volcano's fumaroles smoke day and night, seen from further off:
+/// so many of them at once, within so far.
+pub const VENTS: usize = 4;
+pub const VENTS_WITHIN_M: f32 = 1500.0;
+
+/// What smokes nearest to `from`: a volcano's `vents` first ([`VENTS`] at
+/// most, within [`VENTS_WITHIN_M`]), then the chimneys of `tops` whose
+/// fire is lit, `PLUMES` in all, within `PLUMES_WITHIN_M`.
+pub fn plumes(tops: &[Vec3], vents: &[Vec3], from: Vec3, hour: f32, season: Season) -> Vec<Vec3> {
+    let mut smoke = crate::night::nearest(vents.iter().copied(), from, VENTS_WITHIN_M, VENTS);
+    if smoking(hour) {
+        smoke.extend(crate::night::nearest(
+            tops.iter().copied().filter(|top| lit(season, *top)),
+            from,
+            PLUMES_WITHIN_M,
+            PLUMES - smoke.len(),
+        ));
     }
-    crate::night::nearest(
-        tops.iter().copied().filter(|top| lit(season, *top)),
-        from,
-        PLUMES_WITHIN_M,
-        PLUMES,
-    )
+    smoke
 }
 
 #[cfg(test)]
@@ -70,19 +77,19 @@ mod tests {
             .collect();
         let near = Vec3::new(120.0, 0.0, 100.0);
         for hour in [6.0, 8.5, 18.0, 23.0, 2.0] {
-            assert_eq!(plumes(&tops, near, hour, Season::Winter).len(), PLUMES);
-            assert!(plumes(&tops, near, hour, Season::Summer).is_empty());
+            assert_eq!(plumes(&tops, &[], near, hour, Season::Winter).len(), PLUMES);
+            assert!(plumes(&tops, &[], near, hour, Season::Summer).is_empty());
         }
         for hour in [10.0, 13.0, 16.5] {
-            assert!(plumes(&tops, near, hour, Season::Winter).is_empty());
+            assert!(plumes(&tops, &[], near, hour, Season::Winter).is_empty());
         }
         // More in winter than in autumn, the same houses at every ride.
         let count = |season| tops.iter().filter(|top| lit(season, **top)).count();
         assert!(count(Season::Winter) > count(Season::Autumn));
         assert!(count(Season::Autumn) > 100);
         assert_eq!(
-            plumes(&tops, near, 7.0, Season::Autumn),
-            plumes(&tops, near, 7.0, Season::Autumn)
+            plumes(&tops, &[], near, 7.0, Season::Autumn),
+            plumes(&tops, &[], near, 7.0, Season::Autumn)
         );
     }
 
@@ -93,5 +100,25 @@ mod tests {
             assert_eq!(w.y, 0.0);
             assert!((0.5..2.5).contains(&w.length()));
         }
+    }
+
+    #[test]
+    fn a_volcano_s_vents_smoke_day_and_night_from_further_off() {
+        let vents = [Vec3::new(900.0, 40.0, 0.0), Vec3::new(2000.0, 40.0, 0.0)];
+        let tops = [Vec3::new(30.0, 8.0, 0.0)];
+        let from = Vec3::ZERO;
+        for hour in [3.0, 12.0, 21.0] {
+            let smoke = plumes(&tops, &vents, from, hour, Season::Summer);
+            assert_eq!(smoke, vec![vents[0]]);
+        }
+        // With a chimney's fire lit, both.
+        let lit_top = (0..200)
+            .map(|k| Vec3::new(20.0 + k as f32, 8.0, 0.0))
+            .find(|top| lit(Season::Winter, *top))
+            .unwrap();
+        assert_eq!(
+            plumes(&[lit_top], &vents, from, 22.0, Season::Winter).len(),
+            2
+        );
     }
 }

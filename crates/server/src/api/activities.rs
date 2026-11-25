@@ -9,6 +9,10 @@
 //! are sealed again by the game once its vault is open (`reseal`), when
 //! the server no longer needs them as they are.
 //!
+//! A ride that followed a session (`rustine_workout`) has it judged again
+//! here on its samples, as the game judged it (`SessionResult::judge`):
+//! its score is the server's, never the game's.
+//!
 //! A rider's rides are their own: nobody else, administrators included,
 //! reads them here, and somebody else's ride is not found. The followers
 //! they accepted see what each adds up to, and nothing more
@@ -28,7 +32,7 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, MAX_CLIMBS, MAX_SAMPLES, MAX_SEALED_CHARS,
-    NewActivity, Resealed, Samples, Source, Souvenir, fit, lap_trace_fits, valid_id,
+    NewActivity, Resealed, Samples, SessionResult, Source, Souvenir, fit, lap_trace_fits, valid_id,
 };
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::route_room;
@@ -411,21 +415,32 @@ pub async fn create(
     // Adding up and compressing a long ride takes a moment: not on a
     // thread that serves others, and not while holding the database.
     let is_sealed = sealed.is_some();
-    let (ride, totals, lapped, bests, data, digest) = tokio::task::spawn_blocking(move || {
-        let totals = ride.samples.totals();
-        let lapped = lapped(&ride);
-        let bests = ride.samples.bests(ride.source);
-        let digest = ride.samples.digest();
-        // As they came: kept, or for Strava only when sealed.
-        let data = if !is_sealed || goes_on {
-            Some(compress(&ride.samples)?)
-        } else {
-            None
-        };
-        anyhow::Ok((ride, totals, lapped, bests, data, digest))
-    })
-    .await
-    .map_err(anyhow::Error::from)??;
+    let (ride, totals, lapped, bests, data, digest, judged) =
+        tokio::task::spawn_blocking(move || {
+            let totals = ride.samples.totals();
+            let lapped = lapped(&ride);
+            let bests = ride.samples.bests(ride.source);
+            let digest = ride.samples.digest();
+            // The session it followed, judged again; one that is not to be
+            // judged is let go, the ride kept.
+            let judged = ride.workout.as_ref().and_then(|run| {
+                let (result, score) = SessionResult::judge(run, &ride.samples)?;
+                Some(db::Judged {
+                    run: run.clone(),
+                    result,
+                    score,
+                })
+            });
+            // As they came: kept, or for Strava only when sealed.
+            let data = if !is_sealed || goes_on {
+                Some(compress(&ride.samples)?)
+            } else {
+                None
+            };
+            anyhow::Ok((ride, totals, lapped, bests, data, digest, judged))
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
     let stored = match (&sealed, &data) {
         (Some(envelope), _) => db::Stored::Sealed {
             envelope,
@@ -447,6 +462,18 @@ pub async fn create(
         _ => None,
     };
     let mut kept = db::keep_activity(&conn, auth.user.id, &ride, &totals, &lapped, &bests, stored)?;
+    if let Some(judged) = &judged {
+        db::keep_session(&conn, kept.id, judged)?;
+        kept.session = Some(judged.result.clone());
+        // The next session of the rider's plan, ridden enough.
+        crate::training::ride_kept(
+            &conn,
+            auth.user.id,
+            kept.id,
+            ride.started_at,
+            &judged.result,
+        )?;
+    }
     if let (Some(before), Some(room), Some(route)) = (held, &lapped.room, ride.route.as_deref()) {
         let after = db::leaders(&conn, room, db::now())?;
         for lost in firsts_taken(before, after, auth.user.id) {

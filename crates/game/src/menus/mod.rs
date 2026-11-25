@@ -23,6 +23,7 @@ pub mod routes;
 pub mod sealed;
 pub mod settings;
 pub mod tabs;
+pub mod training;
 pub mod update;
 
 use std::sync::atomic::Ordering;
@@ -93,6 +94,10 @@ pub enum Screen {
     /// Where to ride: the velodrome, or one of this computer's routes,
     /// country by country.
     Routes,
+    /// The sessions to ride (`training.rs`).
+    Training,
+    /// What a session ridden came to.
+    SessionDone,
     /// The rider's rides, the latest first.
     Rides,
     /// The riders of the server: who the player follows, who follows
@@ -217,6 +222,9 @@ pub enum Reply {
     /// are now.
     FitnessSaved(Result<(UserInfo, rustine_net::fitness::Fitness), ApiError>),
     Achievements(Result<rustine_net::achievements::Mine, ApiError>),
+    /// The training plan the rider follows (`training.rs`); `true` where
+    /// the player changed it.
+    Training(Result<rustine_net::training::Training, ApiError>, bool),
     RiderAchievements(String, Result<rustine_net::achievements::Shown, ApiError>),
     /// An offer said no to went, or not.
     Declined(Result<(), ApiError>),
@@ -312,6 +320,8 @@ pub struct Menus {
     pub fitness: fitness::Page,
     /// What the rider achieves, as far as the server said.
     pub achievements: achievements::Page,
+    /// The Training tab, and what the last session came to.
+    pub training: training::Training,
     /// What all the server's members rode, once asked for (`want_stats`).
     pub stats: Option<rustine_net::api::ServerStats>,
     stats_asked: bool,
@@ -812,8 +822,10 @@ impl Menus {
             self.achievements.asked = false;
             if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
                 self.fetch_rides(token.clone());
-                // What the ride says of the rider, offered.
-                self.fetch_fitness(token, true);
+                // What the ride says of the rider, offered; and where
+                // their plan stands.
+                self.fetch_fitness(token.clone(), true);
+                self.fetch_training(token);
             }
         }
     }
@@ -839,8 +851,10 @@ impl Menus {
         if self.takes_telemetry() {
             self.fetch_consent(token.clone());
         }
-        // The FTP and the heart the HUD's zones are made of.
+        // The FTP and the heart the HUD's zones are made of, and the
+        // plan the rider follows.
         self.fetch_fitness(token.clone(), false);
+        self.fetch_training(token.clone());
     }
 
     /// On with the server that answered: its first account, the session
@@ -1178,6 +1192,7 @@ impl Menus {
             Reply::Fitness(answer, after_ride) => self.fitness_came(answer, after_ride, config),
             Reply::FitnessSaved(answer) => self.fitness_saved(answer, config),
             Reply::Achievements(answer) => self.achievements_came(answer),
+            Reply::Training(answer, changed) => self.training_came(answer, changed, config),
             Reply::RiderAchievements(username, answer) => {
                 self.rider_achievements_came(username, answer)
             }
@@ -1344,6 +1359,33 @@ impl Menus {
                 self.tried_from = Some(Screen::Connect);
                 self.screen = Screen::Routes;
             }
+            "training" | "session-done" | "training-plan" => {
+                // Léa, whose FTP is known, a session picked; and one
+                // ridden, nearly as asked.
+                *found = preview_routes();
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"training":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.pick_session("seiler_4x8");
+                self.screen = Screen::Training;
+                // The plan she follows (the shell keeps it as the
+                // account would, `training::preview`).
+                if screen == "training-plan" {
+                    self.training.plan = Some("threshold");
+                    self.training.days = training::FIRST_DAYS;
+                    self.training.reminder_hour = Some(training::FIRST_REMINDER_HOUR);
+                }
+                if screen == "session-done" {
+                    let done = crate::session::preview();
+                    self.session_done(done, true);
+                }
+            }
             "video" | "trainer" | "sound" => {
                 // As from the foot of the first screen: no account.
                 self.settings.tab = match screen {
@@ -1473,6 +1515,7 @@ impl Menus {
                         ftp_w: 251,
                         mean_w: 264,
                         real: true,
+                        ramp: false,
                     });
                 }
                 if screen != "fitness" {

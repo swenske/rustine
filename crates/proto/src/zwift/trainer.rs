@@ -12,7 +12,8 @@
 //! - Then each message is one type byte and a protobuf payload. The app
 //!   writes a `HubCommand` ([`COMMAND`]): a simulated road ([`simulation`])
 //!   or a virtual gear with the weights the trainer's physics use
-//!   ([`physical`]). The trainer works the resistance out by itself, from
+//!   ([`physical`]), or a power to hold, ERG ([`power_target`]: its field
+//!   3 in virtual-cog's `zwift.proto`, not yet tried on a trainer). The trainer works the resistance out by itself, from
 //!   the cadence and the ratio of the bike's real gear, which it measures:
 //!   a single cog behind the bike is enough for 24 gears.
 //! - The trainer notifies its `HubRidingData` ([`RIDING_DATA`]) about once
@@ -96,6 +97,14 @@ pub fn physical(gear_ratio: f32, bike_kg: f32, rider_kg: f32) -> Vec<u8> {
             .varint(4, scaled(bike_kg, 100.0))
             .varint(5, scaled(rider_kg, 100.0)),
     )
+}
+
+/// A power to hold whatever the cadence (ERG), watts: `HubCommand`'s
+/// field 3, `PowerTarget`.
+pub fn power_target(watts: u32) -> Vec<u8> {
+    let mut out = vec![COMMAND];
+    out.extend(Writer::new().varint(3, u64::from(watts)).into_bytes());
+    out
 }
 
 /// Asks the trainer the gear ratio it is using.
@@ -235,6 +244,14 @@ mod tests {
             hex(&physical(gear_ratio(21), 8.0, 75.0)),
             "04 2a 0a 10 d8 e2 02 20 a0 06 28 cc 3a"
         );
+    }
+
+    #[test]
+    fn a_power_to_hold() {
+        // Field 3, a varint: 150 is 96 01, 250 is fa 01.
+        assert_eq!(hex(&power_target(150)), "04 18 96 01");
+        assert_eq!(hex(&power_target(250)), "04 18 fa 01");
+        assert_eq!(hex(&power_target(100)), "04 18 64");
     }
 
     #[test]

@@ -2,7 +2,10 @@
 //! game uses, to try it on the bike. Its resistance follows the grade
 //! asked for, from the Ride's pad (up and down a percent, Y flat) or
 //! typed in; on a trainer that speaks Zwift's protocol, the Ride's
-//! shifters (or `+` and `-`) shift its 24 virtual gears.
+//! shifters (or `+` and `-`) shift its 24 virtual gears. Or it holds a
+//! power asked for (ERG: `--power`, or `p 180` typed; the pad then ten
+//! watts more or less), once the legs turn and for as long as they do
+//! (`erg::Guard`); `g` or `f` goes back to a grade.
 //!
 //! This command writes to the trainer: that is what it is asked for.
 //! Quitting (`q`, or Ctrl-C) hands it back: FTMS is reset, and the
@@ -14,7 +17,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
-use rustine_hub::control::{Protocol, Wish};
+use rustine_hub::control::{MAX_POWER_W, Protocol, Wish};
+use rustine_hub::erg::{DROP_RPM, ENGAGE_RPM, Guard, Hold, RESUME_RPM};
 use rustine_hub::feed::{self, Event, Feed};
 use rustine_proto::zwift::trainer::{GEAR_RATIOS, gear_ratio};
 use rustine_proto::zwift::{self, RideButton, Shifter};
@@ -31,13 +35,29 @@ pub struct Options {
     pub gear: usize,
     pub rider_kg: f32,
     pub bike_kg: f32,
+    /// A power to hold from the start (ERG), watts.
+    pub power_w: Option<u16>,
 }
 
 /// What can be typed, a line at a time.
-const HELP: &str = "+ / - : harder / easier gear   g 4.5 : a 4.5 % grade   f : flat   q : quit";
+const HELP: &str = "+ / - : harder / easier gear   g 4.5 : a 4.5 % grade   f : flat   p 180 : hold 180 W (ERG)   q : quit";
 /// And what the Ride does.
-const RIDE_HELP: &str =
-    "On the Ride: shifters for the gears, pad up / down for a percent more or less, Y for flat";
+const RIDE_HELP: &str = "On the Ride: shifters for the gears, pad up / down for a percent more or less (in ERG, 10 W), Y for flat";
+/// A rise of the power bigger than this comes in over three seconds.
+const RAMP_OVER_W: u16 = 50;
+/// What the pad adds to the power held, watts.
+const PAD_W: i32 = 10;
+
+/// The power asked with the Ride's buttons newly pressed (`new`), from
+/// `watts`: none (the road) for Y.
+fn powered(watts: u16, new: u32) -> Option<u16> {
+    let pressed = |b: RideButton| new & (1 << b as u32) != 0;
+    if pressed(RideButton::Y) {
+        return None;
+    }
+    let by = PAD_W * (i32::from(pressed(RideButton::Up)) - i32::from(pressed(RideButton::Down)));
+    Some((i32::from(watts) + by).clamp(0, i32::from(MAX_POWER_W)) as u16)
+}
 
 /// The grade asked for with the Ride's buttons newly pressed (`new`, bits
 /// of `RideState::pressed`), from `grade`.
@@ -89,7 +109,12 @@ pub async fn run(options: Options) -> Result<()> {
         rider_kg: options.rider_kg,
         bike_kg: options.bike_kg,
         ftms_only: options.ftms,
+        power_w: None,
     };
+    // The power asked (ERG), and what keeps the legs from stalling.
+    let mut erg = options.power_w.map(|w| w.min(MAX_POWER_W));
+    let mut guard = Guard::new(RAMP_OVER_W);
+    let mut held = Hold::Road { stalled: false };
     let mut gear = options.gear.clamp(1, GEAR_RATIOS.len());
     feed.wish(wish);
     eprintln!("Looking for the trainer and the controllers… (pedal to wake the trainer)");
@@ -99,7 +124,7 @@ pub async fn run(options: Options) -> Result<()> {
     let lines = typed();
     let mut names: HashMap<String, String> = HashMap::new();
     let mut trainers: HashSet<String> = HashSet::new();
-    let mut held: HashMap<String, u32> = HashMap::new();
+    let mut pressed_by: HashMap<String, u32> = HashMap::new();
     let mut shifter = Shifter::default();
     let mut was_held = 0u32;
     let mut protocol: Option<Protocol> = None;
@@ -130,7 +155,7 @@ pub async fn run(options: Options) -> Result<()> {
                 }
                 Event::Disconnected { device } => {
                     eprintln!("✗ {} disconnected", device.name);
-                    held.remove(&device.address.to_string());
+                    pressed_by.remove(&device.address.to_string());
                     rec.record(
                         "disconnected",
                         json!({ "addr": device.address.to_string() }),
@@ -162,16 +187,30 @@ pub async fn run(options: Options) -> Result<()> {
                     cadence = d.cadence_rpm.or(cadence);
                 }
                 Event::Ride { from, state } => {
-                    held.insert(from.to_string(), state.pressed);
-                    let pressed = held.values().fold(0, |all, p| all | p);
+                    pressed_by.insert(from.to_string(), state.pressed);
+                    let pressed = pressed_by.values().fold(0, |all, p| all | p);
                     shift += shifter.shift(pressed);
                     // The left controller relays the right one: a press is
                     // counted once.
-                    let grade = graded(wish.grade_pct, pressed & !was_held);
+                    let new = pressed & !was_held;
                     was_held = pressed;
-                    if grade != wish.grade_pct {
-                        wish.grade_pct = grade;
-                        regraded = true;
+                    match erg {
+                        // In ERG, the pad moves the power; Y, the road.
+                        Some(watts) => {
+                            let now = powered(watts, new);
+                            if now != erg {
+                                erg = now;
+                                wish.grade_pct = if now.is_none() { 0.0 } else { wish.grade_pct };
+                                regraded = true;
+                            }
+                        }
+                        None => {
+                            let grade = graded(wish.grade_pct, new);
+                            if grade != wish.grade_pct {
+                                wish.grade_pct = grade;
+                                regraded = true;
+                            }
+                        }
                     }
                 }
                 Event::Raw {
@@ -206,6 +245,12 @@ pub async fn run(options: Options) -> Result<()> {
                         eprintln!("  {} · firmware {firmware}", device.name);
                     }
                 }
+                Event::HoldsPower { device, range } => {
+                    let within = range.map_or(String::new(), |r| {
+                        format!(", {} to {} W by {} W", r.min_w, r.max_w, r.step_w)
+                    });
+                    eprintln!("  {} holds a power asked (ERG){within}", device.name);
+                }
                 Event::HeartRate { .. } | Event::Silent { .. } | Event::Adapter(_) => {}
             }
         }
@@ -214,9 +259,19 @@ pub async fn run(options: Options) -> Result<()> {
             match line.split_whitespace().collect::<Vec<_>>().as_slice() {
                 ["+"] => shift += 1,
                 ["-"] => shift -= 1,
-                ["f"] => wish.grade_pct = 0.0,
+                ["f"] => {
+                    erg = None;
+                    wish.grade_pct = 0.0;
+                }
                 ["g", grade] => match grade.replace(',', ".").parse::<f32>() {
-                    Ok(g) => wish.grade_pct = g.clamp(MIN_GRADE, MAX_GRADE),
+                    Ok(g) => {
+                        erg = None;
+                        wish.grade_pct = g.clamp(MIN_GRADE, MAX_GRADE);
+                    }
+                    Err(_) => eprintln!("{HELP}"),
+                },
+                ["p", watts] => match watts.parse::<u16>() {
+                    Ok(w) => erg = Some(w.min(MAX_POWER_W)),
                     Err(_) => eprintln!("{HELP}"),
                 },
                 ["q"] | ["quit"] => break 'ride,
@@ -230,6 +285,25 @@ pub async fn run(options: Options) -> Result<()> {
                 .clamp(1, GEAR_RATIOS.len());
             wish.gear_ratio = gear_ratio(gear);
         }
+        // What the guard lets the trainer be asked.
+        let now_held = guard.hold(erg, cadence, start.elapsed().as_secs_f64());
+        match (held, now_held) {
+            (Hold::Power(_), Hold::Road { stalled: true }) => eprintln!(
+                "! the legs slowed under {DROP_RPM:.0} rpm: the power is let go, the road is flat until {RESUME_RPM:.0} rpm"
+            ),
+            (Hold::Road { stalled: true }, Hold::Power(_)) => {
+                eprintln!("✓ the legs turn again: the power comes back gently")
+            }
+            _ => {}
+        }
+        if std::mem::discriminant(&held) != std::mem::discriminant(&now_held) {
+            regraded = true;
+        }
+        held = now_held;
+        wish.power_w = match held {
+            Hold::Power(w) => Some(w),
+            Hold::Road { .. } => None,
+        };
         feed.wish(wish);
         if shown.elapsed() >= Duration::from_secs(1) || shift != 0 || regraded {
             shown = Instant::now();
@@ -242,9 +316,19 @@ pub async fn run(options: Options) -> Result<()> {
                 Some(Protocol::Ftms) => "no gears (FTMS)".to_string(),
                 None => "not driven".to_string(),
             };
+            let asked = match (erg, held) {
+                (None, _) => format!("grade {:+.1} %", wish.grade_pct),
+                (Some(w), Hold::Power(now)) if now == w => format!("ERG {w} W"),
+                (Some(w), Hold::Power(now)) => format!("ERG {w} W (now {now} W, coming in)"),
+                (Some(w), Hold::Road { stalled: false }) => {
+                    format!("ERG {w} W once the legs turn at {ENGAGE_RPM:.0} rpm (flat meanwhile)")
+                }
+                (Some(w), Hold::Road { stalled: true }) => {
+                    format!("ERG {w} W let go: flat until {RESUME_RPM:.0} rpm")
+                }
+            };
             println!(
-                "{gears} · grade {:+.1} % · {} W · {} rpm",
-                wish.grade_pct,
+                "{gears} · {asked} · {} W · {} rpm",
                 power.map_or("–".to_string(), |p| p.to_string()),
                 cadence.map_or("–".to_string(), |c| format!("{c:.0}"))
             );
@@ -264,6 +348,16 @@ mod tests {
 
     fn bit(b: RideButton) -> u32 {
         1 << b as u32
+    }
+
+    #[test]
+    fn in_erg_the_pad_asks_ten_watts_more_or_less_and_y_the_road() {
+        assert_eq!(powered(180, bit(RideButton::Up)), Some(190));
+        assert_eq!(powered(180, bit(RideButton::Down)), Some(170));
+        assert_eq!(powered(180, bit(RideButton::Y)), None);
+        assert_eq!(powered(180, 0), Some(180));
+        assert_eq!(powered(5, bit(RideButton::Down)), Some(0));
+        assert_eq!(powered(MAX_POWER_W, bit(RideButton::Up)), Some(MAX_POWER_W));
     }
 
     #[test]

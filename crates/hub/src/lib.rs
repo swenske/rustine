@@ -4,4 +4,5 @@
 
 pub mod ble;
 pub mod control;
+pub mod erg;
 pub mod feed;

@@ -512,6 +512,7 @@ mod tests {
             ftp_w: 266,
             mean_w: 280,
             real: true,
+            ramp: false,
         };
         m.test_done(outcome);
         assert_eq!(m.fitness.tested, Some(outcome));
@@ -528,6 +529,7 @@ mod tests {
         // Power made up says nothing.
         m.test_done(crate::ftp_test::Outcome {
             real: false,
+            ramp: false,
             ..outcome
         });
         assert_eq!(m.fitness.tested, None);

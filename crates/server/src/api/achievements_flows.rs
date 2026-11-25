@@ -15,6 +15,7 @@ fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
     let seconds = 10_800u32;
     let count = seconds as usize;
     NewActivity {
+        workout: None,
         souvenirs: Vec::new(),
         climbs: Vec::new(),
         sealed: None,
@@ -261,5 +262,55 @@ async fn the_laps_of_the_velodrome_are_counted_from_its_rides() {
     let laps = mine.progress.iter().find(|p| p.key == Key::TrackLaps);
     assert_eq!(laps.map(|p| p.value), Some(112.0));
     let got = mine.got.iter().find(|g| g.key == Key::TrackLaps);
+    assert_eq!(got.map(|g| g.tier), Some(1));
+}
+
+#[tokio::test]
+async fn listenbourg_s_own_roads_ridden_whole_are_counted() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let roads = rustine_world::corridor::roads();
+    // A road of Listenbourg's, so many metres of it ridden.
+    let ride = |id: u32, (name, length): (&str, f32), ridden_m: u32| {
+        let seconds = ridden_m / 8 + 2;
+        let count = seconds as usize;
+        NewActivity {
+            title: name.to_string(),
+            route: Some(name.to_string()),
+            country: Some(rustine_world::LISTENBOURG.to_string()),
+            route_length_m: Some(length.round() as u32),
+            samples: Samples {
+                distance_dm: (0..seconds).map(|k| (k * 80).min(ridden_m * 10)).collect(),
+                speed_cms: vec![800; count],
+                power_w: vec![230; count],
+                cadence_rpm: vec![88; count],
+                altitude_dm: Vec::new(),
+                ..Samples::default()
+            },
+            ..a_long_climb(id, crate::db::now() - 20_000 * i64::from(id))
+        }
+    };
+    // The Glutberg to its crater; the Grand Erg not to its end.
+    let glutberg = roads[2];
+    let erg = roads[1];
+    for activity in [
+        ride(1, glutberg, glutberg.1 as u32 + 20),
+        ride(2, erg, 10_000),
+    ] {
+        let (status, _) = server
+            .call(
+                "POST",
+                "/activities",
+                Some(&lea.token),
+                Some(serde_json::to_value(activity).unwrap()),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let mine = server.mine(&lea).await;
+    let roads_done = mine.progress.iter().find(|p| p.key == Key::Listenbourg);
+    assert_eq!(roads_done.map(|p| p.value), Some(1.0));
+    let got = mine.got.iter().find(|g| g.key == Key::Listenbourg);
     assert_eq!(got.map(|g| g.tier), Some(1));
 }

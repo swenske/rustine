@@ -247,6 +247,39 @@ pub fn bravos_line(shown: &Shown) -> Option<String> {
     })
 }
 
+/// The session a ride followed, as the server judged it: its name, its
+/// score and its stars, and how much of it the trainer held the power;
+/// none for a ride that followed none.
+pub fn session_lines(ride: &ActivitySummary) -> Option<(String, Option<String>)> {
+    let session = ride.session.as_ref()?;
+    let stars: String = (0..3)
+        .map(|k| {
+            if k < rustine_workout::run::stars(session.score) {
+                '★'
+            } else {
+                '☆'
+            }
+        })
+        .collect();
+    let line = if session.key.is_empty() {
+        tr!("activity.session_own", score = session.score, stars = stars)
+    } else {
+        tr!(
+            "activity.session",
+            name = crate::workouts::name(&session.key),
+            score = session.score,
+            stars = stars
+        )
+    };
+    let erg = (session.erg_pm > 0).then(|| {
+        tr!(
+            "session_done.erg",
+            pct = (u32::from(session.erg_pm) + 5) / 10
+        )
+    });
+    Some((line, erg))
+}
+
 /// The day and the time a ride started, and what its power came from.
 pub fn headline(ride: &ActivitySummary) -> String {
     let at = started(ride);
@@ -654,6 +687,7 @@ pub fn preview() -> Rides {
             strava: None,
             bravos: 0,
             sealed: false,
+            session: None,
         }
     };
     // Shorter ones, and one on the track: no hill there.
@@ -755,7 +789,42 @@ mod tests {
             strava: None,
             bravos: 0,
             sealed: false,
+            session: None,
         }
+    }
+
+    #[test]
+    fn a_ride_says_the_session_it_followed_as_the_server_judged_it() {
+        assert_eq!(session_lines(&ride()), None);
+        let judged = rustine_net::activity::SessionResult {
+            key: "seiler_4x8".to_string(),
+            ftp_w: 250,
+            score: 87,
+            power_pm: Some(880),
+            cadence_pm: None,
+            completion_pm: 1000,
+            erg_pm: 0,
+        };
+        let followed = ActivitySummary {
+            session: Some(judged.clone()),
+            ..ride()
+        };
+        assert_eq!(
+            session_lines(&followed),
+            Some(("Séance Seiler 4 × 8 : 87/100 ★★☆".to_string(), None))
+        );
+        // The rider's own, held by the trainer most of it.
+        let own = ActivitySummary {
+            session: Some(rustine_net::activity::SessionResult {
+                key: String::new(),
+                erg_pm: 904,
+                ..judged
+            }),
+            ..ride()
+        };
+        let (line, erg) = session_lines(&own).unwrap();
+        assert_eq!(line, "Ta séance : 87/100 ★★☆");
+        assert!(erg.unwrap().contains("90 %"));
     }
 
     #[test]

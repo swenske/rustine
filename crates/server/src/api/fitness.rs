@@ -86,6 +86,10 @@ pub async fn set(
                 ride,
             };
             db::add_mark(&conn, auth.user.id, &mark)?;
+            // An FTP from a test: the test of the rider's plan.
+            if kind == Kind::Ftp && how == How::Test {
+                crate::training::test_taken(&conn, auth.user.id, now)?;
+            }
         }
     }
     Ok(Json(fitness_of(&state, auth.user.id)?))

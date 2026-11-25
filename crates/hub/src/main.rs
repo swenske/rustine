@@ -64,9 +64,9 @@ enum Command {
     },
     /// Drive the trainer by hand, as the game does: its resistance follows
     /// the grade typed in, and on a trainer that speaks Zwift's protocol
-    /// the Ride's shifters (or + and -) shift 24 virtual gears. Writes to
-    /// the trainer; quitting hands it back. Records what is said, as JSON
-    /// lines.
+    /// the Ride's shifters (or + and -) shift 24 virtual gears; or it holds
+    /// a power typed in (ERG). Writes to the trainer; quitting hands it
+    /// back. Records what is said, as JSON lines.
     Trainer {
         /// FTMS even where the trainer speaks Zwift's protocol.
         #[arg(long)]
@@ -86,6 +86,11 @@ enum Command {
         /// The bike's weight, kg.
         #[arg(long, default_value_t = 8.0)]
         bike_kg: f32,
+        /// Hold this power from the start (ERG), watts, once the legs turn
+        /// at 50 rpm: the trainer makes the pedals as hard as it takes at
+        /// any cadence. `p 180` changes it, `g` or `f` goes back to a grade.
+        #[arg(long)]
+        power: Option<u16>,
     },
 }
 
@@ -100,6 +105,7 @@ async fn main() -> Result<()> {
         gear,
         rider_kg,
         bike_kg,
+        power,
     } = cli.command
     {
         let options = trainer::Options {
@@ -110,6 +116,7 @@ async fn main() -> Result<()> {
             gear,
             rider_kg,
             bike_kg,
+            power_w: power,
         };
         return trainer::run(options).await;
     }

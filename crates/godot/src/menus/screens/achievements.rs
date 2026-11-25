@@ -34,9 +34,12 @@ const VIOLET: u32 = 0x8a6cc0;
 fn colour(key: Key) -> u32 {
     match key {
         Key::FirstRide | Key::Kilometres | Key::Century | Key::VerticalKm => CORAL,
-        Key::Everest | Key::EverestMonth | Key::Everesting | Key::Lurenberg | Key::TrackLaps => {
-            ORANGE
-        }
+        Key::Everest
+        | Key::EverestMonth
+        | Key::Everesting
+        | Key::Lurenberg
+        | Key::Listenbourg
+        | Key::TrackLaps => ORANGE,
         Key::Explorer | Key::Pioneer | Key::Builder | Key::First => GREEN,
         Key::Climber => 0xd94f3d,
         Key::Rainbow | Key::ShootingStar | Key::Storm | Key::Snowfall | Key::NightRide => VIOLET,
@@ -53,6 +56,7 @@ fn glyph(key: Key) -> &'static str {
         Key::VerticalKm => "1000",
         Key::Everest | Key::EverestMonth | Key::Everesting => "8849",
         Key::Lurenberg => "1616",
+        Key::Listenbourg => "L",
         // The track's lap, metres.
         Key::TrackLaps => "250",
         Key::Explorer => "◎",
@@ -63,6 +67,10 @@ fn glyph(key: Key) -> &'static str {
         Key::Test => "FTP",
         Key::RedZone => "Z6",
         Key::Rise => "+W",
+        Key::Sessions => "4×8",
+        Key::OnTarget => "95%",
+        Key::HardMinutes => "Z5",
+        Key::PlanDone => "✓",
         Key::Supporter | Key::Popular => "×",
         // The emojis' font, drawn in the badge's colour.
         Key::Rainbow => "🌈",

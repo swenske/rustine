@@ -2985,6 +2985,7 @@ dependencies = [
  "rustine-proto",
  "rustine-sim",
  "rustine-vault",
+ "rustine-workout",
  "rustine-world",
  "rustls",
  "serde",
@@ -3011,6 +3012,7 @@ dependencies = [
  "godot",
  "rustine-game",
  "rustine-net",
+ "rustine-workout",
  "rustine-world",
  "tracing",
  "tracing-subscriber",
@@ -3044,6 +3046,7 @@ dependencies = [
  "base64 0.23.1",
  "ring",
  "rustine-proto",
+ "rustine-workout",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -3076,6 +3079,7 @@ dependencies = [
  "rustine-i18n",
  "rustine-net",
  "rustine-vault",
+ "rustine-workout",
  "rustine-world",
  "serde",
  "serde_json",
@@ -3120,6 +3124,16 @@ name = "rustine-vault-wasm"
 version = "0.75.0"
 dependencies = [
  "rustine-vault",
+]
+
+[[package]]
+name = "rustine-workout"
+version = "0.75.0"
+dependencies = [
+ "roxmltree",
+ "rustine-sim",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

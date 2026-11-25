@@ -13,6 +13,7 @@ use rustine_game::menus::routes::Pick;
 use rustine_game::overview::Known;
 use rustine_game::route::Found;
 use rustine_game::{tr, trn};
+use rustine_workout::plans::Item;
 
 use super::super::Action;
 use super::super::ui::{
@@ -117,11 +118,24 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
     if let Some(words) = waiting(context.waiting) {
         muted(&mut inside, &words);
     }
+    // The session of the day, where the rider follows a plan.
+    let planned = rustine_game::menus::training::following(context.config)
+        .and_then(|f| rustine_game::menus::training::home_line(f, context.now));
+    if let Some((line, _, today)) = &planned {
+        inside.add_child(&text(line, 18, if *today { ACCENT } else { SOFT }));
+    }
     let mut r = row();
     let mut ride = primary(t("menu.ride"), true, actions, go);
     ride.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
     ride.set_custom_minimum_size(Vector2::new(260.0, 0.0));
     r.add_child(&ride);
+    if let Some((_, item, _)) = planned {
+        let action = match item {
+            Item::Session(key) => Action::PlanSession(key),
+            Item::Test => Action::FitnessTest(true),
+        };
+        r.add_child(&to_all(t("home.plan_go"), actions, action));
+    }
     r.add_child(&spring());
     inside.add_child(&r);
     top.add_child(&hero);

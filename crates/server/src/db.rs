@@ -633,6 +633,46 @@ const MIGRATIONS: &[&str] = &[
         used_at    INTEGER
     );
 ",
+    // The session a ride followed, as the server judged it on its samples
+    // (`rustine_net::activity::SessionResult`, as JSON), the session as it
+    // was ridden (`rustine_workout::WorkoutRun`, as JSON: to judge it
+    // again), and what the achievements count of it (`known`: one of the
+    // catalogue's, as it holds it).
+    r"
+    CREATE TABLE session_results (
+        activity_id    INTEGER PRIMARY KEY REFERENCES activities(id) ON DELETE CASCADE,
+        result         TEXT NOT NULL,
+        run            TEXT NOT NULL,
+        known          INTEGER NOT NULL,
+        ftp_w          INTEGER NOT NULL,
+        completion_pm  INTEGER NOT NULL,
+        road_judged_s  INTEGER NOT NULL,
+        road_in_band_s INTEGER NOT NULL,
+        hard_s         INTEGER NOT NULL
+    );
+",
+    // The training plan a rider follows (`rustine_net::training`): which,
+    // since when, on which days, what of it was done (JSON), the hour of
+    // its reminder in their time and the day it last went; and the plans
+    // they finished.
+    r"
+    CREATE TABLE plan_enrolments (
+        user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        key           TEXT NOT NULL,
+        version       INTEGER NOT NULL,
+        started_at    INTEGER NOT NULL,
+        days          INTEGER NOT NULL,
+        done          TEXT NOT NULL,
+        reminder_hour INTEGER,
+        utc_offset_s  INTEGER NOT NULL,
+        reminded_day  INTEGER
+    );
+    CREATE TABLE plans_finished (
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,
+        finished_at INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1977,7 +2017,8 @@ const ACTIVITY_COLUMNS: &str = "id, started_at, utc_offset_s, title, route, coun
      elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, avg_heart_bpm, \
      max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, state, remote_id, error, detail, \
      (SELECT COUNT(*) FROM bravos WHERE bravos.activity_id = activities.id), \
-     (SELECT format FROM activity_samples WHERE activity_samples.activity_id = activities.id)";
+     (SELECT format FROM activity_samples WHERE activity_samples.activity_id = activities.id), \
+     (SELECT result FROM session_results WHERE session_results.activity_id = activities.id)";
 /// Where they are read from: a ride, and where it stands at Strava when it
 /// was sent there. No column has the same name in both.
 const ACTIVITY_TABLES: &str =
@@ -2006,6 +2047,9 @@ fn activity_from(row: &Row) -> rusqlite::Result<ActivitySummary> {
         strava: export_from(row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?),
         bravos: row.get(22)?,
         sealed: row.get::<_, Option<i64>>(23)? == Some(SAMPLES_SEALED),
+        session: row
+            .get::<_, Option<String>>(24)?
+            .and_then(|json| serde_json::from_str(&json).ok()),
     })
 }
 
@@ -2105,6 +2149,36 @@ pub struct Lapped {
 
 /// Keeps a ride: what it adds up to, its route's room and its best lap,
 /// what it says of its rider, and its samples as `data`.
+/// A session a ride followed, judged: what is kept of it
+/// (`rustine_net::activity::SessionResult::judge`).
+pub struct Judged {
+    pub run: rustine_workout::WorkoutRun,
+    pub result: rustine_net::activity::SessionResult,
+    pub score: rustine_workout::run::Score,
+}
+
+/// Keeps the session ride `id` followed, as judged.
+pub fn keep_session(conn: &Connection, id: i64, judged: &Judged) -> Result<()> {
+    let score = &judged.score;
+    conn.execute(
+        "INSERT OR REPLACE INTO session_results (activity_id, result, run, known, ftp_w, \
+         completion_pm, road_judged_s, road_in_band_s, hard_s) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            id,
+            serde_json::to_string(&judged.result)?,
+            serde_json::to_string(&judged.run)?,
+            !judged.result.key.is_empty(),
+            judged.result.ftp_w,
+            score.completion_pm,
+            score.road_judged_s,
+            score.road_in_band_s,
+            score.hard_s,
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn keep_activity(
     conn: &Connection,
     user_id: i64,

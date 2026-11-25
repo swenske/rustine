@@ -122,9 +122,16 @@ pub const WARM_UP_RIDE: New = New {
     tab: None,
 };
 
+/// The sessions to ride, their tab (0.76).
+pub const TRAINING: New = New {
+    key: "training",
+    screen: Screen::Training,
+    tab: None,
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 14] = [
+pub const NEWS: [New; 15] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -139,6 +146,7 @@ pub const NEWS: [New; 14] = [
     COMPANY,
     DETAILS,
     WARM_UP_RIDE,
+    TRAINING,
 ];
 
 /// Whether the player has not seen it yet.

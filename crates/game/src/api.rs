@@ -121,6 +121,7 @@ impl ApiError {
                 (Some(ErrorCode::TooSoon), _) => t("error.too_soon").to_string(),
                 (Some(ErrorCode::InvalidAvatar), _) => t("error.invalid_avatar").to_string(),
                 (Some(ErrorCode::InvalidFitness), _) => t("error.invalid_fitness").to_string(),
+                (Some(ErrorCode::InvalidPlan), _) => t("error.invalid_plan").to_string(),
                 (Some(ErrorCode::UpdateRequired), _) => t("error.update_required").to_string(),
                 (Some(ErrorCode::WrongCode), _) => t("error.wrong_code").to_string(),
                 (Some(ErrorCode::MfaRequired), _) => t("error.mfa_required").to_string(),
@@ -733,6 +734,42 @@ impl Client {
             .header("Content-Type", "application/json")
             .header("Accept-Language", language().code())
             .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// The training plan the rider follows, and those they finished.
+    pub fn training(&self, token: &str) -> Result<rustine_net::training::Training, ApiError> {
+        self.get("/me/training", Some(token))
+    }
+
+    /// The rider follows a plan, or changes the days and the reminder of
+    /// the one they follow.
+    pub fn enrol(
+        &self,
+        token: &str,
+        enrol: &rustine_net::training::Enrol,
+    ) -> Result<rustine_net::training::Training, ApiError> {
+        let json = serde_json::to_string(enrol).map_err(|e| ApiError::Network(e.to_string()))?;
+        let resp = self
+            .agent
+            .put(&self.url("/me/training/plan"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language().code())
+            .send(json)
+            .map_err(|e| ApiError::Network(e.to_string()))?;
+        Self::answer(resp)
+    }
+
+    /// The rider follows no plan any more.
+    pub fn leave_plan(&self, token: &str) -> Result<rustine_net::training::Training, ApiError> {
+        let resp = self
+            .agent
+            .delete(&self.url("/me/training/plan"))
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept-Language", language().code())
+            .call()
             .map_err(|e| ApiError::Network(e.to_string()))?;
         Self::answer(resp)
     }

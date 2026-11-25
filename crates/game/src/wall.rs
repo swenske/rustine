@@ -8,7 +8,7 @@
 //! pickets, railings or panels.
 
 use glam::{Quat, Vec2, Vec3};
-use rustine_world::{Climate, Cover, FenceKind, Houses, Line, Route, Way, Ways};
+use rustine_world::{Cover, FenceKind, Houses, Line, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::life::{dice, pick};
@@ -120,7 +120,7 @@ pub fn walls(route: &Route) -> FlatMesh {
         Houses::of(&route.buildings),
     );
     let g = &route.grid;
-    let stones: &[u32] = if route.climate == Climate::Mediterranean {
+    let stones: &[u32] = if route.climate.south() {
         &DRY_STONE
     } else {
         &LIMESTONE

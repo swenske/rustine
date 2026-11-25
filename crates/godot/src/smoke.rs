@@ -123,12 +123,12 @@ impl Smoke {
         }
     }
 
-    /// A frame later (`dt`): the plumes on the chimneys of `chimneys` that
-    /// smoke at this `hour` in this `season` nearest to the `rider`, their
-    /// grey brought down by `dim` (`light::painted_dim`).
+    /// A frame later (`dt`): the plumes on a volcano's `vents` and on the
+    /// `chimneys` that smoke at this `hour` in this `season` nearest to the
+    /// `rider`, their grey brought down by `dim` (`light::painted_dim`).
     pub fn step(
         &mut self,
-        chimneys: &[Vec3],
+        (chimneys, vents): (&[Vec3], &[Vec3]),
         rider: Vec3,
         hour: f32,
         season: Season,
@@ -142,7 +142,7 @@ impl Smoke {
             return;
         }
         self.since = 0.0;
-        let wanted = smoke::plumes(chimneys, rider, hour, season);
+        let wanted = smoke::plumes(chimneys, vents, rider, hour, season);
         // A plume stays on its chimney while it is wanted; the others go
         // to the chimneys left, or stop and let their last puffs go.
         let mut left: Vec<Vec3> = wanted

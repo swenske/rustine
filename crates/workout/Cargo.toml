@@ -1,0 +1,20 @@
+[package]
+name = "rustine-workout"
+description = "Structured training sessions: their steps, the catalogue, and how a ride follows one. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+roxmltree.workspace = true
+rustine-sim.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -243,6 +243,49 @@ them, left for easier and right for harder (+ and - on a keyboard), and
 the trainer works the resistance out itself. Unticking the box, or
 quitting, hands the trainer back. Not in a demo, nor with simulated power.
 
+The Training tab holds structured sessions written from published studies
+(Seiler's 4 × 8, Rønnestad's 30/15, Tabata, threshold 2 × 20, sweet spot,
+endurance, leg speed, strength), each with its source: pick one, the FTP
+it is ridden at (the rider's, when the account knows it) and where (the
+velodrome or a route). During it, a strip above the route's profile shows
+its steps in the colours of their power zones, what is asked now and next
+and how long is left, with three beeps before each change; N, or right on
+the Ride's pad, goes on to the next step. The trainer follows the road's
+grade as on any ride: the power is held with the gears. Or, on a trainer
+that says it can, ticked at first, it holds the power each step asks
+whatever the cadence (ERG): once the legs turn at 50 rpm, let go under
+45 rpm for two seconds until they turn at 65 again (the road meanwhile),
+the shifters setting it a percent harder or easier a press; free steps
+and those all out are ridden on the road, and a lap ridden with the
+power held counts on no route's board. At the end the session is scored
+out of 100 (the power held, the cadence where one is asked, how much of
+it was ridden), with a line for each part and how much of it the trainer
+held the power; a ride from an account is kept with the session it
+followed. The Col du Firn, a climb of Listenbourg's beside the Col du
+Lurenberg, goes from the village of Lärchenwald past a turquoise lake to
+the refuge under the Firnenhorn's glacier, the snow on its heights
+lower the rest of the year than in summer; the Grand Erg, its desert,
+from the oasis of Palmenau among its date palms across the dunes and up
+into the last of the Tables de Rotfels, tables of red sandstone; and
+the Glutberg, a volcano of the Monts Brûlés, from Aschenbach among its
+vines in the black ash up its flank, past cones of cinders and a flow of
+lava, onto a spur over its crater and its lava lake, glowing day and
+night, its fumaroles smoking; and the Voie céleste, a road in the sky
+across Lumenstadt, on slim piers between parapets of glass and neon,
+over avenues and streets with their traffic and towers of glass whose
+offices light up in the evening, onto the roof of the Tour Lumen. A session may also be ridden
+on a road made for it in the mountains of Listenbourg, at its FTP and the rider's weight: holding the
+target, each climb tops out as its effort ends, and the recoveries roll
+down. A ramp test, a minute at a time harder each until the legs
+give up, offers 75 % of the best minute as the FTP; the rider's own
+sessions are `.zwo` files (as Zwift, TrainingPeaks or intervals.icu write
+them) imported with the system's own window. Plans of several weeks (Comeback, Foundations, Threshold, a
+VO2max block) put the sessions in an order, with an FTP test at the start
+and the end: the rider chooses their days, the game suggests the next
+session and the server ticks what is done (a session ridden four fifths
+through, a test once its FTP is taken), with a reminder by mail at the
+hour they choose if they want one.
+
 "Vidéo", at the bottom of every menu, sets the window (full screen, also
 with F11; size; vertical sync) and what the picture is made with
 (anti-aliasing, lens blur, ambient occlusion, shafts of sunlight, shadows,
@@ -367,6 +410,7 @@ are only read and listened to.
 # Drive the trainer by hand, as the game does, to try it on the bike.
 rustine-hub trainer                 # Zwift's protocol where there is one
 rustine-hub trainer --ftms --grade 3
+rustine-hub trainer --power 150     # hold 150 W (ERG), once the legs turn
 ```
 
 `trainer` writes to the trainer: that is what it is for. It goes through
@@ -375,7 +419,12 @@ a virtual gear), FTMS otherwise or with `--ftms` (a road). On the Ride,
 the shifters shift and the pad's up and down make the grade a percent
 steeper or gentler (Y: flat); on the keyboard, `+` or `-` shift, `g 4.5`
 asks for a 4.5 % grade, `f` for flat, and `q` quits, which hands the
-trainer back. What is written and what
+trainer back. `--power 150`, or `p 150` typed, asks the trainer to hold
+150 W whatever the cadence (ERG: FTMS's Set Target Power, Zwift's power
+target), once the legs turn at 50 rpm; the pad's up and down then add or
+take 10 W, Y or `g`/`f` go back to a grade. Legs that slow under 45 rpm
+for two seconds have the power let go, the road flat, until they turn at
+65 rpm again, and a rise of more than 50 W comes in over three seconds. What is written and what
 the trainer answers is shown, and recorded as `dump` records
 (`captures/trainer-<unix time>.jsonl`).
 
@@ -410,6 +459,12 @@ the trainer answers is shown, and recorded as `dump` records
    *(done)*, from the game or the website, and a directory of servers
    to choose from, a rider you dress yourself, and the riders of a server
    seeing each other on the track *(done)*; next, drafting.
+7. **Training** *(started)*: structured sessions, scored at the end, the
+   trainer holding the power asked (ERG), plans over several weeks,
+   sessions imported from files, a ramp test, a road made for each
+   session in the mountains of Listenbourg *(done)*; next, the regions of
+   Listenbourg (mountain and glacier, the Grand Erg, a volcano, a city of
+   the future), each with its route and its poster.
 
 Later:
 

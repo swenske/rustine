@@ -249,6 +249,8 @@ pub struct Sound {
     pub volume_pct: u8,
     pub bike_pct: u8,
     pub world_pct: u8,
+    /// The beeps of a session, within it all.
+    pub cues_pct: u8,
 }
 
 impl Default for Sound {
@@ -258,6 +260,7 @@ impl Default for Sound {
             volume_pct: 80,
             bike_pct: 100,
             world_pct: 100,
+            cues_pct: 80,
         }
     }
 }
@@ -274,6 +277,7 @@ impl Sound {
             general: share(self.volume_pct).powi(2),
             bike: share(self.bike_pct),
             world: share(self.world_pct),
+            cues: share(self.cues_pct),
         }
     }
 }
@@ -339,6 +343,10 @@ pub struct Config {
     /// what the HUD's zones are made of, offline too (`zones.rs`).
     #[serde(default, skip_serializing_if = "crate::zones::Zones::is_empty")]
     pub zones: crate::zones::Zones,
+    /// The training plan the rider follows, as their account last said
+    /// (`menus/training.rs`): shown offline too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub training: Option<rustine_net::training::Training>,
     /// The language chosen in the menus (`fr`, `en`, `de`); without one,
     /// the computer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]

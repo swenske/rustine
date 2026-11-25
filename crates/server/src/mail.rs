@@ -893,6 +893,11 @@ impl Texts<'_> {
 
     /// To a rider (`name`): what is new, a version after another, each
     /// with what it brought in the reader's language (`versions`).
+    /// To a rider: their plan suggests a session today.
+    pub fn training_reminder(&self, to: &str, name: &str) -> Mail {
+        self.mail(to, "training_reminder", &[value("name", &name)])
+    }
+
     pub fn news(&self, to: &str, name: &str, versions: &[(&str, &str)]) -> Mail {
         let parts: Vec<String> = versions
             .iter()
@@ -961,6 +966,7 @@ mod tests {
                 texts.bravo(to, "Léa", "Tom", "Tour du lac"),
                 texts.first_lost(to, "Léa", "Tom", "Tour du lac"),
                 texts.mfa_reset_asked(to, "Léa", "T"),
+                texts.training_reminder(to, "Léa"),
                 texts.news(
                     to,
                     "Léa",

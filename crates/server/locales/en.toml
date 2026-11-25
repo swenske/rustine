@@ -49,6 +49,23 @@ ftp_test_alt = "Poster: a large “20”, the phases of the test as coloured bar
 ftp_col_t = "The Col du Lurenberg"
 ftp_col = "25 km of steady climbing at 5 %, in Listenbourg"
 ftp_col_alt = "Travel poster: a winding road climbing a green mountain, a rider in a coral jersey."
+listenbourg = "The roads of Listenbourg"
+listenbourg_text = "Around the Col du Lurenberg, the game makes its own roads, each in a land of Listenbourg: a glacier, a desert, a volcano and a city in the sky. Riding all five end to end earns an achievement. And every training session can be ridden in its mountains, on a road made for it."
+lb_map_t = "The map"
+lb_map = "Five roads, five lands, around the velodrome"
+lb_map_alt = "Poster: the map of Listenbourg, its mountains in the north, a volcano in the west, a city in the east, the desert in the south, and its numbered roads."
+lb_firn_t = "The Col du Firn"
+lb_firn = "From Lärchenwald to the Firnenhorn's refuge, at the foot of its glacier"
+lb_firn_alt = "Travel poster: a pass under a glacier, a turquoise lake, golden larches, a rider in a coral jersey."
+lb_erg_t = "The Grand Erg"
+lb_erg = "From the oasis of Palmenau across the dunes to the Tables de Rotfels"
+lb_erg_alt = "Travel poster: dunes and tables of red sandstone, an oasis and its palms, a rider in a coral jersey."
+lb_glutberg_t = "The Glutberg"
+lb_glutberg = "From Aschenbach and its vines to the rim of the crater and its lava lake"
+lb_glutberg_alt = "Travel poster: a smoking volcano, a flow of lava, vines in the black ash, a rider in a coral jersey."
+lb_lumen_t = "La Voie céleste"
+lb_lumen = "A road in the sky of Lumenstadt, onto the roof of the Tour Lumen"
+lb_lumen_alt = "Travel poster: a road in the sky lined with neon towards a tower, a city of glass at night, a rider in a coral jersey."
 shot_opening = "A low-poly cyclist on a road along a hillside above El Port de la Selva, a car further on in the bend, a dirt track on the slope."
 selva = "The Catalan coast, from Llançà to El Port de la Selva · 43.8 km, 513 m of climbing"
 selva_alt = "Travel poster: a road winding above a bay, a white village by the sea, a fishing boat and a sailing boat."
@@ -324,7 +341,7 @@ account_email = "Your e-mail address. It serves to confirm your request for an a
 account_password = "Your password no longer reaches the server: the game, or the website on your computer, makes a proof of it (Argon2id, with a salt of your account's own), and the server keeps a hash of that proof (Argon2), that salt and the settings of the computation. An account made before keeps a hash of its password (Argon2) until you next sign in from the game, which then protects it this way."
 account_message = "The word you wrote for the administrator when asking for your account, if any."
 account_look = "Your rider's colours, the country and region you give, the link to your Strava page and your profile picture if you give them (the game makes it a square picture, without what the photo says of itself, such as where it was taken), which the other members see on your card, and the language the server writes to you in. An administrator may take a picture away."
-account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. All of this is shown to you alone."
+account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. If you follow a training plan: which, since when, your days, the hour of its reminder by mail if you want one, your time zone (to send it at your hour), and what you did of it; and the plans you finished. All of this is shown to you alone."
 account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled or enabled again, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
 account_mfa = "If you turn on two-step verification: the secret of your authenticator app, encrypted with a key only the server holds (out of the database and its copies); the security keys and passkeys you add (their public key, nothing secret, their name, when they were used); a fingerprint of your recovery codes, and when each was used; the trusted computers and browsers, with their name (the system and the browser, or the name the game gives them), when they were added and used, and a fingerprint of their token, erased after 30 days (browser) or 90 days (game) or when you take them back."
 account_vault = "Your encrypted data: your weight, encrypted by the game with a key drawn at random on your computer, which the server keeps wrapped twice, by a key drawn from your password and by your recovery key, without being able to open it nor read what it encrypts. The server can, however, estimate your weight from the power, speed and grade of your rides, which it reads. The weight older versions of the game sent with their settings is erased."
@@ -335,10 +352,10 @@ connections_ride = "While riding together, your rider's position is passed on to
 connections_cookie = "The site only sets cookies when you log in to it: your session's, and a second one if you trust your browser for two-step verification. No script can read them."
 connections_nothing_else = "No tracker, no advertising, nothing loaded from another site."
 rides = "Your rides"
-rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route; and what your game saw on it (a rainbow, a shooting star, a storm, snow, the night), which counts towards your souvenirs. The server reads it as it comes to work out what it keeps readable (what it adds up to, your best lap, your best efforts); its seconds your game encrypts with the key of your encrypted data, and the server keeps only that copy, which it cannot read (once your data is open, the game encrypts the rides kept before in the same way). For Strava, it keeps a readable copy until Strava has received it."
+rides_what = "When a ride ends, your game sends it to the server, which keeps it: its date, the route, and for every second the distance, the speed, the power, the cadence, the heart rate if you wear a strap, the altitude and the position on the route; and what your game saw on it (a rainbow, a shooting star, a storm, snow, the night), which counts towards your souvenirs; and the training session it followed, if any (its steps, the FTP you rode it at, where you went on to the next step before the end of one, when the trainer held the power). The server reads it as it comes to work out what it keeps readable (what it adds up to, your best lap, your best efforts, the session with the score it gives it from its seconds); its seconds your game encrypts with the key of your encrypted data, and the server keeps only that copy, which it cannot read (once your data is open, the game encrypts the rides kept before in the same way). For Strava, it keeps a readable copy until Strava has received it."
 rides_who = "They are shown to you, and to those you accept as followers, as far as the next point says, but for one thing: your best time on a route. You can delete one from the game at any time."
 rides_boards = "Your best lap of a route, on a trainer, is among that route's best times, which every member sees with your name, your country and the date of the ride. So is your best time up each of its climbs (which your game places on the route): the fastest of the last 90 days has their name painted on the road before the top. The server also keeps how that lap went (the distance from the line at every second, nothing else of the ride): every member may ride against it as a ghost, in your colours. For a ride encrypted before, your game tells it, once your data is open. Of a route the server only knows its fingerprint, made of its name and length. The stars you give a route are kept; the other members only see their average."
-rides_achievements = "Your achievements are worked out from what the server already keeps (your rides added up, their best efforts, your bravos, your proposals, your FTP) and kept with their date. The three you choose for your card are seen by every member; the others by your followers only, or by everyone if you choose so."
+rides_achievements = "Your achievements are worked out from what the server already keeps (your rides added up, their best efforts, your sessions and their scores, your bravos, your proposals, your FTP) and kept with their date. The three you choose for your card are seen by every member; the others by your followers only, or by everyone if you choose so."
 rides_totals = "The distances, climbs and times of all the rides of all the members are added up and shown to everyone on the site's home page: three totals, no names and no rides. While the members are few, these totals mostly say what they rode."
 rides_followers = "Another member can find you by your name and ask to follow you; until you accept, they see nothing of your rides. Those you accept see each ride's title, route, date, distance, time, climb and average power, never its second-by-second detail nor where it went, and can give it kudos: you see who did. The server keeps who follows whom, the requests waiting and the kudos; you can remove a follower, or stop following someone, at any time. It also keeps what you are told of (who asks to follow you, who accepted your request, who gave one of your rides kudos, who took your first place on a route), and what was taken back afterwards, no longer shown, so as never to mail it twice; it mails it to you, all together a few minutes later, except what you already saw in the game and unless you turned that off in the game, a kind at a time. On Mondays, once a week at most, it also mails you what is new on the server, unless you turned that off in the game."
 rides_strava = "If you link your Strava account, where this server offers it: the server keeps what Strava hands it to add your rides there (two tokens, encrypted with a key only the server holds, out of the database and its copies, your number and your name at Strava), and sends Strava the file of your rides on the trainer, or of those you choose, with or without their track as you set it, and under their title a line saying they were ridden with Rustine, with the address of this site. It reads nothing there. Unlinking your account, or deleting it, erases these tokens here and gives them back to Strava."
@@ -704,6 +721,17 @@ Here is what's new on “{instance}”:
 The game updates itself when it starts. Enjoy the ride!
 
 {stop}"""
+
+[mail.training_reminder]
+subject = "{instance}: today's session"
+body = """
+Hello {name},
+
+It is a session day in your training plan: it is waiting for you in the game, Training tab.
+
+Have a good session!
+
+To stop this reminder: in the game, Training tab, untick "Remind me by mail"."""
 
 [mail.digest]
 subject = { one = "{instance}: an update from the Community", other = "{instance}: {n} updates from the Community" }

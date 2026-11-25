@@ -62,6 +62,8 @@ pub struct Outcome {
     pub mean_w: u16,
     /// All of it from a trainer: legs, not keys nor power made up.
     pub real: bool,
+    /// The ramp test's (`session.rs`): `mean_w` its best minute.
+    pub ramp: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +132,7 @@ impl FtpTest {
                     ftp_w: (mean * SHARE).round() as u16,
                     mean_w: mean.round() as u16,
                     real: self.real,
+                    ramp: false,
                 });
             }
             _ => {}

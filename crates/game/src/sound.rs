@@ -3,7 +3,7 @@
 //! legs stop, the chain when they turn;
 //! the rain, the thunder of a strike after its flash (as far as it struck,
 //! at the speed of sound), the air of the place, and in a tunnel the echo
-//! of it all. Each frame says what is heard ([`Heard`]); the mix follows
+//! of it all; and a session's beeps before its steps (`session.rs`). Each frame says what is heard ([`Heard`]); the mix follows
 //! it smoothly, a sample at a time, as stereo the shell plays
 //! (`crates/godot`'s `sound.rs`). The settings say how loud
 //! (`config::Sound`): nothing at all when the sound is off. The wind of
@@ -47,6 +47,8 @@ pub struct Heard {
     pub sheltered: f32,
     /// A strike of lightning that flashed this frame, how far, metres.
     pub struck: Option<f32>,
+    /// What a session sounds this frame.
+    pub cue: Option<crate::session::Cue>,
 }
 
 /// How loud each part is, 0 to 1, as the settings say.
@@ -57,6 +59,8 @@ pub struct Levels {
     pub bike: f32,
     /// The rain, the thunder, the air.
     pub world: f32,
+    /// A session's beeps.
+    pub cues: f32,
 }
 
 impl Levels {
@@ -64,6 +68,7 @@ impl Levels {
         general: 0.0,
         bike: 0.0,
         world: 0.0,
+        cues: 0.0,
     };
 }
 
@@ -298,6 +303,10 @@ pub struct Mixer {
     echo: Echo,
     /// The freewheel's clicks so far.
     clicks: u64,
+    /// A session's beeps ringing, and those to come after them (a pause
+    /// before each, seconds).
+    beeps: Vec<Grain>,
+    to_beep: Vec<(f32, Grain)>,
 }
 
 impl Default for Mixer {
@@ -347,6 +356,8 @@ impl Mixer {
             rumbles: Vec::new(),
             echo: Echo::new(),
             clicks: 0,
+            beeps: Vec::new(),
+            to_beep: Vec::new(),
         }
     }
 
@@ -390,6 +401,26 @@ impl Mixer {
         self.rain.to = world * RAIN * heard.rain.clamp(0.0, 1.0) * open;
         self.air.to = world * 0.012 * (0.5 + 0.5 * open);
         self.wet.to = 0.35 * heard.sheltered.clamp(0.0, 1.0);
+        // A session's beeps: short and low as it counts down, longer and
+        // higher as a step starts, two going up when it is over.
+        if let Some(cue) = heard.cue
+            && levels.cues > 0.0
+        {
+            let amp = 0.35 * levels.cues;
+            match cue {
+                crate::session::Cue::Count(_) => {
+                    self.to_beep.push((0.0, Grain::new(amp, 0.07, Some(880.0))))
+                }
+                crate::session::Cue::Go => self
+                    .to_beep
+                    .push((0.0, Grain::new(amp, 0.22, Some(1320.0)))),
+                crate::session::Cue::Done => {
+                    self.to_beep.push((0.0, Grain::new(amp, 0.15, Some(990.0))));
+                    self.to_beep
+                        .push((0.18, Grain::new(amp, 0.3, Some(1320.0))));
+                }
+            }
+        }
         if let Some(far_m) = heard.struck
             && heard.running
             && world > 0.0
@@ -517,6 +548,19 @@ impl Mixer {
             self.rumbles.retain(|r| r.wait_s > -6.0 * r.rolls_s);
         }
         middle += thunder;
+        // The beeps, over all of it: as loud however the world sounds.
+        let mut beep = 0.0;
+        for (wait, grain) in &mut self.to_beep {
+            *wait -= dt;
+            if *wait <= 0.0 {
+                self.beeps.push(*grain);
+            }
+        }
+        self.to_beep.retain(|(wait, _)| *wait > 0.0);
+        for grain in &mut self.beeps {
+            beep += grain.step(0.0);
+        }
+        self.beeps.retain(|grain| grain.amp >= 1e-5);
 
         let mut frame = [0.0; 2];
         for (side, out) in frame.iter_mut().enumerate() {
@@ -548,7 +592,7 @@ impl Mixer {
                 x += two * kept(a) * 1.6 * wind * gust;
             }
             let echo = self.echo.step(x, side);
-            *out = soft((x + echo * wet) * run);
+            *out = soft((x + echo * wet) * run + beep * self.levels.general);
         }
         frame
     }
@@ -577,7 +621,35 @@ mod tests {
         general: 1.0,
         bike: 1.0,
         world: 1.0,
+        cues: 1.0,
     };
+
+    #[test]
+    fn a_session_beeps_as_loud_as_its_line_says() {
+        let loudest = |levels: Levels, cue| {
+            let mut mixer = Mixer::new(7);
+            let heard = Heard {
+                running: true,
+                cue: Some(cue),
+                ..Heard::default()
+            };
+            mixer.hear(heard, levels);
+            let mut out = vec![[0.0f32; 2]; (0.6 * RATE) as usize];
+            mixer.fill(&mut out);
+            out.iter().map(|f| f[0].abs()).fold(0.0, f32::max)
+        };
+        use crate::session::Cue;
+        // Nothing else to hear: the beeps alone.
+        let quiet = Levels {
+            bike: 0.0,
+            world: 0.0,
+            ..ALL
+        };
+        assert!(loudest(quiet, Cue::Count(3)) > 0.1);
+        assert!(loudest(quiet, Cue::Done) > 0.1);
+        assert_eq!(loudest(Levels { cues: 0.0, ..quiet }, Cue::Go), 0.0);
+        assert_eq!(loudest(Levels::OFF, Cue::Go), 0.0);
+    }
 
     fn riding(speed_mps: f32, pedalling: bool, surface: Surface) -> Heard {
         Heard {

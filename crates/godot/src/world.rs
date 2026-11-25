@@ -36,6 +36,11 @@ pub struct Drawn {
     water: Option<Gd<StandardMaterial3D>>,
     /// The tops of its chimneys, on a route.
     pub chimneys: Vec<Vec3>,
+    /// A volcano's fumaroles, and what its lava is drawn with.
+    pub vents: Vec<Vec3>,
+    lava: Option<Gd<StandardMaterial3D>>,
+    /// What a city's neon is drawn with.
+    neon: Option<Gd<StandardMaterial3D>>,
 }
 
 impl Drawn {
@@ -61,6 +66,9 @@ impl Drawn {
             nightscape: None,
             water: None,
             chimneys: Vec::new(),
+            vents: Vec::new(),
+            lava: None,
+            neon: None,
         }
     }
 }
@@ -145,6 +153,22 @@ impl Building {
             root.add_child(&lit);
             stained.push((by_day, lit));
         }
+        // A volcano's lava, glowing day and night.
+        let lava = (world.lava.triangle_count() > 0).then(|| {
+            let lava = crate::mesh::backlit();
+            let mut node = instance(&world.lava, &lava);
+            node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            root.add_child(&node);
+            lava
+        });
+        // A city's neon, glowing day and night.
+        let neon = (world.neon.triangle_count() > 0).then(|| {
+            let neon = crate::mesh::backlit();
+            let mut node = instance(&world.neon, &neon);
+            node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            root.add_child(&node);
+            neon
+        });
         // The water, shining.
         let water = crate::mesh::water();
         for tile in &world.water {
@@ -188,6 +212,9 @@ impl Building {
             nightscape: Some(world.nightscape),
             water: Some(water),
             chimneys: world.chimneys,
+            vents: world.vents,
+            lava,
+            neon,
         }
     }
 }
@@ -217,6 +244,12 @@ impl Drawn {
         let lit = night >= rustine_game::daylight::EVENING;
         if let Some(material) = &mut self.stained_material {
             crate::mesh::backlit_at(material, by);
+        }
+        if let Some(material) = &mut self.lava {
+            crate::mesh::lava_at(material, night, by);
+        }
+        if let Some(material) = &mut self.neon {
+            crate::mesh::neon_at(material, night, by);
         }
         for (by_day, at_night) in &mut self.stained {
             if at_night.is_visible() != lit {

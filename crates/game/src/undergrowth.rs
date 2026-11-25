@@ -148,7 +148,7 @@ fn kind_of(
     off: Option<f32>,
     seed: u32,
 ) -> Option<Kind> {
-    let south = route.climate == Climate::Mediterranean;
+    let south = route.climate.south();
     let near = off.is_some_and(|d| d < SMALL_M);
     let steep = slope_at(&route.grid, p) > 0.75;
     let roll = dice(seed, 3);
@@ -259,12 +259,13 @@ pub fn slope_at(g: &Grid, p: Vec2) -> f32 {
     dx.hypot(dz)
 }
 
-/// Rock as the country has it: grey in the north, limestone in the south.
+/// Rock as the country has it: grey in the north, limestone in the south,
+/// red sandstone in the desert.
 fn rock_of(climate: Climate) -> [f32; 4] {
-    rgb(if climate == Climate::Mediterranean {
-        0xc2b7a0
-    } else {
-        0xa9a59b
+    rgb(match climate {
+        Climate::Desert => 0xa36a4c,
+        c if c.south() => 0xc2b7a0,
+        _ => 0xa9a59b,
     })
 }
 
@@ -287,13 +288,32 @@ fn place(
     room: &Room,
 ) {
     let g = &route.grid;
+    // Nothing grows on a city's paving.
+    if g.cell_at(p.x, p.y).is_some_and(|(i, j)| {
+        let (cover, tint, _) = g.cover(i, j);
+        crate::tower::paved(cover, tint)
+    }) {
+        return;
+    }
     let ground = |q: Vec2| Vec3::new(q.x, g.height(q.x, q.y), q.y);
-    let south = route.climate == Climate::Mediterranean;
+    let south = route.climate.south();
     let snowy = |color: [f32; 4]| if look.snow { rgb(SNOW) } else { color };
     match kind {
         Kind::Boulders => {
-            // One, or a large one and a few smaller around it.
-            let rock = brighten(rock_of(route.climate), 0.92 + dice(seed, 10) * 0.16);
+            // One, or a large one and a few smaller around it: of basalt
+            // on a volcano's ground, none on its lava.
+            let (cell, tint, _) = g
+                .cell_at(p.x, p.y)
+                .map_or((cover, 0, 0), |(i, j)| g.cover(i, j));
+            if crate::lava::is_lava(cell, tint) {
+                return;
+            }
+            let rock = if crate::lava::ground(cell, tint).is_some() {
+                rgb(0x48423e)
+            } else {
+                rock_of(route.climate)
+            };
+            let rock = brighten(rock, 0.92 + dice(seed, 10) * 0.16);
             // Moss on top in the woods of the north, lichen elsewhere.
             let top = snowy(if cover == Cover::Forest && !south {
                 rgb(MOSS)
@@ -319,7 +339,8 @@ fn place(
             }
             // Flowers at their feet, in their season, where a rider sees
             // them.
-            if near && !look.snow && blooms(look.season, south) {
+            if near && !look.snow && route.climate != Climate::Desert && blooms(look.season, south)
+            {
                 let s = seed.wrapping_mul(17);
                 let a = dice(s, 16) * TAU;
                 let q = p + Vec2::new(a.cos(), a.sin()) * (big + 0.3 + dice(s, 17) * 0.5);
@@ -577,7 +598,7 @@ fn stump(m: &mut FlatMesh, foot: Vec3, radius: f32, seed: u32, snow: bool, g: &G
 /// flowers on their stems, each a star of petals facing the sky or a
 /// spike (lupins, foxgloves, lavender), of one colour of the season's.
 fn flowers(m: &mut FlatMesh, at: Vec3, seed: u32, climate: Climate, season: Season) {
-    let south = climate == Climate::Mediterranean;
+    let south = climate.south();
     let palette: &[u32] = match (south, season) {
         (false, Season::Spring) => &[0xf4f1e8, 0xf2d43a, 0x6f8fd8, 0xc35bb0, 0xf4f1e8],
         (false, Season::Summer) => &[0xf4f1e8, 0xf2c53a, 0x8a6fd0, 0x4a7fd6, 0xe8452f],

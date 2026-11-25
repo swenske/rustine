@@ -43,6 +43,10 @@ pub enum Key {
     Everesting,
     /// The Col du Lurenberg ridden to its top; then under an hour.
     Lurenberg,
+    /// Listenbourg's own roads ridden whole (the Col du Lurenberg, the
+    /// Col du Firn, the Grand Erg, the Glutberg, the Voie céleste): one,
+    /// three, all five.
+    Listenbourg,
     /// So many laps of the velodrome, in all, on a trainer.
     TrackLaps,
     /// Every shared route of a country ridden whole; then every one.
@@ -59,6 +63,18 @@ pub enum Key {
     RedZone,
     /// An FTP that went up, as the rides said.
     Rise,
+    /// So many of the catalogue's sessions ridden, most of each at least
+    /// (`crate::activity::SessionResult`, as the server judged them).
+    Sessions,
+    /// A session held to its powers 95 % of twenty minutes at least, on
+    /// the road (the trainer not holding them).
+    OnTarget,
+    /// So many minutes of efforts at the FTP or above held in sessions,
+    /// ridden at the FTP of their day.
+    HardMinutes,
+    /// So many training plans followed to their end
+    /// (`crate::training`).
+    PlanDone,
     /// So many bravos given.
     Supporter,
     /// So many bravos received.
@@ -109,7 +125,7 @@ const fn souvenir(key: Key, tiers: &'static [f64]) -> Def {
 }
 
 /// Everything there is to achieve, in the order a page shows it.
-pub const CATALOGUE: [Def; 25] = [
+pub const CATALOGUE: [Def; 30] = [
     def(Key::FirstRide, &[1.0]),
     def(Key::Kilometres, &[100.0, 1000.0, 3400.0, 10_000.0]),
     def(Key::Century, &[100.0]),
@@ -123,6 +139,7 @@ pub const CATALOGUE: [Def; 25] = [
         souvenir: false,
     },
     def(Key::Lurenberg, &[1.0, 2.0]),
+    def(Key::Listenbourg, &[1.0, 3.0, 5.0]),
     def(Key::TrackLaps, &[100.0, 500.0, 1000.0, 2000.0, 5000.0]),
     def(Key::Explorer, &[1.0, 2.0]),
     def(Key::Pioneer, &[1.0]),
@@ -131,6 +148,10 @@ pub const CATALOGUE: [Def; 25] = [
     def(Key::Test, &[1.0]),
     def(Key::RedZone, &[1.0]),
     def(Key::Rise, &[1.0]),
+    def(Key::Sessions, &[1.0, 10.0, 50.0, 100.0]),
+    def(Key::OnTarget, &[1.0]),
+    def(Key::HardMinutes, &[60.0, 300.0, 1000.0]),
+    def(Key::PlanDone, &[1.0, 4.0]),
     def(Key::Supporter, &[10.0, 100.0]),
     def(Key::Popular, &[50.0]),
     def(Key::First, &[1.0]),

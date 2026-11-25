@@ -194,6 +194,8 @@ pub enum Change {
     Volume(u8),
     BikeVolume(u8),
     WorldVolume(u8),
+    /// The beeps of a session (percent).
+    CuesVolume(u8),
 }
 
 impl Change {
@@ -225,6 +227,7 @@ impl Change {
             Self::Volume(pct) => config.sound.volume_pct = pct.min(100),
             Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
             Self::WorldVolume(pct) => config.sound.world_pct = pct.min(100),
+            Self::CuesVolume(pct) => config.sound.cues_pct = pct.min(100),
         }
     }
 
@@ -246,6 +249,7 @@ impl Change {
                 | Self::Volume(_)
                 | Self::BikeVolume(_)
                 | Self::WorldVolume(_)
+                | Self::CuesVolume(_)
         )
     }
 }

@@ -1,6 +1,7 @@
 //! What riders achieve (`rustine_net::achievements`): measured from what
-//! the server keeps (what rides add up to and their bests, the boards,
-//! bravos, proposals and fitness marks), never from what a game says.
+//! the server keeps (what rides add up to and their bests, the sessions
+//! they followed as it judged them, the boards, bravos, proposals and
+//! fitness marks), never from what a game says.
 //! A tier is kept with when it was first reached and never lost; a rider
 //! is measured again when a ride of theirs comes, when they or another
 //! member look, and every hour (`maintenance.rs`).
@@ -25,11 +26,36 @@ fn col_room() -> &'static str {
     })
 }
 
+/// The rooms of Listenbourg's own roads: the col's, and those
+/// `rustine_world::corridor` makes.
+fn listenbourg_rooms() -> &'static [String] {
+    static ROOMS: OnceLock<Vec<String>> = OnceLock::new();
+    ROOMS.get_or_init(|| {
+        std::iter::once(col_room().to_string())
+            .chain(
+                rustine_world::corridor::roads()
+                    .iter()
+                    .map(|(name, length)| rustine_net::ride::route_room(name, *length)),
+            )
+            .collect()
+    })
+}
+
 /// A week, Monday to Sunday, of a time where the rider was.
 fn week_of(at: i64, offset_s: i64) -> i64 {
     // 1970-01-01 was a Thursday: three days on, a Monday.
     (at + offset_s + 3 * 86_400).div_euclid(7 * 86_400)
 }
+
+/// The share of a session ridden for it to count, thousandths.
+const SESSION_DONE_PM: i64 = 800;
+/// A session held to its powers this share of its seconds on the road…
+const ON_TARGET_PCT: i64 = 95;
+/// …of this many at least.
+const ON_TARGET_S: i64 = 20 * 60;
+/// A session counts its hard minutes when ridden at this share of the
+/// FTP of its day at least, percent.
+const HARD_FTP_PCT: i64 = 95;
 
 /// The most weeks in a row with a ride.
 fn weeks_in_a_row(mut weeks: Vec<i64>) -> f64 {
@@ -175,6 +201,41 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
             break;
         }
     }
+    // The catalogue's sessions, as the server judged them (one of the
+    // rider's own may ask anything).
+    let sessions: f64 = conn.query_row(
+        "SELECT COUNT(*) FROM session_results s JOIN activities a ON a.id = s.activity_id \
+         WHERE a.user_id = ?1 AND s.known = 1 AND s.completion_pm >= ?2",
+        params![user, SESSION_DONE_PM],
+        |r| r.get::<_, i64>(0),
+    )? as f64;
+    let on_target: f64 = conn.query_row(
+        "SELECT COUNT(*) FROM session_results s JOIN activities a ON a.id = s.activity_id \
+         WHERE a.user_id = ?1 AND s.known = 1 AND s.road_judged_s >= ?2 \
+         AND s.road_in_band_s * 100 >= s.road_judged_s * ?3",
+        params![user, ON_TARGET_S, ON_TARGET_PCT],
+        |r| r.get::<_, i64>(0),
+    )? as f64;
+    // Its hard minutes count where it was ridden at the FTP of its day.
+    let mut hard_s = 0i64;
+    let mut query = conn.prepare(
+        "SELECT a.started_at, s.ftp_w, s.hard_s FROM session_results s \
+         JOIN activities a ON a.id = s.activity_id \
+         WHERE a.user_id = ?1 AND s.known = 1 AND s.hard_s > 0",
+    )?;
+    for row in query.query_map([user], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })? {
+        let (at, ftp_w, seconds) = row?;
+        let ftp = ftps.iter().rev().find(|(when, ..)| *when <= at);
+        if ftp.is_some_and(|(_, ftp, _)| ftp_w * 100 >= *ftp * HARD_FTP_PCT) {
+            hard_s += seconds;
+        }
+    }
     let given = one("SELECT COUNT(*) FROM bravos WHERE user_id = ?1")?;
     let received = one(
         "SELECT COUNT(*) FROM bravos b JOIN activities a ON a.id = b.activity_id \
@@ -238,6 +299,13 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::EverestMonth, month),
         (Key::Everesting, highest.min(EVEREST_M * 2.0)),
         (Key::Lurenberg, lurenberg),
+        (
+            Key::Listenbourg,
+            listenbourg_rooms()
+                .iter()
+                .filter(|room| finished.contains(room))
+                .count() as f64,
+        ),
         (Key::TrackLaps, track_laps),
         (Key::Explorer, explorer),
         (Key::Pioneer, pioneer),
@@ -246,6 +314,10 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
         (Key::Test, test.min(1.0)),
         (Key::RedZone, red_zone),
         (Key::Rise, if rise { 1.0 } else { 0.0 }),
+        (Key::Sessions, sessions),
+        (Key::OnTarget, on_target.min(1.0)),
+        (Key::HardMinutes, (hard_s / 60) as f64),
+        (Key::PlanDone, crate::training::finished(conn, user)?),
         (Key::Supporter, given),
         (Key::Popular, received),
         (Key::First, first),

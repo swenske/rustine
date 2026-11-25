@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault", "crates/vault-wasm"]
+members = ["crates/proto", "crates/hub", "crates/sim", "crates/workout", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault", "crates/vault-wasm"]
 
 [workspace.package]
 version = "0.75.0"
@@ -14,6 +14,7 @@ publish = false
 rustine-proto = { path = "crates/proto" }
 rustine-hub = { path = "crates/hub" }
 rustine-sim = { path = "crates/sim" }
+rustine-workout = { path = "crates/workout" }
 rustine-net = { path = "crates/net" }
 rustine-i18n = { path = "crates/i18n" }
 rustine-world = { path = "crates/world" }

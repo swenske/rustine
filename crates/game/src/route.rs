@@ -380,6 +380,9 @@ pub fn ground_color_in(
         } else {
             0xf0f2f4
         }
+    } else if climate == Climate::Desert {
+        // The same all year.
+        summer
     } else if climate == Climate::Mediterranean {
         // Green in the wet months, straw in summer.
         let green = match look.season {
@@ -400,28 +403,67 @@ pub fn ground_color_in(
     brighten(rgb(base), parcel * grain)
 }
 
+/// A water's tint that says a lake of a glacier's (`corridor.rs`), and a
+/// rock's that says ice; their colours.
+const GLACIAL: u8 = 2;
+const ICE: u8 = 1;
+const TURQUOISE: u32 = 0x3fa9b4;
+const ICE_COLOUR: u32 = 0xd3e4ea;
+
+/// How much lower than in summer the snow lies, metres, in each season.
+fn snow_lower_m(season: Season) -> f32 {
+    match season {
+        Season::Summer => 0.0,
+        Season::Autumn => 250.0,
+        Season::Spring => 450.0,
+        Season::Winter => 900.0,
+    }
+}
+
 /// The colour a cell of a route's ground is drawn in, as the season has
-/// it: what covers it (`ground_color_in`), but where it is as steep as a
-/// cliff, bare rock, which neither grass nor snow holds to.
+/// it: what covers it (`ground_color_in`), under snow above the route's
+/// snowline (lower out of summer, its edge ragged), but where it is as
+/// steep as a cliff, bare rock, which neither grass nor snow holds to.
 pub fn cell_color(route: &Route, look: Look, i: usize, j: usize) -> [f32; 4] {
     let g = &route.grid;
     let (cover, tint, shade) = g.cover(i, j);
+    // A volcano's ground, a city's squares, as they are all year.
+    if let Some(color) = crate::lava::ground(cover, tint).or(crate::tower::ground(cover, tint)) {
+        return brighten(rgb(color), 0.93 + f32::from(shade) / 15.0 * 0.14);
+    }
+    let (nw, ne) = (g.node(i, j), g.node(i + 1, j));
+    let (sw, se) = (g.node(i, j + 1), g.node(i + 1, j + 1));
+    let high = route.snowline.is_some_and(|line| {
+        let altitude = route.base + (nw + ne + sw + se) / 4.0;
+        let ragged = (chance(i as u32 ^ 0x1ce, j as u32) - 0.5) * 80.0;
+        altitude + ragged > line - snow_lower_m(look.season)
+    });
+    let covered = high && cover != Cover::Water && !(cover == Cover::Rock && tint == ICE);
+    let look = if covered {
+        Look { snow: true, ..look }
+    } else {
+        look
+    };
+    let cover = if covered && cover == Cover::Rock {
+        // Snow lies on the rock that is not a cliff.
+        Cover::Scrub
+    } else {
+        cover
+    };
     let color = ground_color_in(cover, tint, shade, i, j, route.climate, look);
     if matches!(cover, Cover::Water | Cover::Sand) {
         return color;
     }
-    let (nw, ne) = (g.node(i, j), g.node(i + 1, j));
-    let (sw, se) = (g.node(i, j + 1), g.node(i + 1, j + 1));
     let across = ((ne - nw) + (se - sw)) / (2.0 * g.cell);
     let down = ((sw - nw) + (se - ne)) / (2.0 * g.cell);
     let rocky = ((across.hypot(down) - CLIFF_FROM) / (CLIFF_TO - CLIFF_FROM)).clamp(0.0, 1.0);
     if rocky <= 0.0 {
         return color;
     }
-    let rock = rgb(if route.climate == Climate::Mediterranean {
-        0xbdb29c
-    } else {
-        0xaaa69c
+    let rock = rgb(match route.climate {
+        Climate::Desert => 0xa95a3c,
+        Climate::Mediterranean => 0xbdb29c,
+        Climate::Temperate => 0xaaa69c,
     });
     let grain = 0.94 + chance(i as u32 ^ 0x5bd1, j as u32) * 0.12;
     mix(color, brighten(rock, grain), rocky)
@@ -493,8 +535,39 @@ fn seasoned_ground(cover: Cover, tint: u8, season: Season) -> Option<u32> {
     Some(color)
 }
 
+/// The desert's ground (`corridor.rs`'s Grand Erg): the dunes' sand, the
+/// reg's paler gravel, the red sandstone of the tables, an oasis' green;
+/// the same all year.
+fn desert_ground(cover: Cover, tint: u8) -> u32 {
+    match cover {
+        Cover::Sand if tint == DUNE => 0xe2b36c,
+        Cover::Sand if tint == DUNE_LEE => 0xc28f52,
+        Cover::Sand if tint == REG => 0xd6c19a,
+        Cover::Sand => 0xdcc48f,
+        Cover::Rock if tint == SANDSTONE => 0xa65f42,
+        Cover::Rock if tint == SANDSTONE_DARK => 0x8c4c35,
+        Cover::Rock => 0xb99a7a,
+        Cover::Water => 0x3f8fa8,
+        Cover::Grass | Cover::Meadow | Cover::Garden => 0x6f9a4a,
+        Cover::Orchard | Cover::Forest => 0x4f7a3c,
+        Cover::Scrub => 0xb7a06a,
+        _ => 0xd2b98c,
+    }
+}
+
+/// A sand's tints that say a dune and the reg, a rock's the tables' red
+/// sandstone (`corridor.rs`).
+const DUNE: u8 = 1;
+const REG: u8 = 2;
+const DUNE_LEE: u8 = 3;
+const SANDSTONE: u8 = 2;
+const SANDSTONE_DARK: u8 = 3;
+
 /// The ground in summer, as the game always had it.
 fn summer_ground(cover: Cover, tint: u8, climate: Climate) -> u32 {
+    if climate == Climate::Desert {
+        return desert_ground(cover, tint);
+    }
     if climate == Climate::Mediterranean {
         // In summer, when one rides there: what is not watered is straw.
         match cover {
@@ -511,6 +584,7 @@ fn summer_ground(cover: Cover, tint: u8, climate: Climate) -> u32 {
                 1 => 0x4a6a3c,
                 _ => 0x55733d,
             },
+            Cover::Water if tint == GLACIAL => TURQUOISE,
             Cover::Water => 0x3f86b6,
             Cover::Garden => 0xcabf9f,
             Cover::Orchard => 0x9ea45c,
@@ -521,6 +595,7 @@ fn summer_ground(cover: Cover, tint: u8, climate: Climate) -> u32 {
             Cover::Scrub => 0x8c9160,
             Cover::Vineyard => 0x8f9a50,
             Cover::Olives => 0xb3a672,
+            Cover::Rock if tint == ICE => ICE_COLOUR,
             Cover::Rock => 0xb8ad98,
             Cover::Sand if tint == 1 => 0xcbbf9b,
             Cover::Sand => 0xe6d5a6,
@@ -553,6 +628,7 @@ pub fn temperate_ground(cover: Cover, tint: u8) -> u32 {
             1 => 0x3f6539,
             _ => 0x4a7038,
         },
+        Cover::Water if tint == GLACIAL => TURQUOISE,
         Cover::Water => 0x5b90b4,
         Cover::Garden => 0x93ad5c,
         Cover::Orchard => 0x86ad52,
@@ -562,6 +638,7 @@ pub fn temperate_ground(cover: Cover, tint: u8) -> u32 {
         Cover::Scrub => 0x7f9456,
         Cover::Vineyard => 0x86a04a,
         Cover::Olives => 0x9aa15f,
+        Cover::Rock if tint == ICE => ICE_COLOUR,
         Cover::Rock => 0xa9a393,
         Cover::Sand => 0xdccb9a,
     }
@@ -2594,11 +2671,7 @@ pub fn way_bank(way: &Way, climate: Climate) -> [f32; 4] {
 
 /// The grass in the middle of a track, and beside a single lane.
 pub(crate) fn grass_of(climate: Climate) -> u32 {
-    if climate == Climate::Mediterranean {
-        0xa9a763
-    } else {
-        0x86a651
-    }
+    if climate.south() { 0xa9a763 } else { 0x86a651 }
 }
 
 /// What a way is drawn in: what the route's road is drawn in where it is
@@ -4986,7 +5059,7 @@ pub fn building(
     let pick = |colors: &[u32], salt: u32| {
         rgb(colors[(chance(n, salt) * colors.len() as f32) as usize % colors.len()])
     };
-    let south = climate == Climate::Mediterranean;
+    let south = climate.south();
     let (walls, roof, pitch) = match b.0 {
         // In the south: stone under round tiles, and whitewashed houses
         // under roofs that slope little.
@@ -5476,6 +5549,10 @@ fn material_of(material: u8, salt: u32, n: u32) -> Option<[f32; 4]> {
         // Blocks are rendered: the colours of render.
         Style::BLOCKS => &[0xeadfc6, 0xf1e9da, 0xe3d3b5, 0xeee4cf, 0xe0cfb0],
         Style::WOOD => &[0x8a6a4a, 0x7a5c40, 0xa0826a],
+        // Raw earth, ochre to pink.
+        Style::EARTH => &[0xc9976a, 0xbf8b5e, 0xd2a77c, 0xc28f6a],
+        // A volcano's black stone.
+        Style::BASALT => &[0x4a4746, 0x55514e, 0x433f3d, 0x5b5653],
         _ => return None,
     };
     Some(rgb(colors[(chance(n, salt) * colors.len() as f32)
@@ -5692,6 +5769,65 @@ fn leafless(
             m.limb(joint, twig, trunk * 0.16, 0.02, a2, bark);
         }
     }
+}
+
+/// A date palm: its ringed trunk leaning a little, and its fronds, a
+/// crown of long leaves drooping from its top, dates under them; far off,
+/// a tuft on a pole.
+fn palm(m: &mut FlatMesh, base: Vec3, height: f32, n: u32, close: bool) {
+    use std::f32::consts::TAU;
+    let lean = chance(n, 5) * TAU;
+    let side = Vec3::new(lean.cos(), 0.0, lean.sin());
+    let top = base + Vec3::Y * height + side * height * 0.08;
+    let trunk = rgb(0x8a6e4e);
+    let frond = rgb(0x4f7d3a);
+    let light = rgb(0x6f9a4a);
+    if !close {
+        m.beam(base, top, 0.25, trunk);
+        m.icosahedron(top, Vec3::new(3.0, 1.2, 3.0), frond, light);
+        return;
+    }
+    // Its trunk in rings.
+    const RINGS: u32 = 6;
+    for k in 0..RINGS {
+        let (a, b) = (k as f32 / RINGS as f32, (k + 1) as f32 / RINGS as f32);
+        let shade = if k % 2 == 0 { 1.0 } else { 0.9 };
+        m.beam(
+            base.lerp(top, a),
+            base.lerp(top, b),
+            0.28 - 0.06 * a,
+            brighten(trunk, shade),
+        );
+    }
+    // Its fronds: each a long leaf from the top, out and down.
+    const FRONDS: u32 = 9;
+    let turn = chance(n, 6) * TAU;
+    for f in 0..FRONDS {
+        let a = turn + f as f32 / FRONDS as f32 * TAU + (chance(n, 70 + f) - 0.5) * 0.3;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let across = Vec3::new(-a.sin(), 0.0, a.cos());
+        let reach = 3.2 + 1.4 * chance(n, 80 + f);
+        let lift = 0.6 + 0.6 * chance(n, 90 + f);
+        let middle = top + out * reach * 0.5 + Vec3::Y * lift;
+        let tip = top + out * reach - Vec3::Y * (1.2 + 1.0 * chance(n, 100 + f));
+        let wide = 0.55;
+        let shade = brighten(frond, 0.9 + 0.2 * chance(n, 110 + f));
+        // Both faces: seen from below as from above.
+        for (a, b, c) in [
+            (top, middle + across * wide, middle - across * wide),
+            (middle + across * wide, tip, middle - across * wide),
+        ] {
+            m.tri_facing(a, b, c, Vec3::Y, shade);
+            m.tri_facing(a, c, b, -Vec3::Y, mix(shade, light, 0.2));
+        }
+    }
+    // Its dates, under the fronds.
+    m.icosahedron(
+        top - Vec3::Y * 0.6 + side * 0.4,
+        Vec3::new(0.45, 0.6, 0.45),
+        rgb(0xc9822f),
+        rgb(0xdb9a46),
+    );
 }
 
 /// How a conifer of a species grows: the colour of its needles, its
@@ -5936,6 +6072,10 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
         let close = near.within(x, z, TREES_NEAR_M);
         let turn = chance(n, 3) * 3.0;
+        if species == Species::DatePalm {
+            palm(&mut m, base, height, n, close);
+            continue;
+        }
         if let Some(needles) = needles_of(species, look.season) {
             // A conifer of a species: its tiers of needles, as dark as it
             // is.
@@ -6680,6 +6820,12 @@ pub struct World {
     pub nightscape: Nightscape,
     /// The tops of the chimneys, which smoke now and then (`smoke.rs`).
     pub chimneys: Vec<Vec3>,
+    /// A volcano's fumaroles, which smoke day and night.
+    pub vents: Vec<Vec3>,
+    /// Its lava, glowing day and night (`lava.rs`).
+    pub lava: FlatMesh,
+    /// A city's neon (its towers', its skyway's), glowing day and night.
+    pub neon: FlatMesh,
     /// The clouds of every day; brighter than a palette goes, and casting
     /// no shadow.
     pub clouds: FlatMesh,
@@ -6726,6 +6872,11 @@ impl World {
         }
         let (ground, water) = terrain_parts(route, slabs, look);
         let water_triangles = water.triangle_count();
+        let lava = crate::lava::lava(route);
+        let towers = crate::tower::towers(route);
+        let (mut neon, skyway_lights) = crate::bridge::neon(route);
+        neon.append(towers.neon);
+        lamp_lights.extend(skyway_lights);
         let undergrowth = crate::undergrowth::undergrowth(route, look);
         let tunnels = crate::tunnel::tunnels(route);
         lamp_lights.extend(&tunnels.lights);
@@ -6752,6 +6903,7 @@ impl World {
             ("roundabouts", crate::roundabout::roundabouts(route)),
             ("vines", crate::vines::vines(route, look)),
             ("buildings", houses),
+            ("towers", towers.glass),
             ("trees", trees_in(route, look)),
             ("fallen leaves", fallen_leaves(route, look)),
             ("boulders and trunks", undergrowth.large),
@@ -6767,18 +6919,26 @@ impl World {
             vec![
                 ("water", water_triangles),
                 ("stained glass", stained.triangle_count()),
+                ("lava", lava.mesh.triangle_count()),
+                ("neon", neon.triangle_count()),
             ],
         );
         for (name, part) in parts {
             shares.push((name, part.triangle_count()));
             whole.append(part);
         }
-        let triangles = whole.triangle_count() + water_triangles + stained.triangle_count();
+        let triangles = whole.triangle_count()
+            + water_triangles
+            + stained.triangle_count()
+            + lava.mesh.triangle_count()
+            + neon.triangle_count();
         let mut glowing = Vec::new();
         // A tunnel's lamps are lit day and night.
         for (lights, from) in [
             (lit, EVENING),
             (late, LATE),
+            (towers.evening, EVENING),
+            (towers.late, LATE),
             (lamp_heads, EVENING),
             (tunnels.lamps, 0.0),
         ] {
@@ -6793,9 +6953,16 @@ impl World {
             nightscape: Nightscape {
                 lamps: lamp_lights,
                 windows: window_lights,
-                fires: Vec::new(),
+                fires: lava.lights,
             },
             chimneys,
+            vents: route
+                .vents
+                .iter()
+                .map(|[x, z]| Vec3::new(*x, route.grid.height(*x, *z), *z))
+                .collect(),
+            lava: lava.mesh,
+            neon,
             clouds: clouds(route),
             more_clouds: [(Layer::More, 0.3), (Layer::Sheet, 0.7)]
                 .into_iter()

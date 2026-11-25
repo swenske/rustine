@@ -205,6 +205,7 @@ mod tests {
             };
             let id = format!("{n:032x}");
             NewActivity {
+                workout: None,
                 souvenirs: Vec::new(),
                 climbs: Vec::new(),
                 sealed: sealed.then(|| crate::vault::seal_ride(&open, &id, &samples).unwrap()),

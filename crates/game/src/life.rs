@@ -2347,7 +2347,7 @@ pub fn movers(route: &Route) -> Vec<Mover> {
             let over = here + out_ * (20.0 + dice(seed, 86) * 90.0);
             let by_water = (-2..=2)
                 .any(|n| cover_at(route, over + out_ * (n as f32 * 60.0)) == Some(Cover::Water));
-            let white = by_water || route.climate == Climate::Mediterranean && dice(seed, 87) < 0.5;
+            let white = by_water || route.climate.south() && dice(seed, 87) < 0.5;
             let centre = on_ground(route, over) + Vec3::Y * (22.0 + dice(seed, 88) * 25.0);
             out.push(Mover::Birds {
                 centre,

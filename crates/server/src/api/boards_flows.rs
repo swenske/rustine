@@ -23,6 +23,7 @@ const LENGTH_M: u32 = 2000;
 fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source) -> NewActivity {
     let count = seconds as usize;
     NewActivity {
+        workout: None,
         souvenirs: Vec::new(),
         climbs: Vec::new(),
         sealed: None,

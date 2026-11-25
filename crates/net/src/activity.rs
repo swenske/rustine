@@ -478,6 +478,11 @@ pub struct NewActivity {
     /// file, as its length is: where each is timed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub climbs: Vec<Climb>,
+    /// The session the ride followed, as it was ridden
+    /// (`rustine_workout::WorkoutRun`): the server judges it again on the
+    /// samples ([`SessionResult`]); one before 0.76 lets it go.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workout: Option<rustine_workout::WorkoutRun>,
 }
 
 /// A climb of a route: from its foot to its top, metres along the road
@@ -594,10 +599,68 @@ pub struct ActivitySummary {
     /// Its samples are kept sealed in the rider's vault.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sealed: bool,
+    /// The session it followed, as the server judged it. None from
+    /// servers before 0.76.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionResult>,
 }
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+/// A session a ride followed (`rustine_workout`), as the server judged
+/// it again on the ride's samples: never as its game said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionResult {
+    /// Its key in the catalogue: none for one the catalogue does not hold
+    /// as it was sent (the rider's own).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+    /// The FTP it was ridden at, watts.
+    pub ftp_w: u16,
+    /// Out of 100, and its parts, thousandths (`rustine_workout::run::Score`).
+    pub score: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_pm: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cadence_pm: Option<u16>,
+    pub completion_pm: u16,
+    /// Of its seconds ridden, those the trainer held the power of (ERG).
+    #[serde(default)]
+    pub erg_pm: u16,
+}
+
+impl SessionResult {
+    /// The session `run` judged on a ride's `samples`, with all its
+    /// figures; none for a run that is not one to judge
+    /// (`WorkoutRun::check`). One the catalogue does not hold as sent
+    /// (`rustine_workout::catalogue::verified`) is judged as the rider's
+    /// own: without its key.
+    pub fn judge(
+        run: &rustine_workout::WorkoutRun,
+        samples: &Samples,
+    ) -> Option<(Self, rustine_workout::run::Score)> {
+        run.check().ok()?;
+        let known = rustine_workout::catalogue::verified(&run.key, run.version, &run.workout);
+        let score = run.replay(&samples.power_w, &samples.cadence_rpm).score();
+        Some((
+            Self {
+                key: if known {
+                    run.key.clone()
+                } else {
+                    String::new()
+                },
+                ftp_w: run.ftp_w,
+                score: score.score,
+                power_pm: score.power_pm,
+                cadence_pm: score.cadence_pm,
+                completion_pm: score.completion_pm,
+                erg_pm: score.erg_pm,
+            },
+            score,
+        ))
+    }
 }
 
 /// A ride with its samples.
@@ -883,6 +946,7 @@ mod tests {
     #[test]
     fn rides_on_the_wire() {
         let new = NewActivity {
+            workout: None,
             souvenirs: Vec::new(),
             climbs: Vec::new(),
             sealed: None,
@@ -952,6 +1016,7 @@ mod tests {
                 strava: None,
                 bravos: 0,
                 sealed: false,
+                session: None,
             },
             samples: ride(),
             client_id: None,

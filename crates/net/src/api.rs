@@ -145,6 +145,10 @@ pub struct ServerInfo {
     /// route, with its picture and its place (`crate::feedback::Place`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub route_reports: bool,
+    /// Whether it judges the sessions rides follow again
+    /// (`crate::activity::SessionResult`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub training: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -611,6 +615,9 @@ pub enum ErrorCode {
     /// Not an API key that can be made: a name, and what it may do
     /// (`crate::keys`).
     InvalidKey,
+    /// Not a plan to follow: one of the server's, on days of the week,
+    /// at an hour of the day (`crate::training`).
+    InvalidPlan,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

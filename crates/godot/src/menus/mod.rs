@@ -128,6 +128,31 @@ pub enum Action {
     Pacer(u8),
     /// A ghost chosen or left.
     Ghost(rustine_game::config::GhostPick),
+    /// The Training tab: a session picked, the FTP it is ridden at,
+    /// where (none: the velodrome), in ERG or not, and on to ride it.
+    PickSession(&'static str),
+    SessionFtp(u16),
+    SessionRoad(Option<PathBuf>),
+    /// The road made for the session.
+    SessionMadeRoad,
+    SessionErg(bool),
+    /// A training plan looked at; a day of it ticked or not (0 Monday);
+    /// its reminder by mail or not, and its hour; followed, or left.
+    PickPlan(&'static str),
+    PlanDay(u8, bool),
+    PlanRemind(bool),
+    PlanHour(u8),
+    FollowPlan,
+    LeavePlan,
+    /// One of the player's own sessions picked; a `.zwo` file to take
+    /// among them asked for, then chosen.
+    PickOwn(PathBuf),
+    /// From the home page: the session a plan suggests, on the Training
+    /// tab.
+    PlanSession(&'static str),
+    ImportZwo,
+    ZwoFile(PathBuf),
+    RideSession,
     /// The ride ends (asked), or goes on.
     EndRide,
     Resume,
@@ -267,6 +292,8 @@ impl Action {
             self,
             Action::Typed(..)
                 | Action::Weight(_)
+                | Action::SessionFtp(_)
+                | Action::PlanHour(_)
                 | Action::Change(Change::Difficulty(_))
                 | Action::Hover(_)
         )
@@ -472,12 +499,16 @@ impl MenusView {
 
 impl MenusView {
     /// The devices: where the page keeps a place for them, else in the
-    /// corner; not over the locker's rider, an update or a loading.
+    /// corner; not over the locker's rider, an update, a loading or a
+    /// session's summary.
     /// `fresh`: the page was built in this frame.
     fn show_devices(&mut self, context: &Context, size: Vector2, fresh: bool) {
         let screen = context.menus.screen;
         let shown = !context.updater.busy()
-            && !matches!(screen, Screen::Locker | Screen::Loading | Screen::Ride);
+            && !matches!(
+                screen,
+                Screen::Locker | Screen::Loading | Screen::Ride | Screen::SessionDone
+            );
         let slot = self
             .slot
             .as_ref()

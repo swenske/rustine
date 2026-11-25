@@ -10,8 +10,11 @@
 //! A ride starts being kept when the rider first moves, and what it keeps
 //! ends when the rider last moved: waiting at the roadside is not riding.
 //! Time is the ride's own (a slow computer stretches it, it does not skip
-//! seconds), one line for each of its seconds. Once it is over, its title
-//! says its laps, when it has more than one ([`titled`]).
+//! seconds), one line for each of its seconds (`ride::Seconds`). Once it
+//! is over, its title says its laps, when it has more than one
+//! ([`titled`]). A ride that follows a session says which in its first
+//! line, and where the rider went on to the next step early (`skip`), for
+//! the server to judge it as the game did.
 
 //!
 //! What the game shell does: start a recording when a ride starts, write
@@ -27,14 +30,15 @@ use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
 use rustine_net::activity::{Climb, MAX_TITLE_CHARS, NewActivity, Samples, Source, Souvenir};
+use rustine_workout::WorkoutRun;
 use rustine_world::Route;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::api::{ApiError, Client};
 use crate::i18n::t;
-use crate::ride::{PowerSource, RideSession};
-use crate::{clock, trn, velodrome};
+use crate::ride::{PowerSource, RideSession, Seconds, second_of};
+use crate::{clock, tr, trn, velodrome};
 
 /// The first line of a journal: whose ride it is, and what it is called.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,6 +59,9 @@ struct Head {
     /// Its climbs, where they are timed (`poi::climb_spans`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     climbs: Vec<Climb>,
+    /// The session it follows, as it starts (`session.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workout: Option<WorkoutRun>,
 }
 
 /// One second of a ride, as a journal's line holds it.
@@ -129,19 +136,27 @@ struct Recording {
     head: Head,
     journal: Option<File>,
     path: PathBuf,
-    /// The seconds written so far.
-    written: usize,
-    /// Where the rider was, and what the ride's clock said, at the first.
-    from_m: f64,
-    from_s: f64,
+    /// The seconds written so far, from where the rider first moved.
+    seconds: Seconds,
     /// What the ride saw (`souvenirs.rs`): each a line of the journal.
     souvenirs: Vec<Souvenir>,
+    /// Steps of its session left before the rider set off.
+    skipped_before: usize,
+    /// Whether the trainer held the power asked (ERG) before the rider
+    /// set off, said once the journal is opened.
+    erg_before: Option<bool>,
     /// The laps of a warm-up on the track, kept as a ride of their own.
     warm_up: bool,
 }
 
 /// A journal's line that says what the ride saw: `souvenir,rainbow`.
 const SOUVENIR: &str = "souvenir,";
+/// A journal's line that says the rider went on to the next step of the
+/// session there.
+const SKIP: &str = "skip";
+/// A journal's line that says the trainer took the power of the session
+/// to hold there (`erg,1`, ERG), or let it go (`erg,0`).
+const ERG: &str = "erg,";
 /// A journal's last line, once the ride is over: what it is called, its
 /// laps said (`title,Tour du lac (3 tours)`).
 const TITLE: &str = "title,";
@@ -194,7 +209,7 @@ fn new_id() -> String {
 #[derive(Debug, PartialEq)]
 enum Journal {
     /// A ride ready to send, and whose it is.
-    Ride(Head, Box<NewActivity>),
+    Ride(Box<Head>, Box<NewActivity>),
     /// A ride still being written, by this game or by another window.
     Going,
     /// Nothing to send: not a journal, or too short a ride.
@@ -212,7 +227,7 @@ fn read_journal(path: &Path) -> Journal {
         return Journal::Going;
     }
     match ride_of(file) {
-        Some((head, ride)) => Journal::Ride(head, Box::new(ride)),
+        Some((head, ride)) => Journal::Ride(Box::new(head), Box::new(ride)),
         None => Journal::Nothing,
     }
 }
@@ -226,10 +241,24 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
     // the ride saw is said between its seconds.
     let mut seconds: Vec<Second> = Vec::new();
     let mut souvenirs: Vec<Souvenir> = Vec::new();
+    let mut skips: Vec<u32> = Vec::new();
+    let (mut erg, mut in_erg) = (Vec::new(), false);
     let mut title = None;
     for line in lines.map_while(Result::ok) {
         if let Some(said) = line.strip_prefix(TITLE) {
             title = Some(said.to_string());
+            continue;
+        }
+        if line == SKIP {
+            skips.push(seconds.len() as u32);
+            continue;
+        }
+        if let Some(said) = line.strip_prefix(ERG) {
+            let on = said == "1";
+            if on != in_erg {
+                in_erg = on;
+                erg.push(seconds.len() as u32);
+            }
             continue;
         }
         if let Some(said) = line.strip_prefix(SOUVENIR) {
@@ -239,14 +268,24 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
             }
             continue;
         }
-        match Second::read(&line) {
-            Some(second) => seconds.push(second),
-            None => break,
+        // What a newer game says that this one does not know is let go;
+        // a line cut short is the last.
+        if let Some(second) = Second::read(&line) {
+            seconds.push(second);
         }
     }
     while seconds.last().is_some_and(Second::still) {
         seconds.pop();
     }
+    // The steps left during the seconds standing at the end changed
+    // nothing: they are left early where the ride ends (and so is the
+    // trainer's power held, or let go).
+    let end = |at: &[u32]| at.iter().map(|s| (*s).min(seconds.len() as u32)).collect();
+    let workout = head.workout.clone().map(|run| WorkoutRun {
+        skips: end(&skips),
+        erg: end(&erg),
+        ..run
+    });
     // A strap may miss a beat; a road has a height and a place all along,
     // or has none.
     let with_heart = seconds.iter().any(|s| s.heart_bpm.is_some());
@@ -288,6 +327,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         .max_by_key(|source| count(*source))
         .unwrap_or_default();
     let ride = NewActivity {
+        workout,
         souvenirs,
         climbs: head.climbs.clone(),
         sealed: None,
@@ -512,7 +552,8 @@ impl Recorder {
     /// menu of an account, on a server that keeps rides; not a demo, nor a
     /// try without an account), for this server and account. A
     /// `warm_up`'s laps of the track, kept as a ride of their own, are
-    /// called so.
+    /// called so; a ride that follows a `session` (its name, and what it
+    /// is) by its name and the road's.
     pub fn start(
         &mut self,
         keep: bool,
@@ -520,6 +561,7 @@ impl Recorder {
         username: Option<&str>,
         route: Option<&Route>,
         warm_up: bool,
+        session: Option<(&str, WorkoutRun)>,
     ) {
         self.ride = None;
         let (Some(server), Some(username), Some(dir)) = (server, username, dir()) else {
@@ -539,26 +581,72 @@ impl Recorder {
                 utc_offset_s: clock::local_offset_s(now),
                 // In the rider's own language: the route's name, or the
                 // track's (a warm-up's).
-                title: match route {
-                    Some(route) => route.name.clone(),
-                    None if warm_up => t("ride_title.warm_up").to_string(),
-                    None => t("routes.velodrome").to_string(),
+                title: {
+                    let road = match route {
+                        Some(route) => route.name.clone(),
+                        None if warm_up => t("ride_title.warm_up").to_string(),
+                        None => t("routes.velodrome").to_string(),
+                    };
+                    match &session {
+                        Some((name, _)) => {
+                            let title = tr!("ride_title.session", session = name, place = road);
+                            title.chars().take(MAX_TITLE_CHARS).collect()
+                        }
+                        None => road,
+                    }
                 },
                 route: route.map(|r| r.name.clone()),
                 country: route.map_or(Some(rustine_world::LISTENBOURG.to_string()), |r| {
                     r.country.clone()
                 }),
-                route_length_m: route.map(|r| r.length.round().max(0.0) as u32),
-                climbs: route.map(crate::poi::climb_spans).unwrap_or_default(),
+                // A session's own road has no board, nor climbs timed.
+                route_length_m: route
+                    .filter(|r| !r.session)
+                    .map(|r| r.length.round().max(0.0) as u32),
+                climbs: route
+                    .filter(|r| !r.session)
+                    .map(crate::poi::climb_spans)
+                    .unwrap_or_default(),
+                workout: session.map(|(_, run)| run),
             },
             journal: None,
             path: dir.join(format!("{id}.rec")),
-            written: 0,
-            from_m: 0.0,
-            from_s: 0.0,
+            seconds: Seconds::default(),
             souvenirs: Vec::new(),
+            skipped_before: 0,
+            erg_before: None,
             warm_up,
         });
+    }
+
+    /// The rider went on to the next step of the session now: said in the
+    /// journal between its seconds (before the rider set off, as soon as
+    /// it is opened).
+    pub fn skip(&mut self) {
+        let Some(ride) = &mut self.ride else {
+            return;
+        };
+        match &mut ride.journal {
+            Some(file) => {
+                let _ = writeln!(file, "{SKIP}");
+            }
+            None => ride.skipped_before += 1,
+        }
+    }
+
+    /// The trainer holds the power of the session asked (ERG) from now on,
+    /// or no longer: said in the journal between its seconds (before the
+    /// rider set off, as soon as it is opened).
+    pub fn erg(&mut self, on: bool) {
+        let Some(ride) = &mut self.ride else {
+            return;
+        };
+        match &mut ride.journal {
+            Some(file) => {
+                let _ = writeln!(file, "{ERG}{}", u8::from(on));
+            }
+            None => ride.erg_before = Some(on),
+        }
     }
 
     /// Writes the second that has just gone by, if one has, the trainer
@@ -568,15 +656,16 @@ impl Recorder {
         let Some(ride) = &mut self.ride else {
             return;
         };
-        if ride.written >= rustine_net::activity::MAX_SAMPLES {
+        if ride.seconds.counted() >= rustine_net::activity::MAX_SAMPLES {
             return;
         }
-        let (at_m, at_s) = (session.motion.distance_m, session.motion.elapsed_s);
+        // Nothing to keep until the rider moves; the ride starts then.
+        let Some(written) = ride.seconds.tick(session) else {
+            return;
+        };
+        let at_m = session.motion.distance_m;
+        let (from_m, _) = ride.seconds.from().unwrap_or((at_m, 0.0));
         if ride.journal.is_none() {
-            // Nothing to keep until the rider moves; the ride starts then.
-            if session.motion.speed_mps < 0.5 && session.power_w <= 0.0 {
-                return;
-            }
             let opened = ride
                 .path
                 .parent()
@@ -596,14 +685,16 @@ impl Recorder {
             for souvenir in &ride.souvenirs {
                 let _ = writeln!(file, "{SOUVENIR}{}", souvenir.as_str());
             }
+            // And the steps left before.
+            for _ in 0..ride.skipped_before {
+                let _ = writeln!(file, "{SKIP}");
+            }
+            if let Some(on) = ride.erg_before {
+                let _ = writeln!(file, "{ERG}{}", u8::from(on));
+            }
             // Held for as long as the ride goes: nothing sends it meanwhile.
             let _ = file.try_lock();
             ride.journal = Some(file);
-            (ride.from_m, ride.from_s) = (at_m, at_s);
-        }
-        // One line for each second of the ride's own clock.
-        if (at_s - ride.from_s).floor() < ride.written as f64 {
-            return;
         }
         let (altitude_dm, position) = match route {
             Some(route) => (
@@ -615,11 +706,12 @@ impl Recorder {
                 Some(velodrome::position(session.track_m(), session.lateral_m)),
             ),
         };
+        let tick = second_of(session);
         let second = Second {
-            distance_dm: ((at_m - ride.from_m).max(0.0) * 10.0).round() as u32,
+            distance_dm: ((at_m - from_m).max(0.0) * 10.0).round() as u32,
             speed_cms: (session.motion.speed_mps.clamp(0.0, 40.0) * 100.0).round() as u16,
-            power_w: session.power_w.clamp(0.0, 3000.0).round() as u16,
-            cadence_rpm: session.cadence_rpm.clamp(0.0, 250.0).round() as u8,
+            power_w: tick.power_w,
+            cadence_rpm: tick.cadence_rpm,
             heart_bpm: session.heart_rate.map(|bpm| bpm.min(250) as u8),
             altitude_dm,
             position: position
@@ -630,12 +722,11 @@ impl Recorder {
         if let Some(file) = &mut ride.journal {
             let _ = writeln!(file, "{}", second.line());
             // On the disk every ten seconds: a window that closes loses little.
-            if ride.written % 10 == 9 {
+            if written % 10 == 9 {
                 let _ = file.flush();
                 let _ = file.sync_data();
             }
         }
-        ride.written += 1;
     }
 
     /// The ride saw `souvenir` (`souvenirs.rs`): said in its journal,
@@ -672,6 +763,8 @@ impl Recorder {
             return;
         };
         if let Some(mut file) = ride.journal {
+            // A session's ride says the session, not the laps.
+            let laps = if ride.head.workout.is_some() { 0 } else { laps };
             let title = titled(&ride.head.title, ride.warm_up, laps);
             if title != ride.head.title {
                 let _ = writeln!(file, "{TITLE}{}", title.replace(['\n', '\r'], " "));
@@ -706,6 +799,7 @@ mod tests {
                 from_m: 2000,
                 to_m: 6000,
             }],
+            workout: None,
         }
     }
 
@@ -857,6 +951,62 @@ mod tests {
         fs::write(dir.join("other.rec"), "not a journal").unwrap();
         assert_eq!(read_journal(&dir.join("other.rec")), Journal::Nothing);
         assert_eq!(read_journal(&dir.join("none.rec")), Journal::Nothing);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_s_ride_says_where_its_steps_were_left_early_and_its_power_held() {
+        let dir = scratch("session");
+        let entry = rustine_workout::catalogue::find("seiler_4x8").unwrap();
+        let run = WorkoutRun {
+            key: entry.key.to_string(),
+            version: entry.version,
+            ftp_w: 250,
+            workout: entry.workout(),
+            skips: Vec::new(),
+            erg: Vec::new(),
+        };
+        let followed = Head {
+            workout: Some(run.clone()),
+            ..head("lea")
+        };
+        let path = journal(&dir, &followed, 120, 45, true);
+        // Left early before the rider set off, after 40 seconds, and
+        // while standing at the end; the power held by the trainer from 57
+        // seconds (said twice) to 75, and again while standing at the end;
+        // and a line of a newer game.
+        let mut lines: Vec<String> = fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        lines.insert(1, "skip".to_string());
+        lines.insert(42, "skip".to_string());
+        lines.insert(60, "erg,1".to_string());
+        lines.insert(70, "erg,1".to_string());
+        lines.insert(80, "erg,0".to_string());
+        lines.insert(90, "bias,3".to_string());
+        lines.insert(150, "skip".to_string());
+        lines.insert(160, "erg,1".to_string());
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let Journal::Ride(_, ride) = read_journal(&path) else {
+            panic!("not a ride");
+        };
+        assert_eq!(ride.samples.len(), 120, "nothing lost for a line not known");
+        assert_eq!(
+            ride.workout,
+            Some(WorkoutRun {
+                skips: vec![0, 40, 120],
+                erg: vec![57, 75, 120],
+                ..run
+            })
+        );
+        // A ride without one says none.
+        let plain = journal(&dir, &head("lea"), 120, 0, true);
+        let Journal::Ride(_, ride) = read_journal(&plain) else {
+            panic!("not a ride");
+        };
+        assert_eq!(ride.workout, None);
         let _ = fs::remove_dir_all(&dir);
     }
 

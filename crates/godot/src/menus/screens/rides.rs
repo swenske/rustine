@@ -8,7 +8,8 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::clock;
 use rustine_game::i18n::{number, t};
 use rustine_game::menus::rides::{
-    Chart, Latest, STRAVA_IMPORT, StravaLine, bravos_line, day, figures, headline, waiting,
+    Chart, Latest, STRAVA_IMPORT, StravaLine, bravos_line, day, figures, headline, session_lines,
+    waiting,
 };
 
 use super::super::Action;
@@ -110,6 +111,13 @@ pub fn activity(context: &Context, actions: &Actions) -> Shell {
         grid.add_child(&cell);
     }
     b.add_child(&grid);
+    // The session it followed, as the server judged it.
+    if let Some((line, erg)) = session_lines(ride) {
+        b.add_child(&word(&line, 17, TEXT));
+        if let Some(erg) = erg {
+            muted(b, &erg);
+        }
+    }
     if let Some(line) = bravos_line(shown) {
         b.add_child(&word(&line, 17, TEXT));
     }

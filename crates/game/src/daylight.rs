@@ -293,6 +293,17 @@ impl Daylight {
         self
     }
 
+    /// The same over a land of this climate: over the desert, a warm haze
+    /// at the horizon and a paler sky by day.
+    pub fn tinted(mut self, climate: rustine_world::Climate) -> Self {
+        if climate == rustine_world::Climate::Desert {
+            let day = 1.0 - self.night;
+            self.horizon = mix(self.horizon, rgb(0xe8cf9c), 0.4 * day);
+            self.zenith = mix(self.zenith, rgb(0xb9d3e6), 0.15 * day);
+        }
+        self
+    }
+
     /// The camera opens up in the dark, as eyes do.
     pub fn exposure(&self) -> f32 {
         EV100_BLENDER - 1.6 * self.night

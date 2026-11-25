@@ -183,10 +183,15 @@ pub fn name(key: Key) -> &'static str {
         Key::Test => "achievements.test",
         Key::RedZone => "achievements.red_zone",
         Key::Rise => "achievements.rise",
+        Key::Sessions => "achievements.sessions",
+        Key::OnTarget => "achievements.on_target",
+        Key::HardMinutes => "achievements.hard_minutes",
+        Key::PlanDone => "achievements.plan_done",
         Key::Supporter => "achievements.supporter",
         Key::Popular => "achievements.popular",
         Key::First => "achievements.first",
         Key::Climber => "achievements.climber",
+        Key::Listenbourg => "achievements.listenbourg",
         Key::Rainbow => "achievements.rainbow",
         Key::ShootingStar => "achievements.shooting_star",
         Key::Storm => "achievements.storm",
@@ -223,10 +228,16 @@ pub fn takes(key: Key, tier: u8) -> String {
         Key::Test => t("achievements.test_takes").to_string(),
         Key::RedZone => t("achievements.red_zone_takes").to_string(),
         Key::Rise => t("achievements.rise_takes").to_string(),
+        Key::Sessions => trn!("achievements.sessions_takes", at as u64),
+        Key::OnTarget => t("achievements.on_target_takes").to_string(),
+        Key::HardMinutes => tr!("achievements.hard_minutes_takes", n = n),
+        Key::PlanDone => trn!("achievements.plan_done_takes", at as u64),
         Key::Supporter => tr!("achievements.supporter_takes", n = n),
         Key::Popular => tr!("achievements.popular_takes", n = n),
         Key::First => t("achievements.first_takes").to_string(),
         Key::Climber => t("achievements.climber_takes").to_string(),
+        Key::Listenbourg if at >= 5.0 => t("achievements.listenbourg_all").to_string(),
+        Key::Listenbourg => trn!("achievements.listenbourg_takes", at as u64),
         Key::Rainbow => trn!("achievements.rainbow_takes", at as u64),
         Key::ShootingStar => trn!("achievements.shooting_star_takes", at as u64),
         Key::Storm => trn!("achievements.storm_takes", at as u64),
@@ -248,7 +259,10 @@ pub fn progress(key: Key, value: f64, next_tier: u8) -> Option<String> {
             | Key::Regular
             | Key::Supporter
             | Key::Popular
-    ) || (key.souvenir().is_some() && next_tier > 1);
+            | Key::HardMinutes
+            | Key::Listenbourg
+    ) || (matches!(key, Key::Sessions) && next_tier > 1)
+        || (key.souvenir().is_some() && next_tier > 1);
     let of = key
         .def()?
         .tiers

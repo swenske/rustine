@@ -27,15 +27,51 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   in a training load (the owner's choice of 2026-11-18).
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
   Windows), tokio, and the `rustine-hub` CLI. `feed.rs` is what the game
-  sees of the devices; `control.rs` drives a trainer from what the game
+  sees of the devices (a trainer's FTMS Feature read once connected: it
+  holds a power asked, `Event::HoldsPower`); `control.rs` drives a trainer from what the game
   wishes (`Plan` decides what to write and when, tested without
-  Bluetooth); `rustine-hub trainer` goes through the same feed. A device
+  Bluetooth: a road, a gear, or a power to hold, ERG, within what the
+  trainer says it holds and 1500 W, no road nor gear meanwhile and both
+  at once after); `erg.rs`'s `Guard` keeps a power held from stalling the
+  legs (asked from 50 rpm, let go under 45 for 2 s until 65, a big rise
+  over 3 s, or, `at_once`, only from the road); `rustine-hub trainer`
+  goes through the same feed. A device
   that says nothing for 5 s is asked whether it is still connected
   (WinRT never ends the notifications of a device that is gone, which
   then stayed "connected" and was never connected again); a heart rate
   monitor silent for 15 s is subscribed to again, then let go
   (`Event::Silent`).
 - `crates/sim`: physics shared by client and server. No I/O.
+- `crates/workout`: structured training sessions (`rustine_workout`), no
+  I/O: a session's parts (`model.rs`: steps and repeats of them, targets
+  in thousandths of the FTP, a ramp's from one to the other, all out on
+  a floor, or free, whole seconds, a range of cadence), the game's own
+  (`catalogue.rs`: written from published protocols, Seiler's 4 × 8,
+  Rønnestad's 30/15, Tabata's…, each with a key that never changes and
+  a version a server judges a ride on; never a session copied from
+  another game), and how a ride follows one (`run.rs`'s `Runner`: the
+  ride's seconds held against it, its clock going on only while the
+  rider pushes, a few seconds freewheeling counted once the pedals turn
+  again; each second of an effort in its band or not, under it fine
+  elsewhere, an all-out step judged on its mean; the seconds the trainer
+  held the power, ERG, counted apart and judged as the others; a score
+  out of 100 and a line for each part), and the plans (`plans.rs`: weeks
+  of the catalogue's sessions and the FTP test, each plan with a key and
+  a version; `schedule` suggests each item still to do on the next of the
+  rider's days, in their order, never a hard one the day after another,
+  in whole days of the rider's time); `zwo.rs` reads a `.zwo` file
+  (Zwift's format, as the community describes it: never a session of
+  Zwift's) into a session, what it does not know let go and counted. The
+  ramp test is in the catalogue (`RAMP_TEST`: a minute at a time, 6 % of
+  the FTP harder each; the FTP 75 % of the best minute). `road.rs` is a
+  session's own road: its grade every few metres, from the intensity
+  asked smoothed over a minute and a half (a gentle descent at an easy
+  one, 8 % at the hardest; short repeats one climb), flat over the last
+  seconds of a long effort, laid along by the game's physics at what is
+  asked, so that its top falls where the effort ends (tested), a fifth
+  more road after (in floats: nobody judges it). All of it in whole numbers: a server that runs
+  it again on a ride's samples (`WorkoutRun::replay`) finds what the
+  game found, to the last figure (tested).
 - `crates/i18n`: the languages (French, English, German) and the
   catalogues of texts: TOML, dotted keys, `{name}` values, `one`/`other`
   forms for a number. No I/O; the game and the server embed their own
@@ -51,7 +87,66 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   village at its foot) up a mountainside in traverses and hairpins, the
   ground made to the road's heights and benched under it as the importer
   benches it (tested: the grade, no descent, no ground over the road); the
-  same file every time, its `VERSION` changed with what it makes. The
+  same file every time, its `VERSION` changed with what it makes (and
+  pinned to the byte by a test: what else is made of its pieces leaves
+  it be). `corridor.rs` makes the road of a session (from
+  `rustine_workout::road`'s grades) in the mountains of Listenbourg: a
+  valley winding northwards that never turns back (its heading within
+  60° of north, so it never comes near itself), the ground at a latitude
+  as high as the road there and its sides rising from it, benched and
+  carved under the road as the col's; meadows, conifers (larches among
+  the firs, `tree_species`), scrub, rock; a lake of a glacier's where the
+  road runs flat (its water's tint 2, turquoise), ice up high (a rock's
+  tint 1), snow above the file's `snowline` (`Route::snowline`, summer's,
+  lower the rest of the year: `route.rs`' `cell_color`), each land its
+  own (`Land`: `VALLEY` for a session's road, `FIRN` for the Col du
+  Firn, a route of Listenbourg's from the village of Lärchenwald up to
+  the Firnenhorn's glacier, 15.9 km and some 1 060 m, a flat by its lake
+  at the seventh kilometre, the same file every time, `FIRN_VERSION`;
+  `ERG`, a desert, `Land::desert`: dunes along the wind, a gentle side
+  and a steep one in shade, the reg by the road, tables of red sandstone
+  with flat tops, an oasis' pool, date palms and houses of earth under
+  roof terraces, its climate `desert`, its normals its own; for the
+  Grand Erg, from the oasis of Palmenau across the dunes and up a valley
+  into the last of the Tables de Rotfels, 28.3 km, `grand_erg`,
+  `ERG_VERSION`; `VOLCANO`, a volcano, `Terrain::Volcano`: its flank as
+  high, so far from its crater, as the road is there (so that the road
+  lies on it), cones of cinders and their craters, a flow of lava
+  poured from some, ash, old flows, vines by the village, maritime
+  pines, houses of basalt, a crater at the road's end with a lava lake
+  in it, shallow, the road's last metres on a spur over it, fumaroles
+  (`vents`, `Route::vents`); for the Glutberg, from Aschenbach to its
+  crater, 19.8 km and some 1 090 m, `le_glutberg`, `GLUT_VERSION`;
+  `CITY`, a city, `Terrain::City`: flat, avenues along the road and
+  streets across it (`roads`, streets with their traffic), its blocks
+  paved (a garden's tint 1, `tower.rs`' `PLAZA`) or parks, towers of
+  glass on them (the file's `towers`, `Route::towers`, `GlassTower`),
+  none on a street nor within 40 m of the road, the road on a skyway
+  over it all (a bridge of style `skyway`, `BridgeStyle::Skyway`: no
+  bench under it), onto the roof of a last tower; for the Voie céleste,
+  across Lumenstadt to the Tour Lumen, 22 km, `la_voie_celeste`,
+  `LUMEN_VERSION`); a file that says `session` (`Route::session`):
+  ridden alone, no board, no climb timed, no stars. A volcano's ground (rock's tints 4 to 6,
+  basalt, lava, old flows; sand's 4 and 5, ash and cinders, whatever
+  the climate: `lava.rs`) is drawn in its colours; its lava apart, a
+  little above the ground, glowing (crates/godot's `mesh::lava_at`: by
+  day under the glow's threshold, or so large a lake tints the whole
+  picture), its light at night with the fires (`night.rs`); its boulders
+  of basalt, none on the lava; its fumaroles smoke day and night, seen
+  from further off (`smoke::plumes`' `vents`). A city's towers
+  (`tower.rs`): boxes of glass in a look of their own, spandrels every
+  other floor, a tall one stepping back, a plant room on the roof, their
+  offices lit in strips from the evening (with the windows, `glowing`),
+  some ringed in neon under their roof; a skyway (`bridge.rs`): white
+  sides, parapets of glass, one slim column a pier, neon along its
+  parapets (cyan on the left, magenta on the right) and its deck lit at
+  night (`bridge::neon`); the neon, glowing day and night, drawn as the
+  lava is (`World::neon`, crates/godot's `mesh::neon_at`); nothing grows
+  on a city's paving. A desert (`Climate::Desert`,
+  read as temperate by an older game) has its sand and sandstone by their
+  tints (`route.rs`' `desert_ground`), a warm haze (`Daylight::tinted`),
+  red rocks and no flowers (`undergrowth.rs`), and its date palms
+  (`Species::DatePalm`, `trees_in`'s `palm`). The
   other route files are
   made by `scripts/import-route.py` from a GPX track and public data (one
   class per country, `France` and `Spain`, hands the same things to a
@@ -382,7 +477,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   new fields are optional (`#[serde(default)]`), because a game meets a
   newer server before it updates. `activity.rs` is a ride: its samples, a
   column each, one value a second, what they add up to (worked out by the
-  server, never taken from a game) and what makes them a ride.
+  server, never taken from a game) and what makes them a ride; the
+  session it followed, as ridden (`NewActivity::workout`) and as the
+  server judged it again on the samples (`SessionResult::judge`: one the
+  catalogue does not hold as sent, the rider's own, without its key).
   `fitness.rs` is what a rider's rides say of them (`Bests`: the best
   power over durations from 5 s to an hour, on a trainer only, and the
   highest heart rate held 5 s, its first minute left out; worked out by
@@ -509,7 +607,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   of a route (`?route=`, a digest of its name and length: the server
   never learns which route), each hearing only those of its own.
   `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
-  each ride itself, so one sent twice is kept once; the samples are
+  each ride itself, so one sent twice is kept once; the session it
+  followed judged again on its samples as they come, sealed or not
+  (`session_results`: what it came to, the session as ridden, what the
+  achievements count of it; one not to be judged let go, the ride kept;
+  whole journeys in `api/training_flows.rs`), given back with the ride
+  to its rider (`ActivitySummary::session`); the samples are
   stored compressed beside what they add up to, or, from a game whose
   rider's vault is open, sealed in it (`NewActivity::sealed`, read once
   as they came to work out what is kept, then only the seal kept, a copy
@@ -571,6 +674,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   shows the same sums to everyone (`web.rs`' `together`: kilometres,
   metres climbed, hours, no names; how many members waits until they are
   more).
+  `training.rs` and `api/training.rs` keep the training plan a rider
+  follows (`rustine_net::training`, `plan_enrolments`, `plans_finished`;
+  for them alone): its next item done by a session the server judged,
+  in its order and ridden `DONE_PM` through, or by an FTP taken from a
+  test; a reminder mailed on a day a session is suggested, at the hour
+  the rider chose in their time, once that day, only where they asked
+  for one (`remind`, every minute). Whole journeys in
+  `api/training_flows.rs`.
   `api/fitness.rs` keeps a rider's FTP and highest heart rate as they
   take them (`fitness_marks`, the latest theirs, how and from which ride),
   works out what each ride says of them when it comes (`activities.bests`;
@@ -580,10 +691,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   their profile), all for them alone (whole journeys in
   `api/fitness_flows.rs`).
   `achievements.rs` works out what riders achieve
-  (`rustine_net::achievements`: a catalogue of keys and their tiers, a
+  (`rustine_net::achievements`: a catalogue of keys and their tiers,
+  Listenbourg's own roads ridden whole among them, their rooms from
+  `rustine_world::corridor::roads` and the col's, a
   secret one kept so until reached) from what the server keeps (what
   rides add up to, their bests against the FTP of their day, the
-  boards, bravos, proposals, fitness marks), never from what a game
+  catalogue's sessions as it judged them, their efforts at the FTP or
+  above counted where ridden at the FTP of their day, the boards,
+  bravos, proposals, fitness marks), never from what a game
   says, but for the souvenirs (`Def::souvenir`, shown apart as such):
   the rides whose game said it saw a rainbow, a shooting star,
   lightning, falling snow or the night (`activity::Souvenir`, kept with
@@ -729,6 +844,59 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   lists with the routes of Listenbourg; nothing more is written to the
   trainer than on any road. `--demo --route col-du-lurenberg-1
   --fitness-test --fitness-test-at S` shows it.
+  `session.rs` is a session of the catalogue ridden, from the Training
+  tab (`menus/training.rs`, `Screen::Training`: the sessions by family,
+  the one picked with its steps in the colours of their zones, what it
+  is and the study it comes from, `workouts.rs`, in the three
+  languages; the FTP it is ridden at, the rider's at first, 200 W when
+  none is known; where, the velodrome or a route): its seconds counted
+  as the journal counts its own (`ride::Seconds`, the same rounding),
+  so that a server finds what the game found; the HUD's strip above the
+  profile (`Hud::session`: the steps, where the rider is, what is asked
+  now, green while the power of the last seconds holds it, the cadence
+  when one is asked, what is left and what comes next, the last three
+  seconds before a change large in the middle), three beeps before a
+  step changes and a higher one as the next starts (`sound.rs`'s
+  `Heard::cue`, how loud on the Sound page), N or right on the Ride's pad
+  on to the next step; once over, its summary (`Screen::SessionDone`:
+  its score and stars, what was held, the power against what was asked,
+  a line for each part, the time in each zone, how much of it the
+  trainer held the power). No warm-up laps before it (it has its own),
+  no company; the trainer follows the road's grade as on any road, or,
+  ticked under where to ride it (at first where the trainer says it
+  holds a power, `Devices::holds_power`), holds the power each step asks
+  (ERG, `Session::hold` through `rustine_hub::erg::Guard`, the next
+  step at once, taken up from the road over three seconds; a free step,
+  one all out and the end on the road, and so while the legs slow down),
+  the Ride's shifters setting it a percent harder or easier a press
+  (`Session::bias`, 20 at most) while it holds it; the journal says
+  where it took the power and let it go (`erg,1`, `erg,0`,
+  `WorkoutRun::erg`), and none of the road's grade is followed then
+  (`trainer::followed_pct`: no lap on a board). The ramp test ends its
+  steps once the legs give up (`Session`'s `Ramp`: the power of ten
+  seconds under 85 % of the step's; its steps left as the rider leaves
+  one, `take_skips`, between the same seconds) and offers the FTP of its
+  best minute as the FTP test does (`ftp_test::Outcome::ramp`). The
+  player's own sessions (`workouts.rs`' `Own`: `.zwo` files taken with
+  the system's own window, copied into the data directory's
+  `workouts/`, read again each time the tab opens) are listed under the
+  catalogue's, ridden as theirs (`Session::own`, no key: the server
+  judges them as the rider's own). A session is ridden on the velodrome,
+  a route, or its own road (`session_road.rs`: made for the session, the
+  FTP and the rider's weight, kept in the data directory's
+  `generated/sessions/`, the last four; its ride says no route length
+  nor climbs, so no board; `--session-road` with `--demo --session`).
+  The plans are on the
+  same tab (`Training::plan`: the one looked at, its weeks with what was
+  done ticked, the days and the reminder; the one followed as the
+  account says, kept in `Config::training` for offline, and what comes
+  next, `next_words`, a way to its session or to the FTP test; on the
+  home page too, `home_line`, the session of the day), asked
+  for at sign-in, when the tab opens and when a ride reached the server.
+  `--demo --session
+  seiler_4x8 --session-at S` shows it (on the track, or `--route F`),
+  `--preview training`, `--preview training-plan` and `--preview
+  session-done` its pages.
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes
@@ -828,7 +996,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   what the picture shows, ten minutes of dark for the night), and once
   it is over what it is called, its laps said when more than one
   (`title,Tour du lac (3 tours)`: `recorder::titled`, the laps as the
-  boards count them, `RideSession::laps_ridden`), locked
+  boards count them, `RideSession::laps_ridden`; a session's ride is
+  called after the session and the road, `ride_title.session`, and says
+  in its first line which session it follows, and a line `skip` where a
+  step was left early, which it sends with the ride,
+  `NewActivity::workout`, which a server judges again, one before 0.76
+  lets go; a ride's page says what the server made of it,
+  `rides::session_lines`; a
+  line a newer game wrote that this one does not know is let go), locked
   while it is written,
   sent when the ride ends or at the next login, and deleted once the
   server has it; a journal is only ever sent to the server and the
@@ -1374,8 +1549,16 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`config::Trainer`: ticked at a first start, at 50 %, as in Zwift, the
   owner's choice of 2026-11-17; never in `--demo` nor with
   `--simulate-power`; unticked, nothing is written); on the command
-  line, `rustine-hub trainer`. `dump` only listens to trainers; its only
-  write is `RideOn` to Zwift controllers.
+  line, `rustine-hub trainer` (a power to hold, ERG, only with `--power`
+  or `p W` typed: FTMS's Set Target Power, or Zwift's
+  `HubCommand.PowerTarget`, field 3, both tried on the owner's KICKR
+  CORE on 2026-11-25, Zwift's the quicker). In the game, a power is held
+  only in a session the rider ticked ERG for, on a trainer that says it
+  holds one (`trainer::erg_offered`; never in `--demo` nor with
+  `--simulate-power`), through `erg::Guard`; the trainer is the
+  session's until it is over (a flat road between its powers where the
+  box is unticked), then as the box says. `dump` only listens to
+  trainers; its only write is `RideOn` to Zwift controllers.
 - Never suggest or perform a controller firmware update: Zwift Ride firmware
   newer than 1.2.0 is locked to Zwift.
 - Zwift-protocol virtual shifting ends when the game stops, when the box is
@@ -1495,8 +1678,16 @@ more slowly).
   its distance and climb as the website says them, its real profile, its
   line seen from above in the logo's patch, and "rustine" with the
   website's address small in orange, bottom right). The game's own
-  places in Listenbourg (the Col du Lurenberg, the velodrome) have their
-  posters too, outside the series and its numbers. Every poster has its
+  places in Listenbourg have theirs in a series of their own, « Les
+  routes du Listenbourg » (the owner's choice of 2026-11-25), on the same
+  template and numbered apart: N° 1 the velodrome, N° 2 the Col du
+  Lurenberg, N° 3 the Col du Firn, N° 4 the Grand Erg, N° 5 the
+  Glutberg, N° 6 the Voie céleste, a region's route the next, and the
+  map of them all (`Listenbourg-Carte`), on the website's home page in a
+  row of their own (the Col
+  du Lurenberg's first poster, A, `Main`, stays the game's own), each in
+  the three languages, which the game shows as the route loads
+  (`listenbourg.rs`). Every poster has its
   English copy, and the travel posters, which the website shows, their
   German one. Their sources are in `assets/posters/` (its README says
   how they are seen, changed and exported), the copies written by

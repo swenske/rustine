@@ -64,6 +64,9 @@ pub struct Devices {
     ride: HashMap<String, RideState>,
     /// How the trainer is driven; none while it is only read.
     pub control: Option<Protocol>,
+    /// The trainer says it holds a power asked (ERG): a session may be
+    /// ridden so.
+    pub holds_power: bool,
     /// The virtual gear, on a trainer that has them.
     pub gear: Gear,
     shifter: Shifter,
@@ -229,6 +232,7 @@ impl Devices {
                     DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
                         self.trainer = None;
                         self.control = None;
+                        self.holds_power = false;
                     }
                     DeviceKind::ZwiftController(t) => {
                         let label = t.label();
@@ -289,6 +293,14 @@ impl Devices {
                 {
                     seen.info = info;
                 }
+            }
+            Event::HoldsPower { device, range } => {
+                info!(
+                    "trainer: {} holds a power asked (ERG){}",
+                    device.name,
+                    range.map_or(String::new(), |r| format!(", {} to {} W", r.min_w, r.max_w))
+                );
+                self.holds_power = true;
             }
             Event::Adapter(name) => {
                 info!("bluetooth: adapter {name}");

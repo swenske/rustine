@@ -50,6 +50,9 @@ mod strava_flows;
 mod telemetry;
 #[cfg(test)]
 mod telemetry_flows;
+mod training;
+#[cfg(test)]
+mod training_flows;
 mod vault;
 #[cfg(test)]
 mod vault_flows;
@@ -125,6 +128,11 @@ pub fn router() -> Router<AppState> {
         .route("/me/vault/items", get(vault::items))
         .route("/me/vault/items/{kind}", put(vault::put_item))
         .route("/me/fitness", get(fitness::get).put(fitness::set))
+        .route("/me/training", get(training::get))
+        .route(
+            "/me/training/plan",
+            put(training::enrol).delete(training::leave),
+        )
         .route(
             "/me/achievements",
             get(achievements::mine).put(achievements::choose),

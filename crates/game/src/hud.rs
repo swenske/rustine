@@ -138,6 +138,9 @@ pub struct Hud {
     /// Where the FTP test stands, what it asks (`ftp_test.rs`; the game's
     /// to say).
     pub test: Option<String>,
+    /// The session ridden: its steps, where the rider is in it, what it
+    /// asks (`session.rs`; the game's to say).
+    pub session: Option<crate::session::Strip>,
     /// Where the route is looked over from, and how it plays
     /// ([`Hud::inspecting`]).
     pub inspect: Option<String>,
@@ -275,6 +278,7 @@ impl Hud {
             brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
             warm_up: None,
             test: None,
+            session: None,
             inspect: None,
             others: others(&ridden, &company, presence),
             controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())

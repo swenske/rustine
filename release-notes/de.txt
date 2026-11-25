@@ -1,2 +1,3 @@
-Parkplätze sind asphaltiert, mit aufgemalten Stellplätzen; Friedhöfe behalten ihre Mauern an den Wegen und ihr Tor zur Straße hin.
-Behoben, nach euren Meldungen: Nebenstraßen auf falscher Höhe, stufig oder holprig, Straßenstücke im Gras, Laternen auf der Fahrbahn, halb eingegrabene Häuser, fehlende Gehwege an Kreuzungen; bis zu 30 Streckenmeldungen pro Stunde.
+Neuer Reiter Training: vierzehn Einheiten nach den Studien, ein Rampentest, vier Pläne über mehrere Wochen und deine eigenen Einheiten (.zwo), am Ende bewertet, mit neuen Erfolgen.
+Während einer Einheit zeigt ein Band die Abschnitte, die verlangte Leistung und die Restzeit, mit Tönen vor jedem Wechsel; auf einem Trainer, der es kann, lässt ihn das Feld ERG die verlangte Leistung halten.
+Vier neue Straßen in Listenbourg: der Col du Firn und sein Gletscher, der Grand Erg und seine Dünen, der Glutberg und sein Lavasee, die Voie céleste über Lumenstadt.

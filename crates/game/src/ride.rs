@@ -518,6 +518,60 @@ impl RideSession {
     }
 }
 
+/// The seconds of a ride's own clock from when the rider first moved: a
+/// journal writes a line for each (`recorder.rs`), a session is judged on
+/// them (`session.rs`), each counting its own from the same frames, so
+/// that the game and the server judge the same seconds.
+#[derive(Debug, Clone, Default)]
+pub struct Seconds {
+    /// Where the rider was, and what the ride's clock said, as they first
+    /// moved.
+    from: Option<(f64, f64)>,
+    counted: usize,
+}
+
+impl Seconds {
+    /// Where and when the rider first moved, once they have.
+    pub fn from(&self) -> Option<(f64, f64)> {
+        self.from
+    }
+
+    /// How many seconds have gone by.
+    pub fn counted(&self) -> usize {
+        self.counted
+    }
+
+    /// The second that has just gone by at this frame, if one has (one a
+    /// frame at most: a slow frame's are caught up on the next ones), its
+    /// number from 0; none before the rider first moves.
+    pub fn tick(&mut self, session: &RideSession) -> Option<usize> {
+        let (at_m, at_s) = (session.motion.distance_m, session.motion.elapsed_s);
+        let from_s = match self.from {
+            Some((_, from_s)) => from_s,
+            None => {
+                if session.motion.speed_mps < 0.5 && session.power_w <= 0.0 {
+                    return None;
+                }
+                self.from = Some((at_m, at_s));
+                at_s
+            }
+        };
+        if (at_s - from_s).floor() < self.counted as f64 {
+            return None;
+        }
+        self.counted += 1;
+        Some(self.counted - 1)
+    }
+}
+
+/// A second's power and cadence, as a journal keeps them.
+pub fn second_of(session: &RideSession) -> rustine_workout::Tick {
+    rustine_workout::Tick {
+        power_w: session.power_w.clamp(0.0, 3000.0).round() as u16,
+        cadence_rpm: session.cadence_rpm.clamp(0.0, 250.0).round() as u8,
+    }
+}
+
 /// The rotation that turns -Z (forward) towards `direction` with +Y as
 /// near `up` as can be: what an engine's "look to" does.
 pub fn looking_to(direction: Vec3, up: Vec3) -> Quat {

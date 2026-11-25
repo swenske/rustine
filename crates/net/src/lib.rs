@@ -20,6 +20,7 @@ pub mod rules;
 pub mod security;
 pub mod social;
 pub mod telemetry;
+pub mod training;
 pub mod vault;
 pub mod version;
 

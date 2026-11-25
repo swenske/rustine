@@ -62,6 +62,13 @@ pub enum Event {
         device: Device,
         protocol: Option<Protocol>,
     },
+    /// A trainer says it holds a power asked for (ERG, FTMS's Fitness
+    /// Machine Feature), and within what, where it says (its Supported
+    /// Power Range): read once connected, nothing written.
+    HoldsPower {
+        device: Device,
+        range: Option<ftms::PowerRange>,
+    },
     /// What a device says of itself once connected (its Device
     /// Information): maker, model, firmware. Never its serial number.
     Described {
@@ -120,13 +127,31 @@ async fn describe(p: &Peripheral) -> DeviceInfo {
     }
 }
 
-/// A characteristic a device lets read, as a line of text.
-async fn read_text(p: &Peripheral, uuid: uuid::Uuid) -> Option<String> {
+/// Whether a trainer says it holds a power asked for (`Some`), and
+/// within what range, where it says.
+async fn holds_power(p: &Peripheral) -> Option<Option<ftms::PowerRange>> {
+    let features = ftms::Features::parse(&read(p, ftms::FEATURE).await?)?;
+    if !features.power_target() {
+        return None;
+    }
+    let range = read(p, ftms::SUPPORTED_POWER_RANGE)
+        .await
+        .and_then(|v| ftms::PowerRange::parse(&v));
+    Some(range)
+}
+
+/// What a characteristic a device lets read says.
+async fn read(p: &Peripheral, uuid: uuid::Uuid) -> Option<Vec<u8>> {
     let characteristics = p.characteristics();
     let c = characteristics
         .iter()
         .find(|c| c.uuid == uuid && c.properties.contains(CharPropFlags::READ))?;
-    let value = tokio::time::timeout(DESCRIBE, p.read(c)).await.ok()?.ok()?;
+    tokio::time::timeout(DESCRIBE, p.read(c)).await.ok()?.ok()
+}
+
+/// A characteristic a device lets read, as a line of text.
+async fn read_text(p: &Peripheral, uuid: uuid::Uuid) -> Option<String> {
+    let value = read(p, uuid).await?;
     let text = String::from_utf8(value).ok()?;
     let text = text.trim_matches(|c: char| c.is_control() || c.is_whitespace());
     (!text.is_empty() && text.len() <= 64).then(|| text.to_string())
@@ -340,8 +365,16 @@ async fn run(
                                 let info = describe(&peripheral).await;
                                 if info != DeviceInfo::default() {
                                     let _ = told.send(Event::Described {
-                                        device: described,
+                                        device: described.clone(),
                                         info,
+                                    });
+                                }
+                                if described.kind == DeviceKind::FtmsTrainer
+                                    && let Some(range) = holds_power(&peripheral).await
+                                {
+                                    let _ = told.send(Event::HoldsPower {
+                                        device: described,
+                                        range,
                                     });
                                 }
                             });

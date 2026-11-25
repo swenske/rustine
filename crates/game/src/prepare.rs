@@ -114,13 +114,13 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
         movers.retain(|mover| mover.in_season(look.season));
         // The fires that are out light the night.
         let mut world = world;
-        world.nightscape.fires = movers
-            .iter()
-            .filter_map(|mover| match mover {
+        world
+            .nightscape
+            .fires
+            .extend(movers.iter().filter_map(|mover| match mover {
                 Mover::Lake(Lake::Fire { at, .. }) => Some(*at),
                 _ => None,
-            })
-            .collect();
+            }));
         let _ = tx.send(Event::Step(Step::Traffic));
         let roadside = Roadside::of(&route);
         let network = Network::of(route.clone(), &roadside);

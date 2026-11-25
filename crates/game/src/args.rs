@@ -30,6 +30,15 @@ pub struct Args {
     pub fitness_test: bool,
     #[arg(long, hide = true, default_value_t = 0.0)]
     pub fitness_test_at: f64,
+    /// With --demo: a session of the catalogue, by its key (`seiler_4x8`),
+    /// as if this many seconds of it had gone by (`--session-at`).
+    #[arg(long, hide = true)]
+    pub session: Option<String>,
+    #[arg(long, hide = true, default_value_t = 0)]
+    pub session_at: u32,
+    /// With --session: on the road made for it (`session_road.rs`).
+    #[arg(long, hide = true)]
+    pub session_road: bool,
     /// The FTP and the highest heart rate the HUD's zones are made of in
     /// this run, as `WATTS,BPM`, whatever the account says.
     #[arg(long, hide = true, value_parser = zones_of)]

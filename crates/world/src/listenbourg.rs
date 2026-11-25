@@ -31,7 +31,7 @@ pub const LENGTH_M: f32 = 25_000.0;
 pub const FOOT_M: f32 = 380.0;
 
 /// The distance between the points of the line, metres.
-const STEP: f32 = 4.0;
+pub(crate) const STEP: f32 = 4.0;
 /// How steep the mountainside is: the road crosses it at an angle to climb
 /// at its grade, `asin(GRADE / SLOPE)` from level (the ground itself is
 /// made to the road's heights).
@@ -44,24 +44,24 @@ const TRAVERSES: [f32; 12] = [
 /// How far a traverse swings from its line, radians, and over what.
 const SWING: f32 = 0.2;
 const SWING_M: f32 = 520.0;
-const CELL: f32 = 10.0;
+pub(crate) const CELL: f32 = 10.0;
 /// How far the terrain goes beyond the road.
 const MARGIN: f32 = 700.0;
 /// How far around the road its own ground is (level across: a cell of
 /// the grid touching the road has all its corners on it), how far the
 /// ground comes back to the mountainside's, and how far the trees, kept
 /// off its edges.
-const BENCH_M: f32 = 16.0;
-const NEAR_M: f32 = 150.0;
-const TREES_M: f32 = 70.0;
-const TREES_OFF_M: f32 = 9.0;
+pub(crate) const BENCH_M: f32 = 16.0;
+pub(crate) const NEAR_M: f32 = 150.0;
+pub(crate) const TREES_M: f32 = 70.0;
+pub(crate) const TREES_OFF_M: f32 = 9.0;
 /// Where it is said to be: north-east of the velodrome, out in the
 /// Atlantic.
 const ORIGIN: (f64, f64) = (40.97, -11.52);
-const METRES_A_DEGREE: f64 = 111_320.0;
+pub(crate) const METRES_A_DEGREE: f64 = 111_320.0;
 
 /// A number between 0 and 1 from three integers: the same every time.
-fn dice(a: i32, b: i32, c: u32) -> f32 {
+pub(crate) fn dice(a: i32, b: i32, c: u32) -> f32 {
     let mut h = (a as u32).wrapping_mul(0x9e37_79b1)
         ^ (b as u32).wrapping_mul(0x85eb_ca6b)
         ^ c.wrapping_mul(0xc2b2_ae35)
@@ -75,7 +75,7 @@ fn dice(a: i32, b: i32, c: u32) -> f32 {
 }
 
 /// Smooth noise from -1 to 1, over `wave` metres.
-fn noise(x: f32, z: f32, wave: f32, seed: u32) -> f32 {
+pub(crate) fn noise(x: f32, z: f32, wave: f32, seed: u32) -> f32 {
     let (fx, fz) = (x / wave, z / wave);
     let (i, j) = (fx.floor() as i32, fz.floor() as i32);
     let (tx, tz) = (fx - fx.floor(), fz - fz.floor());
@@ -87,7 +87,7 @@ fn noise(x: f32, z: f32, wave: f32, seed: u32) -> f32 {
     top + (bottom - top) * ez
 }
 
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -154,7 +154,7 @@ fn road() -> Vec<[f32; 3]> {
 }
 
 /// The points of the road, by squares of the ground, to find the nearest.
-struct Nearest<'a> {
+pub(crate) struct Nearest<'a> {
     line: &'a [[f32; 3]],
     squares: HashMap<(i32, i32), Vec<usize>>,
 }
@@ -162,7 +162,7 @@ struct Nearest<'a> {
 const SQUARE: f32 = 40.0;
 
 impl<'a> Nearest<'a> {
-    fn new(line: &'a [[f32; 3]]) -> Self {
+    pub(crate) fn new(line: &'a [[f32; 3]]) -> Self {
         let mut squares: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
         for (k, p) in line.iter().enumerate() {
             let key = (
@@ -175,7 +175,7 @@ impl<'a> Nearest<'a> {
     }
 
     /// The nearest point of the road within `within` metres, and how far.
-    fn of(&self, x: f32, z: f32, within: f32) -> Option<(usize, f32)> {
+    pub(crate) fn of(&self, x: f32, z: f32, within: f32) -> Option<(usize, f32)> {
         let reach = (within / SQUARE).ceil() as i32;
         let (i, j) = ((x / SQUARE).floor() as i32, (z / SQUARE).floor() as i32);
         let mut best: Option<(usize, f32)> = None;
@@ -248,13 +248,17 @@ impl Side {
 }
 
 /// How far under the road its bench is.
-const UNDER_M: f32 = 0.12;
+pub(crate) const UNDER_M: f32 = 0.12;
 
 /// Nowhere does the ground stand above the road nor its shoulders, as the
 /// game draws the ground between the grid's nodes: where it would, the
 /// four nodes of that cell come down, to the decimetre, until none does
 /// (as the importer has it).
-fn carve(heights: &mut [f32], line: &[[f32; 3]], (x0, z0, nx, nz): (f32, f32, usize, usize)) {
+pub(crate) fn carve(
+    heights: &mut [f32],
+    line: &[[f32; 3]],
+    (x0, z0, nx, nz): (f32, f32, usize, usize),
+) {
     let node = |h: &[f32], i: usize, j: usize| h[j * (nx + 1) + i];
     // The game's triangles: split from the north-west to the south-east.
     let ground = |h: &[f32], x: f32, z: f32| -> (f32, usize, usize) {
@@ -595,5 +599,16 @@ mod tests {
         }
         // The same every time.
         assert_eq!(col_du_lurenberg(), made);
+    }
+
+    /// The col's file, to the byte, as it has been since `VERSION` 1:
+    /// what else is made of its pieces (`corridor.rs`) leaves it be.
+    #[test]
+    fn the_col_is_made_as_it_always_was() {
+        let made = col_du_lurenberg();
+        let fnv = made.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        assert_eq!((made.len(), fnv), (3_422_032, 12_609_535_677_384_839_815));
     }
 }

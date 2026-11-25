@@ -90,6 +90,63 @@ impl IndoorBikeData {
     }
 }
 
+/// What a trainer says it can do (Fitness Machine Feature, 0x2ACC, read):
+/// what it measures, then the targets it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Features {
+    pub machine: u32,
+    pub targets: u32,
+}
+
+impl Features {
+    /// It holds a power asked for (ERG): Set Target Power.
+    pub const POWER_TARGET: u32 = 1 << 3;
+    /// It simulates a road: Set Indoor Bike Simulation Parameters.
+    pub const SIMULATION: u32 = 1 << 13;
+
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut r = Reader::new(bytes);
+        Some(Self {
+            machine: r.u32()?,
+            targets: r.u32()?,
+        })
+    }
+
+    pub fn power_target(&self) -> bool {
+        self.targets & Self::POWER_TARGET != 0
+    }
+
+    pub fn simulation(&self) -> bool {
+        self.targets & Self::SIMULATION != 0
+    }
+}
+
+/// The powers a trainer can be asked to hold (Supported Power Range,
+/// 0x2AD8, read), watts, and by how much a target moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PowerRange {
+    pub min_w: i16,
+    pub max_w: i16,
+    pub step_w: u16,
+}
+
+impl PowerRange {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut r = Reader::new(bytes);
+        let range = Self {
+            min_w: r.i16()?,
+            max_w: r.i16()?,
+            step_w: r.u16()?,
+        };
+        (range.min_w <= range.max_w).then_some(range)
+    }
+
+    /// `watts` within the range.
+    pub fn clamp(&self, watts: i32) -> i32 {
+        watts.clamp(i32::from(self.min_w), i32::from(self.max_w))
+    }
+}
+
 /// Fitness Machine Control Point requests, and the trainer's answers to
 /// them (indicated on the same characteristic). Only written to a
 /// trainer whose player asked for its resistance to follow the road.
@@ -220,6 +277,35 @@ mod tests {
         assert_eq!(control::Response::parse(&[0x80, 0x00]), None);
         assert_eq!(control::Response::parse(&[0x00, 0x00, 0x01]), None);
         assert_eq!(control::reset(), vec![0x01]);
+    }
+
+    #[test]
+    fn what_a_trainer_can_do() {
+        // Cadence, distance, resistance, heart rate and power measured
+        // (0x4486); the resistance, the power and the road taken as
+        // targets (0x200c).
+        let f = Features::parse(&[0x86, 0x44, 0x00, 0x00, 0x0c, 0x20, 0x00, 0x00]).unwrap();
+        assert!(f.power_target() && f.simulation());
+        let road_only = Features::parse(&[0, 0, 0, 0, 0x00, 0x20, 0, 0]).unwrap();
+        assert!(!road_only.power_target() && road_only.simulation());
+        assert_eq!(Features::parse(&[0x86, 0x44, 0x00, 0x00]), None);
+        // From 0 to 2000 W, a watt at a time.
+        let range = PowerRange::parse(&[0x00, 0x00, 0xd0, 0x07, 0x01, 0x00]).unwrap();
+        assert_eq!(
+            range,
+            PowerRange {
+                min_w: 0,
+                max_w: 2000,
+                step_w: 1
+            }
+        );
+        assert_eq!(range.clamp(2500), 2000);
+        assert_eq!(range.clamp(-5), 0);
+        assert_eq!(
+            PowerRange::parse(&[0xd0, 0x07, 0x00, 0x00, 0x01, 0x00]),
+            None
+        );
+        assert_eq!(PowerRange::parse(&[0x00, 0x00]), None);
     }
 
     #[test]

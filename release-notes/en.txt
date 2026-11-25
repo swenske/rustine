@@ -1,2 +1,3 @@
-Car parks are paved, with their bays painted; cemeteries keep their walls along the tracks and their gate facing the road.
-Fixed, from your reports: side roads at the wrong level, stepped or bumpy, bits of road in the grass, street lamps on the road, houses half underground, missing pavement at junctions; up to 30 route reports an hour.
+New Training tab: fourteen sessions written from the studies, a ramp test, four plans of several weeks and your own sessions (.zwo), scored at the end, with new achievements.
+During a session, a strip shows the steps, the power asked and the time left, with beeps before each change; on a trainer that can, the ERG box has it hold the power asked.
+Four new roads in Listenbourg: the Col du Firn and its glacier, the Grand Erg and its dunes, the Glutberg and its lava lake, the Voie céleste above Lumenstadt.

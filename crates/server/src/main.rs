@@ -25,6 +25,7 @@ mod state;
 mod strava;
 #[cfg(test)]
 mod testutil;
+mod training;
 #[cfg(test)]
 mod vault_page;
 mod web;
@@ -211,6 +212,7 @@ async fn serve(options: Options) -> Result<()> {
     notices::spawn(state.clone());
     presence::spawn(state.clone());
     strava::spawn(state.clone());
+    training::spawn(state.clone());
 
     let listener = tokio::net::TcpListener::bind(options.listen)
         .await

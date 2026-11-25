@@ -3,7 +3,10 @@
 //! (again when the game makes it otherwise, `VERSION`), listed with the
 //! routes of Listenbourg beside the velodrome; the FTP test is ridden on
 //! it (`ftp_test.rs`). Its posters, the website's, go beside it
-//! (`poster.rs`).
+//! (`poster.rs`). And the other routes of Listenbourg the game makes
+//! (`rustine_world::corridor`): the Col du Firn, under the Firnenhorn's
+//! glacier, its posters those of the series « Les routes du Listenbourg »
+//! (N° 3).
 
 use std::path::{Path, PathBuf};
 
@@ -32,6 +35,71 @@ const POSTERS: [(Lang, &[u8]); 3] = [
     (
         Lang::De,
         include_bytes!("../../server/web/img/affiches/de/lurenberg-large.webp"),
+    ),
+];
+
+/// The Col du Firn's poster in each language, of the series « Les routes
+/// du Listenbourg » (`assets/posters/`).
+const FIRN_POSTERS: [(Lang, &[u8]); 3] = [
+    (
+        Lang::Fr,
+        include_bytes!("../../server/web/img/affiches/fr/firn-large.webp"),
+    ),
+    (
+        Lang::En,
+        include_bytes!("../../server/web/img/affiches/en/firn-large.webp"),
+    ),
+    (
+        Lang::De,
+        include_bytes!("../../server/web/img/affiches/de/firn-large.webp"),
+    ),
+];
+
+/// The Grand Erg's, N° 4.
+const ERG_POSTERS: [(Lang, &[u8]); 3] = [
+    (
+        Lang::Fr,
+        include_bytes!("../../server/web/img/affiches/fr/erg-large.webp"),
+    ),
+    (
+        Lang::En,
+        include_bytes!("../../server/web/img/affiches/en/erg-large.webp"),
+    ),
+    (
+        Lang::De,
+        include_bytes!("../../server/web/img/affiches/de/erg-large.webp"),
+    ),
+];
+
+/// The Glutberg's, N° 5.
+const GLUT_POSTERS: [(Lang, &[u8]); 3] = [
+    (
+        Lang::Fr,
+        include_bytes!("../../server/web/img/affiches/fr/glutberg-large.webp"),
+    ),
+    (
+        Lang::En,
+        include_bytes!("../../server/web/img/affiches/en/glutberg-large.webp"),
+    ),
+    (
+        Lang::De,
+        include_bytes!("../../server/web/img/affiches/de/glutberg-large.webp"),
+    ),
+];
+
+/// The Voie céleste's, N° 6.
+const LUMEN_POSTERS: [(Lang, &[u8]); 3] = [
+    (
+        Lang::Fr,
+        include_bytes!("../../server/web/img/affiches/fr/lumen-large.webp"),
+    ),
+    (
+        Lang::En,
+        include_bytes!("../../server/web/img/affiches/en/lumen-large.webp"),
+    ),
+    (
+        Lang::De,
+        include_bytes!("../../server/web/img/affiches/de/lumen-large.webp"),
     ),
 ];
 
@@ -79,18 +147,122 @@ fn col_in(dir: &Path) -> Result<Found, String> {
         }
     };
     // Its posters, as this game has them.
-    for (lang, picture) in POSTERS {
-        if let Some(poster) = crate::poster::beside(&path, lang)
-            && std::fs::read(&poster).ok().as_deref() != Some(picture)
+    posters_beside(&path, &POSTERS, listenbourg::NAME);
+    let route = Route::summary(&json)?;
+    Ok(Found {
+        path,
+        unpaved: Some(route.unpaved()),
+        name: route.name,
+        length_m: route.length,
+        climb_m: route.climb,
+        country: route.country,
+        author: None,
+    })
+}
+
+/// A route of Listenbourg's made in code, written if it is not there yet
+/// with its posters beside it, as the list of routes shows it; none when
+/// it cannot be written.
+fn region(
+    stem: &str,
+    version: u32,
+    make: fn() -> String,
+    posters: &[(Lang, &[u8])],
+    name: &str,
+) -> Option<Found> {
+    let dir = dir()?;
+    match made_in(&dir, stem, version, make) {
+        Ok(found) => {
+            posters_beside(&found.path, posters, name);
+            Some(found)
+        }
+        Err(e) => {
+            warn!("the {name} could not be made: {e}");
+            None
+        }
+    }
+}
+
+/// The Col du Firn.
+pub fn firn() -> Option<Found> {
+    use rustine_world::corridor::{FIRN_NAME, FIRN_VERSION, col_du_firn};
+    region(
+        "col-du-firn",
+        FIRN_VERSION,
+        col_du_firn,
+        &FIRN_POSTERS,
+        FIRN_NAME,
+    )
+}
+
+/// The Glutberg, in the Monts Brûlés.
+pub fn glutberg() -> Option<Found> {
+    use rustine_world::corridor::{GLUT_NAME, GLUT_VERSION, le_glutberg};
+    region(
+        "le-glutberg",
+        GLUT_VERSION,
+        le_glutberg,
+        &GLUT_POSTERS,
+        GLUT_NAME,
+    )
+}
+
+/// La Voie céleste, over Lumenstadt.
+pub fn lumen() -> Option<Found> {
+    use rustine_world::corridor::{LUMEN_NAME, LUMEN_VERSION, la_voie_celeste};
+    region(
+        "la-voie-celeste",
+        LUMEN_VERSION,
+        la_voie_celeste,
+        &LUMEN_POSTERS,
+        LUMEN_NAME,
+    )
+}
+
+/// The Grand Erg.
+pub fn erg() -> Option<Found> {
+    use rustine_world::corridor::{ERG_NAME, ERG_VERSION, grand_erg};
+    region("grand-erg", ERG_VERSION, grand_erg, &ERG_POSTERS, ERG_NAME)
+}
+
+/// A route's posters beside its file, as this game has them.
+fn posters_beside(path: &Path, posters: &[(Lang, &[u8])], name: &str) {
+    for (lang, picture) in posters {
+        if let Some(poster) = crate::poster::beside(path, *lang)
+            && std::fs::read(&poster).ok().as_deref() != Some(*picture)
         {
             let aside = poster.with_extension("part");
             let written =
                 std::fs::write(&aside, picture).and_then(|()| std::fs::rename(&aside, &poster));
             if let Err(e) = written {
-                warn!("the poster of the {}: {e}", listenbourg::NAME);
+                warn!("the poster of the {name}: {e}");
             }
         }
     }
+}
+
+/// A route the game makes, `stem`d, at its `version`: written once into
+/// `dir` by `make` (those of older versions go), read after.
+fn made_in(dir: &Path, stem: &str, version: u32, make: fn() -> String) -> Result<Found, String> {
+    let path = dir.join(format!("{stem}-{version}.route.json"));
+    let json = match std::fs::read_to_string(&path) {
+        Ok(json) => json,
+        Err(_) => {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            let json = make();
+            let aside = path.with_extension("part");
+            std::fs::write(&aside, &json).map_err(|e| e.to_string())?;
+            std::fs::rename(&aside, &path).map_err(|e| e.to_string())?;
+            info!("{stem} written to {}", path.display());
+            for old in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = old.file_name().to_string_lossy().to_string();
+                if name.starts_with(&format!("{stem}-")) && old.path() != path {
+                    let _ = std::fs::remove_file(old.path());
+                }
+            }
+            json
+        }
+    };
     let route = Route::summary(&json)?;
     Ok(Found {
         path,
@@ -133,6 +305,23 @@ mod tests {
         assert_eq!(
             std::fs::metadata(&found.path).unwrap().modified().unwrap(),
             written
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_col_du_firn_is_written_once_beside_the_lurenberg() {
+        let dir = std::env::temp_dir().join(format!("rustine-firn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("col-du-firn-0.route.json"), "older").unwrap();
+        let make = rustine_world::corridor::col_du_firn;
+        let found = made_in(&dir, "col-du-firn", 1, make).unwrap();
+        assert_eq!(found.name, rustine_world::corridor::FIRN_NAME);
+        assert!(!dir.join("col-du-firn-0.route.json").exists());
+        assert_eq!(
+            made_in(&dir, "col-du-firn", 1, make).unwrap().path,
+            found.path
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }

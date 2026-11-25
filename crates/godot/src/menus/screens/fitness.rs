@@ -437,7 +437,15 @@ pub fn offered(context: &Context, actions: &Actions) -> Option<Panel> {
             zones_colour_of_ftp(),
         ));
         b.add_child(&super::super::ui::text(
-            &tr!("offer.test", mean = outcome.mean_w, ftp = outcome.ftp_w),
+            &if outcome.ramp {
+                tr!(
+                    "offer.test_ramp",
+                    mean = outcome.mean_w,
+                    ftp = outcome.ftp_w
+                )
+            } else {
+                tr!("offer.test", mean = outcome.mean_w, ftp = outcome.ftp_w)
+            },
             18,
             TEXT,
         ));

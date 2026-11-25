@@ -28,6 +28,11 @@ const LOW_M: f32 = 1.0;
 pub(crate) const APPROACH_UP_M: f32 = 0.5;
 const APPROACH_M: f32 = 60.0;
 
+/// A deck's sides, parapets and underside: of concrete, or a skyway's
+/// white and glass.
+const CONCRETE: [u32; 3] = [SIDE, PARAPET, UNDER];
+const SKYWAY: [u32; 3] = [0xe4e7ec, 0xa9d6df, 0xbfc4cc];
+
 /// The stone and the concrete of a bridge: its sides, its parapets, its
 /// underside in its own shade, its piers and abutments.
 const SIDE: u32 = 0xb5aea0;
@@ -85,9 +90,19 @@ pub fn bridges(route: &Route) -> FlatMesh {
             continue;
         }
         let span = route.step() * (at.len() - 1) as f32;
-        deck(&mut m, &points, &across, &inner, thickness(span), PARAPET_M);
+        let skyway = bridge.style == BridgeStyle::Skyway;
+        let finish = if skyway { SKYWAY } else { CONCRETE };
+        deck(
+            &mut m,
+            &points,
+            &across,
+            &inner,
+            thickness(span),
+            PARAPET_M,
+            finish,
+        );
         for pier in piers(route, &ways, &points, &across, &inner, thickness(span)) {
-            pier.draw(&mut m);
+            slim(pier, skyway).draw(&mut m);
         }
     }
     for approach in approaches(route) {
@@ -310,14 +325,12 @@ pub fn piers_of(route: &Route) -> Vec<Pier> {
             continue;
         }
         let span = route.step() * (at.len() - 1) as f32;
-        out.extend(piers(
-            route,
-            &ways,
-            &points,
-            &across,
-            &inner,
-            thickness(span),
-        ));
+        let skyway = bridge.style == BridgeStyle::Skyway;
+        out.extend(
+            piers(route, &ways, &points, &across, &inner, thickness(span))
+                .into_iter()
+                .map(|pier| slim(pier, skyway)),
+        );
     }
     for way in route.ways.iter().filter(|way| way.heights.is_some()) {
         let points = crate::route::way_line(route, way);
@@ -601,9 +614,10 @@ pub fn deck(
     inner: &[f32],
     thick: f32,
     parapet: f32,
+    finish: [u32; 3],
 ) {
     let n = points.len();
-    let (side, wall, under) = (rgb(SIDE), rgb(PARAPET), rgb(UNDER));
+    let (side, wall, under) = (rgb(finish[0]), rgb(finish[1]), rgb(finish[2]));
     let (foot, top) = (PAVEMENT_UP_M, PAVEMENT_UP_M + PARAPET_UP_M);
     let at = |k: usize, out: f32, up: f32| points[k] + across[k] * out + Vec3::Y * up;
     for k in 0..n - 1 {
@@ -677,6 +691,75 @@ pub fn deck(
         );
     }
 }
+
+/// A skyway's pier: one slim column under the middle of its deck.
+fn slim(mut pier: Pier, skyway: bool) -> Pier {
+    if skyway {
+        pier.wide = 1.0;
+        pier.thick = 1.0;
+    }
+    pier
+}
+
+/// A skyway's neon, along the top of its parapets on each side (cyan on
+/// the left, magenta on the right), glowing day and night; and where its
+/// light falls at night, a point every so far over its deck.
+pub fn neon(route: &Route) -> (FlatMesh, Vec<Vec3>) {
+    let (mut m, mut lights) = (FlatMesh::new(), Vec::new());
+    let count = route.line.len();
+    for bridge in route
+        .bridges
+        .iter()
+        .filter(|b| b.style == BridgeStyle::Skyway)
+    {
+        let at: Vec<usize> = bridge.points(count).collect();
+        let top = PAVEMENT_UP_M + PARAPET_UP_M;
+        let place = |k: usize, out: f32, up: f32| {
+            let (p, h) = (route.line[k], heading(route, k));
+            Vec3::new(p[0], p[2] + up, p[1]) + Vec3::new(-h.y, 0.0, h.x) * out
+        };
+        for pair in at.windows(2) {
+            let (k0, k1) = (pair[0], pair[1]);
+            for (side, color) in [(-1.0f32, 0x3fe8ff), (1.0, 0xff4fd8)] {
+                let (w0, w1) = (
+                    route.deck_half_width_at(k0) + PARAPET_M,
+                    route.deck_half_width_at(k1) + PARAPET_M,
+                );
+                let toward = {
+                    let h = heading(route, k0);
+                    Vec3::new(-h.y, 0.0, h.x) * side
+                };
+                // Its top, and its face outwards.
+                m.quad_facing(
+                    place(k0, side * (w0 - 0.12), top + 0.05),
+                    place(k1, side * (w1 - 0.12), top + 0.05),
+                    place(k1, side * (w1 + 0.02), top + 0.05),
+                    place(k0, side * (w0 + 0.02), top + 0.05),
+                    Vec3::Y,
+                    rgb(color),
+                );
+                m.quad_facing(
+                    place(k0, side * (w0 + 0.02), top - 0.12),
+                    place(k1, side * (w1 + 0.02), top - 0.12),
+                    place(k1, side * (w1 + 0.02), top + 0.05),
+                    place(k0, side * (w0 + 0.02), top + 0.05),
+                    toward,
+                    rgb(color),
+                );
+            }
+        }
+        for k in at
+            .iter()
+            .step_by((NEON_LIGHTS_M / route.step()).max(1.0) as usize)
+        {
+            lights.push(place(*k, 0.0, 5.0));
+        }
+    }
+    (m, lights)
+}
+
+/// A skyway lights its deck at night every so far.
+const NEON_LIGHTS_M: f32 = 36.0;
 
 /// The piers of a bridge: as many as keep them no further apart than
 /// `PIERS_M`, from its underside down into the ground, where the deck is
@@ -797,6 +880,7 @@ pub fn side_deck(
                 &inner[from..=to],
                 0.6,
                 0.2,
+                CONCRETE,
             );
         }
     }

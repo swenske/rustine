@@ -14,6 +14,7 @@ can still be changed.
 | E `Capsule` | A 2:3 vignette (a tweak picks the band's colour) |
 | F `Banniere` | A 1200×630 banner (a tweak picks the pair of pictures) |
 | N° 01–15 `Voyage-NN-…` | "Les parcours de Rustine": a travel poster for each route the website shows (and N° 15, the owner's own loop, which it does not) |
+| N° 2–6 `Listenbourg-NN-…` | "Les routes du Listenbourg": the game's own routes, a series apart (N° 1 is K, the velodrome): the Col du Lurenberg, the Col du Firn, the Grand Erg, the Glutberg, the Voie céleste (in the game as they load: `crates/server/web/img/affiches/<lang>/firn-large.webp`, `erg-large.webp`, `glutberg-large.webp`, `lumen-large.webp`), and `Listenbourg-Carte`, the map of its lands and roads; all on the website's home page, in a row of their own (`listenbourg-map`, `firn`, `erg`, `glutberg`, `lumen`, each also `-large`) |
 | G `Topo` | The Col du Lurenberg as a topographic map, 1:25,000 on A4 |
 | H `Ftp` | Twenty minutes: the FTP test |
 | I `Tours` | One more lap: the lap board, in the game's own font of lights |

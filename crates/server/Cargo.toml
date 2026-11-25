@@ -22,6 +22,7 @@ lettre.workspace = true
 qrcode.workspace = true
 rustine-i18n.workspace = true
 rustine-net.workspace = true
+rustine-workout.workspace = true
 rustine-vault.workspace = true
 rustine-world.workspace = true
 rusqlite.workspace = true

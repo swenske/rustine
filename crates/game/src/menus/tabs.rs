@@ -30,9 +30,9 @@ impl Menus {
     /// The tabs of the bar, in their order.
     pub fn tabs(&self, demo: bool) -> Vec<Screen> {
         if !self.with_account(demo) {
-            return vec![Screen::Routes];
+            return vec![Screen::Routes, Screen::Training];
         }
-        let mut tabs = vec![Screen::Menu, Screen::Routes];
+        let mut tabs = vec![Screen::Menu, Screen::Routes, Screen::Training];
         if self.keeps_rides() {
             tabs.push(Screen::Rides);
         }
@@ -47,9 +47,13 @@ impl Menus {
     /// was opened from; the settings are in none.
     pub fn lit_tab(&self) -> Option<Screen> {
         match self.screen {
-            Screen::Menu | Screen::Routes | Screen::Rides | Screen::People | Screen::Locker => {
-                Some(self.screen)
-            }
+            Screen::Menu
+            | Screen::Routes
+            | Screen::Training
+            | Screen::Rides
+            | Screen::People
+            | Screen::Locker => Some(self.screen),
+            Screen::SessionDone => Some(Screen::Training),
             Screen::Activity => Some(self.rides.back.unwrap_or(Screen::Menu)),
             _ => None,
         }
@@ -140,6 +144,9 @@ impl Menus {
                 self.switch_tab(Screen::Menu)
             }
             Screen::Fitness | Screen::Achievements => self.switch_tab(Screen::Profile),
+            Screen::SessionDone => self.switch_tab(Screen::Training),
+            Screen::Training if self.with_account(demo) => self.switch_tab(Screen::Menu),
+            Screen::Training => self.switch_tab(Screen::Routes),
             Screen::Routes if self.with_account(demo) => self.switch_tab(Screen::Menu),
             Screen::Routes => {
                 if let Some(back) = self.routes_page(demo).back {
@@ -218,14 +225,25 @@ mod tests {
         let m = menus(false, true);
         assert_eq!(
             m.tabs(false),
-            [Screen::Menu, Screen::Routes, Screen::Rides, Screen::Locker]
+            [
+                Screen::Menu,
+                Screen::Routes,
+                Screen::Training,
+                Screen::Rides,
+                Screen::Locker
+            ]
         );
         // An administrator has the same: administration is a link.
         assert_eq!(menus(true, true).tabs(false), m.tabs(false));
         // A server that keeps no rides: nothing to list.
         assert_eq!(
             menus(false, false).tabs(false),
-            [Screen::Menu, Screen::Routes, Screen::Locker]
+            [
+                Screen::Menu,
+                Screen::Routes,
+                Screen::Training,
+                Screen::Locker
+            ]
         );
         // One whose riders follow each other has its community.
         let mut social = menus(false, true);
@@ -237,6 +255,7 @@ mod tests {
             [
                 Screen::Menu,
                 Screen::Routes,
+                Screen::Training,
                 Screen::Rides,
                 Screen::People,
                 Screen::Locker
@@ -249,16 +268,22 @@ mod tests {
     }
 
     #[test]
-    fn without_an_account_there_are_only_the_routes() {
+    fn without_an_account_there_are_only_the_routes_and_the_sessions() {
         // A demo, even logged in.
-        assert_eq!(menus(false, true).tabs(true), [Screen::Routes]);
+        assert_eq!(
+            menus(false, true).tabs(true),
+            [Screen::Routes, Screen::Training]
+        );
         // Trying without an account, from the login.
         let mut tried = menus(false, true);
         tried.tried_from = Some(Screen::Login);
-        assert_eq!(tried.tabs(false), [Screen::Routes]);
+        assert_eq!(tried.tabs(false), [Screen::Routes, Screen::Training]);
         assert!(!tried.with_account(false));
         // Nobody logged in.
-        assert_eq!(Menus::default().tabs(false), [Screen::Routes]);
+        assert_eq!(
+            Menus::default().tabs(false),
+            [Screen::Routes, Screen::Training]
+        );
     }
 
     #[test]
@@ -279,6 +304,8 @@ mod tests {
         m.next_tab(1, false);
         assert_eq!(m.screen, Screen::Routes);
         m.next_tab(1, false);
+        assert_eq!(m.screen, Screen::Training);
+        m.next_tab(1, false);
         m.next_tab(1, false);
         assert_eq!(m.screen, Screen::Locker);
         m.next_tab(1, false);
@@ -296,7 +323,12 @@ mod tests {
     #[test]
     fn back_goes_where_it_came_from() {
         let mut m = menus(false, true);
-        for screen in [Screen::Routes, Screen::Rides, Screen::Locker] {
+        for screen in [
+            Screen::Routes,
+            Screen::Training,
+            Screen::Rides,
+            Screen::Locker,
+        ] {
             m.screen = screen;
             assert_eq!(m.back(false), Back::Done);
             assert_eq!(m.screen, Screen::Menu, "from {screen:?}");
@@ -341,6 +373,14 @@ mod tests {
         // Loading: the shell gives up.
         m.screen = Screen::Loading;
         assert_eq!(m.back(false), Back::GiveUp);
+        // A session's summary: to the sessions; without an account, from
+        // them to the routes.
+        m.screen = Screen::SessionDone;
+        assert_eq!(m.lit_tab(), Some(Screen::Training));
+        m.back(false);
+        assert_eq!(m.screen, Screen::Training);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Routes);
     }
 
     #[test]

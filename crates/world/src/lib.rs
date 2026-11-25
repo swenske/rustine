@@ -12,6 +12,7 @@
 use base64::Engine;
 use serde::Deserialize;
 
+pub mod corridor;
 pub mod fine;
 pub mod gpx;
 mod junction;
@@ -180,11 +181,23 @@ pub enum Cover {
 pub enum Climate {
     /// Dry summers: straw-coloured grass, white walls, tiled roofs.
     Mediterranean,
+    /// Sand and rock under a hot haze, palms where there is water, houses
+    /// of earth (`corridor.rs`'s Grand Erg). A game before 0.76 takes it
+    /// for temperate.
+    Desert,
     /// Green all year; and what a file that says nothing, or something
     /// this build does not know, is taken for.
     #[default]
     #[serde(other)]
     Temperate,
+}
+
+impl Climate {
+    /// Whether it is of the south: dry stone, white walls, the south's
+    /// plants (the Mediterranean, the desert).
+    pub fn south(self) -> bool {
+        matches!(self, Climate::Mediterranean | Climate::Desert)
+    }
 }
 
 impl Cover {
@@ -438,6 +451,12 @@ impl Style {
     pub const BRICK: u8 = 4;
     pub const BLOCKS: u8 = 5;
     pub const WOOD: u8 = 6;
+    /// Earth: the desert's houses, raw clay (a game before 0.76 knows
+    /// nothing of it).
+    pub const EARTH: u8 = 7;
+    /// Basalt: a volcano's black stone (a game before 0.76 knows nothing
+    /// of it).
+    pub const BASALT: u8 = 8;
     pub const TILES: u8 = 1;
     pub const SLATE: u8 = 2;
     pub const METAL: u8 = 3;
@@ -532,6 +551,9 @@ pub enum Species {
     CorkOak,
     HolmOak,
     MaritimePine,
+    /// The date palm of the desert's oases (its kind a pine's, for the
+    /// games that know no palm).
+    DatePalm,
 }
 
 impl Species {
@@ -539,7 +561,7 @@ impl Species {
     /// not know yet: not said).
     pub fn of(said: u8) -> Self {
         use Species::*;
-        const ALL: [Species; 15] = [
+        const ALL: [Species; 16] = [
             Unknown,
             Oak,
             Beech,
@@ -555,6 +577,7 @@ impl Species {
             CorkOak,
             HolmOak,
             MaritimePine,
+            DatePalm,
         ];
         ALL.get(said as usize).copied().unwrap_or(Unknown)
     }
@@ -691,6 +714,9 @@ pub enum BridgeStyle {
     #[default]
     Plain,
     Arches,
+    /// A road in the sky: slim piers, parapets of glass, neon along them
+    /// (Lumenstadt's; a game before 0.76 draws it plain).
+    Skyway,
     /// What a newer file says that this game does not know.
     #[serde(other)]
     Other,
@@ -754,6 +780,19 @@ pub struct Landmark {
     pub x: f32,
     pub z: f32,
     pub height: f32,
+}
+
+/// A tower of glass: its middle, its width and depth, metres, how high it
+/// rises, how it is turned (radians) and its look (its glass and its
+/// crown, `crates/game`'s `tower.rs`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlassTower {
+    pub at: [f32; 2],
+    pub width: f32,
+    pub depth: f32,
+    pub height: f32,
+    pub turn: f32,
+    pub look: u8,
 }
 
 /// What a point of interest by the road is (OpenStreetMap's, and what the
@@ -1065,6 +1104,15 @@ struct File {
     normals: Option<Normals>,
     #[serde(default)]
     country: Option<String>,
+    /// A road made for a session (`corridor.rs`).
+    #[serde(default)]
+    session: bool,
+    /// Where the snow lies in summer, metres above the sea.
+    #[serde(default)]
+    snowline: Option<f32>,
+    /// A volcano's fumaroles, x and z.
+    #[serde(default)]
+    vents: Vec<[f32; 2]>,
     closed: bool,
     length: f32,
     #[serde(default)]
@@ -1111,6 +1159,10 @@ struct File {
     roads: Vec<Way>,
     #[serde(default)]
     landmarks: Vec<Landmark>,
+    /// A city's towers of glass: x, z, width, depth, height, turn
+    /// (radians), look.
+    #[serde(default)]
+    towers: Vec<[f32; 7]>,
     #[serde(default)]
     wires: Vec<Vec<[f32; 2]>>,
     #[serde(default)]
@@ -1403,6 +1455,15 @@ pub struct Route {
     /// Where each point of the line is on Earth: latitude and longitude,
     /// degrees. None when the file does not say for every point.
     geo: Option<Vec<[f64; 2]>>,
+    /// A road made for a session (`corridor.rs`): ridden alone, no board,
+    /// no climb timed, no stars.
+    pub session: bool,
+    /// Above this height the ground lies under snow in summer, metres
+    /// above the sea (lower the rest of the year): the mountains of
+    /// Listenbourg's. None: as the season has it.
+    pub snowline: Option<f32>,
+    /// Where a volcano's fumaroles smoke, day and night, x and z.
+    pub vents: Vec<[f32; 2]>,
     /// A loop: its end is its start, and laps add up.
     pub closed: bool,
     /// Metres.
@@ -1444,6 +1505,8 @@ pub struct Route {
     /// Where those ways open onto the road.
     pub mouths: Vec<Mouth>,
     pub landmarks: Vec<Landmark>,
+    /// A city's towers of glass (Lumenstadt's).
+    pub towers: Vec<GlassTower>,
     pub wires: Vec<Vec<[f32; 2]>>,
     /// The voltage of each of `wires`, kV, where the file says it (0
     /// where it does not): see [`Route::kv_of`].
@@ -1709,6 +1772,13 @@ impl Route {
             normals: file.normals.and_then(Normals::kept),
             country: file.country,
             geo: file.geo.filter(|geo| geo.len() == file.line.len()),
+            session: file.session,
+            snowline: file.snowline.filter(|h| h.is_finite()),
+            vents: file
+                .vents
+                .into_iter()
+                .filter(|p| p.iter().all(|v| v.is_finite()))
+                .collect(),
             closed: file.closed,
             length: file.length,
             climb: file.climb,
@@ -1752,6 +1822,21 @@ impl Route {
             ways: file.roads,
             mouths: Vec::new(),
             landmarks: file.landmarks,
+            towers: file
+                .towers
+                .iter()
+                .filter(|t| {
+                    t.iter().all(|v| v.is_finite()) && t[2] > 1.0 && t[3] > 1.0 && t[4] > 1.0
+                })
+                .map(|t| GlassTower {
+                    at: [t[0], t[1]],
+                    width: t[2],
+                    depth: t[3],
+                    height: t[4],
+                    turn: t[5],
+                    look: t[6] as u8,
+                })
+                .collect(),
             wire_kv: file.wire_kv,
             power: file
                 .power

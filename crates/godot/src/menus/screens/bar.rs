@@ -91,6 +91,7 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
         let caption = match screen {
             Screen::Menu => t("bar.home"),
             Screen::Routes => t("bar.routes"),
+            Screen::Training => t("bar.training"),
             Screen::Rides => t("bar.rides"),
             Screen::People => t("bar.people"),
             _ => t("bar.locker"),

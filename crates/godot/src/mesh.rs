@@ -180,6 +180,31 @@ pub fn backlit_at(material: &mut Gd<StandardMaterial3D>, by: f32) {
     material.set_albedo(godot::builtin::Color::from_rgba(k, k, k, 1.0));
 }
 
+/// How much brighter than its colours a volcano's lava is, by day and at
+/// night: by day under the glow's threshold, or the glow of so large a
+/// lake tints and darkens the whole picture.
+const LAVA_DAY: f32 = 0.9;
+const LAVA_NIGHT: f32 = 3.4;
+
+/// Brings lava to its strength in this darkness (0 by day, 1 at night),
+/// `by` the painted colours' dimming: it glows day and night.
+pub fn lava_at(material: &mut Gd<StandardMaterial3D>, night: f32, by: f32) {
+    let k = (LAVA_DAY + (LAVA_NIGHT - LAVA_DAY) * night) * by;
+    material.set_albedo(godot::builtin::Color::from_rgba(k, k, k, 1.0));
+}
+
+/// How much brighter than its colours a city's neon is, by day (under
+/// the glow's threshold) and at night.
+const NEON_DAY: f32 = 0.95;
+const NEON_NIGHT: f32 = 2.8;
+
+/// Brings neon to its strength in this darkness, `by` the painted
+/// colours' dimming.
+pub fn neon_at(material: &mut Gd<StandardMaterial3D>, night: f32, by: f32) {
+    let k = (NEON_DAY + (NEON_NIGHT - NEON_DAY) * night) * by;
+    material.set_albedo(godot::builtin::Color::from_rgba(k, k, k, 1.0));
+}
+
 /// A glowing material as strong as the Bevy game's, `by` the painted
 /// colours' dimming (`light::painted_dim`).
 pub fn glow_at(material: &mut Gd<StandardMaterial3D>, strongest: f32, by: f32) {

@@ -63,6 +63,7 @@ use rustine_game::rider::{Colors, Stance};
 use rustine_game::route::{self as roads, Found, ROAD_HAZE_M};
 use rustine_game::screenshot::Shots;
 use rustine_game::season::{Look, Season};
+use rustine_game::session::Session;
 use rustine_game::shared_routes::{self, Shared};
 use rustine_game::souvenirs::{Seen, Watch};
 use rustine_game::telemetry::{self, Telemetry};
@@ -139,6 +140,10 @@ pub struct RustineGame {
     /// has it (`rustine_game::listenbourg`).
     test: Option<FtpTest>,
     col: Option<PathBuf>,
+    /// The session ridden (`rustine_game::session`), and the steps the
+    /// rider asked to leave early since the last frame.
+    workout: Option<Session>,
+    skips_asked: u32,
     route_ready: bool,
     route_failed: bool,
     /// The route chosen to ride next: none is the velodrome.
@@ -325,6 +330,8 @@ impl INode3D for RustineGame {
             warm_up: None,
             test: None,
             col: None,
+            workout: None,
+            skips_asked: 0,
             route_ready: false,
             route_failed: false,
             chosen: None,
@@ -557,6 +564,18 @@ impl INode3D for RustineGame {
             self.col = Some(col.path.clone());
             self.found.push(col);
         }
+        if let Some(firn) = rustine_game::listenbourg::firn() {
+            self.found.push(firn);
+        }
+        if let Some(erg) = rustine_game::listenbourg::erg() {
+            self.found.push(erg);
+        }
+        if let Some(glutberg) = rustine_game::listenbourg::glutberg() {
+            self.found.push(glutberg);
+        }
+        if let Some(lumen) = rustine_game::listenbourg::lumen() {
+            self.found.push(lumen);
+        }
         self.shared
             .list_kept(self.config.server.as_deref(), &mut self.found);
         // A demo rides at once (after the choice of a road where there are
@@ -578,7 +597,8 @@ impl INode3D for RustineGame {
                 .route
                 .as_deref()
                 .map(|asked| roads::named(asked, &self.found));
-            if self.chosen.is_none() && !self.found.is_empty() {
+            // A session without a route: on the track, straight away.
+            if self.chosen.is_none() && !self.found.is_empty() && self.args.session.is_none() {
                 self.menus.screen = Screen::Routes;
             } else {
                 // Nowhere to go back to: Escape quits.
@@ -597,6 +617,35 @@ impl INode3D for RustineGame {
                 // `--fitness-test`: the FTP test, from where it is said.
                 if self.args.fitness_test {
                     self.test = Some(FtpTest::new(true).starting_at(self.args.fitness_test_at));
+                }
+                // `--session KEY`: a session, from where it is said; it
+                // has its own warm-up.
+                if let Some(key) = &self.args.session {
+                    let zones = self.args.zones.unwrap_or(self.config.zones);
+                    let ftp = self.menus.training.ftp(zones);
+                    self.workout =
+                        Session::of(key, ftp).map(|s| s.starting_at(self.args.session_at));
+                    match self.workout {
+                        Some(_) => self.warm_up = None,
+                        None => warn!("no session {key} in the catalogue"),
+                    }
+                    // `--session-road`: on the road made for it.
+                    if let Some(workout) = self.workout.as_ref().filter(|_| self.args.session_road)
+                    {
+                        let weight = self
+                            .config
+                            .weight_kg
+                            .unwrap_or(rustine_game::config::DEFAULT_WEIGHT_KG);
+                        match rustine_game::session_road::road_for(
+                            workout.name(),
+                            &workout.run().workout,
+                            ftp,
+                            weight,
+                        ) {
+                            Ok(found) => self.chosen = Some(found.path),
+                            Err(e) => warn!("the session's road could not be made: {e}"),
+                        }
+                    }
                 }
                 self.menus.screen = if self.chosen.is_some() && self.warm_up.is_none() {
                     Screen::Loading
@@ -808,6 +857,21 @@ impl INode3D for RustineGame {
                 }
                 return;
             }
+        }
+        // A session: N, on to its next step.
+        if self.workout.is_some()
+            && self.menus.screen == Screen::Ride
+            && !self.menus.ending
+            && let Ok(key) = event.clone().try_cast::<InputEventKey>()
+            && key.is_pressed()
+            && !key.is_echo()
+            && key.get_keycode() == Key::N
+        {
+            self.skips_asked += 1;
+            if let Some(mut viewport) = self.base().get_viewport() {
+                viewport.set_input_as_handled();
+            }
+            return;
         }
         if let Ok(key) = event.try_cast::<InputEventKey>()
             && key.is_pressed()
@@ -1070,8 +1134,13 @@ impl INode3D for RustineGame {
         }
         let route = self.course.as_ref().map(|course| course.route.clone());
         // The gears: + and -, and the Ride's shifters, during a ride and
-        // on a trainer that has them.
-        self.devices.shift((pressed(2) - pressed(3)) as i32, riding);
+        // on a trainer that has them; while it holds a session's power,
+        // how hard it is.
+        let keys = (pressed(2) - pressed(3)) as i32;
+        match self.workout.as_mut().filter(|w| riding && w.holding()) {
+            Some(workout) => workout.bias(keys + self.devices.take_shifts()),
+            None => self.devices.shift(keys, riding),
+        }
         // What is asked of the trainer, every frame: the feed writes only
         // what changed, and only what the player asked for
         // (`trainer::wish`: never in a demo nor with simulated power).
@@ -1079,6 +1148,14 @@ impl INode3D for RustineGame {
             Some(route) if riding => road_grade(route, self.session.road_m()),
             _ => 0.0,
         };
+        // A session in ERG: the power its step asks, while the legs turn.
+        let driven = self.devices.control.is_some();
+        let cadence = self.devices.cadence_rpm(now);
+        let erg = self
+            .workout
+            .as_mut()
+            .filter(|_| riding)
+            .and_then(|w| w.hold(cadence, driven, self.seconds));
         // Looking a route over is not riding it: the trainer is left alone
         // as in a demo.
         self.devices.wish(trainer::wish(
@@ -1087,6 +1164,7 @@ impl INode3D for RustineGame {
             self.args.simulate_power,
             grade,
             self.devices.gear,
+            erg,
         ));
         let inspected = self.inspection.as_mut().filter(|_| riding);
         if let Some(look) = inspected {
@@ -1146,9 +1224,24 @@ impl INode3D for RustineGame {
                 self.args.demo || self.inspection.is_some(),
                 self.args.simulate_power,
                 self.devices.control.is_some(),
+                erg,
             );
             self.recorder
                 .record(&self.session, route.as_deref(), followed);
+            // The session counts its seconds as the journal does, and the
+            // steps left early go to both between the same seconds.
+            if let Some(workout) = &mut self.workout {
+                workout.step(&self.session);
+                let asked = std::mem::take(&mut self.skips_asked) + workout.take_skips();
+                for _ in 0..asked {
+                    workout.skip();
+                    self.recorder.skip();
+                }
+                // So does the trainer's holding the power or letting it go.
+                if let Some(on) = workout.erg_changed() {
+                    self.recorder.erg(on);
+                }
+            }
             let held = self
                 .photo_weather
                 .or_else(|| weather::held(self.args.weather, self.config.ambiance.weather));
@@ -1169,7 +1262,7 @@ impl INode3D for RustineGame {
                 .ripple(self.world_seconds, self.clock.daylight().night);
             course.sky.carry(pose.position);
             course.smoke.step(
-                &course.drawn.chimneys,
+                (&course.drawn.chimneys, &course.drawn.vents),
                 pose.position,
                 self.clock.hour,
                 self.clock.season,
@@ -1415,6 +1508,7 @@ impl INode3D for RustineGame {
                 rain: conditions.rain,
                 sheltered: self.tunnel_dark,
                 struck,
+                cue: self.workout.as_mut().and_then(Session::take_cue),
             };
             sound.frame(heard, self.config.sound.levels(), dt);
         }
@@ -1582,6 +1676,10 @@ impl INode3D for RustineGame {
             let zones = self.args.zones.unwrap_or(self.config.zones);
             hud.test = Some(test.words(self.session.motion.elapsed_s, zones));
         }
+        if let Some(workout) = &self.workout {
+            hud.session =
+                Some(workout.strip(self.session.power_smooth_w, self.session.cadence_rpm));
+        }
         // The laps done, on the boards that say them; looking a loop over,
         // those it went round.
         let dim = painted_dim(&self.daylight());
@@ -1621,6 +1719,11 @@ impl INode3D for RustineGame {
                 fetching: self.fetching,
                 overviews: &self.overviews,
                 demo: self.args.demo,
+                erg_offered: trainer::erg_offered(
+                    self.devices.holds_power,
+                    self.args.demo,
+                    self.args.simulate_power,
+                ),
                 crashed: self.crashed,
                 waiting: self.recorder.waiting.load(Ordering::SeqCst),
                 screen: screen_size(),
@@ -1684,6 +1787,11 @@ impl RustineGame {
                 return true;
             }
             let shown = self.menus.preview(&screen, &mut self.found);
+            if screen == "training-plan" || screen == "home" {
+                self.config.training = Some(rustine_game::menus::training::preview(
+                    rustine_game::clock::now(),
+                ));
+            }
             // Routes that are nobody's have profiles that are nobody's.
             for found in &self.found {
                 self.overviews
@@ -1700,8 +1808,11 @@ impl RustineGame {
     fn step(&mut self, step: Move, riding: bool) {
         let asking = riding && self.menus.ending;
         if riding && !asking {
-            if step == Move::Back {
-                self.go_back();
+            match step {
+                Move::Back => self.go_back(),
+                // A session: right on the pad, on to its next step.
+                Move::Right if self.workout.is_some() => self.skips_asked += 1,
+                _ => {}
             }
             return;
         }
@@ -2053,6 +2164,7 @@ impl RustineGame {
             self.config.username.as_deref(),
             route.as_deref(),
             warming,
+            self.workout.as_ref().map(|w| (w.name(), w.run())),
         );
         // Together only from the menu of a logged-in player: on the track,
         // or on a route with those who ride it where the server has them;
@@ -2101,10 +2213,10 @@ impl RustineGame {
     }
 
     /// The pacers and the ghosts chosen for `route` (`company.rs`), on its
-    /// start line with the rider: on any ride of it but a test's, ghosts
-    /// only with an account on a server that has them.
+    /// start line with the rider: on any ride of it but a test's or a
+    /// session's, ghosts only with an account on a server that has them.
     fn ride_with_company(&mut self, route: &Route) {
-        if self.test.is_some() {
+        if self.test.is_some() || self.workout.is_some() {
             self.company = None;
             return;
         }
@@ -2161,8 +2273,13 @@ impl RustineGame {
     /// Whether the ride is kept: one with an account on a server that
     /// keeps rides; a demo, or a try without an account, is not.
     fn keeps_this_ride(&self) -> bool {
+        let from_an_account = match self.menus.ride_from {
+            Screen::Menu => true,
+            Screen::Training => self.menus.with_account(self.args.demo),
+            _ => false,
+        };
         !self.args.demo
-            && self.menus.ride_from == Screen::Menu
+            && from_an_account
             && self.config.token.is_some()
             && self.menus.keeps_rides()
     }
@@ -2205,6 +2322,7 @@ impl RustineGame {
             self.config.username.as_deref(),
             Some(&route),
             false,
+            self.workout.as_ref().map(|w| (w.name(), w.run())),
         );
         // The laps were ridden alone: the route is ridden with those who
         // ride it, and its company.
@@ -2229,7 +2347,8 @@ impl RustineGame {
             } else {
                 self.session.pass_from_m > 0.0
             };
-            if whole {
+            // A session's own road is nobody else's: no stars.
+            if whole && !route.session {
                 self.menus.ask_rating(&route.name, route.length);
             }
         }
@@ -2238,6 +2357,18 @@ impl RustineGame {
             && self.recorder.keeping()
         {
             self.menus.test_done(outcome);
+        }
+        // A session ridden: what it came to, on its summary.
+        self.skips_asked = 0;
+        if let Some(workout) = self.workout.take()
+            && workout.ridden()
+        {
+            let kept = self.recorder.keeping();
+            // The ramp test's word, offered as the FTP test's.
+            if let Some(outcome) = workout.ramp_outcome().filter(|_| kept) {
+                self.menus.test_done(outcome);
+            }
+            self.menus.session_done(workout.done(), kept);
         }
         // The laps ridden, which the ride's title says.
         let laps = self
@@ -2315,7 +2446,17 @@ impl RustineGame {
                 };
                 *slot = text;
             }
-            Action::Go(screen) => m.switch_tab(screen),
+            Action::Go(screen) => {
+                m.switch_tab(screen);
+                // Where the rider's plan stands, as the server says now,
+                // and the player's own sessions, as their folder holds them.
+                if screen == Screen::Training {
+                    m.load_own();
+                    if let Some(token) = self.config.token.clone() {
+                        m.fetch_training(token);
+                    }
+                }
+            }
             Action::CheckServer => {
                 if !m.busy() && !m.server.trim().is_empty() {
                     m.picked = None;
@@ -2438,6 +2579,7 @@ impl RustineGame {
             Action::Administration => open_page(&m.page("/admin")),
             Action::Inspect(path) => {
                 self.test = None;
+                self.workout = None;
                 // As a ride, without a warm-up, to look the route (or the
                 // track) over.
                 let route = path.is_some();
@@ -2453,6 +2595,7 @@ impl RustineGame {
             Action::Ride(path) => {
                 self.inspection = None;
                 self.test = None;
+                self.workout = None;
                 let route = path.is_some();
                 // What is ridden stays picked, for the next ride.
                 let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);
@@ -2490,6 +2633,93 @@ impl RustineGame {
             Action::Ghost(pick) => {
                 self.config.company.toggle_ghost(pick);
                 let _ = self.config.save();
+            }
+            Action::PickSession(key) => m.pick_session(key),
+            Action::SessionFtp(watts) => m.training.ftp_w = Some(watts),
+            Action::SessionRoad(road) => {
+                m.training.road = road;
+                m.training.session_road = false;
+            }
+            Action::SessionMadeRoad => {
+                m.training.road = None;
+                m.training.session_road = true;
+            }
+            Action::SessionErg(on) => m.training.erg = Some(on),
+            Action::PickPlan(key) => m.pick_plan(key, &self.config),
+            Action::PlanDay(day, on) => m.plan_day(day, on),
+            Action::PlanRemind(on) => {
+                m.plan_reminder(on.then_some(rustine_game::menus::training::FIRST_REMINDER_HOUR))
+            }
+            Action::PlanHour(hour) => m.plan_reminder(Some(hour)),
+            Action::FollowPlan => m.follow_plan(self.config.token.clone()),
+            Action::LeavePlan => m.leave_plan(self.config.token.clone()),
+            Action::PickOwn(path) => m.pick_own(path),
+            Action::PlanSession(key) => {
+                m.pick_session(key);
+                m.switch_tab(Screen::Training);
+                m.load_own();
+                if let Some(token) = self.config.token.clone() {
+                    m.fetch_training(token);
+                }
+            }
+            Action::ImportZwo => self.choose_zwo(),
+            Action::ZwoFile(path) => m.import_own(&path),
+            // A session, with its own warm-up: on the route chosen (it
+            // loads) or the velodrome.
+            Action::RideSession => {
+                let zones = self.args.zones.unwrap_or(self.config.zones);
+                let key = m.training.picked;
+                let offered = trainer::erg_offered(
+                    self.devices.holds_power,
+                    self.args.demo,
+                    self.args.simulate_power,
+                );
+                let erg = m.training.erg(offered);
+                let ftp = m.training.ftp(zones);
+                let session = match m.own_picked().cloned() {
+                    Some(own) => Session::own(&own.name, own.workout, ftp),
+                    None => Session::of(key, ftp),
+                };
+                self.workout = session.map(|session| if erg { session.in_erg() } else { session });
+                if self.workout.is_some() {
+                    self.inspection = None;
+                    self.test = None;
+                    self.warm_up = None;
+                    let road = if m.training.session_road {
+                        // The road made for it, made now if it is not yet.
+                        let weight = self
+                            .config
+                            .weight_kg
+                            .unwrap_or(rustine_game::config::DEFAULT_WEIGHT_KG);
+                        let workout = self.workout.as_ref().map(|w| w.run().workout);
+                        let name = self.workout.as_ref().map(|w| w.name().to_string());
+                        match (workout, name) {
+                            (Some(workout), Some(name)) => {
+                                match rustine_game::session_road::road_for(
+                                    &name,
+                                    &workout,
+                                    m.training.ftp(zones),
+                                    weight,
+                                ) {
+                                    Ok(found) => Some(found.path),
+                                    Err(e) => {
+                                        warn!("the session's road could not be made: {e}");
+                                        None
+                                    }
+                                }
+                            }
+                            _ => None,
+                        }
+                    } else {
+                        m.training
+                            .road
+                            .clone()
+                            .filter(|path| self.found.iter().any(|f| &f.path == path))
+                    };
+                    self.chosen = road;
+                    let route = self.chosen.is_some();
+                    self.menus.ride_session(route);
+                }
             }
             Action::EndRide => {
                 if m.end_ride().is_none() {
@@ -2676,6 +2906,7 @@ impl RustineGame {
                     self.chosen = Some(path);
                     let page = self.menus.routes_page(self.args.demo);
                     self.test = Some(FtpTest::new(whole));
+                    self.workout = None;
                     self.menus.ride(&page, true);
                 }
             }
@@ -2829,7 +3060,16 @@ impl RustineGame {
 
     /// The light of this hour, under this weather.
     fn daylight(&self) -> Daylight {
-        self.clock.daylight().weathered(&self.weather.conditions)
+        let climate = self
+            .course
+            .as_ref()
+            .map_or(rustine_world::Climate::Temperate, |course| {
+                course.route.climate
+            });
+        self.clock
+            .daylight()
+            .weathered(&self.weather.conditions)
+            .tinted(climate)
     }
 
     /// As far as the haze of the place lets one see, or the weather.
@@ -3554,6 +3794,45 @@ impl RustineGame {
                 actions
                     .borrow_mut()
                     .push(Action::SaveRecovery(PathBuf::from(path.to_string())));
+                chosen.queue_free();
+            });
+        let mut left = dialog.clone();
+        dialog
+            .signals()
+            .canceled()
+            .connect(move || left.queue_free());
+        self.base_mut().add_child(&dialog);
+        dialog.popup_file_dialog();
+    }
+
+    /// A `.zwo` file to take among the player's own sessions: the system's
+    /// own window, in the downloads.
+    fn choose_zwo(&mut self) {
+        let Some(view) = &self.view else {
+            return;
+        };
+        let mut dialog = FileDialog::new_alloc();
+        dialog.set_file_mode(FileMode::OPEN_FILE);
+        dialog.set_access(Access::FILESYSTEM);
+        dialog.set_use_native_dialog(true);
+        dialog.set_title(i18n::t("training.import_title"));
+        dialog
+            .add_filter_ex("*.zwo")
+            .description(i18n::t("training.import_filter"))
+            .done();
+        let downloads = Os::singleton().get_system_dir(SystemDir::DOWNLOADS);
+        if !downloads.is_empty() {
+            dialog.set_current_dir(&downloads);
+        }
+        let actions = view.actions.clone();
+        let mut chosen = dialog.clone();
+        dialog
+            .signals()
+            .file_selected()
+            .connect(move |path: GString| {
+                actions
+                    .borrow_mut()
+                    .push(Action::ZwoFile(PathBuf::from(path.to_string())));
                 chosen.queue_free();
             });
         let mut left = dialog.clone();
