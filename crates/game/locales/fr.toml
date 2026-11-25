@@ -470,6 +470,10 @@ controllers_asleep = "Manettes non connectées : appuie sur un bouton de chaque 
 source_simulated = "Démo : puissance simulée, touches haut / bas pour la changer"
 source_keyboard = "Pas de home-trainer : touches haut / bas pour la puissance"
 gear = "BRAQUET"
+beside = "à côté"
+climbed = "DÉNIVELÉ +"
+along = "{done} / {total} km"
+mean = "moy. {w} W"
 
 [update]
 title = "Mise à jour"

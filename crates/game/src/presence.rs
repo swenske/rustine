@@ -26,8 +26,8 @@ use rustine_net::api::PREFIX;
 use rustine_net::appearance::Appearance;
 use rustine_net::countries::is_country;
 use rustine_net::ride::{
-    ClientMessage, PATH, ROUTE_QUERY, Rider as Who, RiderState, STATES_PER_SECOND, ServerMessage,
-    route_room,
+    ClientMessage, Emote, PATH, ROUTE_QUERY, Rider as Who, RiderState, STATES_PER_SECOND,
+    ServerMessage, route_room,
 };
 use rustine_world::Route;
 use tracing::info;
@@ -212,11 +212,16 @@ pub fn short(name: &str) -> String {
     cut
 }
 
+/// How long a sign shows over the rider who sent it, seconds.
+pub const EMOTE_SHOWN_S: f64 = 4.0;
+
 /// Another rider on the track.
 pub struct Remote {
     pub who: Who,
     /// Its last word, and when it was true (the game's clock, seconds).
     pub said: Option<(RiderState, f64)>,
+    /// The sign it sent last, and when it came (the game's clock).
+    pub emote: Option<(Emote, f64)>,
     drawn: Drawn,
     clock: Clock,
 }
@@ -226,9 +231,17 @@ impl Remote {
         Self {
             who,
             said: None,
+            emote: None,
             drawn: Drawn::default(),
             clock: Clock::default(),
         }
+    }
+
+    /// The sign it shows `now` (the game's clock), if any.
+    pub fn emote_at(&self, now: f64) -> Option<Emote> {
+        self.emote
+            .filter(|(_, at)| now - at < EMOTE_SHOWN_S)
+            .map(|(emote, _)| emote)
     }
 
     /// Its word `state`, come `now` (the game's clock, seconds): put at
@@ -314,6 +327,10 @@ pub struct Other {
     /// Ahead (positive) or behind, metres.
     pub gap_m: f32,
     pub speed_kmh: f32,
+    /// A lap of the route's board, ridden again (`company.rs`).
+    pub ghost: bool,
+    /// The sign they sent, while it shows.
+    pub emote: Option<Emote>,
 }
 
 /// What changed among the others, for the game shell to draw: a body to
@@ -334,10 +351,12 @@ pub struct Placed {
     pub rotation: Quat,
     pub speed_mps: f32,
     pub cadence_rpm: f32,
+    /// The sign it sent, while it shows.
+    pub emote: Option<Emote>,
 }
 
 struct Connection {
-    outgoing: mpsc::Sender<RiderState>,
+    outgoing: mpsc::Sender<ClientMessage>,
     events: Mutex<mpsc::Receiver<Event>>,
 }
 
@@ -353,6 +372,8 @@ pub struct Presence {
     since_told: f32,
     counts: Counts,
     latency_ms: Option<f32>,
+    /// The game's clock when the others were last placed, seconds.
+    now: f64,
 }
 
 impl Presence {
@@ -395,6 +416,8 @@ impl Presence {
                     country: country_of(&remote.who),
                     gap_m: self.course.gap_m(remote.drawn.distance_m, mine_m),
                     speed_kmh: said.speed_mps * 3.6,
+                    ghost: false,
+                    emote: remote.emote_at(self.now),
                 })
             })
             .collect();
@@ -562,6 +585,11 @@ impl Presence {
                         }
                     }
                 }
+                Event::Message(ServerMessage::Emote { id, emote }) => {
+                    if let Some(remote) = self.riders.get_mut(&id) {
+                        remote.emote = Some((emote, now));
+                    }
+                }
                 Event::Message(ServerMessage::Unknown) => {}
             }
         }
@@ -593,11 +621,18 @@ impl Presence {
         }
         self.since_told = 0.0;
         self.counts.sent += 1;
-        let _ = connection.outgoing.send(RiderState {
+        let _ = connection.outgoing.send(ClientMessage::State(RiderState {
             distance_m: self.course.mine(session),
             at_s: Some(now),
             ..session.state()
-        });
+        }));
+    }
+
+    /// Sends the others a sign, if riding with them.
+    pub fn emote(&mut self, emote: Emote) {
+        if let Some(connection) = &self.connection {
+            let _ = connection.outgoing.send(ClientMessage::Emote { emote });
+        }
     }
 
     /// Moves the others, a frame of `dt` seconds later: where they said
@@ -605,6 +640,7 @@ impl Presence {
     /// track or on `route`'s road. Those that have not said yet are not
     /// drawn.
     pub fn place(&mut self, now: f64, dt: f32, route: Option<&Route>) -> Vec<Placed> {
+        self.now = now;
         let mut placed = Vec::new();
         let road = route.filter(|_| self.course != Course::Track);
         if road.is_none() && self.course != Course::Track {
@@ -649,6 +685,7 @@ impl Presence {
                 rotation,
                 speed_mps,
                 cadence_rpm,
+                emote: remote.emote_at(now),
             });
         }
         placed
@@ -746,7 +783,7 @@ fn open(url: &str, token: &str) -> Result<(Socket, TcpStream), End> {
 fn converse(
     mut socket: Socket,
     control: &TcpStream,
-    from_game: &mpsc::Receiver<RiderState>,
+    from_game: &mpsc::Receiver<ClientMessage>,
     to_game: &mpsc::Sender<Event>,
 ) -> End {
     // Short waits for the server, so that the game's word leaves in time.
@@ -768,11 +805,13 @@ fn converse(
                 return End::Lost;
             }
         }
-        // Only the latest state matters.
+        // Only the latest state matters; every sign goes.
         let mut latest = None;
+        let mut signs = Vec::new();
         loop {
             match from_game.try_recv() {
-                Ok(state) => latest = Some(state),
+                Ok(ClientMessage::State(state)) => latest = Some(state),
+                Ok(sign) => signs.push(sign),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     let _ = socket.close(None);
@@ -781,11 +820,12 @@ fn converse(
                 }
             }
         }
-        if let Some(state) = latest
-            && let Ok(json) = serde_json::to_string(&ClientMessage::State(state))
-            && socket.send(Message::text(json)).is_err()
-        {
-            return End::Lost;
+        for word in latest.map(ClientMessage::State).into_iter().chain(signs) {
+            if let Ok(json) = serde_json::to_string(&word)
+                && socket.send(Message::text(json)).is_err()
+            {
+                return End::Lost;
+            }
         }
         match socket.read() {
             Ok(Message::Text(text)) => {
@@ -826,7 +866,7 @@ fn converse(
 fn link(
     url: &str,
     token: &str,
-    from_game: &mpsc::Receiver<RiderState>,
+    from_game: &mpsc::Receiver<ClientMessage>,
     to_game: &mpsc::Sender<Event>,
 ) {
     // rustls wants its cryptography named once per process (ureq names
@@ -878,7 +918,7 @@ mod tests {
     fn linked(
         address: SocketAddr,
     ) -> (
-        mpsc::Sender<RiderState>,
+        mpsc::Sender<ClientMessage>,
         mpsc::Receiver<Event>,
         std::thread::JoinHandle<()>,
     ) {
@@ -970,18 +1010,26 @@ mod tests {
             events.recv_timeout(Duration::from_secs(5)),
             Ok(Event::Message(ServerMessage::Unknown))
         ));
-        outgoing.send(said(10.0, 9.0)).unwrap();
+        outgoing
+            .send(ClientMessage::State(said(10.0, 9.0)))
+            .unwrap();
+        outgoing
+            .send(ClientMessage::Emote {
+                emote: Emote::Wave,
+            })
+            .unwrap();
         std::thread::sleep(Duration::from_millis(300));
         // The ride is over: the thread says goodbye and ends.
         drop(outgoing);
         thread.join().unwrap();
         let (bearer, states) = server.join().unwrap();
         assert_eq!(bearer.as_deref(), Some("Bearer TOKEN"));
-        assert_eq!(states.len(), 1, "{states:?}");
+        assert_eq!(states.len(), 2, "{states:?}");
         assert!(
             states[0].starts_with(r#"{"type":"state","distance_m":10.0"#),
             "{states:?}"
         );
+        assert_eq!(states[1], r#"{"type":"emote","emote":"wave"}"#);
     }
 
     #[test]

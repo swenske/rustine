@@ -129,9 +129,16 @@ pub const TRAINING: New = New {
     tab: None,
 };
 
+/// The HUD's page of the settings: what it shows, where and how (0.76).
+pub const HUD: New = New {
+    key: "hud",
+    screen: Screen::Settings,
+    tab: Some(Tab::Hud),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 15] = [
+pub const NEWS: [New; 16] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -147,6 +154,7 @@ pub const NEWS: [New; 15] = [
     DETAILS,
     WARM_UP_RIDE,
     TRAINING,
+    HUD,
 ];
 
 /// Whether the player has not seen it yet.
@@ -225,6 +233,10 @@ mod tests {
         assert!(on_page(&config, Tab::Sound));
         assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Sound)));
         assert!(!on_page(&config, Tab::Sound));
+        // The HUD, on its own page too.
+        assert!(on_page(&config, Tab::Hud));
+        assert!(seen_on(&mut config, Screen::Settings, Some(Tab::Hud)));
+        assert!(!on_page(&config, Tab::Hud));
         // What the game may tell is still new there, unless the server
         // has no such page; seen, nothing is.
         assert!(on(&config, Screen::Settings) && on_page(&config, Tab::Privacy));

@@ -387,6 +387,7 @@ impl Company {
                     } else {
                         0.0
                     },
+                    emote: None,
                 }
             })
             .collect()
@@ -406,6 +407,8 @@ impl Company {
                     country: member.country.clone(),
                     gap_m: self.course.gap_m(spot.d, mine),
                     speed_kmh: spot.speed_mps * 3.6,
+                    ghost: member.ghost,
+                    emote: None,
                 })
             })
             .collect()

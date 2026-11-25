@@ -1,4 +1,4 @@
-//! Paramètres, in three pages. "Sorties": where the player's rides go on
+//! Paramètres, in several pages. "Sorties": where the player's rides go on
 //! to (Strava, when the server has an application there), and whether
 //! what goes says where the ride went; it takes an account. "Vidéo": the
 //! window and what the picture is made with (`config::Video`), kept on
@@ -6,7 +6,11 @@
 //! resistance follows the road, how much of the grade it makes felt, and
 //! whether the paddles brake (`config::Trainer`). The last two are reached from the foot of every
 //! menu, account or not. "Confidentialité": what the game may tell the
-//! server (`privacy.rs`); it takes an account.
+//! server (`privacy.rs`); it takes an account. "HUD": what the HUD
+//! shows, where and how (`hud_layout.rs`), each element in one of three
+//! looks and a size, dragged on a picture of the screen where it sticks
+//! to the edges and the others, or pushed from one to the next by the
+//! Ride's pad.
 //!
 //! Linking an account happens in the browser: the server is asked for the
 //! way to Strava, which the shell opens, and the link is waited for.
@@ -18,7 +22,9 @@ use super::{Menus, Reply, Screen};
 use crate::api::Client;
 use rustine_hub::control::Protocol;
 
+use crate::camera::View;
 use crate::config::{AntiAliasing, Config, SeasonChoice, WeatherChoice};
+use crate::hud_layout::{Element, Figure, Look, Preset, Push, Size, Width};
 use crate::devices::Devices;
 use crate::gpu::GpuId;
 use crate::i18n::t;
@@ -43,6 +49,27 @@ pub enum Tab {
     Privacy,
     /// The sound.
     Sound,
+    /// What the HUD shows, where and how.
+    Hud,
+}
+
+/// The HUD's page: the element chosen, whether elements stick to what is
+/// near, and whether the Ride's pad is placing the element.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HudPage {
+    pub element: Element,
+    pub magnets: bool,
+    pub placing: bool,
+}
+
+impl Default for HudPage {
+    fn default() -> Self {
+        Self {
+            element: Element::Figures,
+            magnets: true,
+            placing: false,
+        }
+    }
 }
 
 /// What this screen knows.
@@ -62,6 +89,8 @@ pub struct Settings {
     /// whether the link is made.
     pub linking: bool,
     next_look: f64,
+    /// The HUD's page.
+    pub hud: HudPage,
 }
 
 impl Settings {
@@ -196,6 +225,68 @@ pub enum Change {
     WorldVolume(u8),
     /// The beeps of a session (percent).
     CuesVolume(u8),
+    /// Something of the HUD.
+    Hud(HudChange),
+}
+
+/// A change on the HUD's page (or the camera chosen in a ride).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HudChange {
+    Show(Element, bool),
+    Look(Element, Look),
+    Size(Element, Size),
+    /// Moved there, its corner in the HUD's units.
+    Put(Element, f32, f32),
+    /// Pushed by the pad to the next thing it sticks to.
+    Push(Element, Push),
+    Figure(Figure, bool),
+    ZonesWidth(Width),
+    Ahead(u8),
+    Behind(u8),
+    Stops(bool),
+    Minutes(u8),
+    Wide(bool),
+    Preset(Preset),
+    Camera(View),
+}
+
+impl HudChange {
+    pub fn apply(self, config: &mut Config) {
+        let hud = &mut config.hud;
+        match self {
+            Self::Show(element, on) => hud.change(element, |l| l.place_mut(element).on = on),
+            Self::Look(element, look) => {
+                hud.change(element, |l| l.place_mut(element).look = look);
+            }
+            Self::Size(element, size) => {
+                hud.change(element, |l| l.place_mut(element).size = size);
+            }
+            Self::Put(element, x, y) => hud.put(element, x, y),
+            Self::Push(element, push) => {
+                let (x, y) = hud.pushed(element, push);
+                hud.put(element, x, y);
+            }
+            Self::Figure(figure, on) => hud.change(Element::Figures, |l| {
+                l.shown.retain(|f| *f != figure);
+                if on {
+                    l.shown.push(figure);
+                }
+            }),
+            Self::ZonesWidth(width) => hud.change(Element::Zones, |l| l.zones_width = width),
+            Self::Ahead(n) => hud.change(Element::Riders, |l| l.ahead = n.clamp(1, 5)),
+            Self::Behind(n) => hud.change(Element::Riders, |l| l.behind = n.clamp(1, 5)),
+            Self::Stops(on) => hud.change(Element::Map, |l| l.stops = on),
+            Self::Minutes(minutes) => hud.minutes = minutes.clamp(1, 5),
+            Self::Wide(on) => hud.change(Element::Histogram, |l| l.histogram_wide = on),
+            Self::Preset(preset) => {
+                *hud = crate::hud_layout::Layout {
+                    camera: hud.camera,
+                    ..crate::hud_layout::Layout::preset(preset)
+                };
+            }
+            Self::Camera(view) => hud.camera = view,
+        }
+    }
 }
 
 impl Change {
@@ -228,6 +319,7 @@ impl Change {
             Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
             Self::WorldVolume(pct) => config.sound.world_pct = pct.min(100),
             Self::CuesVolume(pct) => config.sound.cues_pct = pct.min(100),
+            Self::Hud(change) => change.apply(config),
         }
     }
 
@@ -250,6 +342,7 @@ impl Change {
                 | Self::BikeVolume(_)
                 | Self::WorldVolume(_)
                 | Self::CuesVolume(_)
+                | Self::Hud(_)
         )
     }
 }

@@ -469,6 +469,10 @@ controllers_asleep = "Controllers not connected: press a button on each of them 
 source_simulated = "Demo: simulated power, Up / Down keys to change it"
 source_keyboard = "No trainer: Up / Down keys set the power"
 gear = "GEAR"
+beside = "beside"
+climbed = "CLIMBED"
+along = "{done} / {total} km"
+mean = "avg {w} W"
 
 [update]
 title = "Update"

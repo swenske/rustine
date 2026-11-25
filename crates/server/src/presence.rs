@@ -19,7 +19,8 @@ use axum::response::Response;
 use futures::{SinkExt, StreamExt};
 use rustine_net::api::ErrorCode;
 use rustine_net::ride::{
-    ClientMessage, Position, Rider, RiderState, STATES_PER_SECOND, ServerMessage, valid_room,
+    ClientMessage, EMOTE_EVERY_S, Emote, Position, Rider, RiderState, STATES_PER_SECOND,
+    ServerMessage, valid_room,
 };
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -51,6 +52,8 @@ struct Seat {
     room: Option<String>,
     state: Option<RiderState>,
     outbox: mpsc::Sender<ServerMessage>,
+    /// When it last sent a sign that went on.
+    emoted: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -159,6 +162,7 @@ impl Room {
                 room,
                 state: None,
                 outbox,
+                emoted: None,
             },
         );
         Some((id, inbox))
@@ -186,6 +190,29 @@ impl Room {
     pub fn update(&self, id: u64, state: RiderState) {
         if let Some(seat) = self.seats().taken.get_mut(&id) {
             seat.state = Some(state.bounded());
+        }
+    }
+
+    /// A rider's sign, to the others of their room: one every
+    /// [`EMOTE_EVERY_S`] at most, the rest let go.
+    pub fn emote(&self, id: u64, emote: Emote) {
+        let mut seats = self.seats();
+        let Some(seat) = seats.taken.get_mut(&id) else {
+            return;
+        };
+        if seat
+            .emoted
+            .is_some_and(|at| at.elapsed() < Duration::from_secs_f32(EMOTE_EVERY_S))
+        {
+            return;
+        }
+        seat.emoted = Some(Instant::now());
+        let room = seat.room.clone();
+        for (&other, seat) in &seats.taken {
+            if other != id && seat.room == room {
+                // A full outbox loses the sign, not the seat.
+                let _ = seat.outbox.try_send(ServerMessage::Emote { id, emote });
+            }
         }
     }
 
@@ -326,8 +353,10 @@ async fn ride(socket: WebSocket, state: AppState, user: User, room: Option<Strin
                         }
                         // What does not read as a message is skipped: a
                         // newer game may say things this server ignores.
-                        if let Ok(ClientMessage::State(rider)) = serde_json::from_str(text.as_str()) {
-                            state.room().update(id, rider);
+                        match serde_json::from_str(text.as_str()) {
+                            Ok(ClientMessage::State(rider)) => state.room().update(id, rider),
+                            Ok(ClientMessage::Emote { emote }) => state.room().emote(id, emote),
+                            Err(_) => {}
                         }
                     }
                     Message::Close(_) => break,
@@ -442,6 +471,35 @@ mod tests {
             Err(mpsc::error::TryRecvError::Disconnected)
         );
         assert_eq!(room.riders(), 1);
+    }
+
+    #[test]
+    fn a_sign_goes_to_the_others_of_the_room_and_not_too_often() {
+        let room = Room::default();
+        let lac = Some("a".repeat(64));
+        let (lea, mut lea_inbox) = room.join(&user(1, "lea"), lac.clone()).unwrap();
+        let (_, mut tom_inbox) = room.join(&user(2, "tom"), lac).unwrap();
+        let (_, mut max_inbox) = room.join(&user(3, "max"), None).unwrap();
+        while next(&mut lea_inbox).is_some() {}
+        while next(&mut tom_inbox).is_some() {}
+        while next(&mut max_inbox).is_some() {}
+        room.emote(lea, Emote::Wave);
+        assert_eq!(
+            next(&mut tom_inbox),
+            Some(ServerMessage::Emote {
+                id: lea,
+                emote: Emote::Wave
+            })
+        );
+        // Not back to its sender, nor to another room.
+        assert_eq!(next(&mut lea_inbox), None);
+        assert_eq!(next(&mut max_inbox), None);
+        // Another at once is let go.
+        room.emote(lea, Emote::Fire);
+        assert_eq!(next(&mut tom_inbox), None);
+        // A rider who is not there sends nothing.
+        room.emote(999, Emote::Fire);
+        assert_eq!(next(&mut tom_inbox), None);
     }
 
     #[test]

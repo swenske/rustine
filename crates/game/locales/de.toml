@@ -469,6 +469,10 @@ controllers_asleep = "Controller nicht verbunden: Drücke an jedem eine Taste, u
 source_simulated = "Demo: simulierte Leistung, Tasten hoch / runter zum Ändern"
 source_keyboard = "Kein Rollentrainer: Pfeiltasten hoch / runter für die Leistung"
 gear = "GANG"
+beside = "neben dir"
+climbed = "HÖHENMETER"
+along = "{done} / {total} km"
+mean = "Ø {w} W"
 
 [update]
 title = "Aktualisierung"

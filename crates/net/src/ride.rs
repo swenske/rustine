@@ -119,12 +119,56 @@ pub struct Position {
     pub state: RiderState,
 }
 
+/// A sign a rider sends those riding with them, from the icons' menu:
+/// shown over their rider for a few seconds. One a newer game sends that
+/// this one does not know is not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Emote {
+    ThumbsUp,
+    Wave,
+    Fire,
+    Strong,
+    Phew,
+    Cheers,
+}
+
+impl Emote {
+    pub const ALL: [Emote; 6] = [
+        Emote::ThumbsUp,
+        Emote::Wave,
+        Emote::Fire,
+        Emote::Strong,
+        Emote::Phew,
+        Emote::Cheers,
+    ];
+
+    /// How it is drawn.
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Emote::ThumbsUp => "👍",
+            Emote::Wave => "👋",
+            Emote::Fire => "🔥",
+            Emote::Strong => "💪",
+            Emote::Phew => "😅",
+            Emote::Cheers => "🎉",
+        }
+    }
+}
+
+/// A server relays a rider's sign at most this often, seconds: more are
+/// let go.
+pub const EMOTE_EVERY_S: f32 = 1.5;
+
 /// From the game to the server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
     /// Where this game's rider is now.
     State(RiderState),
+    /// A sign for those riding with them (a server before 0.76 does not
+    /// read it, and so relays nothing).
+    Emote { emote: Emote },
 }
 
 /// From the server to the game.
@@ -145,6 +189,11 @@ pub enum ServerMessage {
     /// Where the others are, a few times a second.
     States {
         riders: Vec<Position>,
+    },
+    /// A sign one of them sent.
+    Emote {
+        id: u64,
+        emote: Emote,
     },
     /// A message this build does not know: the server is newer.
     #[serde(other)]
@@ -214,6 +263,31 @@ mod tests {
             serde_json::from_str::<ServerMessage>(r#"{"type":"fireworks","at":3}"#).unwrap(),
             ServerMessage::Unknown
         );
+    }
+
+    #[test]
+    fn signs_on_the_wire() {
+        let json = serde_json::to_string(&ClientMessage::Emote {
+            emote: Emote::ThumbsUp,
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"type":"emote","emote":"thumbs_up"}"#);
+        let relayed: ServerMessage =
+            serde_json::from_str(r#"{"type":"emote","id":4,"emote":"fire"}"#).unwrap();
+        assert_eq!(
+            relayed,
+            ServerMessage::Emote {
+                id: 4,
+                emote: Emote::Fire
+            }
+        );
+        // A sign this build does not know is not read.
+        assert!(
+            serde_json::from_str::<ClientMessage>(r#"{"type":"emote","emote":"rocket"}"#).is_err()
+        );
+        let glyphs: std::collections::HashSet<&str> =
+            Emote::ALL.iter().map(|emote| emote.glyph()).collect();
+        assert_eq!(glyphs.len(), Emote::ALL.len());
     }
 
     #[test]

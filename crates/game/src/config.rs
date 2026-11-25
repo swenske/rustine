@@ -369,6 +369,10 @@ pub struct Config {
     /// The sound.
     #[serde(default)]
     pub sound: Sound,
+    /// The HUD: what it shows, where and how (`hud_layout.rs`), and the
+    /// camera chosen from the icons' menu.
+    #[serde(default)]
+    pub hud: crate::hud_layout::Layout,
     /// Who rides a route with the player, for them alone (`company.rs`).
     #[serde(default, skip_serializing_if = "Company::is_empty")]
     pub company: Company,

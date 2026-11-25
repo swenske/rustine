@@ -116,6 +116,11 @@ impl Plan {
         Self::of(&points, &paved, route.closed)
     }
 
+    /// How many metres the box's side is.
+    pub fn side_m(&self) -> f32 {
+        1.0 / self.scale
+    }
+
     /// Where a point of the world (`x` east, `z` south, metres) is in the
     /// box.
     pub fn at(&self, point: [f32; 2]) -> (f32, f32) {

@@ -21,8 +21,9 @@ use crate::tr;
 use crate::trainer::Gear;
 use crate::zones::{Zone, Zones};
 
-/// Riders named in the list of who is on the track.
-const RIDERS_SHOWN: usize = 8;
+/// Riders named in the list of who is on the track, at most: the HUD's
+/// layout says how many it shows ahead and behind (`ladder`).
+const RIDERS_SHOWN: usize = 32;
 /// How long a place's name is shown once entered, seconds.
 const SIGN_S: f32 = 7.0;
 /// Points of the profile, about.
@@ -71,6 +72,54 @@ pub struct Row {
     pub gap: String,
     pub gap_m: f32,
     pub speed: String,
+    /// A lap of the route's board, ridden again.
+    pub ghost: bool,
+    /// The sign they sent, while it shows.
+    pub emote: Option<rustine_net::ride::Emote>,
+}
+
+/// Who rides here, around the rider: the nearest ahead (the furthest
+/// first, to be shown above the rider) and behind (the nearest first, to
+/// be shown under), and how many more each way.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ladder {
+    pub ahead: Vec<Row>,
+    pub behind: Vec<Row>,
+    pub more_ahead: usize,
+    pub more_behind: usize,
+}
+
+/// Of `rows`, the furthest ahead first, at most `ahead` ahead of the
+/// rider and `behind` behind; level with the rider counts as ahead.
+pub fn ladder(rows: &[Row], ahead: usize, behind: usize) -> Ladder {
+    let mut before: Vec<&Row> = rows.iter().filter(|r| r.gap_m >= 0.0).collect();
+    let mut after: Vec<&Row> = rows.iter().filter(|r| r.gap_m < 0.0).collect();
+    before.sort_by(|a, b| a.gap_m.total_cmp(&b.gap_m));
+    after.sort_by(|a, b| b.gap_m.total_cmp(&a.gap_m));
+    let more_ahead = before.len().saturating_sub(ahead);
+    let more_behind = after.len().saturating_sub(behind);
+    before.truncate(ahead);
+    after.truncate(behind);
+    Ladder {
+        ahead: before.into_iter().rev().cloned().collect(),
+        behind: after.into_iter().cloned().collect(),
+        more_ahead,
+        more_behind,
+    }
+}
+
+/// A distance between riders, short: "+38 m", "−1,2 km", "à côté".
+pub fn gap_short(gap_m: f32) -> String {
+    let far = gap_m.abs();
+    if far < 2.0 {
+        return t("hud.beside").to_string();
+    }
+    let sign = if gap_m > 0.0 { "+" } else { "−" };
+    if far < 1000.0 {
+        format!("{sign}{far:.0} m")
+    } else {
+        format!("{sign}{} km", number(f64::from(far) / 1000.0, 1))
+    }
 }
 
 /// Of `rows`, the `room` nearest to the rider, in their order.
@@ -366,6 +415,8 @@ fn others(ridden: &[Other], company: &[Other], presence: &Presence) -> Others {
             gap: gap_text(other.gap_m),
             gap_m: other.gap_m,
             speed: format!("{:.0} km/h", other.speed_kmh),
+            ghost: other.ghost,
+            emote: other.emote,
         })
         .collect();
     Others::Riders {
@@ -515,6 +566,210 @@ impl Signs {
         self.entered = None;
     }
 }
+
+/// What the HUD's elements show besides [`Hud`], as the layout asks
+/// (`hud_layout.rs`): worked out every frame by [`More::of`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct More {
+    /// The figures chosen, with what they say now; those the ride does
+    /// not have (the heart without a strap, the gear without a trainer
+    /// that has them, the altitude on the track) left out.
+    pub figures: Vec<(crate::hud_layout::Figure, Figure)>,
+    /// "moy. 231 W".
+    pub mean: String,
+    /// The power's zone now, 1 to 7; none without an FTP.
+    pub zone: Option<u8>,
+    /// Seconds in each zone of power; none without an FTP.
+    pub zone_s: Option<[f32; 7]>,
+    pub ladder: Ladder,
+    /// Every rider here, for the ruler: name, flag, gap, ghost, sign.
+    pub everyone: Vec<Row>,
+    /// The power and the heart of the last minutes, a second each, the
+    /// oldest first; and what colours them.
+    pub seconds: Vec<(f32, Option<u16>)>,
+    pub zones: Zones,
+    /// The road ahead, on a route.
+    pub road: Option<RoadAhead>,
+    /// The sign this rider sent, while it shows.
+    pub emote: Option<rustine_net::ride::Emote>,
+}
+
+/// What the map and the profile say of a route, besides `Map` and
+/// `Profile`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoadAhead {
+    pub name: String,
+    /// "4,3 / 25,0 km".
+    pub along: String,
+    pub altitude: String,
+    pub ahead: crate::hud_road::Ahead,
+    /// The whole route's profile in bars: height from 0 to 1, steepness.
+    pub bars: Vec<(f32, crate::hud_road::Steep)>,
+    /// How far along the rider is, 0 to 1.
+    pub done: f32,
+    /// The way the road goes, in the map's box: across and down.
+    pub forward: (f32, f32),
+    /// Drinking water (true) and cafés, in the map's box.
+    pub stops: Vec<((f32, f32), bool)>,
+    /// The hairpins, in the map's box, in their order.
+    pub hairpins: Vec<(f32, f32)>,
+    /// How many metres the map's side is.
+    pub side_m: f32,
+}
+
+impl More {
+    /// What the elements show of `hud` now: the ride `session` on `route`
+    /// (none on the track) and what was worked out of it once (`notes`),
+    /// what it added up to (`tally`), the zones the account says, the
+    /// layout the player made, the rider's own sign.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of(
+        hud: &Hud,
+        session: &RideSession,
+        route: Option<&Route>,
+        notes: Option<&crate::hud_road::Notes>,
+        tally: &crate::tally::Tally,
+        zones: Zones,
+        layout: &crate::hud_layout::Layout,
+        emote: Option<rustine_net::ride::Emote>,
+    ) -> Self {
+        use crate::hud_layout::Figure as F;
+        let band = &hud.band;
+        let named = |key: &'static str| {
+            let name = t(key);
+            band.west
+                .iter()
+                .chain(&band.east)
+                .chain(&band.line)
+                .find(|f| f.name == name)
+                .cloned()
+        };
+        let mut figures = Vec::new();
+        for chosen in layout.figures_shown() {
+            let shown = match chosen {
+                F::Cadence => named("hud.cadence"),
+                F::Heart => named("hud.heart"),
+                F::Speed => named("hud.speed"),
+                // On the track, its laps.
+                F::Grade => named("hud.grade").or_else(|| named("hud.laps")),
+                F::Distance => named("hud.distance"),
+                F::Time => named("hud.time"),
+                F::Climbed => route.map(|_| {
+                    figure(
+                        t("hud.climbed"),
+                        format!("{:.0}", tally.climbed_m()),
+                        "m",
+                    )
+                }),
+                F::Altitude => named("hud.altitude"),
+                F::Temperature => named("hud.temperature"),
+                F::Gear => named("hud.gear"),
+                F::Other => None,
+            };
+            if let Some(shown) = shown {
+                figures.push((chosen, shown));
+            }
+        }
+        let rows = match &hud.others {
+            Others::Riders { rows, .. } => rows.clone(),
+            _ => Vec::new(),
+        };
+        let minutes = usize::from(layout.minutes.clamp(1, 5)) * 60;
+        let road = match (route, notes, &hud.map) {
+            (Some(route), Some(notes), Some(map)) => {
+                let road_m = session.road_m();
+                let length = f64::from(route.length);
+                let along = if route.closed {
+                    road_m.rem_euclid(length)
+                } else {
+                    road_m.clamp(0.0, length)
+                };
+                let forward = route.along(along).forward;
+                let at = |d: f64| {
+                    let p = route.along(d).position;
+                    map.plan.at([p[0], p[2]])
+                };
+                Some(RoadAhead {
+                    name: route.name.clone(),
+                    along: tr!(
+                        "hud.along",
+                        done = number(along / 1000.0, 1),
+                        total = number(length / 1000.0, 1)
+                    ),
+                    altitude: format!("{:.0} m", route.altitude(along)),
+                    ahead: notes.ahead(route, road_m),
+                    bars: notes.bars.clone(),
+                    done: (along / length.max(1.0)) as f32,
+                    forward: (forward[0], forward[1]),
+                    stops: notes
+                        .stops
+                        .iter()
+                        .filter(|_| layout.stops)
+                        .map(|(p, water)| (map.plan.at(*p), *water))
+                        .collect(),
+                    hairpins: notes.hairpins.iter().map(|d| at(*d)).collect(),
+                    side_m: map.plan.side_m(),
+                })
+            }
+            _ => None,
+        };
+        Self {
+            figures,
+            mean: tr!("hud.mean", w = format!("{:.0}", tally.mean_w())),
+            zone: zones.power(session.power_smooth_w),
+            zone_s: zones.ftp_w.map(|_| tally.zone_s()),
+            ladder: ladder(&rows, layout.ahead(), layout.behind()),
+            everyone: rows,
+            seconds: tally
+                .last(minutes)
+                .map(|second| (second.power_w, second.heart))
+                .collect(),
+            zones,
+            road,
+            emote,
+        }
+    }
+}
+
+/// Where the riders go on the ruler of look B, `height` high, the rider
+/// in its middle: each one's mark at its gap to scale (the square root of
+/// its distance, up to `RULER_M`), and its name moved off the others' so
+/// that none covers another, those ahead above the rider's own, those
+/// behind under it. In `rows`' order: (mark, name), from the top.
+pub fn ruler(rows: &[Row], height: f32) -> Vec<(f32, f32)> {
+    let middle = height / 2.0;
+    let reach = middle - 12.0;
+    let mark = |gap: f32| {
+        middle - gap.signum() * reach * (gap.abs().min(RULER_M) / RULER_M).sqrt()
+    };
+    let mut out: Vec<(f32, f32)> = rows.iter().map(|r| (mark(r.gap_m), mark(r.gap_m))).collect();
+    let spread = |out: &mut Vec<(f32, f32)>, which: Vec<usize>, low: f32, high: f32| {
+        let mut order = which;
+        order.sort_by(|a, b| out[*a].0.total_cmp(&out[*b].0));
+        let mut before = f32::MIN;
+        for (k, i) in order.iter().enumerate() {
+            let floor = if k == 0 { low } else { before + RULER_ROW };
+            out[*i].1 = out[*i].0.max(floor);
+            before = out[*i].1;
+        }
+        let mut after = f32::MAX;
+        for (k, i) in order.iter().enumerate().rev() {
+            let ceiling = if k + 1 == order.len() { high } else { after - RULER_ROW };
+            out[*i].1 = out[*i].1.min(ceiling);
+            after = out[*i].1;
+        }
+    };
+    let ahead: Vec<usize> = (0..rows.len()).filter(|k| rows[*k].gap_m >= 0.0).collect();
+    let behind: Vec<usize> = (0..rows.len()).filter(|k| rows[*k].gap_m < 0.0).collect();
+    spread(&mut out, ahead, 13.0, middle - 32.0);
+    spread(&mut out, behind, middle + 32.0, height - 13.0);
+    out
+}
+
+/// How far the ruler reaches each way, metres, and how far apart its
+/// names keep.
+pub const RULER_M: f32 = 1500.0;
+pub const RULER_ROW: f32 = 27.0;
 
 #[cfg(test)]
 mod tests {
@@ -717,6 +972,91 @@ mod tests {
     }
 
     #[test]
+    fn the_ruler_keeps_names_apart_and_on_their_side() {
+        let row = |gap_m: f32| Row {
+            name: String::new(),
+            country: None,
+            gap: String::new(),
+            gap_m,
+            speed: String::new(),
+            ghost: false,
+            emote: None,
+        };
+        let rows = [row(4.0), row(30.0), row(60.0), row(-3.0), row(-9.0), row(-2000.0)];
+        let marks = ruler(&rows, 340.0);
+        for (k, (mark, name)) in marks.iter().enumerate() {
+            if rows[k].gap_m >= 0.0 {
+                assert!(*mark <= 170.0 && *name <= 170.0 - 32.0 + 0.01, "{k} {mark} {name}");
+            } else {
+                assert!(*mark >= 170.0 && *name >= 170.0 + 32.0 - 0.01, "{k} {mark} {name}");
+            }
+        }
+        // None covers another.
+        let mut names: Vec<f32> = marks.iter().map(|(_, n)| *n).collect();
+        names.sort_by(f32::total_cmp);
+        assert!(names.windows(2).all(|w| w[1] - w[0] >= RULER_ROW - 0.01), "{names:?}");
+        // Beyond its reach, at its end.
+        assert!((marks[5].0 - (340.0 - 12.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn more_says_what_the_layout_chose() {
+        use crate::hud_layout::{Figure as F, Layout};
+        let route =
+            Route::parse(include_str!("../../../scripts/tests/village.route.json")).unwrap();
+        let session = RideSession {
+            cadence_rpm: 90.0,
+            ..RideSession::default()
+        };
+        let hud = Hud::of(
+            &session,
+            &Devices::default(),
+            &Presence::default(),
+            None,
+            Some(&route),
+            None,
+            None,
+            Zones::default(),
+        );
+        let notes = crate::hud_road::Notes::of(&route);
+        let mut layout = Layout::default();
+        let more = More::of(
+            &hud,
+            &session,
+            Some(&route),
+            Some(&notes),
+            &crate::tally::Tally::default(),
+            Zones::default(),
+            &layout,
+            None,
+        );
+        let chosen: Vec<F> = more.figures.iter().map(|(f, _)| *f).collect();
+        // No strap, no gears, no temperature said: not there.
+        assert_eq!(
+            chosen,
+            [F::Cadence, F::Speed, F::Grade, F::Distance, F::Time, F::Climbed, F::Altitude]
+        );
+        assert_eq!(more.figures[0].1.value, "90");
+        assert_eq!(more.zone_s, None);
+        let road = more.road.expect("on a route");
+        assert_eq!(road.bars.len(), crate::hud_road::BARS);
+        assert!(road.side_m > 10.0);
+        layout.shown = vec![F::Speed];
+        let more = More::of(
+            &hud,
+            &session,
+            None,
+            None,
+            &crate::tally::Tally::default(),
+            Zones::default(),
+            &layout,
+            None,
+        );
+        assert_eq!(more.figures.len(), 1);
+        assert!(more.road.is_none());
+    }
+
+    #[test]
     fn the_nearest_riders_are_those_kept() {
         let row = |gap_m: f32| Row {
             name: format!("{gap_m}"),
@@ -724,11 +1064,25 @@ mod tests {
             gap: String::new(),
             gap_m,
             speed: String::new(),
+            ghost: false,
+            emote: None,
         };
         let rows = [row(900.0), row(40.0), row(-5.0), row(-300.0), row(-2000.0)];
         let kept: Vec<f32> = nearest(&rows, 3).iter().map(|r| r.gap_m).collect();
         assert_eq!(kept, [40.0, -5.0, -300.0]);
         assert_eq!(nearest(&rows, 0).len(), 0);
         assert_eq!(nearest(&rows, 9).len(), 5);
+        // Ahead above, nearest next to the rider; behind under.
+        let around = ladder(&rows, 1, 2);
+        let gaps = |rows: &[Row]| rows.iter().map(|r| r.gap_m).collect::<Vec<_>>();
+        assert_eq!(gaps(&around.ahead), [40.0]);
+        assert_eq!(gaps(&around.behind), [-5.0, -300.0]);
+        assert_eq!((around.more_ahead, around.more_behind), (1, 1));
+        let all = ladder(&rows, 5, 5);
+        assert_eq!(gaps(&all.ahead), [900.0, 40.0]);
+        assert_eq!((all.more_ahead, all.more_behind), (0, 0));
+        assert_eq!(gap_short(38.4), "+38 m");
+        assert_eq!(gap_short(-1234.0), "−1,2 km");
+        assert_eq!(gap_short(0.5), "à côté");
     }
 }
