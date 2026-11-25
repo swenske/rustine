@@ -10,9 +10,9 @@ use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::camera::View;
 use rustine_game::hud_layout::Look;
 use rustine_game::i18n::t;
+use rustine_game::icon_menu::Emote;
 use rustine_game::icon_menu::{IconMenu, Item, items};
 use rustine_game::tr;
-use rustine_game::icon_menu::Emote;
 
 use crate::hud_kit::{area, caption, centred, column, empty, label, line, panel, quiet, row};
 use crate::menus::ui::{ACCENT, INK, QUIET, SOFT, TEXT, rgb, rgba};
@@ -190,6 +190,8 @@ pub struct MenuView {
     /// The menu, open, and its size in the HUD's units.
     pub menu: Gd<Control>,
     pub menu_size: Vector2,
+    /// The panel of the bar and the rows, whose size is the menu's.
+    shell: Option<Gd<PanelContainer>>,
     built: Option<Look>,
     cells: Vec<Cell>,
     /// The ring's words for the item chosen.
@@ -230,6 +232,7 @@ impl MenuView {
             hint: holder,
             menu: quiet(Control::new_alloc()),
             menu_size: Vector2::ZERO,
+            shell: None,
             built: None,
             cells: Vec::new(),
             chosen: None,
@@ -246,15 +249,24 @@ impl MenuView {
         empty(&mut self.menu);
         self.cells.clear();
         self.chosen = None;
+        self.shell = None;
         let all = items();
         match look {
             Look::C => {
                 // A ring round the rider: the cameras from low left up, the
                 // signs from the top down to the right.
-                let size = Vector2::new(2.0 * RING_RADIUS + 2.0 * RING_CELL, 2.0 * RING_RADIUS + 2.0 * RING_CELL);
+                let size = Vector2::new(
+                    2.0 * RING_RADIUS + 2.0 * RING_CELL,
+                    2.0 * RING_RADIUS + 2.0 * RING_CELL,
+                );
                 let centre = size / 2.0;
                 let band = line(
-                    &crate::hud_kit::arc(centre, RING_RADIUS, (142.0f32).to_radians(), (398.0f32).to_radians()),
+                    &crate::hud_kit::arc(
+                        centre,
+                        RING_RADIUS,
+                        (142.0f32).to_radians(),
+                        (398.0f32).to_radians(),
+                    ),
                     104.0,
                     rgba(INK, 200),
                 );
@@ -263,14 +275,19 @@ impl MenuView {
                     let a = (152.0 + k as f32 * 236.0 / 11.0).to_radians();
                     let at = centre + Vector2::new(a.cos(), a.sin()) * RING_RADIUS;
                     let mut c = cell(*item, RING_CELL, true, false);
-                    c.root.set_position(at - Vector2::new(RING_CELL, RING_CELL) / 2.0);
+                    c.root
+                        .set_position(at - Vector2::new(RING_CELL, RING_CELL) / 2.0);
                     self.menu.add_child(&c.root);
                     self.cells.push(c);
                 }
-                for (words, a) in [(t("hud.menu_cameras"), 215.0f32), (t("hud.menu_signs"), 325.0)] {
+                for (words, a) in [
+                    (t("hud.menu_cameras"), 215.0f32),
+                    (t("hud.menu_signs"), 325.0),
+                ] {
                     let mut name = caption(words, 14);
                     name.add_theme_color_override("font_color", rgb(TEXT));
-                    let at = centre + Vector2::new(a.to_radians().cos(), a.to_radians().sin()) * 190.0;
+                    let at =
+                        centre + Vector2::new(a.to_radians().cos(), a.to_radians().sin()) * 190.0;
                     name.set_position(at - Vector2::new(40.0, 10.0));
                     self.menu.add_child(&name);
                 }
@@ -311,7 +328,7 @@ impl MenuView {
                 inside.add_child(&foot);
                 shell.add_child(&inside);
                 self.menu.add_child(&shell);
-                self.menu_size = Vector2::new(40.0 + 96.0 + 12.0 + 6.0 * (CELL + 4.0) + 5.0 * 12.0, 32.0 + 2.0 * (CELL + 4.0) + 12.0 * 2.0 + 30.0);
+                self.shell = Some(shell);
             }
             Look::A => {
                 let mut shell = panel(235, (20.0, 14.0));
@@ -343,7 +360,7 @@ impl MenuView {
                 inside.add_child(&foot);
                 shell.add_child(&inside);
                 self.menu.add_child(&shell);
-                self.menu_size = Vector2::new(40.0 + 2.0 * (6.0 * CELL + 50.0) + 41.0, 28.0 + 22.0 + CELL + 12.0 + 30.0 + 8.0);
+                self.shell = Some(shell);
             }
         }
     }
@@ -359,7 +376,11 @@ impl MenuView {
         let all = items();
         for (k, c) in self.cells.iter_mut().enumerate() {
             let lit = menu.is_open() && menu.chosen() == k;
-            c.look.set_bg_color(if lit { rgba(ACCENT, 80) } else { rgba(TEXT, 18) });
+            c.look.set_bg_color(if lit {
+                rgba(ACCENT, 80)
+            } else {
+                rgba(TEXT, 18)
+            });
             c.look.set_border_width_all(if lit { 3 } else { 0 });
             c.root.set_scale(if lit {
                 Vector2::new(1.08, 1.08)
@@ -382,14 +403,19 @@ impl MenuView {
         if self.toast_s > 0.0 {
             self.toast_s -= dt;
             let fade = (self.toast_s / 0.4).clamp(0.0, 1.0);
-            self.toast.set_modulate(Color::from_rgba(1.0, 1.0, 1.0, fade));
+            self.toast
+                .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, fade));
             self.toast.set_visible(self.toast_s > 0.0);
         }
         if self.flying_s > 0.0 {
             self.flying_s -= dt;
             let done = 1.0 - (self.flying_s / FLIGHT_S).clamp(0.0, 1.0);
-            self.flying
-                .set_modulate(Color::from_rgba(1.0, 1.0, 1.0, (1.0 - done).min(done * 8.0)));
+            self.flying.set_modulate(Color::from_rgba(
+                1.0,
+                1.0,
+                1.0,
+                (1.0 - done).min(done * 8.0),
+            ));
             self.rise = 300.0 * done;
             self.flying.set_visible(self.flying_s > 0.0);
         }
@@ -397,10 +423,8 @@ impl MenuView {
 
     /// The camera taken: said for a moment.
     pub fn took(&mut self, view: View) {
-        self.toast_words.set_text(&tr!(
-            "hud.camera_toast",
-            name = t(view.name_key())
-        ));
+        self.toast_words
+            .set_text(&tr!("hud.camera_toast", name = t(view.name_key())));
         self.toast_s = TOAST_S;
         self.toast.set_visible(true);
     }
@@ -412,8 +436,12 @@ impl MenuView {
         self.flying.set_visible(true);
     }
 
-    /// The menu's look's height in the HUD's units, for placing it.
+    /// The menu's size in the HUD's units, for placing it: its panel's,
+    /// or the ring's.
     pub fn size(&self) -> Vector2 {
-        self.menu_size
+        match &self.shell {
+            Some(shell) => shell.get_combined_minimum_size(),
+            None => self.menu_size,
+        }
     }
 }

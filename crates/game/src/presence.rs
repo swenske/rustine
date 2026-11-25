@@ -1014,9 +1014,7 @@ mod tests {
             .send(ClientMessage::State(said(10.0, 9.0)))
             .unwrap();
         outgoing
-            .send(ClientMessage::Emote {
-                emote: Emote::Wave,
-            })
+            .send(ClientMessage::Emote { emote: Emote::Wave })
             .unwrap();
         std::thread::sleep(Duration::from_millis(300));
         // The ride is over: the thread says goodbye and ends.

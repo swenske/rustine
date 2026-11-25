@@ -299,6 +299,10 @@ pub struct Snapped {
     pub guides: Vec<Guide>,
 }
 
+/// A line an element sticks to: where its corner goes, and where the
+/// line is shown.
+type Magnet = (f32, f32);
+
 /// A push of the pad, placing an element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Push {
@@ -562,7 +566,7 @@ impl Layout {
 
     /// The lines an element `w` × `h` sticks to, across and along: where
     /// its corner goes, and the line shown.
-    fn magnets(&self, element: Element, w: f32, h: f32) -> (Vec<(f32, f32)>, Vec<(f32, f32)>) {
+    fn magnets(&self, element: Element, w: f32, h: f32) -> (Vec<Magnet>, Vec<Magnet>) {
         let mut across = vec![
             (MARGIN_X, MARGIN_X),
             (WIDTH - MARGIN_X - w, WIDTH - MARGIN_X),
@@ -640,7 +644,13 @@ impl Layout {
             let beyond = lines
                 .iter()
                 .map(|(to, _)| *to)
-                .filter(|to| if forward { *to > at + 0.5 } else { *to < at - 0.5 })
+                .filter(|to| {
+                    if forward {
+                        *to > at + 0.5
+                    } else {
+                        *to < at - 0.5
+                    }
+                })
                 .filter(|to| {
                     if level {
                         free(frame.x, *to)

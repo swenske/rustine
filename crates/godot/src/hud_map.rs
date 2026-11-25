@@ -12,8 +12,8 @@ use std::rc::Rc;
 use godot::builtin::{Color, PackedVector2Array, Vector2};
 use godot::classes::control::SizeFlags;
 use godot::classes::{
-    ColorRect, Control, InputEvent, InputEventMouse, InputEventMouseButton,
-    InputEventMouseMotion, Label, Line2D, PanelContainer, Polygon2D,
+    ColorRect, Control, InputEvent, InputEventMouse, InputEventMouseButton, InputEventMouseMotion,
+    Label, Line2D, PanelContainer, Polygon2D,
 };
 use godot::global::{MouseButton, MouseButtonMask};
 use godot::obj::{EngineBitfield, Gd, NewAlloc, NewGd};
@@ -24,8 +24,8 @@ use rustine_game::map::Plan;
 use rustine_game::{tr, trn};
 
 use crate::hud_kit::{
-    Chip, ON_COLOUR, PANEL_ALPHA, area, caption, column, dot, empty, label, line, move_dot,
-    panel, patch, quiet, redraw, row, spring, steep_colour, swatch,
+    Chip, ON_COLOUR, PANEL_ALPHA, area, caption, column, dot, empty, label, line, move_dot, panel,
+    patch, quiet, redraw, row, spring, steep_colour, swatch,
 };
 use crate::menus::screens::map::{place, plan};
 use crate::menus::ui::{ACCENT, DEEP, INK, SOFT, TEXT, rgb, rgba};
@@ -300,7 +300,9 @@ impl MapView {
         marks(
             &mut holder,
             &mut self.stops,
-            road.stops.iter().map(|(p, water)| (at(*p), if *water { WATER } else { CAFE })),
+            road.stops
+                .iter()
+                .map(|(p, water)| (at(*p), if *water { WATER } else { CAFE })),
             5.5,
         );
         marks(
@@ -544,7 +546,7 @@ pub struct ProfileView {
     others: Vec<Gd<ColorRect>>,
     left: Option<Gd<Label>>,
     chip: Option<Chip>,
-    kms: Vec<(Gd<PanelContainer>, Gd<Label>, Gd<Label>, Gd<ColorRect>)>,
+    kms: Vec<KmChip>,
     words: Option<Gd<Label>>,
     ticks: Vec<(Gd<ColorRect>, Gd<Label>)>,
     mean: Option<Gd<Label>>,
@@ -553,6 +555,10 @@ pub struct ProfileView {
     pub seek: Rc<Cell<Option<f32>>>,
     seeking: Rc<Cell<bool>>,
 }
+
+/// A kilometre to come, look B: its chip, its name, its grade, how much
+/// of it is ridden.
+type KmChip = (Gd<PanelContainer>, Gd<Label>, Gd<Label>, Gd<ColorRect>);
 
 /// The bars' area: as wide as the panel's inside, this high.
 const BARS_W: f32 = 336.0;
@@ -725,7 +731,12 @@ impl ProfileView {
                 let n = self.bars.len().max(1);
                 for (k, bar) in self.bars.iter_mut().enumerate() {
                     let done = (k as f32 + 1.0) / n as f32 <= road.done;
-                    bar.set_modulate(Color::from_rgba(1.0, 1.0, 1.0, if done { 0.4 } else { 1.0 }));
+                    bar.set_modulate(Color::from_rgba(
+                        1.0,
+                        1.0,
+                        1.0,
+                        if done { 0.4 } else { 1.0 },
+                    ));
                 }
                 let put = |rect: &mut Gd<ColorRect>, x: f32, wide: f32| {
                     rect.set_position(Vector2::new(BARS_W * x - wide / 2.0, -4.0));
@@ -775,7 +786,10 @@ impl ProfileView {
                 }
                 if let Some(chip) = &mut self.chip {
                     chip.show(
-                        &tr!("hud.next_km", pct = number(f64::from(ahead.next_km) * 100.0, 1)),
+                        &tr!(
+                            "hud.next_km",
+                            pct = number(f64::from(ahead.next_km) * 100.0, 1)
+                        ),
                         steep_colour(rustine_game::hud_road::Steep::of(ahead.next_km)),
                     );
                 }
@@ -786,9 +800,7 @@ impl ProfileView {
                         continue;
                     };
                     let mut look = godot::classes::StyleBoxFlat::new_gd();
-                    look.set_bg_color(rgb(steep_colour(rustine_game::hud_road::Steep::of(
-                        *grade,
-                    ))));
+                    look.set_bg_color(rgb(steep_colour(rustine_game::hud_road::Steep::of(*grade))));
                     look.set_corner_radius_all(12);
                     look.set_content_margin_all(8.0);
                     chip.add_theme_stylebox_override("panel", &look);
@@ -801,9 +813,9 @@ impl ProfileView {
                     done.set_size(Vector2::new(wide * ridden.clamp(0.0, 1.0), 4.0));
                 }
                 if let Some(words) = &mut self.words {
-                    let top = ahead.top_m.map(|top| {
-                        tr!("hud.top_short", km = number(top / 1000.0, 1))
-                    });
+                    let top = ahead
+                        .top_m
+                        .map(|top| tr!("hud.top_short", km = number(top / 1000.0, 1)));
                     let pin = ahead.hairpin.map(|(n, metres)| {
                         tr!("hud.hairpin_short", n = n, m = format!("{metres:.0}"))
                     });

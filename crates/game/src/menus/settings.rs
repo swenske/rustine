@@ -24,9 +24,9 @@ use rustine_hub::control::Protocol;
 
 use crate::camera::View;
 use crate::config::{AntiAliasing, Config, SeasonChoice, WeatherChoice};
-use crate::hud_layout::{Element, Figure, Look, Preset, Push, Size, Width};
 use crate::devices::Devices;
 use crate::gpu::GpuId;
+use crate::hud_layout::{Element, Figure, Look, Preset, Push, Size, Width};
 use crate::i18n::t;
 use crate::tr;
 use crate::trainer::Gear;

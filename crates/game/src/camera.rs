@@ -177,8 +177,8 @@ mod tests {
         };
         let ground = |x: f32, z: f32| route.grid.height(x, z);
         for view in [View::Close, View::Side, View::Front, View::Drone] {
-            let (_, eye) = place(view, &pose, Some((&route, 300.0, 1.0)), 0.0, ground)
-                .expect("a camera");
+            let (_, eye) =
+                place(view, &pose, Some((&route, 300.0, 1.0)), 0.0, ground).expect("a camera");
             // Within some metres of the road's line.
             let near = (0..=40)
                 .map(|k| road_point(&route, 280.0 + f64::from(k), 0.0, 0.0))

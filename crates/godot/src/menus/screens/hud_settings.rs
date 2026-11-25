@@ -17,9 +17,7 @@ use godot::classes::{
 };
 use godot::global::MouseButton;
 use godot::obj::{Gd, NewAlloc, NewGd};
-use rustine_game::hud_layout::{
-    Element, Figure, Layout, Look, Preset, Size, WIDTH, HEIGHT, Width,
-};
+use rustine_game::hud_layout::{Element, Figure, HEIGHT, Layout, Look, Preset, Size, WIDTH, Width};
 use rustine_game::i18n::t;
 use rustine_game::icon_menu::IconMenu;
 use rustine_game::menus::settings::{Change, HudChange};
@@ -145,7 +143,9 @@ pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         name.set_text_alignment(godot::global::HorizontalAlignment::LEFT);
         line.add_child(&name);
         line.add_child(&super::super::ui::keyed(
-            check("", place.on, actions, move |on| hud(HudChange::Show(element, on))),
+            check("", place.on, actions, move |on| {
+                hud(HudChange::Show(element, on))
+            }),
             &format!("show {}", element.key()),
         ));
         left.add_child(&line);
@@ -177,7 +177,11 @@ pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     let overlaps = layout.overlaps();
     match overlaps.first() {
         Some((a, b)) => middle.add_child(&text(
-            &tr!("hud_settings.covers", a = element_name(*a), b = element_name(*b)),
+            &tr!(
+                "hud_settings.covers",
+                a = element_name(*a),
+                b = element_name(*b)
+            ),
             15,
             ERROR,
         )),
@@ -187,7 +191,12 @@ pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         None => {}
     }
     let mut placing = row();
-    placing.add_child(&check(t("hud_settings.magnets"), page.magnets, actions, Action::HudMagnets));
+    placing.add_child(&check(
+        t("hud_settings.magnets"),
+        page.magnets,
+        actions,
+        Action::HudMagnets,
+    ));
     placing.add_child(&button(
         if page.placing {
             t("hud_settings.place_done")
@@ -224,9 +233,12 @@ pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
 fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions: &Actions) {
     let place = layout.place(element);
     b.add_child(&strong(element_name(element), 22, TEXT));
-    b.add_child(&check(t("hud_settings.show"), place.on, actions, move |on| {
-        hud(HudChange::Show(element, on))
-    }));
+    b.add_child(&check(
+        t("hud_settings.show"),
+        place.on,
+        actions,
+        move |on| hud(HudChange::Show(element, on)),
+    ));
     heading(b, t("hud_settings.style"));
     for look in element.looks() {
         let mut pick = chip(
@@ -245,7 +257,12 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
         (Size::Medium, t("hud_settings.medium")),
         (Size::Large, t("hud_settings.large")),
     ] {
-        sizes.add_child(&chip(name, place.size == size, actions, hud(HudChange::Size(element, size))));
+        sizes.add_child(&chip(
+            name,
+            place.size == size,
+            actions,
+            hud(HudChange::Size(element, size)),
+        ));
     }
     b.add_child(&sizes);
     match element {
@@ -286,14 +303,23 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
         Element::Riders => {
             heading(b, t("hud_settings.how_many"));
             for (words, n, change) in [
-                (t("hud_settings.ahead"), layout.ahead, HudChange::Ahead as fn(u8) -> HudChange),
+                (
+                    t("hud_settings.ahead"),
+                    layout.ahead,
+                    HudChange::Ahead as fn(u8) -> HudChange,
+                ),
                 (t("hud_settings.behind"), layout.behind, HudChange::Behind),
             ] {
                 let mut line = row();
                 let mut name = text(words, 16, TEXT);
                 name.set_h_size_flags(SizeFlags::EXPAND_FILL);
                 line.add_child(&name);
-                line.add_child(&button("−", n > 1, actions, hud(change(n.saturating_sub(1)))));
+                line.add_child(&button(
+                    "−",
+                    n > 1,
+                    actions,
+                    hud(change(n.saturating_sub(1))),
+                ));
                 line.add_child(&strong(&n.to_string(), 20, TEXT));
                 line.add_child(&button("+", n < 5, actions, hud(change(n + 1))));
                 b.add_child(&line);
@@ -301,9 +327,12 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
             muted(b, t("hud_settings.you_middle"));
         }
         Element::Map => {
-            b.add_child(&check(t("hud_settings.stops"), layout.stops, actions, |on| {
-                hud(HudChange::Stops(on))
-            }));
+            b.add_child(&check(
+                t("hud_settings.stops"),
+                layout.stops,
+                actions,
+                |on| hud(HudChange::Stops(on)),
+            ));
         }
         Element::Histogram => {
             heading(b, t("hud_settings.minutes"));

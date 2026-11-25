@@ -16,8 +16,8 @@ use rustine_game::i18n::t;
 use rustine_game::{tr, trn};
 
 use crate::hud_kit::{
-    Flag, ON_COLOUR, PANEL_ALPHA, caption, column, dot, empty, label, line, move_dot, panel,
-    patch, quiet, redraw, rimmed, row, spring, swatch,
+    Flag, ON_COLOUR, PANEL_ALPHA, caption, column, dot, empty, label, line, move_dot, panel, patch,
+    quiet, redraw, rimmed, row, spring, swatch,
 };
 use crate::menus::ui::{ACCENT, SOFT, TEXT, rgb, rgba};
 
@@ -259,7 +259,14 @@ impl RidersView {
             speed.set_v_size_flags(SizeFlags::SHRINK_CENTER);
             r.add_child(&speed);
             own.add_child(&r);
-            (own, Own { sign, speed, per_kg })
+            (
+                own,
+                Own {
+                    sign,
+                    speed,
+                    per_kg,
+                },
+            )
         };
         match look {
             Look::A | Look::C => {
@@ -376,7 +383,11 @@ impl RidersView {
         let slots = self.ahead.len();
         for (k, r) in self.ahead.iter_mut().enumerate() {
             let from = slots.saturating_sub(shown_ahead);
-            r.show(if k >= from { ladder.ahead.get(k - from) } else { None });
+            r.show(if k >= from {
+                ladder.ahead.get(k - from)
+            } else {
+                None
+            });
         }
         for (k, r) in self.behind.iter_mut().enumerate() {
             r.show(ladder.behind.get(k));
@@ -404,7 +415,8 @@ impl RidersView {
                 .map(|f| tr!("hud.speed_short", kmh = f.value.as_str()))
                 .unwrap_or_default();
             own.speed.set_text(&speed);
-            own.sign.set_text(more.emote.map_or("", |emote| emote.glyph()));
+            own.sign
+                .set_text(more.emote.map_or("", |emote| emote.glyph()));
             if let Some(per_kg) = &mut own.per_kg {
                 per_kg.set_text(&hud.band.per_kg);
             }
@@ -444,7 +456,8 @@ impl RidersView {
                     "font_color",
                     rgb(if rider.ghost { SOFT } else { TEXT }),
                 );
-                mark.sign.set_text(rider.emote.map_or("", |emote| emote.glyph()));
+                mark.sign
+                    .set_text(rider.emote.map_or("", |emote| emote.glyph()));
                 mark.gap.set_text(&gap_short(rider.gap_m));
             }
         }

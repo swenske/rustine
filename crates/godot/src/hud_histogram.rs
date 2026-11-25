@@ -81,7 +81,10 @@ impl HistogramView {
         let minutes = label(14, SOFT, false);
         let beats = label(24, TEXT, true);
         let side = 140.0 + 20.0 + 36.0;
-        let chart_size = Vector2::new(size.x - side - if look == Look::A { 120.0 + 20.0 } else { 0.0 }, size.y - 24.0);
+        let chart_size = Vector2::new(
+            size.x - side - if look == Look::A { 120.0 + 20.0 } else { 0.0 },
+            size.y - 24.0,
+        );
         let mut chart = area(chart_size.x, chart_size.y);
         chart.set_clip_contents(true);
         let bar_w = chart_size.x / seconds.max(1) as f32;
@@ -246,11 +249,10 @@ impl HistogramView {
                 }
             }
             _ => {
-                for k in 0..n {
+                for (k, up) in self.up.iter_mut().enumerate() {
                     let second = k.checked_sub(skip).and_then(|i| more.seconds.get(i));
                     let (w, bpm) = second.copied().unwrap_or((0.0, None));
                     let h = (w / top).clamp(0.0, 1.0) * size.y;
-                    let up = &mut self.up[k];
                     up.set_color(colour_w(w));
                     up.set_position(Vector2::new(k as f32 * bar_w, size.y - h));
                     up.set_size(Vector2::new(bar_w - gap, h));

@@ -137,8 +137,10 @@ impl Other {
         self.name.set_position(vector(above));
         self.flag.set_position(vector(above));
         self.sign.set_position(vector(above));
-        self.sign
-            .set_offset(Vector2::new(0.0, (self.rows as f32 + 1.0) * NAME_ROW + 10.0));
+        self.sign.set_offset(Vector2::new(
+            0.0,
+            (self.rows as f32 + 1.0) * NAME_ROW + 10.0,
+        ));
         match placed.emote {
             Some(emote) => {
                 self.sign.set_text(emote.glyph());

@@ -104,7 +104,9 @@ impl Tally {
 
     /// The last `n` seconds, the oldest first.
     pub fn last(&self, n: usize) -> impl Iterator<Item = &Second> {
-        self.seconds.iter().skip(self.seconds.len().saturating_sub(n))
+        self.seconds
+            .iter()
+            .skip(self.seconds.len().saturating_sub(n))
     }
 }
 
@@ -140,14 +142,26 @@ mod tests {
             rises += f64::from((now - before).max(0.0));
             before = now;
         }
-        assert!((tally.climbed_m() - rises).abs() < 0.5, "{}", tally.climbed_m());
+        assert!(
+            (tally.climbed_m() - rises).abs() < 0.5,
+            "{}",
+            tally.climbed_m()
+        );
         // 240 W at an FTP of 250: the fourth zone, all along.
-        let ridden = route.length.floor() as f32 * 0.1 + 0.1;
-        assert!((tally.zone_s()[3] - ridden).abs() < 0.01, "{:?}", tally.zone_s());
+        let ridden = route.length.floor() * 0.1 + 0.1;
+        assert!(
+            (tally.zone_s()[3] - ridden).abs() < 0.01,
+            "{:?}",
+            tally.zone_s()
+        );
         assert!((tally.mean_w() - 240.0).abs() < 0.01, "{}", tally.mean_w());
         let seconds: Vec<&Second> = tally.last(KEPT_S).collect();
         let whole = (ridden as usize).min(KEPT_S);
-        assert!(seconds.len() + 1 >= whole && seconds.len() <= whole, "{}", seconds.len());
+        assert!(
+            seconds.len() + 1 >= whole && seconds.len() <= whole,
+            "{}",
+            seconds.len()
+        );
         assert_eq!(seconds[0].heart, Some(150));
         assert_eq!(tally.last(2).count(), 2);
     }

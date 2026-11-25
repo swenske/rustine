@@ -4,9 +4,7 @@
 //! ride. Nobody's: the names are the game's own.
 
 use crate::devices::Devices;
-use crate::hud::{
-    Figure, Hud, Map, More, Others, Profile, RoadAhead, Row, gap_text, ladder,
-};
+use crate::hud::{Figure, Hud, Map, More, Others, Profile, RoadAhead, Row, gap_text, ladder};
 use crate::hud_layout::{Figure as Kind, Layout};
 use crate::hud_road::{Ahead, BARS, Steep};
 use crate::i18n::{number, t};
@@ -122,7 +120,10 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
         hidden: 0,
     };
     let line = climb();
-    let points: Vec<[f32; 2]> = line.iter().map(|(x, y)| [x * 20_000.0, y * 20_000.0]).collect();
+    let points: Vec<[f32; 2]> = line
+        .iter()
+        .map(|(x, y)| [x * 20_000.0, y * 20_000.0])
+        .collect();
     let plan = Plan::of(&points, &vec![true; points.len()], false);
     let done = 0.17;
     let at = |share: f32| line[((line.len() - 1) as f32 * share) as usize];
@@ -140,7 +141,14 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
         .map(|k| {
             let f = k as f32 / BARS as f32;
             let wave = (f * 23.0).sin() * 0.03;
-            (0.12 + 0.86 * f + wave * 0.3, if wave > 0.015 { Steep::Steep } else { Steep::Climb })
+            (
+                0.12 + 0.86 * f + wave * 0.3,
+                if wave > 0.015 {
+                    Steep::Steep
+                } else {
+                    Steep::Climb
+                },
+            )
         })
         .collect();
     hud.profile = Some(Profile {
@@ -152,7 +160,10 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
             true,
         )],
         here: (done, 0.2),
-        others: rows.iter().map(|r| (done + r.gap_m / 25_000.0, 0.2)).collect(),
+        others: rows
+            .iter()
+            .map(|r| (done + r.gap_m / 25_000.0, 0.2))
+            .collect(),
         caption: String::new(),
         source: None,
     });
@@ -166,7 +177,10 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
                 0.0
             };
             let power = 226.0 + 20.0 * (f / 17.0).sin() + 12.0 * (f / 5.3).sin() + surge;
-            (power, Some((140.0 + 0.06 * power + 6.0 * (f / 30.0).sin()) as u16))
+            (
+                power,
+                Some((140.0 + 0.06 * power + 6.0 * (f / 30.0).sin()) as u16),
+            )
         })
         .collect();
     let mut figures = Vec::new();
@@ -196,7 +210,16 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
             next_km: 0.058,
             kms: vec![(5, 0.054, 0.3), (6, 0.061, 0.0), (7, 0.048, 0.0)],
             next3: (0..60)
-                .map(|k| (k as f32 / 60.0, if k % 20 < 7 { Steep::Steep } else { Steep::Climb }))
+                .map(|k| {
+                    (
+                        k as f32 / 60.0,
+                        if k % 20 < 7 {
+                            Steep::Steep
+                        } else {
+                            Steep::Climb
+                        },
+                    )
+                })
                 .collect(),
             next3_kms: vec![(0.23, 6), (0.57, 7), (0.9, 8)],
             next3_grade: 0.052,

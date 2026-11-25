@@ -1489,16 +1489,13 @@ impl INode3D for RustineGame {
         } else if riding
             && let Some((target, eye)) = {
                 // The camera the player took from the icons' menu.
-                let road = route
-                    .as_deref()
-                    .filter(|_| on_road)
-                    .map(|route| {
-                        (
-                            route,
-                            self.session.road_m(),
-                            self.session.lateral_m - rustine_world::ROAD_HALF_WIDTH,
-                        )
-                    });
+                let road = route.as_deref().filter(|_| on_road).map(|route| {
+                    (
+                        route,
+                        self.session.road_m(),
+                        self.session.lateral_m - rustine_world::ROAD_HALF_WIDTH,
+                    )
+                });
                 let ground = |x: f32, z: f32| match route.as_deref().filter(|_| on_road) {
                     Some(route) => route.grid.height(x, z),
                     None => environment::height(x, z),
@@ -2014,7 +2011,10 @@ impl RustineGame {
     /// rider. Whether the menu took it.
     fn menu_press(&mut self, step: Move) -> bool {
         use rustine_game::icon_menu::{Item, Pressed};
-        let look = self.config.hud.look(rustine_game::hud_layout::Element::Menu);
+        let look = self
+            .config
+            .hud
+            .look(rustine_game::hud_layout::Element::Menu);
         match self.icon_menu.press(step, look, self.config.hud.camera) {
             Pressed::Ride => false,
             Pressed::Menu => true,

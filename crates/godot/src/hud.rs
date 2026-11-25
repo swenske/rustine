@@ -21,8 +21,8 @@ use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::camera::View;
 use rustine_game::hud::{Hud, More};
 use rustine_game::hud_layout::{Element, Frame, HEIGHT, Layout, Look, WIDTH};
-use rustine_game::icon_menu::IconMenu;
 use rustine_game::icon_menu::Emote;
+use rustine_game::icon_menu::IconMenu;
 
 use crate::hud_figures::{FiguresView, ZonesView};
 use crate::hud_histogram::HistogramView;
@@ -30,8 +30,8 @@ use crate::hud_kit::{label, panel, quiet};
 use crate::hud_map::{MapView, ProfileView};
 use crate::hud_menu::{MenuView, RING_CENTRE};
 use crate::hud_riders::RidersView;
-pub use crate::hud_session::blocks_drawn;
 use crate::hud_session::SessionView;
+pub use crate::hud_session::blocks_drawn;
 use crate::menus::ui::{ACCENT, INK, TEXT, rgb, theme};
 
 /// How far from what stands at the top or the bottom the words in the
@@ -129,13 +129,10 @@ impl Elements {
                         self.zones.show(more, look, size);
                         true
                     }
-                    Element::Riders => self.riders.show(
-                        hud,
-                        more,
-                        look,
-                        (layout.ahead(), layout.behind()),
-                        size,
-                    ),
+                    Element::Riders => {
+                        self.riders
+                            .show(hud, more, look, (layout.ahead(), layout.behind()), size)
+                    }
                     Element::Map => match &hud.map {
                         Some(map) if more.road.is_some() => {
                             self.map.show(map, more, look, size);
@@ -192,11 +189,23 @@ impl Elements {
             };
             self.menu.menu.set_position(at * scale);
             self.menu.menu.set_scale(Vector2::splat(scale));
+            // The words in the middle keep off a bar or rows of icons.
+            if look != Look::C {
+                shown.push(Frame {
+                    x: at.x,
+                    y: at.y,
+                    w: m.x,
+                    h: m.y,
+                    scale: 1.0,
+                    inner: (m.x, m.y),
+                });
+            }
         }
         let toast = self.menu.toast.get_combined_minimum_size();
-        self.menu
-            .toast
-            .set_position(Vector2::new(units.x / 2.0 * scale - toast.x / 2.0, 330.0 * scale));
+        self.menu.toast.set_position(Vector2::new(
+            units.x / 2.0 * scale - toast.x / 2.0,
+            330.0 * scale,
+        ));
         self.menu.toast.set_size(toast);
         // The sign rises from where the rider is, in the middle.
         let rise = self.menu.rise;
@@ -323,7 +332,7 @@ impl HudView {
         self.dark
             .set_color(Color::from_rgba(0.0, 0.0, 0.0, hud.dark));
         // A window lower than the HUD's screen draws it smaller.
-        let scale = (size.y / HEIGHT).min(1.0).max(0.1);
+        let scale = (size.y / HEIGHT).clamp(0.1, 1.0);
         let units = size / scale;
         let frames = self
             .elements

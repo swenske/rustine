@@ -656,13 +656,8 @@ impl More {
                 F::Grade => named("hud.grade").or_else(|| named("hud.laps")),
                 F::Distance => named("hud.distance"),
                 F::Time => named("hud.time"),
-                F::Climbed => route.map(|_| {
-                    figure(
-                        t("hud.climbed"),
-                        format!("{:.0}", tally.climbed_m()),
-                        "m",
-                    )
-                }),
+                F::Climbed => route
+                    .map(|_| figure(t("hud.climbed"), format!("{:.0}", tally.climbed_m()), "m")),
                 F::Altitude => named("hud.altitude"),
                 F::Temperature => named("hud.temperature"),
                 F::Gear => named("hud.gear"),
@@ -744,10 +739,11 @@ impl More {
 pub fn ruler(rows: &[Row], height: f32) -> Vec<(f32, f32)> {
     let middle = height / 2.0;
     let reach = middle - 12.0;
-    let mark = |gap: f32| {
-        middle - gap.signum() * reach * (gap.abs().min(RULER_M) / RULER_M).sqrt()
-    };
-    let mut out: Vec<(f32, f32)> = rows.iter().map(|r| (mark(r.gap_m), mark(r.gap_m))).collect();
+    let mark = |gap: f32| middle - gap.signum() * reach * (gap.abs().min(RULER_M) / RULER_M).sqrt();
+    let mut out: Vec<(f32, f32)> = rows
+        .iter()
+        .map(|r| (mark(r.gap_m), mark(r.gap_m)))
+        .collect();
     let spread = |out: &mut Vec<(f32, f32)>, which: Vec<usize>, low: f32, high: f32| {
         let mut order = which;
         order.sort_by(|a, b| out[*a].0.total_cmp(&out[*b].0));
@@ -759,7 +755,11 @@ pub fn ruler(rows: &[Row], height: f32) -> Vec<(f32, f32)> {
         }
         let mut after = f32::MAX;
         for (k, i) in order.iter().enumerate().rev() {
-            let ceiling = if k + 1 == order.len() { high } else { after - RULER_ROW };
+            let ceiling = if k + 1 == order.len() {
+                high
+            } else {
+                after - RULER_ROW
+            };
             out[*i].1 = out[*i].1.min(ceiling);
             after = out[*i].1;
         }
@@ -990,19 +990,35 @@ mod tests {
             ghost: false,
             emote: None,
         };
-        let rows = [row(4.0), row(30.0), row(60.0), row(-3.0), row(-9.0), row(-2000.0)];
+        let rows = [
+            row(4.0),
+            row(30.0),
+            row(60.0),
+            row(-3.0),
+            row(-9.0),
+            row(-2000.0),
+        ];
         let marks = ruler(&rows, 340.0);
         for (k, (mark, name)) in marks.iter().enumerate() {
             if rows[k].gap_m >= 0.0 {
-                assert!(*mark <= 170.0 && *name <= 170.0 - 32.0 + 0.01, "{k} {mark} {name}");
+                assert!(
+                    *mark <= 170.0 && *name <= 170.0 - 32.0 + 0.01,
+                    "{k} {mark} {name}"
+                );
             } else {
-                assert!(*mark >= 170.0 && *name >= 170.0 + 32.0 - 0.01, "{k} {mark} {name}");
+                assert!(
+                    *mark >= 170.0 && *name >= 170.0 + 32.0 - 0.01,
+                    "{k} {mark} {name}"
+                );
             }
         }
         // None covers another.
         let mut names: Vec<f32> = marks.iter().map(|(_, n)| *n).collect();
         names.sort_by(f32::total_cmp);
-        assert!(names.windows(2).all(|w| w[1] - w[0] >= RULER_ROW - 0.01), "{names:?}");
+        assert!(
+            names.windows(2).all(|w| w[1] - w[0] >= RULER_ROW - 0.01),
+            "{names:?}"
+        );
         // Beyond its reach, at its end.
         assert!((marks[5].0 - (340.0 - 12.0)).abs() < 0.01);
     }
@@ -1042,7 +1058,15 @@ mod tests {
         // No strap, no gears, no temperature said: not there.
         assert_eq!(
             chosen,
-            [F::Cadence, F::Speed, F::Grade, F::Distance, F::Time, F::Climbed, F::Altitude]
+            [
+                F::Cadence,
+                F::Speed,
+                F::Grade,
+                F::Distance,
+                F::Time,
+                F::Climbed,
+                F::Altitude
+            ]
         );
         assert_eq!(more.figures[0].1.value, "90");
         assert_eq!(more.zone_s, None);

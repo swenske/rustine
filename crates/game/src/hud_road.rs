@@ -190,18 +190,29 @@ impl Notes {
         let kms = (0..3)
             .map(|k| {
                 let start = (km + f64::from(k)) * 1000.0;
-                let done = if k == 0 { ((here - start) / 1000.0) as f32 } else { 0.0 };
+                let done = if k == 0 {
+                    ((here - start) / 1000.0) as f32
+                } else {
+                    0.0
+                };
                 ((km as u32) + k + 1, grade(start, start + 1000.0), done)
             })
             .collect();
-        let samples: Vec<f32> = (0..=60).map(|k| height(here + f64::from(k) * 50.0)).collect();
+        let samples: Vec<f32> = (0..=60)
+            .map(|k| height(here + f64::from(k) * 50.0))
+            .collect();
         let (low, high) = samples
             .iter()
             .fold((f32::MAX, f32::MIN), |(lo, hi), h| (lo.min(*h), hi.max(*h)));
         let span = (high - low).max(15.0);
         let next3 = samples
             .windows(2)
-            .map(|pair| ((pair[1] - low) / span, Steep::of((pair[1] - pair[0]) / 50.0)))
+            .map(|pair| {
+                (
+                    (pair[1] - low) / span,
+                    Steep::of((pair[1] - pair[0]) / 50.0),
+                )
+            })
             .collect();
         let next3_kms = (1..=3)
             .map(|k| ((km + f64::from(k)) * 1000.0, (km as u32) + k + 1))

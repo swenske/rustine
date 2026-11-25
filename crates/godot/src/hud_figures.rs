@@ -66,7 +66,12 @@ impl Dial {
         let mut from = 0.0;
         for (k, top) in ZONE_TOPS.iter().enumerate() {
             let gap = 0.008;
-            let points = arc(DIAL_CENTRE, DIAL_RADIUS, angle(from) + gap, angle(*top) - gap);
+            let points = arc(
+                DIAL_CENTRE,
+                DIAL_RADIUS,
+                angle(from) + gap,
+                angle(*top) - gap,
+            );
             let flat = |mut line: Gd<Line2D>| {
                 line.set_begin_cap_mode(godot::classes::line_2d::LineCapMode::NONE);
                 line.set_end_cap_mode(godot::classes::line_2d::LineCapMode::NONE);
@@ -312,7 +317,11 @@ impl FiguresView {
             power.add_theme_color_override("font_color", colour);
         }
         if let Some(per_kg) = &mut self.per_kg {
-            per_kg.set_text(&tr!("hud.per_kg_mean", per_kg = band.per_kg.as_str(), mean = more.mean.as_str()));
+            per_kg.set_text(&tr!(
+                "hud.per_kg_mean",
+                per_kg = band.per_kg.as_str(),
+                mean = more.mean.as_str()
+            ));
         }
         if let Some(chip) = &mut self.chip {
             match more.zone {
