@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/proto", "crates/hub", "crates/sim", "crates/net", "crates/i18n", "crates/world", "crates/game", "crates/godot", "crates/server", "crates/vault", "crates/vault-wasm"]
 
 [workspace.package]
-version = "0.74.0"
+version = "0.75.0"
 edition = "2024"
 rust-version = "1.94"
 repository = "https://gitlab.sw-servers.net/swenske/rustine"

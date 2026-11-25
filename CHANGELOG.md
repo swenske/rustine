@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.75.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.74.0...v0.75.0) (2026-11-25)
+
+### Features
+
+* administrators' API keys, to read and answer the players' reports from a tool ([14e890b](https://gitlab.sw-servers.net/swenske/rustine/commit/14e890b54cc90c443667ed8897bbf85ea493ef90))
+* car parks are paved, their aisles no streets ([ef5c79b](https://gitlab.sw-servers.net/swenske/rustine/commit/ef5c79b2c72159531d1b9b0d3709c4c8e639072e))
+
+### Bug Fixes
+
+* a car park lies on its ground as it is paved, its bays on both sides of its aisles ([7e44233](https://gitlab.sw-servers.net/swenske/rustine/commit/7e44233f8ab12a026eac2d20da691756d5bafbd3))
+* a car park's aisle has no line down its middle, and its bank is paved ([50804a5](https://gitlab.sw-servers.net/swenske/rustine/commit/50804a533646be461eb46021c220180b9f83455d))
+* a cemetery keeps its walls along a track, its gate in the middle of its side along the road ([054ccab](https://gitlab.sw-servers.net/swenske/rustine/commit/054ccabe26bfc0228e4ef78e0519608776994d9c))
+* a side road is one profile along its pieces, and a bank at its edge makes no bumps ([d9708a9](https://gitlab.sw-servers.net/swenske/rustine/commit/d9708a9c3891489f72659ea9808334eedcbbd524))
+* street lamps off the asphalt, low houses on slopes out of the ground, junctions in bends closed ([a77e9c1](https://gitlab.sw-servers.net/swenske/rustine/commit/a77e9c171565d37555a9142e05cfbe2dc9bec085))
+* the route by the same street again is one road, and no stub of a dual road's other side ([13722a8](https://gitlab.sw-servers.net/swenske/rustine/commit/13722a8bf2dac55a88eb5a969934f2ab6dc75049))
+* up to 30 problems on routes an hour, counted apart from the other reports ([92d927b](https://gitlab.sw-servers.net/swenske/rustine/commit/92d927bbea10d02b8ec142ad207f61175370a02a))
+
 ## [0.74.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.73.0...v0.74.0) (2026-11-24)
 
 ### Features
