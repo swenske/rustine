@@ -607,6 +607,8 @@ pub struct RoadAhead {
     pub bars: Vec<(f32, crate::hud_road::Steep)>,
     /// How far along the rider is, 0 to 1.
     pub done: f32,
+    /// The road ridden since the start (of the lap), in the map's box.
+    pub trail: Vec<(f32, f32)>,
     /// The way the road goes, in the map's box: across and down.
     pub forward: (f32, f32),
     /// Drinking water (true) and cafés, in the map's box.
@@ -700,6 +702,9 @@ impl More {
                     ahead: notes.ahead(route, road_m),
                     bars: notes.bars.clone(),
                     done: (along / length.max(1.0)) as f32,
+                    trail: (0..=TRAIL_POINTS)
+                        .map(|k| at(along * k as f64 / TRAIL_POINTS as f64))
+                        .collect(),
                     forward: (forward[0], forward[1]),
                     stops: notes
                         .stops
@@ -765,6 +770,9 @@ pub fn ruler(rows: &[Row], height: f32) -> Vec<(f32, f32)> {
     spread(&mut out, behind, middle + 32.0, height - 13.0);
     out
 }
+
+/// How many points the road ridden is drawn with on the map.
+const TRAIL_POINTS: usize = 80;
 
 /// How far the ruler reaches each way, metres, and how far apart its
 /// names keep.

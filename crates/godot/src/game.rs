@@ -46,7 +46,7 @@ use rustine_game::lap_board::{LapBoard, laps_done};
 use rustine_game::menus::feedback::RouteReport;
 use rustine_game::menus::rides::GARMIN_IMPORT;
 use rustine_game::menus::routes::{Pick, sorted_by};
-use rustine_game::menus::settings::{Change, Tab};
+use rustine_game::menus::settings::{Change, HudChange, Tab};
 use rustine_game::menus::tabs::Back;
 use rustine_game::menus::{Menus, Screen};
 use rustine_game::meteors::Meteors;
@@ -179,6 +179,12 @@ pub struct RustineGame {
     light: Option<Light>,
     night_lights: Option<NightLights>,
     hud: Option<HudView>,
+    /// What the ride adds up as it goes, what is known of its route, the
+    /// icons' menu, the sign this rider sent and when (the HUD's).
+    tally: rustine_game::tally::Tally,
+    notes: Option<((String, u32), rustine_game::hud_road::Notes)>,
+    icon_menu: rustine_game::icon_menu::IconMenu,
+    my_emote: Option<(rustine_game::icon_menu::Emote, f64)>,
     presence: Presence,
     together: Option<Together>,
     /// The pacers and ghosts of a ride of a route, and what draws them.
@@ -355,6 +361,10 @@ impl INode3D for RustineGame {
             light: None,
             night_lights: None,
             hud: None,
+            tally: Default::default(),
+            notes: None,
+            icon_menu: Default::default(),
+            my_emote: None,
             presence: Presence::default(),
             together: None,
             company: None,
@@ -716,6 +726,54 @@ impl INode3D for RustineGame {
         let Ok(key) = event.try_cast::<InputEventKey>() else {
             return;
         };
+        // Placing an element of the HUD: the arrows push it, Enter or
+        // Escape put it down.
+        if self.hud_placing() && key.is_pressed() {
+            let step = match key.get_keycode() {
+                Key::LEFT => Some(Move::Left),
+                Key::RIGHT => Some(Move::Right),
+                Key::UP => Some(Move::Up),
+                Key::DOWN => Some(Move::Down),
+                Key::ENTER | Key::KP_ENTER | Key::ESCAPE => Some(Move::Accept),
+                _ => None,
+            };
+            if let Some(step) = step {
+                self.place_by(step);
+                if let Some(mut viewport) = self.base().get_viewport() {
+                    viewport.set_input_as_handled();
+                }
+                return;
+            }
+        }
+        // In a ride, Tab opens the icons' menu (▲ on the Ride's pad), and
+        // while it is open the arrows, Enter and Escape are its.
+        if self.menus.screen == Screen::Ride
+            && !self.menus.ending
+            && self.photo.is_none()
+            && key.is_pressed()
+            && !key.is_echo()
+        {
+            let open = self.icon_menu.is_open();
+            let step = match key.get_keycode() {
+                Key::TAB if open => Some(Move::Back),
+                Key::TAB => Some(Move::Up),
+                Key::LEFT if open => Some(Move::Left),
+                Key::RIGHT if open => Some(Move::Right),
+                Key::UP if open => Some(Move::Up),
+                Key::DOWN if open => Some(Move::Down),
+                Key::ENTER | Key::KP_ENTER if open => Some(Move::Accept),
+                Key::ESCAPE if open => Some(Move::Back),
+                _ => None,
+            };
+            if let Some(step) = step
+                && self.menu_press(step)
+            {
+                if let Some(mut viewport) = self.base().get_viewport() {
+                    viewport.set_input_as_handled();
+                }
+                return;
+            }
+        }
         let enter = matches!(key.get_keycode(), Key::ENTER | Key::KP_ENTER);
         if key.is_pressed()
             && !key.is_echo()
@@ -1045,9 +1103,11 @@ impl INode3D for RustineGame {
         self.world_seconds += world_dt;
 
         let keys = Keyboard::singleton();
+        // The arrows are the icons' menu's while it is open.
+        let menu_open = self.icon_menu.is_open();
         let held = [
-            keys.is_key_pressed(Key::UP),
-            keys.is_key_pressed(Key::DOWN),
+            keys.is_key_pressed(Key::UP) && !menu_open,
+            keys.is_key_pressed(Key::DOWN) && !menu_open,
             keys.is_key_label_pressed(Key::PLUS) || keys.is_key_pressed(Key::KP_ADD),
             keys.is_key_label_pressed(Key::MINUS) || keys.is_key_pressed(Key::KP_SUBTRACT),
         ];
@@ -1204,6 +1264,16 @@ impl INode3D for RustineGame {
                     dt,
                 );
             }
+            // What the ride adds up, for the HUD.
+            if riding && self.photo.is_none() {
+                let zones = self.args.zones.unwrap_or(self.config.zones);
+                self.tally.step(&self.session, route.as_deref(), zones, dt);
+            }
+        }
+        if riding {
+            self.icon_menu.step(dt);
+        } else {
+            self.icon_menu.close();
         }
         // The photo mode's rider: as it was, or as the player chose.
         let mut stance = Stance::Seated;
@@ -1416,6 +1486,33 @@ impl INode3D for RustineGame {
             let wanted =
                 pose.position - pose.forward * 260.0 + Vec3::Y * 210.0 + pose.outward * 60.0;
             (target, wanted)
+        } else if riding
+            && let Some((target, eye)) = {
+                // The camera the player took from the icons' menu.
+                let road = route
+                    .as_deref()
+                    .filter(|_| on_road)
+                    .map(|route| {
+                        (
+                            route,
+                            self.session.road_m(),
+                            self.session.lateral_m - rustine_world::ROAD_HALF_WIDTH,
+                        )
+                    });
+                let ground = |x: f32, z: f32| match route.as_deref().filter(|_| on_road) {
+                    Some(route) => route.grid.height(x, z),
+                    None => environment::height(x, z),
+                };
+                rustine_game::camera::place(
+                    self.config.hud.camera,
+                    &pose,
+                    road,
+                    self.seconds as f32,
+                    ground,
+                )
+            }
+        {
+            (target, eye)
         } else if on_road {
             // Over the road behind the rider, looking up the road and at
             // the country ahead (`RiderPose::chase`).
@@ -1703,11 +1800,32 @@ impl INode3D for RustineGame {
             ),
             _ => {}
         }
+        // What is known of the route once, for the HUD's map and profile.
+        if let Some(route) = route.as_deref() {
+            let key = (route.name.clone(), route.length as u32);
+            if self.notes.as_ref().map(|(k, _)| k) != Some(&key) {
+                self.notes = Some((key, rustine_game::hud_road::Notes::of(route)));
+            }
+        }
         if let Some(view) = &mut self.hud {
             let shown = riding && !self.args.clean && self.photo.is_none();
             view.layer.set_visible(shown);
             if shown {
-                view.show(&hud, size);
+                let emote = self
+                    .my_emote
+                    .filter(|(_, at)| self.seconds - at < rustine_game::presence::EMOTE_SHOWN_S)
+                    .map(|(emote, _)| emote);
+                let more = rustine_game::hud::More::of(
+                    &hud,
+                    &self.session,
+                    route.as_deref(),
+                    self.notes.as_ref().map(|(_, notes)| notes),
+                    &self.tally,
+                    self.args.zones.unwrap_or(self.config.zones),
+                    &self.config.hud,
+                    emote,
+                );
+                view.show(&hud, &more, &self.config.hud, &self.icon_menu, size, dt);
             }
         }
         if let Some(view) = &mut self.view {
@@ -1742,7 +1860,15 @@ impl INode3D for RustineGame {
                 video.fps && !self.args.clean,
                 video.details && !self.args.clean,
             );
-            fps.show(shown, self.presence.talk(), riding, size, delta as f32);
+            // In a ride, under what the HUD has in the corner.
+            let corner = self.hud.as_ref().map_or(0.0, |hud| hud.corner);
+            fps.show(
+                shown,
+                self.presence.talk(),
+                riding.then_some(corner),
+                size,
+                delta as f32,
+            );
         }
         self.show_photo();
 
@@ -1808,12 +1934,23 @@ impl RustineGame {
     fn step(&mut self, step: Move, riding: bool) {
         let asking = riding && self.menus.ending;
         if riding && !asking {
+            // ▲ opens the icons' menu, which then takes the pad; closed,
+            // B asks whether the ride is to end, and in a session right
+            // goes on to its next step.
+            if self.photo.is_none() && self.menu_press(step) {
+                return;
+            }
             match step {
                 Move::Back => self.go_back(),
-                // A session: right on the pad, on to its next step.
                 Move::Right if self.workout.is_some() => self.skips_asked += 1,
                 _ => {}
             }
+            return;
+        }
+        // Placing an element of the HUD: the pad pushes it from one thing
+        // it sticks to to the next; A or B puts it down.
+        if self.hud_placing() {
+            self.place_by(step);
             return;
         }
         let action = match step {
@@ -1844,6 +1981,59 @@ impl RustineGame {
             event.set_action(action);
             event.set_pressed(pressed);
             input.parse_input_event(&event);
+        }
+    }
+
+    /// Whether the HUD's page is placing an element with the pad.
+    fn hud_placing(&self) -> bool {
+        self.menus.screen == Screen::Settings
+            && self.menus.settings_tab() == Tab::Hud
+            && self.menus.settings.hud.placing
+    }
+
+    /// A move placing an element of the HUD.
+    fn place_by(&mut self, step: Move) {
+        use rustine_game::hud_layout::Push;
+        let element = self.menus.settings.hud.element;
+        let push = match step {
+            Move::Left => Push::Left,
+            Move::Right => Push::Right,
+            Move::Up => Push::Up,
+            Move::Down => Push::Down,
+            Move::Accept | Move::Back => {
+                self.menus.settings.hud.placing = false;
+                return;
+            }
+            Move::PrevTab | Move::NextTab => return,
+        };
+        self.apply(Action::Change(Change::Hud(HudChange::Push(element, push))));
+    }
+
+    /// A press for the icons' menu of a ride: a camera taken is kept and
+    /// said, a sign sent goes to those riding together and rises from the
+    /// rider. Whether the menu took it.
+    fn menu_press(&mut self, step: Move) -> bool {
+        use rustine_game::icon_menu::{Item, Pressed};
+        let look = self.config.hud.look(rustine_game::hud_layout::Element::Menu);
+        match self.icon_menu.press(step, look, self.config.hud.camera) {
+            Pressed::Ride => false,
+            Pressed::Menu => true,
+            Pressed::Took(Item::View(view)) => {
+                Change::Hud(HudChange::Camera(view)).apply(&mut self.config);
+                let _ = self.config.save();
+                if let Some(hud) = &mut self.hud {
+                    hud.took(view);
+                }
+                true
+            }
+            Pressed::Took(Item::Emote(emote)) => {
+                self.presence.emote(emote);
+                self.my_emote = Some((emote, self.seconds));
+                if let Some(hud) = &mut self.hud {
+                    hud.sent(emote);
+                }
+                true
+            }
         }
     }
 
@@ -2148,6 +2338,9 @@ impl RustineGame {
         );
         self.since_painted = PAINT_EVERY_S;
         self.signs.forget();
+        self.tally.forget();
+        self.icon_menu.close();
+        self.my_emote = None;
         self.eye = None;
         self.ride_began = self.seconds;
         // A warm-up is ridden alone, and kept only if asked, as a ride of
@@ -2967,6 +3160,12 @@ impl RustineGame {
                     }
                 }
             }
+            Action::HudSelect(element) => {
+                m.settings.hud.element = element;
+                m.settings.hud.placing = false;
+            }
+            Action::HudMagnets(on) => m.settings.hud.magnets = on,
+            Action::HudPlacing(on) => m.settings.hud.placing = on,
             Action::LinkStrava => m.link_strava(&self.config),
             Action::StopWaiting => m.settings.linking = false,
             Action::Unlink => m.unlink_strava(&self.config),
@@ -4004,6 +4203,7 @@ fn pressed(text: &str) -> Result<Vec<(Gd<InputEvent>, u32)>, String> {
         let code = match name {
             "enter" => Key::ENTER,
             "escape" => Key::ESCAPE,
+            "tab" => Key::TAB,
             "space" => Key::SPACE,
             "left" => Key::LEFT,
             "right" => Key::RIGHT,

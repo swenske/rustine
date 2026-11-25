@@ -234,6 +234,11 @@ pub enum Action {
     /// The settings: a page, a change, Strava, back.
     Tab(Tab),
     Change(Change),
+    /// The HUD's page: the element chosen, whether elements stick to what
+    /// is near, whether the Ride's pad places the element chosen.
+    HudSelect(rustine_game::hud_layout::Element),
+    HudMagnets(bool),
+    HudPlacing(bool),
     LinkStrava,
     StopWaiting,
     Unlink,

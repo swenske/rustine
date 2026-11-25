@@ -51,7 +51,19 @@ impl View {
         View::Orbit,
     ];
 
-    /// Its key, for the texts (`camera.<key>`).
+    /// Its name's text.
+    pub fn name_key(self) -> &'static str {
+        match self {
+            View::Behind => "camera.behind",
+            View::Close => "camera.close",
+            View::Side => "camera.side",
+            View::Front => "camera.front",
+            View::Drone => "camera.drone",
+            View::Orbit => "camera.orbit",
+        }
+    }
+
+    /// Its key, as a file says it.
     pub fn key(self) -> &'static str {
         match self {
             View::Behind => "behind",

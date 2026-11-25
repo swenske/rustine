@@ -605,7 +605,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the server relays where each game says its rider is, bounded, and
   simulates nothing; one seat per account, on the track or in the room
   of a route (`?route=`, a digest of its name and length: the server
-  never learns which route), each hearing only those of its own.
+  never learns which route), each hearing only those of its own, and
+  the signs a rider sends them from the icons' menu (`Emote`, one every
+  `EMOTE_EVERY_S` at most, the rest let go).
   `api/activities.rs` keeps rides (`rustine_net::activity`): a game names
   each ride itself, so one sent twice is kept once; the session it
   followed judged again on its samples as they come, sealed or not
@@ -851,14 +853,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   languages; the FTP it is ridden at, the rider's at first, 200 W when
   none is known; where, the velodrome or a route): its seconds counted
   as the journal counts its own (`ride::Seconds`, the same rounding),
-  so that a server finds what the game found; the HUD's strip above the
-  profile (`Hud::session`: the steps, where the rider is, what is asked
+  so that a server finds what the game found; the HUD's strip over what
+  stands at the bottom of the screen (`Hud::session`, crates/godot's
+  `hud_session.rs`: the steps, where the rider is, what is asked
   now, green while the power of the last seconds holds it, the cadence
   when one is asked, what is left and what comes next, the last three
   seconds before a change large in the middle), three beeps before a
   step changes and a higher one as the next starts (`sound.rs`'s
   `Heard::cue`, how loud on the Sound page), N or right on the Ride's pad
-  on to the next step; once over, its summary (`Screen::SessionDone`:
+  (the icons' menu closed) on to the next step; once over, its summary (`Screen::SessionDone`:
   its score and stars, what was held, the power against what was asked,
   a line for each part, the time in each zone, how much of it the
   trainer held the power). No warm-up laps before it (it has its own),
@@ -897,6 +900,37 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   seiler_4x8 --session-at S` shows it (on the track, or `--route F`),
   `--preview training`, `--preview training-plan` and `--preview
   session-done` its pages.
+  `hud_layout.rs` is the HUD as the player makes it on the settings'
+  HUD page (`config::hud`; `menus/settings.rs`' `HudChange`, crates/
+  godot's `screens/hud_settings.rs`): seven elements (the power and the
+  figures chosen, the time in each zone of power, who rides here, the
+  map, the profile, the last minutes' power and heart, the reminder of
+  the icons' menu), each shown or not, in one of the three first
+  drafts' looks (A, a band at the top, the game's own; B, the cockpit;
+  C, the dial) and a size, anywhere on a screen of 1920 × 1080 of its
+  own units; moved, an element sticks to the screen's edges and middle
+  and to the others' (`Layout::snap`: dragged on a picture of the screen
+  a ride made up fills, `hud_sample.rs`, or pushed by the Ride's pad
+  from one to the next, `Layout::pushed`), and what changes its size
+  keeps it to its side; on another shape of screen, what stood by a
+  side or the middle keeps to it (`frame_on`). Four layouts ready made
+  (`Preset`), A the first a game has; a file of an older game has A's,
+  one of a newer game what this one knows of it. What the HUD shows
+  besides `Hud` is `hud::More`: the figures chosen, the time in each
+  zone, the riders around (`hud::ladder`, `hud::ruler`), the last
+  minutes and the road ahead (`hud_road.rs`: the grades, the next
+  kilometres, the hairpins, the climb's top, water and cafés, worked out
+  once for a route), from what a ride adds up as it goes (`tally.rs`:
+  the metres climbed, the seconds in each zone, the mean power, the
+  power and the heart second by second over five minutes). The icons'
+  menu (`icon_menu.rs`): ▲ on the Ride's pad, or Tab, opens it in a
+  ride, its look the reminder's; the cameras (`camera.rs`: behind as
+  ever, close, beside, in front, a drone, turning round; over the road
+  itself on a route, above the ground everywhere; the one taken kept,
+  `Layout::camera`), then the signs to send (`rustine_net::ride::Emote`,
+  shown rising from the rider and, to those riding together, over their
+  name, `presence::EMOTE_SHOWN_S`); B closes it before it asks whether
+  the ride is to end. `--preview hud` shows the page.
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes
@@ -1451,13 +1485,30 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   of them all, `assets/flags.png`, written by `scripts/make-flags.sh`
   from flag-icons, MIT, whose licence the notices carry, and after them
   Listenbourg's, the game's own, `assets/listenbourg.svg`: never by
-  hand), the HUD (`hud.rs`, read from three metres away on a bike: a
-  band at the top, the power large (both it and the heart in the colour
-  of their zone, `ui::zone_colour`) and
-  what it is a kilo of the locker's weight between the legs and the
-  speed, the route's map in the top right corner with the riders on it
-  and who they are under it, its profile across the bottom with the
-  riders on it too; without a trainer, where the power comes from), and
+  hand), the HUD (`hud.rs`, read from three metres away on a bike: the
+  elements the player chose, each where they put it, in its look and
+  size (`hud_layout.rs`), drawn at their own size and scaled with the
+  window, `Elements`: the power and the figures, `hud_figures.rs` (A, a
+  band at the top, the power large between the legs and the heart and
+  the speed and the slope, the rest in a row under; B, a column; C, a
+  dial in the zones' colours with an FTP mark), and the time in each
+  zone (a bar of the zones' colours, or with a line a zone); who rides
+  here, `hud_riders.rs` (those ahead above the rider's own row, those
+  behind under, their gaps: a list, a ruler to scale whose names keep
+  apart, or a line of initials; ghosts paler, a sign they sent by their
+  name); the map, `hud_map.rs` (north up with the road ridden in coral,
+  water, cafés, a scale; or round and turning with the road, its
+  hairpins numbered) and the profile (the whole route in bars of its
+  grade's colour, which a click moves a route looked over along; the
+  next kilometres' grades; the next three kilometres); the power and the
+  heart of the last minutes, `hud_histogram.rs`; the reminder of the
+  icons' menu, the menu open in its look (a bar, two rows, a ring round
+  the rider), the camera taken said and a sign sent rising,
+  `hud_menu.rs`; the power and the heart in the colour of their zone,
+  `ui::zone_colour`; in the middle, under what stands at the top and
+  over what stands at the bottom, the brakes, a warm-up's laps, the
+  place just entered and, without a trainer, where the power comes
+  from), and
   the menus (`menus/`, built in code from
   `rustine_game::menus`, again whenever what they show changes, the
   focus coming back to the control of the same key, `ui::FOCUS`): an

@@ -11,6 +11,7 @@ mod feedback;
 mod fitness;
 mod ground;
 mod home;
+mod hud_settings;
 pub mod loading;
 mod locker;
 pub mod map;
@@ -240,6 +241,7 @@ impl Context<'_> {
                 self.devices.trainer,
                 self.devices.control,
             );
+            s += &format!("|{:?}|{:?}", self.config.hud, s2.hud);
         }
         if m.screen == Screen::Activity
             && let Some(shown) = &m.rides.shown

@@ -126,6 +126,7 @@ fn subtitle(context: &Context) -> &'static str {
         Tab::Trainer => t("trainer.subtitle"),
         Tab::Privacy => t("privacy.subtitle"),
         Tab::Sound => t("sound.subtitle"),
+        Tab::Hud => t("hud_settings.subtitle"),
     }
 }
 
@@ -183,7 +184,9 @@ pub fn settings_shell(context: &Context, actions: &Actions) -> Shell {
     let mut shell = Shell::new(true, false);
     let (mut panel, mut inside) = card(8);
     panel.set_h_size_flags(SizeFlags::SHRINK_BEGIN);
-    panel.set_custom_minimum_size(Vector2::new(720.0, 0.0));
+    // The HUD's page holds a picture of the screen: wider.
+    let wide = context.menus.settings_tab() == Tab::Hud;
+    panel.set_custom_minimum_size(Vector2::new(if wide { 1440.0 } else { 720.0 }, 0.0));
     inside.add_child(&strong(t("settings.title"), 30, TEXT));
     inside.add_child(&text(subtitle(context), 17, SOFT));
     fill(&mut inside, context, actions);
@@ -212,6 +215,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         (Tab::Video, t("settings.tab_video")),
         (Tab::Trainer, t("settings.tab_trainer")),
         (Tab::Sound, t("settings.tab_sound")),
+        (Tab::Hud, t("settings.tab_hud")),
         (Tab::Privacy, t("settings.tab_privacy")),
     ] {
         if (page == Tab::Rides && !rides) || (page == Tab::Privacy && !privacy) {
@@ -478,6 +482,7 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 muted(b, t("trainer.gears_hint"));
             }
         }
+        Tab::Hud => super::hud_settings::fill(b, context, actions),
         Tab::Sound => {
             let sound = &config.sound;
             let mut r = row();

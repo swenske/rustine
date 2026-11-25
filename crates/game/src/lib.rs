@@ -28,6 +28,7 @@ pub mod heritage;
 pub mod hud;
 pub mod hud_layout;
 pub mod hud_road;
+pub mod hud_sample;
 pub mod i18n;
 pub mod icon_menu;
 pub mod inspect;

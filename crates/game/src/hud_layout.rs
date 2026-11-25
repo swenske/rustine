@@ -366,7 +366,7 @@ impl Layout {
         let base = Self {
             preset: Some(preset),
             figures: at(410.0, 18.0, Look::A),
-            zones: at(410.0, 254.0, Look::A),
+            zones: at(410.0, 278.0, Look::A),
             riders: at(24.0, 18.0, Look::A),
             map: at(1524.0, 18.0, Look::A),
             profile: at(1524.0, 452.0, Look::A),
@@ -485,18 +485,18 @@ impl Layout {
         match (element, look) {
             (Element::Figures, Look::A) => {
                 let under = figures.iter().any(|figure| !figure.main());
-                (1100.0, if under { 226.0 } else { 160.0 })
+                (1100.0, if under { 250.0 } else { 172.0 })
             }
             (Element::Figures, Look::B) => (360.0, 250.0 + 66.0 * rows(figures.len())),
             (Element::Figures, Look::C) => (770.0, (36.0 + 60.0 * rows(figures.len())).max(268.0)),
-            (Element::Zones, Look::B) => (360.0, 250.0),
+            (Element::Zones, Look::B) => (360.0, 270.0),
             (Element::Zones, _) => (self.zones_width.units(), 46.0),
             (Element::Riders, Look::A) => (370.0, 96.0 + 54.0 * riders),
             (Element::Riders, Look::B) => (372.0, 404.0),
             (Element::Riders, Look::C) => (400.0, 70.0 + 44.0 * riders),
             (Element::Map, Look::C) => (372.0, 400.0),
             (Element::Map, _) => (372.0, 420.0),
-            (Element::Profile, Look::A) => (372.0, 132.0),
+            (Element::Profile, Look::A) => (372.0, 156.0),
             (Element::Profile, Look::B) => (372.0, 150.0),
             (Element::Profile, Look::C) => (372.0, 140.0),
             (Element::Histogram, look) => (
@@ -883,7 +883,7 @@ mod tests {
         layout.ahead = 9;
         assert_eq!(layout.ahead(), 5);
         layout.shown.retain(|figure| figure.main());
-        assert_eq!(layout.frame(Element::Figures).h, 160.0);
+        assert_eq!(layout.frame(Element::Figures).h, 172.0);
         layout.figures.size = Size::Small;
         assert_eq!(layout.frame(Element::Figures).w, 935.0);
         // Never wider than the screen.

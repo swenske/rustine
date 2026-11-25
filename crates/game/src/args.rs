@@ -154,7 +154,7 @@ pub struct Args {
     pub photos: Option<PathBuf>,
     /// Keys and the mouse, as if pressed and moved, four seconds into a
     /// ride, one after the other (`,` between): a key's name (`p`, `h`,
-    /// `enter`, `escape`, `left`, `pageup`, `[`…), held so many frames
+    /// `enter`, `escape`, `tab`, `left`, `pageup`, `[`…), held so many frames
     /// with `*N`; `wheel+N` or `wheel-N` notches (`ctrlwheel` with Ctrl);
     /// `drag:across:down` with the right button: the photo mode tried as
     /// a person would.

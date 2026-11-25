@@ -92,13 +92,13 @@ impl FpsView {
 
     /// Shown or not (the frames a second, `fps`, the technical details,
     /// `details`, what riding together does, `talk`), in the corner of a
-    /// ride or of the menus, in a window of `size`; `dt` the frame's
-    /// seconds.
+    /// ride (from `top` down, under what the HUD has there) or of the
+    /// menus, in a window of `size`; `dt` the frame's seconds.
     pub fn show(
         &mut self,
         (fps, details): (bool, bool),
         talk: Option<Talk>,
-        riding: bool,
+        riding: Option<f32>,
         size: Vector2,
         dt: f32,
     ) {
@@ -146,10 +146,9 @@ impl FpsView {
             }
         }
         let height = self.panel.get_combined_minimum_size().y;
-        let y = if riding {
-            MARGIN
-        } else {
-            size.y - MENUS_BOTTOM - height
+        let y = match riding {
+            Some(top) => top.max(MARGIN),
+            None => size.y - MENUS_BOTTOM - height,
         };
         let at = Vector2::new(MARGIN, y.max(0.0));
         if self.panel.get_position() != at {

@@ -24,6 +24,8 @@ use crate::rider::{Body, Rig};
 
 /// The names' letters: how large, and how large a pixel of them is.
 const NAME_SIZE: i32 = 28;
+/// A sign over a name, larger.
+const SIGN_SIZE: i32 = 56;
 const NAME_PIXEL: f32 = 0.0011;
 /// A flag's height in the name's pixels, and how far it keeps from it.
 const FLAG_HIGH: f32 = 22.0;
@@ -36,6 +38,8 @@ pub(crate) struct Other {
     rig: Rig,
     name: Gd<Label3D>,
     flag: Gd<Sprite3D>,
+    /// The sign they sent, over their name while it shows.
+    sign: Gd<Label3D>,
     said: Option<(String, Option<String>)>,
     /// Across the name and the flag, in their own pixels, and how many
     /// rows of names up they are (`together`'s riders bunched).
@@ -81,11 +85,24 @@ impl Other {
         flag.set_texture_filter(TextureFilter::LINEAR);
         flag.set_visible(false);
         root.add_child(&flag);
+        let mut sign = Label3D::new_alloc();
+        sign.set_billboard_mode(BillboardMode::ENABLED);
+        sign.set_draw_flag(godot::classes::label_3d::DrawFlags::FIXED_SIZE, true);
+        sign.set_pixel_size(NAME_PIXEL);
+        if let Some(font) = font {
+            sign.set_font(font);
+        }
+        sign.set_font_size(SIGN_SIZE);
+        sign.set_outline_size(8);
+        sign.set_outline_modulate(Color::from_rgba8(0x2b, 0x2d, 0x42, 190));
+        sign.set_visible(false);
+        root.add_child(&sign);
         Self {
             body,
             rig: Rig::default(),
             name,
             flag,
+            sign,
             said: None,
             across: (0.0, 0.0),
             rows: 0,
@@ -119,6 +136,16 @@ impl Other {
         let above = head + Vec3::Y * NAME_ABOVE_M;
         self.name.set_position(vector(above));
         self.flag.set_position(vector(above));
+        self.sign.set_position(vector(above));
+        self.sign
+            .set_offset(Vector2::new(0.0, (self.rows as f32 + 1.0) * NAME_ROW + 10.0));
+        match placed.emote {
+            Some(emote) => {
+                self.sign.set_text(emote.glyph());
+                self.sign.set_visible(true);
+            }
+            None => self.sign.set_visible(false),
+        }
         if rows != self.rows {
             self.rows = rows;
             self.offsets();
@@ -140,12 +167,14 @@ impl Other {
         self.body.root.set_visible(false);
         self.name.set_visible(false);
         self.flag.set_visible(false);
+        self.sign.set_visible(false);
     }
 
     pub(crate) fn free(&mut self) {
         self.body.root.queue_free();
         self.name.queue_free();
         self.flag.queue_free();
+        self.sign.queue_free();
     }
 
     /// Writes `name`, `country`'s flag before it, the two in the middle.

@@ -7,7 +7,7 @@
 //! another; a sign sent closes it. Closed, it takes only ▲: the rest of
 //! the pad is the ride's (B, which asks whether the ride is to end).
 
-use rustine_net::ride::Emote;
+pub use rustine_net::ride::Emote;
 
 use crate::camera::View;
 use crate::hud_layout::Look;
