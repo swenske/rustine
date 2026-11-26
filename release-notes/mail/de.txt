@@ -1,6 +1,6 @@
-🗺️ Ein schönerer Himmel: ein weicher Verlauf vom Horizont zum Zenit, ohne Facetten, mit runden Sternen und dem Mond; auch über dem Velodrom und hinter den Menüs.
+🗺️ Ein schönerer Himmel: ein weicher Verlauf vom Horizont zum Zenit, ohne Facetten, mit der Sonnenscheibe, dem Mond und runden Sternen; auch über dem Velodrom und hinter den Menüs.
 🗺️ Seen, Flüsse und das Meer spiegeln die Farben, die der Himmel gerade hat, vom Blau des Mittags bis zum Glühen des Sonnenuntergangs, und was an ihnen steht: die Ufer, die Häuser, die Brücken, die Boote.
-🗺️ Bäume, Blumen und Farne bewegen sich im Wind: eine Brise bei schönem Wetter, stille Luft im Nebel, Wind mit dem Regen und mehr im Gewitter; ihre Schatten bewegen sich mit.
+🗺️ Bäume biegen sich im Wind, vom Fuß bis zur Spitze, Blumen und Farne bewegen sich: eine Brise bei schönem Wetter, stille Luft im Nebel, Wind mit dem Regen und mehr im Gewitter; ihre Schatten bewegen sich mit.
 🚴 Im Regen wird die Straße nass: Der Asphalt wird dunkler, glänzt und hält Pfützen, die den Himmel spiegeln; nachts zeigen sich dein Rücklicht und die Laternen darin. Sie trocknet in wenigen Minuten, wenn der Schauer vorbei ist, in der Sonne schneller, und bleibt in Tunneln trocken.
-🚴 Regen und Schnee fallen dort, wo sie sind: Du fährst hindurch, der Regen hört unter Brücken, Bäumen und Dächern auf und spritzt am Boden; er wird stärker oder schwächer ohne Ruck.
+🚴 Regen und Schnee fallen dort, wo sie sind, vom Wind getragen: Du fährst bei jedem Tempo hindurch, sie hören unter Brücken, Bäumen und Dächern auf, der Regen spritzt am Boden; sie fallen mal stärker, mal schwächer.
 ⚙️ In den Einstellungen › Video: „Spiegelungen auf Wasser und nasser Straße“, „Regen und Schnee im Detail“ und „Wind in den Bäumen“, anfangs angehakt, abzuwählen, wenn die Grafikkarte kämpft (der leichte Modus kommt ohne aus).

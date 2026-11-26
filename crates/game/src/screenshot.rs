@@ -9,13 +9,15 @@
 //! on the disk, and close once [`Shots::finished`]. It also says what each
 //! frame took ([`Shots::measured`]): the log of a capture then says how
 //! long a frame takes the processor and the graphics card and what it
-//! draws, which is how two builds, or two graphics cards, are compared.
+//! draws, which is how two builds, or two graphics cards, are compared;
+//! `--measure <file>` adds it to a file, a line a run, each with what
+//! it was measured on ([`Shots::about`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::args::Args;
 use crate::details::Frames;
@@ -37,6 +39,10 @@ pub struct Shots {
     frames: u32,
     /// What those frames took.
     tally: Tally,
+    /// The file what they took is added to, and what it was measured on
+    /// (the graphics card, the picture, the options).
+    measure: Option<PathBuf>,
+    about: String,
 }
 
 /// What the frames counted before a capture took, added up: its log says
@@ -105,7 +111,15 @@ impl Shots {
             saved_at: None,
             frames: 0,
             tally: Tally::default(),
+            measure: args.measure.clone(),
+            about: String::new(),
         })
+    }
+
+    /// What the frames are measured on, for `--measure`'s line: the
+    /// graphics card, the window, the picture.
+    pub fn about(&mut self, on: String) {
+        self.about = on;
     }
 
     /// Whether a frame at `now` is one of those counted: the second half
@@ -141,8 +155,20 @@ impl Shots {
                 seconds,
                 self.frames as f32 / seconds
             );
-            if let Some(said) = self.tally.said() {
+            let said = self.tally.said();
+            if let Some(said) = &said {
                 info!("{said}");
+            }
+            if let Some(file) = &self.measure {
+                let line = format!(
+                    "{}; {:.1} frames a second; {}\n",
+                    self.about,
+                    self.frames as f32 / seconds,
+                    said.as_deref().unwrap_or("nothing measured"),
+                );
+                if let Err(why) = add_line(file, &line) {
+                    warn!("cannot add to {}: {why}", file.display());
+                }
             }
         }
         let path = numbered(&self.path, self.requested, self.wanted);
@@ -164,6 +190,16 @@ impl Shots {
         let saved_at = *self.saved_at.get_or_insert(now);
         now - saved_at > 1.0
     }
+}
+
+/// One more line at the end of a file, made if it is not there.
+fn add_line(file: &Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)?
+        .write_all(line.as_bytes())
 }
 
 /// Where the frame `n` of `of` goes: the file asked for when there is one
@@ -230,6 +266,43 @@ mod tests {
             said.contains(", 9.50 ms for the graphics card to draw it;"),
             "{said}"
         );
+    }
+
+    #[test]
+    fn each_run_adds_its_line_to_the_file_of_measures() {
+        let file = std::env::temp_dir().join(format!("rustine-measures-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let said = file.to_string_lossy().to_string();
+        for card in ["a card", "another"] {
+            let args = <Args as clap::Parser>::parse_from([
+                "rustine",
+                "--screenshot",
+                "shot.png",
+                "--measure",
+                &said,
+            ]);
+            let mut shots = Shots::of(&args).expect("a capture is asked for");
+            shots.about(format!("{card}, 1600x900"));
+            shots.measured(5.0, || Frames {
+                process_ms: 5.0,
+                render_ms: 1.0,
+                draw_calls: 10,
+                primitives: 3000,
+                ..Frames::default()
+            });
+            assert!(shots.due(5.0).is_none());
+            assert!(shots.due(8.5).is_some());
+        }
+        let kept = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        let lines: Vec<&str> = kept.lines().collect();
+        assert_eq!(lines.len(), 2, "{kept}");
+        assert_eq!(
+            lines[0],
+            "a card, 1600x900; 0.5 frames a second; a frame of those: 5.00 ms on the main \
+             thread, 1.00 ms to tell the graphics card what to draw; 10 draw calls, 3 k triangles"
+        );
+        assert!(lines[1].starts_with("another, 1600x900; "), "{kept}");
     }
 
     #[test]

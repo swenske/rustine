@@ -253,6 +253,36 @@ impl FlatMesh {
         self.cuboid((from + to) / 2.0, half, rotation, color);
     }
 
+    /// A trunk: a beam from `from` to `to`, `thickness` wide, in so many
+    /// `pieces` end to end and without ends (one is in the ground, the
+    /// other in what it bears): in the wind it bends along them rather
+    /// than leaning as one stick ([`FlatMesh::sways`]). Its sides are a
+    /// beam's.
+    pub fn stem(&mut self, from: Vec3, to: Vec3, thickness: f32, pieces: u32, color: [f32; 4]) {
+        let axis = to - from;
+        let len = axis.length();
+        if len < 1e-4 {
+            return;
+        }
+        let rotation = Quat::from_rotation_arc(Vec3::Y, axis / len);
+        let half = thickness / 2.0;
+        let pieces = pieces.max(1);
+        let ring = |along: f32| {
+            [(-1., 1.), (1., 1.), (1., -1.), (-1., -1.)]
+                .map(|(x, z)| from + axis * along + rotation * Vec3::new(x * half, 0.0, z * half))
+        };
+        for piece in 0..pieces {
+            let (low, high) = (piece as f32, (piece + 1) as f32);
+            let inside = from + axis * ((low + 0.5) / pieces as f32);
+            let (low, high) = (ring(low / pieces as f32), ring(high / pieces as f32));
+            for side in 0..4 {
+                let next = (side + 1) % 4;
+                self.tri_outward(low[side], low[next], high[next], inside, color);
+                self.tri_outward(low[side], high[next], high[side], inside, color);
+            }
+        }
+    }
+
     /// A branch: three sides from `from` to `to`, `thick` across at its
     /// foot and `thin` at its tip, no ends (one is in what it grows from,
     /// the other too small to see).
@@ -491,7 +521,9 @@ impl FlatMesh {
             .zip(&mut self.colors[corners])
         {
             let up = ((position[1] - foot_y) / height.max(1e-3)).clamp(0.0, 1.0);
-            color[3] = 1.0 - up.powf(1.5) * tall;
+            // As the square of how high it is: held at its foot, it
+            // bends more and more towards its top.
+            color[3] = 1.0 - up * up * tall;
         }
     }
 
@@ -642,7 +674,7 @@ mod tests {
             .map(|k| (m.positions()[k][1] - foot.y, sway(k)))
             .collect();
         for (up, by) in &tree {
-            let said = (up / 10.0).clamp(0.0, 1.0).powf(1.5) * (10.0 / TALLEST_M);
+            let said = (up / 10.0).clamp(0.0, 1.0).powi(2) * (10.0 / TALLEST_M);
             assert!((by - said).abs() < 1e-5, "{up} m up: {by}");
         }
         // Its top, nearly 10 m up, nearly as far as a tree of 10 m goes.
@@ -672,6 +704,77 @@ mod tests {
                 .all(|c| (0.0..=1.0).contains(&sway_of(*c)))
         );
         assert!(tall.colors().iter().any(|c| sway_of(*c) == 1.0));
+    }
+
+    #[test]
+    fn a_trunk_in_pieces_has_a_beams_sides_and_bends_in_the_wind() {
+        let (from, to) = (Vec3::new(1.0, 100.0, 2.0), Vec3::new(1.6, 106.0, 2.0));
+        let bark = rgb(0x7d5638);
+        let area = |m: &FlatMesh| -> f32 {
+            m.positions()
+                .chunks(3)
+                .map(|t| {
+                    let [a, b, c] = [t[0], t[1], t[2]].map(Vec3::from_array);
+                    (b - a).cross(c - a).length() / 2.0
+                })
+                .sum()
+        };
+        let mut beam = FlatMesh::new();
+        beam.beam(from, to, 0.4, bark);
+        let mut whole = FlatMesh::new();
+        whole.stem(from, to, 0.4, 1, bark);
+        let mut pieces = FlatMesh::new();
+        pieces.stem(from, to, 0.4, 4, bark);
+        // Four sides a piece and no ends: a beam's sides, less its two
+        // ends, however many pieces.
+        assert_eq!(beam.triangle_count(), 12);
+        assert_eq!(whole.triangle_count(), 8);
+        assert_eq!(pieces.triangle_count(), 32);
+        let sides = area(&beam) - 2.0 * 0.4 * 0.4;
+        assert!((area(&whole) - sides).abs() < 1e-3);
+        assert!((area(&pieces) - sides).abs() < 1e-3);
+        // Every corner on one of the beam's four long edges, and its
+        // faces turned as the beam's sides are.
+        let edges: Vec<Vec3> = beam
+            .positions()
+            .iter()
+            .map(|p| Vec3::from_array(*p))
+            .collect();
+        let axis = (to - from).normalize();
+        for corner in pieces.positions().iter().map(|p| Vec3::from_array(*p)) {
+            let off = (corner - from) - axis * (corner - from).dot(axis);
+            assert!(
+                edges.iter().any(|edge| {
+                    let beside = (*edge - from) - axis * (*edge - from).dot(axis);
+                    beside.distance(off) < 1e-4
+                }),
+                "{corner}"
+            );
+        }
+        let facing = |m: &FlatMesh| -> Vec<Vec3> {
+            let mut all = normals(m);
+            all.retain(|n| n.dot(axis).abs() < 0.5);
+            all
+        };
+        for normal in facing(&pieces) {
+            assert!(facing(&beam).iter().any(|n| n.distance(normal) < 1e-4));
+        }
+        // One stick has corners at its foot and its top only: it leans.
+        // In pieces it has some all the way up, each swaying further than
+        // the one under it: it bends.
+        let swaying = |m: &mut FlatMesh| -> Vec<f32> {
+            m.sways(0..m.corner_count(), from.y, 10.0);
+            let mut by: Vec<f32> = m.colors().iter().map(|c| sway_of(*c)).collect();
+            by.sort_by(f32::total_cmp);
+            by.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+            by
+        };
+        assert!(swaying(&mut whole).len() <= 4, "{:?}", swaying(&mut whole));
+        assert!(swaying(&mut pieces).len() >= 5);
+        // No pieces at all is one.
+        let mut none = FlatMesh::new();
+        none.stem(from, to, 0.4, 0, bark);
+        assert_eq!(none.triangle_count(), 8);
     }
 
     fn normals(m: &FlatMesh) -> Vec<Vec3> {

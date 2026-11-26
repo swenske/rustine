@@ -381,9 +381,8 @@ pub struct SkyPaint {
 }
 
 impl Daylight {
-    /// What its sky is painted with, seen from `above_m` the sea; the
-    /// sun's disc only where one is drawn (`sun_disc`).
-    pub fn painted(&self, sun_disc: bool, above_m: f32) -> SkyPaint {
+    /// What its sky is painted with, seen from `above_m` the sea.
+    pub fn painted(&self, above_m: f32) -> SkyPaint {
         let rgb3 = |c: [f32; 4]| [c[0], c[1], c[2]];
         SkyPaint {
             zenith: rgb3(self.zenith),
@@ -395,7 +394,7 @@ impl Daylight {
             stars: self.stars,
             moon_shown: self.moon_shown,
             moon_color: rgb3(rgb(0xf4f1e6)),
-            sun_shown: if sun_disc { self.sun_shown } else { 0.0 },
+            sun_shown: self.sun_shown,
             // While the sun is up, the light is the sun's.
             sun_color: rgb3(self.light_color),
             above: (above_m / SKY_M).clamp(0.0, HIGHEST),
@@ -568,7 +567,7 @@ mod tests {
             for daylight in [fine, grey, desert] {
                 // From the sea, from a col, from higher than any road.
                 for above_m in [0.0, 1727.0, 2700.0, 9000.0] {
-                    let paint = daylight.painted(false, above_m);
+                    let paint = daylight.painted(above_m);
                     for d in &directions {
                         let said = daylight.sky_from(*d, above_m / SKY_M);
                         let painted = shaded(&paint, *d);
@@ -606,30 +605,30 @@ mod tests {
     fn the_sky_is_painted_again_only_when_it_shows_another_picture() {
         // Half a minute of riding: six minutes of the day.
         let later = |hour: f32| (Daylight::at(hour), Daylight::at(hour + 0.1));
-        // The sun high: the same sky, whichever way the sun has turned.
+        // The sun high: the same colours, whichever way the sun has
+        // turned, but its disc has moved on.
         let (noon, after) = later(13.0);
-        assert!(!after.painted(false, 0.0).changed(&noon.painted(false, 0.0)));
-        // But its disc, where one is drawn, has moved on.
-        assert!(noon.painted(true, 0.0).sun_shown > 0.9);
-        assert!(after.painted(true, 0.0).changed(&noon.painted(true, 0.0)));
+        let behind = |daylight: Daylight| SkyPaint {
+            sun_shown: 0.0,
+            ..daylight.painted(0.0)
+        };
+        assert!(!behind(after).changed(&behind(noon)));
+        assert!(noon.painted(0.0).sun_shown > 0.9);
+        assert!(after.painted(0.0).changed(&noon.painted(0.0)));
         // At dusk the colours turn, and the glow follows the sun.
         let (dusk, after) = later(20.2);
-        assert!(after.painted(false, 0.0).changed(&dusk.painted(false, 0.0)));
+        assert!(behind(after).changed(&behind(dusk)));
         // At night the moon goes on, where it shows.
         let (night, after) = later(1.0);
         assert!(night.moon_shown > 0.9);
-        assert!(
-            after
-                .painted(false, 0.0)
-                .changed(&night.painted(false, 0.0))
-        );
+        assert!(after.painted(0.0).changed(&night.painted(0.0)));
         let hidden = |daylight: Daylight| SkyPaint {
             moon_shown: 0.0,
-            ..daylight.painted(false, 0.0)
+            ..daylight.painted(0.0)
         };
         assert!(!hidden(after).changed(&hidden(night)));
         // A shade apart is another picture; less is not.
-        let paint = noon.painted(false, 0.0);
+        let paint = noon.painted(0.0);
         let shade = |by: f32| SkyPaint {
             zenith: [paint.zenith[0] + by, paint.zenith[1], paint.zenith[2]],
             ..paint
@@ -637,15 +636,8 @@ mod tests {
         assert!(shade(0.01).changed(&paint));
         assert!(!shade(0.0005).changed(&paint));
         // Climbing, the sky is another once the eye is well higher.
-        assert!(
-            !noon
-                .painted(false, 1010.0)
-                .changed(&noon.painted(false, 1000.0))
-        );
-        assert!(
-            noon.painted(false, 1040.0)
-                .changed(&noon.painted(false, 1000.0))
-        );
+        assert!(!noon.painted(1010.0).changed(&noon.painted(1000.0)));
+        assert!(noon.painted(1040.0).changed(&noon.painted(1000.0)));
         // The sun's disc shows by day, not behind an overcast sky.
         let grey = noon.weathered(&crate::weather::Kind::Overcast.conditions());
         assert!(grey.sun_shown < noon.sun_shown && Daylight::at(1.0).sun_shown == 0.0);

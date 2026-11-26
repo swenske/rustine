@@ -2,32 +2,35 @@
 //! (`rustine_game::weather`), in one of two ways.
 //!
 //! In the full picture, drops and flakes of their own (Godot's GPU
-//! particles), each falling where it is in the world: the rider rides
-//! through them, they stop on what is over them (a bridge, a roof, the
-//! leaves of a tree, the hill over a tunnel) and on the ground, where a
-//! drop splashes; it rains harder or less without starting again. What
-//! shelters is known from above in a square around the camera, moved by
-//! steps (`weather::shelter_at`): Godot looks at what stands in it again
-//! each time it moves, so never at every frame.
+//! particles, moved by `shaders/falling.gdshader`), each falling where it
+//! is in the world: the rider rides through them, they stop on what is
+//! over them (a bridge, a roof, the leaves of a tree, the hill over a
+//! tunnel) and on the ground, where a drop splashes; it rains harder or
+//! less without starting again. They stay in a box that goes with the
+//! camera (one left behind comes back in ahead), so the air is as full
+//! of them at any speed; the wind takes them along, and a drop is a
+//! streak along the way it comes at the camera, aslant for a rider who
+//! goes fast. What shelters is known from above in a square around the
+//! camera, moved by steps (`weather::shelter_at`): Godot looks at what
+//! stands in it again each time it moves, so never at every frame.
 //!
 //! In the light mode, or where a processor draws the picture, the lighter
 //! way the game always had: layers of streaks (and of flakes) in a box
 //! around the camera, two boxes high, which fall through it; fewer layers
 //! shown as it rains less, none in a tunnel.
 
-use glam::Vec3;
-use godot::builtin::{Aabb, Color, Vector3};
-use godot::classes::base_material_3d::Flags;
+use glam::{Vec2, Vec3};
+use godot::builtin::{Aabb, Color, Vector2, Vector3};
+use godot::classes::base_material_3d::{DistanceFadeMode, Flags};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::gpu_particles_3d::{DrawOrder, TransformAlign};
 use godot::classes::gpu_particles_collision_height_field_3d::{Resolution, UpdateMode};
-use godot::classes::particle_process_material::{
-    CollisionMode, EmissionShape, Parameter, SubEmitterMode,
-};
+use godot::classes::particle_process_material::Parameter;
 use godot::classes::{
     GpuParticles3D, GpuParticlesCollisionHeightField3D, MeshInstance3D, Node3D,
-    ParticleProcessMaterial, StandardMaterial3D,
+    ParticleProcessMaterial, Shader, ShaderMaterial, StandardMaterial3D,
 };
+use godot::meta::ToGodot;
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::geometry::rgb;
 use rustine_game::weather::{
@@ -46,6 +49,11 @@ pub const SHELTERS: i32 = 2;
 /// rides into the rain.
 const AHEAD_M: f32 = 6.0;
 
+/// How near the camera a drop and a flake start to show, and from where
+/// they show whole, metres.
+const STREAKS_FROM_M: (f32, f32) = (0.3, 1.2);
+const FLAKES_FROM_M: (f32, f32) = (0.3, 1.0);
+
 /// A frame of what falls.
 pub struct Now {
     /// The camera, and which way it looks.
@@ -56,11 +64,16 @@ pub struct Now {
     pub snow: f32,
     /// The camera is in a tunnel.
     pub sheltered: bool,
+    /// The wind: which way it blows on the ground (east, south), as
+    /// long as it is strong.
+    pub wind: Vec2,
     /// What a painted colour is brought down by (`light::painted_dim`).
     pub dim: f32,
     /// The world's seconds, and how many went by (none: it stands still).
     pub seconds: f32,
     pub dt: f32,
+    /// How long the frame took, seconds.
+    pub frame_s: f32,
 }
 
 pub struct Falling {
@@ -81,25 +94,63 @@ pub struct Falling {
     shelter: Gd<GpuParticlesCollisionHeightField3D>,
     sheltering: Option<Vec3>,
     own: bool,
+    /// Where the camera was a frame ago, and how fast it goes by, m/s.
+    eye: Option<Vec3>,
+    passing: Vec3,
 }
 
 /// Drops or flakes of their own, and how they last were told to fall.
 struct Shower {
     node: Gd<GpuParticles3D>,
+    /// What moves them (`shaders/falling.gdshader`), told as it changes.
+    told: Gd<ShaderMaterial>,
+    /// How fast they fall, m/s.
+    falls: f32,
     amount: f32,
     still: bool,
+    wind: Vec2,
+}
+
+/// How they are, besides where they start (`Fall`): how fast they fall,
+/// m/s, each a little faster or slower and larger or smaller (the least
+/// and the most), how far they wander sideways, m/s, whether they are
+/// streaks, and how many drops each throws up where it lands.
+struct Manner {
+    falls: f32,
+    speeds: (f32, f32),
+    sizes: (f32, f32),
+    wanders: f32,
+    streak: bool,
+    splashes: i32,
 }
 
 impl Shower {
-    fn new(fall: Fall, process: &Gd<ParticleProcessMaterial>, seed: u32) -> Self {
+    fn new(fall: Fall, manner: Manner, shader: &Gd<Shader>, seed: u32) -> Self {
+        let mut told = ShaderMaterial::new_gd();
+        told.set_shader(shader);
+        let pair = |(least, most): (f32, f32)| Vector2::new(least, most).to_variant();
+        told.set_shader_parameter("half_wide", &fall.half_wide_m.to_variant());
+        told.set_shader_parameter("above", &fall.above_m.to_variant());
+        told.set_shader_parameter("half_high", &fall.half_high_m.to_variant());
+        told.set_shader_parameter("down", &Vector3::new(0.0, -manner.falls, 0.0).to_variant());
+        told.set_shader_parameter("speeds", &pair(manner.speeds));
+        told.set_shader_parameter("sizes", &pair(manner.sizes));
+        told.set_shader_parameter("wanders", &manner.wanders.to_variant());
+        told.set_shader_parameter("streak", &manner.streak.to_variant());
+        told.set_shader_parameter("splashes", &manner.splashes.to_variant());
+        told.set_shader_parameter("amount", &0.0f32.to_variant());
         let mut node = GpuParticles3D::new_alloc();
         node.set_amount(fall.most);
         node.set_lifetime(f64::from(fall.falls_s));
         // The air is full of them from the first frame.
         node.set_pre_process_time(f64::from(fall.falls_s));
         node.set_use_local_coordinates(false);
+        // Moved at every frame drawn: one that comes back in on the other
+        // side of its box is never drawn on its way across it.
+        node.set_fixed_fps(0);
+        node.set_interpolate(false);
         node.set_draw_order(DrawOrder::INDEX);
-        node.set_process_material(process);
+        node.set_process_material(&told);
         // The same at every run: a capture can be made again.
         node.set_use_fixed_seed(true);
         node.set_seed(seed);
@@ -110,19 +161,31 @@ impl Shower {
         ));
         node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
         node.set_emitting(false);
-        node.set_amount_ratio(0.0);
         Self {
             node,
+            told,
+            falls: manner.falls,
             amount: 0.0,
             still: false,
+            wind: Vec2::ZERO,
         }
     }
 
-    /// So much of it falls (0: none), around `at`; `still`: the world
-    /// stands still.
-    fn fall(&mut self, amount: f32, at: Vec3, still: bool) {
+    /// So much of it falls (0: none), in its box around `at`, taken along
+    /// by the `wind`; `still`: the world stands still.
+    fn fall(&mut self, amount: f32, at: Vec3, wind: Vec2, still: bool) {
         let amount = if amount > 0.04 { amount.min(1.0) } else { 0.0 };
+        if amount == 0.0 && self.amount == 0.0 {
+            return;
+        }
         self.node.set_position(vector(at));
+        self.told
+            .set_shader_parameter("centre", &vector(at).to_variant());
+        if wind.distance(self.wind) > 0.01 {
+            self.wind = wind;
+            let down = vector(weather::carried(wind, self.falls));
+            self.told.set_shader_parameter("down", &down.to_variant());
+        }
         if still != self.still {
             self.still = still;
             self.node.set_speed_scale(if still { 0.0 } else { 1.0 });
@@ -132,7 +195,8 @@ impl Shower {
         }
         let starts = amount > 0.0 && self.amount == 0.0;
         self.amount = amount;
-        self.node.set_amount_ratio(amount);
+        self.told
+            .set_shader_parameter("amount", &amount.to_variant());
         self.node.set_emitting(amount > 0.0);
         if starts {
             // From nothing: the air filled at once, as if it had been
@@ -142,33 +206,21 @@ impl Shower {
     }
 }
 
-/// How drops or flakes start and fall: in their box around the camera,
-/// `down` at so many metres a second, stopped by what is over the ground.
-fn process(fall: Fall, down: Vec3, speed: (f32, f32)) -> Gd<ParticleProcessMaterial> {
-    let mut process = ParticleProcessMaterial::new_gd();
-    process.set_emission_shape(EmissionShape::BOX);
-    process.set_emission_box_extents(Vector3::new(
-        fall.half_wide_m,
-        fall.half_high_m,
-        fall.half_wide_m,
-    ));
-    process.set_emission_shape_offset(Vector3::new(0.0, fall.above_m, 0.0));
-    process.set_direction(vector(down.normalize()));
-    process.set_spread(0.0);
-    process.set_param_min(Parameter::INITIAL_LINEAR_VELOCITY, speed.0);
-    process.set_param_max(Parameter::INITIAL_LINEAR_VELOCITY, speed.1);
-    process.set_gravity(Vector3::ZERO);
-    process.set_collision_mode(CollisionMode::HIDE_ON_CONTACT);
-    process
-}
-
 impl Falling {
     pub fn new() -> Self {
         let mut root = Node3D::new_alloc();
-        let mut streaks = painted();
-        streaks.set_flag(Flags::DISABLE_FOG, false);
-        let mut flakes = painted();
-        flakes.set_flag(Flags::DISABLE_FOG, false);
+        // One that passes right before the camera is not drawn, and
+        // fades in from there: no bar nor square across the picture.
+        let near = |(least, whole): (f32, f32)| {
+            let mut material = painted();
+            material.set_flag(Flags::DISABLE_FOG, false);
+            material.set_distance_fade(DistanceFadeMode::PIXEL_DITHER);
+            material.set_distance_fade_min_distance(least);
+            material.set_distance_fade_max_distance(whole);
+            material
+        };
+        let streaks = near(STREAKS_FROM_M);
+        let flakes = near(FLAKES_FROM_M);
         let mut layer = |mesh, material: &Gd<StandardMaterial3D>| {
             let mut node = MeshInstance3D::new_alloc();
             node.set_mesh(&array_mesh(&mesh));
@@ -210,37 +262,46 @@ impl Falling {
         splashes.set_emitting(false);
         root.add_child(&splashes);
 
-        // The rain's drops: streaks turned the way they fall, a little
-        // aslant as the layers' are.
-        let mut falling = process(
+        let mut shader = Shader::new_gd();
+        shader.set_code(include_str!("shaders/falling.gdshader"));
+
+        // The rain's drops: streaks along the way they come.
+        let mut drops = Shower::new(
             DROPS,
-            Vec3::new(0.04, -1.0, 0.02),
-            (RAIN_FALLS * 0.92, RAIN_FALLS * 1.08),
+            Manner {
+                falls: RAIN_FALLS,
+                speeds: (0.92, 1.08),
+                sizes: (0.75, 1.3),
+                wanders: 0.0,
+                streak: true,
+                splashes: 2,
+            },
+            &shader,
+            17,
         );
-        falling.set_param_min(Parameter::SCALE, 0.75);
-        falling.set_param_max(Parameter::SCALE, 1.3);
-        falling.set_sub_emitter_mode(SubEmitterMode::AT_COLLISION);
-        falling.set_sub_emitter_amount_at_collision(2);
-        let mut drops = Shower::new(DROPS, &falling, 17);
         drops
             .node
             .set_draw_pass_mesh(0, &array_mesh(&weather::drop()));
-        drops
-            .node
-            .set_transform_align(TransformAlign::Y_TO_VELOCITY);
         drops.node.set_material_override(&streaks);
         root.add_child(&drops.node);
         drops.node.set_sub_emitter("../Splashes");
 
         // The snow's flakes: small squares turned to the camera, slow,
-        // drifting a little.
-        let mut drifting = process(FLAKES, Vec3::NEG_Y, (SNOW_FALLS * 0.75, SNOW_FALLS * 1.3));
-        // Small and smaller: none looks like a square near the camera.
-        drifting.set_param_min(Parameter::SCALE, 0.5);
-        drifting.set_param_max(Parameter::SCALE, 1.2);
-        drifting.set_turbulence_enabled(true);
-        drifting.set_turbulence_noise_strength(0.35);
-        let mut crystals = Shower::new(FLAKES, &drifting, 23);
+        // wandering a little; small and smaller: none looks like a square
+        // near the camera.
+        let mut crystals = Shower::new(
+            FLAKES,
+            Manner {
+                falls: SNOW_FALLS,
+                speeds: (0.75, 1.3),
+                sizes: (0.5, 1.2),
+                wanders: 0.45,
+                streak: false,
+                splashes: 0,
+            },
+            &shader,
+            23,
+        );
         crystals
             .node
             .set_draw_pass_mesh(0, &array_mesh(&weather::speck(0.05, rgb(0xf4f6f8))));
@@ -273,6 +334,8 @@ impl Falling {
             shelter,
             sheltering: None,
             own: false,
+            eye: None,
+            passing: Vec3::ZERO,
         }
     }
 
@@ -336,9 +399,21 @@ impl Falling {
         // The drops and the flakes of their own.
         let (rain, snow) = if self.own { (rain, snow) } else { (0.0, 0.0) };
         let still = now.dt <= 0.0;
+        // How fast the camera goes by: a drop is a streak along the way
+        // it comes at it. A photo's drops keep theirs.
+        if !still {
+            let moved = now.eye - self.eye.unwrap_or(now.eye);
+            self.passing = weather::passing(self.passing, moved, now.frame_s);
+        }
+        self.eye = Some(now.eye);
         let ahead = Vec3::new(now.ahead.x, 0.0, now.ahead.z).normalize_or_zero() * AHEAD_M;
-        self.drops.fall(rain, now.eye + ahead, still);
-        self.crystals.fall(snow, now.eye + ahead, still);
+        self.drops.fall(rain, now.eye + ahead, now.wind, still);
+        self.crystals.fall(snow, now.eye + ahead, now.wind, still);
+        if rain > 0.0 {
+            self.drops
+                .told
+                .set_shader_parameter("passing", &vector(self.passing).to_variant());
+        }
         if rain > 0.0 || snow > 0.0 {
             let at = weather::shelter_at(now.eye);
             if self.sheltering != Some(at) {

@@ -73,10 +73,9 @@ pub struct Light {
     environment: Gd<Environment>,
     /// The sky: every pixel of it painted by `shaders/sky.gdshader`, from
     /// what it was last told (`painted`: the paint and what it is
-    /// brought down by), with the sun's disc or not.
+    /// brought down by).
     backdrop: Gd<ShaderMaterial>,
     painted: Option<(SkyPaint, f32)>,
-    sun_disc: bool,
     exposure: Gd<CameraAttributesPractical>,
     /// The sun draws shafts through the haze (the video settings).
     shafts: bool,
@@ -111,8 +110,7 @@ const HAZE_FLASH: f32 = 1.6;
 const TUNNEL_SHUTS: f32 = 0.92;
 
 impl Light {
-    /// `sun_disc`: the sun's disc is drawn in the sky.
-    pub fn new(sun_disc: bool) -> Self {
+    pub fn new() -> Self {
         let mut sun = DirectionalLight3D::new_alloc();
         sun.set_shadow(true);
         sun.set_shadow_mode(ShadowMode::PARALLEL_4_SPLITS);
@@ -158,7 +156,6 @@ impl Light {
             environment,
             backdrop,
             painted: None,
-            sun_disc,
             exposure,
             shafts: false,
             bokeh: false,
@@ -353,7 +350,7 @@ impl Light {
         // Painted, not lit: as bright whatever the camera does.
         let dim = painted_dim(daylight);
         let unopened = 1.0 / (opens(daylight) * self.more_light);
-        self.paint(daylight.painted(self.sun_disc, above_m), dim, unopened);
+        self.paint(daylight.painted(above_m), dim, unopened);
         self.environment.set_fog_depth_begin(haze.0);
         self.environment.set_fog_depth_end(haze.1);
         self.horizon = daylight.horizon;

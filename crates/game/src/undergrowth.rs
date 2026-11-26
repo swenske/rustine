@@ -32,7 +32,7 @@ pub const LARGE_M: f32 = 90.0;
 const SPOT_M: f32 = 3.0;
 /// How much a flower's head or a fern's tip nods in the wind, of what
 /// the top of the tallest tree sways (`geometry::FlatMesh::sways_by`).
-const NODS: f32 = 0.12;
+const NODS: f32 = 0.042;
 
 /// What lies and grows by the road: the large things (boulders, fallen
 /// trunks, stumps), and the small ones (flowers, ferns, mushrooms).

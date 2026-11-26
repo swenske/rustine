@@ -162,7 +162,7 @@ pub fn trees_mesh_in(look: Look) -> FlatMesh {
         let tall = if pine_tree { 9.2 } else { 7.2 } * size;
         if pine_tree {
             // Pine: a trunk and stacked cones.
-            m.beam(base, base + Vec3::Y * 2.0 * size, 0.5 * size, trunk);
+            m.stem(base, base + Vec3::Y * 2.0 * size, 0.5 * size, 2, trunk);
             for (k, (radius, height, lift)) in [(3.2, 5.0, 1.6), (2.5, 4.2, 3.8), (1.7, 3.4, 5.8)]
                 .into_iter()
                 .enumerate()
@@ -181,7 +181,7 @@ pub fn trees_mesh_in(look: Look) -> FlatMesh {
             // Round tree: a trunk and one or two lumps of leaves.
             let color =
                 leaves[(hash(tries, 6, SEED) * leaves.len() as f32) as usize % leaves.len()];
-            m.beam(base, base + Vec3::Y * 3.0 * size, 0.6 * size, trunk);
+            m.stem(base, base + Vec3::Y * 3.0 * size, 0.6 * size, 3, trunk);
             m.icosahedron(
                 base + Vec3::Y * 4.6 * size,
                 Vec3::new(3.0, 2.6, 3.0) * size,

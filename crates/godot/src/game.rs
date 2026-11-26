@@ -463,6 +463,30 @@ impl INode3D for RustineGame {
             viewport.set_debug_draw(godot::classes::viewport::DebugDraw::MOTION_VECTORS);
         }
         self.shots = Shots::of(&self.args);
+        // What `--measure` says its frames were measured on.
+        let size = self
+            .base()
+            .get_window()
+            .map(|window| window.get_size())
+            .unwrap_or_default();
+        let options: Vec<String> = std::env::args().skip(1).collect();
+        let about = format!(
+            "{}, {}x{}, {}{:?} at {:.0} %, {}",
+            self.gpu,
+            size.x,
+            size.y,
+            if self.args.low || self.config.low_graphics {
+                "light mode, "
+            } else {
+                ""
+            },
+            picture.anti_aliasing,
+            picture.render_scale * 100.0,
+            options.join(" "),
+        );
+        if let Some(shots) = &mut self.shots {
+            shots.about(about);
+        }
 
         let mut materials = Materials::new();
         materials.windy = picture.wind && !self.args.calm;
@@ -509,7 +533,7 @@ impl INode3D for RustineGame {
             self.config.ambiance.start_hour,
             self.season(),
         );
-        let mut light = Light::new(self.args.sun_disc);
+        let mut light = Light::new();
         light.picture(&picture);
         let _ = picture;
         self.base_mut().add_child(&light.sun);
@@ -1567,16 +1591,20 @@ impl INode3D for RustineGame {
         let sheltered = route
             .as_ref()
             .is_some_and(|route| on_road && rustine_game::tunnel::under(route, eye));
+        // What falls, harder and less by turns.
+        let (rains, snows) = self.weather.falls();
         if let Some(falling) = &mut self.falling {
             falling.frame(&crate::falling::Now {
                 eye,
                 ahead: target - eye,
-                rain: conditions.rain,
-                snow: conditions.snow,
+                rain: rains,
+                snow: snows,
                 sheltered,
+                wind: blows,
                 dim,
                 seconds: self.world_seconds,
                 dt: world_dt,
+                frame_s: delta as f32,
             });
         }
         // In a storm, now and then a flash over everything and its bolt far
@@ -1614,7 +1642,7 @@ impl INode3D for RustineGame {
                 pedalling: self.session.cadence_rpm > 1.0 && self.session.power_w > 5.0,
                 cadence_rpm: self.session.cadence_rpm,
                 surface: self.session.surface,
-                rain: conditions.rain,
+                rain: rains,
                 sheltered: self.tunnel_dark,
                 struck,
                 cue: self.workout.as_mut().and_then(Session::take_cue),
@@ -1675,7 +1703,7 @@ impl INode3D for RustineGame {
                 rainbow: self.weather.rainbow() * rustine_game::rainbow::seen(daylight.sun),
                 shooting_star,
                 lightning: self.since_flash_s == 0.0,
-                snow: !sheltered && weather::falling(conditions.snow) > 0,
+                snow: !sheltered && weather::falling(snows) > 0,
                 night: daylight.night,
             };
             for souvenir in self.souvenirs.frame(&seen, world_dt) {

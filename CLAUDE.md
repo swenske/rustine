@@ -1177,8 +1177,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `Daylight::sky_from` is what crates/godot's `shaders/sky.gdshader`
   does, a change to one is a change to both, tested), told again only
   when they show another picture (`SkyPaint::changed`), as what reflects
-  the sky, the water, is made again from it each time; `--sun-disc`
-  draws the sun's disc, which the game does not have; on a clear night a shooting star now and then, low in
+  the sky, the water, is made again from it each time; the sun has its
+  disc, as much of it as the weather lets through (`Daylight::sun_shown`);
+  on a clear night a shooting star now and then, low in
   the sky the camera looks at (`meteors.rs`). A ride's `Look` (its season, and in winter whether snow
   lies) is decided before its world is built: the leaves, the fields and
   the snow are colours of the world's meshes. In autumn a quarter of the
@@ -1206,7 +1207,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   then over a minute (the rest holds a quarter to half an hour; a shower
   falls five minutes at most from its first drops to its last, thinning
   out over its last minute and a half: fewer of its layers of streaks
-  shown, `weather::falling`), held by the settings or `--weather`; it dims the
+  shown, `weather::falling`; while it rains or snows, held or not, it
+  falls harder and less by turns, a lull every couple of minutes, never
+  under half of it, `weather::squall`, `Weather::falls`: what is seen
+  and heard to fall, the ground soaking and the air cooling as the
+  weather has it), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
   shows the rain around the camera (in winter, snow: `crates/godot`'s
   `falling.rs`; in the full picture drops and flakes of their own,
@@ -1217,6 +1222,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   between two steps; a drop splashes where it lands; it rains harder or
   less without starting again, and from nothing the air is filled at
   once, as in a photo's held weather; the same drops at every run;
+  moved by `shaders/falling.gdshader`, which keeps them in a box that
+  goes with the camera, one left behind coming back in ahead, so that
+  the air is as full of them at 60 km/h as standing still (drops that
+  started above the camera a second and a half before it got there were
+  left behind); the wind takes them along, `weather::carried`, a flake
+  nearly as much along as down, and a drop is a streak along the way it
+  comes at the camera, aslant for a rider who goes fast,
+  `weather::passing`;
   else, the lighter way, layers of streaks in a box around the camera),
   all blended,
   through `daylight.rs`. The ground soaks under the rain and dries after
@@ -1236,11 +1249,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   ferns sway in it: each of their corners says how far
   (`geometry::FlatMesh::sways`, in its colour's fourth number as a
   road's shine is: none at a tree's foot, most at its top, a tall tree
-  more than a short one; `sways_by` for a flower, which nods more than
-  its height says), they are kept in squares of their own
+  more than a short one, a tenth of its height or so in a storm;
+  `sways_by` for a flower, which nods more than its height says; near
+  the road, `SUPPLE_M`, a trunk is in pieces, `FlatMesh::stem`, and bows
+  from its foot to its crown rather than leaning as one stick), they are
+  kept in squares of their own
   (`World::swaying`: the trees and the small undergrowth) and drawn with
   crates/godot's `shaders/swaying.gdshader`: a gust goes down the wind,
-  long against a crown, on Godot's own clock, so that Godot knows where
+  long against a crown, a tree swinging a little across the wind too,
+  on Godot's own clock, so that Godot knows where
   each corner was a frame before and what smooths the picture over the
   frames follows the leaves (the hidden `--motion-vectors` of a debug
   build draws that); they hold their lean while the world stands still;
@@ -1789,7 +1806,10 @@ frame of them took (the main thread, the processor to tell the graphics
 card what to draw, the card to draw it) and drew (its draw calls and
 triangles): how two builds, or two graphics cards, are compared
 (`--still-life` leaves out all that lives and drives, to tell what it
-costs). It runs on
+costs; `--measure FILE` adds that to a file, a line a run with the
+graphics card, the picture and the options, as the log keeps only the
+last two runs; Godot's own `--gpu-index N` draws a run on another card
+without touching the settings). It runs on
 Mesa's software renderer (lavapipe) under Xvfb, slowly. A picture does
 not show what flickers: `--screenshots 8` saves eight frames in a row,
 and with the rider still (`--demo-power=-100`) what differs between

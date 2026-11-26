@@ -22,8 +22,9 @@ use crate::mesh::{Materials, glow_at, glowing, instance};
 const SQUARE_REACH_M: f32 = rustine_game::route::TILE_M * 0.71 + 60.0;
 /// How much the reach may change before the squares are told again.
 const RETOLD: f32 = 0.05;
-/// How far what sways may lean out of where it stands, metres.
-const SWAYS_M: f32 = 1.5;
+/// How far what sways may lean out of where it stands, metres (the
+/// tallest tree's top in a storm, `shaders/swaying.gdshader`).
+const SWAYS_M: f32 = 3.0;
 
 /// The world being ridden, and what in it changes with the hour and the
 /// weather.

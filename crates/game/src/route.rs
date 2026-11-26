@@ -55,6 +55,11 @@ pub const TILE_M: f32 = 320.0;
 pub const NEAR_M: f32 = 420.0;
 /// Trees get their full shape this close to the road.
 pub const TREES_NEAR_M: f32 = 140.0;
+/// How near the road a tree's trunk is in pieces, which bend in the wind
+/// (further off it leans as one stick, which nobody tells apart), metres;
+/// and how long a piece is.
+const SUPPLE_M: f32 = 70.0;
+const TRUNK_PIECE_M: f32 = 1.6;
 
 /// The haze over a route, metres: clear up to the first, gone into the
 /// sky's colour at the second.
@@ -5826,18 +5831,29 @@ fn leafless(
     n: u32,
     bark: [f32; 4],
     twigs: bool,
+    pieces: u32,
 ) {
     use std::f32::consts::TAU;
     let trunk = height * 0.03 + 0.2;
     let fork = base + Vec3::Y * height * (0.4 + 0.12 * chance(n, 11));
-    m.limb(
-        base,
-        fork + Vec3::Y * height * 0.08,
-        trunk,
-        trunk * 0.6,
-        0.0,
-        bark,
-    );
+    // Its trunk, in so many pieces: it bends in the wind.
+    let top = fork + Vec3::Y * height * 0.08;
+    let pieces = pieces.max(1);
+    for piece in 0..pieces {
+        let (low, high) = (
+            piece as f32 / pieces as f32,
+            (piece + 1) as f32 / pieces as f32,
+        );
+        let thick = |along: f32| trunk * (1.0 - 0.4 * along);
+        m.limb(
+            base.lerp(top, low),
+            base.lerp(top, high),
+            thick(low),
+            thick(high),
+            0.0,
+            bark,
+        );
+    }
     let turn = chance(n, 12) * TAU;
     const BRANCHES: u32 = 5;
     for b in 0..BRANCHES {
@@ -6166,6 +6182,15 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
         swaying.push((m.corner_count(), base.y, height));
         let close = near.within(x, z, TREES_NEAR_M);
+        // Near the road a trunk is in pieces, and bends in the wind.
+        let supple = near.within(x, z, SUPPLE_M);
+        let pieces = |from: Vec3, to: Vec3| {
+            if supple {
+                ((from.distance(to) / TRUNK_PIECE_M).ceil() as u32).clamp(2, 5)
+            } else {
+                1
+            }
+        };
         let turn = chance(n, 3) * 3.0;
         if species == Species::DatePalm {
             palm(&mut m, base, height, n, close);
@@ -6177,12 +6202,8 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
             let color = white(rgb(needles.color));
             let radius = (height * needles.of_height).clamp(needles.least, needles.most);
             if close {
-                m.beam(
-                    base,
-                    base + Vec3::Y * height * 0.25,
-                    height * 0.035 + 0.15,
-                    trunk,
-                );
+                let top = base + Vec3::Y * height * 0.25;
+                m.stem(base, top, height * 0.035 + 0.15, pieces(base, top), trunk);
                 for (k, &(r, h, lift)) in needles.tiers.iter().enumerate() {
                     m.cone(
                         base + Vec3::Y * height * lift,
@@ -6218,10 +6239,16 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 match pine.upper {
                     Some(upper) => {
                         let middle = base.lerp(crown, 0.45);
-                        m.beam(base, middle, thick, trunk);
-                        m.beam(middle, crown, thick * 0.8, rgb(upper));
+                        m.stem(base, middle, thick, pieces(base, middle), trunk);
+                        m.stem(
+                            middle,
+                            crown,
+                            thick * 0.8,
+                            pieces(middle, crown),
+                            rgb(upper),
+                        );
                     }
-                    None => m.beam(base, crown, thick, trunk),
+                    None => m.stem(base, crown, thick, pieces(base, crown), trunk),
                 }
                 m.icosahedron(
                     crown,
@@ -6258,12 +6285,8 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
             Tree::CONIFER => {
                 let radius = (height * 0.2).clamp(1.6, 4.5);
                 if close {
-                    m.beam(
-                        base,
-                        base + Vec3::Y * height * 0.25,
-                        height * 0.035 + 0.15,
-                        trunk,
-                    );
+                    let top = base + Vec3::Y * height * 0.25;
+                    m.stem(base, top, height * 0.035 + 0.15, pieces(base, top), trunk);
                     for (k, (r, h, lift)) in
                         [(1.0, 0.5, 0.18), (0.75, 0.45, 0.42), (0.5, 0.4, 0.62)]
                             .into_iter()
@@ -6295,7 +6318,13 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 let crown = base + Vec3::Y * (height - radius * 0.3);
                 let color = brighten(umbrella, 0.9 + chance(n, 4) * 0.2);
                 if close {
-                    m.beam(base, crown, height * 0.03 + 0.18, trunk);
+                    m.stem(
+                        base,
+                        crown,
+                        height * 0.03 + 0.18,
+                        pieces(base, crown),
+                        trunk,
+                    );
                     m.icosahedron(
                         crown,
                         Vec3::new(radius, radius * 0.42, radius),
@@ -6318,7 +6347,7 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 let color = brighten(olive, 0.9 + chance(n, 4) * 0.2);
                 let crown = base + Vec3::Y * height * 0.62;
                 if close {
-                    m.beam(base, crown, 0.32, trunk);
+                    m.stem(base, crown, 0.32, pieces(base, crown), trunk);
                 }
                 lump(
                     &mut m,
@@ -6376,7 +6405,8 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 };
                 if without && near.within(x, z, BRANCHES_M) {
                     let twigs = near.within(x, z, TWIGS_M);
-                    leafless(&mut m, base, height, radius, n, bark, twigs);
+                    let pieces = if supple { 3 } else { 1 };
+                    leafless(&mut m, base, height, radius, n, bark, twigs, pieces);
                     continue;
                 }
                 let crown = base + Vec3::Y * (height - radius * shape.under);
@@ -6384,10 +6414,16 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                     if species == Species::CorkOak {
                         // Its foot stripped of its cork, red.
                         let stripped = base + Vec3::Y * 1.8;
-                        m.beam(base, stripped, height * 0.03 + 0.24, rgb(0x8e3b23));
-                        m.beam(stripped, crown, height * 0.03 + 0.2, trunk);
+                        m.stem(base, stripped, height * 0.03 + 0.24, 1, rgb(0x8e3b23));
+                        m.stem(
+                            stripped,
+                            crown,
+                            height * 0.03 + 0.2,
+                            pieces(stripped, crown),
+                            trunk,
+                        );
                     } else {
-                        m.beam(base, crown, height * 0.03 + 0.2, trunk);
+                        m.stem(base, crown, height * 0.03 + 0.2, pieces(base, crown), trunk);
                     }
                     m.icosahedron(
                         crown,

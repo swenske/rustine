@@ -62,6 +62,12 @@ pub struct Args {
     /// Seconds to wait before the screenshot.
     #[arg(long, default_value_t = 8.0)]
     pub screenshot_after: f32,
+    /// With --screenshot: what the frames before it took (as its log
+    /// says) is added to this file too, a line a run, with the graphics
+    /// card, the picture and the options: several runs told apart once
+    /// they are all over, when the log has only the last two.
+    #[arg(long, hide = true)]
+    pub measure: Option<PathBuf>,
     /// Save this many frames in a row rather than one, as FILE-000.png,
     /// FILE-001.png and so on: in a scene that stands still, what changes
     /// from a frame to the next is what flickers.
@@ -151,10 +157,6 @@ pub struct Args {
     /// cars): against a run with them, what they cost a frame.
     #[arg(long, hide = true)]
     pub still_life: bool,
-    /// The sun's disc is drawn in the sky: to see what it would look
-    /// like (the game has the sun's light and its glow, not its disc).
-    #[arg(long, hide = true)]
-    pub sun_disc: bool,
     /// The rain and the snow as drops and flakes of their own even where
     /// a processor draws the picture, or in the light mode: to look at
     /// them without a graphics card.

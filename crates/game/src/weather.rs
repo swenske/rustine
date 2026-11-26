@@ -4,7 +4,8 @@
 //! (every fifteen to thirty minutes of riding), going from one to the
 //! next over a minute; the settings can hold it to one. A shower is
 //! shorter: five minutes at most from its first drops to its last, the
-//! rain thinning out over its last minute and a half; when the sun comes
+//! rain thinning out over its last minute and a half; while it rains or
+//! snows, it falls harder and less by turns ([`squall`]); when the sun comes
 //! out after it, a rainbow stands opposite the sun for a while
 //! ([`Weather::rainbow`], `rainbow.rs`). Elsewhere (the menus) it is
 //! fine. Where a route says what the weather is like there month by month
@@ -370,6 +371,9 @@ pub struct Weather {
     /// How wet the ground is, 0 to 1: it soaks under the rain and dries
     /// once the rain is over, sooner in the sun. A road shines for it.
     pub soaked: f32,
+    /// Seconds the rain or the snow has been falling: it falls harder
+    /// and less by turns ([`squall`]).
+    pub fallen_s: f32,
 }
 
 /// How long a hard rain takes to soak the ground, seconds, and how long
@@ -396,6 +400,7 @@ impl Weather {
             cleared_s: None,
             // It rains: it has been raining.
             soaked: if kind == Kind::Rain { 1.0 } else { 0.0 },
+            fallen_s: 0.0,
         }
     }
 
@@ -429,6 +434,7 @@ impl Weather {
                         ..Self::of(kind, self.roll)
                     };
                 }
+                self.fall_on(dt);
             }
             None => self.tick(dt),
         }
@@ -479,6 +485,25 @@ impl Weather {
             let dries_s = DRIES_S * (1.0 - 0.5 * self.conditions.sun);
             (self.soaked - dt / dries_s).max(0.0)
         };
+        self.fall_on(dt);
+    }
+
+    /// `dt` seconds more of what falls, while something does.
+    fn fall_on(&mut self, dt: f32) {
+        self.fallen_s = if self.conditions.rain > 0.04 || self.conditions.snow > 0.04 {
+            self.fallen_s + dt
+        } else {
+            0.0
+        };
+    }
+
+    /// How hard it rains and snows now, 0 to 1: as hard as the weather
+    /// has it (`conditions`), less by turns ([`squall`]). What is seen
+    /// and heard to fall; the ground soaks, and the air cools, as the
+    /// weather has it.
+    pub fn falls(&self) -> (f32, f32) {
+        let now = squall(self.fallen_s);
+        (self.conditions.rain * now, self.conditions.snow * now)
     }
 
     /// How much of a rainbow there is, 0 to 1, as far as the weather goes
@@ -498,6 +523,17 @@ impl Weather {
         }
     }
 }
+
+/// How much of a rain or a snow falls `s` seconds after it began: all of
+/// it at first, then less and more by turns, a lull every couple of
+/// minutes, no two alike; never under `1 - LULLS` of it.
+pub fn squall(s: f32) -> f32 {
+    let wave = |period_s: f32| 0.5 - 0.5 * (s * std::f32::consts::TAU / period_s).cos();
+    1.0 - LULLS * wave(140.0) * (0.55 + 0.45 * wave(53.0))
+}
+
+/// How much of it a lull takes away at most.
+const LULLS: f32 = 0.45;
 
 /// How often a rain is a storm, and how long apart its strikes are at
 /// most, seconds, as hard as it rains.
@@ -656,12 +692,41 @@ pub const DROPS: Fall = Fall {
 
 /// Flakes, slow, start all around the camera: the air is full of them.
 pub const FLAKES: Fall = Fall {
-    most: 3000,
+    most: 6000,
     falls_s: 4.0,
-    half_wide_m: 22.0,
+    half_wide_m: 20.0,
     above_m: 3.0,
     half_high_m: 5.0,
 };
+
+/// How fast the wind takes along what falls, m/s, when it blows as hard
+/// as it ever does on a fine day or in the rain (1).
+const CARRIES_MPS: f32 = 3.0;
+
+/// How a drop or a flake falls in the `wind` (which way it blows on the
+/// ground, east and south, as long as it is strong), m/s: down at
+/// `falls`, and along with the wind; a flake, slow, nearly as much along
+/// as down.
+pub fn carried(wind: Vec2, falls: f32) -> Vec3 {
+    Vec3::new(wind.x * CARRIES_MPS, -falls, wind.y * CARRIES_MPS)
+}
+
+/// A camera that moves further than this in a frame was put elsewhere
+/// (another view, another place), metres; and the fastest it goes by,
+/// m/s.
+const LEAP_M: f32 = 15.0;
+const FASTEST_MPS: f32 = 35.0;
+
+/// How fast the camera goes by, m/s: it went at `before` and has `moved`
+/// so far in the `dt` seconds of a frame; smoothed over a quarter of a
+/// second, as a frame's own length jitters. A leap is no speed.
+pub fn passing(before: Vec3, moved: Vec3, dt: f32) -> Vec3 {
+    if dt <= 0.0 || moved.length() > LEAP_M {
+        return before;
+    }
+    let now = (moved / dt).clamp_length_max(FASTEST_MPS);
+    before.lerp(now, 1.0 - (-dt / 0.25).exp())
+}
 
 /// A drop of rain, around the origin: a streak along +Y, which what draws
 /// it turns the way it falls.
@@ -912,6 +977,85 @@ mod tests {
         // A drop is a streak of two crossed strips, a flake a square.
         assert_eq!(drop().triangle_count(), 8);
         assert_eq!(speck(0.04, rgb(0xffffff)).triangle_count(), 4);
+    }
+
+    #[test]
+    fn what_falls_goes_with_the_wind_and_comes_at_a_rider_who_goes_fast() {
+        // Without wind, straight down; in a wind, along with it: a drop
+        // a little aslant, a flake nearly as much along as down.
+        assert_eq!(carried(Vec2::ZERO, RAIN_FALLS), Vec3::NEG_Y * RAIN_FALLS);
+        let wind = Vec2::new(0.6, -0.45);
+        let (drop, flake) = (carried(wind, RAIN_FALLS), carried(wind, SNOW_FALLS));
+        assert!(drop.x > 0.0 && drop.z < 0.0 && drop.y == -RAIN_FALLS);
+        let aslant = |v: Vec3| Vec2::new(v.x, v.z).length() / -v.y;
+        assert!(aslant(drop) > 0.15 && aslant(drop) < 0.4, "{drop}");
+        assert!(aslant(flake) > 1.0, "{flake}");
+
+        // The camera's speed is found from where it was, in a second or
+        // so, whatever the frames' length, and held while nothing moves.
+        let riding = Vec3::new(12.0, -1.0, 9.0);
+        for frame in [1.0 / 120.0, 1.0 / 30.0, 0.1] {
+            let mut speed = Vec3::ZERO;
+            for _ in 0..(1.5 / frame) as usize {
+                speed = passing(speed, riding * frame, frame);
+            }
+            assert!(speed.distance(riding) < 0.1, "{frame}: {speed}");
+            assert_eq!(passing(speed, Vec3::ZERO, 0.0), speed);
+            // Another view, another place: no speed in that.
+            assert_eq!(passing(speed, Vec3::X * 40.0, frame), speed);
+        }
+        // Never faster than a descent.
+        let mut speed = Vec3::ZERO;
+        for _ in 0..200 {
+            speed = passing(speed, Vec3::X * 10.0, 0.1);
+        }
+        assert!(speed.length() <= FASTEST_MPS + 1e-3);
+    }
+
+    #[test]
+    fn it_rains_and_snows_harder_and_less_by_turns() {
+        // All of it at first (a picture taken as a ride starts shows the
+        // weather asked for), then lulls, never under half of it.
+        assert_eq!(squall(0.0), 1.0);
+        assert!((0..15).all(|s| squall(s as f32) > 0.95));
+        let over: Vec<f32> = (0..1200).map(|s| squall(s as f32)).collect();
+        let least = over.iter().copied().fold(1.0f32, f32::min);
+        assert!((0.55..0.62).contains(&least), "{least}");
+        assert!(over.iter().all(|now| *now <= 1.0));
+        // Slowly: nothing a rider sees jump.
+        assert!(over.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.03));
+        // No two lulls alike.
+        let lull = |from: usize| {
+            over[from..from + 140]
+                .iter()
+                .copied()
+                .fold(1.0f32, f32::min)
+        };
+        assert!((lull(0) - lull(140)).abs() > 0.02);
+
+        // A weather that is held falls by turns too; what the weather
+        // says of it (the wet ground, the cold) stays as it is.
+        let mut held = Weather::of(Kind::Fine, 7);
+        held.ride_on(Some(Kind::Snow), 0.0);
+        assert_eq!(held.falls(), (0.0, 1.0));
+        let mut least = 1.0f32;
+        for _ in 0..300 {
+            held.ride_on(Some(Kind::Snow), 1.0);
+            least = least.min(held.falls().1);
+            assert_eq!(held.conditions.snow, 1.0);
+        }
+        assert!(least < 0.7, "{least}");
+        // Nothing falls: nothing to count; the next shower starts whole.
+        held.ride_on(Some(Kind::Fine), 1.0);
+        assert_eq!((held.fallen_s, held.falls()), (0.0, (0.0, 0.0)));
+        // A shower that turns up by itself does the same.
+        let mut shower = Weather::of(Kind::Rain, 3);
+        for _ in 0..80 {
+            shower.tick(1.0);
+        }
+        if shower.kind == Kind::Rain && shower.turning.is_none() {
+            assert!(shower.falls().0 < shower.conditions.rain);
+        }
     }
 
     #[test]
