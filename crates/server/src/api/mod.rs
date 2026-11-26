@@ -138,6 +138,7 @@ pub fn router() -> Router<AppState> {
             get(achievements::mine).put(achievements::choose),
         )
         .route("/riders/{name}/achievements", get(achievements::rider))
+        .route("/achievements", get(achievements::catalogue))
         .route("/me/fitness/decline", post(fitness::decline))
         .route(
             "/me/avatar",

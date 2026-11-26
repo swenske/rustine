@@ -8,7 +8,9 @@
 //! `{{>nav}}` and `{{>footer}}` are the parts every page shares;
 //! `{{languages}}` are the links to the page in the other languages and
 //! `{{alternates}}` the same for search engines; `{{admin_hidden}}` hides
-//! what only an administrator logged in sees; `{{together}}` is what all
+//! what only an administrator logged in sees, `{{member_hidden}}` what
+//! only a member logged in does and `{{guest_hidden}}` what they no
+//! longer need; `{{together}}` is what all
 //! the members rode, on the home page (`web.rs`). The scripts of the pages
 //! get the `js` texts from `/texts-<lang>.js`.
 
@@ -60,6 +62,11 @@ pub struct Page<'a> {
     pub site: Option<&'a str>,
     pub nav: &'a str,
     pub footer: &'a str,
+    /// Its reader is a member, logged in: the way around the site shows
+    /// them their profile (`{{member_hidden}}`, nothing then, else
+    /// ` hidden`) and no longer how to ask for an account
+    /// (`{{guest_hidden}}`, the other way round).
+    pub member: bool,
     /// Its reader is an administrator, logged in: the way around the site
     /// shows them theirs (`{{admin_hidden}}`, nothing then, else ` hidden`).
     pub admin: bool,
@@ -92,7 +99,9 @@ fn expand(template: &str, page: &Page<'_>, parts: bool) -> String {
             "languages" => out.push_str(&languages(page)),
             "alternates" => out.push_str(&alternates(page)),
             "admin_hidden" if !page.admin => out.push_str(" hidden"),
-            "admin_hidden" => {}
+            "member_hidden" if !page.member => out.push_str(" hidden"),
+            "guest_hidden" if page.member => out.push_str(" hidden"),
+            "admin_hidden" | "member_hidden" | "guest_hidden" => {}
             "together" => out.push_str(page.together),
             ">nav" if parts => out.push_str(&expand(page.nav, page, false)),
             ">footer" if parts => out.push_str(&expand(page.footer, page, false)),
@@ -201,6 +210,7 @@ mod tests {
             site: Some("https://rustine.example.org"),
             nav: r#"<nav><a href="{{base}}/compte">{{nav.account}}</a> {{languages}}</nav>"#,
             footer: "<footer>{{footer.privacy}}</footer>",
+            member: false,
             admin: false,
             together: "",
         }
@@ -221,6 +231,8 @@ mod tests {
             "languages",
             "alternates",
             "admin_hidden",
+            "member_hidden",
+            "guest_hidden",
             "together",
             ">nav",
             ">footer",
@@ -266,6 +278,8 @@ mod tests {
             "js.account.device.",
             "js.admin.device.",
             "js.admin.scope.",
+            "js.achievement.",
+            "js.profile.source.",
         ];
         for (key, _) in CATALOGUE.entries(Lang::Fr, "") {
             let used = if let Some(page_key) = key.strip_prefix("web.") {
@@ -284,6 +298,51 @@ mod tests {
                     || key.starts_with("together.")
             };
             assert!(used, "{key} is not used");
+        }
+    }
+
+    /// The profile's page words what riders achieve itself, in the game's
+    /// own words (`crates/game/locales`, `[achievements]`): a new one has
+    /// its name, what it takes, and its badge there.
+    #[test]
+    fn every_achievement_has_its_words_and_its_badge_on_the_website() {
+        let page = include_str!("../web/profil.js");
+        for def in rustine_net::achievements::CATALOGUE {
+            let key = def.key.as_str();
+            for words in [
+                format!("js.achievement.{key}"),
+                format!("js.achievement.{key}_takes"),
+            ] {
+                assert!(CATALOGUE.has(&words), "no text {words}");
+            }
+            assert!(
+                page.contains(&format!(" {key}: \"")),
+                "no badge for {key} in profil.js"
+            );
+        }
+        // What a tier words otherwise, and a secret one before it is
+        // reached.
+        for other in [
+            "lurenberg_hour",
+            "explorer_all",
+            "listenbourg_all",
+            "secret",
+            "secret_takes",
+        ] {
+            assert!(CATALOGUE.has(&format!("js.achievement.{other}")), "{other}");
+        }
+        // Nothing there that is no achievement's.
+        let known = |key: &str| {
+            let word = key.trim_start_matches("js.achievement.");
+            let of = |suffix: &str| {
+                let name = word.strip_suffix(suffix).unwrap_or(word);
+                rustine_net::achievements::Key::from_text(name)
+                    != rustine_net::achievements::Key::Unknown
+            };
+            of("") || of("_takes") || of("_hour") || of("_all") || word.starts_with("secret")
+        };
+        for (key, _) in CATALOGUE.entries(Lang::Fr, "js.achievement.") {
+            assert!(known(key), "{key} is no achievement's");
         }
     }
 

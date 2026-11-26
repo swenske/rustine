@@ -1,14 +1,16 @@
 //! A rider's profile as a player and an administrator meet it: names
 //! said when asking for the account, the name others see made of them and
 //! chosen again once a month, where they ride, their page at Strava,
-//! their picture kept without what it says of itself, their card.
+//! their picture kept without what it says of itself, their card; and
+//! their profile's page on the website, with the site's session.
 
 use axum::http::StatusCode;
+use rustine_net::achievements::{Audience, CATALOGUE, Key, Listed, Mine};
 use rustine_net::api::{AdminUser, ErrorCode, Session, UserInfo};
-use rustine_net::social::RiderCard;
+use rustine_net::social::{Circle, RiderCard};
 use serde_json::{Value, json};
 
-use super::flows::{PASSWORD, code, open_server, token_of};
+use super::flows::{PASSWORD, SITE, code, open_server, token_of};
 use crate::testutil::{TestServer, parse};
 
 /// A PNG chunk of `kind` holding `data` (its CRC is not checked).
@@ -203,4 +205,130 @@ async fn a_rider_says_who_they_are_and_members_see_what_they_may() {
         .send("GET", "/riders/lea/avatar", &tom.token, Vec::new())
         .await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
+}
+
+/// The line of a page that holds `id`, as the server rendered it.
+fn nav_link(html: &[u8], id: &str) -> String {
+    String::from_utf8_lossy(html)
+        .lines()
+        .find(|line| line.contains(&format!("id=\"{id}\"")))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+#[tokio::test]
+async fn a_member_finds_their_profile_on_the_website() {
+    let server = open_server();
+    let admin = server.admin().await;
+    server.player(&admin, "lea").await;
+    server.player(&admin, "tom").await;
+
+    // A visitor is shown how to ask for an account, not a profile.
+    let page = server.get("/profil").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(
+        nav_link(&page.body, "nav-profile"),
+        r#"<a href="/profil" id="nav-profile" hidden>Mon profil</a>"#
+    );
+    assert_eq!(
+        nav_link(&page.body, "nav-register"),
+        r#"<a href="/inscription" id="nav-register">Créer un compte</a>"#
+    );
+    // What there is to achieve is for members.
+    let (status, _) = server.call("GET", "/achievements", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Logged in on the site: the way around it shows her profile, on
+    // every page, and no longer how to ask for an account.
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/web/login",
+            &[("origin", SITE)],
+            Some(json!({ "username": "lea", "password": PASSWORD })),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let cookie = answer
+        .header("set-cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let hers = [("cookie", cookie.as_str())];
+    for path in ["/profil", "/", "/de/telecharger"] {
+        let page = server.request("GET", path, &hers, None).await;
+        assert_eq!(page.status, StatusCode::OK, "{path}");
+        assert_eq!(page.header("cache-control"), "private, no-cache", "{path}");
+        let profile = nav_link(&page.body, "nav-profile");
+        assert!(!profile.contains(" hidden"), "{path}: {profile}");
+        let register = nav_link(&page.body, "nav-register");
+        assert!(register.contains(" hidden>"), "{path}: {register}");
+    }
+
+    // The page reads what it shows with the site's session: her card,
+    // her rides, her friends, what she achieved and what there is to.
+    for path in [
+        "/me",
+        "/me/fitness",
+        "/activities?limit=30",
+        "/social",
+        "/social/feed?limit=20",
+        "/social/riders?q=to",
+        "/me/achievements",
+        "/achievements",
+        "/riders/lea",
+    ] {
+        let answer = server
+            .request("GET", &format!("/api/v1{path}"), &hers, None)
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{path}");
+    }
+    let listed = server
+        .request("GET", "/api/v1/achievements", &hers, None)
+        .await;
+    let listed: Vec<Listed> = serde_json::from_slice(&listed.body).unwrap();
+    assert_eq!(listed.len(), CATALOGUE.len());
+    assert_eq!(listed[1].key, Key::Kilometres);
+    assert_eq!(listed[1].tiers, [100.0, 1000.0, 3400.0, 10_000.0]);
+    // No picture yet: her initial stays.
+    let picture = server
+        .request("GET", "/api/v1/riders/lea/avatar", &hers, None)
+        .await;
+    assert_eq!(picture.status, StatusCode::NOT_FOUND);
+
+    // What it changes, only this site's own pages change: who she asks
+    // to follow, who sees what she achieved.
+    let ours = [hers[0], ("origin", SITE)];
+    let elsewhere = [hers[0], ("origin", "https://evil.example")];
+    let audience = json!({ "showcase": [], "audience": "everyone" });
+    for (method, path, body) in [
+        ("PUT", "/api/v1/social/following/tom", None),
+        ("PUT", "/api/v1/me/achievements", Some(audience)),
+    ] {
+        for not_ours in [&hers[..], &elsewhere[..]] {
+            let refused = server.request(method, path, not_ours, body.clone()).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        }
+        let done = server.request(method, path, &ours, body).await;
+        assert_eq!(done.status, StatusCode::OK, "{path}");
+    }
+    let circle = server.request("GET", "/api/v1/social", &hers, None).await;
+    let circle: Circle = serde_json::from_slice(&circle.body).unwrap();
+    assert_eq!(circle.asked.len(), 1);
+    assert_eq!(circle.asked[0].username, "tom");
+    let mine = server
+        .request("GET", "/api/v1/me/achievements", &hers, None)
+        .await;
+    let mine: Mine = serde_json::from_slice(&mine.body).unwrap();
+    assert_eq!(mine.audience, Audience::Everyone);
+
+    // Logged out, the way around the site is a visitor's again.
+    let out = server
+        .request("POST", "/api/v1/web/logout", &ours, None)
+        .await;
+    assert!(out.status.is_success(), "{}", out.status);
+    let page = server.request("GET", "/profil", &hers, None).await;
+    assert!(nav_link(&page.body, "nav-profile").contains(" hidden>"));
 }

@@ -4,7 +4,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use rustine_net::achievements::{Choice, Mine, Shown};
+use rustine_net::achievements::{Choice, Listed, Mine, Shown};
 use rustine_net::api::ErrorCode;
 
 use crate::achievements;
@@ -12,6 +12,12 @@ use crate::db;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::Auth;
 use crate::state::AppState;
+
+/// What there is to achieve, for a member's page that words it itself
+/// (the website's profile): keys and numbers, no words.
+pub async fn catalogue(_auth: Auth) -> Json<Vec<Listed>> {
+    Json(rustine_net::achievements::listed())
+}
 
 /// A rider's own, measured now.
 pub async fn mine(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Mine>> {

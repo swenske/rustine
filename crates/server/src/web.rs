@@ -60,15 +60,16 @@ pub async fn site(
             i18n::texts_script(lang).into_bytes(),
         );
     }
-    // Who reads it, when they are logged in on this site: an administrator
-    // finds their page in the way around it.
+    // Who reads it, when they are logged in on this site: a member finds
+    // their profile in the way around it, an administrator their page.
     let session = cookie(&headers, state.session_cookie());
-    let admin = session.is_some_and(|token| {
+    let reader = session.and_then(|token| {
         crate::db::session_user(&state.db(), &crate::auth::token_hash(token))
             .ok()
             .flatten()
-            .is_some_and(|user| user.is_admin)
     });
+    let member = reader.is_some();
+    let admin = reader.is_some_and(|user| user.is_admin);
     let name = site_file(path);
     // The home page says what all the members rode.
     let together = match name.as_deref() {
@@ -82,6 +83,7 @@ pub async fn site(
         named,
         site: state.settings().public_url.clone(),
         web_dir: state.settings().web_dir.clone(),
+        member,
         admin,
         personal: session.is_some(),
         together,
@@ -180,6 +182,8 @@ struct View {
     named: Option<Lang>,
     site: Option<String>,
     web_dir: Option<std::path::PathBuf>,
+    /// Its reader is a member, logged in.
+    member: bool,
     /// Its reader is an administrator.
     admin: bool,
     /// The page is rendered for whoever holds a session: no cache shares it.
@@ -219,6 +223,7 @@ impl View {
                 site: self.site.as_deref(),
                 nav: &nav,
                 footer: &footer,
+                member: self.member,
                 admin: self.admin,
                 together: if status == StatusCode::OK {
                     &self.together

@@ -1002,6 +1002,243 @@ div.note p:last-child {
   margin-bottom: 0;
 }
 
+/* The account's connected services: a note keeps the width of the lines
+   around it. */
+#services .note {
+  max-width: 640px;
+}
+
+/* A member's profile (profil.html): their card across the top, then
+   their rides, their friends and what they achieved, a section at a
+   time. */
+.layout > .rider {
+  grid-column: 1 / -1;
+}
+
+.rider {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  align-items: center;
+  margin: 0 0 22px;
+  padding: 18px 20px;
+  background: var(--panel);
+  border-radius: 14px;
+}
+
+.rider .said {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.rider .said p {
+  margin: 0 0 2px;
+}
+
+.rider .who {
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+
+.rider .who strong {
+  font-weight: 500;
+}
+
+.rider .hint {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+/* A rider's picture, round: their initial on a colour of their own
+   before it comes, or without one. */
+.portrait {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 8px;
+  overflow: hidden;
+  background: var(--muted);
+  border-radius: 50%;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.portrait.large {
+  width: 84px;
+  height: 84px;
+  margin: 0;
+  font-size: 36px;
+}
+
+.portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.portrait.tint-0 {
+  background: #e76f51;
+}
+
+.portrait.tint-1 {
+  background: #2a9d8f;
+}
+
+.portrait.tint-2 {
+  background: #3d6fa8;
+}
+
+.portrait.tint-3 {
+  background: #8a6cc0;
+}
+
+.portrait.tint-4 {
+  background: #c98a2b;
+}
+
+.portrait.tint-5 {
+  background: #5b7a4a;
+}
+
+/* What a member achieved: a badge each, a hexagon like the sun of the
+   posters, in the colour of what it is about once reached, grey before. */
+.badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badges li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 12px;
+}
+
+.badges .said {
+  min-width: 0;
+}
+
+.badges p {
+  margin: 0 0 3px;
+}
+
+.badges .who {
+  font-weight: 500;
+}
+
+.badges li:not(.reached) .who {
+  color: var(--muted);
+}
+
+.badges .tier {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.badges .actions {
+  margin: 6px 0 0;
+}
+
+.badges .actions .button {
+  padding: 4px 11px;
+  font-size: 14px;
+}
+
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 59px;
+  height: 66px;
+  background: #3d6fa8;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  color: #f3ead9;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.badge.coral {
+  background: #e8704f;
+}
+
+.badge.orange {
+  background: #f4a261;
+}
+
+.badge.green {
+  background: #2a9d8f;
+}
+
+.badge.red {
+  background: #d94f3d;
+}
+
+.badge.violet {
+  background: #8a6cc0;
+}
+
+.badge.locked {
+  background: #cfc6b4;
+  color: #fbf5ea;
+}
+
+/* Those on the card: small, in a row. */
+.badges.shown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.badges.shown li {
+  gap: 8px;
+  align-items: center;
+  padding: 0;
+  background: none;
+}
+
+.badges.shown .badge {
+  width: 34px;
+  height: 38px;
+  font-size: 9px;
+}
+
+.badges.shown .who {
+  font-size: 14px;
+}
+
+/* A choice among a few, each on its line. */
+fieldset.choice {
+  max-width: 640px;
+  margin: 14px 0;
+  padding: 10px 14px;
+  border: 1px solid #e3d9c6;
+  border-radius: 10px;
+}
+
+fieldset.choice legend {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+fieldset.choice .meta {
+  margin: 6px 0 0;
+}
+
 /* An API key just made, shown once: whole, on as many lines as it needs. */
 .made-key code {
   display: block;

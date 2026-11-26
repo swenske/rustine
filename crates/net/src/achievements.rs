@@ -5,11 +5,16 @@
 //! samples do not say (`crate::activity::Souvenir`), as its game said,
 //! shown apart as such.
 //!
-//! | Method | Path                          | Body       | Answer   |
-//! |--------|-------------------------------|------------|----------|
-//! | GET    | `/me/achievements`            | –          | [`Mine`] |
-//! | PUT    | `/me/achievements`            | [`Choice`] | [`Mine`] |
-//! | GET    | `/riders/{name}/achievements` | –          | [`Shown`]|
+//! | Method | Path                          | Body       | Answer           |
+//! |--------|-------------------------------|------------|------------------|
+//! | GET    | `/me/achievements`            | –          | [`Mine`]         |
+//! | PUT    | `/me/achievements`            | [`Choice`] | [`Mine`]         |
+//! | GET    | `/riders/{name}/achievements` | –          | [`Shown`]        |
+//! | GET    | `/achievements`               | –          | `[`[`Listed`]`]` |
+//!
+//! The last is the catalogue as it is, for a page that words it itself
+//! (the website's, which has no build of this crate): a game has it
+//! built in.
 //!
 //! A rider says who sees them ([`Audience`]): their accepted followers
 //! only (at first), or every member; either way, the [`SHOWCASE`] they
@@ -204,6 +209,33 @@ impl Def {
     }
 }
 
+/// One of the [`CATALOGUE`], as a server lists it: its key, the values
+/// its tiers are reached at, and what it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Listed {
+    pub key: Key,
+    pub tiers: Vec<f64>,
+    /// Kept secret until it is reached.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
+    /// What the rider's game said its rides saw.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub souvenir: bool,
+}
+
+/// The catalogue, in the order a page shows it.
+pub fn listed() -> Vec<Listed> {
+    CATALOGUE
+        .iter()
+        .map(|def| Listed {
+            key: def.key,
+            tiers: def.tiers.to_vec(),
+            secret: def.secret,
+            souvenir: def.souvenir,
+        })
+        .collect()
+}
+
 /// Who sees a rider's achievements, but for those on their card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -294,5 +326,24 @@ mod tests {
         assert_eq!(mine.got[0].key, Key::Century);
         assert_eq!(mine.got[1].key, Key::Unknown);
         assert_eq!(mine.audience, Audience::Everyone);
+    }
+
+    #[test]
+    fn the_catalogue_is_listed_as_it_is() {
+        let listed = listed();
+        assert_eq!(listed.len(), CATALOGUE.len());
+        let json = serde_json::to_string(&listed[..2]).unwrap();
+        assert_eq!(
+            json,
+            r#"[{"key":"first_ride","tiers":[1.0]},{"key":"kilometres","tiers":[100.0,1000.0,3400.0,10000.0]}]"#
+        );
+        let secret = listed.iter().find(|l| l.key == Key::Everesting).unwrap();
+        assert!(secret.secret && !secret.souvenir);
+        let night = listed.iter().find(|l| l.key == Key::NightRide).unwrap();
+        assert!(night.souvenir && !night.secret);
+        assert_eq!(
+            serde_json::from_str::<Vec<Listed>>(&json).unwrap(),
+            listed[..2]
+        );
     }
 }

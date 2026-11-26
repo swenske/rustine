@@ -44,7 +44,12 @@ async function call(method, url, body) {
 }
 
 // The accounts' API, and the directory of instances a server may keep.
-const api = (method, path, body) => call(method, "/api/v1" + path, body);
+const api = async (method, path, body) => {
+  const answer = await call(method, "/api/v1" + path, body);
+  // Who is logged in, as a page learns it: the way around the site follows.
+  if (method === "GET" && path === "/me") navMember(answer.status === 200);
+  return answer;
+};
 const directory = (method, path, body) => call(method, "/directory/v1" + path, body);
 
 // An element holding text: what people typed is never read as HTML.
@@ -104,6 +109,16 @@ function lined(item) {
 function navAdmin(admin) {
   const link = document.getElementById("nav-admin");
   if (link) link.hidden = !admin;
+}
+
+// A member logged in finds their profile in the way around the site, and
+// no longer how to ask for an account: as the server rendered it, then as
+// they log in or out here.
+function navMember(member) {
+  const profile = document.getElementById("nav-profile");
+  const register = document.getElementById("nav-register");
+  if (profile) profile.hidden = !member;
+  if (register) register.hidden = member;
 }
 
 // The way around the site says which page this is.

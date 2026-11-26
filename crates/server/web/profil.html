@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="{{lang}}" data-base="{{base}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{profile.title}} · Rustine</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
+  <script src="/vault.js" defer></script>
+  <script src="/profil.js" defer></script>
+</head>
+<body>
+{{>nav}}
+  <main class="card console">
+    <h1>{{profile.title}}</h1>
+
+    <form id="login" hidden>
+      <label>{{common.username}}
+        <input name="username" autocomplete="username" autocapitalize="none" required>
+      </label>
+      <label>{{common.password}}
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
+      <p class="links">
+        <a href="{{base}}/inscription">{{account.register}}</a> ·
+        <a href="{{base}}/reset">{{account.forgot}}</a>
+      </p>
+    </form>
+
+    <form id="code-form" hidden>
+      <p>{{common.code_intro}}</p>
+      <label>{{common.code}}
+        <input name="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+      </label>
+      <label class="tick"><input name="remember" type="checkbox"> {{common.remember_browser}}</label>
+      <p><button class="button quiet use-key" type="button" hidden>{{common.use_key}}</button></p>
+      <p class="error" hidden></p>
+      <p><button class="button" type="submit">{{common.log_in}}</button></p>
+    </form>
+
+    <p class="note" id="enrol-first" hidden>{{profile.enrol_first}}</p>
+
+    <div class="layout" id="profile" hidden>
+      <header class="rider">
+        <span class="portrait large" id="portrait"></span>
+        <div class="said">
+          <p class="who"><strong id="name"></strong> <span class="meta" id="username"></span></p>
+          <p class="meta" id="where" hidden></p>
+          <p class="meta" id="fitness" hidden></p>
+          <p class="meta" id="strava-line" hidden><a id="strava-page" rel="noopener">{{profile.strava_page}}</a></p>
+        </div>
+        <ul class="badges shown" id="showcase" aria-label="{{profile.showcase}}"></ul>
+        <p class="meta hint">{{profile.card_hint}}</p>
+      </header>
+      <nav class="sections" aria-label="{{profile.sections}}">
+        <a href="#rides">{{profile.rides}}</a>
+        <a href="#friends">{{profile.friends}} <span class="count due" id="requests-count"></span></a>
+        <a href="#achievements">{{profile.achievements}}</a>
+      </nav>
+      <div class="panes">
+        <section class="pane" id="rides">
+          <h2>{{profile.rides_heading}}</h2>
+          <p>{{profile.rides_intro}}</p>
+          <ul class="people rows" id="ride-list"></ul>
+          <p class="meta" id="no-rides" hidden>{{profile.no_rides}}</p>
+          <p class="meta" id="sealed-note" hidden>{{profile.sealed_note}}</p>
+          <p class="actions"><button class="button quiet" id="more-rides" type="button" hidden>{{profile.more_rides}}</button></p>
+        </section>
+
+        <section class="pane" id="friends" hidden>
+          <h2>{{profile.friends_heading}}</h2>
+          <p>{{profile.friends_intro}}</p>
+          <p class="error" id="friends-error" hidden></p>
+          <div id="requests" hidden>
+            <h3>{{profile.requests}}</h3>
+            <p class="meta">{{profile.requests_note}}</p>
+            <ul class="people rows" id="request-list"></ul>
+          </div>
+          <form id="search">
+            <h3>{{profile.search}}</h3>
+            <label>{{profile.search_hint}}
+              <input name="q" minlength="2" maxlength="64" autocomplete="off" required>
+            </label>
+            <p class="error" hidden></p>
+            <p><button class="button quiet" type="submit">{{profile.search_go}}</button></p>
+          </form>
+          <ul class="people rows" id="found"></ul>
+          <p class="meta" id="found-none" hidden></p>
+          <h3 id="following-heading"></h3>
+          <ul class="people rows" id="following"></ul>
+          <div id="asked" hidden>
+            <h3 id="asked-heading"></h3>
+            <ul class="people rows" id="asked-list"></ul>
+          </div>
+          <h3 id="followers-heading"></h3>
+          <ul class="people rows" id="followers"></ul>
+          <div id="feed-block" hidden>
+            <h3>{{profile.feed}}</h3>
+            <ul class="people rows" id="feed"></ul>
+          </div>
+        </section>
+
+        <section class="pane" id="achievements" hidden>
+          <h2>{{profile.achievements_heading}}</h2>
+          <p>{{profile.achievements_intro}}</p>
+          <fieldset class="choice" id="audience">
+            <legend>{{profile.audience}}</legend>
+            <label class="tick"><input type="radio" name="audience" value="followers"> {{profile.audience_followers}}</label>
+            <label class="tick"><input type="radio" name="audience" value="everyone"> {{profile.audience_everyone}}</label>
+            <p class="meta">{{profile.audience_hint}}</p>
+          </fieldset>
+          <p class="error" id="achievements-error" hidden></p>
+          <ul class="badges" id="badges"></ul>
+          <h3>{{profile.souvenirs}}</h3>
+          <p class="meta">{{profile.souvenirs_intro}}</p>
+          <ul class="badges" id="souvenirs"></ul>
+        </section>
+      </div>
+    </div>
+    <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
+  </main>
+{{>footer}}
+</body>
+</html>

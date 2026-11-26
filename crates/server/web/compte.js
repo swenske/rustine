@@ -523,6 +523,7 @@ accountForm("delete", async (form) => {
   hide("account");
   opened(false);
   navAdmin(false);
+  navMember(false);
   show("deleted");
   return null;
 });
