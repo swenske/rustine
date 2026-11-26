@@ -14,6 +14,8 @@ pub struct Picture {
     pub bokeh: bool,
     pub ambient_occlusion: bool,
     pub light_shafts: bool,
+    /// The water mirrors what the screen shows around it.
+    pub reflections: bool,
     pub fine_shadows: bool,
 }
 
@@ -31,6 +33,7 @@ impl Picture {
                 bokeh: false,
                 ambient_occlusion: false,
                 light_shafts: false,
+                reflections: false,
                 fine_shadows: false,
             };
         }
@@ -47,6 +50,7 @@ impl Picture {
             ambient_occlusion: video.ambient_occlusion
                 && video.anti_aliasing != AntiAliasing::Multisample,
             light_shafts: video.light_shafts,
+            reflections: video.reflections,
             fine_shadows: video.fine_shadows,
         }
     }
@@ -71,7 +75,7 @@ mod tests {
         };
         // As the settings have it.
         let full = Picture::of(false, &video);
-        assert!(full.ambient_occlusion && full.light_shafts);
+        assert!(full.ambient_occlusion && full.light_shafts && full.reflections);
         assert!(full.bokeh && full.sharpening && full.fine_shadows);
         assert_eq!(full.anti_aliasing, AntiAliasing::Temporal);
         // The light mode: the picture with nothing added but the glow.
@@ -79,6 +83,13 @@ mod tests {
         assert_eq!(low.anti_aliasing, AntiAliasing::Multisample);
         assert!(!low.ambient_occlusion && !low.light_shafts && !low.bokeh);
         assert!(!low.sharpening && !low.fine_shadows && low.bloom);
+        assert!(!low.reflections);
+        // Unticked, none in the full picture either.
+        let plain = Video {
+            reflections: false,
+            ..Video::default()
+        };
+        assert!(!Picture::of(false, &plain).reflections);
         // No darkened corners with several samples a pixel.
         let msaa = Video {
             anti_aliasing: AntiAliasing::Multisample,

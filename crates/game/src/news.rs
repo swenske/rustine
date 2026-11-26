@@ -143,9 +143,16 @@ pub const RENDER_SCALE: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The water mirroring what stands around it, on the video page (0.79).
+pub const REFLECTIONS: New = New {
+    key: "reflections",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 17] = [
+pub const NEWS: [New; 18] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -163,6 +170,7 @@ pub const NEWS: [New; 17] = [
     TRAINING,
     HUD,
     RENDER_SCALE,
+    REFLECTIONS,
 ];
 
 /// Whether the player has not seen it yet.

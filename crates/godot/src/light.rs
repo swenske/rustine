@@ -215,6 +215,9 @@ impl Light {
     pub fn picture(&mut self, picture: &Picture) {
         self.environment.set_glow_enabled(picture.bloom);
         self.environment.set_ssao_enabled(picture.ambient_occlusion);
+        // What shines (the water) mirrors what the screen shows around
+        // it, where its look meets it; elsewhere the sky, as without.
+        self.environment.set_ssr_enabled(picture.reflections);
         self.shafts = picture.light_shafts;
         self.bokeh = picture.bokeh;
         self.exposure.set_dof_blur_far_enabled(picture.bokeh);

@@ -1,2 +1,3 @@
 🗺️ A finer sky: a smooth gradient from the horizon to the zenith, without facets, with round stars and the moon; over the velodrome and behind the menus too.
-🗺️ Lakes, rivers and the sea reflect the colours the sky has then, from the blue of noon to the glow of sunset.
+🗺️ Lakes, rivers and the sea reflect the colours the sky has then, from the blue of noon to the glow of sunset, and what stands by them: the banks, the houses, the bridges, the boats.
+⚙️ In Settings › Video: "Reflections on the water", ticked at first, to untick if the graphics card struggles (the light mode does without).

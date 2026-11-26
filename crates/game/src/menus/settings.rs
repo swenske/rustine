@@ -202,6 +202,8 @@ pub enum Change {
     Bokeh(bool),
     Occlusion(bool),
     Shafts(bool),
+    /// The water mirrors what the screen shows around it.
+    Reflections(bool),
     FineShadows(bool),
     Sharpening(bool),
     Bloom(bool),
@@ -306,6 +308,7 @@ impl Change {
             Self::Bokeh(on) => video.bokeh = on,
             Self::Occlusion(on) => video.ambient_occlusion = on,
             Self::Shafts(on) => video.light_shafts = on,
+            Self::Reflections(on) => video.reflections = on,
             Self::FineShadows(on) => video.fine_shadows = on,
             Self::Sharpening(on) => video.sharpening = on,
             Self::Bloom(on) => video.bloom = on,

@@ -1120,6 +1120,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   larger by AMD's FSR, `Video::render_scale`, in the light mode too;
   "Extra sharpness" by FSR alone, its second taking the temporal
   smoothing's place, so with that or fewer pixels, `picture::sharpens`;
+  "Reflections on the water", `Video::reflections`: what shines mirrors
+  what the screen shows around it (Godot's screen-space reflections),
+  not in the light mode;
   no bands where a dark colour fades, Godot's debanding; "Show FPS", `Video::fps`, puts the
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
@@ -1407,7 +1410,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on the water and clear of the other works. The water is drawn apart from the ground
   (`route::terrain_parts`) and shines (`crates/godot`'s `mesh::water`:
   smooth, small waves of noise that drift, the sun glittering on them;
-  darker and dull at night); where the sea meets a side of the world, it
+  darker and dull at night; it reflects the sky's colours of the hour
+  and, where the video settings say, `Video::reflections`, its banks, the
+  bridges and the boats); where the sea meets a side of the world, it
   goes on beyond it to the horizon (`route::sea_beyond`). What a season
   keeps home is left out when the ride is made ready
   (`Lake::in_season`), what the hour or the rain keeps home is hidden

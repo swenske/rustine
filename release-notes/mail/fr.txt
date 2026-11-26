@@ -1,2 +1,3 @@
 🗺️ Le ciel est plus beau : un dégradé lisse de l'horizon au zénith, sans facettes, avec des étoiles rondes et la lune ; on le voit aussi au vélodrome et derrière les menus.
-🗺️ Les lacs, les rivières et la mer reflètent les couleurs du ciel du moment, du bleu de midi aux lueurs du couchant.
+🗺️ Les lacs, les rivières et la mer reflètent les couleurs du ciel du moment, du bleu de midi aux lueurs du couchant, et ce qui les borde : les berges, les maisons, les ponts, les bateaux.
+⚙️ Dans Paramètres › Vidéo : « Reflets sur l'eau », coché au départ, à décocher si la carte graphique peine (le mode léger s'en passe).

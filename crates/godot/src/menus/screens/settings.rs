@@ -358,6 +358,22 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 actions,
                 Change::Shafts,
             ));
+            let mut r = row();
+            let mut reflections = tick(
+                t("video.reflections"),
+                video.reflections,
+                !low,
+                actions,
+                Change::Reflections,
+            );
+            reflections.set_tooltip_text(t("video.reflections_hint"));
+            r.add_child(&reflections);
+            if news::is_new(config, news::REFLECTIONS) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             b.add_child(&tick(
                 t("video.fine_shadows"),
                 video.fine_shadows,
