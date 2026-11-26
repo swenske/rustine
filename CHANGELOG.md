@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.78.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.77.0...v0.78.0) (2026-11-26)
+
+### Features
+
+* the picture's quick wins: smooth dark gradients, SMAA, render scale, FSR sharpness, GPU time, fog culling, riders seen through, screen reader names ([e1b1903](https://gitlab.sw-servers.net/swenske/rustine/commit/e1b1903d0171e4fee4fd19c2229b37bbae199725))
+
+### Performance Improvements
+
+* large routes load in seconds, and the loading screen says each thing it makes ([2141dc7](https://gitlab.sw-servers.net/swenske/rustine/commit/2141dc76fa626e814cf4d5217df4dd226e8f0833))
+
 ## [0.77.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.76.0...v0.77.0) (2026-11-26)
 
 ### Features
