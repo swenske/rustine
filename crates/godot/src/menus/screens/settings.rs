@@ -648,6 +648,31 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             }
             b.add_child(&r);
             muted(b, t("trainer.brakes_hint"));
+            // What the rider rides with besides the trainer: what the
+            // sign of the devices misses.
+            title(b, t("trainer.equipment_title"));
+            let mut r = row();
+            r.add_child(&tick(
+                t("trainer.uses_controllers"),
+                trainer.controllers,
+                true,
+                actions,
+                Change::Controllers,
+            ));
+            if news::is_new(config, news::EQUIPMENT) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
+            b.add_child(&tick(
+                t("trainer.uses_heart"),
+                trainer.heart,
+                true,
+                actions,
+                Change::HeartMonitor,
+            ));
+            muted(b, t("trainer.equipment_hint"));
             title(b, t("trainer.state"));
             b.add_child(&text(
                 &trainer_state(context.devices, trainer.resistance, context.demo),

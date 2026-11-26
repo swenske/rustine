@@ -43,6 +43,7 @@ pub fn element_name(element: Element) -> &'static str {
         Element::Profile => t("hud_settings.profile"),
         Element::Histogram => t("hud_settings.histogram"),
         Element::Menu => t("hud_settings.menu"),
+        Element::Devices => t("hud_settings.devices"),
     }
 }
 
@@ -67,6 +68,7 @@ fn look_name(element: Element, look: Look) -> &'static str {
         (Element::Menu, Look::A) => t("hud_settings.menu_a"),
         (Element::Menu, Look::B) => t("hud_settings.menu_b"),
         (Element::Menu, Look::C) => t("hud_settings.menu_c"),
+        (Element::Devices, _) => t("hud_settings.devices_a"),
     }
 }
 
@@ -364,6 +366,7 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
             b.add_child(&wide);
         }
         Element::Menu => muted(b, t("hud_settings.menu_words")),
+        Element::Devices => muted(b, t("hud_settings.devices_words")),
         _ => {}
     }
 }

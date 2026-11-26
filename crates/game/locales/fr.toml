@@ -346,6 +346,11 @@ connected = "Connecté : {name}"
 disconnected = "Déconnecté : {name}"
 heart_silent = "aucune mesure"
 heart_silent_hint = "Rien ne vient du cardio : sur une montre, la diffusion de la fréquence cardiaque doit être active, et le rester pendant une activité lancée sur la montre."
+missing_trainer = "Home-trainer : pédale pour le réveiller."
+missing_controllers = "Manettes : appuie sur un bouton de chaque manette pour les réveiller."
+missing_heart = "Cardio : mets ta ceinture, ou active la diffusion de la fréquence cardiaque sur ta montre."
+sign_ok = { one = "{n} appareil connecté", other = "{n} appareils connectés" }
+sign_missing = "Il manque quelque chose"
 
 [register]
 title = "Créer un compte"
@@ -489,7 +494,6 @@ alone = "Seul sur la piste pour l'instant."
 riders_road = "SUR CE PARCOURS"
 connecting_road = "Connexion au parcours…"
 alone_road = "Seul sur ce parcours pour l'instant."
-controllers_asleep = "Manettes non connectées : appuie sur un bouton de chaque manette pour les réveiller"
 source_simulated = "Démo : puissance simulée, touches haut / bas pour la changer"
 source_keyboard = "Pas de home-trainer : touches haut / bas pour la puissance"
 gear = "BRAQUET"
@@ -772,6 +776,10 @@ demo = "{name} : démo, la puissance est simulée et le home-trainer seulement l
 taking = "{name} : prise en main…"
 read = "{name} : seulement lu."
 gears_hint = "Pour changer de vitesse : les boutons de vitesse des Zwift Ride, à gauche plus facile, à droite plus dur ; ou + et − au clavier."
+equipment_title = "Ton équipement"
+uses_controllers = "Je roule avec des manettes Zwift (Ride, Play ou Click)"
+uses_heart = "Je roule avec un capteur cardio (ceinture ou montre)"
+equipment_hint = "Ce que tu coches est attendu : en roulant, le signe des appareils montre un triangle jaune tant qu'il en manque un, puis une pastille verte avec le nombre d'appareils connectés. Décoché, un appareil qui se connecte quand même est utilisé."
 
 [rating]
 title = "Ton avis"
@@ -1663,6 +1671,9 @@ place_pad = "Placer avec la manette"
 place_done = "Poser"
 placing = "◀ ▶ ▲ ▼ : pousser l'élément d'un aimant à l'autre · A : le poser"
 drag_hint = "Fais glisser un élément : il s'aimante aux bords de l'écran, à son centre et aux autres éléments (lignes orange)."
+devices = "Appareils connectés"
+devices_a = "A · Signe et pastille"
+devices_words = "Une pastille verte avec le nombre d'appareils connectés, ou un triangle jaune quand il manque quelque chose que tu utilises (le home-trainer, et selon Paramètres › Home-trainer, les manettes et le cardio). Survole-le pour savoir quoi."
 
 [a11y]
 new = "Nouveau"

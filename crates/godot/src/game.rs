@@ -1861,6 +1861,7 @@ impl INode3D for RustineGame {
             self.signs.shown(),
             self.config.weight_kg,
             self.args.zones.unwrap_or(self.config.zones),
+            rustine_game::devices::Uses::of(&self.config.trainer),
         );
         if let Some(warm_up) = &self.warm_up {
             hud.dark = hud.dark.max(warm_up.dark());

@@ -80,7 +80,16 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
         None,
         Some(72.0),
         zones,
+        crate::devices::Uses {
+            controllers: true,
+            heart: true,
+        },
     );
+    // A trainer, both controllers and a heart rate monitor.
+    hud.devices = Some(crate::devices::Standing {
+        connected: 4,
+        missing: Vec::new(),
+    });
     let figure = |name: &str, value: &str, unit: &str, zone: Option<Zone>| Figure {
         name: name.to_string(),
         value: value.to_string(),

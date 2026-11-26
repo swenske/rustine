@@ -345,6 +345,11 @@ connected = "Verbunden: {name}"
 disconnected = "Getrennt: {name}"
 heart_silent = "keine Messung"
 heart_silent_hint = "Vom Pulsmesser kommt nichts: Auf einer Uhr muss das Senden der Herzfrequenz eingeschaltet sein und auch während einer auf der Uhr gestarteten Aktivität bleiben."
+missing_trainer = "Rollentrainer: Tritt in die Pedale, um ihn aufzuwecken."
+missing_controllers = "Controller: Drücke auf jedem Controller eine Taste, um sie aufzuwecken."
+missing_heart = "Herzfrequenz: Lege deinen Brustgurt an oder schalte auf deiner Uhr die Übertragung der Herzfrequenz ein."
+sign_ok = { one = "{n} Gerät verbunden", other = "{n} Geräte verbunden" }
+sign_missing = "Etwas fehlt"
 
 [register]
 title = "Konto anlegen"
@@ -488,7 +493,6 @@ alone = "Im Moment allein auf der Bahn."
 riders_road = "AUF DIESER STRECKE"
 connecting_road = "Verbindung zur Strecke…"
 alone_road = "Im Moment allein auf dieser Strecke."
-controllers_asleep = "Controller nicht verbunden: Drücke an jedem eine Taste, um sie zu wecken"
 source_simulated = "Demo: simulierte Leistung, Tasten hoch / runter zum Ändern"
 source_keyboard = "Kein Rollentrainer: Pfeiltasten hoch / runter für die Leistung"
 gear = "GANG"
@@ -771,6 +775,10 @@ demo = "{name}: Demo, die Leistung wird simuliert und der Rollentrainer nur gele
 taking = "{name}: Steuerung wird übernommen…"
 read = "{name}: wird nur gelesen."
 gears_hint = "Zum Schalten: die Schalttasten der Zwift Ride, links leichter, rechts schwerer; oder + und − auf der Tastatur."
+equipment_title = "Deine Ausrüstung"
+uses_controllers = "Ich fahre mit Zwift-Controllern (Ride, Play oder Click)"
+uses_heart = "Ich fahre mit einem Herzfrequenzmesser (Brustgurt oder Uhr)"
+equipment_hint = "Was du ankreuzt, wird erwartet: Beim Fahren zeigt das Zeichen der Geräte ein gelbes Dreieck, solange eines fehlt, danach einen grünen Punkt mit der Zahl der verbundenen Geräte. Ein nicht angekreuztes Gerät, das sich trotzdem verbindet, wird benutzt."
 
 [rating]
 title = "Deine Meinung"
@@ -1662,6 +1670,9 @@ place_pad = "Mit dem Controller platzieren"
 place_done = "Absetzen"
 placing = "◀ ▶ ▲ ▼: das Element von einem Einrastpunkt zum nächsten schieben · A: absetzen"
 drag_hint = "Zieh ein Element: Es rastet an den Bildschirmrändern, der Mitte und den anderen Elementen ein (orange Linien)."
+devices = "Verbundene Geräte"
+devices_a = "A · Zeichen und Punkt"
+devices_words = "Ein grüner Punkt mit der Zahl der verbundenen Geräte oder ein gelbes Dreieck, wenn etwas fehlt, das du benutzt (der Rollentrainer und, je nach Einstellungen › Rollentrainer, die Controller und der Herzfrequenzmesser). Fahre mit der Maus darüber, um zu sehen, was."
 
 [a11y]
 new = "Neu"

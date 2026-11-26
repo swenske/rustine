@@ -3,13 +3,14 @@
 //! where they put it and in its look (`rustine_game::hud_layout`: the
 //! power and the figures, the time in each zone, who rides here, the map,
 //! the profile, the last minutes' power and heart, the reminder of the
-//! icons' menu), drawn at their own size and scaled with the window; the
+//! icons' menu, the sign of the devices), drawn at their own size and
+//! scaled with the window; the
 //! menu itself when open, the camera taken and the sign sent; and in the
 //! middle, under what stands at the top, the brakes, a warm-up's laps or
 //! where a route is looked over from, the place just entered (a road
 //! sign), and over what stands at the bottom, a session's strip (its
-//! count of the last seconds large in the middle), where the power comes
-//! from without a trainer and what to do about the devices. The picture goes
+//! count of the last seconds large in the middle) and where the power
+//! comes from without a trainer. The picture goes
 //! dark at the end of a road. Read from three metres away, on a bike. In
 //! the menus' look (`menus::ui`).
 
@@ -24,6 +25,7 @@ use rustine_game::hud_layout::{Element, Frame, HEIGHT, Layout, Look, WIDTH};
 use rustine_game::icon_menu::Emote;
 use rustine_game::icon_menu::IconMenu;
 
+use crate::hud_devices::DevicesSign;
 use crate::hud_figures::{FiguresView, ZonesView};
 use crate::hud_histogram::HistogramView;
 use crate::hud_kit::{label, panel, quiet};
@@ -51,6 +53,7 @@ pub struct Elements {
     pub profile: ProfileView,
     pub histogram: HistogramView,
     pub menu: MenuView,
+    pub devices: DevicesSign,
 }
 
 impl Elements {
@@ -64,6 +67,7 @@ impl Elements {
             profile: ProfileView::new(),
             histogram: HistogramView::new(),
             menu: MenuView::new(),
+            devices: DevicesSign::new(),
         };
         for element in Element::ALL {
             root.add_child(&elements.root(element));
@@ -84,6 +88,7 @@ impl Elements {
             Element::Profile => self.profile.root.clone(),
             Element::Histogram => self.histogram.root.clone(),
             Element::Menu => self.menu.hint.clone(),
+            Element::Devices => self.devices.root.clone(),
         }
     }
 
@@ -153,6 +158,7 @@ impl Elements {
                         true
                     }
                     Element::Menu => !menu.is_open(),
+                    Element::Devices => self.devices.show(hud.devices.as_ref()),
                 };
             let mut root = self.root(element);
             root.set_visible(drawn);
@@ -260,7 +266,6 @@ pub struct HudView {
     brake: Words,
     line: Words,
     place: Words,
-    asleep: Words,
     bottom: Words,
     /// A session's strip, and its count.
     session: SessionView,
@@ -298,7 +303,6 @@ impl HudView {
         sign.set_content_margin(Side::TOP, 8.0);
         sign.set_content_margin(Side::BOTTOM, 8.0);
         place.panel.add_theme_stylebox_override("panel", &sign);
-        let asleep = Words::new(&mut root, 15, 0xf4a261);
         let mut bottom = Words::new(&mut root, 14, 0xe6dfd2);
         bottom.text.set_autowrap_mode(AutowrapMode::OFF);
         let session = SessionView::new(&mut root);
@@ -309,7 +313,6 @@ impl HudView {
             brake,
             line,
             place,
-            asleep,
             bottom,
             session,
             middle: (0.0, 0.0),
@@ -415,19 +418,6 @@ impl HudView {
             floor -= 10.0;
         } else {
             self.bottom.show(None, size.x, 0.0);
-        }
-        let hints: Vec<&str> = [&hud.controllers_asleep, &hud.heart_silent]
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
-            .collect();
-        if hints.is_empty() {
-            self.asleep.show(None, size.x, 0.0);
-        } else {
-            let joined = hints.join("\n");
-            self.asleep.text.set_text(&joined);
-            let wanted = self.asleep.panel.get_combined_minimum_size();
-            self.asleep.show(Some(&joined), size.x, floor - wanted.y);
         }
         self.middle = (y, floor);
         self.corner = frames

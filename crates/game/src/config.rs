@@ -274,6 +274,12 @@ pub struct Trainer {
     /// Pushing the Zwift Ride's paddles in (or Space) brakes: on at first;
     /// off, they do nothing.
     pub brakes: bool,
+    /// The rider rides with Zwift's controllers, and with a heart rate
+    /// monitor: ticked at first; unticked, one that is not there is not
+    /// missed (the sign of the devices says nothing of it), and one that
+    /// is there is used all the same.
+    pub controllers: bool,
+    pub heart: bool,
 }
 
 impl Default for Trainer {
@@ -282,6 +288,8 @@ impl Default for Trainer {
             resistance: true,
             difficulty_pct: 50,
             brakes: true,
+            controllers: true,
+            heart: true,
         }
     }
 }
@@ -543,6 +551,9 @@ impl Config {
         let Ok(mut config) = serde_json::from_str::<Self>(text) else {
             return (Self::first_start(), false);
         };
+        // Each element of the HUD has its place, those an older game
+        // did not know too.
+        config.hud = config.hud.settled();
         let given = !config.video.whole_screen_given;
         if given {
             config.video.fullscreen = true;

@@ -521,8 +521,13 @@ impl MenusView {
         // A page built in this frame is laid out at its end: its place for
         // the devices is not where it will be yet, and they wait for it.
         let waiting = fresh && slot.is_some();
-        self.devices
-            .show(context.devices, size, slot, shown && !waiting);
+        self.devices.show(
+            context.devices,
+            rustine_game::devices::Uses::of(&context.config.trainer),
+            size,
+            slot,
+            shown && !waiting,
+        );
     }
 }
 

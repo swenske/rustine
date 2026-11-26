@@ -189,6 +189,15 @@ pub const HDR: New = New {
     tab: Some(Tab::Video),
 };
 
+/// What the rider rides with besides the trainer (controllers, a heart
+/// rate monitor), on the trainer's page (0.81): what the sign of the
+/// devices misses.
+pub const EQUIPMENT: New = New {
+    key: "equipment",
+    screen: Screen::Settings,
+    tab: Some(Tab::Trainer),
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -203,7 +212,7 @@ pub struct Here {
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 23] = [
+pub const NEWS: [New; 24] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -227,6 +236,7 @@ pub const NEWS: [New; 23] = [
     DRIVER,
     MONITOR,
     HDR,
+    EQUIPMENT,
 ];
 
 /// Whether something is not to be seen here: on this system, which never

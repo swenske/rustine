@@ -30,6 +30,8 @@ pub const MAGNET: f32 = 22.0;
 pub const PUSH: f32 = 40.0;
 /// Riders shown ahead and behind, at most.
 pub const RIDERS_MAX: u8 = 5;
+/// How large the devices' sign is drawn.
+const DEVICES: (f32, f32) = (104.0, 44.0);
 
 /// What the HUD is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,10 +48,13 @@ pub enum Element {
     Histogram,
     /// The reminder of the icons' menu (▲): where it opens, and how.
     Menu,
+    /// The sign of the bike's devices: how many are connected, or that
+    /// one is missing.
+    Devices,
 }
 
 impl Element {
-    pub const ALL: [Element; 7] = [
+    pub const ALL: [Element; 8] = [
         Element::Figures,
         Element::Zones,
         Element::Riders,
@@ -57,6 +62,7 @@ impl Element {
         Element::Profile,
         Element::Histogram,
         Element::Menu,
+        Element::Devices,
     ];
 
     /// The looks it has, of the three drafts'.
@@ -67,6 +73,7 @@ impl Element {
             }
             Element::Zones => &[Look::A, Look::B],
             Element::Map | Element::Histogram => &[Look::A, Look::C],
+            Element::Devices => &[Look::A],
         }
     }
 
@@ -80,6 +87,7 @@ impl Element {
             Element::Profile => "profile",
             Element::Histogram => "histogram",
             Element::Menu => "menu",
+            Element::Devices => "devices",
         }
     }
 }
@@ -252,6 +260,15 @@ impl Preset {
     pub const ALL: [Preset; 4] = [Preset::A, Preset::B, Preset::C, Preset::Clear];
 }
 
+/// The place of an element a file says nothing of, until the layout read
+/// gives it one.
+fn unplaced() -> Place {
+    Place {
+        x: -1.0,
+        ..Place::default()
+    }
+}
+
 /// A layout ready made a file names; none for one this game does not know.
 fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Preset>, D::Error> {
     let said = Option::<serde_json::Value>::deserialize(d)?;
@@ -328,6 +345,10 @@ pub struct Layout {
     pub profile: Place,
     pub histogram: Place,
     pub menu: Place,
+    /// The devices' sign: a file of a game before 0.81 says nothing of
+    /// it, and has it where there is room ([`Layout::settled`]).
+    #[serde(default = "unplaced")]
+    pub devices: Place,
     /// The figures shown beside the power.
     pub shown: Vec<Figure>,
     /// How wide the zones' bar is, in look A.
@@ -376,6 +397,7 @@ impl Layout {
             profile: at(1524.0, 452.0, Look::A),
             histogram: at(24.0, 926.0, Look::A),
             menu: at(835.0, 868.0, Look::A),
+            devices: at(WIDTH - MARGIN_X - DEVICES.0, 868.0, Look::A),
             shown: Figure::ALL.to_vec(),
             zones_width: Width::Wide,
             ahead: 3,
@@ -394,6 +416,7 @@ impl Layout {
                 profile: at(1524.0, 452.0, Look::B),
                 histogram: off(base.histogram),
                 menu: at(835.0, 1018.0, Look::B),
+                devices: at(MARGIN_X, 1018.0, Look::A),
                 ..base
             },
             Preset::C => Self {
@@ -407,6 +430,7 @@ impl Layout {
                 profile: at(1524.0, 432.0, Look::C),
                 histogram: at(24.0, 912.0, Look::C),
                 menu: at(835.0, 854.0, Look::C),
+                devices: at(WIDTH - MARGIN_X - DEVICES.0, 854.0, Look::A),
                 ..base
             },
             Preset::Clear => Self {
@@ -419,6 +443,7 @@ impl Layout {
                 profile: off(base.profile),
                 histogram: off(base.histogram),
                 menu: at(835.0, 1018.0, Look::A),
+                devices: at(WIDTH - MARGIN_X - DEVICES.0, 1018.0, Look::A),
                 ..base
             },
         }
@@ -433,6 +458,7 @@ impl Layout {
             Element::Profile => &self.profile,
             Element::Histogram => &self.histogram,
             Element::Menu => &self.menu,
+            Element::Devices => &self.devices,
         }
     }
 
@@ -445,6 +471,7 @@ impl Layout {
             Element::Profile => &mut self.profile,
             Element::Histogram => &mut self.histogram,
             Element::Menu => &mut self.menu,
+            Element::Devices => &mut self.devices,
         }
     }
 
@@ -512,6 +539,7 @@ impl Layout {
                 if look == Look::C { 150.0 } else { 136.0 },
             ),
             (Element::Menu, _) => (250.0, 44.0),
+            (Element::Devices, _) => DEVICES,
         }
     }
 
@@ -850,6 +878,28 @@ impl Layout {
         pairs
     }
 
+    /// A layout as read from a file, each element with its place: the
+    /// devices' sign, which a game before 0.81 knew nothing of, where its
+    /// layout ready made has it, else where the player's own leaves room
+    /// near there (hidden where it leaves none).
+    pub fn settled(mut self) -> Self {
+        if self.devices.x >= 0.0 {
+            return self;
+        }
+        let made = Self::preset(self.preset.unwrap_or(Preset::A)).devices;
+        self.devices = made;
+        if self.preset.is_none() {
+            match self.clear_of(Element::Devices, made.x, made.y) {
+                Some((x, y)) => {
+                    self.devices.x = x;
+                    self.devices.y = y;
+                }
+                None => self.devices.on = false,
+            }
+        }
+        self
+    }
+
     /// The layout as it is but for the camera, to tell whether it is one
     /// ready made.
     pub fn is(&self, preset: Preset) -> bool {
@@ -872,7 +922,7 @@ mod tests {
         let layout = Layout::default();
         assert_eq!(layout, Layout::preset(Preset::A));
         assert_eq!(layout.figures.look, Look::A);
-        let read: Layout = serde_json::from_str("{}").unwrap();
+        let read = serde_json::from_str::<Layout>("{}").unwrap().settled();
         assert_eq!(read, layout);
         // What a newer game says that this one does not know is let go,
         // and the rest kept.
@@ -938,6 +988,8 @@ mod tests {
     #[test]
     fn the_pad_pushes_an_element_from_one_line_to_the_next() {
         let mut layout = Layout::preset(Preset::A);
+        // Without the devices' sign, whose lines are near the reminder's.
+        layout.devices.on = false;
         let menu = layout.frame(Element::Menu);
         // From the middle, left: nothing to stick to near enough, so a
         // push's length.
@@ -1052,6 +1104,38 @@ mod tests {
         if !took {
             assert_eq!(full, before);
         }
+    }
+
+    #[test]
+    fn a_layout_of_before_the_devices_sign_gets_it_where_there_is_room() {
+        let without = |layout: &Layout| {
+            let mut said = serde_json::to_value(layout).expect("a layout");
+            said.as_object_mut().expect("an object").remove("devices");
+            serde_json::from_value::<Layout>(said).expect("read again")
+        };
+        // A layout ready made: where that one has it.
+        for preset in Preset::ALL {
+            let read = without(&Layout::preset(preset)).settled();
+            assert_eq!(read, Layout::preset(preset), "{preset:?}");
+        }
+        // The player's own, something standing where A has the sign:
+        // beside it, on nothing.
+        let mut own = Layout::preset(Preset::A);
+        let sign = own.frame(Element::Devices);
+        own.devices.on = false;
+        own.put(Element::Menu, sign.x - 100.0, sign.y);
+        let read = without(&own).settled();
+        assert!(read.devices.on);
+        assert_eq!(read.overlaps(), []);
+        assert_eq!(read.preset, None);
+        // A file that says where it is keeps it there.
+        let mut moved = Layout::preset(Preset::A);
+        moved.put(Element::Devices, 700.0, 500.0);
+        let said = serde_json::to_string(&moved).expect("a layout");
+        let read = serde_json::from_str::<Layout>(&said)
+            .expect("read")
+            .settled();
+        assert_eq!((read.devices.x, read.devices.y), (700.0, 500.0));
     }
 
     #[test]

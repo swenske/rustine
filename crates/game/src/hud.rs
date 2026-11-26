@@ -194,10 +194,10 @@ pub struct Hud {
     /// ([`Hud::inspecting`]).
     pub inspect: Option<String>,
     pub others: Others,
-    /// The Ride's controllers are asleep: what to do.
-    pub controllers_asleep: Option<String>,
-    /// The heart rate monitor gives no heart rate: what to do.
-    pub heart_silent: Option<String>,
+    /// How the bike's devices stand: how many are connected, what is
+    /// missing of what the rider rides with. None where the game looks
+    /// for no device.
+    pub devices: Option<crate::devices::Standing>,
     /// The place just entered, as a road sign would say it.
     pub place: Option<String>,
     pub profile: Option<Profile>,
@@ -220,6 +220,7 @@ pub fn gap_text(gap_m: f32) -> String {
 
 impl Hud {
     /// What to show now. `place`: the place just entered ([`Signs`]);
+    /// `uses`: what the rider rides with, for the devices' sign;
     /// `weight_kg`: the cyclist's, for the watts a kilo (none: the weight
     /// assumed); `zones`: what colours the power and the heart (the
     /// power's zone is that of the last seconds', which a pedal stroke
@@ -234,6 +235,7 @@ impl Hud {
         place: Option<&str>,
         weight_kg: Option<f32>,
         zones: Zones,
+        uses: crate::devices::Uses,
     ) -> Self {
         let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG).max(1.0);
         // Those riding the route together, and the pacers and ghosts of
@@ -330,11 +332,7 @@ impl Hud {
             session: None,
             inspect: None,
             others: others(&ridden, &company, presence),
-            controllers_asleep: (devices.bluetooth_on() && devices.controllers.is_empty())
-                .then(|| t("hud.controllers_asleep").to_string()),
-            heart_silent: devices
-                .heart_silent
-                .then(|| t("devices.heart_silent_hint").to_string()),
+            devices: devices.standing(uses),
             place: route.and(place).map(str::to_string),
             profile: route.map(|route| profile(route, session, &all)),
             map: route.and_then(|route| map(route, session, &all)),
@@ -796,6 +794,12 @@ pub const RULER_ROW: f32 = 27.0;
 mod tests {
     use super::*;
 
+    /// A rider with controllers and a heart rate monitor.
+    const USES: crate::devices::Uses = crate::devices::Uses {
+        controllers: true,
+        heart: true,
+    };
+
     fn names(figures: &[Figure]) -> Vec<&str> {
         figures.iter().map(|f| f.name.as_str()).collect()
     }
@@ -817,6 +821,7 @@ mod tests {
             None,
             Some(70.0),
             Zones::default(),
+            USES,
         );
         assert_eq!(hud.band.power.value, "245");
         assert_eq!(hud.band.per_kg, "3,5 W/kg");
@@ -830,6 +835,7 @@ mod tests {
             None,
             None,
             Zones::default(),
+            USES,
         );
         assert_eq!(assumed.band.per_kg, "3,3 W/kg");
         // On the track: the laps, no altitude, no gear without a trainer
@@ -851,6 +857,7 @@ mod tests {
             None,
             None,
             Zones::default(),
+            USES,
         );
         assert_eq!(names(&hud.band.west), ["CADENCE", "CARDIO"]);
         // Without zones, no colour; with them, the power's of its last
@@ -874,6 +881,7 @@ mod tests {
             None,
             None,
             zones,
+            USES,
         );
         assert_eq!(hud.band.power.value, "400");
         assert_eq!(hud.band.power.zone, Some(Zone::Power(4)));
@@ -895,6 +903,7 @@ mod tests {
             None,
             None,
             Zones::default(),
+            USES,
         );
         hud.inspecting(&Inspection::default(), 432.6);
         let distance = &hud.band.line[0];
@@ -935,6 +944,7 @@ mod tests {
                 None,
                 None,
                 Zones::default(),
+                USES,
             )
             .map
             .unwrap()
@@ -966,6 +976,7 @@ mod tests {
             None,
             None,
             Zones::default(),
+            USES,
         );
         // On the route, whoever is riding together; the furthest ahead
         // first.
@@ -1054,6 +1065,7 @@ mod tests {
             None,
             None,
             Zones::default(),
+            USES,
         );
         let notes = crate::hud_road::Notes::of(&route);
         let mut layout = Layout::default();

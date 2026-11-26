@@ -1,15 +1,21 @@
 //! The devices of the bike, in a corner of the menus: how many of the
-//! three kinds are found, and which. Changed in place every frame, never
-//! a reason to build a page again.
+//! kinds the rider rides with are found (the trainer, and as the
+//! settings say the controllers and a heart rate monitor), and which.
+//! Changed in place every frame, never a reason to build a page again.
 
 use godot::builtin::{Rect2, Side, Vector2};
 use godot::classes::control::MouseFilter;
 use godot::classes::{Label, PanelContainer, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
-use rustine_game::devices::Devices;
+use rustine_game::devices::{Devices, Uses};
 use rustine_game::i18n::t;
 
 use super::ui::{ACCENT, FOUND, INK, SOFT, TEXT, column, rgb, rgba, row, strong, style, word};
+
+/// What the corner was last told to show: how many kinds are found,
+/// their names, the status, a silent heart rate monitor, what the rider
+/// rides with.
+type Shown = (usize, [Option<String>; 3], String, bool, Uses);
 
 pub struct DevicesView {
     pub root: Gd<PanelContainer>,
@@ -17,7 +23,7 @@ pub struct DevicesView {
     ring: Gd<PanelContainer>,
     lines: [Gd<Label>; 3],
     status: Gd<Label>,
-    shown: Option<(usize, [Option<String>; 3], String, bool)>,
+    shown: Option<Shown>,
 }
 
 impl DevicesView {
@@ -60,7 +66,14 @@ impl DevicesView {
 
     /// Shows what the devices are, in the place a page keeps for them
     /// (`slot`), else in the bottom right corner of a picture `size` big.
-    pub fn show(&mut self, devices: &Devices, size: Vector2, slot: Option<Rect2>, visible: bool) {
+    pub fn show(
+        &mut self,
+        devices: &Devices,
+        uses: Uses,
+        size: Vector2,
+        slot: Option<Rect2>,
+        visible: bool,
+    ) {
         self.root.set_visible(visible);
         if !visible {
             return;
@@ -78,14 +91,26 @@ impl DevicesView {
         } else {
             devices.status.clone()
         };
-        let now = (devices.found(), names, status, silent);
+        let now = (devices.found(), names, status, silent, uses);
         if self.shown.as_ref() != Some(&now) {
-            let (found, names, status, silent) = &now;
-            self.count.set_text(&format!("{found}/3"));
+            let (found, names, status, silent, uses) = &now;
+            // A kind the rider does not ride with has its line only when
+            // one is there all the same.
+            let wanted = [
+                true,
+                uses.controllers || names[1].is_some(),
+                uses.heart || names[2].is_some() || devices.heart_silent,
+            ];
+            let of = wanted.iter().filter(|wanted| **wanted).count();
+            self.count.set_text(&format!("{found}/{of}"));
+            let all_there = *found == of && !devices.heart_silent;
             let mut look = style(rgba(INK, 0), 23, 0.0);
             look.set_border_width_all(3);
-            look.set_border_color(rgb(if *found == 3 { FOUND } else { ACCENT }));
+            look.set_border_color(rgb(if all_there { FOUND } else { ACCENT }));
             self.ring.add_theme_stylebox_override("panel", &look);
+            for (line, wanted) in self.lines.iter_mut().zip(wanted) {
+                line.set_visible(wanted);
+            }
             let kinds = [
                 t("devices.trainer"),
                 t("devices.controllers"),

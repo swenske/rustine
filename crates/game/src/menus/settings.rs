@@ -236,6 +236,10 @@ pub enum Change {
     Difficulty(u8),
     /// Whether the paddles brake.
     Brakes(bool),
+    /// The rider rides with Zwift's controllers, with a heart rate
+    /// monitor.
+    Controllers(bool),
+    HeartMonitor(bool),
     /// The sound on or off, and how loud: everything, the bike, the world
     /// (percent).
     SoundOn(bool),
@@ -361,13 +365,16 @@ impl Change {
             Self::Resistance(on) => config.trainer.resistance = on,
             Self::Difficulty(pct) => config.trainer.difficulty_pct = pct.min(100),
             Self::Brakes(on) => config.trainer.brakes = on,
+            Self::Controllers(on) => config.trainer.controllers = on,
+            Self::HeartMonitor(on) => config.trainer.heart = on,
             Self::SoundOn(on) => config.sound.on = on,
             Self::Volume(pct) => config.sound.volume_pct = pct.min(100),
             Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
             Self::WorldVolume(pct) => config.sound.world_pct = pct.min(100),
             Self::CuesVolume(pct) => config.sound.cues_pct = pct.min(100),
-            Self::Hud(change) => change.apply(config),
+            Self::Hud(_) => {}
         }
+        true
     }
 
     /// Whether the picture or the window is to be made again.
@@ -386,6 +393,8 @@ impl Change {
                 | Self::Resistance(_)
                 | Self::Difficulty(_)
                 | Self::Brakes(_)
+                | Self::Controllers(_)
+                | Self::HeartMonitor(_)
                 | Self::SoundOn(_)
                 | Self::Volume(_)
                 | Self::BikeVolume(_)
