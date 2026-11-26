@@ -1,8 +1,11 @@
 //! Roundabouts (`rustine_world::Roundabout`): the island in the middle of
 //! their ring, behind a kerb, its apron of setts round a mound of grass;
-//! and where a road comes into the ring, the route's included, the line it
-//! gives way at, across the lanes that come in, and on its right the
-//! signs that say so: a roundabout ahead, give way.
+//! on it, as large as it is, a bed of shrubs, cypresses (olive trees in
+//! the south) or, on the largest now and then, a sculpture on its plinth,
+//! and facing each road that comes in a blue balise whose chevron points
+//! the way round; and where a road comes into the ring, the route's
+//! included, the line it gives way at, across the lanes that come in, and
+//! on its right the signs that say so: a roundabout ahead, give way.
 
 use std::f32::consts::TAU;
 
@@ -10,7 +13,7 @@ use glam::{Quat, Vec2, Vec3};
 use rustine_world::{Cover, Houses, Line, Roundabout, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
-use crate::life::{cover_at, facing};
+use crate::life::{cover_at, dice, facing};
 use crate::route::{KERB, grass_of, heading, lift_of, way_line};
 
 /// The paint of the lines on the road.
@@ -60,10 +63,12 @@ pub fn roundabouts(route: &Route) -> FlatMesh {
     };
     for roundabout in &route.roundabouts {
         let inner = island_radius(route, roundabout);
+        let entries = entries(route, roundabout);
         if inner >= SMALLEST_M {
             island(&mut m, route, roundabout, inner);
+            furnish(&mut m, route, roundabout, inner, &entries);
         }
-        for entry in entries(route, roundabout) {
+        for entry in entries {
             give_way(&mut m, &entry);
             if let Some((spot, turn)) = sign_spot(&entry, &clear) {
                 let foot = Vec3::new(spot.x, route.grid.height(spot.x, spot.y), spot.y);
@@ -159,6 +164,190 @@ fn island(m: &mut FlatMesh, route: &Route, roundabout: &Roundabout, inner: f32) 
             Vec3::Y,
             grass,
         );
+    }
+}
+
+/// An island this wide has a balise facing each entry, a bed of shrubs,
+/// trees, and now and then a sculpture, metres of radius.
+const BALISES_FROM_M: f32 = 2.5;
+const BED_FROM_M: f32 = 4.5;
+const TREES_FROM_M: f32 = 6.0;
+const SCULPTURE_FROM_M: f32 = 8.0;
+
+/// What stands on an island: as large as it is, a bed of shrubs round
+/// its middle, cypresses (olive trees in the south) or, on the largest
+/// now and then, a sculpture on its plinth; and at its edge, facing each
+/// road that comes in, a blue balise whose chevron points the way round
+/// (to the right: one goes round anticlockwise).
+fn furnish(
+    m: &mut FlatMesh,
+    route: &Route,
+    roundabout: &Roundabout,
+    inner: f32,
+    entries: &[Entry],
+) {
+    let middle = Vec2::from(roundabout.middle);
+    let g = &route.grid;
+    let mound = if inner > 4.0 { 0.5 } else { 0.15 };
+    let ground = |p: Vec2| {
+        let r = (p.distance(middle) / inner).min(1.0);
+        Vec3::new(
+            p.x,
+            g.height(p.x, p.y) + lift_of(Way::ROAD) + KERB_UP_M + mound * (1.0 - r * r),
+            p.y,
+        )
+    };
+    let seed =
+        (roundabout.middle[0].to_bits() ^ roundabout.middle[1].to_bits().rotate_left(11)) >> 3;
+    if inner >= BALISES_FROM_M {
+        for entry in entries {
+            let toward = (entry.at - middle).normalize_or(Vec2::X);
+            let at = middle + toward * (inner - 0.6);
+            crate::heritage::bend_balise(m, ground(at), facing(toward), true);
+        }
+    }
+    if inner < BED_FROM_M {
+        return;
+    }
+    // A bed of mulch round the middle, shrubs along it.
+    let bed = inner * 0.55;
+    let sides = 24;
+    let mulch = rgb(0x6b513b);
+    for s in 0..sides {
+        let (a0, a1) = (
+            s as f32 / sides as f32 * TAU,
+            (s + 1) as f32 / sides as f32 * TAU,
+        );
+        let ring = |r: f32, a: f32| middle + Vec2::new(a.cos(), a.sin()) * r;
+        let lift = Vec3::Y * 0.03;
+        m.quad_facing(
+            ground(ring(bed + 0.9, a0)) + lift,
+            ground(ring(bed + 0.9, a1)) + lift,
+            ground(ring(bed - 0.9, a1)) + lift,
+            ground(ring(bed - 0.9, a0)) + lift,
+            Vec3::Y,
+            mulch,
+        );
+    }
+    let shrubs = ((TAU * bed / 1.6) as u32).clamp(6, 40);
+    let greens = [0x4f7a3c, 0x5d8a46, 0x3f6b3a];
+    let blooms = [0xb04a6e, 0xd9a43b, 0x8f6cc0];
+    for k in 0..shrubs {
+        let a = k as f32 / shrubs as f32 * TAU + 0.3 * dice(seed, k);
+        let p = middle + Vec2::new(a.cos(), a.sin()) * (bed + 0.5 * (dice(seed ^ 0x51, k) - 0.5));
+        let size = 0.45 + 0.35 * dice(seed ^ 0x52, k);
+        let color = if dice(seed ^ 0x53, k) < 0.2 {
+            rgb(*blooms
+                .get((dice(seed ^ 0x54, k) * 3.0) as usize)
+                .unwrap_or(&blooms[0]))
+        } else {
+            rgb(*greens
+                .get((dice(seed ^ 0x55, k) * 3.0) as usize)
+                .unwrap_or(&greens[0]))
+        };
+        m.icosahedron(
+            ground(p) + Vec3::Y * size * 0.6,
+            Vec3::new(size, size * 0.75, size),
+            color,
+            crate::route::brighten(color, 1.12),
+        );
+    }
+    if inner < TREES_FROM_M {
+        return;
+    }
+    let top = ground(middle);
+    if inner >= SCULPTURE_FROM_M && dice(seed, 99) < 0.5 {
+        sculpture(m, top, (dice(seed, 98) * 3.0) as u32, inner, seed);
+        return;
+    }
+    // Trees in the middle: cypresses, or olive trees in the south.
+    let count = if inner > 10.0 { 3 } else { 1 };
+    for k in 0..count {
+        let a = k as f32 / count as f32 * TAU + dice(seed, 97);
+        let p = if count == 1 {
+            middle
+        } else {
+            middle + Vec2::new(a.cos(), a.sin()) * inner * 0.22
+        };
+        let foot = ground(p);
+        if route.climate.south() {
+            let (bark, leaves) = (rgb(0x7a6a58), rgb(0x8a9a6a));
+            m.beam(foot, foot + Vec3::new(0.3, 1.8, 0.2), 0.22, bark);
+            m.icosahedron(
+                foot + Vec3::Y * 2.6,
+                Vec3::new(1.8, 1.1, 1.8),
+                leaves,
+                crate::route::brighten(leaves, 1.1),
+            );
+        } else {
+            let tall = 5.0 + 2.5 * dice(seed ^ 0x61, k);
+            let green = rgb(0x3a5e3c);
+            m.cone(foot + Vec3::Y * 0.3, 0.9, tall, 8, 0.0, green);
+        }
+    }
+}
+
+/// A sculpture on its plinth in an island's middle, one of a few of the
+/// game's own: a wheel of steel on its edge (a cyclist's wink), stones
+/// stacked, an arch of weathering steel.
+fn sculpture(m: &mut FlatMesh, foot: Vec3, kind: u32, inner: f32, seed: u32) {
+    let stone = rgb(0xc9c2b2);
+    let plinth = (inner * 0.12).clamp(0.9, 1.6);
+    m.cuboid(
+        foot + Vec3::Y * 0.3,
+        Vec3::new(plinth, 0.3, plinth),
+        Quat::from_rotation_y(dice(seed, 90) * TAU),
+        stone,
+    );
+    let base = foot + Vec3::Y * 0.6;
+    let turn = dice(seed, 91) * TAU;
+    let along = Vec3::new(turn.cos(), 0.0, turn.sin());
+    match kind {
+        0 => {
+            // A wheel on its edge: rim, hub and spokes.
+            let (steel, r) = (rgb(0x8c9196), 2.4);
+            let centre = base + Vec3::Y * (r + 0.1);
+            let at = |a: f32, radius: f32| {
+                centre + along * a.cos() * radius + Vec3::Y * a.sin() * radius
+            };
+            for s in 0..24 {
+                let (a0, a1) = (s as f32 / 24.0 * TAU, (s + 1) as f32 / 24.0 * TAU);
+                m.beam(at(a0, r), at(a1, r), 0.12, steel);
+            }
+            for s in 0..12 {
+                let a = s as f32 / 12.0 * TAU;
+                m.beam(centre, at(a, r), 0.03, steel);
+            }
+            m.beam(base, centre, 0.1, steel);
+            m.icosahedron(centre, Vec3::splat(0.18), steel, steel);
+        }
+        1 => {
+            // Stones stacked, each turned a little.
+            let mut y = 0.0;
+            for k in 0..4 {
+                let size = 0.9 - 0.15 * k as f32;
+                let h = 0.35 + 0.1 * dice(seed, 92 + k);
+                m.cuboid(
+                    base + Vec3::Y * (y + h / 2.0),
+                    Vec3::new(size, h / 2.0, size * 0.8),
+                    Quat::from_rotation_y(turn + 0.4 * k as f32),
+                    crate::route::brighten(rgb(0xb7ad99), 0.9 + 0.2 * dice(seed, 96 + k)),
+                );
+                y += h;
+            }
+        }
+        _ => {
+            // An arch of weathering steel.
+            let (rust, r) = (rgb(0x9b5a3a), 2.2);
+            let at = |a: f32| base + along * a.cos() * r + Vec3::Y * a.sin() * r * 1.3;
+            for s in 0..16 {
+                let (a0, a1) = (
+                    s as f32 / 16.0 * std::f32::consts::PI,
+                    (s + 1) as f32 / 16.0 * std::f32::consts::PI,
+                );
+                m.beam(at(a0), at(a1), 0.28, rust);
+            }
+        }
     }
 }
 
@@ -508,6 +697,29 @@ mod tests {
             }
         }
         assert!(grass > 16);
+        // On it, a balise facing each road that comes in, a bed of shrubs;
+        // all of it on the island.
+        let balise_faces: Vec<Vec2> = drawn
+            .faces()
+            .filter(|(_, color)| same(*color, 0x1b4f9c))
+            .map(|(face, _)| middle_of(&face).0)
+            .collect();
+        for entry in &entries {
+            let toward = (entry.at - middle).normalize();
+            assert!(
+                balise_faces
+                    .iter()
+                    .any(|p| (*p - middle).normalize().dot(toward) > 0.95),
+                "no balise facing {entry:?}"
+            );
+        }
+        let mulch = drawn.faces().filter(|(_, c)| same(*c, 0x6b513b)).count();
+        assert!(mulch >= 24, "{mulch}");
+        for (face, color) in drawn.faces() {
+            if same(color, 0x6b513b) || same(color, 0x1b4f9c) {
+                assert!(middle_of(&face).0.distance(middle) < inner, "{face:?}");
+            }
+        }
         // Each entry's dashes across its lanes that come in, and its signs
         // on its right, before it.
         for entry in [west, south] {

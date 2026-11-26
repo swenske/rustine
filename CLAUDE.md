@@ -1389,7 +1389,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`Lake::shown`).
   `roundabout.rs` draws a roundabout's island (a kerb, an apron of
   setts, a mound of grass, short of the route's road where it goes
-  round closer) and, where a road comes into its ring (the route's own
+  round closer); on it, as large as it is, a blue balise facing each
+  road that comes in, its chevron the way round, a bed of shrubs,
+  cypresses (olive trees in the south) or, on the largest now and then,
+  a sculpture of the game's own on its plinth (a wheel, stones, an arch)
+  and, where a road comes into its ring (the route's own
   way in too, not the ring's pieces nor a road that only goes out), the
   dashed line it gives way at across the lanes that come in and on its
   right, a few metres before, a post with the triangles of a roundabout
