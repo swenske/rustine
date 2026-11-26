@@ -2892,7 +2892,6 @@ impl RustineGame {
             Action::Register => m.register(),
             Action::Resend => m.resend(),
             Action::Forgot => open_page(&m.page("/reset")),
-            Action::Administration => open_page(&m.page("/admin")),
             Action::Inspect(path) => {
                 self.test = None;
                 self.workout = None;

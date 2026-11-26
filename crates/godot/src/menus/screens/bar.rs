@@ -1,6 +1,6 @@
 //! The bar at the top of an account's pages: the name of the game, the
-//! tabs (the one lit on paper), and on the right the settings, the
-//! administration, who is logged in and the ways out. Without an account,
+//! tabs (the one lit on paper), and on the right the settings, who is
+//! logged in and the ways out. Without an account,
 //! the routes' tab and the way back.
 
 use godot::builtin::{Color, Side};
@@ -11,7 +11,7 @@ use rustine_game::i18n::t;
 use rustine_game::menus::Screen;
 use rustine_game::menus::settings::Tab;
 use rustine_game::news;
-use rustine_game::{tr, trn};
+use rustine_game::tr;
 
 use super::super::Action;
 use super::super::ui::{
@@ -124,19 +124,6 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
         end_stops(bar);
         return;
     }
-    let is_admin = m.user.as_ref().is_some_and(|u| u.is_admin);
-    if is_admin {
-        let caption = if m.requests > 0 {
-            format!(
-                "{}  ·  {}",
-                t("menu.administration"),
-                trn!("bar.requests", m.requests)
-            )
-        } else {
-            t("menu.administration").to_string()
-        };
-        bar.add_child(&flat(&caption, actions, Action::Administration));
-    }
     let tab = if m.keeps_rides() {
         Tab::Rides
     } else {
@@ -161,8 +148,8 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
     }
     bar.add_child(&settings);
     // Who is logged in, cut short so that the bar keeps room for all
-    // the rest (the space before the administration and the settings
-    // stays the one that gives way).
+    // the rest (the space before the settings stays the one that gives
+    // way).
     let who = m.who(context.config);
     if !who.is_empty() && m.takes_profiles() {
         // Their picture and name: the way to their profile, with a red

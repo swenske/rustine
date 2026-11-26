@@ -78,7 +78,6 @@ done = "C'est fait"
 hello = "Salut {name} !"
 ride = "Rouler"
 locker = "Vestiaire"
-administration = "Administration"
 requests = { one = "{n} demande de compte en attente", other = "{n} demandes de compte en attente" }
 log_out = "Se déconnecter"
 comment = "Envoyer un commentaire"
@@ -566,7 +565,6 @@ home = "ACCUEIL"
 routes = "PARCOURS"
 rides = "SORTIES"
 locker = "VESTIAIRE"
-requests = { one = "{n} en attente", other = "{n} en attente" }
 people = "COMMUNAUTÉ"
 
 [home]

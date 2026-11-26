@@ -158,7 +158,6 @@ pub enum Reply {
     /// The verification mail was asked for again.
     Resent(Result<(), ApiError>),
     /// How many accounts wait for this administrator.
-    Requests(Result<usize, ApiError>),
     /// The instances the directory lists, and its list as it signed it.
     Directory(Result<(Vec<Instance>, Option<DirectoryList>), ApiError>),
     /// The rider's colours were saved with the account.
@@ -275,8 +274,6 @@ pub struct Menus {
     pub second: Option<mfa::SecondStep>,
     /// What the server asks of the account, without a second factor.
     pub enrol: Option<Enrol>,
-    /// Accounts waiting for this administrator.
-    pub requests: usize,
     /// The instances to choose from, once the directory answered.
     pub directory: Vec<Instance>,
     pub directory_asked: bool,
@@ -593,18 +590,6 @@ impl Menus {
         }
     }
 
-    /// Asks how many accounts wait for approval, for an administrator.
-    pub fn count_requests(&mut self, token: String) {
-        let server = self.server.clone();
-        self.run_quietly(move || {
-            Reply::Requests(
-                Client::new(&server)
-                    .requests(&token)
-                    .map(|requests| requests.len()),
-            )
-        });
-    }
-
     /// Whether this server shares routes, with a member logged in to get
     /// them.
     pub fn shares_routes(&self) -> bool {
@@ -735,7 +720,6 @@ impl Menus {
             sent_seen: self.rides.sent_seen,
             ..Default::default()
         };
-        self.requests = 0;
     }
 
     /// The address of a page of the server's website.
@@ -881,7 +865,6 @@ impl Menus {
         let _ = config.save();
         let server = normalize_server(&self.server);
         secrets::remember_session(&server, &session.user.username, Some(&session.token));
-        let is_admin = session.user.is_admin;
         wear(config, &session.user);
         self.forget_session();
         self.country = session.user.country.clone();
@@ -893,9 +876,6 @@ impl Menus {
         self.account_state = None;
         self.screen = Screen::Menu;
         self.rides_of_the_session(config, recorder);
-        if is_admin {
-            self.count_requests(session.token);
-        }
         self.open_vault(config);
     }
 
@@ -1053,7 +1033,6 @@ impl Menus {
                 None => self.error = Some(e.message()),
             },
             Reply::Me(Ok(user)) => {
-                let is_admin = user.is_admin;
                 wear(config, &user);
                 self.forget_session();
                 self.country = user.country.clone();
@@ -1068,9 +1047,6 @@ impl Menus {
                 self.user = Some(user);
                 if self.enrol.is_none() {
                     self.rides_of_the_session(config, recorder);
-                    if let Some(token) = config.token.clone().filter(|_| is_admin) {
-                        self.count_requests(token);
-                    }
                     if self.sealed.open.is_none() {
                         self.open_vault(config);
                     }
@@ -1084,9 +1060,6 @@ impl Menus {
             Reply::Resent(Ok(())) => {
                 self.notice = Some(t("account.sent_again").to_string());
             }
-            Reply::Requests(Ok(waiting)) => self.requests = waiting,
-            // Not worth a word: the menu simply shows no count.
-            Reply::Requests(Err(_)) => {}
             Reply::Rides(Ok(rides)) => {
                 self.rides.latest = Some(rides);
                 self.rides.failed = false;

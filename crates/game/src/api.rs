@@ -6,7 +6,7 @@ use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, NewActivity, Resealed, Samples,
 };
 use rustine_net::api::{
-    AccountState, AccountStatus, AdminUser, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
+    AccountState, AccountStatus, ErrorBody, ErrorCode, LoginRequest, PREFIX, Profile,
     RegisterRequest, ResendRequest, ServerInfo, Session, SetupRequest, UserInfo,
 };
 use rustine_net::connections::{ConnectionSettings, Connections, Export, LinkStart};
@@ -549,11 +549,6 @@ impl Client {
         use base64::Engine;
         let asked = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(challenge);
         self.get(&format!("/identity?challenge={asked}"), None)
-    }
-
-    /// The accounts waiting for an administrator.
-    pub fn requests(&self, token: &str) -> Result<Vec<AdminUser>, ApiError> {
-        self.get("/admin/users?state=pending", Some(token))
     }
 
     /// Has the server keep a ride. Sent twice, it is kept once.

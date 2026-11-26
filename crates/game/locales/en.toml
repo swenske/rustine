@@ -77,7 +77,6 @@ done = "Done"
 hello = "Hi {name}!"
 ride = "Ride"
 locker = "Locker room"
-administration = "Administration"
 requests = { one = "{n} account request waiting", other = "{n} account requests waiting" }
 log_out = "Log out"
 comment = "Send a comment"
@@ -565,7 +564,6 @@ home = "HOME"
 routes = "ROUTES"
 rides = "RIDES"
 locker = "LOCKER"
-requests = { one = "{n} waiting", other = "{n} waiting" }
 people = "COMMUNITY"
 
 [home]

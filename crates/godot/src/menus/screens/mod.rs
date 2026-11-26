@@ -197,7 +197,7 @@ impl Context<'_> {
         };
         let mut s = stage + "|";
         s += &format!(
-            "{:?}|{}|{:?}|{:?}|{:?}|{}|{:?}|{}|{}|{:?}|{}|{}|{:?}|{}|{}",
+            "{:?}|{}|{:?}|{:?}|{:?}|{}|{:?}|{}|{}|{:?}|{}|{}|{:?}|{}",
             m.screen,
             m.busy(),
             m.error,
@@ -214,7 +214,6 @@ impl Context<'_> {
             self.waiting,
             self.config.routes_sort,
             i18n::language().code(),
-            m.requests,
         );
         s += &format!(
             "|{}|{}|{}|{:?}|{}|{:?}|{}|{}",

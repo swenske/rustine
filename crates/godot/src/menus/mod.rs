@@ -164,7 +164,6 @@ pub enum Action {
     OpenRoutesFolder,
     Quit,
     LogOut,
-    Administration,
     OpenRide(i64),
     Settings(Tab),
     Logs,

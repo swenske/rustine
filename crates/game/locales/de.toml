@@ -77,7 +77,6 @@ done = "Erledigt"
 hello = "Hallo {name}!"
 ride = "Fahren"
 locker = "Umkleide"
-administration = "Verwaltung"
 requests = { one = "{n} Kontoanfrage wartet", other = "{n} Kontoanfragen warten" }
 log_out = "Abmelden"
 comment = "Kommentar senden"
@@ -565,7 +564,6 @@ home = "START"
 routes = "STRECKEN"
 rides = "FAHRTEN"
 locker = "UMKLEIDE"
-requests = { one = "{n} wartet", other = "{n} warten" }
 people = "COMMUNITY"
 
 [home]
