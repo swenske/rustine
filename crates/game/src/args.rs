@@ -151,6 +151,10 @@ pub struct Args {
     /// cars): against a run with them, what they cost a frame.
     #[arg(long, hide = true)]
     pub still_life: bool,
+    /// The sun's disc is drawn in the sky: to see what it would look
+    /// like (the game has the sun's light and its glow, not its disc).
+    #[arg(long, hide = true)]
+    pub sun_disc: bool,
     /// With --inspect: the photo mode, and what is asked of it once the
     /// route is there (`photo::script`).
     #[arg(long, hide = true)]

@@ -1161,8 +1161,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   two hours), from a start the settings choose, in a season (`season.rs`:
   the date's, unless the settings or `--season` hold one; winter on
   standard time); one light that is the sun by day and the moon by
-  night; the sky's dome repainted twice a second in its corners, never a
-  new material; on a clear night a shooting star now and then, low in
+  night; the sky painted for every pixel from a handful of colours and
+  directions (`SkyPaint`: the horizon's haze up to the zenith, the glow
+  towards a low sun, the stars, the moon; a dome around the foot of
+  where one stands, so deeper at the level of the eyes from a col;
+  `Daylight::sky_from` is what crates/godot's `shaders/sky.gdshader`
+  does, a change to one is a change to both, tested), told again only
+  when they show another picture (`SkyPaint::changed`), as what reflects
+  the sky, the water, is made again from it each time; `--sun-disc`
+  draws the sun's disc, which the game does not have; on a clear night a shooting star now and then, low in
   the sky the camera looks at (`meteors.rs`). A ride's `Look` (its season, and in winter whether snow
   lies) is decided before its world is built: the leaves, the fields and
   the snow are colours of the world's meshes. In autumn a quarter of the
@@ -1505,8 +1512,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (godot-rust, `godot/rustine.gdextension`), whose `RustineGame` node
   (`game.rs`) is the root of `godot/main.tscn`. It draws what
   `rustine-game` says: the world and the course of a ride (`world.rs`,
-  `course.rs`), the light of the hour and the weather (`light.rs`,
-  `sky.rs`), the night's lights (`night.rs`), life and traffic, the
+  `course.rs`), the light of the hour and the weather (`light.rs`, its
+  sky a shader, `shaders/sky.gdshader`, on the velodrome and behind the
+  menus as on a route; `sky.rs`, the rainbow and the shooting star added
+  to it), the night's lights (`night.rs`), life and traffic, the
   riders (`rider.rs`, leaning into the bends of a road as fast as they
   ride them, `ride::lean_into`; `together.rs` for the others, their
   names above them, their country's flag before: `flags.rs`, one picture
@@ -1711,7 +1720,7 @@ Some changes take more, because `make check` cannot see what they touch:
   needs Docker (a registry and a server of its own, thrown away).
 - `crates/server/web/`: a look at the pages in a browser.
 - what the picture is made with (`crates/godot`'s `light.rs`,
-  `video.rs`, `mesh.rs`, `sky.rs`; `geometry.rs`): a ride captured in the
+  `video.rs`, `mesh.rs`, `sky.rs`, `shaders/`; `geometry.rs`): a ride captured in the
   full picture and in the light mode, by day and by night.
 
 To see what the game looks like without a person in front of it, run it

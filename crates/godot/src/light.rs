@@ -14,20 +14,23 @@
 use std::f32::consts::PI;
 
 use glam::Vec3;
+use godot::builtin::Vector3;
 use godot::classes::directional_light_3d::ShadowMode;
 use godot::classes::environment::{AmbientSource, BgMode, FogMode, ToneMapper};
 use godot::classes::light_3d::Param;
 use godot::classes::rendering_server::{DofBlurQuality, DofBokehShape};
+use godot::classes::sky::{ProcessMode, RadianceSize};
 use godot::classes::{
-    CameraAttributesPractical, DirectionalLight3D, Environment, ProceduralSkyMaterial,
-    ProjectSettings, RenderingServer, Sky, WorldEnvironment,
+    CameraAttributesPractical, DirectionalLight3D, Environment, ProjectSettings, RenderingServer,
+    Shader, ShaderMaterial, Sky, WorldEnvironment,
 };
+use godot::meta::ToGodot;
 use godot::obj::{EngineEnum, Gd, NewAlloc, NewGd, Singleton};
-use rustine_game::daylight::{Daylight, EV100_BLENDER};
+use rustine_game::daylight::{Daylight, EV100_BLENDER, MOON_RADIUS, SkyPaint};
 use rustine_game::photo::Depth;
 use rustine_game::picture::Picture;
 
-use crate::convert::{quaternion, srgb};
+use crate::convert::{quaternion, srgb, vector};
 
 /// What the Bevy game's camera makes of light by day: a lux of light on
 /// a white face that looks at it is this much of white.
@@ -68,7 +71,12 @@ pub struct Light {
     pub sun: Gd<DirectionalLight3D>,
     pub node: Gd<WorldEnvironment>,
     environment: Gd<Environment>,
-    backdrop: Gd<ProceduralSkyMaterial>,
+    /// The sky: every pixel of it painted by `shaders/sky.gdshader`, from
+    /// what it was last told (`painted`: the paint and what it is
+    /// brought down by), with the sun's disc or not.
+    backdrop: Gd<ShaderMaterial>,
+    painted: Option<(SkyPaint, f32)>,
+    sun_disc: bool,
     exposure: Gd<CameraAttributesPractical>,
     /// The sun draws shafts through the haze (the video settings).
     shafts: bool,
@@ -103,7 +111,8 @@ const HAZE_FLASH: f32 = 1.6;
 const TUNNEL_SHUTS: f32 = 0.92;
 
 impl Light {
-    pub fn new() -> Self {
+    /// `sun_disc`: the sun's disc is drawn in the sky.
+    pub fn new(sun_disc: bool) -> Self {
         let mut sun = DirectionalLight3D::new_alloc();
         sun.set_shadow(true);
         sun.set_shadow_mode(ShadowMode::PARALLEL_4_SPLITS);
@@ -113,13 +122,19 @@ impl Light {
         sun.set_param(Param::SIZE, SUN_DEG);
         sun.set_param(Param::SHADOW_BLUR, SHADOW_BLUR);
 
-        // Behind everything, the colour of the horizon (a sky of one
-        // colour: a plain background colour came out dark); on a route,
-        // the sky's dome (`sky.rs`) is in front of it.
-        let mut backdrop = ProceduralSkyMaterial::new_gd();
-        backdrop.set_sun_angle_max(0.0);
+        // Behind everything, the sky, painted for every pixel; what
+        // reflects it (the water) takes it from the picture Godot keeps
+        // of it all around, made again a piece a frame when it is told
+        // new colours (`set`).
+        let mut shader = Shader::new_gd();
+        shader.set_code(include_str!("shaders/sky.gdshader"));
+        let mut backdrop = ShaderMaterial::new_gd();
+        backdrop.set_shader(&shader);
+        backdrop.set_shader_parameter("moon_radius", &MOON_RADIUS.to_variant());
         let mut sky = Sky::new_gd();
         sky.set_material(&backdrop);
+        sky.set_process_mode(ProcessMode::INCREMENTAL);
+        sky.set_radiance_size(RadianceSize::SIZE_256);
         let mut environment = Environment::new_gd();
         environment.set_background(BgMode::SKY);
         environment.set_sky(&sky);
@@ -142,6 +157,8 @@ impl Light {
             node,
             environment,
             backdrop,
+            painted: None,
+            sun_disc,
             exposure,
             shafts: false,
             bokeh: false,
@@ -279,9 +296,43 @@ impl Light {
         server.camera_attributes_set_dof_blur_bokeh_shape(DofBokehShape::from_ord(shape as i32));
     }
 
+    /// Paints the sky with `paint`, brought down by `dim`
+    /// ([`painted_dim`]) and by `unopened` besides (Godot opens the
+    /// sky's own light with the camera, which what is painted on a mesh
+    /// is not: taken out, the sky is as bright as its dome was): told
+    /// only when it shows another picture than the last, as Godot makes
+    /// what reflects the sky again each time.
+    fn paint(&mut self, paint: SkyPaint, dim: f32, unopened: f32) {
+        let by = dim * unopened;
+        let same = self
+            .painted
+            .is_some_and(|(before, was)| !paint.changed(&before) && (by - was).abs() <= 0.002 * by);
+        if same {
+            return;
+        }
+        self.painted = Some((paint, by));
+        let colour = |c: [f32; 3]| Vector3::new(c[0], c[1], c[2]).to_variant();
+        let sky = &mut self.backdrop;
+        sky.set_shader_parameter("zenith", &colour(paint.zenith));
+        sky.set_shader_parameter("horizon", &colour(paint.horizon));
+        sky.set_shader_parameter("glow", &colour(paint.glow));
+        sky.set_shader_parameter("glow_strength", &paint.glow_strength.to_variant());
+        sky.set_shader_parameter("sun", &vector(paint.sun).to_variant());
+        sky.set_shader_parameter("moon", &vector(paint.moon).to_variant());
+        sky.set_shader_parameter("stars", &paint.stars.to_variant());
+        sky.set_shader_parameter("moon_shown", &paint.moon_shown.to_variant());
+        sky.set_shader_parameter("moon_color", &colour(paint.moon_color));
+        sky.set_shader_parameter("sun_disc", &paint.sun_shown.to_variant());
+        sky.set_shader_parameter("sun_color", &colour(paint.sun_color));
+        sky.set_shader_parameter("above", &paint.above.to_variant());
+        sky.set_shader_parameter("dim", &dim.to_variant());
+        sky.set_shader_parameter("unopened", &unopened.to_variant());
+    }
+
     /// The light of `daylight` (weathered), with the haze from `haze.0`
-    /// metres to all at `haze.1`.
-    pub fn set(&mut self, daylight: &Daylight, haze: (f32, f32)) {
+    /// metres to all at `haze.1`, and the sky as seen from `above_m` the
+    /// sea.
+    pub fn set(&mut self, daylight: &Daylight, haze: (f32, f32), above_m: f32) {
         self.sun
             .set_quaternion(quaternion(rustine_game::ride::looking_to(
                 -daylight.light,
@@ -298,13 +349,8 @@ impl Light {
             .set_exposure_multiplier(opens(daylight) * self.more_light);
         // Painted, not lit: as bright whatever the camera does.
         let dim = painted_dim(daylight);
-        let horizon = srgb(daylight.horizon);
-        self.backdrop.set_sky_top_color(horizon);
-        self.backdrop.set_sky_horizon_color(horizon);
-        self.backdrop.set_ground_horizon_color(horizon);
-        self.backdrop.set_ground_bottom_color(horizon);
-        self.backdrop.set_sky_energy_multiplier(dim);
-        self.backdrop.set_ground_energy_multiplier(dim);
+        let unopened = 1.0 / (opens(daylight) * self.more_light);
+        self.paint(daylight.painted(self.sun_disc, above_m), dim, unopened);
         self.environment.set_fog_depth_begin(haze.0);
         self.environment.set_fog_depth_end(haze.1);
         self.horizon = daylight.horizon;

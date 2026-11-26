@@ -152,8 +152,9 @@ pub fn ripple(material: &mut Gd<StandardMaterial3D>, t: f32, night: f32) {
     material.set_albedo(godot::builtin::Color::from_rgb(lit, lit, lit));
 }
 
-/// What is painted rather than lit (the sky): its corners' colours as
-/// they are, out of the haze, under no light and casting nothing.
+/// What is painted rather than lit (an aircraft far up, the rain): its
+/// corners' colours as they are, out of the haze, under no light and
+/// casting nothing.
 pub fn painted() -> Gd<StandardMaterial3D> {
     let mut material = StandardMaterial3D::new_gd();
     material.set_shading_mode(godot::classes::base_material_3d::ShadingMode::UNSHADED);

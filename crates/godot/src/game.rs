@@ -532,12 +532,12 @@ impl INode3D for RustineGame {
             self.config.ambiance.start_hour,
             self.season(),
         );
-        let mut light = Light::new();
+        let mut light = Light::new(self.args.sun_disc);
         light.picture(&picture);
         let _ = picture;
         self.base_mut().add_child(&light.sun);
         self.base_mut().add_child(&light.node);
-        light.set(&self.daylight(), self.haze());
+        light.set(&self.daylight(), self.haze(), 0.0);
         self.light = Some(light);
         let night_lights = NightLights::new();
         self.base_mut().add_child(&night_lights.root);
@@ -1374,13 +1374,14 @@ impl INode3D for RustineGame {
         if self.since_painted >= PAINT_EVERY_S {
             self.since_painted = 0.0;
             let (daylight, haze) = (self.daylight(), self.haze());
+            // The sky as seen from where the camera is, a col or the sea.
+            let above_m = self.eye.map_or(pose.position.y, |eye| eye.y);
             if let Some(light) = &mut self.light {
-                light.set(&daylight, haze);
+                light.set(&daylight, haze, above_m);
             }
             let beyond = self.weather.conditions.hiding_beyond(ROAD_HAZE_M);
             if let Some(course) = &mut self.course {
                 course.drawn.seen_within(beyond);
-                course.sky.paint(&daylight, painted_dim(&daylight));
                 course
                     .sky
                     .rainbow(self.weather.rainbow(), daylight.sun, painted_dim(&daylight));

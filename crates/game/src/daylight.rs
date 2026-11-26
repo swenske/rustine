@@ -9,18 +9,19 @@
 //! stylised one: a dark blue sky with its stars and its moon, and a
 //! road that still reads.
 //!
-//! The sky is a dome painted from inside, the colours of its faces worked
-//! out again twice a second; the haze, the clear colour behind it, the
-//! light around and the camera's exposure follow the same hour.
+//! The sky is painted for every pixel from a handful of colours and
+//! directions ([`SkyPaint`], what [`Daylight::sky`] is made of), told
+//! again only when they have changed; the haze, the light around and the
+//! camera's exposure follow the same hour.
 //!
 //! Here: the hour and what it decides (where the sun and the moon are, the
 //! light's colour and strength, the sky's colours, the haze, the dark),
-//! the sky's dome and the moon's disc. What draws the game puts it on its
+//! and what the sky is painted with. What draws the game puts it on its
 //! lights, its sky and its camera.
 
 use glam::{Vec2, Vec3};
 
-use crate::geometry::{FlatMesh, mix, rgb};
+use crate::geometry::{mix, rgb};
 use crate::season::Season;
 use crate::weather::Conditions;
 
@@ -160,6 +161,9 @@ pub struct Daylight {
     /// How much the stars and the moon show, 0 to 1.
     pub stars: f32,
     pub moon_shown: f32,
+    /// How much of the sun's disc shows, 0 to 1: none under the horizon,
+    /// nor behind the clouds.
+    pub sun_shown: f32,
     /// How dark it is, 0 by day, 1 at night: what the camera opens for,
     /// and what lights up.
     pub night: f32,
@@ -256,15 +260,25 @@ impl Daylight {
             stars: amount([(-14.0, 1.0), (-6.0, 0.0)], high),
             moon_shown: amount([(-8.0, 1.0), (-1.0, 0.0)], high)
                 * amount([(-2.0, 0.0), (2.0, 1.0)], moon_high),
+            sun_shown: amount([(-1.0, 0.0), (1.0, 1.0)], high),
             night,
         }
     }
 
-    /// The colour of the sky looking `towards`.
+    /// The colour of the sky looking `towards`, from the level of the sea.
     pub fn sky(&self, towards: Vec3) -> [f32; 4] {
+        self.sky_from(towards, 0.0)
+    }
+
+    /// The colour of the sky looking `towards` from so far `above` the
+    /// sea, as a share of how far the sky is ([`SKY_M`]): the sky is a
+    /// dome around the foot of where one stands, and from a col one
+    /// looks at it higher up. The horizon's haze lies lower there and
+    /// the sky is deeper at the level of the eyes.
+    pub fn sky_from(&self, towards: Vec3, above: f32) -> [f32; 4] {
         // From a little below the horizon up to the zenith: haze for a
         // hand's width above the horizon, then quickly the sky's colour.
-        let up = towards.y.clamp(-1.0, 1.0).asin();
+        let up = lifted(towards, above).asin();
         let height = (up + 0.12) / (std::f32::consts::FRAC_PI_2 + 0.12);
         let t = ((height - 0.07) / 0.3).clamp(0.0, 1.0);
         let mut color = mix(self.horizon, self.zenith, t * t * (3.0 - 2.0 * t));
@@ -290,6 +304,7 @@ impl Daylight {
         self.glow_strength *= 1.0 - c.grey;
         self.stars *= 1.0 - c.cover;
         self.moon_shown *= 1.0 - 0.9 * c.cover;
+        self.sun_shown *= 1.0 - c.grey;
         self
     }
 
@@ -314,126 +329,106 @@ impl Daylight {
 pub const EVENING: f32 = 0.04;
 pub const LATE: f32 = 0.6;
 
-/// The dome of the sky, and which of its corners are stars: what its
-/// colours are worked out from.
-pub struct Dome {
-    pub towards: Vec<Vec3>,
-    pub star: Vec<bool>,
+/// How far what is drawn in the sky is (a rainbow, a shooting star): past
+/// everything drawn of a route, inside what the camera sees.
+pub const SKY_M: f32 = 5200.0;
+
+/// How high on the sky's dome one looks, looking `towards` from `above`
+/// its middle (a share of its radius): the sine of that height, seen
+/// from the middle.
+fn lifted(towards: Vec3, above: f32) -> f32 {
+    let (above, y) = (above.clamp(0.0, HIGHEST), towards.y.clamp(-1.0, 1.0));
+    // How far along the look the dome is.
+    let along = -above * y + (above * above * (y * y - 1.0) + 1.0).sqrt();
+    (above + along * y).clamp(-1.0, 1.0)
 }
 
-/// How far the sky is: past everything drawn of a route, inside what the
-/// camera sees.
-pub const SKY_M: f32 = 5200.0;
-/// How many stars, and how wide the moon is drawn, radians: four times
-/// what it is, or nobody would see it.
-pub const STARS: u32 = 900;
+/// How high the sky is looked at from, at most, as a share of how far it
+/// is: no road goes so high.
+const HIGHEST: f32 = 0.9;
+/// How much higher or lower the eye has to be for the sky to be painted
+/// again, metres.
+const HIGHER_M: f32 = 25.0;
+/// How wide the moon is drawn, radians: four times what it is, or nobody
+/// would see it.
 pub const MOON_RADIUS: f32 = 0.018;
 
-/// A number from two others, 0 to 1, always the same.
-fn chance(a: u32, b: u32) -> f32 {
-    crate::life::dice(a, b ^ 0x5717)
+/// What the sky is painted with: the colours and the directions that
+/// make [`Daylight::sky_from`], and what shows on it. What draws the game
+/// paints every pixel of the sky from them (crates/godot's
+/// `shaders/sky.gdshader`, which is [`Daylight::sky_from`] again), and is told
+/// them again only once they have [`SkyPaint::changed`]: what reflects
+/// the sky is made again each time. Colours are linear.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkyPaint {
+    pub zenith: [f32; 3],
+    pub horizon: [f32; 3],
+    pub glow: [f32; 3],
+    pub glow_strength: f32,
+    /// Towards the sun and the moon.
+    pub sun: Vec3,
+    pub moon: Vec3,
+    /// How much the stars and the moon show, and the moon's colour.
+    pub stars: f32,
+    pub moon_shown: f32,
+    pub moon_color: [f32; 3],
+    /// How much of the sun's disc shows, and its colour.
+    pub sun_shown: f32,
+    pub sun_color: [f32; 3],
+    /// How far above the sea the sky is looked at from, as a share of
+    /// how far it is ([`Daylight::sky_from`]).
+    pub above: f32,
 }
 
-/// The sky, seen from inside, with its stars: its faces, all white until
-/// [`Dome::colors`] paints them.
-pub fn dome() -> (FlatMesh, Dome) {
-    const RINGS: usize = 54;
-    const AROUND: usize = 28;
-    let (mut m, mut dome) = (
-        FlatMesh::new(),
-        Dome {
-            towards: Vec::new(),
-            star: Vec::new(),
-        },
-    );
-    let at = |ring: usize, k: usize| {
-        let up = -0.12 + (ring as f32 / RINGS as f32) * (std::f32::consts::FRAC_PI_2 + 0.12);
-        let turn = k as f32 / AROUND as f32 * std::f32::consts::TAU;
-        Vec3::new(up.cos() * turn.cos(), up.sin(), up.cos() * turn.sin()) * SKY_M
-    };
-    let mut tri = |m: &mut FlatMesh, a: Vec3, b: Vec3, c: Vec3, star: bool| {
-        let towards = ((a + b + c) / 3.0).normalize();
-        // Seen from inside: faces turn away from a point beyond them.
-        m.tri_outward(a, b, c, towards * SKY_M * 4.0, [1.0; 4]);
-        for _ in 0..3 {
-            dome.towards.push(towards);
-            dome.star.push(star);
+impl Daylight {
+    /// What its sky is painted with, seen from `above_m` the sea; the
+    /// sun's disc only where one is drawn (`sun_disc`).
+    pub fn painted(&self, sun_disc: bool, above_m: f32) -> SkyPaint {
+        let rgb3 = |c: [f32; 4]| [c[0], c[1], c[2]];
+        SkyPaint {
+            zenith: rgb3(self.zenith),
+            horizon: rgb3(self.horizon),
+            glow: rgb3(self.glow),
+            glow_strength: self.glow_strength,
+            sun: self.sun,
+            moon: self.moon,
+            stars: self.stars,
+            moon_shown: self.moon_shown,
+            moon_color: rgb3(rgb(0xf4f1e6)),
+            sun_shown: if sun_disc { self.sun_shown } else { 0.0 },
+            // While the sun is up, the light is the sun's.
+            sun_color: rgb3(self.light_color),
+            above: (above_m / SKY_M).clamp(0.0, HIGHEST),
         }
-    };
-    for ring in 0..RINGS {
-        for k in 0..AROUND {
-            let (a, b, c, d) = (
-                at(ring, k),
-                at(ring, k + 1),
-                at(ring + 1, k + 1),
-                at(ring + 1, k),
-            );
-            tri(&mut m, a, b, c, false);
-            tri(&mut m, a, c, d, false);
-        }
-    }
-    // The stars, a hair inside the dome: more of them low down, where a
-    // camera behind a rider sees the sky.
-    for n in 0..STARS {
-        let turn = chance(n, 1) * std::f32::consts::TAU;
-        let up = 0.03 + chance(n, 2).powf(1.6) * 1.4;
-        let towards = Vec3::new(up.cos() * turn.cos(), up.sin(), up.cos() * turn.sin());
-        let (side, over) = (
-            towards.any_orthonormal_vector(),
-            towards.cross(towards.any_orthonormal_vector()),
-        );
-        let size = SKY_M * (0.0011 + chance(n, 3).powi(4) * 0.0018);
-        let centre = towards * SKY_M * 0.99;
-        tri(
-            &mut m,
-            centre + side * size,
-            centre + over * size,
-            centre - side * size - over * size,
-            true,
-        );
-    }
-    (m, dome)
-}
-
-impl Dome {
-    /// The colours of its corners for `daylight`.
-    pub fn colors(&self, daylight: &Daylight) -> Vec<[f32; 4]> {
-        let white = rgb(0xfdfbf4);
-        self.towards
-            .iter()
-            .zip(&self.star)
-            .map(|(towards, star)| {
-                let sky = daylight.sky(*towards);
-                if *star {
-                    mix(sky, white, daylight.stars)
-                } else {
-                    sky
-                }
-            })
-            .collect()
     }
 }
 
-/// The moon's disc, around the origin and facing +Z.
-pub fn moon_disc() -> FlatMesh {
-    let mut m = FlatMesh::new();
-    let radius = SKY_M * MOON_RADIUS;
-    let points: Vec<Vec3> = (0..14)
-        .map(|k| {
-            let a = k as f32 / 14.0 * std::f32::consts::TAU;
-            Vec3::new(a.cos() * radius, a.sin() * radius, 0.0)
-        })
-        .collect();
-    for k in 0..points.len() {
-        m.tri_facing(
-            Vec3::ZERO,
-            points[k],
-            points[(k + 1) % points.len()],
-            Vec3::Z,
-            [1.0; 4],
-        );
+impl SkyPaint {
+    /// Whether the sky painted with `self` shows another picture than the
+    /// one painted with `before`: a colour a shade apart, the sun or the
+    /// moon gone on by a tenth of a degree. A direction counts only while
+    /// something is painted from it (the glow towards the sun, a disc).
+    pub fn changed(&self, before: &SkyPaint) -> bool {
+        // As the eye tells shades apart: finer in the dark.
+        let shade = |a: f32, b: f32| (a.max(0.0).sqrt() - b.max(0.0).sqrt()).abs() > 0.002;
+        let colour = |a: [f32; 3], b: [f32; 3]| (0..3).any(|k| shade(a[k], b[k]));
+        let amount = |a: f32, b: f32| (a - b).abs() > 0.004;
+        let turned = |a: Vec3, b: Vec3| a.angle_between(b) > 0.1f32.to_radians();
+        let sun_seen = |paint: &SkyPaint| paint.glow_strength > 0.0 || paint.sun_shown > 0.0;
+        let moon_seen = |paint: &SkyPaint| paint.moon_shown > 0.0;
+        colour(self.zenith, before.zenith)
+            || colour(self.horizon, before.horizon)
+            || amount(self.glow_strength, before.glow_strength)
+            || amount(self.stars, before.stars)
+            || amount(self.moon_shown, before.moon_shown)
+            || amount(self.sun_shown, before.sun_shown)
+            || (self.above - before.above).abs() > HIGHER_M / SKY_M
+            || ((sun_seen(self) || sun_seen(before))
+                && (colour(self.glow, before.glow)
+                    || colour(self.sun_color, before.sun_color)
+                    || turned(self.sun, before.sun)))
+            || ((moon_seen(self) || moon_seen(before)) && turned(self.moon, before.moon))
     }
-    m
 }
 
 #[cfg(test)]
@@ -525,14 +520,135 @@ mod tests {
         assert!(over[2] <= low[2] + 1e-6);
     }
 
+    /// The sky looking `d`, worked out from what it is painted with alone,
+    /// line for line as crates/godot's `shaders/sky.gdshader` does: a
+    /// change to [`Daylight::sky_from`] is a change to both.
+    fn shaded(paint: &SkyPaint, d: Vec3) -> [f32; 3] {
+        let blend = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] {
+            std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+        };
+        let y = d.y.clamp(-1.0, 1.0);
+        let along = -paint.above * y + (paint.above * paint.above * (y * y - 1.0) + 1.0).sqrt();
+        let up = (paint.above + along * y).clamp(-1.0, 1.0).asin();
+        let height = (up + 0.12) / (std::f32::consts::PI * 0.5 + 0.12);
+        let t = ((height - 0.07) / 0.3).clamp(0.0, 1.0);
+        let mut color = blend(paint.horizon, paint.zenith, t * t * (3.0 - 2.0 * t));
+        let level = Vec2::new(d.x, d.z).length();
+        let sun_level = Vec2::new(paint.sun.x, paint.sun.z).length();
+        if level > 1e-6 && sun_level > 1e-6 {
+            let facing = (Vec2::new(d.x, d.z) / level)
+                .dot(Vec2::new(paint.sun.x, paint.sun.z) / sun_level)
+                .max(0.0);
+            let low = (1.0 - t) * (1.0 - t);
+            color = blend(
+                color,
+                paint.glow,
+                facing * facing * facing * low * paint.glow_strength,
+            );
+        }
+        color
+    }
+
     #[test]
-    fn the_dome_has_its_stars_and_its_colours() {
-        let (mesh, dome) = dome();
-        let corners = mesh.triangle_count() * 3;
-        assert_eq!(dome.towards.len(), corners);
-        assert_eq!(dome.star.iter().filter(|s| **s).count(), 3 * STARS as usize);
-        assert!(corners > 3 * 2 * 54 * 28);
-        assert_eq!(dome.colors(&Daylight::at(17.0)).len(), corners);
+    fn the_sky_is_painted_from_a_handful_of_colours() {
+        use crate::weather::Kind;
+        let directions: Vec<Vec3> = (0..40)
+            .flat_map(|turn| {
+                (-2..=10).map(move |rise| {
+                    let (turn, up) = (turn as f32 * 0.157, rise as f32 * 0.157);
+                    Vec3::new(up.cos() * turn.cos(), up.sin(), up.cos() * turn.sin())
+                })
+            })
+            .chain([Vec3::Y, Vec3::NEG_Y])
+            .collect();
+        for hour in [1.0, 5.8, 6.4, 10.0, 13.0, 17.0, 20.2, 20.8, 22.0] {
+            let fine = Daylight::at(hour);
+            let grey = fine.weathered(&Kind::Overcast.conditions());
+            let desert = fine.tinted(rustine_world::Climate::Desert);
+            for daylight in [fine, grey, desert] {
+                // From the sea, from a col, from higher than any road.
+                for above_m in [0.0, 1727.0, 2700.0, 9000.0] {
+                    let paint = daylight.painted(false, above_m);
+                    for d in &directions {
+                        let said = daylight.sky_from(*d, above_m / SKY_M);
+                        let painted = shaded(&paint, *d);
+                        for k in 0..3 {
+                            assert!(
+                                (said[k] - painted[k]).abs() < 1e-5,
+                                "{hour} h, {above_m} m up, towards {d}: {said:?} against {painted:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Under the horizon the sky goes on as the horizon's haze.
+        let noon = Daylight::at(13.0);
+        assert_eq!(noon.sky(Vec3::NEG_Y), noon.horizon);
+        // From a col, the sky at the level of the eyes is the one seen
+        // higher up from the sea: deeper, out of the horizon's haze.
+        let level = Vec3::X;
+        let (low, high) = (noon.sky(level), noon.sky_from(level, 1727.0 / SKY_M));
+        assert!(high[2] > low[2] + 0.2, "{low:?} {high:?}");
+        let risen = Vec3::new(1.0, (1727.0f32 / SKY_M).asin().tan(), 0.0).normalize();
+        let from_sea = noon.sky(risen);
+        for k in 0..3 {
+            assert!(
+                (high[k] - from_sea[k]).abs() < 1e-4,
+                "{high:?} {from_sea:?}"
+            );
+        }
+        // Straight up it is the same sky from anywhere.
+        assert_eq!(noon.sky_from(Vec3::Y, 0.4), noon.sky(Vec3::Y));
+    }
+
+    #[test]
+    fn the_sky_is_painted_again_only_when_it_shows_another_picture() {
+        // Half a minute of riding: six minutes of the day.
+        let later = |hour: f32| (Daylight::at(hour), Daylight::at(hour + 0.1));
+        // The sun high: the same sky, whichever way the sun has turned.
+        let (noon, after) = later(13.0);
+        assert!(!after.painted(false, 0.0).changed(&noon.painted(false, 0.0)));
+        // But its disc, where one is drawn, has moved on.
+        assert!(noon.painted(true, 0.0).sun_shown > 0.9);
+        assert!(after.painted(true, 0.0).changed(&noon.painted(true, 0.0)));
+        // At dusk the colours turn, and the glow follows the sun.
+        let (dusk, after) = later(20.2);
+        assert!(after.painted(false, 0.0).changed(&dusk.painted(false, 0.0)));
+        // At night the moon goes on, where it shows.
+        let (night, after) = later(1.0);
+        assert!(night.moon_shown > 0.9);
+        assert!(
+            after
+                .painted(false, 0.0)
+                .changed(&night.painted(false, 0.0))
+        );
+        let hidden = |daylight: Daylight| SkyPaint {
+            moon_shown: 0.0,
+            ..daylight.painted(false, 0.0)
+        };
+        assert!(!hidden(after).changed(&hidden(night)));
+        // A shade apart is another picture; less is not.
+        let paint = noon.painted(false, 0.0);
+        let shade = |by: f32| SkyPaint {
+            zenith: [paint.zenith[0] + by, paint.zenith[1], paint.zenith[2]],
+            ..paint
+        };
+        assert!(shade(0.01).changed(&paint));
+        assert!(!shade(0.0005).changed(&paint));
+        // Climbing, the sky is another once the eye is well higher.
+        assert!(
+            !noon
+                .painted(false, 1010.0)
+                .changed(&noon.painted(false, 1000.0))
+        );
+        assert!(
+            noon.painted(false, 1040.0)
+                .changed(&noon.painted(false, 1000.0))
+        );
+        // The sun's disc shows by day, not behind an overcast sky.
+        let grey = noon.weathered(&crate::weather::Kind::Overcast.conditions());
+        assert!(grey.sun_shown < noon.sun_shown && Daylight::at(1.0).sun_shown == 0.0);
     }
 
     #[test]

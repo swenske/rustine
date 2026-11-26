@@ -1,3 +1,1 @@
-Large routes load much faster (minutes less on Ouistreham – Trouville).
-The loading screen tells everything being made ready: building the houses, planting the trees and the roundabouts, the squirrels, the rabbits and the birds…
-The picture: smoother gradients at night, SMAA smoothing, an adjustable render resolution for laptops, "Extra sharpness" that finally works, your rider seen through what hides them, and fog lighter on the graphics card.
+A finer sky: a smooth gradient from the horizon to the zenith, round stars and the moon, over the velodrome too; water reflects its colours.

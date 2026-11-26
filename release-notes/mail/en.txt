@@ -1,6 +1,2 @@
-🗺️ Large routes load much faster: Ouistreham – Trouville makes its world ready in a few seconds instead of several minutes, without losing anything it shows.
-🗺️ The loading screen tells what is being made ready, step by step: building the houses, laying the road, painting the car parks' bays, planting the roundabouts and the trees, the squirrels, the rabbits and the birds… and its bar moves on at every step.
-⚙️ In Settings › Video: a "Render resolution" for laptops (the world drawn with fewer pixels then enlarged, smoother), a new "Morphological (SMAA)" smoothing, and "Extra sharpness" that finally works (with the temporal smoothing).
-⚙️ The technical details now say the graphics card's time and the shaders compiled: enough to know what slows your picture down.
-🚴 When a tree or a house hides your rider, their silhouette shows through it (as do those of the riders with you).
-🗺️ At night, at dusk and in the woods, dark colours fade in smooth gradients instead of steps; in fog, rain or snow, what the haze hides is no longer drawn: the picture is much lighter.
+🗺️ A finer sky: a smooth gradient from the horizon to the zenith, without facets, with round stars and the moon; over the velodrome and behind the menus too.
+🗺️ Lakes, rivers and the sea reflect the colours the sky has then, from the blue of noon to the glow of sunset.

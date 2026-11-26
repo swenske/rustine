@@ -1,3 +1,1 @@
-Große Strecken laden viel schneller (bei Ouistreham – Trouville Minuten weniger).
-Der Ladebildschirm erzählt alles, was vorbereitet wird: Die Häuser werden gebaut, die Bäume und die Kreisverkehre bepflanzt, die Eichhörnchen, die Kaninchen und die Vögel…
-Das Bild: weichere Verläufe bei Nacht, SMAA-Kantenglättung, einstellbare Renderauflösung für Laptops, „Mehr Schärfe“ wirkt endlich, dein Fahrer durch Verdeckendes hindurch sichtbar, und Nebel schont die Grafikkarte.
+Ein schönerer Himmel: ein weicher Verlauf vom Horizont zum Zenit, runde Sterne und der Mond, auch über dem Velodrom; das Wasser spiegelt seine Farben.
