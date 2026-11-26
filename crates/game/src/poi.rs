@@ -773,6 +773,87 @@ fn on_the_corner(route: &Route, line: &Line, p: Vec2, name: &str) -> Option<(Vec
 }
 
 /// How far around its middle a point of interest takes room, metres.
+/// What stands about a sign's place: the fences and walls it stands in
+/// front of, never behind (a sign, a marker, a hydrant is not in a
+/// garden), and the trunks it keeps clear of (never just behind a tree).
+struct Around {
+    barriers: Vec<(Vec2, Vec2)>,
+    trunks: std::collections::HashMap<(i32, i32), Vec<Vec2>>,
+}
+
+/// The trunks are looked up in squares so wide, metres.
+const TRUNKS_CELL_M: f32 = 8.0;
+/// A sign keeps so far from a trunk, and the way from it to the road so
+/// far, metres.
+const TRUNK_OFF_M: f32 = 1.3;
+const SIGHT_OFF_M: f32 = 1.0;
+
+impl Around {
+    fn of(route: &Route) -> Self {
+        let barriers = route
+            .fences
+            .iter()
+            .map(|f| &f.points)
+            .chain(route.walls.iter().map(|w| &w.points))
+            .flat_map(|points| {
+                points
+                    .windows(2)
+                    .map(|w| (Vec2::from(w[0]), Vec2::from(w[1])))
+            })
+            .collect();
+        let mut trunks: std::collections::HashMap<(i32, i32), Vec<Vec2>> =
+            std::collections::HashMap::new();
+        for t in &route.trees {
+            let p = Vec2::new(t.0, t.1);
+            trunks.entry(Self::cell(p)).or_default().push(p);
+        }
+        Self { barriers, trunks }
+    }
+
+    fn cell(p: Vec2) -> (i32, i32) {
+        (
+            (p.x / TRUNKS_CELL_M).floor() as i32,
+            (p.y / TRUNKS_CELL_M).floor() as i32,
+        )
+    }
+
+    /// Whether a fence or a wall stands between `from` and `to`.
+    fn walled(&self, from: Vec2, to: Vec2) -> bool {
+        self.barriers.iter().any(|(a, b)| crosses(from, to, *a, *b))
+    }
+
+    /// Whether a trunk stands within `within` of the stretch `a` to `b`.
+    fn trunk(&self, a: Vec2, b: Vec2, within: f32) -> bool {
+        let (low, high) = (
+            a.min(b) - Vec2::splat(within),
+            a.max(b) + Vec2::splat(within),
+        );
+        let (c0, c1) = (Self::cell(low), Self::cell(high));
+        (c0.0..=c1.0).any(|i| {
+            (c0.1..=c1.1).any(|j| {
+                self.trunks
+                    .get(&(i, j))
+                    .is_some_and(|ps| ps.iter().any(|p| to_segment(*p, a, b) < within))
+            })
+        })
+    }
+}
+
+/// Whether the stretches `a`–`b` and `c`–`d` cross.
+fn crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
+    let side = |p: Vec2, q: Vec2, r: Vec2| (q - p).perp_dot(r - p);
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
+}
+
+/// How far a point is from a stretch.
+fn to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    p.distance(a + ab * t)
+}
+
 fn room_of(kind: PoiKind) -> f32 {
     match kind {
         PoiKind::Lavoir => 3.4,
@@ -872,6 +953,9 @@ fn road_sign(
     }
     false
 }
+
+/// A hydrant this near the road stands just beyond what lies beside it.
+const HYDRANT_SNAP_M: f32 = 25.0;
 
 /// A point of interest's sign by the road: a pass's, a kilometre marker,
 /// a cycle route's.
@@ -1251,6 +1335,13 @@ pub fn place(route: &Route) -> Placed {
     }
     let (line, ways) = (Line::of(route), Ways::of(route));
     let houses = Houses::of(&route.buildings);
+    // Nothing of a way, a house or the water there.
+    let aside = |p: Vec2| {
+        !ways.within(p.x, p.y, |way| {
+            (way.kind != Way::STREAM).then_some(way.width / 2.0 + 0.7)
+        }) && !houses.within(p.x, p.y, 0.8)
+            && cover_at(route, p) != Some(Cover::Water)
+    };
     let clear = |p: Vec2| {
         let off_road = line.off(p.x, p.y).is_none_or(|(d, k, _)| {
             let beside = route.beside(k);
@@ -1263,12 +1354,27 @@ pub fn place(route: &Route) -> Placed {
             .fold(0.0, f32::max);
             d > taken + 0.8
         });
-        off_road
-            && !ways.within(p.x, p.y, |way| {
-                (way.kind != Way::STREAM).then_some(way.width / 2.0 + 0.7)
+        off_road && aside(p)
+    };
+    // Where a sign may stand: clear, in front of the fences and walls (as
+    // seen from the road's edge), no trunk on it nor between it and the
+    // road.
+    let around = Around::of(route);
+    let in_front = |p: Vec2| {
+        line.off(p.x, p.y).is_none_or(|(_, k, away)| {
+            let road = Vec2::new(route.line[k][0], route.line[k][1])
+                + Vec2::from(away) * route.half_width_at(k);
+            !around.walled(road, p)
+        })
+    };
+    let sign_clear = |p: Vec2| {
+        clear(p)
+            && in_front(p)
+            && !around.trunk(p, p, TRUNK_OFF_M)
+            && line.off(p.x, p.y).is_none_or(|(_, k, _)| {
+                let road = Vec2::new(route.line[k][0], route.line[k][1]);
+                !around.trunk(p, p.lerp(road, 0.8), SIGHT_OFF_M)
             })
-            && !houses.within(p.x, p.y, 0.8)
-            && cover_at(route, p) != Some(Cover::Water)
     };
     // Clear there and all around, `room` metres.
     let free = |p: Vec2, room: f32| {
@@ -1279,9 +1385,9 @@ pub fn place(route: &Route) -> Placed {
                     clear(p + Vec2::new(a.cos(), a.sin()) * room)
                 }))
     };
-    placed.counts[0] += bridge_signs(route, &line, &clear, &mut placed);
-    placed.counts[0] += milestones(route, &line, &clear, &mut placed);
-    placed.counts[0] += bend_balises(route, &clear, &bends, &mut placed);
+    placed.counts[0] += bridge_signs(route, &line, &sign_clear, &mut placed);
+    placed.counts[0] += milestones(route, &line, &sign_clear, &mut placed);
+    placed.counts[0] += bend_balises(route, &sign_clear, &bends, &mut placed);
     for poi in &route.pois {
         let p = Vec2::new(poi.x, poi.z);
         let k = (poi.x.to_bits() ^ poi.z.to_bits().rotate_left(7)) >> 3;
@@ -1321,7 +1427,7 @@ pub fn place(route: &Route) -> Placed {
             continue;
         }
         if poi.by_the_road() {
-            if poi_sign(route, &line, &clear, poi, &mut placed) {
+            if poi_sign(route, &line, &sign_clear, poi, &mut placed) {
                 placed.counts[0] += 1;
             }
             continue;
@@ -1338,16 +1444,66 @@ pub fn place(route: &Route) -> Placed {
             }
         }
         // Where it stands, a step aside if the data put it on a way (a few
-        // steps for what takes room).
+        // steps for what takes room). A hydrant near the road stands on
+        // the grass just beyond its pavement or its verge, in front of the
+        // gardens.
         let room = room_of(poi.kind);
-        let Some(spot) = std::iter::once(p)
+        let by_the_road = (poi.kind == PoiKind::Hydrant)
+            .then(|| line.off(p.x, p.y))
+            .flatten()
+            .filter(|(d, ..)| *d < HYDRANT_SNAP_M)
+            .and_then(|(_, k, away)| {
+                let beside = route.beside(k);
+                let taken = [
+                    beside.edge + route.shoulder_at(k),
+                    beside.walk.1,
+                    beside.park.map_or(0.0, |park| park.1),
+                ]
+                .into_iter()
+                .fold(0.0, f32::max);
+                let (away, point) = (
+                    Vec2::from(away),
+                    Vec2::new(route.line[k][0], route.line[k][1]),
+                );
+                let shifts = [0.0f32, 2.0, -2.0, 4.0, -4.0, 7.0, -7.0];
+                // On the grass beyond, else on the pavement against what
+                // stands at its back.
+                let grass = shifts
+                    .iter()
+                    .map(|shift| point + away * (taken + 1.2) + away.perp() * *shift)
+                    .find(|q| free(*q, room) && in_front(*q));
+                let pavement = (beside.walk.1 > beside.walk.0 + 0.6)
+                    .then(|| {
+                        shifts
+                            .iter()
+                            .map(|shift| {
+                                point + away * (beside.walk.1 - 0.3) + away.perp() * *shift
+                            })
+                            .find(|q| aside(*q) && in_front(*q))
+                    })
+                    .flatten();
+                grass.or(pavement)
+            });
+        // Near the road with no room beside it: left out, rather than in
+        // a garden.
+        let near_the_road = line.off(p.x, p.y).is_some_and(|(d, ..)| d < HYDRANT_SNAP_M);
+        if poi.kind == PoiKind::Hydrant && by_the_road.is_none() && (near_the_road || !in_front(p))
+        {
+            continue;
+        }
+        let Some(spot) = by_the_road
+            .into_iter()
+            .chain(std::iter::once(p))
             .chain((1..=3 + room.ceil() as i32 * 2).flat_map(|r| {
                 (0..8).map(move |n| {
                     let a = n as f32 / 8.0 * std::f32::consts::TAU;
                     p + Vec2::new(a.cos(), a.sin()) * r as f32
                 })
             }))
-            .find(|q| free(*q, room))
+            .find(|q| {
+                by_the_road == Some(*q)
+                    || free(*q, room) && (poi.kind != PoiKind::Hydrant || in_front(*q))
+            })
         else {
             continue;
         };
@@ -1411,10 +1567,10 @@ mod tests {
         // route's sign.
         // And the ravine's bridge, its sign before it; the village's sign
         // where the road comes into it, barred where it leaves; its bus
-        // stop, its fire hydrant and its post box; the river's name before
-        // the bridge, the side street's on its plate; the regional park's
-        // sign where the road comes into it; the house dug into the
-        // hillside.
+        // stop, its fire hydrant (on the pavement, in front of a garden's
+        // wall) and its post box; the river's name before the bridge, the
+        // side street's on its plate; the regional park's sign where the
+        // road comes into it; the house dug into the hillside.
         assert_eq!(placed.counts[0], 21);
         // The café, the bakery, the hairdresser and the restaurant face
         // the street, and the town hall has its flags.
@@ -1603,6 +1759,62 @@ mod tests {
         assert!((1.9..3.0).contains(&above), "{above}");
         let face = Quat::from_rotation_y(walled.turn) * Vec3::Z;
         assert!(face.x < -0.99, "{face}");
+    }
+
+    #[test]
+    fn a_sign_never_stands_behind_a_fence_nor_just_behind_a_tree() {
+        let text = include_str!("../../../scripts/tests/village.route.json");
+        let route = village();
+        let stop = ["BUS", "Mairie", "Rue de l'Église"];
+        let marker = |placed: &Placed| {
+            placed
+                .letterings
+                .iter()
+                .find(|l| l.text == "D 914")
+                .map(|l| Vec2::new(l.at.x, l.at.z))
+        };
+        let first = marker(&place(&route)).expect("the marker");
+        // A tree where the marker stood: it goes a little along the road.
+        let mut file: serde_json::Value = serde_json::from_str(text).unwrap();
+        file["trees"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!([first.x, first.y, 12.0, 0]));
+        let moved = marker(&place(&Route::parse(&file.to_string()).unwrap())).expect("moved");
+        assert!(
+            moved.distance(first) > TRUNK_OFF_M,
+            "{moved} by the tree at {first}"
+        );
+        // A fence along each side, just beyond what lies beside the road:
+        // no sign stands behind it.
+        let n = route.line.len();
+        let fence = |side: f32| -> Vec<[f32; 2]> {
+            (0..n)
+                .map(|k| {
+                    let (a, b) = (
+                        route.line[k.saturating_sub(1)],
+                        route.line[(k + 1).min(n - 1)],
+                    );
+                    let ahead = Vec2::new(b[0] - a[0], b[1] - a[1]).normalize_or(Vec2::X);
+                    let beside = route.beside(k);
+                    let taken = (beside.edge + route.shoulder_at(k))
+                        .max(beside.walk.1)
+                        .max(beside.park.map_or(0.0, |p| p.1));
+                    let p = Vec2::new(route.line[k][0], route.line[k][1])
+                        + ahead.perp() * side * (taken + 0.5);
+                    [p.x, p.y]
+                })
+                .collect()
+        };
+        file["fences"] = serde_json::json!([{ "points": fence(1.0) }, { "points": fence(-1.0) }]);
+        let fenced = place(&Route::parse(&file.to_string()).unwrap());
+        let signs: Vec<&str> = fenced
+            .letterings
+            .iter()
+            .filter(|l| l.ink != CREAM && !stop.contains(&l.text.as_str()))
+            .map(|l| l.text.as_str())
+            .collect();
+        assert!(signs.is_empty(), "{signs:?}");
     }
 
     #[test]

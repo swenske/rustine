@@ -869,8 +869,12 @@ fn end_to_end(mut pieces: Vec<Vec<Vec2>>) -> Vec<Vec<Vec2>> {
 const BARGES_WIDE_M: f32 = 40.0;
 const BOATS_WIDE_M: f32 = 25.0;
 const RIVER_STEP_M: f32 = 8.0;
-/// How long a stretch of river is at least, to go up and down, metres.
+/// How long a stretch of river is at least, to go up and down, metres;
+/// to have boats, and barges: a river that only widens for a while (a
+/// small one through a pool) has none.
 const STRETCH_M: f32 = 400.0;
+const BOATS_STRETCH_M: f32 = 1000.0;
+const BARGES_STRETCH_M: f32 = 2000.0;
 /// How far a boat keeps from a bridge's pier, beyond its own width.
 const PIER_CLEAR_M: f32 = 2.5;
 /// How tight a boat turns about at the end of its stretch at the
@@ -1167,7 +1171,11 @@ fn rivers(
             // So many as the river is long: a barge every kilometre or so,
             // fewer boats.
             let every = |m: f32, most: u32| ((long / m).round() as u32).clamp(1, most);
-            if width >= BARGES_WIDE_M {
+            let barges = width >= BARGES_WIDE_M && long >= BARGES_STRETCH_M;
+            if long < BOATS_STRETCH_M {
+                continue;
+            }
+            if barges {
                 // A quarter of the way across; nearer the line where the
                 // river narrows (`river_round`).
                 let keep = width / 4.0;
@@ -1197,7 +1205,7 @@ fn rivers(
                 );
             }
             // Barges moored at the bank, near the road, clear of bridges.
-            if width < BARGES_WIDE_M {
+            if !barges {
                 continue;
             }
             for s in stretch.iter().step_by(5) {
@@ -2229,16 +2237,28 @@ mod tests {
     }
 
     /// A road along a river a hundred metres wide (water that flows),
-    /// 120 m from it, the river's line down its middle.
+    /// 120 m from it, the river's line down its middle, 2.6 km of it.
     fn by_a_river() -> Route {
+        by_a_river_wide_for(260)
+    }
+
+    /// The same, the river that wide for so many cells of 10 m only, a
+    /// stream of 6 m beyond.
+    fn by_a_river_wide_for(cells: usize) -> Route {
         use base64::Engine;
         let encode = |data: &[u8]| base64::engine::general_purpose::STANDARD.encode(data);
-        let (nx, nz) = (80usize, 50usize);
+        let (nx, nz) = (260usize, 50usize);
         let heights = vec![0u8; (nx + 1) * (nz + 1) * 2];
         let mut cover = vec![2u8; nx * nz];
         let mut detail = vec![0u8; nx * nz];
-        for j in 20..30 {
-            for i in 0..nx {
+        let from = (nx - cells) / 2;
+        for i in 0..nx {
+            let rows = if (from..from + cells).contains(&i) {
+                20..30
+            } else {
+                25..26
+            };
+            for j in rows {
                 cover[j * nx + i] = 4;
                 detail[j * nx + i] = 1;
             }
@@ -2249,15 +2269,30 @@ mod tests {
         let json = format!(
             r#"{{"format":1,"name":"Au fil de l'eau","closed":false,"length":596,"climb":0,"base":20,
                "line":[{}],
-               "grid":{{"x0":-400,"z0":-250,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
+               "grid":{{"x0":-1300,"z0":-250,"cell":10,"nx":{nx},"nz":{nz},"heights":"{}","cover":"{}","detail":"{}"}},
                "buildings":[],"trees":[],
-               "roads":[{{"kind":4,"width":2.2,"points":[[-400,0],[0,1],[400,0]]}}]}}"#,
+               "roads":[{{"kind":4,"width":2.2,"points":[[-1300,0],[0,1],[1300,0]]}}]}}"#,
             line.join(","),
             encode(&heights),
             encode(&cover),
             encode(&detail),
         );
         Route::parse(&json).unwrap()
+    }
+
+    #[test]
+    fn a_small_river_that_widens_for_a_while_has_no_barge_nor_boat() {
+        let life = life(&by_a_river_wide_for(40));
+        let river_boats = life.iter().filter(|l| {
+            matches!(
+                l,
+                Lake::Afloat {
+                    what: Afloat::Barge | Afloat::Motorboat | Afloat::JetSki,
+                    ..
+                } | Lake::Moored(_)
+            )
+        });
+        assert_eq!(river_boats.count(), 0);
     }
 
     #[test]

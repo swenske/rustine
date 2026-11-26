@@ -325,7 +325,8 @@ pub fn bus_stop(
 ) -> Vec<Lettering> {
     let blue = 0x1f5fa8;
     let mut p = pen(m, at, turn);
-    let pole = Vec3::new(0.9, 0.0, 0.25);
+    // Its pole beside the shelter, its board clear of the roof.
+    let pole = Vec3::new(if sheltered { 1.5 } else { 0.9 }, 0.0, 0.25);
     p.block(
         pole + Vec3::new(0.0, 1.1, 0.0),
         Vec3::new(0.035, 1.4, 0.035),

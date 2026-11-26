@@ -262,7 +262,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on the route's road (`markings`, `Marking`: along it, painted by
   `route.rs`' `markings`, a zebra's stripes along the road, a table's
   teeth where its ramps rise), the bus stops (a shelter where it says),
-  fire hydrants and post boxes within 25 m (`pois`), and in Spain the
+  fire hydrants and post boxes within 25 m (`pois`; a hydrant stands on
+  the grass just beyond the pavement, else on it against what stands at
+  its back, never in a garden, `poi.rs`), and in Spain the
   kilometre markers of the route's road. Where the route comes into a
   town or a village of the BD TOPO that bears its commune's name, and
   where it leaves it, its sign by the road (`town`, `town_end`: white
@@ -1363,7 +1365,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   bank; on a beach (sand by the water) people on their towels, parasols
   and swimmers, by day, dry and in summer only; at night a fire at the
   back of the beach with people around it and a guitar. On a wide river
-  (water that flows, its line in the data's streams put end to end):
+  (water that flows, its line in the data's streams put end to end;
+  barges where it is 40 m wide over 2 km, boats over 1 km: a small
+  river that widens for a while has none):
   barges up and down it keeping to their right, by day and in the
   evening, a few moored at the bank clear of bridges, and in summer by
   day motorboats and jet skis: each round a ring (`river_round`), up
@@ -1397,7 +1401,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   troglodytes, their front at the foot of the rock) where they stand (off the road, the ways, the houses
   and the water, as much room around them as they take, facing the road
   when it is near); the signs a rider reads stand on the verge beyond
-  all that lies beside the road, never on a bridge, turned to the rider
+  all that lies beside the road, never on a bridge, in front of the
+  fences and walls (never in a garden) and clear of the trunks (never
+  just behind a tree; `poi.rs`' `Around`), turned to the rider
   who comes, their words `Lettering`s in their colour, none on another
   and none wider than its board (`Lettering::wide_m`: the game shell
   measures them with its font); a street's plate on the wall of the
