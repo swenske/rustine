@@ -43,6 +43,16 @@ pub enum Kind {
     Other,
 }
 
+/// Whether what draws the picture, as its driver names it, is a processor
+/// and no graphics card (Mesa's llvmpipe, SwiftShader): too slow for what
+/// the full picture asks of a card besides.
+pub fn software(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["llvmpipe", "lavapipe", "swiftshader", "softpipe"]
+        .iter()
+        .any(|processor| name.contains(processor))
+}
+
 impl Kind {
     /// How Godot ranks them, when no card is asked for
     /// (`RenderingDevice::initialize`).
@@ -329,6 +339,15 @@ mod tests {
 
     fn words(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_processor_that_draws_is_told_from_a_graphics_card() {
+        assert!(software("llvmpipe (LLVM 19.1.7, 256 bits)"));
+        assert!(software("SwiftShader Device (Subzero)"));
+        assert!(!software("NVIDIA GeForce RTX 5080 Laptop GPU"));
+        assert!(!software("AMD Radeon(TM) Graphics"));
+        assert!(!software(""));
     }
 
     fn gpu(vendor: u32, name: &str, kind: Kind) -> Gpu {

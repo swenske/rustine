@@ -374,6 +374,22 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
+            let mut r = row();
+            let mut falling = tick(
+                t("video.falling"),
+                video.falling,
+                !low,
+                actions,
+                Change::Falling,
+            );
+            falling.set_tooltip_text(t("video.falling_hint"));
+            r.add_child(&falling);
+            if news::is_new(config, news::FALLING) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             b.add_child(&tick(
                 t("video.fine_shadows"),
                 video.fine_shadows,

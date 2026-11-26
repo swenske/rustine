@@ -71,7 +71,7 @@ use rustine_game::traffic::Rider;
 use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
 use rustine_game::warm_up::{self as warming, WarmUp};
-use rustine_game::weather::{self, Kind, RAIN_BOX, RAIN_FALLS, SNOW_FALLS, Weather};
+use rustine_game::weather::{self, Kind, Weather};
 use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
 use rustine_game::{environment, i18n, logfile, reports, tr, velodrome};
 use rustine_net::feedback::MAX_PICTURE_BYTES;
@@ -83,6 +83,7 @@ use tracing::{debug, info, warn};
 use crate::company::Companions;
 use crate::convert::{quaternion, vector};
 use crate::course::{Course, Placing};
+use crate::falling::Falling;
 use crate::fps::FpsView;
 use crate::hud::HudView;
 use crate::lap_board::BoardView;
@@ -90,7 +91,7 @@ use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
 use crate::menus::screens::Context;
 use crate::menus::{Action, Field, MenusView};
-use crate::mesh::{Materials, array_mesh, glow_at, painted};
+use crate::mesh::{Materials, array_mesh, glow_at};
 use crate::night::{NightLights, placed};
 use crate::photo::{PhotoView, Scene};
 use crate::rider::{Body, Rig};
@@ -199,13 +200,10 @@ pub struct RustineGame {
     painted: Option<Gd<Node3D>>,
     companions: Option<Companions>,
     signs: Signs,
-    /// The rain around the camera, and how far it has fallen.
-    rain: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
-    /// The snow, the same way.
-    snow: Option<(Vec<Gd<MeshInstance3D>>, Gd<StandardMaterial3D>)>,
+    /// The rain and, in winter, the snow.
+    falling: Option<Falling>,
     /// The bolts of lightning, one of each shape, shown while one strikes.
     bolts: Vec<Gd<MeshInstance3D>>,
-    flaked: f32,
     /// What the next ride is in: its weather as it starts and how its
     /// world looks, decided before it loads (snow lies or not).
     ride_weather: Option<Weather>,
@@ -213,7 +211,6 @@ pub struct RustineGame {
     /// The month the ride is in, 1 to 12, as its weather has it: the
     /// date's, or the middle of the season chosen.
     ride_month: Option<u32>,
-    fallen: f32,
     /// How far into a tunnel the camera is, as eyes take it: 0 outside, 1
     /// well inside (`tunnel::under`, eased).
     tunnel_dark: f32,
@@ -377,14 +374,11 @@ impl INode3D for RustineGame {
             painted: None,
             companions: None,
             signs: Signs::default(),
-            rain: None,
-            snow: None,
+            falling: None,
             bolts: Vec::new(),
-            flaked: 0.0,
             ride_weather: None,
             ride_look: Look::default(),
             ride_month: None,
-            fallen: 0.0,
             tunnel_dark: 0.0,
             sound: None,
             since_flash_s: f32::MAX,
@@ -475,38 +469,12 @@ impl INode3D for RustineGame {
         self.sound = Some(sound);
         self.velodrome = Some((drawn, life));
         self.car_lamps = Some([models.lamp.clone(), models.rear_lamp.clone()]);
-        // The rain: streaks in a box around the camera, two boxes high,
-        // which fall through it; painted, in the haze; in layers, fewer
-        // shown as it rains less.
-        let mut streaks = painted();
-        streaks.set_flag(Flags::DISABLE_FOG, false);
-        let rain: Vec<Gd<MeshInstance3D>> = (0..weather::LAYERS)
-            .map(|layer| {
-                let mut node = MeshInstance3D::new_alloc();
-                node.set_mesh(&array_mesh(&weather::rain(layer)));
-                node.set_material_override(&streaks);
-                node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-                node.set_visible(false);
-                self.base_mut().add_child(&node);
-                node
-            })
-            .collect();
-        self.rain = Some((rain, streaks));
-        // And in winter the snow: flakes, the same way, falling slowly.
-        let mut flakes = painted();
-        flakes.set_flag(Flags::DISABLE_FOG, false);
-        let snow: Vec<Gd<MeshInstance3D>> = (0..weather::LAYERS)
-            .map(|layer| {
-                let mut node = MeshInstance3D::new_alloc();
-                node.set_mesh(&array_mesh(&weather::snow(layer)));
-                node.set_material_override(&flakes);
-                node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-                node.set_visible(false);
-                self.base_mut().add_child(&node);
-                node
-            })
-            .collect();
-        self.snow = Some((snow, flakes));
+        // The rain and, in winter, the snow: drops and flakes of their
+        // own in the full picture, layers of them otherwise.
+        let mut falling = Falling::new();
+        falling.of_their_own(self.drops_of_their_own(&picture));
+        self.base_mut().add_child(&falling.root);
+        self.falling = Some(falling);
         // A storm's bolts of lightning, glowing, far off.
         // Seen through the rain's haze.
         let (mut glow, _) = crate::mesh::glowing([0.85, 0.9, 1.0, 1.0], [16.0, 17.0, 20.0]);
@@ -1574,29 +1542,21 @@ impl INode3D for RustineGame {
             _ => wanted,
         };
         self.eye = Some(eye);
-        self.fallen = (self.fallen + world_dt * RAIN_FALLS) % RAIN_BOX.y;
         // Nothing falls in a tunnel.
         let sheltered = route
             .as_ref()
             .is_some_and(|route| on_road && rustine_game::tunnel::under(route, eye));
-        if let Some((rain, streaks)) = &mut self.rain {
-            let falling = if sheltered {
-                0
-            } else {
-                weather::falling(conditions.rain)
-            };
-            for (layer, node) in rain.iter_mut().enumerate() {
-                let shown = layer < falling;
-                if node.is_visible() != shown {
-                    node.set_visible(shown);
-                }
-                // Two boxes high, the lower one around the camera, falling
-                // by one box and again.
-                if shown {
-                    node.set_position(vector(eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.fallen)));
-                }
-            }
-            streaks.set_albedo(Color::from_rgb(dim, dim, dim));
+        if let Some(falling) = &mut self.falling {
+            falling.frame(&crate::falling::Now {
+                eye,
+                ahead: target - eye,
+                rain: conditions.rain,
+                snow: conditions.snow,
+                sheltered,
+                dim,
+                seconds: self.world_seconds,
+                dt: world_dt,
+            });
         }
         // In a storm, now and then a flash over everything and its bolt far
         // off; not seen from a tunnel.
@@ -1649,32 +1609,6 @@ impl INode3D for RustineGame {
             if node.is_visible() != shown {
                 node.set_visible(shown);
             }
-        }
-        self.flaked = (self.flaked + world_dt * SNOW_FALLS) % RAIN_BOX.y;
-        if let Some((snow, flakes)) = &mut self.snow {
-            let falling = if sheltered {
-                0
-            } else {
-                weather::falling(conditions.snow)
-            };
-            // Drifting a little as it falls.
-            let drift = Vec3::new(
-                (self.world_seconds * 0.4).sin(),
-                0.0,
-                (self.world_seconds * 0.3).cos(),
-            ) * 0.8;
-            for (layer, node) in snow.iter_mut().enumerate() {
-                let shown = layer < falling;
-                if node.is_visible() != shown {
-                    node.set_visible(shown);
-                }
-                if shown {
-                    node.set_position(vector(
-                        eye - Vec3::Y * (RAIN_BOX.y * 0.75 + self.flaked) + drift,
-                    ));
-                }
-            }
-            flakes.set_albedo(Color::from_rgb(dim, dim, dim));
         }
         if let Some(light) = &mut self.light {
             match &self.photo {
@@ -3201,6 +3135,10 @@ impl RustineGame {
                     if let Some(light) = &mut self.light {
                         light.picture(&picture);
                     }
+                    let own = self.drops_of_their_own(&picture);
+                    if let Some(falling) = &mut self.falling {
+                        falling.of_their_own(own);
+                    }
                 }
             }
             Action::HudSelect(element) => {
@@ -3298,6 +3236,14 @@ impl RustineGame {
             crate::video::smoothing(&mut viewport, &picture);
         }
         picture
+    }
+
+    /// Whether the rain and the snow are drops and flakes of their own
+    /// (`falling.rs`): where the picture has them and a graphics card
+    /// draws it, a processor being too slow for them (`--particles` has
+    /// them all the same, to look at them without a card).
+    fn drops_of_their_own(&self, picture: &Picture) -> bool {
+        self.args.particles || (picture.falling && !rustine_game::gpu::software(&self.gpu))
     }
 
     /// The light of this hour, under this weather.

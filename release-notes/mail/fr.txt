@@ -1,4 +1,5 @@
 🗺️ Le ciel est plus beau : un dégradé lisse de l'horizon au zénith, sans facettes, avec des étoiles rondes et la lune ; on le voit aussi au vélodrome et derrière les menus.
 🗺️ Les lacs, les rivières et la mer reflètent les couleurs du ciel du moment, du bleu de midi aux lueurs du couchant, et ce qui les borde : les berges, les maisons, les ponts, les bateaux.
 🚴 Sous la pluie la route se mouille : l'asphalte fonce, brille et garde des flaques qui renvoient le ciel ; la nuit, ton feu arrière et les lampadaires s'y reflètent. Elle sèche en quelques minutes une fois l'averse passée, plus vite au soleil, et reste sèche dans les tunnels.
-⚙️ Dans Paramètres › Vidéo : « Reflets sur l'eau et la route mouillée », coché au départ, à décocher si la carte graphique peine (le mode léger s'en passe).
+🚴 La pluie et la neige tombent là où elles sont : tu roules à travers, la pluie s'arrête sous les ponts, les arbres et les toits, et éclabousse le sol ; elle forcit ou faiblit sans à-coup.
+⚙️ Dans Paramètres › Vidéo : « Reflets sur l'eau et la route mouillée » et « Pluie et neige détaillées », cochés au départ, à décocher si la carte graphique peine (le mode léger s'en passe).

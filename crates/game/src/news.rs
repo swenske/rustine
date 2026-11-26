@@ -150,9 +150,17 @@ pub const REFLECTIONS: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The rain and the snow as drops and flakes of their own, on the video
+/// page (0.79).
+pub const FALLING: New = New {
+    key: "falling",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 18] = [
+pub const NEWS: [New; 19] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -171,6 +179,7 @@ pub const NEWS: [New; 18] = [
     HUD,
     RENDER_SCALE,
     REFLECTIONS,
+    FALLING,
 ];
 
 /// Whether the player has not seen it yet.

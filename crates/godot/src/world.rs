@@ -13,6 +13,7 @@ use rustine_world::Route;
 use std::time::Instant;
 use tracing::info;
 
+use crate::falling::SHELTERS;
 use crate::mesh::{Materials, glow_at, glowing, instance};
 
 /// How much further than the haze's end a square of the world is still
@@ -66,7 +67,9 @@ impl Drawn {
             environment::trees_mesh_in(look),
             life::velodrome_still(),
         ] {
-            root.add_child(&instance(&mesh, material));
+            let mut node = instance(&mesh, material);
+            node.set_layer_mask_value(SHELTERS, true);
+            root.add_child(&node);
         }
         Self {
             root,
@@ -116,7 +119,9 @@ impl Building {
             if Instant::now() >= until {
                 return false;
             }
-            let node = instance(tile, &materials.land);
+            let mut node = instance(tile, &materials.land);
+            // The rain stops on it (`falling.rs`).
+            node.set_layer_mask_value(SHELTERS, true);
             self.root.add_child(&node);
             self.squares.push(node);
             self.next += 1;
@@ -196,6 +201,7 @@ impl Building {
         for tile in &world.water {
             let mut node = instance(tile, &water);
             node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+            node.set_layer_mask_value(SHELTERS, true);
             root.add_child(&node);
             squares.push(node);
         }

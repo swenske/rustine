@@ -104,6 +104,9 @@ pub struct Video {
     /// The water mirrors what the screen shows around it (its banks, a
     /// bridge, a boat), not only the sky. Costly.
     pub reflections: bool,
+    /// The rain and the snow as drops and flakes of their own: they stop
+    /// on what is over them and the rain splashes. Costly while it rains.
+    pub falling: bool,
     /// Shadows drawn finer.
     pub fine_shadows: bool,
     /// The frames drawn a second, in a corner, with the graphics card
@@ -131,6 +134,7 @@ impl Default for Video {
             ambient_occlusion: true,
             light_shafts: true,
             reflections: true,
+            falling: true,
             fine_shadows: true,
             fps: false,
             details: false,
@@ -562,7 +566,7 @@ mod tests {
         assert!(video.fullscreen && !video.bokeh && video.ambient_occlusion);
         assert!(video.fps);
         // What it knew nothing of (a game of before the reflections).
-        assert!(video.reflections);
+        assert!(video.reflections && video.falling);
         let amd = GpuId {
             vendor: 0x1002,
             device: 0x150e,

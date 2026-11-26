@@ -16,6 +16,8 @@ pub struct Picture {
     pub light_shafts: bool,
     /// The water mirrors what the screen shows around it.
     pub reflections: bool,
+    /// The rain and the snow are drops and flakes of their own.
+    pub falling: bool,
     pub fine_shadows: bool,
 }
 
@@ -34,6 +36,7 @@ impl Picture {
                 ambient_occlusion: false,
                 light_shafts: false,
                 reflections: false,
+                falling: false,
                 fine_shadows: false,
             };
         }
@@ -51,6 +54,7 @@ impl Picture {
                 && video.anti_aliasing != AntiAliasing::Multisample,
             light_shafts: video.light_shafts,
             reflections: video.reflections,
+            falling: video.falling,
             fine_shadows: video.fine_shadows,
         }
     }
@@ -83,13 +87,16 @@ mod tests {
         assert_eq!(low.anti_aliasing, AntiAliasing::Multisample);
         assert!(!low.ambient_occlusion && !low.light_shafts && !low.bokeh);
         assert!(!low.sharpening && !low.fine_shadows && low.bloom);
-        assert!(!low.reflections);
+        assert!(!low.reflections && !low.falling);
+        assert!(full.falling);
         // Unticked, none in the full picture either.
         let plain = Video {
             reflections: false,
+            falling: false,
             ..Video::default()
         };
-        assert!(!Picture::of(false, &plain).reflections);
+        let plain = Picture::of(false, &plain);
+        assert!(!plain.reflections && !plain.falling);
         // No darkened corners with several samples a pixel.
         let msaa = Video {
             anti_aliasing: AntiAliasing::Multisample,

@@ -1122,7 +1122,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   smoothing's place, so with that or fewer pixels, `picture::sharpens`;
   "Reflections on the water and wet roads", `Video::reflections`: what shines mirrors
   what the screen shows around it (Godot's screen-space reflections),
-  not in the light mode;
+  not in the light mode; "Detailed rain and snow", `Video::falling`:
+  drops and flakes of their own (`crates/godot`'s `falling.rs`), not in
+  the light mode nor where a processor draws the picture
+  (`gpu::software`; the hidden `--particles` has them all the same);
   no bands where a dark colour fades, Godot's debanding; "Show FPS", `Video::fps`, puts the
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
@@ -1202,7 +1205,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   out over its last minute and a half: fewer of its layers of streaks
   shown, `weather::falling`), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
-  shows the rain around the camera (in winter, snow), all blended,
+  shows the rain around the camera (in winter, snow: `crates/godot`'s
+  `falling.rs`; in the full picture drops and flakes of their own,
+  Godot's GPU particles, each falling where it is in the world: they
+  stop on what is over them, a bridge, a roof, a tree's leaves, the hill
+  over a tunnel, known from above in a square around the camera that
+  moves by steps, `weather::shelter_at`, and never looked at again
+  between two steps; a drop splashes where it lands; it rains harder or
+  less without starting again, and from nothing the air is filled at
+  once, as in a photo's held weather; the same drops at every run;
+  else, the lighter way, layers of streaks in a box around the camera),
+  all blended,
   through `daylight.rs`. The ground soaks under the rain and dries after
   (`Weather::soaked`: a minute of hard rain; five minutes of sun to dry,
   nine under a grey sky; a rain that is held has been falling), and what

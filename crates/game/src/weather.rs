@@ -616,6 +616,87 @@ pub const RAIN_FALLS: f32 = 9.0;
 pub const SNOW_FLAKES: u32 = 2200;
 pub const SNOW_FALLS: f32 = 1.1;
 
+/// The rain and the snow as drops and flakes of their own, each falling
+/// where it is in the world (what draws the game's full picture:
+/// crates/godot's `falling.rs`; the layers above are the lighter way):
+/// how many at most, how long each falls, seconds, and the box they start
+/// in around the camera.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fall {
+    pub most: i32,
+    pub falls_s: f32,
+    /// Half as wide as the box is, how far above the camera its middle
+    /// is, and half as high as it is, metres.
+    pub half_wide_m: f32,
+    pub above_m: f32,
+    pub half_high_m: f32,
+}
+
+/// Drops start well above the camera and fall past it to the ground.
+pub const DROPS: Fall = Fall {
+    most: 4000,
+    falls_s: 2.6,
+    half_wide_m: 20.0,
+    above_m: 14.0,
+    half_high_m: 1.0,
+};
+
+/// Flakes, slow, start all around the camera: the air is full of them.
+pub const FLAKES: Fall = Fall {
+    most: 3000,
+    falls_s: 4.0,
+    half_wide_m: 22.0,
+    above_m: 3.0,
+    half_high_m: 5.0,
+};
+
+/// A drop of rain, around the origin: a streak along +Y, which what draws
+/// it turns the way it falls.
+pub fn drop() -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let color = rgb(0xb9c3cf);
+    let (a, b, w) = (Vec3::Y * -0.3, Vec3::Y * 0.3, 0.008);
+    m.quad_both(
+        a - Vec3::X * w,
+        a + Vec3::X * w,
+        b + Vec3::X * w,
+        b - Vec3::X * w,
+        Vec3::Z,
+        color,
+    );
+    m.quad_both(
+        a - Vec3::Z * w,
+        a + Vec3::Z * w,
+        b + Vec3::Z * w,
+        b - Vec3::Z * w,
+        Vec3::X,
+        color,
+    );
+    m
+}
+
+/// A flake of snow, or a drop of a splash of so many metres across: a
+/// small square around the origin, facing +Z, which what draws it turns
+/// to the camera.
+pub fn speck(across_m: f32, color: [f32; 4]) -> FlatMesh {
+    let mut m = FlatMesh::new();
+    let (x, y) = (Vec3::X * across_m / 2.0, Vec3::Y * across_m / 2.0);
+    m.quad_both(-x - y, x - y, x + y, -x + y, Vec3::Z, color);
+    m
+}
+
+/// What shelters from the rain (a bridge, a roof, the leaves of a tree, a
+/// tunnel's hill) is known in a square around the camera, `SHELTER_M`
+/// wide and as high, which follows it by steps of `SHELTER_STEP_M`: each
+/// move has what stands in it looked at again from above.
+pub const SHELTER_M: f32 = 64.0;
+pub const SHELTER_STEP_M: f32 = 8.0;
+
+/// Where the middle of that square is for a camera at `eye`.
+pub fn shelter_at(eye: Vec3) -> Vec3 {
+    (eye / SHELTER_STEP_M).round() * SHELTER_STEP_M
+}
+
 /// Flakes of snow: small white squares, every way, in the rain's box; one
 /// of the `LAYERS` of them.
 pub fn snow(layer: usize) -> FlatMesh {
@@ -790,6 +871,34 @@ mod tests {
         let shown: usize = (0..LAYERS).map(|n| rain(n).triangle_count()).sum();
         // Every streak in one of them: two quads, both faces.
         assert_eq!(shown, RAIN_STREAKS as usize * 8);
+    }
+
+    #[test]
+    fn drops_fall_past_the_camera_inside_what_is_known_to_shelter() {
+        let [drops, flakes] = [DROPS, FLAKES].map(std::hint::black_box);
+        // A drop falls from above the camera to well under it.
+        let fallen = drops.falls_s * RAIN_FALLS;
+        assert!(drops.above_m - drops.half_high_m > 10.0);
+        assert!(fallen > drops.above_m + drops.half_high_m + 5.0);
+        // Flakes fill the air around it, and do not all reach the ground.
+        assert!(flakes.above_m - flakes.half_high_m < 0.0);
+        assert!(flakes.falls_s * SNOW_FALLS < 2.0 * flakes.half_high_m);
+        // The square that knows what shelters moves only once the camera
+        // has left its step, and holds every drop's start wherever the
+        // camera is in it.
+        let at = shelter_at(Vec3::new(101.0, 12.0, -55.0));
+        assert_eq!(at, Vec3::new(104.0, 16.0, -56.0));
+        assert_eq!(shelter_at(Vec3::new(103.9, 13.0, -53.0)), at);
+        assert_ne!(shelter_at(Vec3::new(108.1, 12.0, -55.0)), at);
+        for fall in [DROPS, FLAKES] {
+            let reach = fall.half_wide_m + SHELTER_STEP_M / 2.0;
+            assert!(reach < SHELTER_M / 2.0, "{fall:?}");
+            let top = fall.above_m + fall.half_high_m + SHELTER_STEP_M / 2.0;
+            assert!(top < SHELTER_M / 2.0, "{fall:?}");
+        }
+        // A drop is a streak of two crossed strips, a flake a square.
+        assert_eq!(drop().triangle_count(), 8);
+        assert_eq!(speck(0.04, rgb(0xffffff)).triangle_count(), 4);
     }
 
     #[test]

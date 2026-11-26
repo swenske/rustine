@@ -165,6 +165,7 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
     put("video.ambient_occlusion", on(video.ambient_occlusion));
     put("video.light_shafts", on(video.light_shafts));
     put("video.reflections", on(video.reflections));
+    put("video.falling", on(video.falling));
     put("video.fine_shadows", on(video.fine_shadows));
     put("video.fps", on(video.fps));
     put(

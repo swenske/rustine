@@ -155,6 +155,11 @@ pub struct Args {
     /// like (the game has the sun's light and its glow, not its disc).
     #[arg(long, hide = true)]
     pub sun_disc: bool,
+    /// The rain and the snow as drops and flakes of their own even where
+    /// a processor draws the picture, or in the light mode: to look at
+    /// them without a graphics card.
+    #[arg(long, hide = true)]
+    pub particles: bool,
     /// With --inspect: the photo mode, and what is asked of it once the
     /// route is there (`photo::script`).
     #[arg(long, hide = true)]
