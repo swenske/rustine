@@ -1133,11 +1133,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
   `fps.rs`; under them, smaller, "Show technical details",
-  `Video::details`, `details.rs`: a frame's time and what it draws, the
+  `Video::details`, `details.rs`: a frame's time, how much of it the
+  game's own work takes, and what it draws, the
   graphics card's time and the processor's to tell it what to draw (the
   viewport timed only while they are shown) and the pipelines compiled
   since the start, the
-  memory and processor the game takes (sysinfo), and riding together
+  memory and processor the game takes (sysinfo, asked on a thread of its
+  own: Windows takes milliseconds to answer, which made one frame a
+  second several times as long as the others), and riding together
   the round trip to the server, a WebSocket ping it answers by itself,
   and the positions sent and heard a second; where the computer has two graphics cards, the one to draw
   with, `Video::gpu`, none being Godot's choice, a dedicated card first:
@@ -1802,11 +1805,15 @@ FILE` to ride a route; with routes in the routes directory and no
 `--route`, a demo opens on the choice of a road; `--hour` and `--weather`
 hold the hour and the weather, `--clean` leaves the HUD out) and look at the image; the log of a
 `--screenshot` run says how many frames a second were drawn, and what a
-frame of them took (the main thread, the processor to tell the graphics
-card what to draw, the card to draw it) and drew (its draw calls and
+frame of them took (from a frame to the next and the longest of them,
+a jolt no mean shows; of which the game's own work, Godot getting the
+picture ready, the processor telling the graphics card what to draw;
+and the card drawing it: what is left of a frame is Godot's and the
+driver's, and the wait for the card where the card is behind) and drew
+(its draw calls and
 triangles): how two builds, or two graphics cards, are compared
 (`--still-life` leaves out all that lives and drives, to tell what it
-costs; `--measure FILE` adds that to a file, a line a run with the
+costs, `--no-shadows` the shadows; `--measure FILE` adds that to a file, a line a run with the
 graphics card, the picture and the options, as the log keeps only the
 last two runs; Godot's own `--gpu-index N` draws a run on another card
 without touching the settings). It runs on

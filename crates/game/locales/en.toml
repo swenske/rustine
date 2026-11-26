@@ -1371,7 +1371,7 @@ ride_locked = "This ride is encrypted, and your data is not open on this compute
 ride_unopened = "This encrypted ride does not open with your data's key."
 
 [details]
-frame = "Frame: {ms} ms · {calls} calls · {triangles} k triangles"
+frame = "Frame: {ms} ms, {own} ms of it for the game · {calls} calls · {triangles} k triangles"
 gpu = "Graphics card: {gpu} ms · rendering {render} ms · {pipelines} shaders compiled"
 memory = "Memory: {ram} · video {video}"
 cpu = "Processor: {pct} % ({cores} cores)"

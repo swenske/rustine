@@ -1372,7 +1372,7 @@ ride_locked = "Cette sortie est chiffrée, et tes données ne sont pas ouvertes 
 ride_unopened = "Cette sortie chiffrée ne s'ouvre pas avec la clé de tes données."
 
 [details]
-frame = "Image : {ms} ms · {calls} appels · {triangles} k triangles"
+frame = "Image : {ms} ms, dont {own} ms pour le jeu · {calls} appels · {triangles} k triangles"
 gpu = "Carte graphique : {gpu} ms · rendu {render} ms · {pipelines} shaders compilés"
 memory = "Mémoire : {ram} · vidéo {video}"
 cpu = "Processeur : {pct} % ({cores} cœurs)"

@@ -157,6 +157,10 @@ pub struct Args {
     /// cars): against a run with them, what they cost a frame.
     #[arg(long, hide = true)]
     pub still_life: bool,
+    /// Nothing casts a shadow: against a run with them, what the sun's
+    /// and the moon's shadows cost a frame.
+    #[arg(long, hide = true)]
+    pub no_shadows: bool,
     /// The rain and the snow as drops and flakes of their own even where
     /// a processor draws the picture, or in the light mode: to look at
     /// them without a graphics card.

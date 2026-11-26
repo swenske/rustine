@@ -207,6 +207,12 @@ impl Light {
         );
     }
 
+    /// Nothing casts a shadow any more (the hidden `--no-shadows`: what
+    /// shadows cost a frame, against a run with them).
+    pub fn shadowless(&mut self) {
+        self.sun.set_shadow(false);
+    }
+
     /// What of the picture is the light's: the glow, the darkened
     /// corners, the shafts, the lens, and how fine the sun's shadows are.
     pub fn picture(&mut self, picture: &Picture) {

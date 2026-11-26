@@ -43,6 +43,11 @@ pub struct FpsView {
     always: bool,
     /// Seconds since the count was written.
     since: f32,
+    /// How long the last frame was and how much of it the game's own
+    /// work took, milliseconds ([`FpsView::paced`]); and those of the
+    /// frames since the details were written, added up.
+    last: (f64, f64),
+    summed: (f64, f64, u32),
 }
 
 fn label(size: i32, hex: u32, strong: bool) -> Gd<Label> {
@@ -95,7 +100,18 @@ impl FpsView {
             timed: false,
             always: false,
             since: EVERY_S,
+            last: (0.0, 0.0),
+            summed: (0.0, 0.0, 0),
         }
+    }
+
+    /// A frame is over: it was `frame_ms` long, `own_ms` of which the
+    /// game's own work.
+    pub fn paced(&mut self, frame_ms: f64, own_ms: f64) {
+        self.last = (frame_ms, own_ms);
+        self.summed.0 += frame_ms;
+        self.summed.1 += own_ms;
+        self.summed.2 += 1;
     }
 
     /// The frames are timed whatever is shown: a run that captures says
@@ -119,7 +135,9 @@ impl FpsView {
         .sum();
         let (gpu_ms, render_ms) = self.frame_times();
         Frames {
-            process_ms: monitors.get_monitor(Monitor::TIME_PROCESS) * 1000.0,
+            frame_ms: self.last.0,
+            own_ms: self.last.1,
+            setup_ms: RenderingServer::singleton().get_frame_setup_time_cpu(),
             draw_calls: monitors.get_monitor(Monitor::RENDER_TOTAL_DRAW_CALLS_IN_FRAME) as u64,
             primitives: monitors.get_monitor(Monitor::RENDER_TOTAL_PRIMITIVES_IN_FRAME) as u64,
             video_bytes: monitors.get_monitor(Monitor::RENDER_VIDEO_MEM_USED) as u64,
@@ -172,7 +190,16 @@ impl FpsView {
             let fps = Engine::singleton().get_frames_per_second().round() as u32;
             self.count.set_text(&tr!("hud.fps", fps = fps));
             if let Some(machine) = &self.machine {
-                let lines = details::lines(&self.frames(), machine, talk.as_ref());
+                // A frame of those since they were last written: one
+                // frame's own time says little.
+                let (frame_ms, own_ms, frames) = std::mem::take(&mut self.summed);
+                let frames = f64::from(frames.max(1));
+                let mean = Frames {
+                    frame_ms: frame_ms / frames,
+                    own_ms: own_ms / frames,
+                    ..self.frames()
+                };
+                let lines = details::lines(&mean, machine, talk.as_ref());
                 self.details.set_text(&lines.join("\n"));
             }
         }

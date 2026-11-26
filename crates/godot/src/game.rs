@@ -471,8 +471,9 @@ impl INode3D for RustineGame {
             .unwrap_or_default();
         let options: Vec<String> = std::env::args().skip(1).collect();
         let about = format!(
-            "{}, {}x{}, {}{:?} at {:.0} %, {}",
+            "{} ({}), {}x{}, {}{:?} at {:.0} %, {}",
             self.gpu,
+            RenderingServer::singleton().get_current_rendering_driver_name(),
             size.x,
             size.y,
             if self.args.low || self.config.low_graphics {
@@ -534,6 +535,9 @@ impl INode3D for RustineGame {
             self.season(),
         );
         let mut light = Light::new();
+        if self.args.no_shadows {
+            light.shadowless();
+        }
         light.picture(&picture);
         let _ = picture;
         self.base_mut().add_child(&light.sun);
@@ -953,6 +957,7 @@ impl INode3D for RustineGame {
     }
 
     fn process(&mut self, delta: f64) {
+        let began = std::time::Instant::now();
         let dt = (delta as f32).min(0.1);
         self.seconds += delta;
         // The card the settings name has drawn: its trial is over.
@@ -1891,6 +1896,11 @@ impl INode3D for RustineGame {
         }
         self.show_photo();
 
+        // The frame's length, and how much of it this took: for the
+        // technical details and a capture's measures.
+        if let Some(fps) = &mut self.fps {
+            fps.paced(delta * 1000.0, began.elapsed().as_secs_f64() * 1000.0);
+        }
         self.capture();
     }
 }

@@ -50,7 +50,14 @@ pub struct Shots {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Tally {
     frames: u32,
-    process_ms: f64,
+    /// From a frame to the next, and the longest of them; of which the
+    /// game's own work, and the longest of it; and Godot getting the
+    /// picture ready.
+    frame_ms: f64,
+    longest_ms: f64,
+    own_ms: f64,
+    own_longest_ms: f64,
+    setup_ms: f64,
     render_ms: f64,
     /// The graphics card's time, over the frames it timed.
     gpu_ms: f64,
@@ -62,7 +69,11 @@ struct Tally {
 impl Tally {
     fn add(&mut self, frame: &Frames) {
         self.frames += 1;
-        self.process_ms += frame.process_ms;
+        self.frame_ms += frame.frame_ms;
+        self.longest_ms = self.longest_ms.max(frame.frame_ms);
+        self.own_ms += frame.own_ms;
+        self.own_longest_ms = self.own_longest_ms.max(frame.own_ms);
+        self.setup_ms += frame.setup_ms;
         self.render_ms += frame.render_ms;
         if let Some(gpu) = frame.gpu_ms {
             self.gpu_ms += gpu;
@@ -72,8 +83,13 @@ impl Tally {
         self.primitives += frame.primitives;
     }
 
-    /// A frame of them, on average: none where none was measured; the
-    /// graphics card's time only where it said it.
+    /// A frame of them, on average, and the longest: none where none
+    /// was measured; the graphics card's time only where it said it.
+    /// What the processor does of a frame, one thing after the other:
+    /// the game's own work, Godot getting the picture ready, then telling
+    /// the graphics card what to draw; what is left of the frame is
+    /// Godot's and the driver's, and the wait for the card where it is
+    /// the card that is behind.
     fn said(&self) -> Option<String> {
         if self.frames == 0 {
             return None;
@@ -87,9 +103,14 @@ impl Tally {
             ),
         };
         Some(format!(
-            "a frame of those: {:.2} ms on the main thread, {:.2} ms to tell the graphics card \
-             what to draw{card}; {} draw calls, {} k triangles",
-            self.process_ms / frames,
+            "a frame of those: {:.2} ms (the longest {:.1}), of which {:.2} ms the game's own \
+             work (the longest {:.1}), {:.2} ms to get the picture ready and {:.2} ms to tell \
+             the graphics card what to draw{card}; {} draw calls, {} k triangles",
+            self.frame_ms / frames,
+            self.longest_ms,
+            self.own_ms / frames,
+            self.own_longest_ms,
+            self.setup_ms / frames,
             self.render_ms / frames,
             (self.draw_calls as f64 / frames).round(),
             (self.primitives as f64 / frames / 1000.0).round(),
@@ -234,7 +255,9 @@ mod tests {
         // Nothing measured: nothing said.
         assert_eq!(tally.said(), None);
         let frame = Frames {
-            process_ms: 6.0,
+            frame_ms: 9.0,
+            own_ms: 3.0,
+            setup_ms: 0.5,
             render_ms: 2.0,
             draw_calls: 1000,
             primitives: 2_000_000,
@@ -242,18 +265,23 @@ mod tests {
         };
         tally.add(&frame);
         tally.add(&Frames {
-            process_ms: 8.0,
+            frame_ms: 25.0,
+            own_ms: 17.0,
+            setup_ms: 1.5,
             render_ms: 3.0,
             draw_calls: 1400,
             primitives: 2_400_000,
             ..Frames::default()
         });
+        // The means, and the longest frame beside them: one frame in many
+        // that takes several times the others is a jolt no mean shows.
         // A graphics card that never said its time is not made to.
         assert_eq!(
             tally.said().as_deref(),
             Some(
-                "a frame of those: 7.00 ms on the main thread, 2.50 ms to tell the graphics \
-                 card what to draw; 1200 draw calls, 2200 k triangles"
+                "a frame of those: 17.00 ms (the longest 25.0), of which 10.00 ms the game's \
+                 own work (the longest 17.0), 1.00 ms to get the picture ready and 2.50 ms to \
+                 tell the graphics card what to draw; 1200 draw calls, 2200 k triangles"
             )
         );
         // Its time over the frames it timed, not over all of them.
@@ -284,7 +312,8 @@ mod tests {
             let mut shots = Shots::of(&args).expect("a capture is asked for");
             shots.about(format!("{card}, 1600x900"));
             shots.measured(5.0, || Frames {
-                process_ms: 5.0,
+                frame_ms: 8.0,
+                own_ms: 5.0,
                 render_ms: 1.0,
                 draw_calls: 10,
                 primitives: 3000,
@@ -299,8 +328,10 @@ mod tests {
         assert_eq!(lines.len(), 2, "{kept}");
         assert_eq!(
             lines[0],
-            "a card, 1600x900; 0.5 frames a second; a frame of those: 5.00 ms on the main \
-             thread, 1.00 ms to tell the graphics card what to draw; 10 draw calls, 3 k triangles"
+            "a card, 1600x900; 0.5 frames a second; a frame of those: 8.00 ms (the longest \
+             8.0), of which 5.00 ms the game's own work (the longest 5.0), 0.00 ms to get the \
+             picture ready and 1.00 ms to tell the graphics card what to draw; 10 draw calls, \
+             3 k triangles"
         );
         assert!(lines[1].starts_with("another, 1600x900; "), "{kept}");
     }
@@ -310,7 +341,7 @@ mod tests {
         let args = <Args as clap::Parser>::parse_from(["rustine", "--screenshot", "shot.png"]);
         let mut shots = Shots::of(&args).expect("a capture is asked for");
         let frame = || Frames {
-            process_ms: 5.0,
+            own_ms: 5.0,
             ..Frames::default()
         };
         // The first half of the wait (8 s) is the world settling.

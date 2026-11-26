@@ -1371,7 +1371,7 @@ ride_locked = "Diese Fahrt ist verschlüsselt, und deine Daten sind auf diesem C
 ride_unopened = "Diese verschlüsselte Fahrt öffnet sich nicht mit dem Schlüssel deiner Daten."
 
 [details]
-frame = "Bild: {ms} ms · {calls} Aufrufe · {triangles} k Dreiecke"
+frame = "Bild: {ms} ms, davon {own} ms für das Spiel · {calls} Aufrufe · {triangles} k Dreiecke"
 gpu = "Grafikkarte: {gpu} ms · Rendern {render} ms · {pipelines} Shader kompiliert"
 memory = "Speicher: {ram} · Video {video}"
 cpu = "Prozessor: {pct} % ({cores} Kerne)"

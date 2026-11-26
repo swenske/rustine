@@ -4,9 +4,12 @@
 //! together, how long a word takes to the server and back and how many
 //! positions go and come. Small, for who wants to know, or to tell.
 
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::i18n::{number, t};
 use crate::presence::{Link, Talk};
@@ -16,12 +19,24 @@ use crate::tr;
 const EVERY_S: f64 = 1.0;
 
 /// The game as the system sees it: its memory and its share of the
-/// processor, measured now and then.
+/// processor, measured now and then on a thread of its own: asking the
+/// system takes it milliseconds (Windows goes through every process to
+/// answer for one), which a frame has not; asked on the frames' own
+/// thread, it made one frame a second several times as long as the
+/// others, the very thing these details are there to show.
 pub struct Machine {
-    /// None where the system will not say.
-    system: Option<System>,
-    pid: Option<Pid>,
-    measured: Option<Instant>,
+    /// What the thread last measured, none where the system will not
+    /// say; and what [`Machine::step`] last read of it.
+    measured: Arc<Mutex<Measured>>,
+    memory_bytes: Option<u64>,
+    cpu_pct: Option<f32>,
+    /// The thread, told to stop and waited for when this goes.
+    over: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Measured {
     memory_bytes: Option<u64>,
     cpu_pct: Option<f32>,
 }
@@ -34,40 +49,66 @@ impl Default for Machine {
 
 impl Machine {
     pub fn new() -> Self {
+        let measured = Arc::new(Mutex::new(Measured::default()));
+        let over = Arc::new(AtomicBool::new(false));
+        let thread = std::thread::Builder::new()
+            .name("details".into())
+            .spawn({
+                let (measured, over) = (measured.clone(), over.clone());
+                move || measure(&measured, &over)
+            })
+            .ok();
         Self {
-            system: System::new().ok(),
-            pid: sysinfo::get_current_pid().ok(),
-            measured: None,
+            measured,
             memory_bytes: None,
             cpu_pct: None,
+            over,
+            thread,
         }
     }
 
-    /// Measured again when it is time.
+    /// What was last measured: nothing is asked of the system here.
     pub fn step(&mut self) {
-        let (Some(pid), Some(system)) = (self.pid, self.system.as_mut()) else {
-            return;
-        };
-        if self
-            .measured
-            .is_some_and(|at| at.elapsed().as_secs_f64() < EVERY_S)
-        {
-            return;
+        if let Ok(measured) = self.measured.lock() {
+            self.memory_bytes = measured.memory_bytes.or(self.memory_bytes);
+            self.cpu_pct = measured.cpu_pct.or(self.cpu_pct);
         }
-        let first = self.measured.is_none();
-        self.measured = Some(Instant::now());
+    }
+}
+
+impl Drop for Machine {
+    /// Its thread is over before this is: none of the game runs once
+    /// the game is gone.
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Measures the game every `EVERY_S` until it is `over`.
+fn measure(measured: &Mutex<Measured>, over: &AtomicBool) {
+    let (Ok(mut system), Ok(pid)) = (System::new(), sysinfo::get_current_pid()) else {
+        return;
+    };
+    let mut first = true;
+    while !over.load(Ordering::Relaxed) {
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&[pid]),
             true,
             ProcessRefreshKind::nothing().with_memory().with_cpu(),
         );
-        if let Some(process) = system.process(pid) {
-            self.memory_bytes = Some(process.memory());
+        if let (Some(process), Ok(mut measured)) = (system.process(pid), measured.lock()) {
+            measured.memory_bytes = Some(process.memory());
             // A share of one core, which the first measure cannot say.
             if !first {
-                self.cpu_pct = Some(process.cpu_usage() / cores() as f32);
+                measured.cpu_pct = Some(process.cpu_usage() / cores() as f32);
             }
         }
+        first = false;
+        std::thread::park_timeout(Duration::from_secs_f64(EVERY_S));
     }
 }
 
@@ -79,8 +120,14 @@ fn cores() -> usize {
 /// What the game shell measures of its frames.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Frames {
-    /// How long the last frame took on the main thread, milliseconds.
-    pub process_ms: f64,
+    /// How long from a frame to the next, and how much of it the game's
+    /// own work took (what it does of its own each frame, before Godot
+    /// draws), milliseconds.
+    pub frame_ms: f64,
+    pub own_ms: f64,
+    /// How long Godot took to get the picture ready before drawing it
+    /// (what moved, what is in view), milliseconds.
+    pub setup_ms: f64,
     pub draw_calls: u64,
     pub primitives: u64,
     pub video_bytes: u64,
@@ -107,7 +154,8 @@ fn bytes(n: u64) -> String {
 pub fn lines(frames: &Frames, machine: &Machine, talk: Option<&Talk>) -> Vec<String> {
     let mut lines = vec![tr!(
         "details.frame",
-        ms = number(frames.process_ms, 1),
+        ms = number(frames.frame_ms, 1),
+        own = number(frames.own_ms, 1),
         calls = frames.draw_calls,
         triangles = number(frames.primitives as f64 / 1000.0, 0)
     )];
@@ -156,7 +204,8 @@ mod tests {
     #[test]
     fn it_says_what_was_measured_and_nothing_else() {
         let frames = Frames {
-            process_ms: 6.25,
+            frame_ms: 6.25,
+            own_ms: 1.54,
             draw_calls: 1234,
             primitives: 2_100_000,
             video_bytes: 1_500 << 20,
@@ -166,7 +215,7 @@ mod tests {
         // Nothing measured yet: nothing said of it.
         assert_eq!(
             lines(&frames, &machine, None),
-            ["Image : 6,2 ms · 1234 appels · 2100 k triangles"]
+            ["Image : 6,2 ms, dont 1,5 ms pour le jeu · 1234 appels · 2100 k triangles"]
         );
         // The graphics card's time once measured.
         let timed = Frames {
@@ -196,8 +245,19 @@ mod tests {
             said[4],
             "Positions : 10/s envoyées · 30/s reçues · 3 coureurs"
         );
-        // Measured for real, the game takes some memory.
-        machine.step();
-        assert!(machine.memory_bytes.is_some_and(|m| m > 0));
+        // Measured for real, on its own thread, the game takes some
+        // memory; and that thread is over when the measuring is.
+        let mut real = Machine::new();
+        let asked = std::time::Instant::now();
+        while real.memory_bytes.is_none() && asked.elapsed().as_secs() < 10 {
+            std::thread::sleep(Duration::from_millis(20));
+            real.step();
+        }
+        assert!(real.memory_bytes.is_some_and(|m| m > 0));
+        let over = real.over.clone();
+        let dropped = std::time::Instant::now();
+        drop(real);
+        assert!(over.load(Ordering::Relaxed));
+        assert!(dropped.elapsed() < Duration::from_millis(900));
     }
 }
