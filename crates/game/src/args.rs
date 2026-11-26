@@ -147,6 +147,10 @@ pub struct Args {
     /// website.
     #[arg(long, hide = true)]
     pub clean: bool,
+    /// Nothing lives nor drives (no people, animals, birds, boats nor
+    /// cars): against a run with them, what they cost a frame.
+    #[arg(long, hide = true)]
+    pub still_life: bool,
     /// With --inspect: the photo mode, and what is asked of it once the
     /// route is there (`photo::script`).
     #[arg(long, hide = true)]

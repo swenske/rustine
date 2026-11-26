@@ -38,8 +38,9 @@ pub struct FpsView {
     /// Measured only while the details are shown.
     machine: Option<Machine>,
     /// Whether the viewport's frames are timed (only while the details
-    /// are shown: it costs a little).
+    /// are shown: it costs a little), or all along ([`FpsView::time_always`]).
     timed: bool,
+    always: bool,
     /// Seconds since the count was written.
     since: f32,
 }
@@ -92,7 +93,39 @@ impl FpsView {
             details,
             machine: None,
             timed: false,
+            always: false,
             since: EVERY_S,
+        }
+    }
+
+    /// The frames are timed whatever is shown: a run that captures says
+    /// what they took in its log (`rustine_game::screenshot`).
+    pub fn time_always(&mut self) {
+        self.always = true;
+    }
+
+    /// What the last frame took and drew.
+    pub fn frames(&self) -> Frames {
+        let monitors = Performance::singleton();
+        let pipelines = [
+            Monitor::PIPELINE_COMPILATIONS_CANVAS,
+            Monitor::PIPELINE_COMPILATIONS_MESH,
+            Monitor::PIPELINE_COMPILATIONS_SURFACE,
+            Monitor::PIPELINE_COMPILATIONS_DRAW,
+            Monitor::PIPELINE_COMPILATIONS_SPECIALIZATION,
+        ]
+        .into_iter()
+        .map(|monitor| monitors.get_monitor(monitor) as u64)
+        .sum();
+        let (gpu_ms, render_ms) = self.frame_times();
+        Frames {
+            process_ms: monitors.get_monitor(Monitor::TIME_PROCESS) * 1000.0,
+            draw_calls: monitors.get_monitor(Monitor::RENDER_TOTAL_DRAW_CALLS_IN_FRAME) as u64,
+            primitives: monitors.get_monitor(Monitor::RENDER_TOTAL_PRIMITIVES_IN_FRAME) as u64,
+            video_bytes: monitors.get_monitor(Monitor::RENDER_VIDEO_MEM_USED) as u64,
+            gpu_ms,
+            render_ms,
+            pipelines,
         }
     }
 
@@ -124,7 +157,7 @@ impl FpsView {
         if !details {
             self.machine = None;
         }
-        self.time_frames(details);
+        self.time_frames(details || self.always);
         if !shown {
             // Written at once when shown again.
             self.since = EVERY_S;
@@ -139,30 +172,7 @@ impl FpsView {
             let fps = Engine::singleton().get_frames_per_second().round() as u32;
             self.count.set_text(&tr!("hud.fps", fps = fps));
             if let Some(machine) = &self.machine {
-                let monitors = Performance::singleton();
-                let pipelines = [
-                    Monitor::PIPELINE_COMPILATIONS_CANVAS,
-                    Monitor::PIPELINE_COMPILATIONS_MESH,
-                    Monitor::PIPELINE_COMPILATIONS_SURFACE,
-                    Monitor::PIPELINE_COMPILATIONS_DRAW,
-                    Monitor::PIPELINE_COMPILATIONS_SPECIALIZATION,
-                ]
-                .into_iter()
-                .map(|monitor| monitors.get_monitor(monitor) as u64)
-                .sum();
-                let (gpu_ms, render_ms) = self.frame_times();
-                let frames = Frames {
-                    process_ms: monitors.get_monitor(Monitor::TIME_PROCESS) * 1000.0,
-                    draw_calls: monitors.get_monitor(Monitor::RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-                        as u64,
-                    primitives: monitors.get_monitor(Monitor::RENDER_TOTAL_PRIMITIVES_IN_FRAME)
-                        as u64,
-                    video_bytes: monitors.get_monitor(Monitor::RENDER_VIDEO_MEM_USED) as u64,
-                    gpu_ms,
-                    render_ms,
-                    pipelines,
-                };
-                let lines = details::lines(&frames, machine, talk.as_ref());
+                let lines = details::lines(&self.frames(), machine, talk.as_ref());
                 self.details.set_text(&lines.join("\n"));
             }
         }

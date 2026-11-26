@@ -1720,7 +1720,12 @@ with `godot --path godot -- --demo --screenshot shot.png` (add
 FILE` to ride a route; with routes in the routes directory and no
 `--route`, a demo opens on the choice of a road; `--hour` and `--weather`
 hold the hour and the weather, `--clean` leaves the HUD out) and look at the image; the log of a
-`--screenshot` run says how many frames a second were drawn. It runs on
+`--screenshot` run says how many frames a second were drawn, and what a
+frame of them took (the main thread, the processor to tell the graphics
+card what to draw, the card to draw it) and drew (its draw calls and
+triangles): how two builds, or two graphics cards, are compared
+(`--still-life` leaves out all that lives and drives, to tell what it
+costs). It runs on
 Mesa's software renderer (lavapipe) under Xvfb, slowly. A picture does
 not show what flickers: `--screenshots 8` saves eight frames in a row,
 and with the rider still (`--demo-power=-100`) what differs between

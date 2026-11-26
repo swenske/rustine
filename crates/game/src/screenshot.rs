@@ -6,7 +6,10 @@
 //!
 //! What the game shell does: ask [`Shots::due`] every frame, capture the
 //! frame to the file it names, count it in [`Shots::saved`] once it is
-//! on the disk, and close once [`Shots::finished`].
+//! on the disk, and close once [`Shots::finished`]. It also says what each
+//! frame took ([`Shots::measured`]): the log of a capture then says how
+//! long a frame takes the processor and the graphics card and what it
+//! draws, which is how two builds, or two graphics cards, are compared.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use tracing::info;
 
 use crate::args::Args;
+use crate::details::Frames;
 
 /// The captures of this run.
 pub struct Shots {
@@ -31,6 +35,60 @@ pub struct Shots {
     /// Frames drawn in the second half of the wait: what the machine
     /// makes of the picture once everything is loaded.
     frames: u32,
+    /// What those frames took.
+    tally: Tally,
+}
+
+/// What the frames counted before a capture took, added up: its log says
+/// their means.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Tally {
+    frames: u32,
+    process_ms: f64,
+    render_ms: f64,
+    /// The graphics card's time, over the frames it timed.
+    gpu_ms: f64,
+    timed: u32,
+    draw_calls: u64,
+    primitives: u64,
+}
+
+impl Tally {
+    fn add(&mut self, frame: &Frames) {
+        self.frames += 1;
+        self.process_ms += frame.process_ms;
+        self.render_ms += frame.render_ms;
+        if let Some(gpu) = frame.gpu_ms {
+            self.gpu_ms += gpu;
+            self.timed += 1;
+        }
+        self.draw_calls += frame.draw_calls;
+        self.primitives += frame.primitives;
+    }
+
+    /// A frame of them, on average: none where none was measured; the
+    /// graphics card's time only where it said it.
+    fn said(&self) -> Option<String> {
+        if self.frames == 0 {
+            return None;
+        }
+        let frames = f64::from(self.frames);
+        let card = match self.timed {
+            0 => String::new(),
+            timed => format!(
+                ", {:.2} ms for the graphics card to draw it",
+                self.gpu_ms / f64::from(timed)
+            ),
+        };
+        Some(format!(
+            "a frame of those: {:.2} ms on the main thread, {:.2} ms to tell the graphics card \
+             what to draw{card}; {} draw calls, {} k triangles",
+            self.process_ms / frames,
+            self.render_ms / frames,
+            (self.draw_calls as f64 / frames).round(),
+            (self.primitives as f64 / frames / 1000.0).round(),
+        ))
+    }
 }
 
 impl Shots {
@@ -46,14 +104,29 @@ impl Shots {
             saved: Arc::new(AtomicU32::new(0)),
             saved_at: None,
             frames: 0,
+            tally: Tally::default(),
         })
+    }
+
+    /// Whether a frame at `now` is one of those counted: the second half
+    /// of the wait, before anything is captured.
+    fn counted(&self, now: f32) -> bool {
+        self.requested == 0 && now >= self.at / 2.0
+    }
+
+    /// What the frame at `now` took, asked only of a frame that is
+    /// counted: before [`Shots::due`], every frame.
+    pub fn measured(&mut self, now: f32, frame: impl FnOnce() -> Frames) {
+        if self.counted(now) {
+            self.tally.add(&frame());
+        }
     }
 
     /// A frame at `now` (seconds since the start): where to save it, if it
     /// is one to capture. One frame at each turn of the loop, unless they
     /// are to be spaced out: the frames of a burst follow one another.
     pub fn due(&mut self, now: f32) -> Option<PathBuf> {
-        if self.requested == 0 && now >= self.at / 2.0 {
+        if self.counted(now) {
             self.frames += 1;
         }
         if self.requested >= self.wanted || now < self.at + self.every * self.requested as f32 {
@@ -68,6 +141,9 @@ impl Shots {
                 seconds,
                 self.frames as f32 / seconds
             );
+            if let Some(said) = self.tally.said() {
+                info!("{said}");
+            }
         }
         let path = numbered(&self.path, self.requested, self.wanted);
         self.requested += 1;
@@ -114,5 +190,64 @@ mod tests {
         assert_eq!(numbered(asked, 0, 3), Path::new("shots/ride-000.png"));
         assert_eq!(numbered(asked, 2, 3), Path::new("shots/ride-002.png"));
         assert_eq!(numbered(Path::new("ride"), 1, 2), Path::new("ride-001"));
+    }
+
+    #[test]
+    fn a_capture_says_what_its_frames_took_on_average() {
+        let mut tally = Tally::default();
+        // Nothing measured: nothing said.
+        assert_eq!(tally.said(), None);
+        let frame = Frames {
+            process_ms: 6.0,
+            render_ms: 2.0,
+            draw_calls: 1000,
+            primitives: 2_000_000,
+            ..Frames::default()
+        };
+        tally.add(&frame);
+        tally.add(&Frames {
+            process_ms: 8.0,
+            render_ms: 3.0,
+            draw_calls: 1400,
+            primitives: 2_400_000,
+            ..Frames::default()
+        });
+        // A graphics card that never said its time is not made to.
+        assert_eq!(
+            tally.said().as_deref(),
+            Some(
+                "a frame of those: 7.00 ms on the main thread, 2.50 ms to tell the graphics \
+                 card what to draw; 1200 draw calls, 2200 k triangles"
+            )
+        );
+        // Its time over the frames it timed, not over all of them.
+        tally.add(&Frames {
+            gpu_ms: Some(9.5),
+            ..frame
+        });
+        let said = tally.said().unwrap_or_default();
+        assert!(
+            said.contains(", 9.50 ms for the graphics card to draw it;"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn only_the_frames_before_the_capture_are_measured() {
+        let args = <Args as clap::Parser>::parse_from(["rustine", "--screenshot", "shot.png"]);
+        let mut shots = Shots::of(&args).expect("a capture is asked for");
+        let frame = || Frames {
+            process_ms: 5.0,
+            ..Frames::default()
+        };
+        // The first half of the wait (8 s) is the world settling.
+        shots.measured(1.0, frame);
+        assert_eq!(shots.tally.frames, 0);
+        shots.measured(5.0, frame);
+        assert_eq!(shots.tally.frames, 1);
+        // Once a frame is captured, no more.
+        assert!(shots.due(8.5).is_some());
+        shots.measured(8.6, frame);
+        assert_eq!(shots.tally.frames, 1);
     }
 }

@@ -567,7 +567,11 @@ impl INode3D for RustineGame {
         let view = MenusView::new();
         self.base_mut().add_child(&view.layer);
         self.view = Some(view);
-        let fps = FpsView::new(&self.gpu);
+        let mut fps = FpsView::new(&self.gpu);
+        if self.shots.is_some() {
+            // A capture's log says what its frames took.
+            fps.time_always();
+        }
         self.base_mut().add_child(&fps.layer);
         self.fps = Some(fps);
 
@@ -1418,7 +1422,14 @@ impl INode3D for RustineGame {
             } else {
                 Vec::new()
             };
-            course.traffic.drive(&riders, world_dt);
+            if self.args.still_life {
+                // `--still-life`: nothing drives, and nothing is asked of it.
+                if course.traffic.root.is_visible() {
+                    course.traffic.root.set_visible(false);
+                }
+            } else {
+                course.traffic.drive(&riders, world_dt);
+            }
         }
         if let Some([(head, head_strongest), (rear, rear_strongest)]) = &mut self.car_lamps {
             glow_at(head, *head_strongest, dim);
@@ -1714,7 +1725,12 @@ impl INode3D for RustineGame {
             Some(course) => Some(&mut course.life),
             None => self.velodrome.as_mut().map(|(_, life)| life),
         };
-        if let Some(life) = life {
+        if self.args.still_life {
+            // `--still-life`: nothing lives, and nothing is asked of it.
+            if let Some(life) = life.filter(|life| life.root.is_visible()) {
+                life.root.set_visible(false);
+            }
+        } else if let Some(life) = life {
             life.step(
                 self.world_seconds,
                 world_dt,
@@ -3307,6 +3323,9 @@ impl RustineGame {
     fn capture(&mut self) {
         // Loading a route is not what a capture waits for.
         let now = (self.seconds - self.loading_s) as f32;
+        if let (Some(shots), Some(fps)) = (self.shots.as_mut(), self.fps.as_ref()) {
+            shots.measured(now, || fps.frames());
+        }
         let due = self.shots.as_mut().and_then(|shots| shots.due(now));
         if let Some(path) = due {
             let image = self
