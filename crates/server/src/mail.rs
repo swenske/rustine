@@ -257,8 +257,17 @@ fn line_of(text: &str) -> String {
 /// above and its hills rising from it below, and on their last band what
 /// the plain text ends with. Tables and inline styles, which every mail
 /// reader takes; pictures above and under the paper, never behind it,
-/// which many leave out (Outlook on the web among them).
-fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) -> String {
+/// which many leave out (Outlook on the web among them). A line that is
+/// one of `headings` (a version, in the mail that tells what is new) is
+/// in bold; the plain text has no such thing.
+fn html_of(
+    subject: &str,
+    text: &str,
+    instance: &str,
+    site: &str,
+    open: &str,
+    headings: &[String],
+) -> String {
     let paragraphs: String = text
         .trim()
         .split("\n\n")
@@ -276,7 +285,16 @@ fn html_of(subject: &str, text: &str, instance: &str, site: &str, open: &str) ->
                     escape(open)
                 )
             } else {
-                let lines: Vec<String> = paragraph.lines().map(line_of).collect();
+                let lines: Vec<String> = paragraph
+                    .lines()
+                    .map(|line| {
+                        if headings.iter().any(|heading| heading == line.trim()) {
+                            format!("<strong>{}</strong>", line_of(line))
+                        } else {
+                            line_of(line)
+                        }
+                    })
+                    .collect();
                 format!("<p style=\"margin:0 0 16px;\">{}</p>", lines.join("<br>"))
             }
         })
@@ -401,18 +419,23 @@ impl Texts<'_> {
     /// The mail the catalogue calls `kind` (`mail.<kind>.subject` and
     /// `.body`), with its values.
     fn mail(&self, to: &str, kind: &str, values: &[Value<'_>]) -> Mail {
+        self.headed(to, kind, values, &[])
+    }
+
+    /// The same, the lines that are `headings` in bold in its HTML.
+    fn headed(&self, to: &str, kind: &str, values: &[Value<'_>], headings: &[String]) -> Mail {
         let mut all = vec![value("instance", &self.instance)];
         all.extend_from_slice(values);
         let text = |part: &str| i18n::format(self.lang, &format!("mail.{kind}.{part}"), &all);
-        self.compose(to, text("subject"), text("body"))
+        self.compose(to, text("subject"), text("body"), headings)
     }
 
     /// A mail of this subject and this text.
-    fn compose(&self, to: &str, subject: String, body: String) -> Mail {
+    fn compose(&self, to: &str, subject: String, body: String, headings: &[String]) -> Mail {
         let open = i18n::format(self.lang, "mail.common.open", &[]);
         Mail {
             to: to.to_string(),
-            html: html_of(&subject, &body, self.instance, self.site, &open),
+            html: html_of(&subject, &body, self.instance, self.site, &open, headings),
             body: format!("{body}\n\n-- \n{} · {}\n", self.instance, self.site),
             subject,
         }
@@ -831,7 +854,7 @@ impl Texts<'_> {
                 value("stop", &stop),
             ],
         );
-        self.compose(to, subject, body)
+        self.compose(to, subject, body, &[])
     }
 
     /// A mail that tells a rider of what another did, ending with how to
@@ -891,27 +914,37 @@ impl Texts<'_> {
         )
     }
 
-    /// To a rider (`name`): what is new, a version after another, each
-    /// with what it brought in the reader's language (`versions`).
     /// To a rider: their plan suggests a session today.
     pub fn training_reminder(&self, to: &str, name: &str) -> Mail {
         self.mail(to, "training_reminder", &[value("name", &name)])
     }
 
+    /// To a rider (`name`): what is new, a version after another, each
+    /// with what it brought in the reader's language (`versions`); a
+    /// version's name ("Rustine 0.50.0") in bold in the HTML.
     pub fn news(&self, to: &str, name: &str, versions: &[(&str, &str)]) -> Mail {
-        let parts: Vec<String> = versions
+        let heads: Vec<String> = versions
             .iter()
-            .map(|(version, notes)| {
-                let head =
-                    i18n::format(self.lang, "mail.news.version", &[value("version", version)]);
-                format!("{head}\n{}", notes.trim())
+            .map(|(version, _)| {
+                i18n::format(self.lang, "mail.news.version", &[value("version", version)])
             })
             .collect();
+        let parts: Vec<String> = heads
+            .iter()
+            .zip(versions)
+            .map(|(head, (_, notes))| format!("{head}\n{}", notes.trim()))
+            .collect();
         let versions = parts.join("\n\n");
-        self.notice(
+        let stop = i18n::format(self.lang, "mail.common.stop", &[]);
+        self.headed(
             to,
             "news",
-            &[value("name", &name), value("versions", &versions)],
+            &[
+                value("name", &name),
+                value("versions", &versions),
+                value("stop", &stop),
+            ],
+            &heads,
         )
     }
 }
@@ -1258,6 +1291,29 @@ mod tests {
         let bravo = TEXTS.bravo("lea@example.org", "Léa", "Tom", "Tour du lac");
         assert!(bravo.html.contains("ta sortie «&nbsp;Tour du lac&nbsp;»."));
         assert!(bravo.html.contains("mails&nbsp;: dans le jeu"));
+        // What is new: each version's name in bold, in the HTML only, and
+        // nothing else of the mail.
+        let news = TEXTS.news(
+            "lea@example.org",
+            "Léa",
+            &[
+                ("0.50.0", "🏆 Des temps\nRustine 9.9.9 <b>"),
+                ("0.50.1", "🔧 Corrigé"),
+            ],
+        );
+        assert!(
+            news.html.contains(
+                "<strong>Rustine 0.50.0</strong><br>🏆 Des temps<br>Rustine 9.9.9 &lt;b&gt;"
+            ),
+            "{}",
+            news.html
+        );
+        assert!(
+            news.html
+                .contains("<strong>Rustine 0.50.1</strong><br>🔧 Corrigé")
+        );
+        assert_eq!(news.html.matches("<strong>").count(), 2, "{}", news.html);
+        assert!(news.body.contains("\nRustine 0.50.0\n🏆 Des temps") && !news.body.contains('*'));
         // The paper across the whole width, the sky and the first hills
         // above it, the hills rising from it below, and on their last band,
         // in the sky's colour, what the text ends with. Pictures above and
