@@ -16,7 +16,7 @@ use rustine_game::zones::Zone;
 
 use crate::hud_kit::{
     ON_COLOUR, PANEL_ALPHA, area, caption, column, empty, label, line, panel, quiet, redraw, row,
-    swatch,
+    swatch, tint,
 };
 use crate::menus::ui::{SOFT, TEXT, rgb, rgba, zone_colour};
 
@@ -181,7 +181,7 @@ impl HistogramView {
         }
         if let Some(power) = &mut self.power {
             power.set_text(&format!("{} W", hud.band.power.value));
-            power.add_theme_color_override("font_color", rgb(zone_colour(hud.band.power.zone)));
+            tint(power, rgb(zone_colour(hud.band.power.zone)));
         }
         let heart_now = hud.band.west.iter().find(|f| f.name == t("hud.heart"));
         let beating = heart_now.is_some() || more.seconds.iter().any(|(_, b)| b.is_some());
@@ -192,7 +192,7 @@ impl HistogramView {
             match heart_now {
                 Some(heart) => {
                     beats.set_text(&format!("{} bpm", heart.value));
-                    beats.add_theme_color_override("font_color", rgb(zone_colour(heart.zone)));
+                    tint(beats, rgb(zone_colour(heart.zone)));
                 }
                 None => beats.set_text(""),
             }

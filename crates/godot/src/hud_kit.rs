@@ -10,6 +10,7 @@ use godot::classes::{
     BoxContainer, ColorRect, Control, HBoxContainer, Label, Line2D, PanelContainer, StyleBoxFlat,
     TextureRect, VBoxContainer,
 };
+use godot::meta::ToGodot;
 use godot::obj::{Gd, Inherits, NewAlloc, NewGd};
 use rustine_game::hud::Figure;
 use rustine_game::hud_road::Steep;
@@ -223,8 +224,7 @@ impl Slot {
     pub fn show(&mut self, figure: &Figure) {
         self.name.set_text(&figure.name);
         self.value.set_text(&figure.value);
-        self.value
-            .add_theme_color_override("font_color", rgb(zone_colour(figure.zone)));
+        tint(&mut self.value, rgb(zone_colour(figure.zone)));
         self.unit.set_text(&figure.unit);
         self.unit.set_visible(!figure.unit.is_empty());
     }
@@ -247,8 +247,50 @@ pub fn line(points: &[Vector2], width: f32, color: Color) -> Gd<Line2D> {
     line
 }
 
-/// Puts `points` on a line made before.
+/// The HUD is told again at every frame what it shows, and most of it is
+/// what it showed the frame before. Godot takes no notice of that for a
+/// text, a place or a size, but a line's points or colour, a label's
+/// colour and a panel's look it takes as new each time: the line is cut
+/// into triangles again and sent to the graphics card, the words laid
+/// out and drawn again. Some thirty of those a frame on a long route
+/// took a fifth of a frame on an integrated card (issue #6's measures).
+/// So what follows tells Godot only what has changed.
+///
+/// A label's colour.
+pub fn tint(label: &mut Gd<Label>, colour: Color) {
+    if !label.has_theme_color_override("font_color")
+        || label.get_theme_color("font_color") != colour
+    {
+        label.add_theme_color_override("font_color", colour);
+    }
+}
+
+/// A line's colour.
+pub fn paint(line: &mut Gd<Line2D>, colour: Color) {
+    if line.get_default_color() != colour {
+        line.set_default_color(colour);
+    }
+}
+
+/// A panel's look: `make`s it, for Godot, only when what it is made from
+/// (`key`) is no longer what it was made from.
+pub fn dressed(panel: &mut Gd<PanelContainer>, key: i64, make: impl FnOnce() -> Gd<StyleBoxFlat>) {
+    let key = key.to_variant();
+    if panel.has_meta(DRESSED) && panel.get_meta(DRESSED) == key {
+        return;
+    }
+    panel.set_meta(DRESSED, &key);
+    panel.add_theme_stylebox_override("panel", &make());
+}
+
+/// Where a panel keeps what its look was made from.
+const DRESSED: &str = "dressed";
+
+/// Puts `points` on a line made before, if they are not its points.
 pub fn redraw(line: &mut Gd<Line2D>, points: &[Vector2]) {
+    if line.get_points().as_slice() == points {
+        return;
+    }
     let mut drawn = PackedVector2Array::new();
     for p in points {
         drawn.push(*p);
@@ -268,17 +310,24 @@ pub fn arc(centre: Vector2, radius: f32, from: f32, to: f32) -> Vec<Vector2> {
         .collect()
 }
 
-/// A round dot.
+/// A round dot at `at`: drawn once around its own middle, and put there.
 pub fn dot(at: Vector2, radius: f32, color: Color) -> Gd<Line2D> {
-    let mut dot = line(&[at, at + Vector2::new(0.01, 0.0)], radius * 2.0, color);
+    let mut dot = line(
+        &[Vector2::ZERO, Vector2::new(0.01, 0.0)],
+        radius * 2.0,
+        color,
+    );
     dot.set_begin_cap_mode(LineCapMode::ROUND);
     dot.set_end_cap_mode(LineCapMode::ROUND);
+    dot.set_position(at);
     dot
 }
 
-/// Moves a dot made by [`dot`].
+/// Moves a dot made by [`dot`]: it is put elsewhere, not drawn again.
 pub fn move_dot(dot: &mut Gd<Line2D>, at: Vector2) {
-    redraw(dot, &[at, at + Vector2::new(0.01, 0.0)]);
+    if dot.get_position() != at {
+        dot.set_position(at);
+    }
 }
 
 /// A country's flag, `h` high, as the names over the riders have it.

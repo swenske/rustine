@@ -24,8 +24,8 @@ use rustine_game::map::Plan;
 use rustine_game::{tr, trn};
 
 use crate::hud_kit::{
-    Chip, ON_COLOUR, PANEL_ALPHA, area, caption, column, dot, empty, label, line, move_dot, panel,
-    patch, quiet, redraw, row, spring, steep_colour, swatch,
+    Chip, ON_COLOUR, PANEL_ALPHA, area, caption, column, dot, dressed, empty, label, line,
+    move_dot, paint, panel, patch, quiet, redraw, row, spring, steep_colour, swatch,
 };
 use crate::menus::screens::map::{place, plan};
 use crate::menus::ui::{ACCENT, DEEP, INK, SOFT, TEXT, rgb, rgba};
@@ -401,7 +401,7 @@ impl MapView {
                 Some((points, paved)) => {
                     redraw(under, points);
                     redraw(over, points);
-                    over.set_default_color(rgb(if *paved { 0xf4efe6 } else { 0xe9b85c }));
+                    paint(over, rgb(if *paved { 0xf4efe6 } else { 0xe9b85c }));
                     under.set_visible(true);
                     over.set_visible(true);
                 }
@@ -524,7 +524,7 @@ fn marks(
             made.push(spot);
         }
         let spot = &mut made[k];
-        spot.set_default_color(rgb(colour));
+        paint(spot, rgb(colour));
         move_dot(spot, at);
         spot.set_visible(true);
         k += 1;
@@ -799,11 +799,14 @@ impl ProfileView {
                     let Some((n, grade, ridden)) = ahead.kms.get(k) else {
                         continue;
                     };
-                    let mut look = godot::classes::StyleBoxFlat::new_gd();
-                    look.set_bg_color(rgb(steep_colour(rustine_game::hud_road::Steep::of(*grade))));
-                    look.set_corner_radius_all(12);
-                    look.set_content_margin_all(8.0);
-                    chip.add_theme_stylebox_override("panel", &look);
+                    let colour = steep_colour(rustine_game::hud_road::Steep::of(*grade));
+                    dressed(chip, i64::from(colour), || {
+                        let mut look = godot::classes::StyleBoxFlat::new_gd();
+                        look.set_bg_color(rgb(colour));
+                        look.set_corner_radius_all(12);
+                        look.set_content_margin_all(8.0);
+                        look
+                    });
                     name.set_text(&tr!("hud.km", n = *n));
                     pct.set_text(&format!("{} %", number(f64::from(*grade) * 100.0, 1)));
                     let wide = done

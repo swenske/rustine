@@ -254,6 +254,10 @@ pub struct RustineGame {
     gpu: String,
     /// The frames a second, in a corner, when the settings say so.
     fps: Option<FpsView>,
+    /// When the frame before began: how long a frame is, from one to the
+    /// next, by the clock (what Godot says of it is smoothed, and held
+    /// under an eighth of a second).
+    frame_began: Option<std::time::Instant>,
     /// The computer's graphics cards, to choose the one to draw with.
     cards: Cards,
     /// Frames were drawn: a trial of a card is over.
@@ -400,6 +404,7 @@ impl INode3D for RustineGame {
             pointer_hidden: false,
             gpu: String::new(),
             fps: None,
+            frame_began: None,
             cards: Cards::default(),
             drawn: false,
             photo: None,
@@ -958,6 +963,11 @@ impl INode3D for RustineGame {
 
     fn process(&mut self, delta: f64) {
         let began = std::time::Instant::now();
+        let frame_ms = self
+            .frame_began
+            .replace(began)
+            .map_or(delta, |before| (began - before).as_secs_f64())
+            * 1000.0;
         let dt = (delta as f32).min(0.1);
         self.seconds += delta;
         // The card the settings name has drawn: its trial is over.
@@ -1899,7 +1909,7 @@ impl INode3D for RustineGame {
         // The frame's length, and how much of it this took: for the
         // technical details and a capture's measures.
         if let Some(fps) = &mut self.fps {
-            fps.paced(delta * 1000.0, began.elapsed().as_secs_f64() * 1000.0);
+            fps.paced(frame_ms, began.elapsed().as_secs_f64() * 1000.0);
         }
         self.capture();
     }

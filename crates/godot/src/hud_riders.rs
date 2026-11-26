@@ -16,8 +16,8 @@ use rustine_game::i18n::t;
 use rustine_game::{tr, trn};
 
 use crate::hud_kit::{
-    Flag, ON_COLOUR, PANEL_ALPHA, caption, column, dot, empty, label, line, move_dot, panel, patch,
-    quiet, redraw, rimmed, row, spring, swatch,
+    Flag, ON_COLOUR, PANEL_ALPHA, caption, column, dot, dressed, empty, label, line, move_dot,
+    paint, panel, patch, quiet, redraw, rimmed, row, spring, swatch, tint,
 };
 use crate::menus::ui::{ACCENT, SOFT, TEXT, rgb, rgba};
 
@@ -114,29 +114,32 @@ impl ListRow {
         self.flag.show(rider.country.as_deref());
         self.name.set_text(&rider.name);
         let pale = if rider.ghost { SOFT } else { TEXT };
-        self.name.add_theme_color_override("font_color", rgb(pale));
+        tint(&mut self.name, rgb(pale));
         self.sub.set_text(&rider.speed);
         self.sign
             .set_text(rider.emote.map_or("", |emote| emote.glyph()));
         self.gap.set_text(&gap_short(rider.gap_m));
-        self.gap.add_theme_color_override(
-            "font_color",
+        tint(
+            &mut self.gap,
             rgb(if rider.gap_m >= 0.0 { TEXT } else { SOFT }),
         );
         if let Some((circle, letters)) = &mut self.picture {
             letters.set_text(&initials(&rider.name));
-            let mut look = godot::classes::StyleBoxFlat::new_gd();
-            look.set_corner_radius_all(18);
-            if rider.ghost {
-                look.set_bg_color(rgba(TEXT, 40));
-                look.set_border_width_all(2);
-                look.set_border_color(rgb(TEXT));
-                letters.add_theme_color_override("font_color", rgb(TEXT));
-            } else {
-                look.set_bg_color(rgb(avatar_colour(&rider.name)));
-                letters.add_theme_color_override("font_color", rgb(ON_COLOUR));
-            }
-            circle.add_theme_stylebox_override("panel", &look);
+            tint(letters, rgb(if rider.ghost { TEXT } else { ON_COLOUR }));
+            // A ghost's is a ring, a rider's a disc of its own colour.
+            let (ghost, colour) = (rider.ghost, avatar_colour(&rider.name));
+            dressed(circle, i64::from(colour) | i64::from(ghost) << 32, || {
+                let mut look = godot::classes::StyleBoxFlat::new_gd();
+                look.set_corner_radius_all(18);
+                if ghost {
+                    look.set_bg_color(rgba(TEXT, 40));
+                    look.set_border_width_all(2);
+                    look.set_border_color(rgb(TEXT));
+                } else {
+                    look.set_bg_color(rgb(colour));
+                }
+                look
+            });
         }
     }
 }
@@ -443,7 +446,7 @@ impl RidersView {
                 } else {
                     rgb(0x8ecae6)
                 };
-                mark.dot.set_default_color(colour);
+                paint(&mut mark.dot, colour);
                 move_dot(&mut mark.dot, Vector2::new(71.0, at));
                 redraw(
                     &mut mark.leader,
@@ -452,10 +455,7 @@ impl RidersView {
                 mark.tag.set_position(Vector2::new(92.0, name_at - 13.0));
                 mark.flag.show(rider.country.as_deref());
                 mark.name.set_text(&rider.name);
-                mark.name.add_theme_color_override(
-                    "font_color",
-                    rgb(if rider.ghost { SOFT } else { TEXT }),
-                );
+                tint(&mut mark.name, rgb(if rider.ghost { SOFT } else { TEXT }));
                 mark.sign
                     .set_text(rider.emote.map_or("", |emote| emote.glyph()));
                 mark.gap.set_text(&gap_short(rider.gap_m));

@@ -1592,7 +1592,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   hand), the HUD (`hud.rs`, read from three metres away on a bike: the
   elements the player chose, each where they put it, in its look and
   size (`hud_layout.rs`), drawn at their own size and scaled with the
-  window, `Elements`: the power and the figures, `hud_figures.rs` (A, a
+  window, `Elements`; it is told again at every frame what it shows, and
+  tells Godot only what has changed, `hud_kit.rs`' `tint`, `paint`,
+  `dressed`, `redraw`, `move_dot`: Godot takes no notice of a text, a
+  place or a size said again, but a line's points or colour, a label's
+  colour and a panel's look it draws again each time, which on a long
+  route took a fifth of a frame on an integrated card: the power and the figures, `hud_figures.rs` (A, a
   band at the top, the power large between the legs and the heart and
   the speed and the slope, the rest in a row under; B, a column; C, a
   dial in the zones' colours with an FTP mark), and the time in each

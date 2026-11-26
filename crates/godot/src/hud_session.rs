@@ -12,7 +12,7 @@ use godot::classes::{
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::session::{Block, Strip};
 
-use crate::hud_kit::{label, panel};
+use crate::hud_kit::{label, panel, tint};
 use crate::menus::ui::{ACCENT, INK, POWER_ZONES, SOFT, TEXT, rgb, rgba, style};
 
 /// A session's strip: its blocks' height; what is held, and what not.
@@ -123,13 +123,11 @@ impl SessionView {
             None => rgb(TEXT),
         };
         self.target.set_text(&strip.target);
-        self.target
-            .add_theme_color_override("font_color", colour(strip.held));
+        tint(&mut self.target, colour(strip.held));
         match &strip.cadence {
             Some((words, held)) => {
                 self.cadence.set_text(words);
-                self.cadence
-                    .add_theme_color_override("font_color", colour(Some(*held)));
+                tint(&mut self.cadence, colour(Some(*held)));
                 self.cadence.set_visible(true);
             }
             None => self.cadence.set_visible(false),
@@ -137,8 +135,7 @@ impl SessionView {
         match &strip.erg {
             Some((words, held)) => {
                 self.erg.set_text(words);
-                self.erg
-                    .add_theme_color_override("font_color", colour(*held));
+                tint(&mut self.erg, colour(*held));
                 self.erg.set_visible(true);
             }
             None => self.erg.set_visible(false),
@@ -146,8 +143,8 @@ impl SessionView {
         self.left.set_text(&strip.left);
         let under = strip.note.as_ref().or(strip.next.as_ref());
         self.next.set_text(under.map_or("", String::as_str));
-        self.next.add_theme_color_override(
-            "font_color",
+        tint(
+            &mut self.next,
             rgb(if strip.note.is_some() { ACCENT } else { SOFT }),
         );
         let inner = (width - 40.0).max(100.0);

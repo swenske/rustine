@@ -20,7 +20,7 @@ use rustine_game::zones::Zone;
 
 use crate::hud_kit::{
     Chip, PANEL_ALPHA, Slot, arc, caption, centred, clock, column, empty, label, line, panel,
-    quiet, redraw, row, rule, spring, swatch,
+    quiet, redraw, row, rule, spring, swatch, tint,
 };
 use crate::menus::ui::{ACCENT, POWER_ZONES, SOFT, TEXT, rgb, rgba, zone_colour};
 
@@ -314,7 +314,7 @@ impl FiguresView {
         let colour = rgb(zone_colour(band.power.zone));
         if let Some(power) = &mut self.power {
             power.set_text(&band.power.value);
-            power.add_theme_color_override("font_color", colour);
+            tint(power, colour);
         }
         if let Some(per_kg) = &mut self.per_kg {
             per_kg.set_text(&tr!(
@@ -499,7 +499,7 @@ impl ZonesView {
             time.set_text(&clock(seconds[k]));
             share.set_text(&format!("{:.0} %", seconds[k] / total * 100.0));
             for label in [&mut *name, &mut *time, &mut *share] {
-                label.add_theme_color_override("font_color", colour);
+                tint(label, colour);
             }
         }
     }
