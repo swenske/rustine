@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.80.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.79.0...v0.80.0) (2026-11-26)
+
+### Features
+
+* a screen in HDR mode can be handed the picture in its high dynamic range ([889b2a4](https://gitlab.sw-servers.net/swenske/rustine/commit/889b2a4ded5e380e59d0d058563028281a70d8f5))
+* on Windows the game can be told to draw with Direct3D 12 ([f267199](https://gitlab.sw-servers.net/swenske/rustine/commit/f2671998d23c5549a71bc654a47829196162ff87))
+* with several screens, the game opens on the one chosen ([9af2cbf](https://gitlab.sw-servers.net/swenske/rustine/commit/9af2cbf00d39a3d63abe830ff38f32a2832501c1))
+
+### Bug Fixes
+
+* the choice of a screen is marked new where a computer has several ([a0b39ce](https://gitlab.sw-servers.net/swenske/rustine/commit/a0b39ce8c23692a0f76d7aaa081c7c38d1556e9a))
+* the graphics cards are counted as what Godot draws with counts them ([42599e2](https://gitlab.sw-servers.net/swenske/rustine/commit/42599e20fa8d70293dfa782e7cce98d3459485cc))
+* the menus and the HUD are as see-through with HDR as without ([5c7c21c](https://gitlab.sw-servers.net/swenske/rustine/commit/5c7c21c4a5bd6218278776c0a591f68dcb4a1aad))
+
 ## [0.79.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.78.0...v0.79.0) (2026-11-26)
 
 ### Features
