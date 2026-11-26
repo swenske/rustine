@@ -88,9 +88,11 @@ footer {
   font-size: 14px;
 }
 
-/* In the middle of the page, both ways. */
+/* In the middle of the page across it, and right under the way around on
+   every page, whatever it holds: a short page starts where the home page
+   does, and the small print keeps to the bottom. */
 main {
-  margin: auto;
+  margin: 0 auto;
 }
 
 /* On a screen with room, so are the way around and the small print; on a
