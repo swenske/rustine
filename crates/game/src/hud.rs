@@ -592,6 +592,16 @@ pub struct More {
     pub road: Option<RoadAhead>,
     /// The sign this rider sent, while it shows.
     pub emote: Option<rustine_net::ride::Emote>,
+    /// Who the rider is, where an account says: their own row of who
+    /// rides here bears their name and their flag, as the others' do.
+    pub me: Option<Me>,
+}
+
+/// The rider's own name and country, as the others see them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Me {
+    pub name: String,
+    pub country: Option<String>,
 }
 
 /// What the map and the profile say of a route, besides `Map` and
@@ -623,7 +633,8 @@ impl More {
     /// What the elements show of `hud` now: the ride `session` on `route`
     /// (none on the track) and what was worked out of it once (`notes`),
     /// what it added up to (`tally`), the zones the account says, the
-    /// layout the player made, the rider's own sign.
+    /// layout the player made, the rider's own sign, and who they are
+    /// (`me`, nobody without an account).
     #[allow(clippy::too_many_arguments)]
     pub fn of(
         hud: &Hud,
@@ -634,6 +645,7 @@ impl More {
         zones: Zones,
         layout: &crate::hud_layout::Layout,
         emote: Option<rustine_net::ride::Emote>,
+        me: Option<Me>,
     ) -> Self {
         use crate::hud_layout::Figure as F;
         let band = &hud.band;
@@ -727,6 +739,7 @@ impl More {
             zones,
             road,
             emote,
+            me,
         }
     }
 }
@@ -1053,6 +1066,7 @@ mod tests {
             Zones::default(),
             &layout,
             None,
+            None,
         );
         let chosen: Vec<F> = more.figures.iter().map(|(f, _)| *f).collect();
         // No strap, no gears, no temperature said: not there.
@@ -1082,6 +1096,7 @@ mod tests {
             &crate::tally::Tally::default(),
             Zones::default(),
             &layout,
+            None,
             None,
         );
         assert_eq!(more.figures.len(), 1);

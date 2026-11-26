@@ -155,8 +155,13 @@ struct Mark {
     gap: Gd<Label>,
 }
 
-/// The rider's own row: who, a sign, the speed.
+/// The rider's own row: who (their flag and their name, as the others
+/// see them; "Toi" without an account), a sign, the speed.
 struct Own {
+    flag: Flag,
+    name: Gd<Label>,
+    /// Their initials on their picture, in look C.
+    letters: Option<Gd<Label>>,
     sign: Gd<Label>,
     speed: Gd<Label>,
     per_kg: Option<Gd<Label>>,
@@ -234,21 +239,28 @@ impl RidersView {
                     32.0
                 },
             ));
-            if picture {
+            let letters = picture.then(|| {
                 let mut circle = patch(rgb(ACCENT), 22, (0.0, 0.0));
                 circle.set_custom_minimum_size(Vector2::new(40.0, 40.0));
                 let mut letters = label(13, ON_COLOUR, true);
-                letters.set_text(t("hud.you_initials"));
                 letters.set_horizontal_alignment(godot::global::HorizontalAlignment::CENTER);
                 letters.set_vertical_alignment(godot::global::VerticalAlignment::CENTER);
                 circle.add_child(&letters);
                 r.add_child(&circle);
-            }
+                letters
+            });
+            // No room for a flag until there is one to show.
+            let mut flag = Flag::new(if picture { 22.0 } else { 30.0 }, 20.0);
+            flag.root.set_visible(false);
+            r.add_child(&flag.root);
             let mut words = column(-2);
             words.set_h_size_flags(SizeFlags::EXPAND_FILL);
             words.set_v_size_flags(SizeFlags::SHRINK_CENTER);
             let mut me = label(if picture { 19 } else { 21 }, TEXT, true);
-            me.set_text(t("hud.you"));
+            me.set_clip_text(true);
+            me.set_text_overrun_behavior(
+                godot::classes::text_server::OverrunBehavior::TRIM_ELLIPSIS,
+            );
             words.add_child(&me);
             let per_kg = (!picture && under).then(|| {
                 let per_kg = label(14, TEXT, false);
@@ -265,6 +277,9 @@ impl RidersView {
             (
                 own,
                 Own {
+                    flag,
+                    name: me,
+                    letters,
                     sign,
                     speed,
                     per_kg,
@@ -418,6 +433,27 @@ impl RidersView {
                 .map(|f| tr!("hud.speed_short", kmh = f.value.as_str()))
                 .unwrap_or_default();
             own.speed.set_text(&speed);
+            // Who they are, as the others read it; "Toi" for nobody.
+            let country = more.me.as_ref().and_then(|me| me.country.as_deref());
+            own.flag.show(country);
+            let flagged = own.flag.shows();
+            if own.flag.root.is_visible() != flagged {
+                own.flag.root.set_visible(flagged);
+            }
+            match &more.me {
+                Some(me) => {
+                    own.name.set_text(&me.name);
+                    if let Some(letters) = &mut own.letters {
+                        letters.set_text(&initials(&me.name));
+                    }
+                }
+                None => {
+                    own.name.set_text(t("hud.you"));
+                    if let Some(letters) = &mut own.letters {
+                        letters.set_text(t("hud.you_initials"));
+                    }
+                }
+            }
             own.sign
                 .set_text(more.emote.map_or("", |emote| emote.glyph()));
             if let Some(per_kg) = &mut own.per_kg {

@@ -162,7 +162,7 @@ pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     columns.add_child(&left);
     // The middle: the screen, the layouts ready made, how to place.
     let mut middle = super::super::ui::column(10);
-    middle.add_child(&preview(layout, page, actions));
+    middle.add_child(&preview(layout, page, context.menus.me(), actions));
     let mut presets = row();
     presets.add_child(&strong(&t("hud_settings.presets").to_uppercase(), 13, SOFT));
     for preset in Preset::ALL {
@@ -371,6 +371,7 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
 fn preview(
     layout: &Layout,
     page: rustine_game::menus::settings::HudPage,
+    me: Option<rustine_game::hud::Me>,
     actions: &Actions,
 ) -> Gd<Control> {
     let size = Vector2::new(WIDTH * PREVIEW, HEIGHT * PREVIEW);
@@ -393,7 +394,9 @@ fn preview(
     stage.set_mouse_filter(MouseFilter::IGNORE);
     stage.set_theme(&super::super::ui::theme());
     frame.add_child(&stage);
-    let (hud, more) = rustine_game::hud_sample::sample(layout);
+    let (hud, mut more) = rustine_game::hud_sample::sample(layout);
+    // The player's own row as a ride will show it.
+    more.me = me;
     let mut elements = Elements::new(&mut stage);
     let shown = elements.show(
         &hud,

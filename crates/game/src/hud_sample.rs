@@ -248,6 +248,7 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
         zones,
         road,
         emote: None,
+        me: None,
     };
     (hud, more)
 }

@@ -1918,6 +1918,7 @@ impl INode3D for RustineGame {
                     self.args.zones.unwrap_or(self.config.zones),
                     &self.config.hud,
                     emote,
+                    self.menus.me(),
                 );
                 view.show(&hud, &more, &self.config.hud, &self.icon_menu, size, dt);
             }

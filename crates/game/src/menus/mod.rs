@@ -741,8 +741,17 @@ impl Menus {
         tr!("menu.hello", name = display)
     }
 
-    /// Who is logged in, as name@instance (the bar says whether they run
-    /// it, with the way to the administration); nobody, nothing.
+    /// Who rides, as the others see them (the name they chose, their
+    /// country): what their own row of who rides here says. Nobody
+    /// without an account.
+    pub fn me(&self) -> Option<crate::hud::Me> {
+        self.user.as_ref().map(|user| crate::hud::Me {
+            name: user.display_name.clone(),
+            country: user.country.clone(),
+        })
+    }
+
+    /// Who is logged in, as name@instance; nobody, nothing.
     pub fn who(&self, config: &Config) -> String {
         // Riders are name@instance: its handle when it has one.
         let home = config.handle.clone().unwrap_or_else(|| host(&self.server));

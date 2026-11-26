@@ -334,6 +334,8 @@ pub fn move_dot(dot: &mut Gd<Line2D>, at: Vector2) {
 pub struct Flag {
     pub root: Gd<TextureRect>,
     country: Option<String>,
+    /// Whether the country said has a flag to show.
+    shows: bool,
 }
 
 impl Flag {
@@ -345,7 +347,13 @@ impl Flag {
         Self {
             root: quiet(root),
             country: None,
+            shows: false,
         }
+    }
+
+    /// Whether it shows a flag now.
+    pub fn shows(&self) -> bool {
+        self.shows
     }
 
     pub fn show(&mut self, country: Option<&str>) {
@@ -353,7 +361,9 @@ impl Flag {
         if self.country == country {
             return;
         }
-        match country.as_deref().and_then(flags::flag) {
+        let flag = country.as_deref().and_then(flags::flag);
+        self.shows = flag.is_some();
+        match flag {
             Some(flag) => self.root.set_texture(&flag),
             None => self
                 .root
