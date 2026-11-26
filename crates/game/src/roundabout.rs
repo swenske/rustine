@@ -14,7 +14,7 @@ use rustine_world::{Cover, Houses, Line, Roundabout, Route, Way, Ways};
 
 use crate::geometry::{FlatMesh, rgb};
 use crate::life::{cover_at, dice, facing};
-use crate::route::{KERB, grass_of, heading, lift_of, way_line};
+use crate::route::{Ends, KERB, grass_of, heading, lift_of, way_line_in};
 
 /// The paint of the lines on the road.
 const PAINT: u32 = 0xe8e2d2;
@@ -61,9 +61,10 @@ pub fn roundabouts(route: &Route) -> FlatMesh {
         }) && !houses.within(p.x, p.y, 0.6)
             && cover_at(route, p) != Some(Cover::Water)
     };
+    let mut ends = None;
     for roundabout in &route.roundabouts {
         let inner = island_radius(route, roundabout);
-        let entries = entries(route, roundabout);
+        let entries = entries(route, roundabout, &mut ends);
         if inner >= SMALLEST_M {
             island(&mut m, route, roundabout, inner);
             furnish(&mut m, route, roundabout, inner, &entries);
@@ -375,7 +376,7 @@ pub fn on_a_ring(roundabout: &Roundabout, way: &Way) -> bool {
 
 /// The entries of a roundabout: the roads that end on its ring (but for
 /// those that go out only), and the route where it comes onto it.
-pub fn entries(route: &Route, roundabout: &Roundabout) -> Vec<Entry> {
+pub fn entries(route: &Route, roundabout: &Roundabout, ends: &mut Option<Ends>) -> Vec<Entry> {
     let middle = Vec2::from(roundabout.middle);
     let outer = roundabout.radius + roundabout.width / 2.0;
     let mut found = Vec::new();
@@ -387,7 +388,9 @@ pub fn entries(route: &Route, roundabout: &Roundabout) -> Vec<Entry> {
         if on_a_ring(roundabout, way) {
             continue;
         }
-        let profile = way_line(route, way);
+        // Its profile only for an end on the ring: worked out for every
+        // road at every roundabout, it took minutes on a large town.
+        let mut profile: Option<Vec<Vec3>> = None;
         for (end, before, last) in [
             (points[0], points[1], false),
             (points[points.len() - 1], points[points.len() - 2], true),
@@ -409,6 +412,7 @@ pub fn entries(route: &Route, roundabout: &Roundabout) -> Vec<Entry> {
             let comes = comes.normalize_or(Vec2::X);
             let half = way.width / 2.0;
             let y = profile
+                .get_or_insert_with(|| way_line_in(route, way, ends))
                 .iter()
                 .min_by(|a, b| {
                     let d = |p: &&Vec3| Vec2::new(p.x, p.z).distance(at);
@@ -666,7 +670,7 @@ mod tests {
         assert!(inner > 7.0 && inner <= 9.0, "{inner}");
         // Two roads come in: the route from the west, the street from the
         // south; the route going out east and the ring itself do not.
-        let entries = entries(&route, &roundabout);
+        let entries = entries(&route, &roundabout, &mut None);
         assert_eq!(entries.len(), 2, "{entries:?}");
         let west = entries
             .iter()

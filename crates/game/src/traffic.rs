@@ -217,6 +217,7 @@ fn paved_run(route: &Route, d: f32) -> f32 {
 /// rider's road.
 fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
     let mut found = Vec::new();
+    let mut ends = None;
     for way in &route.ways {
         // Roads, but for those that are for people on foot.
         if (way.kind != Way::ROAD && way.kind != Way::MOTORWAY) || way.foot {
@@ -229,7 +230,7 @@ fn roads(route: &Route, roadside: &Roadside) -> Vec<Road> {
         let mut stretch: Vec<Vec3> = Vec::new();
         let mut stretches = Vec::new();
         // On the road as it is drawn: its own profile, every few metres.
-        for point in crate::route::way_line(route, way) {
+        for point in crate::route::way_line_in(route, way, &mut ends) {
             let at = Vec2::new(point.x, point.z);
             if level && roadside.within(at, KEEP_OFF_M) {
                 stretches.push(std::mem::take(&mut stretch));

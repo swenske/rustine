@@ -1,3 +1,2 @@
-The session's own road can now be ridden in the Grand Erg, on the Monts Brûlés or above Lumenstadt, and the Voie céleste starts at night (a box in the settings lets it choose its hour).
-Roundabouts have their balises, flower beds, cypresses or a sculpture; the Col du Lurenberg shows its poster of the series as it loads.
-Fixed: barges on small rivers, signs behind a fence or a tree, fire hydrants in gardens, the bus sign inside its shelter.
+Large routes load much faster (minutes less on Ouistreham – Trouville).
+The loading screen tells everything being made ready: building the houses, planting the trees and the roundabouts, the squirrels, the rabbits and the birds…

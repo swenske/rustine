@@ -1,3 +1,2 @@
-Die Straße der Einheit lässt sich jetzt auch im Grand Erg, auf den Monts Brûlés oder über Lumenstadt fahren, und die Voie céleste beginnt nachts (ein Feld in den Einstellungen lässt sie ihre Uhrzeit wählen).
-Kreisverkehre haben ihre Baken, Beete, Zypressen oder eine Skulptur; der Col du Lurenberg zeigt beim Laden sein Plakat der Reihe.
-Behoben: Lastkähne auf kleinen Flüssen, Schilder hinter einem Zaun oder Baum, Hydranten in Gärten, das Bus-Schild in seinem Wartehäuschen.
+Große Strecken laden viel schneller (bei Ouistreham – Trouville Minuten weniger).
+Der Ladebildschirm erzählt alles, was vorbereitet wird: Die Häuser werden gebaut, die Bäume und die Kreisverkehre bepflanzt, die Eichhörnchen, die Kaninchen und die Vögel…

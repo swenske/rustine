@@ -1,5 +1,2 @@
-🚴 The session's own road can now be ridden in four lands of Listenbourg: the mountains, the Grand Erg and its sandstone tables, the Monts Brûlés and their cinder cones, or above Lumenstadt on its skyway. Pick it where you choose where to ride the session.
-🗺️ The Voie céleste starts at night, when Lumenstadt lights up; a box in the settings (Ambiance) lets you keep your own hour.
-🗺️ Roundabouts are dressed: a blue balise facing each entry, a bed of shrubs, cypresses (olive trees in the south) or, on the largest, a sculpture.
-🗺️ The Col du Lurenberg shows its poster of « Les routes du Listenbourg » as it loads, like the country's other roads.
-🔧 Fixed, from the reports on the Vallée de la Viosne: no more barges on a small river that widens, no sign or marker behind a fence or in a garden, no sign just behind a tree, fire hydrants at the pavement's edge, the "BUS" sign beside its shelter.
+🗺️ Large routes load much faster: Ouistreham – Trouville makes its world ready in a few seconds instead of several minutes, without losing anything it shows.
+🗺️ The loading screen tells what is being made ready, step by step: building the houses, laying the road, painting the car parks' bays, planting the roundabouts and the trees, the squirrels, the rabbits and the birds… and its bar moves on at every step.

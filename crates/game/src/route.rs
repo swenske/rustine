@@ -23,6 +23,7 @@ use tracing::{info, warn};
 use crate::daylight::{EVENING, LATE};
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::night::Nightscape;
+use crate::prepare::Step;
 use crate::season::{Look, Season};
 
 /// Where a rider starts across the road, metres from its left edge: at
@@ -2966,6 +2967,12 @@ fn dress(
 /// piece after piece, where nothing else comes in) has one profile along
 /// them all: no step where one piece meets the next.
 pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
+    way_line_in(route, way, &mut None)
+}
+
+/// The same, where the ways end (`Ends`) made once and kept in `ends`
+/// for the next: what goes through all the ways of a town asks for it.
+pub fn way_line_in(route: &Route, way: &Way, ends: &mut Option<Ends>) -> Vec<Vec3> {
     let g = &route.grid;
     let stream = way.kind == Way::STREAM;
     let (flat, own) = subdivided(way);
@@ -2987,7 +2994,8 @@ pub fn way_line(route: &Route, way: &Way) -> Vec<Vec3> {
     };
     // The whole street, in its order: each piece's points (backwards
     // where it runs so), the point where two meet once.
-    let chain = chain_of(route, index);
+    let ends = ends.get_or_insert_with(|| Ends::of(route));
+    let chain = chain_in(route, ends, index);
     let (mut all, mut halves) = (Vec::<Vec2>::new(), Vec::<f32>::new());
     let mut mine = (0, 0, false);
     for &(m, back) in &chain {
@@ -3044,11 +3052,63 @@ fn subdivided(way: &Way) -> (Vec<Vec2>, Vec<Option<f32>>) {
 /// How near one piece of road's end is to the next's for the two to be
 /// one road, metres.
 const JOINED_M: f32 = 0.5;
+/// The squares the ways' ends are kept by (no less than [`JOINED_M`]).
+const ENDS_CELL_M: f32 = 1.0;
+
+/// Where the ways end, by squares of [`ENDS_CELL_M`]: the pieces of a
+/// street found without looking at all the ways of a town for each (the
+/// roads of a large one took seconds).
+pub struct Ends(HashMap<(i32, i32), Vec<usize>>);
+
+impl Ends {
+    pub fn of(route: &Route) -> Self {
+        let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        for (m, way) in route.ways.iter().enumerate() {
+            let (Some(first), Some(last)) = (way.points.first(), way.points.last()) else {
+                continue;
+            };
+            for p in [first, last] {
+                let ways = cells.entry(Self::cell(Vec2::from(*p))).or_default();
+                if ways.last() != Some(&m) {
+                    ways.push(m);
+                }
+            }
+        }
+        Self(cells)
+    }
+
+    fn cell(p: Vec2) -> (i32, i32) {
+        (
+            (p.x / ENDS_CELL_M).floor() as i32,
+            (p.y / ENDS_CELL_M).floor() as i32,
+        )
+    }
+
+    /// The ways that may end within [`JOINED_M`] of `p`, in their order.
+    fn near(&self, p: Vec2) -> Vec<usize> {
+        let (i, j) = Self::cell(p);
+        let mut found: Vec<usize> = (-1..=1)
+            .flat_map(|di| (-1..=1).map(move |dj| (i + di, j + dj)))
+            .filter_map(|cell| self.0.get(&cell))
+            .flatten()
+            .copied()
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+}
 
 /// The pieces of road (of asphalt, on a profile of its own) way `n` goes
 /// on into where nothing else meets it: each with whether it runs
 /// backwards, in the order of the road, `n` among them.
+#[cfg(test)]
 fn chain_of(route: &Route, n: usize) -> Vec<(usize, bool)> {
+    chain_in(route, &Ends::of(route), n)
+}
+
+/// The same, where the ways end known.
+fn chain_in(route: &Route, ends: &Ends, n: usize) -> Vec<(usize, bool)> {
     let joins = |m: usize| {
         let way = &route.ways[m];
         way.kind != Way::STREAM && !painted(way) && way.heights.is_none() && way.points.len() >= 2
@@ -3059,7 +3119,8 @@ fn chain_of(route: &Route, n: usize) -> Vec<(usize, bool)> {
     // when no more than one does.
     let alone_at = |p: Vec2, not: usize| -> Option<(usize, bool)> {
         let mut found = None;
-        for (m, way) in route.ways.iter().enumerate() {
+        for m in ends.near(p) {
+            let way = &route.ways[m];
             if m == not || way.points.len() < 2 || !joins(m) {
                 continue;
             }
@@ -3553,13 +3614,14 @@ pub fn ways_in(route: &Route, look: Look) -> FlatMesh {
     let way_ends = WayEnds::of(route);
     // How high each way's ends are drawn, for the patches where they meet.
     let mut ends: HashMap<(usize, bool), f32> = HashMap::new();
+    let mut joined = None;
     for (n, way) in route.ways.iter().enumerate() {
         let stream = way.kind == Way::STREAM;
         let lift = lift_of(way.kind);
         // As the route's road made of the same: where they join, one road.
         let (color, bank) = (way_color(way), way_bank(way, route.climate));
         // Every few metres, at the height it is made at.
-        let points = way_line(route, way);
+        let points = way_line_in(route, way, &mut joined);
         if let (Some(first), Some(last)) = (points.first(), points.last()) {
             ends.insert((n, false), first.y);
             ends.insert((n, true), last.y);
@@ -6846,6 +6908,18 @@ impl World {
 
     /// The same, as the season has it (`look`).
     pub fn build_in(route: &Route, slabs: bool, look: Look) -> Self {
+        Self::build_saying(route, slabs, look, &mut |_| {})
+    }
+
+    /// The same, saying what it makes as it goes (the loading screen's
+    /// steps).
+    pub fn build_saying(
+        route: &Route,
+        slabs: bool,
+        look: Look,
+        said: &mut dyn FnMut(Step),
+    ) -> Self {
+        said(Step::Houses);
         let (mut houses, chimneys) = houses(route);
         // Behind a window in five a lamp is lit from the evening, behind
         // one more in three at night: which, by where it is.
@@ -6856,6 +6930,7 @@ impl World {
             )
         };
         let lit = houses.faces_of(rgb(GLASS), |corner| behind(corner) < 0.2);
+        said(Step::Landmarks);
         let mut landmarks = landmarks(route);
         // Stained glass and clock faces, drawn apart: as all else by day,
         // lit from behind at night (rather than a copy in front of them,
@@ -6864,12 +6939,14 @@ impl World {
         stained.append(landmarks.take_upright(&[rgb(crate::steeple::DIAL)]));
         let stained_lit = stained.repainted(lit_from_behind);
         let late = houses.faces_of(rgb(GLASS), |corner| (0.2..0.55).contains(&behind(corner)));
+        said(Step::StreetLamps);
         let (lamp_posts, lamp_heads, mut lamp_lights) = street_lamps(route);
         // Where their light falls, at night.
         let mut window_lights = Vec::new();
         for (windows, from) in [(&lit, EVENING), (&late, LATE)] {
             window_lights.extend(lights_of(windows).into_iter().map(|at| (at, from)));
         }
+        said(Step::Ground);
         let (ground, water) = terrain_parts(route, slabs, look);
         let water_triangles = water.triangle_count();
         let lava = crate::lava::lava(route);
@@ -6877,7 +6954,9 @@ impl World {
         let (mut neon, skyway_lights) = crate::bridge::neon(route);
         neon.append(towers.neon);
         lamp_lights.extend(skyway_lights);
+        said(Step::Undergrowth);
         let undergrowth = crate::undergrowth::undergrowth(route, look);
+        said(Step::Tunnels);
         let tunnels = crate::tunnel::tunnels(route);
         lamp_lights.extend(&tunnels.lights);
         let [boulders, fallen, _, flowers, ferns, mushrooms] = undergrowth.counts;
@@ -6885,34 +6964,60 @@ impl World {
             "by the road: {boulders} boulders, {fallen} fallen trunks and stumps, \
              {flowers} clumps of flowers, {ferns} ferns, {mushrooms} rings of mushrooms"
         );
+        // Each part made in turn, said as it starts.
+        let mut part = |step: Step, make: &dyn Fn() -> FlatMesh| {
+            said(step);
+            make()
+        };
+        let road = part(Step::Road, &|| road_in(route, look));
+        let ways = part(Step::Ways, &|| ways_in(route, look));
+        let bridges = part(Step::Bridges, &|| crate::bridge::bridges(route));
+        let railways = part(Step::Railways, &|| crate::railway::railways(route));
+        let cemeteries = part(Step::Cemeteries, &|| crate::cemetery::cemeteries(route));
+        let car_parks = part(Step::CarParks, &|| crate::car_park::car_parks(route));
+        let campsites = part(Step::Campsites, &|| {
+            crate::camping::campsites(route, look.season)
+        });
+        let walls = part(Step::Walls, &|| crate::wall::walls(route));
+        let waterworks = part(Step::Waterworks, &|| crate::waterworks::waterworks(route));
+        let fences = part(Step::Fences, &|| crate::wall::fences(route));
+        let pools = part(Step::Pools, &|| crate::pool::pools(route));
+        let pitches = crate::pitch::pitches(route);
+        let roundabouts = part(Step::Roundabouts, &|| crate::roundabout::roundabouts(route));
+        let vines = part(Step::Vines, &|| crate::vines::vines(route, look));
+        let trees = part(Step::Trees, &|| trees_in(route, look));
+        let leaves = fallen_leaves(route, look);
+        let power = part(Step::PowerLines, &|| crate::power::network(route));
+        let still = part(Step::Herds, &|| crate::life::still(route));
+        let signs = part(Step::Signs, &|| crate::poi::place(route).still);
         let parts = [
             ("ground", ground),
-            ("road", road_in(route, look)),
-            ("ways", ways_in(route, look)),
-            ("bridges", crate::bridge::bridges(route)),
+            ("road", road),
+            ("ways", ways),
+            ("bridges", bridges),
             ("tunnels", tunnels.stone),
-            ("railways", crate::railway::railways(route)),
-            ("cemeteries", crate::cemetery::cemeteries(route)),
-            ("car parks", crate::car_park::car_parks(route)),
-            ("campsites", crate::camping::campsites(route, look.season)),
-            ("walls", crate::wall::walls(route)),
-            ("waterworks", crate::waterworks::waterworks(route)),
-            ("fences", crate::wall::fences(route)),
-            ("pools", crate::pool::pools(route)),
-            ("pitches", crate::pitch::pitches(route)),
-            ("roundabouts", crate::roundabout::roundabouts(route)),
-            ("vines", crate::vines::vines(route, look)),
+            ("railways", railways),
+            ("cemeteries", cemeteries),
+            ("car parks", car_parks),
+            ("campsites", campsites),
+            ("walls", walls),
+            ("waterworks", waterworks),
+            ("fences", fences),
+            ("pools", pools),
+            ("pitches", pitches),
+            ("roundabouts", roundabouts),
+            ("vines", vines),
             ("buildings", houses),
             ("towers", towers.glass),
-            ("trees", trees_in(route, look)),
-            ("fallen leaves", fallen_leaves(route, look)),
+            ("trees", trees),
+            ("fallen leaves", leaves),
             ("boulders and trunks", undergrowth.large),
             ("undergrowth", undergrowth.small),
             ("landmarks", landmarks),
-            ("power lines", crate::power::network(route)),
+            ("power lines", power),
             ("lamps", lamp_posts),
-            ("life", crate::life::still(route)),
-            ("points of interest", crate::poi::place(route).still),
+            ("life", still),
+            ("points of interest", signs),
         ];
         let (mut whole, mut shares) = (
             FlatMesh::new(),
@@ -6944,12 +7049,17 @@ impl World {
         ] {
             glowing.extend(lights.tiles(TILE_M).into_iter().map(|tile| (tile, from)));
         }
+        said(Step::Squares);
+        let tiles = whole.tiles(TILE_M);
+        let water = water.tiles(TILE_M);
+        let (stained, stained_lit) = (stained.tiles(TILE_M), stained_lit.tiles(TILE_M));
+        said(Step::Clouds);
         Self {
-            tiles: whole.tiles(TILE_M),
-            water: water.tiles(TILE_M),
+            tiles,
+            water,
             glowing,
-            stained: stained.tiles(TILE_M),
-            stained_lit: stained_lit.tiles(TILE_M),
+            stained,
+            stained_lit,
             nightscape: Nightscape {
                 lamps: lamp_lights,
                 windows: window_lights,

@@ -11,44 +11,150 @@ use rustine_world::Route;
 
 use crate::i18n::t;
 use crate::lake::Lake;
-use crate::life::{Mover, Roadside, movers};
+use crate::life::{Mover, Roadside, movers_saying};
 use crate::route::{self as roads, World};
 use crate::season::Look;
 use crate::traffic::{Car, Network, cars};
 
-/// How far a route is on its way to the screen.
+/// How far a route is on its way to the screen: each thing the world is
+/// made of, what lives in it, its traffic, said as it is made, so that a
+/// large town's long wait is seen to go on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
     Reading,
+    // Its world (`route::World::build_saying`), in the order it is made.
+    Houses,
+    Landmarks,
+    StreetLamps,
     Ground,
-    Life,
-    Traffic,
+    Undergrowth,
+    Tunnels,
+    Road,
+    Ways,
+    Bridges,
+    Railways,
+    Cemeteries,
+    CarParks,
+    Campsites,
+    Walls,
+    Waterworks,
+    Fences,
+    Pools,
+    Roundabouts,
+    Vines,
+    Trees,
+    PowerLines,
+    Herds,
+    Signs,
+    Squares,
+    Clouds,
+    // What lives in it (`life::movers_saying`).
+    Walkers,
+    Animals,
+    Water,
+    Terraces,
+    // Its traffic.
+    Network,
+    Cars,
     /// Into the engine, a piece at a time: the shell's part.
     Placing,
 }
+
+/// The steps in their order, each with how long it takes, about (tenths
+/// of a second, as a large town takes them on a laptop's processor, a
+/// tenth at least so that each moves the bar).
+const STEPS: [(Step, f32); 33] = [
+    (Step::Reading, 11.0),
+    (Step::Houses, 4.0),
+    (Step::Landmarks, 1.0),
+    (Step::StreetLamps, 1.0),
+    (Step::Ground, 3.5),
+    (Step::Undergrowth, 5.0),
+    (Step::Tunnels, 1.0),
+    (Step::Road, 3.0),
+    (Step::Ways, 28.0),
+    (Step::Bridges, 1.0),
+    (Step::Railways, 1.0),
+    (Step::Cemeteries, 2.0),
+    (Step::CarParks, 2.7),
+    (Step::Campsites, 1.5),
+    (Step::Walls, 1.0),
+    (Step::Waterworks, 1.0),
+    (Step::Fences, 1.0),
+    (Step::Pools, 1.0),
+    (Step::Roundabouts, 1.5),
+    (Step::Vines, 1.0),
+    (Step::Trees, 1.0),
+    (Step::PowerLines, 1.0),
+    (Step::Herds, 2.5),
+    (Step::Signs, 8.0),
+    (Step::Squares, 2.0),
+    (Step::Clouds, 1.0),
+    (Step::Walkers, 2.0),
+    (Step::Animals, 1.0),
+    (Step::Water, 1.0),
+    (Step::Terraces, 8.0),
+    (Step::Network, 5.0),
+    (Step::Cars, 1.0),
+    (Step::Placing, 0.0),
+];
+
+/// Where putting it on the screen starts, as a share of the whole wait.
+const PLACING_FROM: f32 = 0.65;
 
 impl Step {
     /// What the loading screen says of it.
     pub fn words(self) -> &'static str {
         t(match self {
             Self::Reading => "loading.reading",
+            Self::Houses => "loading.houses",
+            Self::Landmarks => "loading.landmarks",
+            Self::StreetLamps => "loading.street_lamps",
             Self::Ground => "loading.ground",
-            Self::Life => "loading.life",
-            Self::Traffic => "loading.traffic",
+            Self::Undergrowth => "loading.undergrowth",
+            Self::Tunnels => "loading.tunnels",
+            Self::Road => "loading.road",
+            Self::Ways => "loading.ways",
+            Self::Bridges => "loading.bridges",
+            Self::Railways => "loading.railways",
+            Self::Cemeteries => "loading.cemeteries",
+            Self::CarParks => "loading.car_parks",
+            Self::Campsites => "loading.campsites",
+            Self::Walls => "loading.walls",
+            Self::Waterworks => "loading.waterworks",
+            Self::Fences => "loading.fences",
+            Self::Pools => "loading.pools",
+            Self::Roundabouts => "loading.roundabouts",
+            Self::Vines => "loading.vines",
+            Self::Trees => "loading.trees",
+            Self::PowerLines => "loading.power_lines",
+            Self::Herds => "loading.herds",
+            Self::Signs => "loading.signs",
+            Self::Squares => "loading.squares",
+            Self::Clouds => "loading.clouds",
+            Self::Walkers => "loading.walkers",
+            Self::Animals => "loading.animals",
+            Self::Water => "loading.water",
+            Self::Terraces => "loading.terraces",
+            Self::Network => "loading.network",
+            Self::Cars => "loading.cars",
             Self::Placing => "loading.placing",
         })
     }
 
-    /// Where it starts, as a share of the whole wait: the world takes
-    /// most of it, then putting it on the screen.
+    /// Where it starts, as a share of the whole wait: what the thread
+    /// makes as long as each step takes, then putting it on the screen.
     pub fn from(self) -> f32 {
-        match self {
-            Self::Reading => 0.0,
-            Self::Ground => 0.05,
-            Self::Life => 0.55,
-            Self::Traffic => 0.6,
-            Self::Placing => 0.65,
+        if self == Self::Placing {
+            return PLACING_FROM;
         }
+        let total: f32 = STEPS.iter().map(|(_, tenths)| tenths).sum();
+        let before: f32 = STEPS
+            .iter()
+            .take_while(|(step, _)| *step != self)
+            .map(|(_, tenths)| tenths)
+            .sum();
+        PLACING_FROM * before / total
     }
 }
 
@@ -107,10 +213,11 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
             facts: crate::facts::of(&route),
             normals: route.normals.clone(),
         });
-        let _ = tx.send(Event::Step(Step::Ground));
-        let world = World::build_in(&route, true, look);
-        let _ = tx.send(Event::Step(Step::Life));
-        let mut movers = movers(&route);
+        let mut say = |step: Step| {
+            let _ = tx.send(Event::Step(step));
+        };
+        let world = World::build_saying(&route, true, look, &mut say);
+        let mut movers = movers_saying(&route, &mut say);
         movers.retain(|mover| mover.in_season(look.season));
         // The fires that are out light the night.
         let mut world = world;
@@ -121,9 +228,10 @@ pub fn start(path: PathBuf, look: Look) -> Receiver<Event> {
                 Mover::Lake(Lake::Fire { at, .. }) => Some(*at),
                 _ => None,
             }));
-        let _ = tx.send(Event::Step(Step::Traffic));
+        say(Step::Network);
         let roadside = Roadside::of(&route);
         let network = Network::of(route.clone(), &roadside);
+        say(Step::Cars);
         let cars = cars(&network);
         let _ = tx.send(Event::Ready(Box::new(Ready {
             route,
@@ -186,23 +294,30 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(steps, [Step::Ground, Step::Life, Step::Traffic]);
+        // Each of the thread's steps, once, in their order.
+        let thread: Vec<Step> = STEPS
+            .iter()
+            .map(|(step, _)| *step)
+            .filter(|step| !matches!(step, Step::Reading | Step::Placing))
+            .collect();
+        assert_eq!(steps, thread);
         assert!(matches!(events.first(), Some(Event::Read { .. })));
         let Some(Event::Ready(ready)) = events.last() else {
             panic!("not ready");
         };
         assert!(!ready.world.tiles.is_empty() && !ready.movers.is_empty());
-        // The steps go forward.
-        let shares: Vec<f32> = [
-            Step::Reading,
-            Step::Ground,
-            Step::Life,
-            Step::Traffic,
-            Step::Placing,
-        ]
-        .map(Step::from)
-        .to_vec();
-        assert!(shares.windows(2).all(|pair| pair[0] < pair[1]));
+        // The steps go forward, from nothing to the screen's part.
+        let shares: Vec<f32> = STEPS.iter().map(|(step, _)| step.from()).collect();
+        assert!(
+            shares.windows(2).all(|pair| pair[0] < pair[1]),
+            "{shares:?}"
+        );
+        assert_eq!(Step::Reading.from(), 0.0);
+        assert_eq!(Step::Placing.from(), PLACING_FROM);
+        // Each of them says something.
+        for (step, _) in STEPS {
+            assert!(!step.words().is_empty());
+        }
     }
 
     #[test]
@@ -235,7 +350,7 @@ mod tests {
     #[test]
     fn a_thread_gone_without_a_word_has_failed() {
         let (tx, rx) = mpsc::channel();
-        let _ = tx.send(Event::Step(Step::Ground));
+        let _ = tx.send(Event::Step(Step::Houses));
         drop(tx);
         let said = drain(&rx);
         assert!(matches!(

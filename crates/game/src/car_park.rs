@@ -56,6 +56,25 @@ pub fn car_parks(route: &Route) -> FlatMesh {
         if !near {
             continue;
         }
+        // The houses that may touch it: all of a town's, looked at for
+        // every bay, took tens of seconds.
+        let (low, high) = outline.iter().fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(low, high), p| (low.min(*p), high.max(*p)),
+        );
+        let (low, high) = (low - Vec2::splat(1.0), high + Vec2::splat(1.0));
+        let houses: Vec<&[[f32; 2]]> = route
+            .buildings
+            .iter()
+            .map(|b| b.2.as_slice())
+            .filter(|walls| {
+                let (from, to) = walls.iter().fold(
+                    (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+                    |(from, to), p| (from.min(Vec2::from(*p)), to.max(Vec2::from(*p))),
+                );
+                from.cmple(high).all() && to.cmpge(low).all()
+            })
+            .collect();
         // Where a bay's line may go: in the car park, off its aisles and
         // the other roads, out of the houses, off the route's road.
         let free = |p: Vec2| {
@@ -66,10 +85,9 @@ pub fn car_parks(route: &Route) -> FlatMesh {
                 && line
                     .off(p.x, p.y)
                     .is_none_or(|(d, k, _)| d > route.half_width_at(k) + route.shoulder_at(k) + 1.0)
-                && !route
-                    .buildings
+                && !houses
                     .iter()
-                    .any(|b| crate::life::touches(&b.2, p, 0.3))
+                    .any(|walls| crate::life::touches(walls, p, 0.3))
         };
         // Its aisles: the ways of the data that run in it.
         let aisles: Vec<(Vec<Vec2>, f32)> = route

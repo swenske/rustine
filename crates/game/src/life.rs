@@ -36,6 +36,7 @@ use tracing::{debug, info};
 use crate::geometry::{FlatMesh, mix, rgb};
 use crate::lake::{self, Lake, Still};
 use crate::poi::{self, Lettering};
+use crate::prepare::Step;
 use crate::route::brighten;
 use crate::season::Season;
 use crate::vehicles::{self, Vehicle};
@@ -2237,6 +2238,13 @@ fn leaves_from(&Tree(_, _, height, kind): &Tree) -> f32 {
 
 /// Everything that moves around a route, in the order it is brought in.
 pub fn movers(route: &Route) -> Vec<Mover> {
+    movers_saying(route, &mut |_| {})
+}
+
+/// The same, saying what it places as it goes (the loading screen's
+/// steps).
+pub fn movers_saying(route: &Route, said: &mut dyn FnMut(Step)) -> Vec<Mover> {
+    said(Step::Walkers);
     let started = std::time::Instant::now();
     let roadside = Roadside::of(route);
     let built = Built::of(route);
@@ -2295,6 +2303,7 @@ pub fn movers(route: &Route) -> Vec<Mover> {
     }
 
     // The trees a squirrel may climb: not a hedge.
+    said(Step::Animals);
     let mut climbable: Near<(Vec2, f32)> = Near::new();
     for tree in route.trees.iter().filter(|tree| tree.3 != Tree::HEDGE) {
         climbable.add(
@@ -2445,6 +2454,7 @@ pub fn movers(route: &Route) -> Vec<Mover> {
         }
     }
     // On and by the water.
+    said(Step::Water);
     let lakes = lake::life(route);
     let (afloat, beaches) = (
         lakes
@@ -2485,6 +2495,7 @@ pub fn movers(route: &Route) -> Vec<Mover> {
     out.extend(gliders);
     // The points of interest: the names over the shop fronts, and the
     // people on the terraces.
+    said(Step::Terraces);
     let placed = poi::place(route);
     info!(
         "points of interest on {}: {} standing, {} shop fronts ({} names), {} terraces with people",

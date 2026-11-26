@@ -782,8 +782,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   Its threads pass plain data; the game shell (`crates/godot`) calls its
   steps every frame and draws what they say. `prepare.rs` makes a route
   ready for a ride on a thread of its own (read, world, life, traffic),
-  saying how far it is; a panic on the way is a failure it says, never a
-  loading screen that waits for ever.
+  saying each thing as it starts making it (`Step`: the houses, the
+  roads, the trees, the squirrels and the birds…, each its share of the
+  bar as long as it takes on a large town; `World::build_saying`,
+  `life::movers_saying`), so that a long wait is seen to go on; nothing
+  of it goes through all the ways for each one (`route::Ends`), which
+  on a large town took minutes; a panic on the way is a failure it
+  says, never a loading screen that waits for ever.
   `reports.rs` keeps the problems the game met (a panic, from the log's
   hook; a route file that would not be read) as files of the data
   directory, the same one counted once, until the player says whether
