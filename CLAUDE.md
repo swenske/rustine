@@ -1147,7 +1147,15 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   from the next start or at once with "Restart the game now",
   `rustine_game::gpu`; a game started on a card is a trial, marked
   beside the settings until it has drawn, and one that never drew
-  undoes the choice, the page saying so), and the trainer's (its resistance,
+  undoes the choice, the page saying so; on Windows, what to draw with,
+  `Video::driver`, Vulkan or Direct3D 12 (`gpu::DriverChoice`: who never
+  chose follows the game, whose own way is the one line of
+  `godot/project.godot`; a pick is kept as said): the game starts again
+  once for it and the card, naming both, `gpu::start`; a Direct3D 12
+  that drew nothing, or that Godot let down for Vulkan without a word,
+  is let go for Vulkan, before the card, `gpu::Trial::let_go`, the page
+  saying so; an option a system never offers carries no red dot there,
+  `news`), and the trainer's (its resistance,
   how much of the grade, and whether the Ride's paddles brake: on at
   first, `config::Trainer::brakes`). A new setting is
   a field whose default is what a first start has; a file written by an

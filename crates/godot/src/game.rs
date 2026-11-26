@@ -260,6 +260,13 @@ pub struct RustineGame {
     frame_began: Option<std::time::Instant>,
     /// The computer's graphics cards, to choose the one to draw with.
     cards: Cards,
+    /// What Godot draws with, where it is one a game may choose.
+    draws_with: Option<gpu::Driver>,
+    /// Direct3D 12 was asked for and Vulkan draws: Godot could not start
+    /// it, and says nothing of that; and the settings that asked for it
+    /// were put back on Vulkan for it.
+    fell_back: bool,
+    driver_undone: bool,
     /// Frames were drawn: a trial of a card is over.
     drawn: bool,
     /// The photo mode of a route looked over, while it is on, its panel,
@@ -406,6 +413,9 @@ impl INode3D for RustineGame {
             fps: None,
             frame_began: None,
             cards: Cards::default(),
+            draws_with: None,
+            fell_back: false,
+            driver_undone: false,
             drawn: false,
             photo: None,
             photo_view: None,
@@ -450,6 +460,15 @@ impl INode3D for RustineGame {
             }
         }
         self.config = Config::load();
+        // Direct3D 12 could not start, for settings that ask for it: they
+        // ask for Vulkan from now on, said in full, and their page says
+        // why.
+        let by_itself = crate::start::driver();
+        if self.fell_back && self.config.video.driver.driver(by_itself) == gpu::Driver::Direct3d12 {
+            self.config.video.driver = gpu::DriverChoice::Vulkan;
+            let _ = self.config.save();
+            self.driver_undone = true;
+        }
         i18n::start(self.config.language.as_deref());
         if let Some(text) = self.args.press.clone() {
             match pressed(&text) {
@@ -581,7 +600,14 @@ impl INode3D for RustineGame {
         let view = MenusView::new();
         self.base_mut().add_child(&view.layer);
         self.view = Some(view);
-        let mut fps = FpsView::new(&self.gpu);
+        // In the corner, the card, and what draws with it where a game
+        // may choose.
+        let mut fps = FpsView::new(&match self.draws_with {
+            Some(driver) if gpu::Driver::offered().len() > 1 => {
+                format!("{} · {}", self.gpu, driver.label())
+            }
+            _ => self.gpu.clone(),
+        });
         if self.shots.is_some() {
             // A capture's log says what its frames took.
             fps.time_always();
@@ -977,8 +1003,13 @@ impl INode3D for RustineGame {
         // The card the settings name has drawn: its trial is over.
         if !self.drawn && Engine::singleton().get_frames_drawn() >= 3 {
             self.drawn = true;
-            if let Some(card) = gpu::end_trial() {
-                info!("graphics card: {card} draws, as the settings say");
+            if let Some(tried) = gpu::end_trial() {
+                info!(
+                    "graphics: {} draws with {}, as the settings say",
+                    tried.card.as_deref().unwrap_or("the card Godot takes"),
+                    self.draws_with
+                        .map_or("what Godot takes", gpu::Driver::label),
+                );
             }
         }
         let now = self.seconds;
@@ -1886,6 +1917,9 @@ impl INode3D for RustineGame {
                 gpu: self.gpu.clone(),
                 cards: &self.cards,
                 gpu_undone: crate::start::started().undone.as_deref(),
+                driver: self.draws_with,
+                by_itself: crate::start::driver(),
+                driver_undone: self.driver_undone || crate::start::started().driver_undone,
                 low_forced: self.args.low,
                 updater: &self.updater,
                 now: rustine_game::clock::now(),
@@ -1941,7 +1975,9 @@ impl RustineGame {
             && draws_with != Some(asked)
         {
             warn!("graphics: {} was asked for and does not draw", asked.word());
+            self.fell_back = asked == gpu::Driver::Direct3d12;
         }
+        self.draws_with = draws_with;
         match crate::gpus::list(draws_with.unwrap_or(gpu::Driver::Vulkan)) {
             Ok(list) => {
                 let said: Vec<String> = list

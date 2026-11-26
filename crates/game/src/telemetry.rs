@@ -178,6 +178,15 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
         }
         .to_string(),
     );
+    put(
+        "video.driver",
+        match video.driver {
+            crate::gpu::DriverChoice::Auto => "auto",
+            crate::gpu::DriverChoice::Vulkan => "vulkan",
+            crate::gpu::DriverChoice::Direct3d12 => "d3d12",
+        }
+        .to_string(),
+    );
     put("trainer.resistance", on(trainer.resistance));
     put("trainer.difficulty", trainer.difficulty_pct.to_string());
     put("trainer.brakes", on(trainer.brakes));

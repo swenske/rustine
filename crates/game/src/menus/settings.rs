@@ -25,7 +25,7 @@ use rustine_hub::control::Protocol;
 use crate::camera::View;
 use crate::config::{AntiAliasing, Config, SeasonChoice, WeatherChoice};
 use crate::devices::Devices;
-use crate::gpu::GpuId;
+use crate::gpu::{DriverChoice, GpuId};
 use crate::hud_layout::{Element, Figure, Look, Preset, Push, Size, Width};
 use crate::i18n::t;
 use crate::tr;
@@ -217,6 +217,8 @@ pub enum Change {
     Details(bool),
     /// The graphics card, from the next start; none is Godot's choice.
     Gpu(Option<GpuId>),
+    /// What to draw with, from the next start.
+    Driver(DriverChoice),
     StartHour(f32),
     TimePasses(bool),
     RouteHour(bool),
@@ -321,6 +323,7 @@ impl Change {
             Self::Fps(on) => video.fps = on,
             Self::Details(on) => video.details = on,
             Self::Gpu(card) => video.gpu = card,
+            Self::Driver(driver) => video.driver = driver,
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
             Self::RouteHour(on) => config.ambiance.route_hour = on,
@@ -345,6 +348,7 @@ impl Change {
             Self::Fps(_)
                 | Self::Details(_)
                 | Self::Gpu(_)
+                | Self::Driver(_)
                 | Self::StartHour(_)
                 | Self::TimePasses(_)
                 | Self::RouteHour(_)
@@ -550,6 +554,10 @@ mod tests {
         assert!(config.video.fps && !Change::Fps(false).video());
         Change::Gpu(None).apply(&mut config);
         assert!(config.video.gpu.is_none() && !Change::Gpu(None).video());
+        // Nor what to draw with, which is for the next start.
+        let direct = Change::Driver(DriverChoice::Direct3d12);
+        direct.apply(&mut config);
+        assert!(config.video.driver == DriverChoice::Direct3d12 && !direct.video());
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);

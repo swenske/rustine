@@ -322,6 +322,11 @@ gpu_next_start = "The game still runs on {gpu}: the card chosen will draw from t
 gpu_restart = "Restart the game now"
 gpu_restart_failed = "The game could not restart: quit it and start it again."
 gpu_undone = "The game could not start on {gpu}: it is back on the default card."
+driver = "Rendering driver"
+driver_default = "{driver} (default)"
+driver_hint = "What the game draws with. Direct3D 12 is often smoother on a laptop's built-in graphics card. If it cannot start, the game goes back to Vulkan by itself."
+driver_next_start = "The game still draws with {driver}: the choice will hold from the next start."
+driver_undone = "Direct3D 12 could not start: the game is back on Vulkan."
 
 [devices]
 title = "Equipment"

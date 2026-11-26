@@ -32,7 +32,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::api::is_unencrypted;
 use rustine_game::config::Config;
 use rustine_game::devices::Devices;
-use rustine_game::gpu::Cards;
+use rustine_game::gpu::{Cards, Driver};
 use rustine_game::i18n::{self, Lang, t};
 use rustine_game::menus::settings::Tab;
 use rustine_game::menus::{Menus, Screen};
@@ -70,6 +70,12 @@ pub struct Context<'a> {
     pub cards: &'a Cards,
     /// The card the settings named, which could not draw: let go.
     pub gpu_undone: Option<&'a str>,
+    /// What Godot draws with, where it is one a game may choose; what
+    /// the game draws with by itself on this system; and whether
+    /// Direct3D 12, which the settings asked for, could not draw: let go.
+    pub driver: Option<Driver>,
+    pub by_itself: Driver,
+    pub driver_undone: bool,
     /// `--low`: the light mode, whatever the settings say.
     pub low_forced: bool,
     pub updater: &'a Updater,

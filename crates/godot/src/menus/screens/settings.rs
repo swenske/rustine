@@ -6,7 +6,7 @@ use godot::classes::control::SizeFlags;
 use godot::classes::{CenterContainer, CheckBox, HSlider, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::config::{AntiAliasing, RENDER_SCALES, SeasonChoice, WeatherChoice};
-use rustine_game::gpu::GpuId;
+use rustine_game::gpu::{Driver, DriverChoice, GpuId};
 use rustine_game::i18n::t;
 use rustine_game::menus::privacy::Kind;
 use rustine_game::menus::settings::{
@@ -65,12 +65,49 @@ fn tick(
     box_
 }
 
-/// The graphics card to draw with, where the computer has two to choose
-/// from; else the one it has. Chosen, it draws from the next start, or at
-/// once if the game starts again.
+/// What draws the game: what to draw with, where the system has more
+/// than one way (Windows: Vulkan or Direct3D 12), and the graphics card,
+/// where the computer has two to choose from, else the one it has.
+/// Chosen, they hold from the next start, or at once if the game starts
+/// again.
 fn gpu_choice(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    // What to draw with. A pick is kept as said, the game's own way too:
+    // it stays the player's when the game changes its own.
+    let offered = Driver::offered();
+    let wanted = context.config.video.driver.driver(context.by_itself);
+    let another = offered.len() > 1 && context.driver.is_some_and(|draws| draws != wanted);
+    if offered.len() > 1 {
+        let options: Vec<(Driver, String)> = offered
+            .iter()
+            .map(|driver| {
+                let name = if *driver == context.by_itself {
+                    tr!("video.driver_default", driver = driver.label())
+                } else {
+                    driver.label().to_string()
+                };
+                (*driver, name)
+            })
+            .collect();
+        let mut r = row();
+        r.add_child(&word(t("video.driver"), 18, TEXT));
+        let mut picker = choice(&options, wanted, true, actions, |driver| {
+            Action::Change(Change::Driver(DriverChoice::of(driver)))
+        });
+        picker.set_tooltip_text(t("video.driver_hint"));
+        r.add_child(&picker);
+        if news::is_new(context.config, news::DRIVER) {
+            let mut dot = CenterContainer::new_alloc();
+            dot.add_child(&badge(None));
+            r.add_child(&dot);
+        }
+        b.add_child(&r);
+        if let Some(draws) = context.driver.filter(|_| another) {
+            muted(b, &tr!("video.driver_next_start", driver = draws.label()));
+        }
+    }
     let cards = context.cards;
     let choosable = cards.choosable();
+    let mut other_card = false;
     if choosable.len() < 2 {
         if !context.gpu.is_empty() {
             muted(b, &tr!("video.gpu", gpu = context.gpu));
@@ -100,18 +137,25 @@ fn gpu_choice(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
         b.add_child(&r);
         // Another card than the one drawing: from the next start, or now.
         let wanted = chosen.and_then(|k| cards.list.get(k));
-        if wanted.is_some_and(|card| card.name != context.gpu) {
+        other_card = wanted.is_some_and(|card| card.name != context.gpu);
+        if other_card {
             muted(b, &tr!("video.gpu_next_start", gpu = context.gpu));
-            let mut r = row();
-            r.add_child(&button(
-                t("video.gpu_restart"),
-                true,
-                actions,
-                Action::RestartOnGpu,
-            ));
-            b.add_child(&r);
-            error(b, &context.menus.error);
         }
+    }
+    // Either is for the next start: or for now, the game started again.
+    if another || other_card {
+        let mut r = row();
+        r.add_child(&button(
+            t("video.gpu_restart"),
+            true,
+            actions,
+            Action::RestartOnGpu,
+        ));
+        b.add_child(&r);
+        error(b, &context.menus.error);
+    }
+    if context.driver_undone {
+        muted(b, t("video.driver_undone"));
     }
     if let Some(card) = context.gpu_undone {
         muted(b, &tr!("video.gpu_undone", gpu = card));

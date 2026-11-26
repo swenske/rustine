@@ -1,9 +1,11 @@
 //! What the game does before Godot opens its window (the extension's
-//! Core level, `lib.rs`): where its settings name a graphics card, it
-//! starts itself again on that card (`rustine_game::gpu`), waits for that
-//! game to end, and ends with it. If that game drew nothing (it could
-//! not start on the card), the choice is undone and this one goes on, on
-//! the card Godot takes, and says so on the video page.
+//! Core level, `lib.rs`): where its settings name a graphics card, or
+//! another way to draw than the game's own (`rustine_game::gpu`), it
+//! starts itself again so, waits for that game to end, and ends with it.
+//! If that game drew nothing (it could not start so), what it tried is
+//! let go, Direct3D 12 first, then the card, and the start is decided
+//! again; in the end this one goes on, as Godot starts it, and says what
+//! was let go on the video page.
 
 use std::ffi::OsString;
 use std::sync::OnceLock;
@@ -11,7 +13,7 @@ use std::sync::OnceLock;
 use godot::classes::Engine;
 use godot::obj::Singleton;
 use rustine_game::config::Config;
-use rustine_game::gpu::{self, Driver, Start};
+use rustine_game::gpu::{self, Driver, Start, Trial, Undone, Wish};
 
 /// The game's project, as Godot reads it: what the game draws with on
 /// Windows is said there, once, for Godot and for the game.
@@ -29,6 +31,9 @@ pub struct Started {
     pub said: Option<String>,
     /// The card whose choice was undone, for the video page.
     pub undone: Option<String>,
+    /// Direct3D 12 could not draw, and the game is back on Vulkan: for
+    /// the video page too.
+    pub driver_undone: bool,
 }
 
 static STARTED: OnceLock<Started> = OnceLock::new();
@@ -38,7 +43,13 @@ pub fn started() -> &'static Started {
     STARTED.get_or_init(Started::default)
 }
 
-/// Before the window: on the card the settings name, if they name one.
+/// How many times a start is decided at most: a trial that drew nothing
+/// lets go of what to draw with, the next one of the card, and then
+/// nothing is left to try.
+const TURNS: usize = 3;
+
+/// Before the window: drawing with what the settings say, on the card
+/// they name, if they say either.
 pub fn at_core() {
     // The editor, and Godot's runs without a window (an import, an
     // export), draw with what Godot takes.
@@ -47,38 +58,70 @@ pub fn at_core() {
     }
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut config = Config::load();
-    let wanted = config.video.gpu;
-    let tried = wanted.is_some() && gpu::tried();
-    let start = gpu::start(&args, wanted, driver(), tried, |driver| {
-        crate::gpus::list(driver).unwrap_or_default()
-    });
-    let started = match start {
-        Start::AsIs => return,
-        Start::Missing => Started {
-            said: Some("the graphics card the settings name is not here: Godot's choice".into()),
-            undone: None,
-        },
-        Start::Undo => undo(&mut config, "the last game started on it drew nothing"),
-        Start::Again { index, name, args } => {
-            gpu::mark_trial(&name);
-            let ended = gpu::again(&args).and_then(|mut game| game.status());
-            match ended {
-                // It drew, and is over: so is this one.
-                Ok(status) if !gpu::still_mine() => end(status.code().unwrap_or(1)),
-                Ok(status) => undo(
-                    &mut config,
-                    &format!("the game started on #{index} ended ({status}) before it drew"),
-                ),
-                Err(why) => {
-                    gpu::end_trial();
-                    Started {
-                        said: Some(format!("could not start again on {name}: {why}")),
-                        undone: None,
+    let by_itself = driver();
+    let mut started = Started::default();
+    let mut said = Vec::new();
+    for _ in 0..TURNS {
+        let wish = Wish {
+            card: config.video.gpu,
+            driver: config.video.driver.driver(by_itself),
+            by_itself,
+        };
+        let start = gpu::start(&args, wish, gpu::tried(), |driver| {
+            crate::gpus::list(driver).unwrap_or_default()
+        });
+        let (trial, why) = match start {
+            Start::AsIs => break,
+            Start::Missing => {
+                said.push("the graphics card the settings name is not here: Godot's choice".into());
+                break;
+            }
+            Start::Undo => (
+                gpu::end_trial(),
+                "the last game started so drew nothing".to_string(),
+            ),
+            Start::Again { driver, card, args } => {
+                gpu::mark_trial(&Trial {
+                    card: card.as_ref().map(|(_, name)| name.clone()),
+                    driver,
+                });
+                match gpu::again(&args).and_then(|mut game| game.status()) {
+                    // It drew, and is over: so is this one.
+                    Ok(status) if !gpu::still_mine() => end(status.code().unwrap_or(1)),
+                    Ok(status) => (
+                        gpu::end_trial(),
+                        format!("the game started again ended ({status}) before it drew"),
+                    ),
+                    Err(why) => {
+                        gpu::end_trial();
+                        said.push(format!("could not start again: {why}"));
+                        break;
                     }
                 }
             }
+        };
+        // What it tried is let go, and the start decided again.
+        let video = &mut config.video;
+        let undone = trial.and_then(|trial| {
+            let undone = trial.let_go(&mut video.driver, &mut video.gpu, by_itself)?;
+            Some((trial, undone))
+        });
+        let Some((trial, undone)) = undone else {
+            break;
+        };
+        let _ = config.save();
+        match undone {
+            Undone::Driver => {
+                said.push(format!("{why}: {} let go for Vulkan", trial.driver.label()));
+                started.driver_undone = true;
+            }
+            Undone::Card(name) => {
+                said.push(format!("{why}: {name} let go for the card Godot takes"));
+                started.undone = Some(name);
+            }
         }
-    };
+    }
+    started.said = (!said.is_empty()).then(|| said.join("; "));
     let _ = STARTED.set(started);
 }
 
@@ -90,17 +133,6 @@ pub fn at_core() {
 fn end(code: i32) -> ! {
     Engine::singleton().set_print_error_messages(false);
     std::process::exit(code)
-}
-
-/// The card the settings name could not draw: Godot's choice again.
-fn undo(config: &mut Config, why: &str) -> Started {
-    let name = gpu::end_trial().unwrap_or_default();
-    config.video.gpu = None;
-    let _ = config.save();
-    Started {
-        said: Some(format!("{why}: {name} let go for the card Godot takes")),
-        undone: Some(name),
-    }
 }
 
 #[cfg(test)]

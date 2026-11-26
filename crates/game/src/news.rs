@@ -165,9 +165,17 @@ pub const WIND: New = New {
     tab: Some(Tab::Video),
 };
 
+/// What to draw with, Vulkan or Direct3D 12, on the video page (0.80):
+/// on Windows only.
+pub const DRIVER: New = New {
+    key: "driver",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 20] = [
+pub const NEWS: [New; 21] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -188,11 +196,18 @@ pub const NEWS: [New; 20] = [
     REFLECTIONS,
     FALLING,
     WIND,
+    DRIVER,
 ];
+
+/// Whether something is never to be seen on this system, which has no
+/// such choice: it is new to nobody there, and marks no tab.
+fn never_here(new: New) -> bool {
+    new == DRIVER && crate::gpu::Driver::offered().len() < 2
+}
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {
-    !config.seen_news.iter().any(|seen| seen == new.key)
+    !never_here(new) && !config.seen_news.iter().any(|seen| seen == new.key)
 }
 
 /// Whether a screen holds something the player has not seen yet.
@@ -282,5 +297,12 @@ mod tests {
         // A first start has nothing new.
         let first = Config::first_start();
         assert!(NEWS.iter().all(|new| !is_new(&first, *new)));
+        // What a system never offers (another way to draw than Vulkan,
+        // off Windows) is new to nobody there: no dot for nothing to see.
+        let old: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        assert_eq!(
+            is_new(&old, DRIVER),
+            crate::gpu::Driver::offered().len() > 1
+        );
     }
 }

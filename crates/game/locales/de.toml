@@ -322,6 +322,11 @@ gpu_next_start = "Das Spiel läuft noch auf {gpu}: Die gewählte Karte zeichnet 
 gpu_restart = "Spiel jetzt neu starten"
 gpu_restart_failed = "Das Spiel konnte nicht neu starten: Beende es und starte es erneut."
 gpu_undone = "Das Spiel konnte nicht auf {gpu} starten: Es nutzt wieder die Standardkarte."
+driver = "Grafikschnittstelle"
+driver_default = "{driver} (Standard)"
+driver_hint = "Womit das Spiel zeichnet. Direct3D 12 läuft auf der eingebauten Grafikkarte eines Laptops oft flüssiger. Kann es nicht starten, kehrt das Spiel von selbst zu Vulkan zurück."
+driver_next_start = "Das Spiel zeichnet noch mit {driver}: Die Wahl gilt ab dem nächsten Start."
+driver_undone = "Direct3D 12 konnte nicht starten: Das Spiel nutzt wieder Vulkan."
 
 [devices]
 title = "Ausrüstung"

@@ -1,3 +1,1 @@
-Le ciel est plus beau : un dégradé lisse, le soleil, la lune et des étoiles rondes ; les arbres plient au vent, l'eau et la route mouillée reflètent le ciel et ce qui les entoure.
-Sous la pluie la route se mouille, brille et garde des flaques ; la pluie et la neige, emportées par le vent, s'arrêtent sous les ponts et les arbres (trois nouveaux réglages dans Paramètres › Vidéo).
-Le jeu est nettement plus fluide sur les cartes graphiques intégrées, surtout en mode léger.
+Sous Windows, un nouveau réglage dans Paramètres › Vidéo : dessiner avec Direct3D 12 plutôt que Vulkan, souvent plus fluide sur la carte graphique intégrée d'un portable.

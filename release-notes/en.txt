@@ -1,3 +1,1 @@
-A finer sky: a smooth gradient, the sun, the moon and round stars; trees bend in the wind, water and a wet road reflect the sky and what stands around them.
-In the rain the road gets wet, shines and holds puddles; rain and snow, carried by the wind, stop under bridges and trees (three new settings in Settings › Video).
-The game runs much more smoothly on integrated graphics cards, most of all in the light mode.
+On Windows, a new setting in Settings › Video: draw with Direct3D 12 rather than Vulkan, often smoother on a laptop's built-in graphics card.

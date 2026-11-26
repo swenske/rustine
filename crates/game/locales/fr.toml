@@ -323,6 +323,11 @@ gpu_next_start = "Le jeu tourne encore sur {gpu} : la carte choisie dessinera au
 gpu_restart = "Redémarrer le jeu maintenant"
 gpu_restart_failed = "Le jeu n'a pas pu redémarrer : quitte-le et relance-le."
 gpu_undone = "Le jeu n'a pas pu démarrer sur {gpu} : il est revenu à la carte par défaut."
+driver = "Moteur de rendu"
+driver_default = "{driver} (par défaut)"
+driver_hint = "Ce avec quoi le jeu dessine. Direct3D 12 est souvent plus fluide sur la carte graphique intégrée d'un portable. S'il ne peut pas démarrer, le jeu revient à Vulkan de lui-même."
+driver_next_start = "Le jeu dessine encore avec {driver} : le choix vaudra au prochain démarrage."
+driver_undone = "Direct3D 12 n'a pas pu démarrer : le jeu est revenu à Vulkan."
 
 [devices]
 title = "Équipement"

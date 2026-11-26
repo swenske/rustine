@@ -13,6 +13,12 @@
 //! drawn ([`end_trial`]); one still marked when it ends, or at the next
 //! start, undoes the choice.
 //!
+//! What it draws with is chosen the same way where there is a choice
+//! ([`DriverChoice`], on Windows): the game that starts again names it
+//! (`--rendering-driver`), with the card's place in its list; and a
+//! Direct3D 12 that drew nothing is let go first, for Vulkan
+//! ([`Trial::let_go`]).
+//!
 //! [`Video::gpu`]: crate::config::Video::gpu
 
 use std::ffi::OsString;
@@ -47,6 +53,14 @@ impl Driver {
         }
     }
 
+    /// Its name, which is no language's.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vulkan => "Vulkan",
+            Self::Direct3d12 => "Direct3D 12",
+        }
+    }
+
     pub fn of_word(word: &str) -> Option<Self> {
         [Self::Vulkan, Self::Direct3d12]
             .into_iter()
@@ -65,9 +79,12 @@ impl Driver {
     }
 
     /// Those a game may draw with on this system: Direct3D 12 is
-    /// Windows' own.
+    /// Windows' own. (A development build offers it anywhere it is told
+    /// to, `RUSTINE_OFFER_D3D12`: Godot refuses it there, which is how a
+    /// choice that cannot draw is seen to be let go.)
     pub fn offered() -> &'static [Self] {
-        if cfg!(windows) {
+        let anywhere = cfg!(debug_assertions) && std::env::var_os("RUSTINE_OFFER_D3D12").is_some();
+        if cfg!(windows) || anywhere {
             &[Self::Vulkan, Self::Direct3d12]
         } else {
             &[Self::Vulkan]
@@ -80,6 +97,53 @@ impl Driver {
         Self::of_project(project)
             .filter(|driver| Self::offered().contains(driver))
             .unwrap_or(Self::Vulkan)
+    }
+}
+
+/// What the game draws with, as a player has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DriverChoice {
+    Vulkan,
+    #[serde(rename = "d3d12")]
+    Direct3d12,
+    /// What the game draws with by itself on this system: who never chose
+    /// follows the game when it changes that. Also what a file says that
+    /// names something this build does not know (which serde wants last).
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
+impl DriverChoice {
+    /// What it asks for, where the game by itself draws with
+    /// `by_itself`.
+    fn asked(self, by_itself: Driver) -> Driver {
+        match self {
+            Self::Auto => by_itself,
+            Self::Vulkan => Driver::Vulkan,
+            Self::Direct3d12 => Driver::Direct3d12,
+        }
+    }
+
+    /// What it means on this system: what it asks for, or, where the
+    /// system does not offer that, what the game draws with by itself.
+    pub fn driver(self, by_itself: Driver) -> Driver {
+        let asked = self.asked(by_itself);
+        if Driver::offered().contains(&asked) {
+            asked
+        } else {
+            by_itself
+        }
+    }
+
+    /// A player's pick, always said in full: it stays theirs when the
+    /// game changes what it draws with by itself.
+    pub fn of(driver: Driver) -> Self {
+        match driver {
+            Driver::Vulkan => Self::Vulkan,
+            Driver::Direct3d12 => Self::Direct3d12,
+        }
     }
 }
 
@@ -255,27 +319,34 @@ pub fn windowless(args: &[OsString]) -> bool {
     })
 }
 
-/// A command line (the program left out) that names the card.
-pub fn with_index(args: &[OsString], index: usize) -> Vec<OsString> {
-    let mut with = vec![OsString::from(OPTION), OsString::from(index.to_string())];
-    with.extend(without_index(args.iter().cloned()));
+/// A command line (the program left out) that names what to draw with,
+/// and the card where there is one to name.
+pub fn with(args: &[OsString], driver: Driver, index: Option<usize>) -> Vec<OsString> {
+    let mut with = vec![OsString::from(DRIVER_OPTION), OsString::from(driver.word())];
+    if let Some(index) = index {
+        with.extend([OsString::from(OPTION), OsString::from(index.to_string())]);
+    }
+    with.extend(without_ours(args.iter().cloned()));
     with
 }
 
-/// A command line without the card it named: the settings will say.
-pub fn without_index(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
+/// A command line without the card and the driver it named: the settings
+/// will say.
+pub fn without_ours(args: impl IntoIterator<Item = OsString>) -> Vec<OsString> {
     let mut without = Vec::new();
     let mut args = args.into_iter();
     let mut theirs = false;
     while let Some(arg) = args.next() {
-        if !theirs && arg == OPTION {
+        if !theirs && (arg == OPTION || arg == DRIVER_OPTION) {
             args.next();
             continue;
         }
         if !theirs
-            && arg
-                .to_str()
-                .is_some_and(|arg| arg.starts_with(&format!("{OPTION}=")))
+            && arg.to_str().is_some_and(|arg| {
+                [OPTION, DRIVER_OPTION]
+                    .iter()
+                    .any(|option| arg.starts_with(&format!("{option}=")))
+            })
         {
             continue;
         }
@@ -327,19 +398,31 @@ pub fn again(args: &[OsString]) -> std::io::Result<Command> {
     Ok(command)
 }
 
+/// What the settings ask of a start: the card, and what to draw with,
+/// where the game by itself draws with `by_itself`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wish {
+    pub card: Option<GpuId>,
+    pub driver: Driver,
+    pub by_itself: Driver,
+}
+
 /// How a game starts, before Godot opens its window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Start {
-    /// On the card Godot takes, or the one its command line names.
+    /// As Godot starts it: with what it draws with by itself, or what its
+    /// command line names, on the card it takes, or the one named there.
     AsIs,
-    /// Again, on the card the settings name: with that command line.
+    /// Again, drawing with `driver`, on the card of that place and name
+    /// in its list where the settings name one that is there: with that
+    /// command line, which names both.
     Again {
-        index: usize,
-        name: String,
+        driver: Driver,
+        card: Option<(usize, String)>,
         args: Vec<OsString>,
     },
-    /// The last game started on the card the settings name drew
-    /// nothing: the choice is to be undone, and the game goes on as is.
+    /// The last game started again drew nothing: what it tried is to be
+    /// let go ([`Trial::let_go`]), and the start decided again.
     Undo,
     /// The card the settings name is not on this computer now (taken
     /// out): the game goes on as is, the choice kept.
@@ -347,40 +430,110 @@ pub enum Start {
 }
 
 /// How a game started with `args` (the program left out) starts, its
-/// settings naming `wanted`; it draws with what its command line says,
-/// else with `driver`; `tried`: a trial is still marked. The cards are
-/// listed only where they are needed, as what the game will draw with
-/// lists them: the card's number is its place in that list.
+/// settings asking for `wish`; `tried`: a trial is still marked. It
+/// starts again where the settings ask for something its command line
+/// does not say already: another driver than the game's own, a card. The
+/// cards are listed only where they are needed, as what the game will
+/// draw with lists them: the card's number is its place in that list.
 pub fn start(
     args: &[OsString],
-    wanted: Option<GpuId>,
-    driver: Driver,
+    wish: Wish,
     tried: bool,
     gpus: impl FnOnce(Driver) -> Vec<Gpu>,
 ) -> Start {
-    let Some(wanted) = wanted else {
-        return Start::AsIs;
-    };
-    if named(args) || windowless(args) {
+    if windowless(args) {
         return Start::AsIs;
     }
-    let driver = match driver_said(args) {
-        Said::Nothing => driver,
-        Said::Driver(driver) => driver,
+    let (driver, another) = match driver_said(args) {
+        Said::Nothing => (wish.driver, wish.driver != wish.by_itself),
+        Said::Driver(driver) => (driver, false),
         // No card to choose where Godot draws with something else.
         Said::Other => return Start::AsIs,
     };
+    let wanted = wish.card.filter(|_| !named(args));
+    if !another && wanted.is_none() {
+        return Start::AsIs;
+    }
     if tried {
         return Start::Undo;
     }
-    let gpus = gpus(driver);
-    match index_of(&gpus, wanted) {
-        Some(index) => Start::Again {
-            index,
-            name: gpus[index].name.clone(),
-            args: with_index(args, index),
-        },
-        None => Start::Missing,
+    let card = wanted.map(|id| {
+        let gpus = gpus(driver);
+        index_of(&gpus, id).map(|index| (index, gpus[index].name.clone()))
+    });
+    match (another, card) {
+        (false, Some(None)) => Start::Missing,
+        (_, card) => {
+            let card = card.flatten();
+            Start::Again {
+                driver,
+                args: with(args, driver, card.as_ref().map(|(index, _)| *index)),
+                card,
+            }
+        }
+    }
+}
+
+/// What a game started again is tried on: the card, by its name (none
+/// where Godot takes it by itself), and what it draws with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trial {
+    pub card: Option<String>,
+    pub driver: Driver,
+}
+
+/// What of the settings a trial that drew nothing took back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Undone {
+    /// Direct3D 12: the game is back on Vulkan.
+    Driver,
+    /// The card of that name: the game is back on the one Godot takes.
+    Card(String),
+}
+
+impl Trial {
+    /// The mark's words, for the game `pid` that started it.
+    fn said(&self, pid: u32) -> String {
+        format!(
+            "{pid}\n{}\n{}",
+            self.card.as_deref().unwrap_or_default(),
+            self.driver.word()
+        )
+    }
+
+    /// A mark's words read back; one of a game before the driver was
+    /// said (two lines) was drawn with Vulkan.
+    fn read(said: &str) -> Self {
+        let mut lines = said.lines().skip(1);
+        let card = lines.next().filter(|name| !name.is_empty());
+        Self {
+            card: card.map(str::to_string),
+            driver: lines
+                .next()
+                .and_then(Driver::of_word)
+                .unwrap_or(Driver::Vulkan),
+        }
+    }
+
+    /// It drew nothing: what the settings (`driver`, `card`) let go for
+    /// it, where the game by itself draws with `by_itself`. Direct3D 12
+    /// first, where it was tried and they ask for it: Vulkan, said in
+    /// full; the card worked before, and is tried again with Vulkan.
+    /// Else the card.
+    pub fn let_go(
+        &self,
+        driver: &mut DriverChoice,
+        card: &mut Option<GpuId>,
+        by_itself: Driver,
+    ) -> Option<Undone> {
+        if self.driver == Driver::Direct3d12 && driver.asked(by_itself) == Driver::Direct3d12 {
+            *driver = DriverChoice::Vulkan;
+            Some(Undone::Driver)
+        } else if card.take().is_some() {
+            Some(Undone::Card(self.card.clone().unwrap_or_default()))
+        } else {
+            None
+        }
     }
 }
 
@@ -389,15 +542,16 @@ fn trial() -> Option<PathBuf> {
     ProjectDirs::from("", "", "Rustine").map(|dirs| dirs.config_dir().join("gpu-trial"))
 }
 
-/// A game is about to start on the card `name`, by this one, which says
-/// who it is: another game may start a trial meanwhile (the button that
-/// starts the game again), and this one is not to take it for its own.
-pub fn mark_trial(name: &str) {
+/// A game is about to start again, on what `tried` says, by this one,
+/// which says who it is: another game may start a trial meanwhile (the
+/// button that starts the game again), and this one is not to take it for
+/// its own.
+pub fn mark_trial(tried: &Trial) {
     if let Some(path) = trial() {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let _ = std::fs::write(path, format!("{}\n{name}", std::process::id()));
+        let _ = std::fs::write(path, tried.said(std::process::id()));
     }
 }
 
@@ -414,23 +568,19 @@ pub fn still_mine() -> bool {
         .is_some_and(|said| said.lines().next() == Some(&std::process::id().to_string()))
 }
 
-/// The game has drawn, or the trial is over: the mark goes. The name of
-/// the card it was on, if one was marked.
-pub fn end_trial() -> Option<String> {
+/// The game has drawn, or the trial is over: the mark goes. What was
+/// tried, if one was marked.
+pub fn end_trial() -> Option<Trial> {
     let path = trial()?;
     let said = std::fs::read_to_string(&path).ok()?;
     let _ = std::fs::remove_file(path);
-    Some(
-        said.split_once('\n')
-            .map_or(said.as_str(), |(_, name)| name)
-            .to_string(),
-    )
+    Some(Trial::read(&said))
 }
 
-/// Starts the game again with the command line it had but the card it
-/// named, which the settings now say; the caller quits.
+/// Starts the game again with the command line it had but the card and
+/// the driver it named, which the settings now say; the caller quits.
 pub fn start_again() -> std::io::Result<()> {
-    again(&without_index(std::env::args_os().skip(1)))?
+    again(&without_ours(std::env::args_os().skip(1)))?
         .spawn()
         .map(|_| ())
 }
@@ -502,13 +652,15 @@ mod tests {
     }
 
     #[test]
-    fn the_card_is_named_before_the_games_words_and_only_once() {
+    fn the_card_and_the_driver_are_named_before_the_games_words_and_only_once() {
         let args = words(&["--path", "godot", "--", "--demo", "--gpu-index", "9"]);
         assert!(!named(&args), "after --, the game's words");
-        let with = with_index(&args, 1);
+        let with_both = with(&args, Driver::Vulkan, Some(1));
         assert_eq!(
-            with,
+            with_both,
             words(&[
+                "--rendering-driver",
+                "vulkan",
                 "--gpu-index",
                 "1",
                 "--path",
@@ -519,12 +671,24 @@ mod tests {
                 "9"
             ])
         );
-        assert!(named(&with));
-        assert_eq!(without_index(with.clone()), args);
-        // Named again: once.
+        assert!(named(&with_both));
+        assert_eq!(driver_said(&with_both), Said::Driver(Driver::Vulkan));
+        assert_eq!(without_ours(with_both.clone()), args);
+        // Named again: once, and without a card none is named.
         assert_eq!(
-            with_index(&with, 0)[..4],
-            words(&["--gpu-index", "0", "--path", "godot"])
+            with(&with_both, Driver::Direct3d12, Some(0))[..6],
+            words(&[
+                "--rendering-driver",
+                "d3d12",
+                "--gpu-index",
+                "0",
+                "--path",
+                "godot"
+            ])
+        );
+        assert_eq!(
+            with(&with_both, Driver::Direct3d12, None)[..4],
+            words(&["--rendering-driver", "d3d12", "--path", "godot"])
         );
         // The project's folder, where Godot has moved.
         assert_eq!(project(&args), Some(&OsString::from("godot")));
@@ -533,9 +697,9 @@ mod tests {
             with_project(&args, Path::new("/home/me/rustine/godot"))[..2],
             words(&["--path", "/home/me/rustine/godot"])
         );
-        let joined = words(&["--gpu-index=2", "--low"]);
+        let joined = words(&["--gpu-index=2", "--rendering-driver=d3d12", "--low"]);
         assert!(named(&joined));
-        assert_eq!(without_index(joined), words(&["--low"]));
+        assert_eq!(without_ours(joined), words(&["--low"]));
     }
 
     /// The same laptop as Windows lists it for Direct3D 12: the most
@@ -548,81 +712,248 @@ mod tests {
         ]
     }
 
+    /// What the settings ask where the game by itself draws with Vulkan.
+    fn wish(card: Option<GpuId>, driver: Driver) -> Wish {
+        Wish {
+            card,
+            driver,
+            by_itself: Driver::Vulkan,
+        }
+    }
+
+    fn listed(driver: Driver) -> Vec<Gpu> {
+        match driver {
+            Driver::Vulkan => laptop(),
+            Driver::Direct3d12 => laptop_by_windows(),
+        }
+    }
+
+    fn never(_: Driver) -> Vec<Gpu> {
+        panic!("listed for nothing")
+    }
+
     #[test]
     fn a_game_starts_again_on_the_card_its_settings_name() {
-        let gpus = laptop();
-        let amd = Some(gpus[0].id);
-        let never = |_: Driver| -> Vec<Gpu> { panic!("listed for nothing") };
-        let by_vulkan = |driver: Driver| {
-            assert_eq!(driver, Driver::Vulkan);
-            laptop()
-        };
+        let amd = Some(laptop()[0].id);
         let vulkan = Driver::Vulkan;
-        // Nothing named, or named on the command line, or no window.
+        // Nothing asked, or named on the command line, or no window.
         assert_eq!(
-            start(&words(&["--low"]), None, vulkan, false, never),
+            start(&words(&["--low"]), wish(None, vulkan), false, never),
             Start::AsIs
         );
+        // A trial still marked is nothing to a game that asks for nothing.
+        assert_eq!(start(&[], wish(None, vulkan), true, never), Start::AsIs);
         let named = words(&["--gpu-index", "2"]);
-        assert_eq!(start(&named, amd, vulkan, false, never), Start::AsIs);
+        assert_eq!(start(&named, wish(amd, vulkan), false, never), Start::AsIs);
         let headless = words(&["--headless", "--path", "godot", "--import"]);
-        assert_eq!(start(&headless, amd, vulkan, false, never), Start::AsIs);
-        // Named in the settings: again, on it.
         assert_eq!(
-            start(&words(&["--low"]), amd, vulkan, false, by_vulkan),
+            start(&headless, wish(amd, Driver::Direct3d12), false, never),
+            Start::AsIs
+        );
+        // Named in the settings: again, on it, what it draws with said.
+        assert_eq!(
+            start(&words(&["--low"]), wish(amd, vulkan), false, listed),
             Start::Again {
-                index: 0,
-                name: "AMD Radeon 890M".to_string(),
-                args: words(&["--gpu-index", "0", "--low"]),
+                driver: vulkan,
+                card: Some((0, "AMD Radeon 890M".to_string())),
+                args: words(&["--rendering-driver", "vulkan", "--gpu-index", "0", "--low"]),
             }
         );
         // Its last game drew nothing: undone.
-        assert_eq!(start(&[], amd, vulkan, true, never), Start::Undo);
+        assert_eq!(start(&[], wish(amd, vulkan), true, never), Start::Undo);
         // Not on this computer now.
         let gone = Some(GpuId {
             vendor: 0x8086,
             device: 7,
         });
-        assert_eq!(start(&[], gone, vulkan, false, by_vulkan), Start::Missing);
+        assert_eq!(
+            start(&[], wish(gone, vulkan), false, listed),
+            Start::Missing
+        );
     }
 
     #[test]
     fn a_card_is_counted_as_what_draws_counts_it() {
         let amd = Some(laptop()[0].id);
-        let listed = |driver: Driver| match driver {
-            Driver::Vulkan => laptop(),
-            Driver::Direct3d12 => laptop_by_windows(),
-        };
         // The same card, by its maker's and its own numbers, has another
         // place in Windows' list than in Vulkan's: the game that draws
         // with Direct3D 12 is given Windows' number for it, whether its
-        // command line says Direct3D 12 or what it draws with otherwise.
+        // command line says Direct3D 12 or its settings do.
         let asked = words(&["--rendering-driver", "d3d12", "--low"]);
+        let on_amd = Start::Again {
+            driver: Driver::Direct3d12,
+            card: Some((1, "AMD Radeon(TM) 890M Graphics".to_string())),
+            args: words(&["--rendering-driver", "d3d12", "--gpu-index", "1", "--low"]),
+        };
         assert_eq!(
-            start(&asked, amd, Driver::Vulkan, false, listed),
-            Start::Again {
-                index: 1,
-                name: "AMD Radeon(TM) 890M Graphics".to_string(),
-                args: words(&["--gpu-index", "1", "--rendering-driver", "d3d12", "--low"]),
-            }
+            start(&asked, wish(amd, Driver::Vulkan), false, listed),
+            on_amd
         );
-        assert!(matches!(
-            start(&words(&["--low"]), amd, Driver::Direct3d12, false, listed),
-            Start::Again { index: 1, .. }
-        ));
-        // The command line wins over it.
+        assert_eq!(
+            start(
+                &words(&["--low"]),
+                wish(amd, Driver::Direct3d12),
+                false,
+                listed
+            ),
+            on_amd
+        );
+        // The command line wins over the settings.
         let vulkan = words(&["--rendering-driver=vulkan"]);
         assert!(matches!(
-            start(&vulkan, amd, Driver::Direct3d12, false, listed),
-            Start::Again { index: 0, .. }
+            start(&vulkan, wish(amd, Driver::Direct3d12), false, listed),
+            Start::Again {
+                driver: Driver::Vulkan,
+                card: Some((0, _)),
+                ..
+            }
         ));
         // Where Godot draws with something else, there is no card to
         // choose, and none is listed.
-        let never = |_: Driver| -> Vec<Gpu> { panic!("listed for nothing") };
         let other = words(&["--rendering-driver", "opengl3"]);
         assert_eq!(
-            start(&other, amd, Driver::Vulkan, false, never),
+            start(&other, wish(amd, Driver::Direct3d12), false, never),
             Start::AsIs
+        );
+    }
+
+    #[test]
+    fn a_game_starts_again_to_draw_with_what_its_settings_say() {
+        let amd = Some(laptop()[0].id);
+        let direct = Driver::Direct3d12;
+        // Another driver than the game's own: again, naming it, no card
+        // listed where none is asked for.
+        assert_eq!(
+            start(&words(&["--low"]), wish(None, direct), false, never),
+            Start::Again {
+                driver: direct,
+                card: None,
+                args: words(&["--rendering-driver", "d3d12", "--low"]),
+            }
+        );
+        // The game that was started so says it on its command line: as is.
+        let again = words(&["--rendering-driver", "d3d12", "--low"]);
+        assert_eq!(start(&again, wish(None, direct), false, never), Start::AsIs);
+        let both = words(&["--rendering-driver", "d3d12", "--gpu-index", "1"]);
+        assert_eq!(start(&both, wish(amd, direct), true, never), Start::AsIs);
+        // A card that is gone does not keep the driver from being taken.
+        let gone = Some(GpuId {
+            vendor: 0x8086,
+            device: 7,
+        });
+        assert_eq!(
+            start(&[], wish(gone, direct), false, listed),
+            Start::Again {
+                driver: direct,
+                card: None,
+                args: words(&["--rendering-driver", "d3d12"]),
+            }
+        );
+        // The last game started so drew nothing.
+        assert_eq!(start(&[], wish(None, direct), true, never), Start::Undo);
+        // The day the game draws with Direct3D 12 by itself: nothing to
+        // ask for it, and Vulkan is what is asked by starting again.
+        let flipped = |driver| Wish {
+            card: None,
+            driver,
+            by_itself: direct,
+        };
+        assert_eq!(start(&[], flipped(direct), false, never), Start::AsIs);
+        assert!(matches!(
+            start(&[], flipped(Driver::Vulkan), false, never),
+            Start::Again {
+                driver: Driver::Vulkan,
+                card: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_trial_that_drew_nothing_lets_go_of_direct3d_first_then_of_the_card() {
+        let amd = Some(laptop()[0].id);
+        let vulkan = Driver::Vulkan;
+        let both = Trial {
+            card: Some("AMD Radeon(TM) 890M Graphics".to_string()),
+            driver: Driver::Direct3d12,
+        };
+        // Direct3D 12 and a card were tried: Direct3D 12 goes, for Vulkan
+        // said in full; the card stays, to be tried with Vulkan.
+        let (mut driver, mut card) = (DriverChoice::Direct3d12, amd);
+        assert_eq!(
+            both.let_go(&mut driver, &mut card, vulkan),
+            Some(Undone::Driver)
+        );
+        assert_eq!((driver, card), (DriverChoice::Vulkan, amd));
+        // Then the card, with Vulkan.
+        let with_vulkan = Trial {
+            driver: vulkan,
+            ..both.clone()
+        };
+        assert_eq!(
+            with_vulkan.let_go(&mut driver, &mut card, vulkan),
+            Some(Undone::Card("AMD Radeon(TM) 890M Graphics".to_string()))
+        );
+        assert_eq!((driver, card), (DriverChoice::Vulkan, None));
+        // Then nothing is left to let go.
+        assert_eq!(with_vulkan.let_go(&mut driver, &mut card, vulkan), None);
+        // The day the game draws with Direct3D 12 by itself, who never
+        // chose is put on Vulkan the same way.
+        let (mut driver, mut card) = (DriverChoice::Auto, None);
+        assert_eq!(
+            both.let_go(&mut driver, &mut card, Driver::Direct3d12),
+            Some(Undone::Driver)
+        );
+        assert_eq!(driver, DriverChoice::Vulkan);
+
+        // The mark says who started the trial, the card and the driver;
+        // one written before the driver was said was drawn with Vulkan.
+        assert_eq!(both.said(4321), "4321\nAMD Radeon(TM) 890M Graphics\nd3d12");
+        assert_eq!(Trial::read(&both.said(4321)), both);
+        let alone = Trial {
+            card: None,
+            driver: Driver::Direct3d12,
+        };
+        assert_eq!(alone.said(7), "7\n\nd3d12");
+        assert_eq!(Trial::read(&alone.said(7)), alone);
+        assert_eq!(
+            Trial::read("99\nNVIDIA GeForce RTX 5080 Laptop GPU"),
+            Trial {
+                card: Some("NVIDIA GeForce RTX 5080 Laptop GPU".to_string()),
+                driver: vulkan,
+            }
+        );
+    }
+
+    #[test]
+    fn a_player_s_choice_of_what_to_draw_with_is_kept_as_said() {
+        let vulkan = Driver::Vulkan;
+        // Who never chose follows the game.
+        assert_eq!(DriverChoice::default(), DriverChoice::Auto);
+        assert_eq!(DriverChoice::Auto.driver(vulkan), vulkan);
+        assert_eq!(DriverChoice::Vulkan.driver(Driver::Direct3d12), vulkan);
+        // Direct3D 12 only where the system has it.
+        let direct = DriverChoice::Direct3d12.driver(vulkan);
+        assert_eq!(direct == Driver::Direct3d12, Driver::offered().len() > 1);
+        // A pick is said in full, the game's own way too.
+        assert_eq!(DriverChoice::of(vulkan), DriverChoice::Vulkan);
+        assert_eq!(
+            DriverChoice::of(Driver::Direct3d12),
+            DriverChoice::Direct3d12
+        );
+        // In a file: Godot's words; what this build does not know is no
+        // choice.
+        for (said, choice) in [
+            ("\"vulkan\"", DriverChoice::Vulkan),
+            ("\"d3d12\"", DriverChoice::Direct3d12),
+            ("\"auto\"", DriverChoice::Auto),
+            ("\"metal\"", DriverChoice::Auto),
+        ] {
+            assert_eq!(serde_json::from_str::<DriverChoice>(said).unwrap(), choice);
+        }
+        assert_eq!(
+            serde_json::to_string(&DriverChoice::Direct3d12).unwrap(),
+            "\"d3d12\""
         );
     }
 

@@ -9,7 +9,7 @@ use directories::ProjectDirs;
 use rustine_net::appearance::Appearance;
 use serde::{Deserialize, Serialize};
 
-use crate::gpu::GpuId;
+use crate::gpu::{DriverChoice, GpuId};
 use crate::season::Season;
 
 /// The weight assumed until the cyclist gives theirs, kg.
@@ -119,6 +119,10 @@ pub struct Video {
     /// The graphics card the game draws with; none is Godot's choice, a
     /// dedicated card first (`gpu.rs`).
     pub gpu: Option<GpuId>,
+    /// What the game draws with, where the system has more than one way
+    /// (on Windows, Vulkan or Direct3D 12): the game's own unless a
+    /// player says, from the next start (`gpu.rs`).
+    pub driver: DriverChoice,
 }
 
 impl Default for Video {
@@ -142,6 +146,7 @@ impl Default for Video {
             fps: false,
             details: false,
             gpu: None,
+            driver: DriverChoice::Auto,
         }
     }
 }
@@ -555,8 +560,10 @@ mod tests {
         let video = Video::default();
         assert!(video.fullscreen && video.size.is_none() && video.vsync);
         assert_eq!(video.anti_aliasing, AntiAliasing::Temporal);
-        // No frames counted in a corner, the card Godot takes.
+        // No frames counted in a corner, the card Godot takes, drawn
+        // with what the game draws with by itself.
         assert!(!video.fps && video.gpu.is_none());
+        assert_eq!(video.driver, DriverChoice::Auto);
     }
 
     #[test]
@@ -577,9 +584,21 @@ mod tests {
         assert_eq!(video.gpu, Some(amd));
         assert_eq!(video.size, Some((1920, 1080)));
         assert_eq!(video.anti_aliasing, AntiAliasing::Multisample);
+        // Nor of what to draw with: the game's own.
+        assert_eq!(video.driver, DriverChoice::Auto);
         // It comes back as it was written.
         let again: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(again.video, video);
+        // A choice of what to draw with is kept; one a newer game made,
+        // of something this one does not know, is none, and the rest of
+        // the file is read all the same.
+        let chosen: Config =
+            serde_json::from_str(r#"{"video":{"driver":"d3d12","fps":true}}"#).unwrap();
+        assert_eq!(chosen.video.driver, DriverChoice::Direct3d12);
+        let newer: Config =
+            serde_json::from_str(r#"{"video":{"driver":"metal","fps":true}}"#).unwrap();
+        assert_eq!(newer.video.driver, DriverChoice::Auto);
+        assert!(newer.video.fps);
     }
 
     #[test]

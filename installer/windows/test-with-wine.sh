@@ -10,7 +10,10 @@
 #   3. a silent update over a "game" that stays open, as games ask for it
 #      now: the installer must not wait, move the game (and the library it
 #      runs) aside, say how far it is, and start nothing;
-#   4. a silent uninstall.
+#   4. the game started with settings that ask for Direct3D 12: it
+#      starts again to draw with it, and starts all the same where that
+#      cannot be, back on Vulkan by itself;
+#   5. a silent uninstall.
 #
 #   test-with-wine.sh dist/rustine-setup-0.3.0.exe
 #
@@ -136,6 +139,28 @@ run wine "$installer" /S /UPDATE /STAY || fail "the second update exited with $?
 [ ! -e "$app/rustine.old.exe" ] || [ "$(wc -c < "$app/rustine.old.exe")" -eq "$real_size" ] \
     || fail "what the first update moved aside is still there"
 rm -f "$marks"
+
+step "a game told to draw with Direct3D 12"
+# Its settings ask for Direct3D 12: it starts itself again to draw with
+# it. Wine's own may or may not be up to it: where it is not, Godot draws
+# with Vulkan, or that game ends and the first one goes on with Vulkan.
+# Either way a game is there, and says what it draws with.
+wineserver -k 2>/dev/null || true
+rm -f "$logs/rustine.log"
+settings="$profile/AppData/Roaming/Rustine/config"
+mkdir -p "$settings"
+echo '{"video":{"driver":"d3d12","fullscreen":false}}' > "$settings/config.json"
+run wine "$app/rustine.exe" --no-bluetooth --no-update &
+tries=0
+until grep -q 'graphics: ' "$logs/rustine.log" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -le 120 ] || fail "the game told to draw with Direct3D 12 did not start"
+    sleep 1
+done
+sleep 3
+grep -o 'graphics.*' "$logs/rustine.log" | head -n 4
+echo "its settings now: $(tr -d '\r\n ' < "$settings/config.json" | grep -o '"driver":"[a-z0-9]*"')"
+wineserver -k 2>/dev/null || true
 
 step "silent uninstall"
 run wine "$app/uninstall.exe" /S || fail "the uninstaller exited with $?"

@@ -1,3 +1,1 @@
-Ein schönerer Himmel: ein weicher Verlauf, die Sonne, der Mond und runde Sterne; Bäume biegen sich im Wind, Wasser und nasse Straße spiegeln den Himmel und was um sie steht.
-Im Regen wird die Straße nass, glänzt und hält Pfützen; Regen und Schnee, vom Wind getragen, hören unter Brücken und Bäumen auf (drei neue Einstellungen unter Einstellungen › Video).
-Das Spiel läuft auf integrierten Grafikkarten deutlich flüssiger, vor allem im leichten Modus.
+Unter Windows eine neue Einstellung unter Einstellungen › Video: mit Direct3D 12 statt Vulkan zeichnen, auf der eingebauten Grafikkarte eines Laptops oft flüssiger.
