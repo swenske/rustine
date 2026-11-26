@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.77.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.76.0...v0.77.0) (2026-11-26)
+
+### Features
+
+* a session's road in every land of Listenbourg, the Voie céleste at night ([e7893dc](https://gitlab.sw-servers.net/swenske/rustine/commit/e7893dc63c01020eee5d8362f31c4e262cac7e7a))
+* roundabouts dressed with balises, a bed of shrubs, trees or a sculpture ([0767ea9](https://gitlab.sw-servers.net/swenske/rustine/commit/0767ea9e02da0f920e06f50db2d6ea343537f59e))
+
+### Bug Fixes
+
+* no barges on a small river, signs in front of fences and trees, hydrants by the road ([15063d9](https://gitlab.sw-servers.net/swenske/rustine/commit/15063d93e79640db12a3fb6afa543afc64f73cd6))
+
 ## [0.76.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.75.0...v0.76.0) (2026-11-25)
 
 ### Features
