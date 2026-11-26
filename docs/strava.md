@@ -46,12 +46,16 @@ Once restarted, the log says `players can link their Strava account`, and
 
 ## What players do
 
-In the game, **Settings**, then **Connect with Strava**. Their browser
-opens at Strava, which asks whether your application may *upload their
-activities*, then on a page of your server, `/strava`, which names the
-Rustine account about to be linked and waits for a click. That click is
-there on purpose: what Strava sends back does not say who started the
-linking, so the page shows whose account it is before anything is linked.
+In the game, **Settings**, then **Connect with Strava**; or on the
+website, **My account**, **Connected services**, which also says whose
+account at Strava is linked and since when, and takes the link back.
+Their browser opens at Strava, which asks whether your application may
+*upload their activities*, then on a page of your server, `/strava`,
+which names the Rustine account about to be linked and waits for a
+click. That click is there on purpose: what Strava sends back does not
+say who started the linking, so the page shows whose account it is
+before anything is linked. The website opens the address the server
+gives only when it is Strava's own, as the game does.
 
 From then on:
 

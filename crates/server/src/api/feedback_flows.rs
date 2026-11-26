@@ -55,7 +55,12 @@ async fn a_problem_and_a_comment_reach_the_administrators() {
     assert!(!mails[0].body.contains("stack…"), "only the first line");
     assert!(mails[0].body.contains(&format!("{SITE}/fr/admin#feedback")));
 
-    // A comment, from the website's session as well.
+    // A comment, from the website's session as well (a service to link,
+    // proposed from the account's page): whatever the page says of a
+    // game's version and a system, it is kept as the website's.
+    let comment = json!({
+        "kind": "comment", "text": "Super jeu !\nMerci.", "version": "9.9.9", "system": "Windows 11",
+    });
     let answer = server
         .request(
             "POST",
@@ -85,6 +90,7 @@ async fn a_problem_and_a_comment_reach_the_administrators() {
         "{}",
         mails[0].body
     );
+    assert!(mails[0].body.contains("(version web)"), "{}", mails[0].body);
 
     // Nothing said is no report, and a kind the server does not know
     // neither.
@@ -115,6 +121,10 @@ async fn a_problem_and_a_comment_reach_the_administrators() {
     let (comment, problem) = (&list[0], &list[1]);
     assert_eq!(comment.kind, ReportKind::Comment);
     assert_eq!(comment.text, "Super jeu !\nMerci.");
+    assert_eq!(
+        (comment.version.as_str(), comment.system.as_str()),
+        ("web", "")
+    );
     assert!(!comment.has_log);
     assert_eq!(problem.kind, ReportKind::Problem);
     assert_eq!(problem.from.username, "lea");

@@ -1,7 +1,8 @@
 // "Mon compte": logging in, then changing one's password or address,
-// proposing a track for a route, reading again what one reported and
-// proposed and what the administrators answered, reading what happened
-// to the account, or deleting it.
+// linking the services rides go on to, proposing a track for a route,
+// reading again what one reported and proposed and what the
+// administrators answered, reading what happened to the account, or
+// deleting it.
 "use strict";
 
 const section = (id) => document.getElementById(id);
@@ -28,7 +29,7 @@ async function start() {
   section("address").textContent = me.body.email || t("account.no_email");
   show("account");
   opened(true);
-  await Promise.all([proposals(), reports(), events(), mfa()]);
+  await Promise.all([proposals(), reports(), events(), mfa(), services()]);
   choose();
 }
 
@@ -264,6 +265,92 @@ async function server() {
   return serving;
 }
 
+// The services rides go on to: Strava, where this server has an
+// application of its own there; and a word to the administrators for
+// another one, where they take comments.
+async function services() {
+  hide("strava-none", "strava-off", "strava-on", "strava-broken", "strava-error");
+  const info = await server();
+  section("suggest").hidden = !info.feedback;
+  if (!info.strava) return show("strava-none");
+  const answer = await api("GET", "/connections");
+  if (answer.status !== 200) return null;
+  return linked(answer.body);
+}
+
+// What the server says of the link: none, or whose account at Strava,
+// since when, and what goes there.
+function linked(connections) {
+  hide("strava-off", "strava-on", "strava-broken");
+  const link = connections.strava;
+  if (!link) return show("strava-off");
+  // A name Strava gave: as text.
+  section("strava-linked").textContent = t("account.strava_linked", { athlete: link.athlete, date: day(link.linked_at) });
+  section("strava-auto").checked = link.auto;
+  section("export-position").checked = connections.export_position;
+  section("strava-broken").hidden = !link.broken;
+  return show("strava-on");
+}
+
+// Only Strava's own pages are ever opened, as in the game.
+const stravaPage = (url) => typeof url === "string" && url.startsWith("https://www.strava.com/");
+
+// Something of the link, once per click: its control disabled meanwhile,
+// what went wrong said under it.
+async function withStrava(control, action) {
+  const error = section("strava-error");
+  error.hidden = true;
+  control.disabled = true;
+  try {
+    const problem = await action();
+    if (problem) {
+      error.textContent = problem;
+      error.hidden = false;
+    }
+  } catch {
+    error.textContent = t("no_answer");
+    error.hidden = false;
+  }
+  control.disabled = false;
+}
+
+// A linking starts here as it does in the game: Strava asks its member,
+// then sends them back to this site's /strava page, which names the
+// Rustine account and links nothing before a click.
+for (const id of ["strava-link", "strava-again"]) {
+  section(id).addEventListener("click", (event) => withStrava(event.currentTarget, async () => {
+    const answer = await api("POST", "/connections/strava/link");
+    if (answer.status !== 200) return refusal(answer);
+    if (!stravaPage(answer.body.url)) return t("account.strava_odd");
+    location.assign(answer.body.url);
+    return null;
+  }));
+}
+
+section("strava-unlink").addEventListener("click", (event) => withStrava(event.currentTarget, async () => {
+  if (!confirm(t("account.confirm_unlink"))) return null;
+  const answer = await api("DELETE", "/connections/strava");
+  if (answer.status !== 204) return refusal(answer);
+  await Promise.all([services(), events()]);
+  return null;
+}));
+
+// What goes to Strava, and whether it says where the ride went.
+for (const [id, setting] of [["strava-auto", "strava_auto"], ["export-position", "export_position"]]) {
+  section(id).addEventListener("change", (event) => {
+    const box = event.currentTarget;
+    withStrava(box, async () => {
+      const answer = await api("PUT", "/connections", { [setting]: box.checked });
+      if (answer.status !== 200) {
+        box.checked = !box.checked;
+        return refusal(answer);
+      }
+      linked(answer.body);
+      return null;
+    });
+  });
+}
+
 // Proposing a track, where the server takes some.
 async function proposals() {
   section("proposals").hidden = !(await server()).proposals;
@@ -412,6 +499,18 @@ accountForm("proposal", async (form) => {
     note: form.get("note"),
     gpx: await file.text(),
   });
+  if (answer.status !== 201) return refusal(answer);
+  await reports();
+  return null;
+});
+
+// Another service to link, proposed to the administrators: a comment, as
+// the game sends them, in the member's words.
+accountForm("suggest", async (form) => {
+  const note = form.get("note").trim();
+  const asked = t("account.suggest_text", { service: form.get("service").trim() });
+  const text = note ? `${asked}\n\n${note}` : asked;
+  const answer = await api("POST", "/feedback", { kind: "comment", text, version: "" });
   if (answer.status !== 201) return refusal(answer);
   await reports();
   return null;

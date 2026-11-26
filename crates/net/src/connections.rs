@@ -15,8 +15,9 @@
 //! | POST   | `/activities/{id}/exports/strava` | –                    | 202 `Export`      |
 //! | GET    | `/activities/{id}/exports/strava` | –                    | 200 `Export`      |
 //!
-//! Linking goes through a browser: the game asks for a link
-//! (`LinkStart`) and opens it; the site asks its member, then sends them
+//! Linking goes through a browser: the game, or the account's page of
+//! the server's website, asks for a link (`LinkStart`) and opens it; the
+//! site asks its member, then sends them
 //! back to a page of this server with a code. That page says whose
 //! account is about to be linked (`pending`) and only links it when asked
 //! to (`callback`): what comes back from the site says nothing of who

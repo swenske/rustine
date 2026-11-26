@@ -413,6 +413,115 @@ async fn an_account_is_linked_by_who_owns_it_and_asked_for_it() {
 }
 
 #[tokio::test]
+async fn an_account_is_linked_from_the_website_as_from_the_game() {
+    let (fake, url) = Fake::start().await;
+    let server = linked_server(&url);
+    let admin = server.admin().await;
+    server.player(&admin, "lea").await;
+
+    // The account's page, logged in: its session is a cookie.
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/web/login",
+            &[("origin", SITE)],
+            Some(json!({ "username": "lea", "password": PASSWORD })),
+        )
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let cookie = answer
+        .header("set-cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let ours = [("cookie", cookie.as_str()), ("origin", SITE)];
+    let connections = |answer: crate::testutil::Answer| {
+        assert_eq!(answer.status, StatusCode::OK);
+        serde_json::from_slice::<Connections>(&answer.body).unwrap()
+    };
+
+    // Only this site's own pages start a linking with it; the page the
+    // member comes back to is in the language of the one they left.
+    let elsewhere = [
+        ("cookie", cookie.as_str()),
+        ("origin", "https://evil.example"),
+    ];
+    for not_ours in [&[("cookie", cookie.as_str())][..], &elsewhere[..]] {
+        let answer = server
+            .request("POST", "/api/v1/connections/strava/link", not_ours, None)
+            .await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    }
+    let german = [ours[0], ours[1], ("accept-language", "de")];
+    let answer = server
+        .request("POST", "/api/v1/connections/strava/link", &german, None)
+        .await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let start = serde_json::from_slice::<LinkStart>(&answer.body)
+        .unwrap()
+        .url;
+    assert!(start.starts_with(&format!("{url}/oauth/authorize?client_id=1234&")));
+    assert!(start.contains("&redirect_uri=https%3A%2F%2Frustine.example.org%2Fde%2Fstrava&"));
+    let state = start.split("&state=").nth(1).unwrap().to_string();
+
+    // The page Strava sends back to names the account, and links it once
+    // its reader agrees, as for a linking a game started.
+    let body = json!({ "state": state });
+    let (status, whose) = server
+        .call("POST", "/connections/strava/pending", None, Some(body))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<PendingLink>(whose).username, "lea");
+    let (status, _) = server
+        .link_answer(&state, "good", "read,activity:write")
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The account's page says whose account at Strava, and nothing of
+    // what Strava gave.
+    let answer = server
+        .request("GET", "/api/v1/connections", &ours[..1], None)
+        .await;
+    let raw = String::from_utf8(answer.body.clone()).unwrap();
+    assert!(
+        !raw.contains("access-") && !raw.contains("refresh-"),
+        "{raw}"
+    );
+    let link = connections(answer).strava.unwrap();
+    assert_eq!(link.athlete, "Léa D.");
+    assert!(link.auto && !link.broken);
+
+    // What goes there is the member's to say, from the page too.
+    let answer = server
+        .request(
+            "PUT",
+            "/api/v1/connections",
+            &ours,
+            Some(json!({ "strava_auto": false, "export_position": false })),
+        )
+        .await;
+    let said = connections(answer);
+    assert!(!said.strava.unwrap().auto && !said.export_position);
+
+    // Taken back from the page: gone from here, and Strava told so; not
+    // by another site's page.
+    let answer = server
+        .request("DELETE", "/api/v1/connections/strava", &elsewhere, None)
+        .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let answer = server
+        .request("DELETE", "/api/v1/connections/strava", &ours, None)
+        .await;
+    assert_eq!(answer.status, StatusCode::NO_CONTENT);
+    assert!(fake.revoked().contains(&"refresh-1".to_string()));
+    let answer = server
+        .request("GET", "/api/v1/connections", &ours[..1], None)
+        .await;
+    assert_eq!(connections(answer).strava, None);
+}
+
+#[tokio::test]
 async fn rides_on_a_trainer_go_on_to_strava() {
     let (fake, url) = Fake::start().await;
     let server = linked_server(&url);

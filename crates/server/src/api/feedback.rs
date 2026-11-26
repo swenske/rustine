@@ -45,6 +45,9 @@ const OWN_LISTED: i64 = 100;
 /// when they are told of the answer.
 const QUOTED_CHARS: usize = 400;
 const RECALLED_CHARS: usize = 120;
+/// What a report sent from the website's pages (a service to link,
+/// proposed from the account's page) says in place of a game's version.
+const FROM_WEBSITE: &str = "web";
 
 fn invalid(what: &str) -> ApiError {
     ApiError::bad_request(ErrorCode::InvalidReport, what)
@@ -107,6 +110,12 @@ pub async fn send(
             state.limit("route_reports", &auth.user.username, ROUTE_HOURLY, 3600)?
         }
         _ => state.limit("feedback", &auth.user.username, HOURLY, 3600)?,
+    }
+    // What a page of the website sends is no game's: it says so where a
+    // game says its version, and nothing of a system.
+    if auth.by_cookie {
+        report.version = FROM_WEBSITE.to_string();
+        report.system.clear();
     }
     // What people typed, or their game said, goes in as text, bounded.
     report.text = written(&report.text, MAX_TEXT_CHARS).unwrap_or_default();

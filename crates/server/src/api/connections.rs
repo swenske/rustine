@@ -1,10 +1,11 @@
 //! Where a player's rides go on to (`rustine_net::connections`): linking
 //! an account with Strava, taking the link back, and what is sent.
 //!
-//! Linking starts in the game and ends on a page of this server's site,
-//! where Strava sends the player's browser back. What comes back says
-//! nothing of who started: a state, which only the game that asked was
-//! given, names the account, for a quarter of an hour and for one use.
+//! Linking starts in the game, or on the account's page of this server's
+//! site ("Connected services"), and ends on a page of that site, where
+//! Strava sends the player's browser back. What comes back says nothing
+//! of who started: a state, which only the game or the page that asked
+//! was given, names the account, for a quarter of an hour and for one use.
 //! The page shows that account and waits for a click before anything is
 //! linked: somebody led to that page by another's link sees whose
 //! account it is, and can leave.

@@ -53,6 +53,7 @@
         <a href="#mfa">{{account.mfa_heading}}</a>
         <a href="#password">{{account.menu_password}}</a>
         <a href="#email">{{account.menu_email}}</a>
+        <a href="#services">{{account.services_heading}}</a>
         <a href="#security">{{account.security_heading}}</a>
         <a href="#proposals">{{account.propose_heading}}</a>
         <a href="#reports">{{account.menu_reports}}</a>
@@ -190,6 +191,42 @@
               <p><button class="button quiet" type="submit">{{account.mfa_turn_off}}</button></p>
             </form>
           </div>
+        </section>
+
+        <section class="pane" id="services">
+          <h2>{{account.services_heading}}</h2>
+          <p>{{account.services_intro}}</p>
+          <h3>Strava</h3>
+          <p class="note" id="strava-none" hidden>{{account.strava_none}}</p>
+          <div id="strava-off" hidden>
+            <p>{{account.strava_off}}</p>
+            <p><button class="button" id="strava-link" type="button">{{account.strava_link}}</button></p>
+          </div>
+          <div id="strava-on" hidden>
+            <p class="note good" id="strava-linked"></p>
+            <div class="note" id="strava-broken" hidden>
+              <p>{{account.strava_broken}}</p>
+              <p><button class="button" id="strava-again" type="button">{{account.strava_again}}</button></p>
+            </div>
+            <label class="tick"><input id="strava-auto" type="checkbox"> {{account.strava_auto}}</label>
+            <label class="tick"><input id="export-position" type="checkbox"> {{account.export_position}}</label>
+            <p><button class="button quiet" id="strava-unlink" type="button">{{account.strava_unlink}}</button></p>
+          </div>
+          <p class="error" id="strava-error" hidden></p>
+          <form id="suggest" hidden>
+            <h3>{{account.suggest_heading}}</h3>
+            <p>{{account.suggest_intro}}</p>
+            <p class="note">{{account.suggest_garmin}}</p>
+            <label>{{account.suggest_service}}
+              <input name="service" maxlength="80" required>
+            </label>
+            <label>{{account.suggest_note}}
+              <textarea name="note" rows="3" maxlength="2000"></textarea>
+            </label>
+            <p class="error" hidden></p>
+            <p class="note good" hidden>{{account.suggested}}</p>
+            <p><button class="button quiet" type="submit">{{account.suggest}}</button></p>
+          </form>
         </section>
 
         <div class="pane" id="proposals" hidden>
