@@ -537,6 +537,7 @@ send = "{sign} senden"
 
 [update]
 title = "Aktualisierung"
+whats_new = "Was ist neu"
 offered = "Rustine {version} ist verfügbar."
 required = "Rustine {version} ist nötig, um weiterzumachen."
 needed_by_server = "Dieser Server verlangt Rustine {version} oder neuer."
@@ -556,7 +557,6 @@ available = "Rustine {version} ist verfügbar, zum Herunterladen auf der Website
 download_failed = "Der Download ist nicht durchgegangen."
 install_failed = "Die Installation ist nicht durchgegangen."
 restart_failed = "Das Spiel konnte nicht von selbst neu starten: Schließe es und starte es erneut."
-preview_notes = "Hier steht, was in der Version neu ist."
 
 [bar]
 training = "TRAINING"

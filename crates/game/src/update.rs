@@ -96,6 +96,11 @@ struct Manifest {
     /// reads when its own is not there.
     #[serde(default)]
     notes_i18n: BTreeMap<String, String>,
+    /// What is new at more length, by language: a line a thing, its
+    /// emoji first (`release-notes/mail/`, what the server's weekly mail
+    /// says too). A release made before 0.81 says none.
+    #[serde(default)]
+    news: BTreeMap<String, String>,
     /// Games older than this version do not go on without updating.
     #[serde(default)]
     min_version: Option<String>,
@@ -119,6 +124,9 @@ pub struct Offer {
     pub notes: String,
     /// The notes in other languages, by their code.
     pub notes_i18n: BTreeMap<String, String>,
+    /// What is new at more length, by language: a line a thing, its
+    /// emoji first; nothing from a release that does not say.
+    pub news: BTreeMap<String, String>,
     /// What to install it from, when the release has a file for this
     /// platform.
     pub asset: Option<Asset>,
@@ -133,6 +141,57 @@ impl Offer {
             .get(lang)
             .map_or(self.notes.as_str(), String::as_str)
             .trim()
+    }
+
+    /// What is new, a line a thing, in this language when the release
+    /// says it in it (French without it): what it says at length, each
+    /// line with its emoji, else its short notes, line by line.
+    pub fn news_in(&self, lang: &str) -> Vec<NewsLine> {
+        let said = |lang: &str| {
+            self.news
+                .get(lang)
+                .map(|news| news.trim())
+                .filter(|news| !news.is_empty())
+        };
+        said(lang)
+            .or_else(|| said("fr"))
+            .unwrap_or_else(|| self.notes_in(lang))
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(NewsLine::of)
+            .collect()
+    }
+}
+
+/// A thing a release brings: its emoji, when its line starts with one,
+/// and what it says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewsLine {
+    pub emoji: Option<String>,
+    pub words: String,
+}
+
+impl NewsLine {
+    /// A line of the notes: a first word without a letter nor a figure
+    /// is its emoji.
+    fn of(line: &str) -> Self {
+        match line.split_once(char::is_whitespace) {
+            Some((first, rest))
+                if !first.chars().any(char::is_alphanumeric)
+                    && first.chars().count() <= 8
+                    && !rest.trim().is_empty() =>
+            {
+                Self {
+                    emoji: Some(first.to_string()),
+                    words: rest.trim().to_string(),
+                }
+            }
+            _ => Self {
+                emoji: None,
+                words: line.to_string(),
+            },
+        }
     }
 }
 
@@ -206,6 +265,7 @@ fn offer_of(
         version,
         notes: manifest.notes,
         notes_i18n: manifest.notes_i18n,
+        news: manifest.news,
         asset,
         required,
     }))
@@ -733,8 +793,17 @@ pub fn preview(screen: &str) -> Option<Stage> {
     version.minor += 1;
     let offer = Offer {
         version,
-        notes: t("update.preview_notes").to_string(),
+        notes: String::new(),
         notes_i18n: BTreeMap::new(),
+        // What the release in the making says is new.
+        news: [
+            ("fr", include_str!("../../../release-notes/mail/fr.txt")),
+            ("en", include_str!("../../../release-notes/mail/en.txt")),
+            ("de", include_str!("../../../release-notes/mail/de.txt")),
+        ]
+        .into_iter()
+        .map(|(lang, news)| (lang.to_string(), news.to_string()))
+        .collect(),
         asset: Some(Asset {
             url: String::new(),
             size: 43_000_000,
@@ -803,6 +872,29 @@ mod tests {
         );
         assert_eq!(spoken.notes_in("de"), "Das Spiel aktualisiert sich selbst.");
         assert_eq!(spoken.notes_in("en"), "Le jeu se met à jour tout seul.");
+        // A release that says nothing at length: its notes, line by line.
+        assert_eq!(
+            spoken.news_in("de"),
+            [NewsLine {
+                emoji: None,
+                words: "Das Spiel aktualisiert sich selbst.".to_string()
+            }]
+        );
+        // One that does: a line a thing, its emoji apart; in French for
+        // a language it does not speak.
+        spoken.news.insert(
+            "fr".to_string(),
+            "🗺️ Un nouveau parcours.\n\n⚙️ Un réglage : le vent.\n🔧 Corrigé : 2 plantages.\n"
+                .to_string(),
+        );
+        let lines = spoken.news_in("de");
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].emoji.as_deref(), Some("🗺️"));
+        assert_eq!(lines[0].words, "Un nouveau parcours.");
+        assert_eq!(lines[2].emoji.as_deref(), Some("🔧"));
+        // A line that starts with a word, or a figure, has no emoji.
+        assert_eq!(NewsLine::of("3 parcours de plus.").emoji, None);
+        assert_eq!(NewsLine::of("— Rien d'autre.").emoji.as_deref(), Some("—"));
         let asset = offer.asset.unwrap();
         assert_eq!(asset.size, 13_067_535);
         assert!(asset.url.ends_with("/windows/rustine-setup-0.4.0.exe"));
@@ -909,6 +1001,7 @@ mod tests {
             version,
             notes: String::new(),
             notes_i18n: BTreeMap::new(),
+            news: BTreeMap::new(),
             asset: Some(Asset {
                 url: format!("{BASE}/windows/setup.exe"),
                 size: 1,

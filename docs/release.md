@@ -120,7 +120,10 @@ The server serves its `--download-dir` under `/download/`.
 
    The notes are what the game shows when it offers the update: in French first,
    then in English and in German. A game reads its own language, and the
-   French ones when its own is missing.
+   French ones when its own is missing. With `NEWS_DIR=release-notes/mail`
+   in the environment, the manifest also carries what is new at more
+   length (`news`: a line a thing, its emoji first, the weekly mail's
+   text): a game from 0.81 on shows that list, an older one the notes.
 
 3. Copy `latest.json.minisig`, then `latest.json`, to `<download dir>/`.
    The manifest goes last: it is what announces the release.
@@ -152,7 +155,8 @@ release.
 What the game tells players about the release is not the changelog: it is
 `release-notes/fr.txt`, `en.txt` and `de.txt`, three short lines at most
 in everyday words (what a player sees or can do, not how), which go into
-the manifest. The job refuses a release whose notes have not
+the manifest, with `release-notes/mail/` (the same at more length, which
+the game lists when it offers the update). The job refuses a release whose notes have not
 changed since the one before (`scripts/check-release-notes.sh`).
 
 **The tag's pipeline** builds the game for the instance (its installer and

@@ -82,7 +82,7 @@ linux-archive: client-linux notices
 # the installer will be served from, and the Linux game from beside it
 # (.../download/windows and .../download/linux).
 manifest: installer linux-archive
-	LINUX_ARCHIVE=$(LINUX_ARCHIVE) scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
+	LINUX_ARCHIVE=$(LINUX_ARCHIVE) NEWS_DIR=release-notes/mail scripts/make-manifest.sh $(VERSION) $(INSTALLER) $(BASE_URL) > $(DIST)/latest.json
 	@cat $(DIST)/latest.json
 
 icons:

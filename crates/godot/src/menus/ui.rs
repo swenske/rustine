@@ -753,6 +753,8 @@ pub struct Panel {
     pub body: Gd<VBoxContainer>,
     pub footer: Gd<HBoxContainer>,
     scroll: Gd<ScrollContainer>,
+    /// How wide it is.
+    width: f32,
     /// How high its body wanted to be when last placed: until it wants
     /// the same twice, its words have not been laid out at their width
     /// (a label that wraps is as high as a column of letters before), and
@@ -763,11 +765,16 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(title: &str, subtitle: &str) -> Self {
+        Self::wide(title, subtitle, PANEL_WIDTH)
+    }
+
+    /// A panel `width` wide: one that holds more to read than a form.
+    pub fn wide(title: &str, subtitle: &str, width: f32) -> Self {
         let mut root = CenterContainer::new_alloc();
         root.set_anchors_preset(LayoutPreset::FULL_RECT);
         root.set_mouse_filter(MouseFilter::IGNORE);
         let mut inside = column(6);
-        inside.set_custom_minimum_size(Vector2::new(PANEL_WIDTH, 0.0));
+        inside.set_custom_minimum_size(Vector2::new(width, 0.0));
         let mut name = strong("Rustine", 16, ACCENT);
         name.add_theme_constant_override("outline_size", 0);
         inside.add_child(&name);
@@ -780,7 +787,7 @@ impl Panel {
         let mut body = column(10);
         body.set_h_size_flags(SizeFlags::EXPAND_FILL);
         let mut scroll = scrolled(&body);
-        scroll.set_custom_minimum_size(Vector2::new(PANEL_WIDTH, 0.0));
+        scroll.set_custom_minimum_size(Vector2::new(width, 0.0));
         inside.add_child(&scroll);
         let mut footer = row();
         footer.add_theme_constant_override("separation", 14);
@@ -799,6 +806,7 @@ impl Panel {
             body,
             footer,
             scroll,
+            width,
             wanted: None,
             settled: false,
         }
@@ -810,7 +818,7 @@ impl Panel {
         let room = (size.y - 260.0).max(160.0);
         let wanted = self.body.get_combined_minimum_size().y;
         self.scroll
-            .set_custom_minimum_size(Vector2::new(PANEL_WIDTH, wanted.min(room)));
+            .set_custom_minimum_size(Vector2::new(self.width, wanted.min(room)));
         if !self.settled && self.wanted == Some(wanted) {
             self.settled = true;
             self.root.set_modulate(Color::WHITE);

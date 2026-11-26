@@ -13,6 +13,11 @@
 # games older than x.y.z do not go on without: they offer the update, and
 # "later" is not on offer. For the day an old game can no longer play.
 #
+# NEWS_DIR=DIR (release-notes/mail) adds what is new at more length, a
+# line a thing with its emoji, from DIR/fr.txt, en.txt and de.txt: what a
+# game from 0.81 on shows when it offers the update (an older one reads
+# the notes).
+#
 # LINUX_ARCHIVE=FILE adds the Linux game (make linux-archive), served
 # from beside the installer's directory (.../download/linux). Games on
 # Linux tell their players it is out; they do not install it themselves.
@@ -27,6 +32,7 @@ linux=${LINUX_ARCHIVE:-}
 published=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 VERSION=$version INSTALLER=$installer LINUX=$linux BASE=${base%/} NOTES=$notes \
 NOTES_EN=$notes_en NOTES_DE=$notes_de MIN_VERSION=${RUSTINE_MIN_VERSION:-} \
+NEWS_DIR=${NEWS_DIR:-} \
 PUBLISHED=$published python3 - <<'PY'
 import hashlib, json, os
 e = os.environ
@@ -41,6 +47,17 @@ def asset(path, base):
         "sha256": hashlib.sha256(data).hexdigest(),
     }
 
+def news():
+    said = {}
+    for lang in ("fr", "en", "de"):
+        path = os.path.join(e["NEWS_DIR"], f"{lang}.txt")
+        if e["NEWS_DIR"] and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                text = f.read().strip()
+            if text:
+                said[lang] = text
+    return {"news": said} if said else {}
+
 assets = {"windows-x86_64": asset(e["INSTALLER"], e["BASE"])}
 if e["LINUX"]:
     assets["linux-x86_64"] = asset(e["LINUX"], e["BASE"].rsplit("/", 1)[0] + "/linux")
@@ -53,6 +70,7 @@ print(json.dumps({
     "notes": e["NOTES"],
     "notes_i18n": {lang: text for lang, text in
                    (("fr", e["NOTES"]), ("en", e["NOTES_EN"]), ("de", e["NOTES_DE"])) if text},
+    **news(),
     "assets": assets,
 }, indent=2, ensure_ascii=False))
 PY

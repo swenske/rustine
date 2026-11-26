@@ -272,7 +272,7 @@ manifest:
   script:
     - version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
     - |
-      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" \
+      LINUX_ARCHIVE="dist/rustine-linux-x86_64-$version.tar.gz" NEWS_DIR=release-notes/mail \
       scripts/make-manifest.sh "$version" "dist/rustine-setup-$version.exe" \
         "$INSTANCE_URL/download/windows" \
         "$(cat release-notes/fr.txt)" "$(cat release-notes/en.txt)" "$(cat release-notes/de.txt)" \
