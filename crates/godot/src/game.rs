@@ -2159,7 +2159,7 @@ impl RustineGame {
             Pressed::Ride => false,
             Pressed::Menu => true,
             Pressed::Took(Item::View(view)) => {
-                Change::Hud(HudChange::Camera(view)).apply(&mut self.config);
+                let _ = Change::Hud(HudChange::Camera(view)).apply(&mut self.config);
                 let _ = self.config.save();
                 if let Some(hud) = &mut self.hud {
                     hud.took(view);
@@ -3289,7 +3289,10 @@ impl RustineGame {
                 }
             }
             Action::Change(change) => {
-                change.apply(&mut self.config);
+                let taken = change.apply(&mut self.config);
+                if matches!(change, Change::Hud(_)) {
+                    self.menus.settings.hud.no_room = !taken;
+                }
                 let _ = self.config.save();
                 // Another screen: the window goes there, then is made
                 // again for it.

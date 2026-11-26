@@ -564,6 +564,55 @@ impl Layout {
             .collect()
     }
 
+    /// Whether `element`, put at `x`, `y`, covers none of the others shown.
+    fn free(&self, element: Element, x: f32, y: f32) -> bool {
+        let there = Frame {
+            x,
+            y,
+            ..self.frame(element)
+        };
+        !self.others(element).iter().any(|o| there.overlaps(o))
+    }
+
+    /// The place nearest to `x`, `y` where `element` covers no other
+    /// element shown, inside the screen: there if it is free, else just
+    /// beside one of the others (a gap from it where there is room, else
+    /// against it); none where the screen has no room left for it.
+    pub fn clear_of(&self, element: Element, x: f32, y: f32) -> Option<(f32, f32)> {
+        let frame = self.frame(element);
+        let (max_x, max_y) = ((WIDTH - frame.w).max(0.0), (HEIGHT - frame.h).max(0.0));
+        let (x, y) = (x.clamp(0.0, max_x).round(), y.clamp(0.0, max_y).round());
+        let others = self.others(element);
+        let free = |x: f32, y: f32| {
+            let there = Frame { x, y, ..frame };
+            !others.iter().any(|o| there.overlaps(o))
+        };
+        if free(x, y) {
+            return Some((x, y));
+        }
+        for gap in [GAP, 0.0] {
+            let (mut across, mut along) = (vec![x], vec![y]);
+            for o in &others {
+                across.extend([o.x - gap - frame.w, o.x + o.w + gap]);
+                along.extend([o.y - gap - frame.h, o.y + o.h + gap]);
+            }
+            let mut nearest: Option<(f32, f32, f32)> = None;
+            for to_x in across.iter().filter(|to| (0.0..=max_x).contains(*to)) {
+                for to_y in along.iter().filter(|to| (0.0..=max_y).contains(*to)) {
+                    let (to_x, to_y) = (to_x.round(), to_y.round());
+                    let far = (to_x - x).hypot(to_y - y);
+                    if free(to_x, to_y) && nearest.is_none_or(|(_, _, least)| far < least) {
+                        nearest = Some((to_x, to_y, far));
+                    }
+                }
+            }
+            if let Some((to_x, to_y, _)) = nearest {
+                return Some((to_x, to_y));
+            }
+        }
+        None
+    }
+
     /// The lines an element `w` × `h` sticks to, across and along: where
     /// its corner goes, and the line shown.
     fn magnets(&self, element: Element, w: f32, h: f32) -> (Vec<Magnet>, Vec<Magnet>) {
@@ -598,7 +647,8 @@ impl Layout {
 
     /// Where `element` goes when moved to `x`, `y`: stuck to the nearest
     /// line within [`MAGNET`] on each axis where `magnets`, inside the
-    /// screen.
+    /// screen, and never on another element: beside it, the nearest place
+    /// that is free (where there is none, it stays where it was).
     pub fn snap(&self, element: Element, x: f32, y: f32, magnets: bool) -> Snapped {
         let frame = self.frame(element);
         let (across, along) = self.magnets(element, frame.w, frame.h);
@@ -626,12 +676,23 @@ impl Layout {
         }
         snapped.x = snapped.x.clamp(0.0, (WIDTH - frame.w).max(0.0)).round();
         snapped.y = snapped.y.clamp(0.0, (HEIGHT - frame.h).max(0.0)).round();
+        if !self.free(element, snapped.x, snapped.y) {
+            let (x, y) = self
+                .clear_of(element, snapped.x, snapped.y)
+                .unwrap_or((frame.x, frame.y));
+            snapped = Snapped {
+                x,
+                y,
+                guides: Vec::new(),
+            };
+        }
         snapped
     }
 
     /// Where a push of the pad takes `element`: to the next line it
-    /// sticks to that way where it covers nothing, else [`PUSH`] further;
-    /// inside the screen.
+    /// sticks to that way where it covers nothing, else [`PUSH`] further,
+    /// or over what stands in the way to the next free line beyond it;
+    /// inside the screen, and where it is when nothing that way is free.
     pub fn pushed(&self, element: Element, push: Push) -> (f32, f32) {
         let frame = self.frame(element);
         let (across, along) = self.magnets(element, frame.w, frame.h);
@@ -641,9 +702,21 @@ impl Layout {
             !others.iter().any(|o| there.overlaps(o))
         };
         let next = |lines: &[(f32, f32)], at: f32, forward: bool, level: bool| {
+            let most = if level {
+                (HEIGHT - frame.h).max(0.0)
+            } else {
+                (WIDTH - frame.w).max(0.0)
+            };
+            let is_free = |to: f32| {
+                if level {
+                    free(frame.x, to)
+                } else {
+                    free(to, frame.y)
+                }
+            };
             let beyond = lines
                 .iter()
-                .map(|(to, _)| *to)
+                .map(|(to, _)| to.round())
                 .filter(|to| {
                     if forward {
                         *to > at + 0.5
@@ -651,23 +724,21 @@ impl Layout {
                         *to < at - 0.5
                     }
                 })
-                .filter(|to| {
-                    if level {
-                        free(frame.x, *to)
-                    } else {
-                        free(*to, frame.y)
-                    }
-                });
+                .filter(|to| (0.0..=most).contains(to) && is_free(*to));
             let nearest = if forward {
                 beyond.fold(f32::MAX, f32::min)
             } else {
                 beyond.fold(f32::MIN, f32::max)
             };
-            let step = if forward { at + PUSH } else { at - PUSH };
+            let step = (if forward { at + PUSH } else { at - PUSH }).clamp(0.0, most);
             if (nearest - at).abs() < PUSH * 4.0 {
                 nearest
-            } else {
+            } else if is_free(step) {
                 step
+            } else if nearest.abs() < f32::MAX {
+                nearest
+            } else {
+                at
             }
         };
         let (x, y) = match push {
@@ -692,8 +763,18 @@ impl Layout {
 
     /// Changes something of an element that may change its size: what
     /// stood by the screen's right side, its middle or its bottom keeps
-    /// to it.
-    pub fn change(&mut self, element: Element, change: impl FnOnce(&mut Self)) {
+    /// to it. No element ends up on another: one shown again where
+    /// another came to stand goes to the nearest free place, and one that
+    /// grew pushes those it would cover to theirs; where the screen has
+    /// no such place, nothing changes and the answer is no. One that
+    /// covered another already (a layout of an older game) is left to the
+    /// player.
+    pub fn change(&mut self, element: Element, change: impl FnOnce(&mut Self)) -> bool {
+        let was = self.clone();
+        let covering = {
+            let place = self.place(element);
+            place.on && !self.free(element, place.x, place.y)
+        };
         let before = self.frame(element);
         change(self);
         let after = self.frame(element);
@@ -714,6 +795,42 @@ impl Layout {
         place.x = place.x.clamp(0.0, (WIDTH - after.w).max(0.0));
         place.y = place.y.clamp(0.0, (HEIGHT - after.h).max(0.0));
         self.preset = None;
+        let (on, x, y) = {
+            let place = self.place(element);
+            (place.on, place.x, place.y)
+        };
+        if !on || covering || self.free(element, x, y) {
+            return true;
+        }
+        // Shown again: it finds its place. Grown: the others make room.
+        let moved: Vec<Element> = if was.place(element).on {
+            let grown = self.frame(element);
+            Element::ALL
+                .into_iter()
+                .filter(|other| *other != element && self.place(*other).on)
+                .filter(|other| grown.overlaps(&self.frame(*other)))
+                .collect()
+        } else {
+            vec![element]
+        };
+        for one in moved {
+            let (x, y) = {
+                let place = self.place(one);
+                (place.x, place.y)
+            };
+            match self.clear_of(one, x, y) {
+                Some((x, y)) => {
+                    let place = self.place_mut(one);
+                    place.x = x;
+                    place.y = y;
+                }
+                None => {
+                    *self = was;
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// The elements shown that cover each other, two by two.
@@ -801,15 +918,15 @@ mod tests {
         let layout = Layout::preset(Preset::A);
         let map = layout.frame(Element::Map);
         // Near the right side: against its margin.
-        let s = layout.snap(Element::Map, WIDTH - map.w - 10.0, 300.0, true);
+        let s = layout.snap(Element::Map, WIDTH - map.w - 10.0, 30.0, true);
         assert_eq!(s.x, WIDTH - MARGIN_X - map.w);
         assert!(s.guides.contains(&Guide::Upright(WIDTH - MARGIN_X)));
         // Near the middle: on it.
-        let s = layout.snap(Element::Map, (WIDTH - map.w) / 2.0 + 12.0, 600.0, true);
+        let s = layout.snap(Element::Map, (WIDTH - map.w) / 2.0 + 12.0, 400.0, true);
         assert_eq!(s.x, ((WIDTH - map.w) / 2.0).round());
         // Under the profile, a gap from it.
         let profile = layout.frame(Element::Profile);
-        let s = layout.snap(Element::Map, 1520.0, profile.y + profile.h + 20.0, true);
+        let s = layout.snap(Element::Menu, 1520.0, profile.y + profile.h + 20.0, true);
         assert_eq!(s.y, profile.y + profile.h + GAP);
         assert_eq!(s.x, profile.x);
         // Without the magnets, where it was let go, inside the screen.
@@ -829,10 +946,10 @@ mod tests {
         // Up: the next lines that way are far: a push's length too.
         let (_, up) = layout.pushed(Element::Menu, Push::Up);
         assert_eq!(up, menu.y - PUSH);
-        // Down: every line there would put it on the histogram: a push's
-        // length, which may cover it (the page says so).
+        // Down: every line there would put it on the histogram, and so
+        // would a push's length: it stays where it is.
         let (_, y) = layout.pushed(Element::Menu, Push::Down);
-        assert_eq!(y, menu.y + PUSH);
+        assert_eq!(y, menu.y);
         // Moved next to the map, a push right sticks it against it.
         let mut near = layout.clone();
         near.put(Element::Menu, 1200.0, 600.0);
@@ -850,10 +967,13 @@ mod tests {
         let zones = layout.frame(Element::Zones);
         assert_eq!(zones.w, 360.0);
         assert_eq!(zones.x + zones.w / 2.0, WIDTH / 2.0);
-        // The map larger: still against the right side.
-        layout.change(Element::Map, |l| l.map.size = Size::Large);
+        // The map larger: still against the right side, and the profile
+        // under it makes room.
+        assert!(layout.change(Element::Map, |l| l.map.size = Size::Large));
         let map = layout.frame(Element::Map);
         assert_eq!(map.x + map.w, WIDTH - MARGIN_X);
+        assert!(layout.frame(Element::Profile).y >= map.y + map.h);
+        assert_eq!(layout.overlaps(), []);
         // The histogram in the middle only: still at the bottom, centred.
         layout.change(Element::Histogram, |l| l.histogram_wide = false);
         let h = layout.frame(Element::Histogram);
@@ -861,6 +981,77 @@ mod tests {
         assert_eq!(h.x + h.w / 2.0, WIDTH / 2.0);
         assert_eq!(layout.preset, None);
         assert!(!layout.is(Preset::A));
+    }
+
+    #[test]
+    fn nothing_is_put_or_grows_on_another_element() {
+        let mut layout = Layout::preset(Preset::A);
+        let riders = layout.frame(Element::Riders);
+        let map = layout.frame(Element::Map);
+        // The reminder, small, let go on the riders' list near its right
+        // side: just beside it, a gap from it.
+        let s = layout.snap(Element::Menu, riders.x + riders.w - 30.0, 400.0, false);
+        assert_eq!((s.x, s.y), (riders.x + riders.w + GAP, 400.0));
+        // Dragged onto the riders' list: off it, as near as can be to
+        // where it was let go.
+        let s = layout.snap(Element::Map, riders.x + 40.0, riders.y + 30.0, false);
+        let there = Frame {
+            x: s.x,
+            y: s.y,
+            ..map
+        };
+        assert!(!there.overlaps(&riders));
+        layout.put(Element::Map, s.x, s.y);
+        assert_eq!(layout.overlaps(), []);
+
+        // Every place of the screen asked for ends on nothing.
+        for x in (0..1920).step_by(96) {
+            for y in (0..1080).step_by(90) {
+                let mut moved = layout.clone();
+                let (x, y) = moved
+                    .clear_of(Element::Menu, x as f32, y as f32)
+                    .expect("the reminder is small: there is room");
+                moved.put(Element::Menu, x, y);
+                assert_eq!(moved.overlaps(), [], "at {x}, {y}");
+            }
+        }
+        // The pad never pushes one onto another either.
+        let mut pushed = Layout::preset(Preset::A);
+        for push in [Push::Down, Push::Left, Push::Up, Push::Right]
+            .into_iter()
+            .cycle()
+            .take(60)
+        {
+            let (x, y) = pushed.pushed(Element::Menu, push);
+            pushed.put(Element::Menu, x, y);
+            assert_eq!(pushed.overlaps(), [], "after {push:?}");
+        }
+        // Grown where the others cannot make room: refused, nothing moved.
+        let mut grown = Layout::preset(Preset::A);
+        let took = grown.change(Element::Riders, |l| l.riders.size = Size::Large);
+        assert_eq!(grown.overlaps(), []);
+        assert_eq!(took, grown.riders.size == Size::Large);
+        // Shown again where another came to stand: beside it.
+        let mut shown = Layout::preset(Preset::A);
+        assert!(shown.change(Element::Map, |l| l.map.on = false));
+        let (x, y) = (map.x + 10.0, map.y + 10.0);
+        shown.put(Element::Menu, x, y);
+        assert!(shown.change(Element::Map, |l| l.map.on = true));
+        assert_eq!(shown.overlaps(), []);
+        // No room anywhere: nothing changes, and it is said.
+        let mut full = Layout::preset(Preset::A);
+        full.put(Element::Histogram, 0.0, 300.0);
+        full.histogram.on = false;
+        let before = full.clone();
+        let took = full.change(Element::Histogram, |l| {
+            l.histogram.on = true;
+            l.histogram.size = Size::Large;
+            l.histogram_wide = true;
+        });
+        assert_eq!(took, full.overlaps().is_empty());
+        if !took {
+            assert_eq!(full, before);
+        }
     }
 
     #[test]

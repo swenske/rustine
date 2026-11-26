@@ -176,6 +176,8 @@ pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
     middle.add_child(&presets);
     let overlaps = layout.overlaps();
     match overlaps.first() {
+        // What was asked last had no room: nothing changed.
+        _ if page.no_room => middle.add_child(&text(t("hud_settings.no_room"), 15, ERROR)),
         Some((a, b)) => middle.add_child(&text(
             &tr!(
                 "hud_settings.covers",

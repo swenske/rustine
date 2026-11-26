@@ -54,12 +54,14 @@ pub enum Tab {
 }
 
 /// The HUD's page: the element chosen, whether elements stick to what is
-/// near, and whether the Ride's pad is placing the element.
+/// near, whether the Ride's pad is placing the element, and whether the
+/// last change was refused for want of room on the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HudPage {
     pub element: Element,
     pub magnets: bool,
     pub placing: bool,
+    pub no_room: bool,
 }
 
 impl Default for HudPage {
@@ -68,6 +70,7 @@ impl Default for HudPage {
             element: Element::Figures,
             magnets: true,
             placing: false,
+            no_room: false,
         }
     }
 }
@@ -267,20 +270,28 @@ pub enum HudChange {
 }
 
 impl HudChange {
-    pub fn apply(self, config: &mut Config) {
+    /// Changes the HUD; no where the screen has no room left for what is
+    /// asked (an element never covers another), and nothing changed then.
+    pub fn apply(self, config: &mut Config) -> bool {
         let hud = &mut config.hud;
         match self {
             Self::Show(element, on) => hud.change(element, |l| l.place_mut(element).on = on),
-            Self::Look(element, look) => {
-                hud.change(element, |l| l.place_mut(element).look = look);
-            }
-            Self::Size(element, size) => {
-                hud.change(element, |l| l.place_mut(element).size = size);
-            }
-            Self::Put(element, x, y) => hud.put(element, x, y),
+            Self::Look(element, look) => hud.change(element, |l| l.place_mut(element).look = look),
+            Self::Size(element, size) => hud.change(element, |l| l.place_mut(element).size = size),
+            Self::Put(element, x, y) => match hud.clear_of(element, x, y) {
+                Some((x, y)) => {
+                    hud.put(element, x, y);
+                    true
+                }
+                None => false,
+            },
             Self::Push(element, push) => {
                 let (x, y) = hud.pushed(element, push);
-                hud.put(element, x, y);
+                let place = hud.place(element);
+                if (place.x, place.y) != (x, y) {
+                    hud.put(element, x, y);
+                }
+                true
             }
             Self::Figure(figure, on) => hud.change(Element::Figures, |l| {
                 l.shown.retain(|f| *f != figure);
@@ -292,21 +303,33 @@ impl HudChange {
             Self::Ahead(n) => hud.change(Element::Riders, |l| l.ahead = n.clamp(1, 5)),
             Self::Behind(n) => hud.change(Element::Riders, |l| l.behind = n.clamp(1, 5)),
             Self::Stops(on) => hud.change(Element::Map, |l| l.stops = on),
-            Self::Minutes(minutes) => hud.minutes = minutes.clamp(1, 5),
+            Self::Minutes(minutes) => {
+                hud.minutes = minutes.clamp(1, 5);
+                true
+            }
             Self::Wide(on) => hud.change(Element::Histogram, |l| l.histogram_wide = on),
             Self::Preset(preset) => {
                 *hud = crate::hud_layout::Layout {
                     camera: hud.camera,
                     ..crate::hud_layout::Layout::preset(preset)
                 };
+                true
             }
-            Self::Camera(view) => hud.camera = view,
+            Self::Camera(view) => {
+                hud.camera = view;
+                true
+            }
         }
     }
 }
 
 impl Change {
-    pub fn apply(self, config: &mut Config) {
+    /// Changes a setting; no only where the HUD had no room for what was
+    /// asked ([`HudChange::apply`]).
+    pub fn apply(self, config: &mut Config) -> bool {
+        if let Self::Hud(change) = self {
+            return change.apply(config);
+        }
         let video = &mut config.video;
         match self {
             Self::Fullscreen(on) => video.fullscreen = on,
