@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.79.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.78.0...v0.79.0) (2026-11-26)
+
+### Features
+
+* the rain and the snow fall where they are, stop under what is over them, and the rain splashes ([2a49f8e](https://gitlab.sw-servers.net/swenske/rustine/commit/2a49f8ead45b5a29b5d14e51cb936b8f88f62157)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+* the road gets wet in the rain: darker, shining, with puddles ([b40c74a](https://gitlab.sw-servers.net/swenske/rustine/commit/b40c74a00ff45673c273c9684ce6986c40e50559)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+* the sky is painted for every pixel, and the water reflects its colours ([44a6fc8](https://gitlab.sw-servers.net/swenske/rustine/commit/44a6fc89a8981bb153b19b42fe8308427c7c8faa)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+* the trees, the flowers and the ferns sway in the wind ([562637a](https://gitlab.sw-servers.net/swenske/rustine/commit/562637a9eb59736d4819ec0ae90f06cb338166b9)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+* the water mirrors its banks, the bridges and the boats ([3e8e9aa](https://gitlab.sw-servers.net/swenske/rustine/commit/3e8e9aa774a119cc06bb190177688553d49f421d)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+* trunks bend in the wind, rain and snow keep up with the rider, the sun has its disc ([e16b39d](https://gitlab.sw-servers.net/swenske/rustine/commit/e16b39d8e5a95f2ff97756155c670260fdc78ba5))
+
+### Bug Fixes
+
+* a game started on a chosen graphics card ends without Godot's complaints ([cfc9345](https://gitlab.sw-servers.net/swenske/rustine/commit/cfc9345a6a2fbeb9c47dd9b664320cb13ca35e4d))
+* the technical details say a frame's real time, and measuring them no longer costs a frame ([0970422](https://gitlab.sw-servers.net/swenske/rustine/commit/09704226d0326c5ccd0d70ebc8390c1f722626fa)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+
+### Performance Improvements
+
+* the HUD tells Godot only what has changed ([65fb0af](https://gitlab.sw-servers.net/swenske/rustine/commit/65fb0afe09c571cd47bcd760a862ccbc1c080e31)), closes [#6](https://gitlab.sw-servers.net/swenske/rustine/issues/6)
+
 ## [0.78.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.77.0...v0.78.0) (2026-11-26)
 
 ### Features
