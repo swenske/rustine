@@ -167,7 +167,8 @@ commits:
     - npx commitlint --from "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to HEAD --verbose
 
 # The installer and the game that updates itself, under Wine, where one of
-# them changed.
+# them changed, or what decides how the game starts (what it draws with,
+# on which graphics card).
 .under-wine:
   extends: .cargo
   stage: check
@@ -180,7 +181,11 @@ commits:
         - installer/**/*
         - crates/game/src/update.rs
         - godot/export_presets.cfg
+        - godot/project.godot
         - godot/rustine.gdextension
+        - crates/game/src/gpu.rs
+        - crates/godot/src/gpus.rs
+        - crates/godot/src/start.rs
         - scripts/game.sh
         - scripts/make-manifest.sh
         - scripts/test-self-update.sh

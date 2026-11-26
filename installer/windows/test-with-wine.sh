@@ -91,6 +91,8 @@ until [ -s "$logs/rustine.log" ]; do
     sleep 1
 done
 echo "game started again: $(head -c 120 "$logs/rustine.log" | head -n 1)"
+# What it draws with, as it says: Wine has its say in that.
+grep -m 1 -o 'graphics: .*' "$logs/rustine.log" || true
 wineserver -k 2>/dev/null || true
 
 step "update over a game that stays open"

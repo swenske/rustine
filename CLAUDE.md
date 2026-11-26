@@ -1820,8 +1820,15 @@ triangles): how two builds, or two graphics cards, are compared
 (`--still-life` leaves out all that lives and drives, to tell what it
 costs, `--no-shadows` the shadows; `--measure FILE` adds that to a file, a line a run with the
 graphics card, the picture and the options, as the log keeps only the
-last two runs; Godot's own `--gpu-index N` draws a run on another card
-without touching the settings). It runs on
+last two runs, and the line then also says how the run began: how long
+the game took to be there and its route to be ready, and of all its
+frames since, the longest and those of more than 50 ms, with the pipelines
+compiled, which is what tells a first start from the next and one
+rendering driver from another; Godot's own `--gpu-index N` and
+`--rendering-driver vulkan|d3d12` draw a run on another card or with
+another driver without touching the settings, and on Windows
+`scripts/measure-drivers.ps1` runs them all, cold, Godot's caches for the
+game emptied, then warm). It runs on
 Mesa's software renderer (lavapipe) under Xvfb, slowly. A picture does
 not show what flickers: `--screenshots 8` saves eight frames in a row,
 and with the rider still (`--demo-power=-100`) what differs between

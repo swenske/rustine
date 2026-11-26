@@ -11,7 +11,13 @@
 //! long a frame takes the processor and the graphics card and what it
 //! draws, which is how two builds, or two graphics cards, are compared;
 //! `--measure <file>` adds it to a file, a line a run, each with what
-//! it was measured on ([`Shots::about`]).
+//! it was measured on ([`Shots::about`]). The same line says how the run
+//! began ([`Run`]): how long the game took to be there and its route to
+//! be ready, and, of all the frames since, the longest and those long
+//! enough to be felt. A graphics card makes ready what it draws the first
+//! time it draws it, which the mean of the last frames never shows; it is
+//! what tells a first start from the next ones, and one way of drawing
+//! from another.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,6 +49,48 @@ pub struct Shots {
     /// (the graphics card, the picture, the options).
     measure: Option<PathBuf>,
     about: String,
+    /// How the run began, and all its frames since.
+    run: Run,
+}
+
+/// A frame this long is felt, milliseconds: twenty frames a second.
+const FELT_MS: f64 = 50.0;
+
+/// How a run began and went on, before its capture: how long the game
+/// took to be there (seconds from its start to its first frame) and its
+/// route to be ready; and all the frames drawn since, but while a route
+/// was getting ready: how many, the longest, how many are felt, and the
+/// pipelines the graphics card was given since the start.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Run {
+    began_s: Option<f32>,
+    ready_s: f32,
+    frames: u32,
+    longest_ms: f64,
+    felt: u32,
+    pipelines: u64,
+}
+
+impl Run {
+    fn add(&mut self, frame: &Frames) {
+        self.frames += 1;
+        self.longest_ms = self.longest_ms.max(frame.frame_ms);
+        if frame.frame_ms > FELT_MS {
+            self.felt += 1;
+        }
+        self.pipelines = self.pipelines.max(frame.pipelines);
+    }
+
+    /// What it says: nothing where the game never said when it began.
+    fn said(&self) -> Option<String> {
+        let began = self.began_s?;
+        Some(format!(
+            "the game was there in {began:.1} s and its route in {:.1} s more; of the {} \
+             frames since, the longest {:.0} ms and {} over {FELT_MS:.0} ms; {} pipelines \
+             compiled",
+            self.ready_s, self.frames, self.longest_ms, self.felt, self.pipelines,
+        ))
+    }
 }
 
 /// What the frames counted before a capture took, added up: its log says
@@ -134,7 +182,14 @@ impl Shots {
             tally: Tally::default(),
             measure: args.measure.clone(),
             about: String::new(),
+            run: Run::default(),
         })
+    }
+
+    /// The game is there: its first frame comes `seconds` after it
+    /// started. Said once.
+    pub fn began(&mut self, seconds: f32) {
+        self.run.began_s.get_or_insert(seconds);
     }
 
     /// What the frames are measured on, for `--measure`'s line: the
@@ -149,11 +204,21 @@ impl Shots {
         self.requested == 0 && now >= self.at / 2.0
     }
 
-    /// What the frame at `now` took, asked only of a frame that is
-    /// counted: before [`Shots::due`], every frame.
-    pub fn measured(&mut self, now: f32, frame: impl FnOnce() -> Frames) {
+    /// What the frame at `now` took, asked of every frame until one is
+    /// captured: before [`Shots::due`]. `loading` (so many seconds so
+    /// far): a route is getting ready, which is no frame of the run's.
+    pub fn measured(&mut self, now: f32, loading: Option<f32>, frame: impl FnOnce() -> Frames) {
+        if self.requested > 0 {
+            return;
+        }
+        if let Some(seconds) = loading {
+            self.run.ready_s = seconds;
+            return;
+        }
+        let frame = frame();
+        self.run.add(&frame);
         if self.counted(now) {
-            self.tally.add(&frame());
+            self.tally.add(&frame);
         }
     }
 
@@ -180,12 +245,17 @@ impl Shots {
             if let Some(said) = &said {
                 info!("{said}");
             }
+            let run = self.run.said();
+            if let Some(run) = &run {
+                info!("{run}");
+            }
             if let Some(file) = &self.measure {
                 let line = format!(
-                    "{}; {:.1} frames a second; {}\n",
+                    "{}; {:.1} frames a second; {}{}\n",
                     self.about,
                     self.frames as f32 / seconds,
                     said.as_deref().unwrap_or("nothing measured"),
+                    run.map(|run| format!("; {run}")).unwrap_or_default(),
                 );
                 if let Err(why) = add_line(file, &line) {
                     warn!("cannot add to {}: {why}", file.display());
@@ -311,12 +381,19 @@ mod tests {
             ]);
             let mut shots = Shots::of(&args).expect("a capture is asked for");
             shots.about(format!("{card}, 1600x900"));
-            shots.measured(5.0, || Frames {
+            // The second run says when it began, and waited for a route.
+            if card == "another" {
+                shots.began(2.4);
+                shots.began(9.9);
+                shots.measured(0.0, Some(6.5), Frames::default);
+            }
+            shots.measured(5.0, None, || Frames {
                 frame_ms: 8.0,
                 own_ms: 5.0,
                 render_ms: 1.0,
                 draw_calls: 10,
                 primitives: 3000,
+                pipelines: 41,
                 ..Frames::default()
             });
             assert!(shots.due(5.0).is_none());
@@ -333,7 +410,39 @@ mod tests {
              picture ready and 1.00 ms to tell the graphics card what to draw; 10 draw calls, \
              3 k triangles"
         );
+        // The same, and how the run began: said once, the route's wait
+        // no frame of it.
         assert!(lines[1].starts_with("another, 1600x900; "), "{kept}");
+        assert!(
+            lines[1].ends_with(
+                "3 k triangles; the game was there in 2.4 s and its route in 6.5 s more; of \
+                 the 1 frames since, the longest 8 ms and 0 over 50 ms; 41 pipelines compiled"
+            ),
+            "{kept}"
+        );
+    }
+
+    #[test]
+    fn a_run_says_its_longest_frame_and_those_that_are_felt() {
+        let mut run = Run::default();
+        // Nothing said of a run that never said when it began.
+        assert_eq!(run.said(), None);
+        run.began_s = Some(3.25);
+        run.ready_s = 12.0;
+        for (frame_ms, pipelines) in [(4.0, 10), (180.0, 60), (4.0, 60), (51.0, 61), (50.0, 61)] {
+            run.add(&Frames {
+                frame_ms,
+                pipelines,
+                ..Frames::default()
+            });
+        }
+        assert_eq!(
+            run.said().as_deref(),
+            Some(
+                "the game was there in 3.2 s and its route in 12.0 s more; of the 5 frames \
+                 since, the longest 180 ms and 2 over 50 ms; 61 pipelines compiled"
+            )
+        );
     }
 
     #[test]
@@ -344,14 +453,21 @@ mod tests {
             own_ms: 5.0,
             ..Frames::default()
         };
-        // The first half of the wait (8 s) is the world settling.
-        shots.measured(1.0, frame);
-        assert_eq!(shots.tally.frames, 0);
-        shots.measured(5.0, frame);
-        assert_eq!(shots.tally.frames, 1);
+        // The first half of the wait (8 s) is the world settling: a
+        // frame of the run, not one of those its mean is made of.
+        shots.measured(1.0, None, frame);
+        assert_eq!((shots.tally.frames, shots.run.frames), (0, 1));
+        shots.measured(5.0, None, frame);
+        assert_eq!((shots.tally.frames, shots.run.frames), (1, 2));
+        // While a route gets ready, no frame is asked for.
+        shots.measured(5.0, Some(2.0), || {
+            panic!("no frame of a route getting ready")
+        });
+        assert_eq!((shots.tally.frames, shots.run.frames), (1, 2));
+        assert_eq!(shots.run.ready_s, 2.0);
         // Once a frame is captured, no more.
         assert!(shots.due(8.5).is_some());
-        shots.measured(8.6, frame);
-        assert_eq!(shots.tally.frames, 1);
+        shots.measured(8.6, None, frame);
+        assert_eq!((shots.tally.frames, shots.run.frames), (1, 2));
     }
 }

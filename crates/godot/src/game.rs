@@ -432,7 +432,11 @@ impl INode3D for RustineGame {
         self.gpu = RenderingServer::singleton()
             .get_video_adapter_name()
             .to_string();
-        info!("graphics: {}", self.gpu);
+        info!(
+            "graphics: {} ({})",
+            self.gpu,
+            RenderingServer::singleton().get_current_rendering_driver_name()
+        );
         self.list_cards();
         self.args = command_line();
         // Space is the brake: braking never presses what has the focus
@@ -3358,7 +3362,11 @@ impl RustineGame {
         // Loading a route is not what a capture waits for.
         let now = (self.seconds - self.loading_s) as f32;
         if let (Some(shots), Some(fps)) = (self.shots.as_mut(), self.fps.as_ref()) {
-            shots.measured(now, || fps.frames());
+            // How long the game took to be there: Godot's clock starts
+            // with it.
+            shots.began(godot::classes::Time::singleton().get_ticks_msec() as f32 / 1000.0);
+            let loading = (self.menus.screen == Screen::Loading).then_some(self.loading_s as f32);
+            shots.measured(now, loading, || fps.frames());
         }
         let due = self.shots.as_mut().and_then(|shots| shots.due(now));
         if let Some(path) = due {
