@@ -297,11 +297,7 @@ pub fn srgb8(linear: &[f32]) -> Vec<u8> {
     let curve = |v: f32| {
         // A comparison with what is no number is false: it stays 0.
         let v = if v > 0.0 { v.min(1.0) } else { 0.0 };
-        byte(if v <= 0.003_130_8 {
-            v * 12.92
-        } else {
-            1.055 * v.powf(1.0 / 2.4) - 0.055
-        })
+        byte(crate::opacity::kept(v))
     };
     // A pixel cut short at the end is left out.
     let (pixels, _) = linear.as_chunks::<4>();

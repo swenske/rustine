@@ -217,11 +217,13 @@ impl Context<'_> {
             m.requests,
         );
         s += &format!(
-            "|{}|{}|{}|{:?}|{:?}|{}|{}",
+            "|{}|{}|{}|{:?}|{}|{:?}|{}|{}",
             m.ending,
             self.devices.controllers.is_empty(),
             self.config.seen_news.len(),
             self.config.here,
+            // The colours are made for how the window mixes them.
+            super::ui::is_light(),
             m.feedback.form.as_ref().map(|form| form.key()),
             m.feedback.details,
             m.feedback.with_log,

@@ -239,7 +239,9 @@ impl PhotoView {
         for third in [1.0 / 3.0, 2.0 / 3.0] {
             for across in [true, false] {
                 let mut line = ColorRect::new_alloc();
-                line.set_color(Color::from_rgba(1.0, 1.0, 1.0, 0.45));
+                line.set_color(crate::menus::ui::seen(Color::from_rgba(
+                    1.0, 1.0, 1.0, 0.45,
+                )));
                 line.set_mouse_filter(MouseFilter::IGNORE);
                 use godot::builtin::Side;
                 if across {

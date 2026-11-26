@@ -28,7 +28,7 @@ use crate::hud_kit::{
     move_dot, paint, panel, patch, quiet, redraw, row, spring, steep_colour, swatch,
 };
 use crate::menus::screens::map::{place, plan};
-use crate::menus::ui::{ACCENT, DEEP, INK, SOFT, TEXT, rgb, rgba};
+use crate::menus::ui::{ACCENT, DEEP, INK, SOFT, TEXT, rgb, rgba, seen};
 
 /// The north map's side, and its line's width.
 const SIDE: f32 = 336.0;
@@ -731,12 +731,12 @@ impl ProfileView {
                 let n = self.bars.len().max(1);
                 for (k, bar) in self.bars.iter_mut().enumerate() {
                     let done = (k as f32 + 1.0) / n as f32 <= road.done;
-                    bar.set_modulate(Color::from_rgba(
+                    bar.set_modulate(seen(Color::from_rgba(
                         1.0,
                         1.0,
                         1.0,
                         if done { 0.4 } else { 1.0 },
-                    ));
+                    )));
                 }
                 let put = |rect: &mut Gd<ColorRect>, x: f32, wide: f32| {
                     rect.set_position(Vector2::new(BARS_W * x - wide / 2.0, -4.0));

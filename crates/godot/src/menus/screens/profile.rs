@@ -1,14 +1,14 @@
 //! A route's profile, drawn: the ground under it a shade of ink, the line
 //! pale where the road is paved and the colour of sand where it is not.
 
-use godot::builtin::{Color, PackedVector2Array, Vector2};
+use godot::builtin::{PackedVector2Array, Vector2};
 use godot::classes::control::MouseFilter;
 use godot::classes::line_2d::LineJointMode;
 use godot::classes::{Control, Line2D, Polygon2D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_world::{Overview, Surface};
 
-use super::super::ui::rgb;
+use super::super::ui::{rgb, rgba};
 
 /// The line where the road is paved, and where it is not.
 const PAVED: u32 = 0xf4efe6;
@@ -44,7 +44,7 @@ pub fn profile(overview: &Overview, size: Vector2, flat: f32) -> Gd<Control> {
     ground.push(Vector2::new(size.x, size.y));
     let mut fill = Polygon2D::new_alloc();
     fill.set_polygon(&ground);
-    fill.set_color(Color::from_rgba8(0x55, 0x58, 0x7a, 150));
+    fill.set_color(rgba(0x55587a, 150));
     // Smooth edges: drawn small, a slope is otherwise a staircase.
     fill.set_antialiased(true);
     area.add_child(&fill);

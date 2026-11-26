@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use godot::builtin::{Color, GString, PackedByteArray, Side, Vector2};
 use godot::classes::control::{FocusMode, LayoutPreset, MouseFilter, SizeFlags};
@@ -88,9 +89,43 @@ pub fn rgb(hex: u32) -> Color {
     Color::from_rgba8(r, g, b, 255)
 }
 
+/// Whether the window's picture is kept as the light is (handed to a
+/// screen in its high dynamic range): what is laid over it is then mixed
+/// as light mixes, and a colour meant to be see-through is made as much
+/// so as shows what it always showed ([`seen`]).
+static AS_LIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Says whether the window's picture is kept as the light is; whether
+/// that changed: what was made with the colours before is to be made
+/// again.
+pub fn as_light(on: bool) -> bool {
+    AS_LIGHT.swap(on, Ordering::Relaxed) != on
+}
+
+pub fn is_light() -> bool {
+    AS_LIGHT.load(Ordering::Relaxed)
+}
+
+/// A colour of the menus, `alpha` see-through as a file keeps colours:
+/// as it was chosen, by eye, whatever the window mixes it as.
 pub fn rgba(hex: u32, alpha: u8) -> Color {
     let [_, r, g, b] = hex.to_be_bytes();
-    Color::from_rgba8(r, g, b, alpha)
+    seen(Color::from_rgba8(r, g, b, alpha))
+}
+
+/// A colour laid over the picture, as see-through as shows what it shows
+/// in a window that mixes as a file keeps colours
+/// (`rustine_game::opacity`).
+pub fn seen(colour: Color) -> Color {
+    if !is_light() {
+        return colour;
+    }
+    Color::from_rgba(
+        colour.r,
+        colour.g,
+        colour.b,
+        rustine_game::opacity::in_light(colour.a, [colour.r, colour.g, colour.b]),
+    )
 }
 
 /// What the player did, waiting to be taken in.
@@ -578,6 +613,18 @@ pub fn backdrop() -> Gd<ColorRect> {
         "shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
 uniform vec4 tint : source_color;
+// The window's picture kept as the light is: the screen read and the
+// tint are light then, and are mixed as a file keeps colours all the
+// same, which is how the ink was chosen.
+uniform bool as_light = false;
+// (`light` is a shader's own word.)
+vec3 as_kept(vec3 l) {
+    l = max(l, vec3(0.0));
+    return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l));
+}
+vec3 as_lit(vec3 k) {
+    return mix(k / 12.92, pow((k + 0.055) / 1.055, vec3(2.4)), step(0.04045, k));
+}
 void fragment() {
     vec2 px = SCREEN_PIXEL_SIZE * 6.0;
     vec3 sum = vec3(0.0);
@@ -586,12 +633,20 @@ void fragment() {
             sum += textureLod(screen, SCREEN_UV + vec2(float(x), float(y)) * px, 3.0).rgb;
         }
     }
-    COLOR = vec4(mix(sum / 9.0, tint.rgb, tint.a), 1.0);
+    vec3 world = sum / 9.0;
+    if (as_light) {
+        COLOR = vec4(as_lit(mix(as_kept(world), as_kept(tint.rgb), tint.a)), 1.0);
+    } else {
+        COLOR = vec4(mix(world, tint.rgb, tint.a), 1.0);
+    }
 }",
     );
     let mut material = ShaderMaterial::new_gd();
     material.set_shader(&shader);
-    material.set_shader_parameter("tint", &rgba(INK, 115).to_variant());
+    // The shader mixes it as a file keeps colours: as see-through as said.
+    let [_, r, g, b] = INK.to_be_bytes();
+    material.set_shader_parameter("tint", &Color::from_rgba8(r, g, b, 115).to_variant());
+    material.set_shader_parameter("as_light", &is_light().to_variant());
     let mut rect = ColorRect::new_alloc();
     rect.set_anchors_preset(LayoutPreset::FULL_RECT);
     rect.set_mouse_filter(MouseFilter::IGNORE);

@@ -13,7 +13,7 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::session::{Block, Strip};
 
 use crate::hud_kit::{label, panel, tint};
-use crate::menus::ui::{ACCENT, INK, POWER_ZONES, SOFT, TEXT, rgb, rgba, style};
+use crate::menus::ui::{ACCENT, INK, POWER_ZONES, SOFT, TEXT, rgb, rgba, seen, style};
 
 /// A session's strip: its blocks' height; what is held, and what not.
 const STRIP_HEIGHT: f32 = 46.0;
@@ -74,7 +74,7 @@ impl SessionView {
         area.set_mouse_filter(MouseFilter::IGNORE);
         area.set_clip_contents(true);
         let mut done = ColorRect::new_alloc();
-        done.set_color(Color::from_rgba(0.0, 0.0, 0.0, 0.45));
+        done.set_color(seen(Color::from_rgba(0.0, 0.0, 0.0, 0.45)));
         done.set_mouse_filter(MouseFilter::IGNORE);
         let mut here = ColorRect::new_alloc();
         here.set_color(Color::WHITE);

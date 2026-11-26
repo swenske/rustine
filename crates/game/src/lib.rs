@@ -45,6 +45,7 @@ pub mod motion;
 pub mod nav;
 pub mod news;
 pub mod night;
+pub mod opacity;
 pub mod overview;
 pub mod painted;
 pub mod photo;

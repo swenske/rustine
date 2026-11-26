@@ -32,7 +32,7 @@ use crate::hud_menu::{MenuView, RING_CENTRE};
 use crate::hud_riders::RidersView;
 use crate::hud_session::SessionView;
 pub use crate::hud_session::blocks_drawn;
-use crate::menus::ui::{ACCENT, INK, TEXT, rgb, theme};
+use crate::menus::ui::{ACCENT, INK, TEXT, rgb, seen, theme};
 
 /// How far from what stands at the top or the bottom the words in the
 /// middle keep, in the HUD's units.
@@ -330,7 +330,7 @@ impl HudView {
         dt: f32,
     ) {
         self.dark
-            .set_color(Color::from_rgba(0.0, 0.0, 0.0, hud.dark));
+            .set_color(seen(Color::from_rgba(0.0, 0.0, 0.0, hud.dark)));
         // A window lower than the HUD's screen draws it smaller.
         let scale = (size.y / HEIGHT).clamp(0.1, 1.0);
         let units = size / scale;

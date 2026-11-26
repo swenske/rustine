@@ -22,7 +22,7 @@ use crate::hud_kit::{
     Chip, PANEL_ALPHA, Slot, arc, caption, centred, clock, column, empty, label, line, panel,
     quiet, redraw, row, rule, spring, swatch, tint,
 };
-use crate::menus::ui::{ACCENT, POWER_ZONES, SOFT, TEXT, rgb, rgba, zone_colour};
+use crate::menus::ui::{ACCENT, POWER_ZONES, SOFT, TEXT, rgb, rgba, seen, zone_colour};
 
 /// The zones' names, 1 to 7.
 const ZONE_NAMES: [&str; 7] = [
@@ -477,7 +477,7 @@ impl ZonesView {
             piece.set_modulate(if Some(k) == now {
                 Color::WHITE
             } else {
-                Color::from_rgba(1.0, 1.0, 1.0, 0.72)
+                seen(Color::from_rgba(1.0, 1.0, 1.0, 0.72))
             });
             let pct = (share * 100.0).round();
             let wide = share * size.x;

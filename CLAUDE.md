@@ -1169,7 +1169,14 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the screens): asked for only there (`Display::hdr_wanted`, `game.rs`'
   `follow_hdr`), the window's picture then kept as the light is up to
   the screen, the HUD and the menus too, and exactly what it always was
-  without; unticked at first, followed at once and as the window goes
+  without; what is laid over the picture is then mixed as light mixes,
+  and would be more see-through (a dark panel) or less (a pale line):
+  the menus' and the HUD's see-through colours are made as much so as
+  shows what they always showed (`rustine_game::opacity::in_light`,
+  through `ui::rgba` and `ui::seen`, which no see-through colour of the
+  menus or the HUD goes around; the backdrop's shader mixes as it always
+  did; the pages and the HUD are made again when it changes,
+  `ui::as_light`); unticked at first, followed at once and as the window goes
   from a screen to another; the window's affair, as the vertical sync
   is: not in `Picture`, and the light mode keeps it; its row and its
   red dot only where it can be), and the trainer's (its resistance,
@@ -1870,7 +1877,9 @@ as light mixes) and asks the screen for its high dynamic range, whatever
 the settings say: what HDR changes, seen without a screen that shows it.
 A capture of such a window is read in floating numbers and made a
 file's along sRGB's curve, before it is brought to eight bits
-(`screenshot::srgb8`).
+(`screenshot::srgb8`). The menus and the HUD are to look the same with
+it as without: a change to what they lay over the picture is captured
+both ways.
 
 ## Conventions
 

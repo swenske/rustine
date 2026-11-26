@@ -3428,6 +3428,12 @@ impl RustineGame {
             window.set_hdr_output_requested(false);
             window.set_use_hdr_2d(false);
         }
+        // What is laid over the picture is mixed another way: its
+        // colours are made again for it (the menus' pages by what they
+        // are made from, the HUD here).
+        if crate::menus::ui::as_light(wanted) {
+            self.hud_again();
+        }
         info!(
             "hdr: {}",
             if wanted {
@@ -3436,6 +3442,21 @@ impl RustineGame {
                 "no longer asked for"
             }
         );
+    }
+
+    /// The HUD made again, in its place under the menus: its colours are
+    /// made for how the window mixes them.
+    fn hud_again(&mut self) {
+        let Some(old) = self.hud.take() else {
+            return;
+        };
+        let at = old.layer.get_index();
+        let mut layer = old.layer;
+        layer.queue_free();
+        let hud = HudView::new();
+        self.base_mut().add_child(&hud.layer);
+        self.base_mut().move_child(&hud.layer, at);
+        self.hud = Some(hud);
     }
 
     /// What the screen the window is on says of its high dynamic range,

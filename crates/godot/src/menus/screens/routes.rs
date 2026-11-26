@@ -28,8 +28,8 @@ use rustine_net::routes::ProposalState;
 use super::super::Action;
 use super::super::ui::{
     ACCENT, Actions, DEVICES_SLOT, FIRST, INK, PAPER, QUIET_HOVER, SOFT, STRONG_BUTTON, Shell,
-    TEXT, badge, button, check, chip, column, end_stops, link, primary, rgb, row, scrolled, spring,
-    strong, style, text, word,
+    TEXT, badge, button, check, chip, column, end_stops, link, primary, rgb, rgba, row, scrolled,
+    spring, strong, style, text, word,
 };
 use super::ground::{self, picto};
 use super::map::plan;
@@ -74,7 +74,7 @@ fn country_tab(
     let (normal, hover) = if lit {
         (rgb(PAPER), rgb(PAPER))
     } else {
-        (Color::from_rgba8(0x2b, 0x2d, 0x42, 215), rgb(QUIET_HOVER))
+        (rgba(INK, 215), rgb(QUIET_HOVER))
     };
     b.add_theme_stylebox_override("normal", &look(normal));
     b.add_theme_stylebox_override("hover", &look(hover));

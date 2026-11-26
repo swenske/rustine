@@ -9,7 +9,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use godot::builtin::{Color, PackedByteArray, PackedVector2Array, Side, Vector2};
+use godot::builtin::{PackedByteArray, PackedVector2Array, Side, Vector2};
 use godot::classes::canvas_item::TextureFilter;
 use godot::classes::control::{LayoutPreset, MouseFilter};
 use godot::classes::line_2d::{LineCapMode, LineJointMode};
@@ -27,7 +27,7 @@ use rustine_game::map::Plan;
 use rustine_game::tr;
 
 use super::super::Action;
-use super::super::ui::{Actions, button, rgb, row, strong, style, text};
+use super::super::ui::{Actions, button, rgb, rgba, row, strong, style, text};
 use super::{Context, LIVE, Live, Shown};
 
 /// The series' colours (`assets/posters/`).
@@ -177,10 +177,7 @@ impl Poster {
         }
         progress.set_meta(LIVE, &Live::Loading.key().to_variant());
         progress.set_show_percentage(false);
-        progress.add_theme_stylebox_override(
-            "background",
-            &style(Color::from_rgba8(250, 243, 230, 40), 0, 0.0),
-        );
+        progress.add_theme_stylebox_override("background", &style(rgba(0xfaf3e6, 40), 0, 0.0));
         progress.add_theme_stylebox_override("fill", &style(rgb(ORANGE), 0, 0.0));
         progress.set_mouse_filter(MouseFilter::IGNORE);
         progress.set_anchor(Side::LEFT, 0.0);
@@ -213,7 +210,7 @@ impl Poster {
                 let mut line = row();
                 line.add_theme_constant_override("separation", 12);
                 let mut stroke = ColorRect::new_alloc();
-                stroke.set_color(Color::from_rgba8(244, 162, 97, 160));
+                stroke.set_color(rgba(0xf4a261, 160));
                 stroke.set_custom_minimum_size(Vector2::new(2.0, 0.0));
                 stroke.set_mouse_filter(MouseFilter::IGNORE);
                 line.add_child(&stroke);
