@@ -1370,6 +1370,25 @@ impl INode3D for RustineGame {
         } else {
             self.icon_menu.close();
         }
+        // The mouse on the icons' menu: its reminder opens it, an item is
+        // taken as the pad's A would.
+        if let Some(click) = self.hud.as_mut().and_then(|hud| hud.take_menu_click())
+            && riding
+            && !self.menus.ending
+            && self.photo.is_none()
+        {
+            use crate::hud_menu::Click;
+            match click {
+                Click::Hint if self.icon_menu.is_open() => self.icon_menu.close(),
+                Click::Hint => {
+                    self.menu_press(Move::Up);
+                }
+                Click::Item(at) => {
+                    self.icon_menu.point(at);
+                    self.menu_press(Move::Accept);
+                }
+            }
+        }
         // The photo mode's rider: as it was, or as the player chose.
         let mut stance = Stance::Seated;
         if let Some(photo) = &self.photo {

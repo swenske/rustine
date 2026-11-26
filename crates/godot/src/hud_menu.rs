@@ -2,10 +2,19 @@
 //! (▲ and what it opens), placed as the player put it; the menu, open, in
 //! its look (A, a bar over the reminder; B, two rows, the cameras over
 //! the signs; C, a ring round the rider); the camera taken, said for a
-//! moment; a sign sent, rising from the rider and fading.
+//! moment; a sign sent, rising from the rider and fading. The mouse works
+//! it too: a click on the reminder opens the menu (or closes it), a click
+//! on an item takes it.
+
+use std::cell::Cell as Shared;
+use std::rc::Rc;
 
 use godot::builtin::{Color, Vector2};
-use godot::classes::{Control, Label, PanelContainer, StyleBoxFlat};
+use godot::classes::control::{CursorShape, MouseFilter};
+use godot::classes::{
+    Control, InputEvent, InputEventMouseButton, Label, PanelContainer, StyleBoxFlat,
+};
+use godot::global::MouseButton;
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::camera::View;
 use rustine_game::hud_layout::Look;
@@ -118,6 +127,34 @@ pub fn camera_icon(view: View, side: f32, colour: Color) -> Gd<Control> {
     holder
 }
 
+/// What the mouse asked of the menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    /// Its reminder: open it, or close it.
+    Hint,
+    /// One of its items, by its place in `items()`: take it.
+    Item(usize),
+}
+
+/// Makes `control` take a click of the left button as `click`, the
+/// pointer a hand over it.
+fn clickable(control: &mut Gd<PanelContainer>, clicked: &Rc<Shared<Option<Click>>>, click: Click) {
+    control.set_mouse_filter(MouseFilter::STOP);
+    control.set_default_cursor_shape(CursorShape::POINTING_HAND);
+    let clicked = clicked.clone();
+    control
+        .signals()
+        .gui_input()
+        .connect(move |event: Gd<InputEvent>| {
+            if let Ok(button) = event.try_cast::<InputEventMouseButton>()
+                && button.get_button_index() == MouseButton::LEFT
+                && button.is_pressed()
+            {
+                clicked.set(Some(click));
+            }
+        });
+}
+
 /// A cell of the menu: its panel, its look, the mark of the camera in use.
 struct Cell {
     root: Gd<PanelContainer>,
@@ -205,11 +242,15 @@ pub struct MenuView {
     flying_s: f32,
     /// How far it has risen, in the HUD's units.
     pub rise: f32,
+    /// What the mouse clicked, until the game takes it.
+    clicked: Rc<Shared<Option<Click>>>,
 }
 
 impl MenuView {
     pub fn new() -> Self {
+        let clicked = Rc::new(Shared::new(None));
         let mut hint = panel(180, (8.0, 6.0));
+        clickable(&mut hint, &clicked, Click::Hint);
         let mut pair = row(10);
         let mut capped = crate::hud_kit::patch(rgb(QUIET), 8, (8.0, 3.0));
         let mut up = label(14, TEXT, true);
@@ -242,7 +283,14 @@ impl MenuView {
             flying,
             flying_s: 0.0,
             rise: 0.0,
+            clicked,
         }
+    }
+
+    /// What the mouse clicked of the reminder or the menu, since the
+    /// last time.
+    pub fn take_click(&mut self) -> Option<Click> {
+        self.clicked.take()
     }
 
     fn build(&mut self, look: Look) {
@@ -275,6 +323,7 @@ impl MenuView {
                     let a = (152.0 + k as f32 * 236.0 / 11.0).to_radians();
                     let at = centre + Vector2::new(a.cos(), a.sin()) * RING_RADIUS;
                     let mut c = cell(*item, RING_CELL, true, false);
+                    clickable(&mut c.root, &self.clicked, Click::Item(k));
                     c.root
                         .set_position(at - Vector2::new(RING_CELL, RING_CELL) / 2.0);
                     self.menu.add_child(&c.root);
@@ -313,8 +362,9 @@ impl MenuView {
                     let mut name = caption(group, 13);
                     name.set_custom_minimum_size(Vector2::new(96.0, 0.0));
                     line_of.add_child(&name);
-                    for item in &all[from..from + 6] {
-                        let c = cell(*item, CELL + 4.0, false, true);
+                    for (k, item) in all.iter().enumerate().skip(from).take(6) {
+                        let mut c = cell(*item, CELL + 4.0, false, true);
+                        clickable(&mut c.root, &self.clicked, Click::Item(k));
                         line_of.add_child(&c.root);
                         self.cells.push(c);
                     }
@@ -344,8 +394,9 @@ impl MenuView {
                     let mut stack = column(8);
                     stack.add_child(&caption(group, 13));
                     let mut cells = row(10);
-                    for item in &all[from..from + 6] {
-                        let c = cell(*item, CELL, false, true);
+                    for (k, item) in all.iter().enumerate().skip(from).take(6) {
+                        let mut c = cell(*item, CELL, false, true);
+                        clickable(&mut c.root, &self.clicked, Click::Item(k));
                         cells.add_child(&c.root);
                         self.cells.push(c);
                     }

@@ -442,6 +442,11 @@ impl HudView {
         self.elements.take_seek()
     }
 
+    /// What the mouse clicked of the icons' menu, since the last time.
+    pub fn take_menu_click(&mut self) -> Option<crate::hud_menu::Click> {
+        self.elements.menu.take_click()
+    }
+
     /// The camera taken from the menu: said for a moment.
     pub fn took(&mut self, view: View) {
         self.elements.menu.took(view);

@@ -5,7 +5,9 @@
 //! takes the one chosen, B or ▼ closes it, and it closes by itself when
 //! nothing is pressed for a while. A camera taken leaves it open, to try
 //! another; a sign sent closes it. Closed, it takes only ▲: the rest of
-//! the pad is the ride's (B, which asks whether the ride is to end).
+//! the pad is the ride's (B, which asks whether the ride is to end). The
+//! mouse works it too: a click on its reminder opens it, a click on an
+//! item takes it.
 
 pub use rustine_net::ride::Emote;
 
@@ -75,6 +77,15 @@ impl IconMenu {
         self.open = false;
     }
 
+    /// The mouse on the item `at`, the menu open: chosen, as the pad
+    /// would have gone to it.
+    pub fn point(&mut self, at: usize) {
+        if self.open && at < items().len() {
+            self.at = at;
+            self.idle_s = 0.0;
+        }
+    }
+
     /// A move of the pad (or the keys), the menu drawn in `look`, the
     /// camera in use `camera`.
     pub fn press(&mut self, step: Move, look: Look, camera: View) -> Pressed {
@@ -122,6 +133,24 @@ impl IconMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mouse_takes_the_item_it_points_at() {
+        let mut menu = IconMenu::default();
+        // Closed, there is nothing to point at.
+        menu.point(7);
+        assert_eq!(menu.chosen(), 0);
+        menu.open(View::Behind);
+        menu.point(7);
+        assert_eq!(
+            menu.press(Move::Accept, Look::A, View::Behind),
+            Pressed::Took(items()[7])
+        );
+        // Beyond the last item: let go.
+        menu.open(View::Behind);
+        menu.point(99);
+        assert_eq!(menu.chosen(), 0);
+    }
 
     #[test]
     fn up_opens_it_on_the_camera_in_use_and_the_rest_is_the_ride_s() {
