@@ -25,9 +25,15 @@ rustine-world.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+# Windows' own list of the graphics cards, for where Godot draws with
+# Direct3D 12 (`gpus.rs`).
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
 # The workspace's lints, but for `unsafe`: denied rather than forbidden,
 # so that the one place godot-rust needs it (`lib.rs`, `entry`) and the
-# one that asks Vulkan for the graphics cards (`gpus.rs`) may say so.
+# one that asks Vulkan and Windows for the graphics cards (`gpus.rs`) may
+# say so.
 [lints.rust]
 unsafe_code = "deny"
 

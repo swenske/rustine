@@ -1930,7 +1930,19 @@ impl RustineGame {
         if gpu::named(&args) {
             info!("graphics card: named on the command line");
         }
-        match crate::gpus::list() {
+        // As what Godot draws with counts them. Where Direct3D 12 could
+        // not start, Godot draws with Vulkan and says nothing of it.
+        let draws_with = gpu::Driver::of_word(
+            &RenderingServer::singleton()
+                .get_current_rendering_driver_name()
+                .to_string(),
+        );
+        if let gpu::Said::Driver(asked) = gpu::driver_said(&args)
+            && draws_with != Some(asked)
+        {
+            warn!("graphics: {} was asked for and does not draw", asked.word());
+        }
+        match crate::gpus::list(draws_with.unwrap_or(gpu::Driver::Vulkan)) {
             Ok(list) => {
                 let said: Vec<String> = list
                     .iter()

@@ -1,7 +1,9 @@
 //! The graphics cards of a computer, and the one the game draws with.
 //!
 //! Godot takes its card only from its command line (`--gpu-index N`, the
-//! card's place in Vulkan's list of them), before it opens a window: a
+//! card's place in the list of what it draws with, [`Driver`]: Vulkan's,
+//! or under Direct3D 12 Windows' own, in another order), before it opens
+//! a window: a
 //! game whose settings name a card ([`Video::gpu`]) starts itself again
 //! at once on it, before any window ([`start`], done by `crates/godot`'s
 //! `start.rs`), and waits for that game to end. Without a card named, the
@@ -23,6 +25,91 @@ use serde::{Deserialize, Serialize};
 /// Godot's option that names the card.
 pub const OPTION: &str = "--gpu-index";
 
+/// Godot's option that names what it draws with.
+pub const DRIVER_OPTION: &str = "--rendering-driver";
+
+/// What Godot draws with. Each lists the computer's cards its own way,
+/// and Godot's number for a card is its place in that list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Driver {
+    Vulkan,
+    /// Windows' own, which Godot has there beside Vulkan.
+    Direct3d12,
+}
+
+impl Driver {
+    /// Godot's word for it: on its command line, in a project's
+    /// settings, and when it says what it draws with.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Vulkan => "vulkan",
+            Self::Direct3d12 => "d3d12",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Self> {
+        [Self::Vulkan, Self::Direct3d12]
+            .into_iter()
+            .find(|driver| driver.word() == word)
+    }
+
+    /// What a project draws with on Windows, as its file says
+    /// (`godot/project.godot`'s `rendering_device/driver.windows`): none
+    /// where it does not say, or says something else.
+    pub fn of_project(project: &str) -> Option<Self> {
+        project.lines().find_map(|line| {
+            let (key, said) = line.split_once('=')?;
+            (key.trim() == "rendering_device/driver.windows")
+                .then(|| Self::of_word(said.trim().trim_matches('"')))?
+        })
+    }
+
+    /// Those a game may draw with on this system: Direct3D 12 is
+    /// Windows' own.
+    pub fn offered() -> &'static [Self] {
+        if cfg!(windows) {
+            &[Self::Vulkan, Self::Direct3d12]
+        } else {
+            &[Self::Vulkan]
+        }
+    }
+
+    /// What a game draws with on this system when nothing else says:
+    /// what its project says for Windows, Vulkan elsewhere.
+    pub fn of_system(project: &str) -> Self {
+        Self::of_project(project)
+            .filter(|driver| Self::offered().contains(driver))
+            .unwrap_or(Self::Vulkan)
+    }
+}
+
+/// What a command line says of what Godot is to draw with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Nothing,
+    Driver(Driver),
+    /// Something that has no list of cards to choose in (OpenGL).
+    Other,
+}
+
+/// What a command line (the program left out) says of it: Godot's words
+/// only, `--rendering-driver X` or `--rendering-driver=X`, the last one.
+pub fn driver_said(args: &[OsString]) -> Said {
+    let mut said = Said::Nothing;
+    let mut words = godots(args).filter_map(|arg| arg.to_str());
+    while let Some(word) = words.next() {
+        let named = match word.strip_prefix(DRIVER_OPTION) {
+            Some("") => words.next(),
+            Some(joined) => joined.strip_prefix('='),
+            None => None,
+        };
+        if let Some(named) = named {
+            said = Driver::of_word(named).map_or(Said::Other, Said::Driver);
+        }
+    }
+    said
+}
+
 /// A card, as its driver says: its maker's and its own PCI numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct GpuId {
@@ -30,7 +117,7 @@ pub struct GpuId {
     pub device: u32,
 }
 
-/// What a card is, as Vulkan says.
+/// What a card is, as what lists it says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// A card of its own (in a laptop, the powerful one).
@@ -44,13 +131,19 @@ pub enum Kind {
 }
 
 /// Whether what draws the picture, as its driver names it, is a processor
-/// and no graphics card (Mesa's llvmpipe, SwiftShader): too slow for what
-/// the full picture asks of a card besides.
+/// and no graphics card (Mesa's llvmpipe, SwiftShader, Windows' own basic
+/// one): too slow for what the full picture asks of a card besides.
 pub fn software(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["llvmpipe", "lavapipe", "swiftshader", "softpipe"]
-        .iter()
-        .any(|processor| name.contains(processor))
+    [
+        "llvmpipe",
+        "lavapipe",
+        "swiftshader",
+        "softpipe",
+        "microsoft basic render driver",
+    ]
+    .iter()
+    .any(|processor| name.contains(processor))
 }
 
 impl Kind {
@@ -254,13 +347,16 @@ pub enum Start {
 }
 
 /// How a game started with `args` (the program left out) starts, its
-/// settings naming `wanted`; `tried`: a trial is still marked. The cards
-/// are listed only where they are needed.
+/// settings naming `wanted`; it draws with what its command line says,
+/// else with `driver`; `tried`: a trial is still marked. The cards are
+/// listed only where they are needed, as what the game will draw with
+/// lists them: the card's number is its place in that list.
 pub fn start(
     args: &[OsString],
     wanted: Option<GpuId>,
+    driver: Driver,
     tried: bool,
-    gpus: impl FnOnce() -> Vec<Gpu>,
+    gpus: impl FnOnce(Driver) -> Vec<Gpu>,
 ) -> Start {
     let Some(wanted) = wanted else {
         return Start::AsIs;
@@ -268,10 +364,16 @@ pub fn start(
     if named(args) || windowless(args) {
         return Start::AsIs;
     }
+    let driver = match driver_said(args) {
+        Said::Nothing => driver,
+        Said::Driver(driver) => driver,
+        // No card to choose where Godot draws with something else.
+        Said::Other => return Start::AsIs,
+    };
     if tried {
         return Start::Undo;
     }
-    let gpus = gpus();
+    let gpus = gpus(driver);
     match index_of(&gpus, wanted) {
         Some(index) => Start::Again {
             index,
@@ -345,6 +447,7 @@ mod tests {
     fn a_processor_that_draws_is_told_from_a_graphics_card() {
         assert!(software("llvmpipe (LLVM 19.1.7, 256 bits)"));
         assert!(software("SwiftShader Device (Subzero)"));
+        assert!(software("Microsoft Basic Render Driver"));
         assert!(!software("NVIDIA GeForce RTX 5080 Laptop GPU"));
         assert!(!software("AMD Radeon(TM) Graphics"));
         assert!(!software(""));
@@ -435,20 +538,38 @@ mod tests {
         assert_eq!(without_index(joined), words(&["--low"]));
     }
 
+    /// The same laptop as Windows lists it for Direct3D 12: the most
+    /// powerful card first, its own software one last.
+    fn laptop_by_windows() -> Vec<Gpu> {
+        vec![
+            gpu(0x10de, "NVIDIA GeForce RTX 5080 Laptop GPU", Kind::Discrete),
+            gpu(0x1002, "AMD Radeon(TM) 890M Graphics", Kind::Integrated),
+            gpu(0x1414, "Microsoft Basic Render Driver", Kind::Cpu),
+        ]
+    }
+
     #[test]
     fn a_game_starts_again_on_the_card_its_settings_name() {
         let gpus = laptop();
         let amd = Some(gpus[0].id);
-        let never = || -> Vec<Gpu> { panic!("listed for nothing") };
+        let never = |_: Driver| -> Vec<Gpu> { panic!("listed for nothing") };
+        let by_vulkan = |driver: Driver| {
+            assert_eq!(driver, Driver::Vulkan);
+            laptop()
+        };
+        let vulkan = Driver::Vulkan;
         // Nothing named, or named on the command line, or no window.
-        assert_eq!(start(&words(&["--low"]), None, false, never), Start::AsIs);
+        assert_eq!(
+            start(&words(&["--low"]), None, vulkan, false, never),
+            Start::AsIs
+        );
         let named = words(&["--gpu-index", "2"]);
-        assert_eq!(start(&named, amd, false, never), Start::AsIs);
+        assert_eq!(start(&named, amd, vulkan, false, never), Start::AsIs);
         let headless = words(&["--headless", "--path", "godot", "--import"]);
-        assert_eq!(start(&headless, amd, false, never), Start::AsIs);
+        assert_eq!(start(&headless, amd, vulkan, false, never), Start::AsIs);
         // Named in the settings: again, on it.
         assert_eq!(
-            start(&words(&["--low"]), amd, false, laptop),
+            start(&words(&["--low"]), amd, vulkan, false, by_vulkan),
             Start::Again {
                 index: 0,
                 name: "AMD Radeon 890M".to_string(),
@@ -456,12 +577,112 @@ mod tests {
             }
         );
         // Its last game drew nothing: undone.
-        assert_eq!(start(&[], amd, true, never), Start::Undo);
+        assert_eq!(start(&[], amd, vulkan, true, never), Start::Undo);
         // Not on this computer now.
         let gone = Some(GpuId {
             vendor: 0x8086,
             device: 7,
         });
-        assert_eq!(start(&[], gone, false, laptop), Start::Missing);
+        assert_eq!(start(&[], gone, vulkan, false, by_vulkan), Start::Missing);
+    }
+
+    #[test]
+    fn a_card_is_counted_as_what_draws_counts_it() {
+        let amd = Some(laptop()[0].id);
+        let listed = |driver: Driver| match driver {
+            Driver::Vulkan => laptop(),
+            Driver::Direct3d12 => laptop_by_windows(),
+        };
+        // The same card, by its maker's and its own numbers, has another
+        // place in Windows' list than in Vulkan's: the game that draws
+        // with Direct3D 12 is given Windows' number for it, whether its
+        // command line says Direct3D 12 or what it draws with otherwise.
+        let asked = words(&["--rendering-driver", "d3d12", "--low"]);
+        assert_eq!(
+            start(&asked, amd, Driver::Vulkan, false, listed),
+            Start::Again {
+                index: 1,
+                name: "AMD Radeon(TM) 890M Graphics".to_string(),
+                args: words(&["--gpu-index", "1", "--rendering-driver", "d3d12", "--low"]),
+            }
+        );
+        assert!(matches!(
+            start(&words(&["--low"]), amd, Driver::Direct3d12, false, listed),
+            Start::Again { index: 1, .. }
+        ));
+        // The command line wins over it.
+        let vulkan = words(&["--rendering-driver=vulkan"]);
+        assert!(matches!(
+            start(&vulkan, amd, Driver::Direct3d12, false, listed),
+            Start::Again { index: 0, .. }
+        ));
+        // Where Godot draws with something else, there is no card to
+        // choose, and none is listed.
+        let never = |_: Driver| -> Vec<Gpu> { panic!("listed for nothing") };
+        let other = words(&["--rendering-driver", "opengl3"]);
+        assert_eq!(
+            start(&other, amd, Driver::Vulkan, false, never),
+            Start::AsIs
+        );
+    }
+
+    #[test]
+    fn what_godot_draws_with_is_read_from_its_own_words() {
+        // On a command line: both spellings, Godot's words only, the
+        // last one said.
+        for (args, said) in [
+            (words(&["--low"]), Said::Nothing),
+            (
+                words(&["--rendering-driver", "d3d12"]),
+                Said::Driver(Driver::Direct3d12),
+            ),
+            (
+                words(&["--rendering-driver=vulkan", "--low"]),
+                Said::Driver(Driver::Vulkan),
+            ),
+            (words(&["--rendering-driver", "opengl3"]), Said::Other),
+            (
+                words(&["--low", "--", "--rendering-driver", "d3d12"]),
+                Said::Nothing,
+            ),
+            (
+                words(&["--rendering-driver=d3d12", "--rendering-driver", "vulkan"]),
+                Said::Driver(Driver::Vulkan),
+            ),
+            (words(&["--rendering-driver"]), Said::Nothing),
+        ] {
+            assert_eq!(driver_said(&args), said, "{args:?}");
+        }
+        // In a project's file.
+        let project = |line: &str| format!("[rendering]\n\nrenderer/x=\"y\"\n{line}\n");
+        assert_eq!(
+            Driver::of_project(&project("rendering_device/driver.windows=\"vulkan\"")),
+            Some(Driver::Vulkan)
+        );
+        assert_eq!(
+            Driver::of_project(&project("rendering_device/driver.windows = \"d3d12\"")),
+            Some(Driver::Direct3d12)
+        );
+        assert_eq!(Driver::of_project(&project("")), None);
+        assert_eq!(
+            Driver::of_project(&project("rendering_device/driver.windows=\"metal\"")),
+            None
+        );
+        // The words are Godot's, both ways.
+        for driver in [Driver::Vulkan, Driver::Direct3d12] {
+            assert_eq!(Driver::of_word(driver.word()), Some(driver));
+        }
+        // Direct3D 12 is Windows' own: elsewhere a game draws with Vulkan
+        // whatever its project says for Windows.
+        let d3d12 = project("rendering_device/driver.windows=\"d3d12\"");
+        assert_eq!(
+            Driver::offered().contains(&Driver::Direct3d12),
+            cfg!(windows)
+        );
+        assert_eq!(
+            Driver::of_system(&d3d12) == Driver::Direct3d12,
+            cfg!(windows)
+        );
+        assert_eq!(Driver::of_system(""), Driver::Vulkan);
     }
 }

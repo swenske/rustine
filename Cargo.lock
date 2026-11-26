@@ -3016,6 +3016,7 @@ dependencies = [
  "rustine-world",
  "tracing",
  "tracing-subscriber",
+ "windows",
 ]
 
 [[package]]

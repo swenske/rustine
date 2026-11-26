@@ -11,7 +11,16 @@ use std::sync::OnceLock;
 use godot::classes::Engine;
 use godot::obj::Singleton;
 use rustine_game::config::Config;
-use rustine_game::gpu::{self, Start};
+use rustine_game::gpu::{self, Driver, Start};
+
+/// The game's project, as Godot reads it: what the game draws with on
+/// Windows is said there, once, for Godot and for the game.
+const PROJECT: &str = include_str!("../../../godot/project.godot");
+
+/// What the game draws with on this system when nothing else says.
+pub fn driver() -> Driver {
+    Driver::of_system(PROJECT)
+}
 
 /// What happened before the window, said once the game is there.
 #[derive(Debug, Default)]
@@ -39,8 +48,9 @@ pub fn at_core() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let mut config = Config::load();
     let wanted = config.video.gpu;
-    let start = gpu::start(&args, wanted, wanted.is_some() && gpu::tried(), || {
-        crate::gpus::list().unwrap_or_default()
+    let tried = wanted.is_some() && gpu::tried();
+    let start = gpu::start(&args, wanted, driver(), tried, |driver| {
+        crate::gpus::list(driver).unwrap_or_default()
     });
     let started = match start {
         Start::AsIs => return,
@@ -90,5 +100,17 @@ fn undo(config: &mut Config, why: &str) -> Started {
     Started {
         said: Some(format!("{why}: {name} let go for the card Godot takes")),
         undone: Some(name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_project_says_what_the_game_draws_with_on_windows() {
+        // Read from the project's own file: a line written another way,
+        // which Godot would still read, must not quietly mean Vulkan here.
+        assert!(Driver::of_project(PROJECT).is_some());
     }
 }

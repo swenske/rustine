@@ -1670,11 +1670,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `--moves down,a,…` plays moves as if from a Ride. The crate
   denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
   says the library is an extension, and `gpus.rs`, which asks Vulkan
-  (ash) for the graphics cards, may use it (the owner's choice of
+  (ash) for the graphics cards, and Windows (DXGI, the `windows` crate)
+  where Godot draws with Direct3D 12, may use it (the owner's choice of
   2026-11-21). The extension starts at Godot's Core level, before its
   window: there `start.rs` starts the game again on the card the
   settings name (Godot takes one only from `--gpu-index`, its place in
-  Vulkan's list) and waits for it. `godot/` is the Godot
+  the list of what it draws with, `rustine_game::gpu::Driver`: Vulkan's
+  list, or under Direct3D 12 Windows' own, the most powerful card
+  first; what the game draws with on Windows is said once, in
+  `godot/project.godot`, which `start.rs` reads too, and Godot's
+  `--rendering-driver` says otherwise for a run) and waits for it.
+  `godot/` is the Godot
   project in text files (`project.godot`, scenes, `export_presets.cfg`,
   the icons): the game runs with `godot --path godot -- <the game's
   options>` once `cargo build -p rustine-godot` has built the library
