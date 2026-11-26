@@ -1155,7 +1155,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   that drew nothing, or that Godot let down for Vulkan without a word,
   is let go for Vulkan, before the card, `gpu::Trial::let_go`, the page
   saying so; an option a system never offers carries no red dot there,
-  `news`; where the computer has several screens, the one the game is
+  nor one this computer has not for now, which stays new for the day it
+  has it (`news::Here`, `Config::here`: said by the game shell as it
+  looks, never kept); where the computer has several screens, the one the game is
   on and opens on, `Video::monitor`, none being the system's main one:
   kept by its place and its size, `window::Monitor`, which finds it
   again once screens are counted another way and lets the choice be

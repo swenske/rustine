@@ -173,9 +173,26 @@ pub const DRIVER: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The screen the game opens on, on the video page (0.80): on a computer
+/// that has several.
+pub const MONITOR: New = New {
+    key: "monitor",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
+/// What a computer has now of what not every computer has: said by the
+/// game shell as it looks ([`Config::here`]), never kept. What is not
+/// here is new to nobody, and stays to be seen the day it is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Here {
+    /// Several screens: one to choose.
+    pub screens: bool,
+}
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 21] = [
+pub const NEWS: [New; 22] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -197,17 +214,20 @@ pub const NEWS: [New; 21] = [
     FALLING,
     WIND,
     DRIVER,
+    MONITOR,
 ];
 
-/// Whether something is never to be seen on this system, which has no
-/// such choice: it is new to nobody there, and marks no tab.
-fn never_here(new: New) -> bool {
-    new == DRIVER && crate::gpu::Driver::offered().len() < 2
+/// Whether something is not to be seen here: on this system, which never
+/// has such a choice, or on this computer as it is now. It is new to
+/// nobody then, marks no tab, and is not seen by who leaves its page.
+fn not_here(config: &Config, new: New) -> bool {
+    (new == DRIVER && crate::gpu::Driver::offered().len() < 2)
+        || (new == MONITOR && !config.here.screens)
 }
 
 /// Whether the player has not seen it yet.
 pub fn is_new(config: &Config, new: New) -> bool {
-    !never_here(new) && !config.seen_news.iter().any(|seen| seen == new.key)
+    !not_here(config, new) && !config.seen_news.iter().any(|seen| seen == new.key)
 }
 
 /// Whether a screen holds something the player has not seen yet.
@@ -299,10 +319,23 @@ mod tests {
         assert!(NEWS.iter().all(|new| !is_new(&first, *new)));
         // What a system never offers (another way to draw than Vulkan,
         // off Windows) is new to nobody there: no dot for nothing to see.
-        let old: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
+        let mut old: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
         assert_eq!(
             is_new(&old, DRIVER),
             crate::gpu::Driver::offered().len() > 1
         );
+        // Nor is what this computer lacks for now: the choice of a
+        // screen, with one screen. Leaving the page does not see it.
+        assert!(!is_new(&old, MONITOR));
+        seen_on(&mut old, Screen::Settings, Some(Tab::Video));
+        assert!(!on_page(&old, Tab::Video));
+        // A second screen is plugged in: there it is, new, until its
+        // page is left.
+        old.here.screens = true;
+        assert!(is_new(&old, MONITOR) && on_page(&old, Tab::Video));
+        assert!(seen_on(&mut old, Screen::Settings, Some(Tab::Video)));
+        assert!(!is_new(&old, MONITOR) && !on_page(&old, Tab::Video));
+        // What a computer has is never kept with its settings.
+        assert!(!serde_json::to_string(&old).unwrap().contains("here"));
     }
 }

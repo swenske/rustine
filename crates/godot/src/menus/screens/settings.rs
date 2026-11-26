@@ -348,6 +348,11 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 );
                 picker.set_tooltip_text(t("video.monitor_hint"));
                 r.add_child(&picker);
+                if news::is_new(config, news::MONITOR) {
+                    let mut dot = CenterContainer::new_alloc();
+                    dot.add_child(&badge(None));
+                    r.add_child(&dot);
+                }
                 b.add_child(&r);
             }
             let mut vsync = tick(t("video.vsync"), video.vsync, true, actions, Change::Vsync);

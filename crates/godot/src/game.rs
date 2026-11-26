@@ -3433,6 +3433,7 @@ impl RustineGame {
                 main: 1,
                 on: 1,
             };
+            self.config.here.screens = true;
             return;
         }
         let screens = godot::classes::DisplayServer::singleton();
@@ -3450,6 +3451,8 @@ impl RustineGame {
                 .get_window()
                 .map_or(0, |window| place(window.get_current_screen())),
         };
+        // What is new only where there is a screen to choose.
+        self.config.here.screens = self.display.screens.len() > 1;
     }
 
     /// The window on the screen the settings say (the system's main one
