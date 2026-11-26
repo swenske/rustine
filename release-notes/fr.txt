@@ -1,2 +1,3 @@
 Les grands parcours se chargent beaucoup plus vite (plusieurs minutes de moins sur Ouistreham – Trouville).
 L'écran de chargement raconte tout ce qui se prépare : on bâtit les maisons, on plante les arbres, on fleurit les ronds-points, les écureuils, les lapins et les oiseaux…
+L'image : dégradés plus doux la nuit, anticrénelage SMAA, résolution du rendu réglable pour les portables, « Netteté renforcée » qui marche enfin, ton cycliste visible à travers ce qui le cache, et un brouillard plus léger pour la carte graphique.

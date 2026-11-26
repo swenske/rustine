@@ -314,14 +314,13 @@ fn options(b: &mut Gd<VBoxContainer>, layout: &Layout, element: Element, actions
                 let mut name = text(words, 16, TEXT);
                 name.set_h_size_flags(SizeFlags::EXPAND_FILL);
                 line.add_child(&name);
-                line.add_child(&button(
-                    "−",
-                    n > 1,
-                    actions,
-                    hud(change(n.saturating_sub(1))),
-                ));
+                let mut fewer = button("−", n > 1, actions, hud(change(n.saturating_sub(1))));
+                fewer.set_accessibility_name(&tr!("a11y.fewer", what = words));
+                line.add_child(&fewer);
                 line.add_child(&strong(&n.to_string(), 20, TEXT));
-                line.add_child(&button("+", n < 5, actions, hud(change(n + 1))));
+                let mut more = button("+", n < 5, actions, hud(change(n + 1)));
+                more.set_accessibility_name(&tr!("a11y.more", what = words));
+                line.add_child(&more);
                 b.add_child(&line);
             }
             muted(b, t("hud_settings.you_middle"));

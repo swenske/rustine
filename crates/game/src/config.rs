@@ -44,6 +44,9 @@ pub enum AntiAliasing {
     /// darkened, which it does not go with.
     Multisample,
     None,
+    /// On the finished picture, by the shapes of its edges (SMAA): sharper
+    /// than FXAA, cheaper than MSAA on a processor's graphics.
+    Smaa,
     /// Over the frames (TAA): the smoothest, and what the soft shadows
     /// are made for. Also what a file says that names a way this build
     /// does not know (which serde wants last).
@@ -53,7 +56,13 @@ pub enum AntiAliasing {
 }
 
 impl AntiAliasing {
-    pub const ALL: [Self; 4] = [Self::Temporal, Self::Fxaa, Self::Multisample, Self::None];
+    pub const ALL: [Self; 5] = [
+        Self::Temporal,
+        Self::Smaa,
+        Self::Fxaa,
+        Self::Multisample,
+        Self::None,
+    ];
 }
 
 /// How the game is shown: the window, and what the picture is made with.
@@ -77,9 +86,14 @@ pub struct Video {
     /// the screen shows.
     pub vsync: bool,
     pub anti_aliasing: AntiAliasing,
+    /// How many of the window's pixels the world is drawn with, percent
+    /// across ([`RENDER_SCALES`]): under 100, the picture made larger by
+    /// AMD's FSR (its second, with the temporal smoothing).
+    pub render_scale: u8,
     /// Lamps and bright spots glow.
     pub bloom: bool,
-    /// The picture sharpened after it is smoothed.
+    /// The picture sharpened after it is smoothed: by FSR, so with the
+    /// temporal smoothing or a render scale under 100.
     pub sharpening: bool,
     /// What is out of focus blurs as through a lens.
     pub bokeh: bool,
@@ -107,6 +121,7 @@ impl Default for Video {
             size: None,
             vsync: true,
             anti_aliasing: AntiAliasing::Temporal,
+            render_scale: 100,
             bloom: true,
             sharpening: false,
             bokeh: true,
@@ -119,6 +134,9 @@ impl Default for Video {
         }
     }
 }
+
+/// The render scales offered, percent.
+pub const RENDER_SCALES: [u8; 5] = [100, 85, 75, 67, 50];
 
 /// The weather a ride has: changing, or held to one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, clap::ValueEnum)]

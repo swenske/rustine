@@ -15,6 +15,13 @@ use tracing::info;
 
 use crate::mesh::{glow_at, glowing, instance};
 
+/// How much further than the haze's end a square of the world is still
+/// drawn: Godot measures to its middle, which lies up to half its
+/// diagonal beyond its nearest point.
+const SQUARE_REACH_M: f32 = rustine_game::route::TILE_M * 0.71 + 60.0;
+/// How much the reach may change before the squares are told again.
+const RETOLD: f32 = 0.05;
+
 /// The world being ridden, and what in it changes with the hour and the
 /// weather.
 pub struct Drawn {
@@ -41,6 +48,11 @@ pub struct Drawn {
     lava: Option<Gd<StandardMaterial3D>>,
     /// What a city's neon is drawn with.
     neon: Option<Gd<StandardMaterial3D>>,
+    /// The squares of the world (ground and all on it, its water, what
+    /// glows, its stained glass), which the weather may hide whole; and
+    /// how far they are drawn (none: as far as they go).
+    squares: Vec<Gd<MeshInstance3D>>,
+    seen_m: Option<f32>,
 }
 
 impl Drawn {
@@ -69,6 +81,8 @@ impl Drawn {
             vents: Vec::new(),
             lava: None,
             neon: None,
+            squares: Vec::new(),
+            seen_m: None,
         }
     }
 }
@@ -81,6 +95,7 @@ pub struct Building {
     world: World,
     root: Gd<Node3D>,
     next: usize,
+    squares: Vec<Gd<MeshInstance3D>>,
     started: Instant,
 }
 
@@ -90,6 +105,7 @@ impl Building {
             world,
             root: Node3D::new_alloc(),
             next: 0,
+            squares: Vec::new(),
             started: Instant::now(),
         }
     }
@@ -100,7 +116,9 @@ impl Building {
             if Instant::now() >= until {
                 return false;
             }
-            self.root.add_child(&instance(tile, material));
+            let node = instance(tile, material);
+            self.root.add_child(&node);
+            self.squares.push(node);
             self.next += 1;
         }
         true
@@ -124,6 +142,7 @@ impl Building {
         let Self {
             world,
             mut root,
+            mut squares,
             started,
             ..
         } = self;
@@ -137,6 +156,7 @@ impl Building {
             node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
             node.set_visible(false);
             root.add_child(&node);
+            squares.push(node.clone());
             lamps.push((node, *from));
         }
         // Stained glass and clock faces: lit as all else by day, lit from
@@ -151,6 +171,7 @@ impl Building {
             lit.set_cast_shadows_setting(ShadowCastingSetting::OFF);
             lit.set_visible(false);
             root.add_child(&lit);
+            squares.extend([by_day.clone(), lit.clone()]);
             stained.push((by_day, lit));
         }
         // A volcano's lava, glowing day and night.
@@ -175,6 +196,7 @@ impl Building {
             let mut node = instance(tile, &water);
             node.set_cast_shadows_setting(ShadowCastingSetting::OFF);
             root.add_child(&node);
+            squares.push(node);
         }
         // Lit as the world is, and casting no shadow.
         let mut clouds = instance(&world.clouds, material);
@@ -215,11 +237,34 @@ impl Building {
             vents: world.vents,
             lava,
             neon,
+            squares,
+            seen_m: None,
         }
     }
 }
 
 impl Drawn {
+    /// Draws the squares of the world only as far as this weather lets
+    /// anything be seen (`beyond`, metres; none: all of them): in a fog
+    /// or a downpour, the land the haze hides whole is not drawn.
+    pub fn seen_within(&mut self, beyond: Option<f32>) {
+        let close = |a: f32, b: f32| (a - b).abs() <= RETOLD * a.max(b);
+        let same = match (self.seen_m, beyond) {
+            (None, None) => true,
+            (Some(was), Some(now)) => close(was, now),
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.seen_m = beyond;
+        let end = beyond.map_or(0.0, |m| m + SQUARE_REACH_M);
+        for square in &mut self.squares {
+            square.set_visibility_range_end(end);
+            square.set_visibility_range_end_margin(if end > 0.0 { 40.0 } else { 0.0 });
+        }
+    }
+
     /// The water's waves, `t` seconds on, and how it shines in this
     /// darkness (0 by day, 1 at night).
     pub fn ripple(&mut self, t: f32, night: f32) {

@@ -4,7 +4,7 @@
 
 use godot::builtin::Vector2i;
 use godot::classes::display_server::VSyncMode;
-use godot::classes::viewport::{Msaa, ScreenSpaceAa};
+use godot::classes::viewport::{Msaa, Scaling3DMode, ScreenSpaceAa};
 use godot::classes::window::Mode;
 use godot::classes::{DisplayServer, Viewport, Window};
 use godot::obj::{Gd, Singleton};
@@ -42,18 +42,39 @@ pub fn window(window: &mut Gd<Window>, video: &Video, asked: Option<(u32, u32)>)
     window.move_to_center();
 }
 
-/// How the edges are smoothed.
+/// How sharp FSR makes the picture (0 the sharpest, 2 the softest):
+/// asked, and not.
+const SHARP: f32 = 0.2;
+const SOFT: f32 = 2.0;
+
+/// How the edges are smoothed, and how many pixels the world is drawn
+/// with: FSR 2 takes the temporal smoothing's place where the picture is
+/// sharpened or made larger (it smooths over the frames itself), FSR 1
+/// makes it larger after the other ways.
 pub fn smoothing(viewport: &mut Gd<Viewport>, picture: &Picture) {
     let way = picture.anti_aliasing;
-    viewport.set_use_taa(way == AntiAliasing::Temporal);
+    let smaller = picture.render_scale < 1.0;
+    let fsr2 = way == AntiAliasing::Temporal && (picture.sharpening || smaller);
+    viewport.set_use_taa(way == AntiAliasing::Temporal && !fsr2);
     viewport.set_msaa_3d(if way == AntiAliasing::Multisample {
         Msaa::MSAA_4X
     } else {
         Msaa::DISABLED
     });
-    viewport.set_screen_space_aa(if way == AntiAliasing::Fxaa {
-        ScreenSpaceAa::FXAA
-    } else {
-        ScreenSpaceAa::DISABLED
+    viewport.set_screen_space_aa(match way {
+        AntiAliasing::Fxaa => ScreenSpaceAa::FXAA,
+        AntiAliasing::Smaa => ScreenSpaceAa::SMAA,
+        _ => ScreenSpaceAa::DISABLED,
     });
+    viewport.set_scaling_3d_mode(if fsr2 {
+        Scaling3DMode::FSR2
+    } else if smaller {
+        Scaling3DMode::FSR
+    } else {
+        Scaling3DMode::BILINEAR
+    });
+    viewport.set_scaling_3d_scale(picture.render_scale);
+    // No bands where a dark colour fades into another.
+    viewport.set_use_debanding(true);
+    viewport.set_fsr_sharpness(if picture.sharpening { SHARP } else { SOFT });
 }

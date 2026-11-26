@@ -4,9 +4,11 @@
 
 use crate::config::{AntiAliasing, Video};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Picture {
     pub anti_aliasing: AntiAliasing,
+    /// How many of the window's pixels the world is drawn with, 0.5 to 1.
+    pub render_scale: f32,
     pub bloom: bool,
     pub sharpening: bool,
     pub bokeh: bool,
@@ -17,10 +19,13 @@ pub struct Picture {
 
 impl Picture {
     pub fn of(low: bool, video: &Video) -> Self {
+        let render_scale = f32::from(video.render_scale.clamp(50, 100)) / 100.0;
         if low {
-            // The picture with nothing added but the glow.
+            // The picture with nothing added but the glow, as many pixels
+            // as said.
             return Self {
                 anti_aliasing: AntiAliasing::Multisample,
+                render_scale,
                 bloom: video.bloom,
                 sharpening: false,
                 bokeh: false,
@@ -31,8 +36,11 @@ impl Picture {
         }
         Self {
             anti_aliasing: video.anti_aliasing,
+            render_scale,
             bloom: video.bloom,
-            sharpening: video.sharpening,
+            // Only FSR sharpens: with the temporal smoothing, or making
+            // the picture larger.
+            sharpening: video.sharpening && sharpens(video),
             bokeh: video.bokeh,
             // The darkened corners are worked out from a depth that has
             // one sample a pixel.
@@ -42,6 +50,13 @@ impl Picture {
             fine_shadows: video.fine_shadows,
         }
     }
+}
+
+/// Whether the picture can be sharpened, as the settings have it: FSR
+/// does it, which takes the place of the temporal smoothing, or makes a
+/// picture drawn with fewer pixels larger.
+pub fn sharpens(video: &Video) -> bool {
+    video.anti_aliasing == AntiAliasing::Temporal || video.render_scale < 100
 }
 
 #[cfg(test)]
@@ -67,8 +82,25 @@ mod tests {
         // No darkened corners with several samples a pixel.
         let msaa = Video {
             anti_aliasing: AntiAliasing::Multisample,
+            sharpening: true,
             ..Video::default()
         };
         assert!(!Picture::of(false, &msaa).ambient_occlusion);
+        // Nor sharpening without FSR: unless the picture is made larger.
+        assert!(!Picture::of(false, &msaa).sharpening);
+        let smaller = Video {
+            render_scale: 75,
+            ..msaa
+        };
+        assert!(Picture::of(false, &smaller).sharpening);
+        // The scale is the settings', in the light mode too, within what
+        // is offered.
+        assert_eq!(Picture::of(true, &smaller).render_scale, 0.75);
+        assert_eq!(full.render_scale, 1.0);
+        let tiny = Video {
+            render_scale: 10,
+            ..Video::default()
+        };
+        assert_eq!(Picture::of(false, &tiny).render_scale, 0.5);
     }
 }

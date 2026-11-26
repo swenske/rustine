@@ -10,7 +10,9 @@
 use godot::builtin::{Side, Vector2};
 use godot::classes::control::MouseFilter;
 use godot::classes::performance::Monitor;
-use godot::classes::{CanvasLayer, Engine, Label, PanelContainer, Performance, VBoxContainer};
+use godot::classes::{
+    CanvasLayer, Engine, Label, PanelContainer, Performance, RenderingServer, VBoxContainer,
+};
 use godot::obj::{Gd, NewAlloc, Singleton};
 use rustine_game::details::{self, Frames, Machine};
 use rustine_game::presence::Talk;
@@ -35,6 +37,9 @@ pub struct FpsView {
     details: Gd<Label>,
     /// Measured only while the details are shown.
     machine: Option<Machine>,
+    /// Whether the viewport's frames are timed (only while the details
+    /// are shown: it costs a little).
+    timed: bool,
     /// Seconds since the count was written.
     since: f32,
 }
@@ -86,6 +91,7 @@ impl FpsView {
             card,
             details,
             machine: None,
+            timed: false,
             since: EVERY_S,
         }
     }
@@ -118,6 +124,7 @@ impl FpsView {
         if !details {
             self.machine = None;
         }
+        self.time_frames(details);
         if !shown {
             // Written at once when shown again.
             self.since = EVERY_S;
@@ -133,6 +140,17 @@ impl FpsView {
             self.count.set_text(&tr!("hud.fps", fps = fps));
             if let Some(machine) = &self.machine {
                 let monitors = Performance::singleton();
+                let pipelines = [
+                    Monitor::PIPELINE_COMPILATIONS_CANVAS,
+                    Monitor::PIPELINE_COMPILATIONS_MESH,
+                    Monitor::PIPELINE_COMPILATIONS_SURFACE,
+                    Monitor::PIPELINE_COMPILATIONS_DRAW,
+                    Monitor::PIPELINE_COMPILATIONS_SPECIALIZATION,
+                ]
+                .into_iter()
+                .map(|monitor| monitors.get_monitor(monitor) as u64)
+                .sum();
+                let (gpu_ms, render_ms) = self.frame_times();
                 let frames = Frames {
                     process_ms: monitors.get_monitor(Monitor::TIME_PROCESS) * 1000.0,
                     draw_calls: monitors.get_monitor(Monitor::RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
@@ -140,6 +158,9 @@ impl FpsView {
                     primitives: monitors.get_monitor(Monitor::RENDER_TOTAL_PRIMITIVES_IN_FRAME)
                         as u64,
                     video_bytes: monitors.get_monitor(Monitor::RENDER_VIDEO_MEM_USED) as u64,
+                    gpu_ms,
+                    render_ms,
+                    pipelines,
                 };
                 let lines = details::lines(&frames, machine, talk.as_ref());
                 self.details.set_text(&lines.join("\n"));
@@ -154,5 +175,33 @@ impl FpsView {
         if self.panel.get_position() != at {
             self.panel.set_position(at);
         }
+    }
+}
+
+impl FpsView {
+    /// Times the window's frames, or stops.
+    fn time_frames(&mut self, on: bool) {
+        if self.timed == on {
+            return;
+        }
+        let Some(viewport) = self.layer.get_viewport() else {
+            return;
+        };
+        RenderingServer::singleton()
+            .viewport_set_measure_render_time(viewport.get_viewport_rid(), on);
+        self.timed = on;
+    }
+
+    /// How long the last frame took the graphics card (none before it is
+    /// measured) and the processor to tell it what to draw, milliseconds.
+    fn frame_times(&self) -> (Option<f64>, f64) {
+        let Some(viewport) = self.layer.get_viewport().filter(|_| self.timed) else {
+            return (None, 0.0);
+        };
+        let rid = viewport.get_viewport_rid();
+        let server = RenderingServer::singleton();
+        let gpu = server.viewport_get_measured_render_time_gpu(rid);
+        let cpu = server.viewport_get_measured_render_time_cpu(rid);
+        ((gpu > 0.0).then_some(gpu), cpu)
     }
 }

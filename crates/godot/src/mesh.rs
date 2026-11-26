@@ -9,7 +9,7 @@ use godot::meta::ToGodot;
 use godot::obj::{EngineEnum, Gd, NewAlloc, NewGd};
 use rustine_game::geometry::FlatMesh;
 
-use crate::convert::{linear, vector};
+use crate::convert::{corner, vector};
 
 /// The same triangles, colours in their corners. Godot sees the front of
 /// a face where its corners turn the other way than they do in the game's
@@ -30,7 +30,7 @@ pub fn repainted(m: &FlatMesh, colors: &[[f32; 4]]) -> Gd<ArrayMesh> {
     for i in order {
         v.push(vector(glam::Vec3::from_array(positions[i])));
         n.push(vector(glam::Vec3::from_array(normals[i])));
-        c.push(linear(colors[i]));
+        c.push(corner(colors[i]));
     }
     let mut arrays = VarArray::new();
     arrays.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
@@ -50,17 +50,40 @@ pub fn repainted(m: &FlatMesh, colors: &[[f32; 4]]) -> Gd<ArrayMesh> {
     mesh
 }
 
-/// The one material: the colour is in the corners, linear, on a rough
-/// surface that reflects little (as the Bevy game's: roughness 0.92,
+/// The one material: the colour is in the corners (in sRGB, read back as
+/// linear: `convert::corner`), on a rough surface that reflects little (as the Bevy game's: roughness 0.92,
 /// reflectance 0.2, that is 0.64 % at normal incidence).
 pub fn material() -> Gd<StandardMaterial3D> {
     let mut material = StandardMaterial3D::new_gd();
     material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, true);
     material.set_roughness(0.92);
     material.set_metallic(0.0);
     material.set_specular(0.08);
     material
+}
+
+/// The riders' (the rider's own, those riding together, the pacers): the
+/// one material, and where a tree or a house hides one, its silhouette
+/// in a light coral seen through it (Godot's stencil, in X-ray), so
+/// that nobody is lost from sight; off in the photo mode ([`see_through`]).
+pub fn riders() -> Gd<StandardMaterial3D> {
+    let mut material = material();
+    see_through(&mut material, true);
+    // A light coral, against the greens of the woods and the reds of a
+    // brick wall alike.
+    material.set_stencil_effect_color(godot::builtin::Color::from_rgba(1.0, 0.72, 0.6, 0.8));
+    material
+}
+
+/// Whether the riders show through what hides them.
+pub fn see_through(material: &mut Gd<StandardMaterial3D>, on: bool) {
+    use godot::classes::base_material_3d::StencilMode;
+    material.set_stencil_mode(if on {
+        StencilMode::XRAY
+    } else {
+        StencilMode::DISABLED
+    });
 }
 
 /// A ghost's: the colours in the corners, pale, seen through, glowing a
@@ -85,7 +108,7 @@ pub fn water() -> Gd<StandardMaterial3D> {
     use godot::classes::{FastNoiseLite, NoiseTexture2D};
     let mut material = StandardMaterial3D::new_gd();
     material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, true);
     material.set_roughness(0.12);
     material.set_metallic(0.0);
     material.set_specular(0.7);
@@ -130,12 +153,12 @@ pub fn ripple(material: &mut Gd<StandardMaterial3D>, t: f32, night: f32) {
 }
 
 /// What is painted rather than lit (the sky): its corners' colours as
-/// they are, linear, out of the haze, under no light and casting nothing.
+/// they are, out of the haze, under no light and casting nothing.
 pub fn painted() -> Gd<StandardMaterial3D> {
     let mut material = StandardMaterial3D::new_gd();
     material.set_shading_mode(godot::classes::base_material_3d::ShadingMode::UNSHADED);
     material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, true);
     material.set_flag(Flags::DISABLE_FOG, true);
     material
 }
@@ -169,7 +192,7 @@ pub fn backlit() -> Gd<StandardMaterial3D> {
     let mut material = StandardMaterial3D::new_gd();
     material.set_shading_mode(godot::classes::base_material_3d::ShadingMode::UNSHADED);
     material.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-    material.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+    material.set_flag(Flags::SRGB_VERTEX_COLOR, true);
     material
 }
 

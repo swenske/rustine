@@ -173,6 +173,9 @@ pub struct RustineGame {
     /// Shooting stars on a clear night (`rustine_game::meteors`).
     meteors: Meteors,
     material: Option<Gd<StandardMaterial3D>>,
+    /// What the riders are drawn with, and whether they show through what
+    /// hides them now.
+    riders: Option<(Gd<StandardMaterial3D>, bool)>,
     models: Option<Models>,
     weather: Weather,
     clock: Clock,
@@ -355,6 +358,7 @@ impl INode3D for RustineGame {
             scoreboard: None,
             meteors: Meteors::new(0),
             material: None,
+            riders: None,
             models: None,
             weather: Weather::default(),
             clock: Clock::default(),
@@ -518,7 +522,8 @@ impl INode3D for RustineGame {
             })
             .collect();
         let look = self.config.appearance.unwrap_or_default();
-        let body = Body::new(&Colors::from(&look), &material);
+        let riders = crate::mesh::riders();
+        let body = Body::new(&Colors::from(&look), &riders);
         self.base_mut().add_child(&body.root);
         self.body = Some(body);
 
@@ -544,10 +549,11 @@ impl INode3D for RustineGame {
         self.base_mut().add_child(&camera);
         camera.make_current();
         self.camera = Some(camera);
-        let together = Together::new(&material);
+        let together = Together::new(&riders);
         self.base_mut().add_child(&together.root);
         self.together = Some(together);
-        let companions = Companions::new(&material);
+        let companions = Companions::new(&riders);
+        self.riders = Some((riders, true));
         self.base_mut().add_child(&companions.root);
         self.companions = Some(companions);
         self.material = Some(material);
@@ -963,6 +969,14 @@ impl INode3D for RustineGame {
             self.menus.screen == Screen::Ride && !self.menus.ending,
         );
 
+        // The riders seen through what hides them, but in a photo.
+        if let Some((riders, through)) = &mut self.riders {
+            let wanted = self.photo.is_none();
+            if *through != wanted {
+                crate::mesh::see_through(riders, wanted);
+                *through = wanted;
+            }
+        }
         // What the player did on the menus, and what the server answered.
         let actions = self.view.as_mut().map(MenusView::take).unwrap_or_default();
         for action in actions {
@@ -1359,7 +1373,9 @@ impl INode3D for RustineGame {
             if let Some(light) = &mut self.light {
                 light.set(&daylight, haze);
             }
+            let beyond = self.weather.conditions.hiding_beyond(ROAD_HAZE_M);
             if let Some(course) = &mut self.course {
+                course.drawn.seen_within(beyond);
                 course.sky.paint(&daylight, painted_dim(&daylight));
                 course
                     .sky

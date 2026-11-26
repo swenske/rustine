@@ -136,9 +136,16 @@ pub const HUD: New = New {
     tab: Some(Tab::Hud),
 };
 
+/// How many pixels the world is drawn with, on the video page (0.78).
+pub const RENDER_SCALE: New = New {
+    key: "render_scale",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 16] = [
+pub const NEWS: [New; 17] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -155,6 +162,7 @@ pub const NEWS: [New; 16] = [
     WARM_UP_RIDE,
     TRAINING,
     HUD,
+    RENDER_SCALE,
 ];
 
 /// Whether the player has not seen it yet.

@@ -9,6 +9,7 @@ use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::i18n::t;
 use rustine_game::menus::locker::{Group, Part, brakes_name, pattern_name};
 use rustine_game::news;
+use rustine_game::tr;
 use rustine_net::appearance::{Brakes, Pattern};
 
 use super::super::Action;
@@ -24,9 +25,15 @@ fn swatches(part: Part, current: u32, actions: &Actions) -> Gd<HFlowContainer> {
     let mut flow = HFlowContainer::new_alloc();
     flow.add_theme_constant_override("h_separation", 6);
     flow.add_theme_constant_override("v_separation", 6);
-    for &hex in part.palette() {
+    let count = part.palette().len();
+    for (k, &hex) in part.palette().iter().enumerate() {
         let mut swatch = button("", true, actions, Action::Colour(part, hex));
         let chosen = current == hex;
+        swatch.set_accessibility_name(&if chosen {
+            tr!("a11y.colour_worn", k = k + 1, n = count)
+        } else {
+            tr!("a11y.colour", k = k + 1, n = count)
+        });
         for name in ["normal", "hover", "pressed"] {
             let mut style = StyleBoxFlat::new_gd();
             style.set_bg_color(rgb(hex));

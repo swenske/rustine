@@ -1,2 +1,6 @@
 🗺️ Les grands parcours se chargent beaucoup plus vite : Ouistreham – Trouville prépare son monde en quelques secondes au lieu de plusieurs minutes, sans rien perdre de ce qu'il montre.
 🗺️ L'écran de chargement raconte ce qui se prépare, étape par étape : on bâtit les maisons, on goudronne la route, on trace les places des parkings, on fleurit les ronds-points, on plante les arbres, les écureuils, les lapins et les oiseaux… et sa barre avance à chaque étape.
+⚙️ Dans Paramètres › Vidéo : une « Résolution du rendu » pour les portables (le monde dessiné avec moins de pixels puis agrandi, plus fluide), un nouvel anticrénelage « Morphologique (SMAA) », et « Netteté renforcée » qui agit enfin (avec l'anticrénelage temporel).
+⚙️ Les infos techniques disent maintenant le temps de la carte graphique et les shaders compilés : de quoi savoir ce qui ralentit ton image.
+🚴 Quand un arbre ou une maison cache ton cycliste, sa silhouette se voit au travers (comme celles de ceux qui roulent avec toi).
+🗺️ La nuit, au crépuscule et dans les bois, les couleurs sombres passent en dégradés doux au lieu de marches ; par brouillard, pluie ou neige, ce que la brume cache n'est plus dessiné : l'image est bien plus légère.

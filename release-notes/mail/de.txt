@@ -1,2 +1,6 @@
 🗺️ Große Strecken laden viel schneller: Ouistreham – Trouville bereitet seine Welt in wenigen Sekunden statt mehreren Minuten vor, ohne etwas von dem zu verlieren, was sie zeigt.
 🗺️ Der Ladebildschirm erzählt Schritt für Schritt, was vorbereitet wird: Die Häuser werden gebaut, die Straße asphaltiert, die Parkplätze markiert, die Kreisverkehre und die Bäume bepflanzt, die Eichhörnchen, die Kaninchen und die Vögel… und sein Balken rückt bei jedem Schritt vor.
+⚙️ Unter Einstellungen › Video: eine „Renderauflösung“ für Laptops (die Welt mit weniger Pixeln gezeichnet und dann vergrößert, flüssiger), eine neue Kantenglättung „Morphologisch (SMAA)“, und „Mehr Schärfe“ wirkt endlich (mit der temporalen Kantenglättung).
+⚙️ Die technischen Infos nennen jetzt die Zeit der Grafikkarte und die kompilierten Shader: genug, um zu wissen, was dein Bild bremst.
+🚴 Wenn ein Baum oder ein Haus deinen Fahrer verdeckt, ist seine Silhouette hindurch zu sehen (wie die der Mitfahrenden).
+🗺️ Bei Nacht, in der Dämmerung und im Wald gehen dunkle Farben in sanften Verläufen statt in Stufen über; bei Nebel, Regen oder Schnee wird nicht mehr gezeichnet, was der Dunst verbirgt: das Bild ist viel leichter.

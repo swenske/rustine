@@ -1114,11 +1114,20 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on the computer, reached from the bar of an account's pages and the
   foot of the other screens), which the
   window and the picture follow at once (`picture::Picture` says what of
-  them holds, the light mode first; "Show FPS", `Video::fps`, puts the
+  them holds, the light mode first; the edges smoothed over the frames
+  (TAA), by their shapes (SMAA), fast (FXAA), four samples (MSAA) or
+  not; the world drawn with all the window's pixels or fewer, made
+  larger by AMD's FSR, `Video::render_scale`, in the light mode too;
+  "Extra sharpness" by FSR alone, its second taking the temporal
+  smoothing's place, so with that or fewer pixels, `picture::sharpens`;
+  no bands where a dark colour fades, Godot's debanding; "Show FPS", `Video::fps`, puts the
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
   `fps.rs`; under them, smaller, "Show technical details",
   `Video::details`, `details.rs`: a frame's time and what it draws, the
+  graphics card's time and the processor's to tell it what to draw (the
+  viewport timed only while they are shown) and the pipelines compiled
+  since the start, the
   memory and processor the game takes (sysinfo), and riding together
   the round trip to the server, a WebSocket ping it answers by itself,
   and the positions sent and heard a second; where the computer has two graphics cards, the one to draw
@@ -1543,9 +1552,22 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the same height twice (its words laid out at their width), the page
   it replaces staying until then. A
   `FlatMesh` becomes Godot's mesh with each triangle's corners turned the
-  other way (Godot's front faces) and its colours linear (`mesh.rs`):
+  other way (Godot's front faces) and its colours in sRGB, which Godot
+  keeps in 8 bits and its materials read back as linear (`mesh.rs`,
+  `convert::corner`, a table: kept linear, the dark colours had a few
+  steps only, bands at night and in the woods):
   one material for what is lit, others for what is painted (the sky)
-  and what glows. Nothing of Godot leaves the main thread. A route loads
+  and what glows; the riders' own (the rider's, those riding together,
+  the pacers: `mesh::riders`), whose silhouette shows in a light coral through
+  a tree or a house that hides one (Godot's stencil, X-ray), but in the
+  photo mode. Where the weather hides the land sooner than a fine day's
+  haze (fog, rain, snow: `weather::Conditions::hiding_beyond`), the
+  squares of the world further than the haze's end are not drawn
+  (`world.rs`' `seen_within`, Godot's visibility ranges). What has no
+  words of its own on the menus (a rider's button, a line or a row
+  made of others, a colour of the locker, the HUD page's − and +, a
+  rider's picture, a red dot, the tab open) is named for a screen
+  reader (Godot's AccessKit, `set_accessibility_name`). Nothing of Godot leaves the main thread. A route loads
   behind a loading screen (`Screen::Loading`): `rustine_game::prepare`
   makes it ready on its thread, then `course::Placing` puts it into Godot
   a little every frame (more where frames are slow), and the clock of

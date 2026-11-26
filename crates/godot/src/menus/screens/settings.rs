@@ -5,7 +5,7 @@ use godot::builtin::Vector2;
 use godot::classes::control::SizeFlags;
 use godot::classes::{CenterContainer, CheckBox, HSlider, OptionButton, VBoxContainer};
 use godot::obj::{Gd, NewAlloc};
-use rustine_game::config::{AntiAliasing, SeasonChoice, WeatherChoice};
+use rustine_game::config::{AntiAliasing, RENDER_SCALES, SeasonChoice, WeatherChoice};
 use rustine_game::gpu::GpuId;
 use rustine_game::i18n::t;
 use rustine_game::menus::privacy::Kind;
@@ -315,6 +315,23 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 Action::Change(Change::AntiAliasing(way))
             }));
             b.add_child(&r);
+            // How many pixels: for the light mode too.
+            let mut r = row();
+            r.add_child(&word(t("video.render_scale"), 18, TEXT));
+            let scales: Vec<_> = RENDER_SCALES
+                .into_iter()
+                .map(|pct| (pct, tr!("video.render_scale_pct", pct = pct)))
+                .collect();
+            r.add_child(&choice(&scales, video.render_scale, true, actions, |pct| {
+                Action::Change(Change::RenderScale(pct))
+            }));
+            if news::is_new(config, news::RENDER_SCALE) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
+            muted(b, t("video.render_scale_hint"));
             b.add_child(&tick(
                 t("video.bokeh"),
                 video.bokeh,
@@ -348,13 +365,18 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 actions,
                 Change::FineShadows,
             ));
-            b.add_child(&tick(
+            let sharpens = rustine_game::picture::sharpens(video);
+            let mut sharpening = tick(
                 t("video.sharpening"),
                 video.sharpening,
-                !low,
+                !low && sharpens,
                 actions,
                 Change::Sharpening,
-            ));
+            );
+            if !sharpens {
+                sharpening.set_tooltip_text(t("video.sharpening_not"));
+            }
+            b.add_child(&sharpening);
             b.add_child(&tick(
                 t("video.bloom"),
                 video.bloom,

@@ -158,6 +158,7 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
     );
     put("video.vsync", on(video.vsync));
     put("video.anti_aliasing", format!("{:?}", video.anti_aliasing));
+    put("video.render_scale", video.render_scale.to_string());
     put("video.bloom", on(video.bloom));
     put("video.sharpening", on(video.sharpening));
     put("video.bokeh", on(video.bokeh));

@@ -22,6 +22,9 @@ use godot::classes::{
 use godot::meta::ToGodot;
 use godot::obj::{Gd, Inherits, NewAlloc, NewGd};
 
+use rustine_game::i18n::t;
+use rustine_game::trn;
+
 use super::Action;
 
 /// The panels: ink.
@@ -303,6 +306,14 @@ pub fn pin_badge(control: &mut Gd<impl Inherits<Control>>, count: Option<usize>)
     } else {
         (-5.0, 7.0)
     };
+    // Said to a screen reader, which sees no dot.
+    let said = match count {
+        Some(n) => trn!("a11y.waiting", n),
+        None => t("a11y.new").to_string(),
+    };
+    control
+        .upcast_mut::<Control>()
+        .set_accessibility_description(&said);
     let mut dot = badge(count);
     dot.set_anchor(Side::LEFT, 1.0);
     dot.set_anchor(Side::RIGHT, 1.0);

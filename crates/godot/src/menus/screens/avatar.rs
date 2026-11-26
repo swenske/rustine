@@ -15,6 +15,7 @@ use godot::classes::{
 };
 use godot::global::{HorizontalAlignment, VerticalAlignment};
 use godot::obj::{Gd, NewAlloc, NewGd};
+use rustine_game::tr;
 use rustine_net::social::Rider;
 
 use super::super::Action;
@@ -71,6 +72,7 @@ fn colour_of(username: &str) -> Color {
 /// of `name`.
 pub fn avatar(context: &Context, username: &str, name: &str, size: f32) -> Gd<Control> {
     let mut circle = Panel::new_alloc();
+    circle.set_accessibility_name(&tr!("a11y.picture_of", name = name));
     circle.set_custom_minimum_size(Vector2::new(size, size));
     // Round in a row or a column, whatever its height or width.
     circle.set_v_size_flags(SizeFlags::SHRINK_CENTER);
@@ -128,6 +130,7 @@ pub fn rider_button(
     actions: &Actions,
 ) -> Gd<Button> {
     let mut b = button("", true, actions, Action::Card(rider.username.clone()));
+    b.set_accessibility_name(&rider.display_name);
     b.set_disabled(!context.menus.takes_profiles());
     b.set_h_size_flags(SizeFlags::EXPAND_FILL);
     let bare = Color::from_rgba(0.0, 0.0, 0.0, 0.0);

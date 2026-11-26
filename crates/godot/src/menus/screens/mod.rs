@@ -438,6 +438,8 @@ fn input(
 /// know about it.
 fn line(name: &str, detail: &str, actions: &Actions, action: Action) -> Gd<Button> {
     let mut b = button("", true, actions, action);
+    b.set_accessibility_name(name);
+    b.set_accessibility_description(detail);
     let mut column = VBoxContainer::new_alloc();
     column.add_theme_constant_override("separation", 2);
     column.set_mouse_filter(MouseFilter::IGNORE);
@@ -515,6 +517,12 @@ fn table_head(cells: &[Cell]) -> Gd<HBoxContainer> {
 /// one `chosen` on paper.
 fn table_row(cells: &[Cell], chosen: bool, actions: &Actions, action: Action) -> Gd<Button> {
     let mut b = button("", true, actions, action);
+    let said: Vec<&str> = cells
+        .iter()
+        .map(|cell| cell.words.as_str())
+        .filter(|words| !words.is_empty())
+        .collect();
+    b.set_accessibility_name(&said.join(", "));
     let words = if chosen {
         super::ui::paint(&mut b, super::ui::PAPER, 0xefe6d6, rgb(super::ui::INK));
         super::ui::INK

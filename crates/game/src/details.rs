@@ -84,6 +84,13 @@ pub struct Frames {
     pub draw_calls: u64,
     pub primitives: u64,
     pub video_bytes: u64,
+    /// How long the graphics card took to draw the last frame, and the
+    /// processor to tell it what to draw, milliseconds: once measured.
+    pub gpu_ms: Option<f64>,
+    pub render_ms: f64,
+    /// The pipelines compiled since the start (a frame that compiles one
+    /// can stutter).
+    pub pipelines: u64,
 }
 
 /// A size in bytes, as people read it.
@@ -104,6 +111,14 @@ pub fn lines(frames: &Frames, machine: &Machine, talk: Option<&Talk>) -> Vec<Str
         calls = frames.draw_calls,
         triangles = number(frames.primitives as f64 / 1000.0, 0)
     )];
+    if let Some(gpu) = frames.gpu_ms {
+        lines.push(tr!(
+            "details.gpu",
+            gpu = number(gpu, 1),
+            render = number(frames.render_ms, 1),
+            pipelines = frames.pipelines
+        ));
+    }
     if let Some(memory) = machine.memory_bytes {
         lines.push(tr!(
             "details.memory",
@@ -145,12 +160,24 @@ mod tests {
             draw_calls: 1234,
             primitives: 2_100_000,
             video_bytes: 1_500 << 20,
+            ..Frames::default()
         };
         let mut machine = Machine::new();
         // Nothing measured yet: nothing said of it.
         assert_eq!(
             lines(&frames, &machine, None),
             ["Image : 6,2 ms · 1234 appels · 2100 k triangles"]
+        );
+        // The graphics card's time once measured.
+        let timed = Frames {
+            gpu_ms: Some(9.04),
+            render_ms: 2.5,
+            pipelines: 37,
+            ..frames
+        };
+        assert_eq!(
+            lines(&timed, &machine, None)[1],
+            "Carte graphique : 9,0 ms · rendu 2,5 ms · 37 shaders compilés"
         );
         machine.memory_bytes = Some(812 << 20);
         machine.cpu_pct = Some(23.4);

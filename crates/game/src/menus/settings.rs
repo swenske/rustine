@@ -167,6 +167,7 @@ pub fn anti_aliasing_name(way: AntiAliasing) -> &'static str {
         AntiAliasing::Fxaa => t("video.aa_fxaa"),
         AntiAliasing::Multisample => t("video.aa_multisample"),
         AntiAliasing::None => t("video.aa_none"),
+        AntiAliasing::Smaa => t("video.aa_smaa"),
     }
 }
 
@@ -196,6 +197,8 @@ pub enum Change {
     /// The light mode.
     Low(bool),
     AntiAliasing(AntiAliasing),
+    /// How many of the window's pixels the world is drawn with, percent.
+    RenderScale(u8),
     Bokeh(bool),
     Occlusion(bool),
     Shafts(bool),
@@ -299,6 +302,7 @@ impl Change {
             Self::Vsync(on) => video.vsync = on,
             Self::Low(on) => config.low_graphics = on,
             Self::AntiAliasing(way) => video.anti_aliasing = way,
+            Self::RenderScale(pct) => video.render_scale = pct.clamp(50, 100),
             Self::Bokeh(on) => video.bokeh = on,
             Self::Occlusion(on) => video.ambient_occlusion = on,
             Self::Shafts(on) => video.light_shafts = on,

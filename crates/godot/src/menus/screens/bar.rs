@@ -11,7 +11,7 @@ use rustine_game::i18n::t;
 use rustine_game::menus::Screen;
 use rustine_game::menus::settings::Tab;
 use rustine_game::news;
-use rustine_game::trn;
+use rustine_game::{tr, trn};
 
 use super::super::Action;
 use super::super::ui::{
@@ -97,6 +97,9 @@ pub fn fill(shell: &mut Shell, context: &Context, actions: &Actions) {
             _ => t("bar.locker"),
         };
         let mut b = tab(caption, lit == Some(screen), actions, Action::Go(screen));
+        if lit == Some(screen) {
+            b.set_accessibility_name(&tr!("a11y.tab_open", tab = caption));
+        }
         // A red dot: what waits for the player there (who asks, what they
         // are told of), counted; else what is new there, until it is seen.
         let count = if screen == Screen::People {

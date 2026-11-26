@@ -55,7 +55,7 @@ impl Sky {
         streaking.set_blend_mode(BlendMode::ADD);
         streaking.set_cull_mode(CullMode::DISABLED);
         streaking.set_flag(Flags::ALBEDO_FROM_VERTEX_COLOR, true);
-        streaking.set_flag(Flags::SRGB_VERTEX_COLOR, false);
+        streaking.set_flag(Flags::SRGB_VERTEX_COLOR, true);
         streaking.set_flag(Flags::DISABLE_FOG, true);
         let mut meteor = MeshInstance3D::new_alloc();
         meteor.set_material_override(&streaking);

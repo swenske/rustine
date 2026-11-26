@@ -290,6 +290,13 @@ impl Conditions {
         (start, end)
     }
 
+    /// Where this weather hides the land sooner than a fine day's haze
+    /// does (fog, rain, snow): as far as anything is seen, beyond which
+    /// nothing need be drawn.
+    pub fn hiding_beyond(&self, base: (f32, f32)) -> Option<f32> {
+        (self.seeing_m < FAR_M).then(|| self.haze(base).1)
+    }
+
     pub fn blend(self, to: Self, t: f32) -> Self {
         if t <= 0.0 {
             return self;
@@ -663,6 +670,16 @@ mod tests {
         );
         assert_eq!(fine.seeing_m, FAR_M);
         assert_eq!(Weather::default().kind, Kind::Fine);
+        // A fine day hides nothing more than the place's haze does.
+        assert_eq!(fine.hiding_beyond((300.0, 6000.0)), None);
+    }
+
+    #[test]
+    fn fog_hides_what_is_further_than_one_sees() {
+        let fog = Kind::Fog.conditions();
+        let beyond = fog.hiding_beyond((300.0, 6000.0));
+        assert_eq!(beyond, Some(fog.seeing_m.min(6000.0)));
+        assert!(beyond.is_some_and(|m| m < 2000.0), "{beyond:?}");
     }
 
     #[test]
