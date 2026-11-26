@@ -54,7 +54,7 @@ pub fn at_core() {
             let ended = gpu::again(&args).and_then(|mut game| game.status());
             match ended {
                 // It drew, and is over: so is this one.
-                Ok(status) if !gpu::still_mine() => std::process::exit(status.code().unwrap_or(1)),
+                Ok(status) if !gpu::still_mine() => end(status.code().unwrap_or(1)),
                 Ok(status) => undo(
                     &mut config,
                     &format!("the game started on #{index} ended ({status}) before it drew"),
@@ -70,6 +70,16 @@ pub fn at_core() {
         }
     };
     let _ = STARTED.set(started);
+}
+
+/// Ends this process, which never opened a window, with the code of the
+/// game it started. From here Godot cannot be taken down as it takes
+/// itself down, and on the way out it would say so on the console, an
+/// error for each kind of thing still there ("Pages in use exist at exit
+/// in PagedAllocator…"): it prints no more errors first.
+fn end(code: i32) -> ! {
+    Engine::singleton().set_print_error_messages(false);
+    std::process::exit(code)
 }
 
 /// The card the settings name could not draw: Godot's choice again.
