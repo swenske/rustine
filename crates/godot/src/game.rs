@@ -1984,6 +1984,7 @@ impl INode3D for RustineGame {
             fps.show(
                 shown,
                 self.presence.talk(),
+                &self.devices,
                 riding.then_some(corner),
                 size,
                 delta as f32,

@@ -148,13 +148,15 @@ impl FpsView {
     }
 
     /// Shown or not (the frames a second, `fps`, the technical details,
-    /// `details`, what riding together does, `talk`), in the corner of a
+    /// `details`, what riding together does, `talk`, and the Bluetooth
+    /// does, `devices`), in the corner of a
     /// ride (from `top` down, under what the HUD has there) or of the
     /// menus, in a window of `size`; `dt` the frame's seconds.
     pub fn show(
         &mut self,
         (fps, details): (bool, bool),
         talk: Option<Talk>,
+        devices: &rustine_game::devices::Devices,
         riding: Option<f32>,
         size: Vector2,
         dt: f32,
@@ -199,7 +201,8 @@ impl FpsView {
                     own_ms: own_ms / frames,
                     ..self.frames()
                 };
-                let lines = details::lines(&mean, machine, talk.as_ref());
+                let mut lines = details::lines(&mean, machine, talk.as_ref());
+                lines.extend(details::bluetooth(devices));
                 self.details.set_text(&lines.join("\n"));
             }
         }

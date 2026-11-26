@@ -2,7 +2,10 @@
 //! a second (`config::Video::details`): how long a frame takes and what it
 //! draws, how much memory and processor the game takes, and, riding
 //! together, how long a word takes to the server and back and how many
-//! positions go and come. Small, for who wants to know, or to tell.
+//! positions go and come; and the Bluetooth: its adapter, what it last
+//! said, each device connected with what it says of itself, how the
+//! trainer is driven and how much each says a second. Small, for who
+//! wants to know, or to tell.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +14,7 @@ use std::time::Duration;
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 
+use crate::devices::{Devices, Seen};
 use crate::i18n::{number, t};
 use crate::presence::{Link, Talk};
 use crate::tr;
@@ -197,9 +201,106 @@ pub fn lines(frames: &Frames, machine: &Machine, talk: Option<&Talk>) -> Vec<Str
     lines
 }
 
+/// A device as it names itself, with its maker's model and its firmware
+/// where it said them.
+fn named(seen: &Seen) -> String {
+    let model = match (&seen.info.manufacturer, &seen.info.model) {
+        (Some(maker), Some(model)) if !model.starts_with(maker.as_str()) => {
+            Some(format!("{maker} {model}"))
+        }
+        (_, Some(model)) => Some(model.clone()),
+        (Some(maker), None) => Some(maker.clone()),
+        (None, None) => None,
+    };
+    match (model, &seen.info.firmware) {
+        (Some(model), Some(firmware)) => tr!(
+            "details.bt_named",
+            name = seen.name,
+            model = model,
+            firmware = firmware
+        ),
+        (Some(model), None) => tr!("details.bt_model", name = seen.name, model = model),
+        (None, Some(firmware)) => {
+            tr!("details.bt_firmware", name = seen.name, firmware = firmware)
+        }
+        (None, None) => seen.name.clone(),
+    }
+}
+
+/// What the details say of the Bluetooth: the adapter and what it last
+/// said, then a line for the trainer (how it is driven), the controllers
+/// and the heart rate monitor connected, each with how much it says a
+/// second. Nothing where the game looks for no device but that.
+pub fn bluetooth(devices: &Devices) -> Vec<String> {
+    use rustine_hub::control::Protocol;
+    use rustine_proto::DeviceKind;
+    if !devices.bluetooth_on() {
+        return vec![t("details.bt_off").to_string()];
+    }
+    let mut lines = vec![match &devices.adapter {
+        Some(adapter) => tr!(
+            "details.bt",
+            adapter = adapter,
+            status = devices.status.as_str()
+        ),
+        None => tr!("details.bt_starting", status = devices.status.as_str()),
+    }];
+    let rate = |per_s: f32| number(f64::from(per_s), 0);
+    let connected = devices.connected();
+    if let Some(trainer) = connected.iter().find(|seen| {
+        matches!(
+            seen.kind,
+            DeviceKind::FtmsTrainer | DeviceKind::CyclingPower
+        )
+    }) {
+        let name = named(trainer);
+        let driven = match devices.control {
+            Some(Protocol::Zwift) => tr!("details.bt_zwift", name = name),
+            Some(Protocol::Ftms) => tr!("details.bt_ftms", name = name),
+            None => tr!("details.bt_read", name = name),
+        };
+        lines.push(tr!(
+            "details.bt_trainer",
+            name = driven,
+            rate = rate(devices.heard.trainer_per_s)
+        ));
+    }
+    let controllers: Vec<String> = connected
+        .iter()
+        .filter(|seen| matches!(seen.kind, DeviceKind::ZwiftController(_)))
+        .map(|seen| named(seen))
+        .collect();
+    if !controllers.is_empty() {
+        lines.push(tr!(
+            "details.bt_controllers",
+            names = controllers.join(", "),
+            rate = rate(devices.heard.controllers_per_s)
+        ));
+    }
+    if let Some(heart) = connected
+        .iter()
+        .find(|seen| seen.kind == DeviceKind::HeartRate)
+    {
+        lines.push(tr!(
+            "details.bt_heart",
+            name = named(heart),
+            rate = rate(devices.heard.heart_per_s)
+        ));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_game_that_looks_for_no_device_says_so() {
+        assert_eq!(
+            bluetooth(&Devices::default()),
+            ["Bluetooth : coupé dans ce jeu"]
+        );
+    }
 
     #[test]
     fn it_says_what_was_measured_and_nothing_else() {
