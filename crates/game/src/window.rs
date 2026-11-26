@@ -30,12 +30,16 @@ pub struct Monitor {
 
 /// The computer's screens, as the system says them now: each one's size,
 /// by its place; the system's main one, where a game opens by itself;
-/// and the one the game's window is on.
+/// the one the game's window is on; and whether that one can be handed
+/// the picture in its high dynamic range now (the system's HDR on for
+/// it, the game drawing with what can), and is.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Display {
     pub screens: Vec<(u32, u32)>,
     pub main: usize,
     pub on: usize,
+    pub hdr: bool,
+    pub hdr_on: bool,
 }
 
 impl Display {
@@ -68,6 +72,14 @@ impl Display {
             index: index as u32,
             size: *size,
         })
+    }
+
+    /// Whether the picture is to be handed to the screen in its high
+    /// dynamic range: where the player ticked it and the screen the
+    /// window is on can show it now. Anywhere else nothing is asked, and
+    /// the picture is exactly what it is without.
+    pub fn hdr_wanted(&self, ticked: bool) -> bool {
+        ticked && self.hdr
     }
 
     /// The size of the screen the window is on, once it is known.
@@ -141,6 +153,7 @@ mod tests {
             screens: vec![(1920, 1200), (3440, 1440)],
             main: 1,
             on: 1,
+            ..Display::default()
         };
         // The main one is the system's choice: nothing is kept for it.
         assert_eq!(both.kept(1), None);
@@ -160,6 +173,7 @@ mod tests {
             screens: vec![(3440, 1440), (1920, 1200)],
             main: 0,
             on: 0,
+            ..Display::default()
         };
         assert_eq!(swapped.screen_for(laptop), Some(1));
         // The wide screen unplugged, the laptop's is the only one, where
@@ -168,6 +182,7 @@ mod tests {
             screens: vec![(1920, 1200)],
             main: 0,
             on: 0,
+            ..Display::default()
         };
         assert_eq!(alone.screen_for(laptop), Some(0));
         // The other way: the wide one chosen on a laptop whose own is the
@@ -183,9 +198,18 @@ mod tests {
             screens: vec![(2560, 1440), (2560, 1440)],
             main: 0,
             on: 0,
+            ..Display::default()
         };
         let second = twins.kept(1).expect("the second of two alike");
         assert_eq!(twins.screen_for(second), Some(1));
+        // HDR is asked for only where it is ticked and the screen the
+        // window is on shows it now.
+        let bright = Display {
+            hdr: true,
+            ..both.clone()
+        };
+        assert!(bright.hdr_wanted(true) && !bright.hdr_wanted(false));
+        assert!(!both.hdr_wanted(true));
         // Nothing known yet.
         assert_eq!(Display::default().size(), None);
         assert_eq!(Display::default().chosen(Some(wide)), 0);

@@ -157,6 +157,7 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
             .map_or_else(String::new, |(w, h)| format!("{w}×{h}")),
     );
     put("video.vsync", on(video.vsync));
+    put("video.hdr", on(video.hdr));
     put("video.anti_aliasing", format!("{:?}", video.anti_aliasing));
     put("video.render_scale", video.render_scale.to_string());
     put("video.bloom", on(video.bloom));

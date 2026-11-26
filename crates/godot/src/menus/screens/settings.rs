@@ -358,6 +358,20 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             let mut vsync = tick(t("video.vsync"), video.vsync, true, actions, Change::Vsync);
             vsync.set_tooltip_text(t("video.vsync_hint"));
             b.add_child(&vsync);
+            // The screen's high dynamic range, only where the screen the
+            // window is on can show it now.
+            if display.hdr {
+                let mut r = row();
+                let mut hdr = tick(t("video.hdr"), video.hdr, true, actions, Change::Hdr);
+                hdr.set_tooltip_text(t("video.hdr_hint"));
+                r.add_child(&hdr);
+                if news::is_new(config, news::HDR) {
+                    let mut dot = CenterContainer::new_alloc();
+                    dot.add_child(&badge(None));
+                    r.add_child(&dot);
+                }
+                b.add_child(&r);
+            }
             let mut r = row();
             let mut fps = tick(t("video.fps"), video.fps, true, actions, Change::Fps);
             fps.set_tooltip_text(t("video.fps_hint"));

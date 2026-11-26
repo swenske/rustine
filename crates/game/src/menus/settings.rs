@@ -194,6 +194,8 @@ pub enum Change {
     /// None: the game's own choice for the screen.
     Size(Option<(u32, u32)>),
     Vsync(bool),
+    /// The picture handed to the screen in its high dynamic range.
+    Hdr(bool),
     /// The light mode.
     Low(bool),
     AntiAliasing(AntiAliasing),
@@ -310,6 +312,7 @@ impl Change {
             Self::Fullscreen(on) => video.fullscreen = on,
             Self::Size(size) => video.size = size,
             Self::Vsync(on) => video.vsync = on,
+            Self::Hdr(on) => video.hdr = on,
             Self::Low(on) => config.low_graphics = on,
             Self::AntiAliasing(way) => video.anti_aliasing = way,
             Self::RenderScale(pct) => video.render_scale = pct.clamp(50, 100),
@@ -569,6 +572,10 @@ mod tests {
         let moved = Change::Monitor(Some(laptop));
         moved.apply(&mut config);
         assert!(config.video.monitor == Some(laptop) && moved.video());
+        // So is the screen's high dynamic range: followed at once.
+        let bright = Change::Hdr(true);
+        bright.apply(&mut config);
+        assert!(config.video.hdr && bright.video());
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);

@@ -181,6 +181,14 @@ pub const MONITOR: New = New {
     tab: Some(Tab::Video),
 };
 
+/// The picture handed to a screen in its high dynamic range, on the
+/// video page (0.81): where a screen shows it.
+pub const HDR: New = New {
+    key: "hdr",
+    screen: Screen::Settings,
+    tab: Some(Tab::Video),
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -188,11 +196,14 @@ pub const MONITOR: New = New {
 pub struct Here {
     /// Several screens: one to choose.
     pub screens: bool,
+    /// A screen that can be handed the picture in its high dynamic
+    /// range, now.
+    pub hdr: bool,
 }
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 22] = [
+pub const NEWS: [New; 23] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -215,6 +226,7 @@ pub const NEWS: [New; 22] = [
     WIND,
     DRIVER,
     MONITOR,
+    HDR,
 ];
 
 /// Whether something is not to be seen here: on this system, which never
@@ -223,6 +235,7 @@ pub const NEWS: [New; 22] = [
 fn not_here(config: &Config, new: New) -> bool {
     (new == DRIVER && crate::gpu::Driver::offered().len() < 2)
         || (new == MONITOR && !config.here.screens)
+        || (new == HDR && !config.here.hdr)
 }
 
 /// Whether the player has not seen it yet.
@@ -335,6 +348,16 @@ mod tests {
         assert!(is_new(&old, MONITOR) && on_page(&old, Tab::Video));
         assert!(seen_on(&mut old, Screen::Settings, Some(Tab::Video)));
         assert!(!is_new(&old, MONITOR) && !on_page(&old, Tab::Video));
+        // The same of a screen's high dynamic range: new once a screen
+        // shows it, not before.
+        assert!(!is_new(&old, HDR));
+        old.here.hdr = true;
+        assert!(is_new(&old, HDR) && on_page(&old, Tab::Video));
+        old.here.hdr = false;
+        assert!(!seen_on(&mut old, Screen::Settings, Some(Tab::Video)));
+        old.here.hdr = true;
+        assert!(seen_on(&mut old, Screen::Settings, Some(Tab::Video)));
+        assert!(!is_new(&old, HDR));
         // What a computer has is never kept with its settings.
         assert!(!serde_json::to_string(&old).unwrap().contains("here"));
     }

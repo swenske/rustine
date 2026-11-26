@@ -85,6 +85,12 @@ pub struct Video {
     /// Frames wait for the screen: no tearing, and no more frames than
     /// the screen shows.
     pub vsync: bool,
+    /// The picture handed to the screen in its high dynamic range, where
+    /// the screen shows it and the game draws with what can (on Windows,
+    /// Direct3D 12): asked for only there (`window::Display::hdr_wanted`).
+    /// The window's affair, as the vertical sync is: not part of the
+    /// picture's settings, and the light mode keeps it.
+    pub hdr: bool,
     pub anti_aliasing: AntiAliasing,
     /// How many of the window's pixels the world is drawn with, percent
     /// across ([`RENDER_SCALES`]): under 100, the picture made larger by
@@ -135,6 +141,7 @@ impl Default for Video {
             whole_screen_given: true,
             size: None,
             vsync: true,
+            hdr: false,
             anti_aliasing: AntiAliasing::Temporal,
             render_scale: 100,
             bloom: true,
@@ -574,6 +581,8 @@ mod tests {
         assert_eq!(video.driver, DriverChoice::Auto);
         // On the screen the system opens the game on.
         assert!(video.monitor.is_none());
+        // And the picture as every screen shows it.
+        assert!(!video.hdr);
     }
 
     #[test]

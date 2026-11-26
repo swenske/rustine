@@ -1162,7 +1162,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   kept by its place and its size, `window::Monitor`, which finds it
   again once screens are counted another way and lets the choice be
   while it is unplugged, `window::Display`, the screens looked at twice
-  a second; a capture stays where it opens), and the trainer's (its resistance,
+  a second; a capture stays where it opens; "HDR", `Video::hdr`, where
+  the screen the window is on can be handed the picture in its high
+  dynamic range now (the system's HDR on for it, the game drawing with
+  what can, on Windows Direct3D 12: `window::Display::hdr`, read with
+  the screens): asked for only there (`Display::hdr_wanted`, `game.rs`'
+  `follow_hdr`), the window's picture then kept as the light is up to
+  the screen, the HUD and the menus too, and exactly what it always was
+  without; unticked at first, followed at once and as the window goes
+  from a screen to another; the window's affair, as the vertical sync
+  is: not in `Picture`, and the light mode keeps it; its row and its
+  red dot only where it can be), and the trainer's (its resistance,
   how much of the grade, and whether the Ride's paddles brake: on at
   first, `config::Trainer::brakes`). A new setting is
   a field whose default is what a first start has; a file written by an

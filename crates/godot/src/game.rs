@@ -264,6 +264,11 @@ pub struct RustineGame {
     /// now and then (one may be plugged in or taken away), and when.
     display: Display,
     displayed_at: f64,
+    /// Whether the screen was asked for its high dynamic range (a system
+    /// that has none forgets it was asked), and whether the log has said
+    /// what the screen answers.
+    hdr_asked: bool,
+    hdr_said: bool,
     /// The computer's graphics cards, to choose the one to draw with.
     cards: Cards,
     /// What Godot draws with, where it is one a game may choose.
@@ -420,6 +425,8 @@ impl INode3D for RustineGame {
             frame_began: None,
             display: Display::default(),
             displayed_at: f64::NEG_INFINITY,
+            hdr_asked: false,
+            hdr_said: false,
             cards: Cards::default(),
             draws_with: None,
             fell_back: false,
@@ -495,9 +502,6 @@ impl INode3D for RustineGame {
         self.look_at_display();
         self.put_on_screen();
         let picture = self.make_picture();
-        if self.args.hdr {
-            self.ask_hdr();
-        }
         #[cfg(debug_assertions)]
         if self.args.motion_vectors
             && let Some(mut viewport) = self.base().get_viewport()
@@ -3396,49 +3400,118 @@ impl RustineGame {
         if let Some(mut viewport) = self.base().get_viewport() {
             crate::video::smoothing(&mut viewport, &picture);
         }
+        // The screen's high dynamic range is the window's affair too.
+        self.follow_hdr();
         picture
     }
 
-    /// `--hdr`: the window's picture kept as the light is up to the
-    /// screen (the HUD and the menus too), and the screen asked for its
-    /// high dynamic range; what it answers is said in the log.
-    fn ask_hdr(&mut self) {
-        let screen = godot::classes::DisplayServer::singleton();
-        let known = screen.has_feature(godot::classes::display_server::Feature::HDR_OUTPUT);
+    /// Hands the picture to the screen in its high dynamic range, or no
+    /// longer: where the settings say so and the screen the window is on
+    /// can show it now (`--hdr`: whatever both say). The window then
+    /// keeps its picture as the light is up to the screen, the HUD and
+    /// the menus too; without it the picture is exactly what it always
+    /// was. Asked again whenever one of the three changes: nothing is
+    /// told to Godot that it knows already.
+    fn follow_hdr(&mut self) {
+        let wanted = self.args.hdr || self.display.hdr_wanted(self.config.video.hdr);
+        if wanted == self.hdr_asked {
+            return;
+        }
         let Some(mut window) = self.base().get_window() else {
             return;
         };
-        window.set_use_hdr_2d(true);
-        window.set_hdr_output_requested(true);
+        self.hdr_asked = wanted;
+        if wanted {
+            window.set_use_hdr_2d(true);
+            window.set_hdr_output_requested(true);
+        } else {
+            window.set_hdr_output_requested(false);
+            window.set_use_hdr_2d(false);
+        }
         info!(
-            "hdr: asked for, drawing with {}; the display driver {} of it, this screen {}",
-            RenderingServer::singleton().get_current_rendering_driver_name(),
-            if known { "knows" } else { "knows nothing" },
-            if known && screen.window_is_hdr_output_supported() {
-                "can show it"
+            "hdr: {}",
+            if wanted {
+                "asked for"
             } else {
-                "cannot show it now"
-            },
+                "no longer asked for"
+            }
         );
     }
 
-    /// The computer's screens as the system says them now, and the one
-    /// the window is on (`rustine_game::window::Display`).
+    /// What the screen the window is on says of its high dynamic range,
+    /// in the log: how a player's screen is read from afar.
+    fn say_hdr(&self) {
+        let screen = godot::classes::DisplayServer::singleton();
+        // (In a log's macro, `display` is the macro's own word.)
+        let seen = &self.display;
+        if seen.hdr_on {
+            info!(
+                "hdr: screen #{} shows it, white at {:.0} nits, the brightest {:.0}",
+                seen.on,
+                screen.window_get_hdr_output_current_reference_luminance(),
+                screen.window_get_hdr_output_current_max_luminance(),
+            );
+        } else {
+            info!(
+                "hdr: screen #{} {}, drawing with {}",
+                seen.on,
+                if seen.hdr {
+                    "can show it"
+                } else {
+                    "cannot show it now"
+                },
+                RenderingServer::singleton().get_current_rendering_driver_name(),
+            );
+        }
+    }
+
+    /// The computer's screens as the system says them now, the one the
+    /// window is on and what it says of its high dynamic range
+    /// (`rustine_game::window::Display`); what follows from a change.
     fn look_at_display(&mut self) {
-        // `--preview video-screens`: a made-up computer with two.
+        let now = self.display_now();
+        let hdr = (now.hdr, now.hdr_on) != (self.display.hdr, self.display.hdr_on);
+        self.display = now;
+        // What is new only where there is a screen to choose, or one
+        // that shows its high dynamic range.
+        self.config.here = rustine_game::news::Here {
+            screens: self.display.screens.len() > 1,
+            hdr: self.display.hdr,
+        };
+        if hdr || !self.hdr_said {
+            self.hdr_said = true;
+            self.say_hdr();
+        }
+        if hdr {
+            self.follow_hdr();
+        }
+    }
+
+    fn display_now(&self) -> Display {
+        // `--preview video-screens`: a made-up computer with two;
+        // `video-hdr`: the one the window is on shows its high dynamic
+        // range.
         #[cfg(debug_assertions)]
-        if self.args.preview.as_deref() == Some("video-screens") {
-            self.display = Display {
+        if let Some(made_up @ ("video-screens" | "video-hdr")) = self.args.preview.as_deref() {
+            let hdr = made_up == "video-hdr";
+            return Display {
                 screens: vec![(1920, 1200), (3440, 1440)],
                 main: 1,
                 on: 1,
+                hdr,
+                hdr_on: hdr && self.config.video.hdr,
             };
-            self.config.here.screens = true;
-            return;
         }
         let screens = godot::classes::DisplayServer::singleton();
         let place = |n: i32| usize::try_from(n).unwrap_or(0);
-        self.display = Display {
+        // What the game draws with has its say: on Windows, only
+        // Direct3D 12 hands a picture over so.
+        let hdr_on = screens.has_feature(godot::classes::display_server::Feature::HDR_OUTPUT)
+            && screens.window_is_hdr_output_enabled();
+        let hdr = hdr_on
+            || (screens.has_feature(godot::classes::display_server::Feature::HDR_OUTPUT)
+                && screens.window_is_hdr_output_supported());
+        Display {
             screens: (0..screens.get_screen_count())
                 .map(|n| {
                     let size = screens.screen_get_size_ex().screen(n).done();
@@ -3450,9 +3523,9 @@ impl RustineGame {
                 .base()
                 .get_window()
                 .map_or(0, |window| place(window.get_current_screen())),
-        };
-        // What is new only where there is a screen to choose.
-        self.config.here.screens = self.display.screens.len() > 1;
+            hdr,
+            hdr_on,
+        }
     }
 
     /// The window on the screen the settings say (the system's main one
