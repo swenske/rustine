@@ -157,6 +157,15 @@ pub struct Args {
     /// cars): against a run with them, what they cost a frame.
     #[arg(long, hide = true)]
     pub still_life: bool,
+    /// The window's picture is kept as the light is up to the screen
+    /// (the HUD and the menus mixed over the world as light mixes), and
+    /// the screen is asked for its high dynamic range, whatever the
+    /// settings say; the log says what the screen answers. To look at
+    /// what HDR changes without a screen that shows it: a capture is then
+    /// the picture an ordinary screen gets. On Windows the screen's own
+    /// answer needs Godot's `--rendering-driver d3d12`.
+    #[arg(long, hide = true)]
+    pub hdr: bool,
     /// Nothing casts a shadow: against a run with them, what the sun's
     /// and the moon's shadows cost a frame.
     #[arg(long, hide = true)]

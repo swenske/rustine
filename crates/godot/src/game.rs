@@ -495,6 +495,9 @@ impl INode3D for RustineGame {
         self.look_at_display();
         self.put_on_screen();
         let picture = self.make_picture();
+        if self.args.hdr {
+            self.ask_hdr();
+        }
         #[cfg(debug_assertions)]
         if self.args.motion_vectors
             && let Some(mut viewport) = self.base().get_viewport()
@@ -3396,6 +3399,29 @@ impl RustineGame {
         picture
     }
 
+    /// `--hdr`: the window's picture kept as the light is up to the
+    /// screen (the HUD and the menus too), and the screen asked for its
+    /// high dynamic range; what it answers is said in the log.
+    fn ask_hdr(&mut self) {
+        let screen = godot::classes::DisplayServer::singleton();
+        let known = screen.has_feature(godot::classes::display_server::Feature::HDR_OUTPUT);
+        let Some(mut window) = self.base().get_window() else {
+            return;
+        };
+        window.set_use_hdr_2d(true);
+        window.set_hdr_output_requested(true);
+        info!(
+            "hdr: asked for, drawing with {}; the display driver {} of it, this screen {}",
+            RenderingServer::singleton().get_current_rendering_driver_name(),
+            if known { "knows" } else { "knows nothing" },
+            if known && screen.window_is_hdr_output_supported() {
+                "can show it"
+            } else {
+                "cannot show it now"
+            },
+        );
+    }
+
     /// The computer's screens as the system says them now, and the one
     /// the window is on (`rustine_game::window::Display`).
     fn look_at_display(&mut self) {
@@ -3496,7 +3522,7 @@ impl RustineGame {
                 .get_viewport()
                 .and_then(|viewport| viewport.get_texture())
                 .and_then(|texture| texture.get_image());
-            let saved = match image {
+            let saved = match image.and_then(for_a_file) {
                 Some(image) => image.save_png(path.to_string_lossy().as_ref()) == Error::OK,
                 None => false,
             };
@@ -4471,6 +4497,37 @@ fn system(gpu: &str, low: bool) -> String {
     let os = Os::singleton();
     let mode = if low { "light mode" } else { "full picture" };
     format!("{} {} · {gpu} · {mode}", os.get_name(), os.get_version())
+}
+
+/// A picture read from the window, as a file holds one. Where the window
+/// keeps its picture as the light is (for a screen in its high dynamic
+/// range), it is read in floating numbers, linear: made eight bits along
+/// sRGB's curve (`screenshot::srgb8`). Else as it is.
+fn for_a_file(mut image: Gd<godot::classes::Image>) -> Option<Gd<godot::classes::Image>> {
+    use godot::classes::Image;
+    use godot::classes::image::Format;
+    if !matches!(
+        image.get_format(),
+        Format::RGBH | Format::RGBAH | Format::RGBF | Format::RGBAF
+    ) {
+        return Some(image);
+    }
+    image.convert(Format::RGBAF);
+    let data = image.get_data();
+    let (numbers, _) = data.as_slice().as_chunks::<4>();
+    let light: Vec<f32> = numbers
+        .iter()
+        .map(|number| f32::from_le_bytes(*number))
+        .collect();
+    let bytes =
+        godot::builtin::PackedByteArray::from(rustine_game::screenshot::srgb8(&light).as_slice());
+    Image::create_from_data(
+        image.get_width(),
+        image.get_height(),
+        false,
+        Format::RGBA8,
+        &bytes,
+    )
 }
 
 /// Opens a page or a folder with what the system opens it with, once the

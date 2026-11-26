@@ -283,6 +283,37 @@ impl Shots {
     }
 }
 
+/// A picture kept as the light is (linear, each pixel four numbers: red,
+/// green, blue and how opaque) made what a file and an ordinary screen
+/// hold: eight bits a number, the colours along sRGB's curve. A window
+/// whose picture goes to a screen in its high dynamic range is read so:
+/// brighter than white is white here, and what is no number is black.
+///
+/// Along the curve first, and only then to eight bits: the other way
+/// round, the darkest two thirds of the steps fall on a handful of
+/// values, and a night is bands.
+pub fn srgb8(linear: &[f32]) -> Vec<u8> {
+    let byte = |v: f32| (v * 255.0).round() as u8;
+    let curve = |v: f32| {
+        // A comparison with what is no number is false: it stays 0.
+        let v = if v > 0.0 { v.min(1.0) } else { 0.0 };
+        byte(if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        })
+    };
+    // A pixel cut short at the end is left out.
+    let (pixels, _) = linear.as_chunks::<4>();
+    pixels
+        .iter()
+        .flat_map(|&[red, green, blue, opaque]| {
+            let opaque = if opaque > 0.0 { opaque.min(1.0) } else { 0.0 };
+            [curve(red), curve(green), curve(blue), byte(opaque)]
+        })
+        .collect()
+}
+
 /// One more line at the end of a file, made if it is not there.
 fn add_line(file: &Path, line: &str) -> std::io::Result<()> {
     use std::io::Write;
@@ -443,6 +474,45 @@ mod tests {
                  since, the longest 180 ms and 2 over 50 ms; 61 pipelines compiled"
             )
         );
+    }
+
+    #[test]
+    fn a_picture_kept_as_the_light_is_becomes_a_file_s() {
+        // Black, white, and the middle grey of a screen, which is a fifth
+        // of white's light; how opaque goes straight.
+        assert_eq!(
+            srgb8(&[0.0, 1.0, 0.2159, 1.0, 0.5, 0.5, 0.5, 0.5]),
+            [0, 255, 128, 255, 188, 188, 188, 128]
+        );
+        // Brighter than white is white, less than nothing and what is no
+        // number are black; a pixel cut short is left out.
+        assert_eq!(
+            srgb8(&[4.0, -1.0, f32::NAN, 2.0, 0.3, 0.3]),
+            [255, 0, 0, 255]
+        );
+        // The dark is where it counts: a thousandth of white's light is
+        // the third step of a file, and each of the first steps is told
+        // from the next. Brought to eight bits before the curve, all of
+        // them under a five-hundredth would be black.
+        assert_eq!(srgb8(&[0.001, 0.0003, 0.0006, 1.0])[..3], [3, 1, 2]);
+        let dark: Vec<f32> = (0..64)
+            .flat_map(|k| [k as f32 / 64.0 * 0.02, 0.0, 0.0, 1.0])
+            .collect();
+        let reds: Vec<u8> = srgb8(&dark).chunks(4).map(|pixel| pixel[0]).collect();
+        assert!(reds.windows(2).all(|pair| pair[1] >= pair[0]));
+        let mut steps = reds.clone();
+        steps.dedup();
+        assert!(steps.len() > 30, "{steps:?}");
+        // And it gives back what a file's colour was made from.
+        for said in [1u8, 17, 64, 128, 200, 254] {
+            let v = f32::from(said) / 255.0;
+            let light = if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            };
+            assert_eq!(srgb8(&[light, light, light, 1.0])[0], said);
+        }
     }
 
     #[test]

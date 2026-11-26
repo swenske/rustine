@@ -1852,7 +1852,13 @@ Mesa's software renderer (lavapipe) under Xvfb, slowly. A picture does
 not show what flickers: `--screenshots 8` saves eight frames in a row,
 and with the rider still (`--demo-power=-100`) what differs between
 them does (`--screenshots-every 0.5` spaces them out, for what wavers
-more slowly).
+more slowly). The hidden `--hdr` keeps the window's picture as the
+light is up to the screen (the HUD and the menus mixed over the world
+as light mixes) and asks the screen for its high dynamic range, whatever
+the settings say: what HDR changes, seen without a screen that shows it.
+A capture of such a window is read in floating numbers and made a
+file's along sRGB's curve, before it is brought to eight bits
+(`screenshot::srgb8`).
 
 ## Conventions
 
