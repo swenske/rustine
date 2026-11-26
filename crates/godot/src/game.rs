@@ -90,7 +90,7 @@ use crate::life::{Eye, Life, Models};
 use crate::light::{Light, painted_dim};
 use crate::menus::screens::Context;
 use crate::menus::{Action, Field, MenusView};
-use crate::mesh::{array_mesh, glow_at, material, painted};
+use crate::mesh::{Materials, array_mesh, glow_at, painted};
 use crate::night::{NightLights, placed};
 use crate::photo::{PhotoView, Scene};
 use crate::rider::{Body, Rig};
@@ -172,7 +172,8 @@ pub struct RustineGame {
     scoreboard: Option<BoardView>,
     /// Shooting stars on a clear night (`rustine_game::meteors`).
     meteors: Meteors,
-    material: Option<Gd<StandardMaterial3D>>,
+    /// What the world is lit with.
+    materials: Option<Materials>,
     /// What the riders are drawn with, and whether they show through what
     /// hides them now.
     riders: Option<(Gd<StandardMaterial3D>, bool)>,
@@ -357,7 +358,7 @@ impl INode3D for RustineGame {
             velodrome: None,
             scoreboard: None,
             meteors: Meteors::new(0),
-            material: None,
+            materials: None,
             riders: None,
             models: None,
             weather: Weather::default(),
@@ -462,9 +463,9 @@ impl INode3D for RustineGame {
         let picture = self.make_picture();
         self.shots = Shots::of(&self.args);
 
-        let material = material();
-        let models = Models::new(&material);
-        let drawn = self.velodrome_drawn(&material, self.velodrome_look());
+        let materials = Materials::new();
+        let models = Models::new(&materials.lit);
+        let drawn = self.velodrome_drawn(&materials.lit, self.velodrome_look());
         let life = Life::velodrome(&models);
         self.base_mut().add_child(&drawn.root);
         self.base_mut().add_child(&life.root);
@@ -556,7 +557,7 @@ impl INode3D for RustineGame {
         self.riders = Some((riders, true));
         self.base_mut().add_child(&companions.root);
         self.companions = Some(companions);
-        self.material = Some(material);
+        self.materials = Some(materials);
         self.models = Some(models);
 
         self.devices
@@ -1339,6 +1340,10 @@ impl INode3D for RustineGame {
             self.clock.ride_on(passes, world_dt);
         }
         let conditions = self.weather.conditions;
+        // A road shines once the rain has wet it.
+        if let Some(materials) = &mut self.materials {
+            materials.soak(self.weather.soaked);
+        }
         // Lamps come on earlier under a grey sky.
         let night = (self.clock.daylight().night + 0.3 * conditions.grey).min(1.0);
         let dim = painted_dim(&self.daylight());
@@ -2166,7 +2171,7 @@ impl RustineGame {
 
     /// The velodrome made again in `look`.
     fn velodrome_in(&mut self, look: Look) {
-        let Some(material) = self.material.clone() else {
+        let Some(material) = self.materials.as_ref().map(|all| all.lit.clone()) else {
             return;
         };
         if let Some((drawn, _)) = &mut self.velodrome {
@@ -2318,7 +2323,7 @@ impl RustineGame {
                 }
             }
         }
-        let (Some(placing), Some(material)) = (&mut self.placing, &self.material) else {
+        let (Some(placing), Some(material)) = (&mut self.placing, &self.materials) else {
             return;
         };
         if !placing.step(material, until) {
@@ -2333,7 +2338,7 @@ impl RustineGame {
             return;
         }
         let (Some(placing), Some(material), Some(models)) =
-            (self.placing.take(), &self.material, &self.models)
+            (self.placing.take(), &self.materials, &self.models)
         else {
             return;
         };
@@ -2519,7 +2524,7 @@ impl RustineGame {
     /// the ride kept from there.
     fn onto_route(&mut self) {
         let (Some(placing), Some(material), Some(models)) =
-            (self.placing.take(), &self.material, &self.models)
+            (self.placing.take(), &self.materials, &self.models)
         else {
             return;
         };
@@ -3836,7 +3841,7 @@ impl RustineGame {
             self.reseason = None;
             return;
         }
-        let (Some(material), Some(re)) = (&self.material, &mut self.reseason) else {
+        let (Some(material), Some(re)) = (&self.materials, &mut self.reseason) else {
             return;
         };
         let Some(placing) = &mut re.placing else {
@@ -3856,7 +3861,7 @@ impl RustineGame {
         else {
             return;
         };
-        let (Some(material), Some(models)) = (&self.material, &self.models) else {
+        let (Some(material), Some(models)) = (&self.materials, &self.models) else {
             return;
         };
         let course = placing.finish(material, models);

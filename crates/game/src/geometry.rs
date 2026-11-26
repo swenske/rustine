@@ -29,6 +29,22 @@ pub fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
+/// The colour of a surface that shines when it is wet, by so much: 0 not
+/// at all (every colour [`rgb`] gives), 1 as asphalt does, a mirror in its
+/// puddles. It is kept in the colour's fourth number, as 1 less it:
+/// nothing is drawn through, so nothing else reads it, and a colour mixed
+/// with another (a shoulder fading into the grass) shines as much as the
+/// mix says. What draws the ground answers the rain with it (crates/godot's
+/// `shaders/land.gdshader`).
+pub fn shining(color: [f32; 4], shine: f32) -> [f32; 4] {
+    [color[0], color[1], color[2], 1.0 - shine.clamp(0.0, 1.0)]
+}
+
+/// How much a colour shines when wet ([`shining`]).
+pub fn shine_of(color: [f32; 4]) -> f32 {
+    1.0 - color[3]
+}
+
 #[derive(Default, Clone)]
 pub struct FlatMesh {
     positions: Vec<[f32; 3]>,
@@ -431,6 +447,14 @@ impl FlatMesh {
         }
     }
 
+    /// Paints each corner again, in the colour `paint` gives it for where
+    /// it is and the colour it has.
+    pub fn paint_at(&mut self, paint: impl Fn(Vec3, [f32; 4]) -> [f32; 4]) {
+        for (position, color) in self.positions.iter().zip(&mut self.colors) {
+            *color = paint(Vec3::from_array(*position), *color);
+        }
+    }
+
     /// Adds all of another mesh to this one.
     pub fn append(&mut self, mut other: FlatMesh) {
         self.positions.append(&mut other.positions);
@@ -511,6 +535,38 @@ mod tests {
             whole.append(tile);
         }
         assert_eq!(whole.triangle_count(), m.triangle_count());
+    }
+
+    #[test]
+    fn what_shines_when_wet_is_said_by_its_colour_and_kept() {
+        let (road, grass) = (shining(rgb(0x6a6661), 1.0), rgb(0x7ea05a));
+        // The colour itself is what it was; a plain one shines not at all.
+        assert_eq!(road[..3], rgb(0x6a6661)[..3]);
+        assert_eq!(shine_of(road), 1.0);
+        assert_eq!(shine_of(grass), 0.0);
+        assert_eq!(shine_of(shining(grass, 3.0)), 1.0);
+        // Halfway into the grass, half as much.
+        assert!((shine_of(mix(road, grass, 0.5)) - 0.5).abs() < 1e-6);
+        // Cut into squares, put together, painted: it goes with the colour.
+        let mut m = FlatMesh::new();
+        for x in [10.0, 150.0] {
+            let at = Vec3::new(x, 0.0, 10.0);
+            m.tri_facing(at, at + Vec3::X, at + Vec3::Z, Vec3::Y, road);
+            m.tri_shaded(
+                [(at, road), (at + Vec3::X, grass), (at + Vec3::Z, grass)],
+                Vec3::Y,
+            );
+        }
+        let mut whole = FlatMesh::new();
+        for tile in m.clone().tiles(100.0) {
+            whole.append(tile);
+        }
+        let shines = |m: &FlatMesh| m.colors().iter().filter(|c| shine_of(**c) > 0.0).count();
+        assert_eq!(shines(&whole), 2 * (3 + 1));
+        // Dried where a roof is over it (a tunnel).
+        whole.paint_at(|p, c| if p.x > 100.0 { shining(c, 0.0) } else { c });
+        assert_eq!(shines(&whole), 3 + 1);
+        assert_eq!(whole.triangle_count(), 4);
     }
 
     fn normals(m: &FlatMesh) -> Vec<Vec3> {

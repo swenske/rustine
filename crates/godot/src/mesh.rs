@@ -1,15 +1,57 @@
-//! A [`FlatMesh`] as Godot's mesh, and the one material everything is
-//! drawn with.
+//! A [`FlatMesh`] as Godot's mesh, and what everything is drawn with: the
+//! one material, and the same as a shader for the squares of the world
+//! ([`Materials`]).
 
 use godot::builtin::{PackedColorArray, PackedVector3Array, VarArray, Variant};
 use godot::classes::base_material_3d::Flags;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
-use godot::classes::{ArrayMesh, MeshInstance3D, StandardMaterial3D};
+use godot::classes::{
+    ArrayMesh, Material, MeshInstance3D, Shader, ShaderMaterial, StandardMaterial3D,
+};
 use godot::meta::ToGodot;
-use godot::obj::{EngineEnum, Gd, NewAlloc, NewGd};
+use godot::obj::{EngineEnum, Gd, Inherits, NewAlloc, NewGd};
 use rustine_game::geometry::FlatMesh;
 
 use crate::convert::{corner, vector};
+
+/// What the world is lit with.
+#[derive(Clone)]
+pub struct Materials {
+    /// The one material ([`material`]): the models, the velodrome, what
+    /// moves, the clouds.
+    pub lit: Gd<StandardMaterial3D>,
+    /// The same for the squares of a route's world, as a shader
+    /// (`shaders/land.gdshader`): the ground answers the weather there.
+    pub land: Gd<ShaderMaterial>,
+    /// How wet the ground was last said to be.
+    wet: f32,
+}
+
+impl Materials {
+    pub fn new() -> Self {
+        let mut shader = Shader::new_gd();
+        shader.set_code(include_str!("shaders/land.gdshader"));
+        let mut land = ShaderMaterial::new_gd();
+        land.set_shader(&shader);
+        Self {
+            lit: material(),
+            land,
+            wet: 0.0,
+        }
+    }
+
+    /// How wet the ground is, 0 to 1
+    /// (`rustine_game::weather::Weather::soaked`): what a road is made of
+    /// shines for it. Told only as it changes.
+    pub fn soak(&mut self, wet: f32) {
+        let wet = wet.clamp(0.0, 1.0);
+        if (wet - self.wet).abs() < 0.004 && (wet == 0.0) == (self.wet == 0.0) {
+            return;
+        }
+        self.wet = wet;
+        self.land.set_shader_parameter("wet", &wet.to_variant());
+    }
+}
 
 /// The same triangles, colours in their corners. Godot sees the front of
 /// a face where its corners turn the other way than they do in the game's
@@ -236,7 +278,7 @@ pub fn glow_at(material: &mut Gd<StandardMaterial3D>, strongest: f32, by: f32) {
 }
 
 /// A node that draws this mesh with that material.
-pub fn instance(m: &FlatMesh, material: &Gd<StandardMaterial3D>) -> Gd<MeshInstance3D> {
+pub fn instance(m: &FlatMesh, material: &Gd<impl Inherits<Material>>) -> Gd<MeshInstance3D> {
     let mut node = MeshInstance3D::new_alloc();
     node.set_mesh(&array_mesh(m));
     node.set_material_override(material);

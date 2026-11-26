@@ -21,7 +21,7 @@ use rustine_world::{
 use tracing::{info, warn};
 
 use crate::daylight::{EVENING, LATE};
-use crate::geometry::{FlatMesh, mix, rgb};
+use crate::geometry::{FlatMesh, mix, rgb, shining};
 use crate::night::Nightscape;
 use crate::prepare::Step;
 use crate::season::{Look, Season};
@@ -1670,9 +1670,10 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         .iter()
         .map(|p| Vec3::new(p[0], p[2], p[1]))
         .collect();
-    let (asphalt, stones, earth) = (rgb(ASPHALT), rgb(STONES), rgb(EARTH));
-    let (verge, paint) = (rgb(VERGE), rgb(0xe8e2d2));
-    let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
+    // What the road is made of shines when wet, each as it does.
+    let (asphalt, stones, earth) = (asphalt(), stones(), earth());
+    let (verge, paint) = (rgb(VERGE), shining(rgb(0xe8e2d2), PAINT_SHINES));
+    let (kerb, pavement) = (paving(KERB), paving(PAVEMENT));
     let grass = rgb(grass_of(route.climate));
     let half = |k: usize| route.half_width_at(k);
     let surface = |k: usize| route.surfaces[k.min(route.surfaces.len() - 1)];
@@ -1740,7 +1741,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
     };
     for (_, corners, _) in &rounded {
         for corner in corners {
-            rounded_corner(&mut m, route, corner, rgb(ASPHALT));
+            rounded_corner(&mut m, route, corner, asphalt);
         }
     }
     for square in &paved.squares {
@@ -1749,7 +1750,7 @@ pub fn road_in(route: &Route, look: Look) -> FlatMesh {
         let n = square.corners.len();
         for k in 0..n {
             let (a, b) = (square.corners[k], square.corners[(k + 1) % n]);
-            m.tri_facing(at(middle), at(a), at(b), Vec3::Y, rgb(ASPHALT));
+            m.tri_facing(at(middle), at(a), at(b), Vec3::Y, asphalt);
         }
     }
     // Where a street comes in, its pavement on from the route's up to
@@ -2679,14 +2680,42 @@ pub(crate) fn grass_of(climate: Climate) -> u32 {
 /// made of the same, so that where they meet one is the other.
 pub fn way_color(way: &Way) -> [f32; 4] {
     match way.kind {
-        Way::ROAD | Way::TRACK | Way::PATH => rgb(match way.surface() {
-            Surface::Paved => ASPHALT,
-            Surface::Gravel => STONES,
-            Surface::Track | Surface::Path => EARTH,
-        }),
-        Way::MOTORWAY => rgb(0x6c6b6e),
+        Way::ROAD | Way::TRACK | Way::PATH => match way.surface() {
+            Surface::Paved => asphalt(),
+            Surface::Gravel => stones(),
+            Surface::Track | Surface::Path => earth(),
+        },
+        Way::MOTORWAY => shining(rgb(0x6c6b6e), ASPHALT_SHINES),
         _ => rgb(0x5b90b4),
     }
+}
+
+/// How much each surface shines when it is wet (`geometry::shining`):
+/// asphalt as a mirror in its puddles, a road's paint and a pavement's
+/// slabs less, stones and earth hardly: they darken.
+pub const ASPHALT_SHINES: f32 = 1.0;
+pub const PAINT_SHINES: f32 = 0.7;
+pub const PAVING_SHINES: f32 = 0.55;
+pub const STONES_SHINES: f32 = 0.3;
+pub const EARTH_SHINES: f32 = 0.2;
+
+/// What a road is made of, as it is drawn: its colour, and how much it
+/// shines when wet.
+pub fn asphalt() -> [f32; 4] {
+    shining(rgb(ASPHALT), ASPHALT_SHINES)
+}
+
+pub fn stones() -> [f32; 4] {
+    shining(rgb(STONES), STONES_SHINES)
+}
+
+pub fn earth() -> [f32; 4] {
+    shining(rgb(EARTH), EARTH_SHINES)
+}
+
+/// A street's kerb or pavement (`KERB`, `PAVEMENT`).
+pub fn paving(hex: u32) -> [f32; 4] {
+    shining(rgb(hex), PAVING_SHINES)
 }
 
 /// How high above the ground each kind of way lies. No two alike: where
@@ -2872,7 +2901,7 @@ fn dress(
                 })
                 .collect();
             let up = Vec3::Y * PAVEMENT_UP_M;
-            let (kerb, pavement) = (rgb(KERB), rgb(PAVEMENT));
+            let (kerb, pavement) = (paving(KERB), paving(PAVEMENT));
             let out = Vec3::new(outward[0].x, 0.0, outward[0].y) * side;
             let top = |p: Vec3, o: Vec3| Vec3::new(o.x, p.y + PAVEMENT_UP_M, o.z);
             let kerb_top = |p: Vec3| p + out * KERB_M + up;
@@ -4036,7 +4065,7 @@ pub fn open_mouth(
         Vec3::new(at.x, p[2] + lift, at.y)
     };
     let paved = route.surfaces[mouth.index.min(route.surfaces.len() - 1)] == Surface::Paved;
-    let color = if paved { rgb(ASPHALT) } else { own };
+    let color = if paved { asphalt() } else { own };
     let edges: Vec<Vec3> = points.iter().map(|k| edge(*k, 0.0, 0.04)).collect();
     let (Some(first), Some(last)) = (edges.first().copied(), edges.last().copied()) else {
         return;
@@ -6969,8 +6998,13 @@ impl World {
             said(step);
             make()
         };
-        let road = part(Step::Road, &|| road_in(route, look));
-        let ways = part(Step::Ways, &|| ways_in(route, look));
+        // Dry in a tunnel, whatever the weather.
+        let road = part(Step::Road, &|| {
+            crate::tunnel::dried(route, road_in(route, look))
+        });
+        let ways = part(Step::Ways, &|| {
+            crate::tunnel::dried(route, ways_in(route, look))
+        });
         let bridges = part(Step::Bridges, &|| crate::bridge::bridges(route));
         let railways = part(Step::Railways, &|| crate::railway::railways(route));
         let cemeteries = part(Step::Cemeteries, &|| crate::cemetery::cemeteries(route));
@@ -8084,6 +8118,36 @@ pub mod tests {
     }
 
     #[test]
+    fn what_a_road_is_made_of_shines_when_wet_and_nothing_else_does() {
+        use crate::geometry::shine_of;
+        let shines =
+            |m: &FlatMesh| -> Vec<f32> { m.colors().iter().map(|c| shine_of(*c)).collect() };
+        let most = |m: &FlatMesh| shines(m).into_iter().fold(0.0, f32::max);
+        let has = |m: &FlatMesh, shine: f32| shines(m).iter().any(|s| (s - shine).abs() < 1e-6);
+        // Asphalt, a mirror in its puddles, and its paint less: nothing
+        // shines more than asphalt.
+        let paved = road(&made_up());
+        assert_eq!(most(&paved), ASPHALT_SHINES);
+        assert!(has(&paved, ASPHALT_SHINES) && has(&paved, PAINT_SHINES));
+        // Its shoulders of gravel not at all.
+        assert!(has(&paved, 0.0));
+        // A road of stones hardly: it darkens.
+        let stony = road(&made_up_with(r#""surfaces":[[0,1]],"#));
+        assert_eq!(most(&stony), STONES_SHINES);
+        // A track that comes down to it, as its earth does.
+        let track = made_up_with(
+            r#""surfaces":[[0,1]],"roads":[{"kind":2,"width":3,"points":[[50,5],[50,40]]}],"#,
+        );
+        assert!(has(&ways(&track), EARTH_SHINES));
+        // The ground, the water and what grows not at all.
+        let route = made_up();
+        let (ground, water) = terrain_parts(&route, true, Look::default());
+        assert_eq!((most(&ground), most(&water)), (0.0, 0.0));
+        assert_eq!(most(&trees_in(&route, Look::default())), 0.0);
+        assert_eq!(most(&houses(&route).0), 0.0);
+    }
+
+    #[test]
     fn a_file_that_says_nothing_of_its_road_is_drawn_as_before() {
         // Two lanes of 5.5 m with their lines and their shoulders, all
         // along: every route made before a file could say otherwise.
@@ -8653,7 +8717,7 @@ pub mod tests {
             parking: false,
         });
         let m = ways_in(&route, Look::default());
-        let pavement = rgb(PAVEMENT);
+        let pavement = paving(PAVEMENT);
         let tops: Vec<Vec3> = m
             .faces()
             .filter(|(_, color)| *color == pavement)
@@ -8729,7 +8793,7 @@ pub mod tests {
                 }
             })
         };
-        let (asphalt, pavement) = (rgb(ASPHALT), rgb(PAVEMENT));
+        let (asphalt, pavement) = (asphalt(), paving(PAVEMENT));
         let between = Vec2::new(-43.25, -3.3);
         assert!(on(asphalt, between) && !on(pavement, between));
         assert!(on(pavement, Vec2::new(-56.0, -3.3)) && on(pavement, Vec2::new(-30.0, -3.3)));
@@ -8766,7 +8830,7 @@ pub mod tests {
                 }
             })
         };
-        let (asphalt, pavement) = (rgb(ASPHALT), rgb(PAVEMENT));
+        let (asphalt, pavement) = (asphalt(), paving(PAVEMENT));
         for corner in &corners {
             assert!(
                 corner.radius > 0.8 && corner.radius <= CORNER_RADIUS_M,

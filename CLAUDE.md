@@ -1120,7 +1120,7 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   larger by AMD's FSR, `Video::render_scale`, in the light mode too;
   "Extra sharpness" by FSR alone, its second taking the temporal
   smoothing's place, so with that or fewer pixels, `picture::sharpens`;
-  "Reflections on the water", `Video::reflections`: what shines mirrors
+  "Reflections on the water and wet roads", `Video::reflections`: what shines mirrors
   what the screen shows around it (Godot's screen-space reflections),
   not in the light mode;
   no bands where a dark colour fades, Godot's debanding; "Show FPS", `Video::fps`, puts the
@@ -1203,7 +1203,17 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   shown, `weather::falling`), held by the settings or `--weather`; it dims the
   sun, greys the sky, shows more layers of clouds, shortens the haze and
   shows the rain around the camera (in winter, snow), all blended,
-  through `daylight.rs`. A rain is now and then a storm
+  through `daylight.rs`. The ground soaks under the rain and dries after
+  (`Weather::soaked`: a minute of hard rain; five minutes of sun to dry,
+  nine under a grey sky; a rain that is held has been falling), and what
+  a road is made of shines for it: each surface's colour says how much
+  (`geometry::shining`, in the colour's fourth number, which nothing
+  else reads: asphalt most, with puddles, a road's paint and a
+  pavement less, stones and earth hardly, they darken; `route.rs`'
+  `asphalt`, `stones`, `earth`, `paving`), never in a tunnel
+  (`tunnel::dried`), and crates/godot's `shaders/land.gdshader` draws it
+  (darker, smooth, mirroring the sky and, with the reflections of the
+  video settings, the lamps and the houses). A rain is now and then a storm
   (`Weather::storm`, `--storm` always): a strike every quarter of a
   minute or so as hard as it rains, one to three flashes in under half a
   second that light everything and the haze (`light.rs`' `flash`) and a
@@ -1570,7 +1580,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   keeps in 8 bits and its materials read back as linear (`mesh.rs`,
   `convert::corner`, a table: kept linear, the dark colours had a few
   steps only, bands at night and in the woods):
-  one material for what is lit, others for what is painted (the sky)
+  one material for what is lit (`mesh::Materials`' `lit`), the same as a
+  shader for the squares of a route's world (`land`,
+  `shaders/land.gdshader`: that material to the pixel while the ground is
+  dry, and its answer to the rain; it leaves the corners where they are,
+  so Godot draws the squares' shadows and depth as every plain
+  surface's), others for what is painted (an aircraft, the rain)
   and what glows; the riders' own (the rider's, those riding together,
   the pacers: `mesh::riders`), whose silhouette shows in a light coral through
   a tree or a house that hides one (Godot's stencil, X-ray), but in the

@@ -354,7 +354,15 @@ pub struct Weather {
     pub local: Local,
     /// Seconds since a shower gave way to the sun, for a while after.
     pub cleared_s: Option<f32>,
+    /// How wet the ground is, 0 to 1: it soaks under the rain and dries
+    /// once the rain is over, sooner in the sun. A road shines for it.
+    pub soaked: f32,
 }
+
+/// How long a hard rain takes to soak the ground, seconds, and how long
+/// the ground takes to dry under a grey sky; in the sun, half as long.
+const SOAKS_S: f32 = 50.0;
+const DRIES_S: f32 = 600.0;
 
 impl Default for Weather {
     fn default() -> Self {
@@ -373,6 +381,8 @@ impl Weather {
             season: Season::Summer,
             local: Local::AS_EVER,
             cleared_s: None,
+            // It rains: it has been raining.
+            soaked: if kind == Kind::Rain { 1.0 } else { 0.0 },
         }
     }
 
@@ -447,6 +457,14 @@ impl Weather {
         self.conditions = match self.turning {
             Some((to, t)) => self.kind.conditions().blend(to.conditions(), t),
             None => self.kind.conditions(),
+        };
+        // The ground soaks as hard as it rains, and dries after.
+        let rain = self.conditions.rain;
+        self.soaked = if rain > 0.04 {
+            (self.soaked + dt * rain / SOAKS_S).min(1.0)
+        } else {
+            let dries_s = DRIES_S * (1.0 - 0.5 * self.conditions.sun);
+            (self.soaked - dt / dries_s).max(0.0)
         };
     }
 
@@ -772,6 +790,69 @@ mod tests {
         let shown: usize = (0..LAYERS).map(|n| rain(n).triangle_count()).sum();
         // Every streak in one of them: two quads, both faces.
         assert_eq!(shown, RAIN_STREAKS as usize * 8);
+    }
+
+    #[test]
+    fn the_ground_soaks_under_a_shower_and_dries_after() {
+        let rains = |w: &Weather| falling(w.conditions.rain) > 0;
+        for roll in 0..40 {
+            let seconds = a_shower(roll);
+            let first = seconds.iter().position(rains).unwrap();
+            let last = seconds.iter().rposition(rains).unwrap();
+            // Dry until the first drops, soaked two minutes into them, and
+            // never drier while it rains.
+            assert!(seconds[..first].iter().all(|w| w.soaked == 0.0));
+            assert!(seconds[first + 120].soaked > 0.95, "{roll}");
+            assert!(
+                seconds[first..=last]
+                    .windows(2)
+                    .all(|pair| pair[1].soaked >= pair[0].soaked)
+            );
+            // Still wet a minute after the last drops (when a rainbow may
+            // stand), drier and drier from then on.
+            assert_eq!(seconds[last].soaked, 1.0);
+            assert!(seconds[last + 60].soaked > 0.7, "{roll}");
+            assert!(
+                seconds[last + 1..]
+                    .windows(2)
+                    .all(|pair| pair[1].soaked < pair[0].soaked || pair[1].soaked == 0.0)
+            );
+        }
+        // Dry in five minutes of sun, in some nine under a grey sky.
+        let drying = |kind: Kind, seconds: usize| {
+            let mut weather = Weather {
+                soaked: 1.0,
+                ..Weather::of(kind, 3)
+            };
+            for _ in 0..seconds {
+                weather.tick(1.0);
+            }
+            assert_eq!(weather.kind, kind);
+            weather.soaked
+        };
+        assert!(drying(Kind::Fine, 290) > 0.0 && drying(Kind::Fine, 310) == 0.0);
+        assert!(drying(Kind::Overcast, 500) > 0.0 && drying(Kind::Overcast, 540) == 0.0);
+        // Neither a fog nor snow wets it: ten minutes of a winter,
+        // whatever its weather turns to.
+        for kind in [Kind::Fog, Kind::Snow, Kind::Fine] {
+            let mut weather = Weather {
+                season: Season::Winter,
+                ..Weather::of(kind, 5)
+            };
+            for _ in 0..600 {
+                weather.tick(1.0);
+                assert_eq!(weather.soaked, 0.0, "{:?}", weather.kind);
+            }
+        }
+        // A rain that is held has been falling; held to something else,
+        // the road is as that weather has it.
+        let mut held = Weather::of(Kind::Fine, 7);
+        held.ride_on(Some(Kind::Rain), 1.0);
+        assert_eq!(held.soaked, 1.0);
+        held.ride_on(Some(Kind::Rain), 60.0);
+        assert_eq!(held.soaked, 1.0);
+        held.ride_on(Some(Kind::Fine), 1.0);
+        assert_eq!(held.soaked, 0.0);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use godot::classes::{Node3D, StandardMaterial3D};
+use godot::classes::Node3D;
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::lap_board::LapBoard;
 use rustine_game::life::Mover;
@@ -18,6 +18,7 @@ use tracing::info;
 use crate::clocks::Clocks;
 use crate::lap_board::BoardView;
 use crate::life::{Life, Models};
+use crate::mesh::Materials;
 use crate::rotors::Rotors;
 use crate::sky::Sky;
 use crate::smoke::Smoke;
@@ -78,8 +79,8 @@ impl Placing {
     }
 
     /// Puts more of it in, until `until`; true once the world is all in.
-    pub fn step(&mut self, material: &Gd<StandardMaterial3D>, until: Instant) -> bool {
-        self.building.step(material, until)
+    pub fn step(&mut self, materials: &Materials, until: Instant) -> bool {
+        self.building.step(materials, until)
     }
 
     /// How much of it is in, 0 to 1.
@@ -93,8 +94,9 @@ impl Placing {
     }
 
     /// The course, whole.
-    pub fn finish(self, material: &Gd<StandardMaterial3D>, models: &Models) -> Course {
-        let drawn = self.building.finish(&self.route, material);
+    pub fn finish(self, materials: &Materials, models: &Models) -> Course {
+        let drawn = self.building.finish(&self.route, materials);
+        let material = &materials.lit;
         let life = Life::of(self.movers, self.route.line.len() as u32, models);
         let traffic = Traffic::of(self.network, self.cars, models);
         let sky = Sky::new();

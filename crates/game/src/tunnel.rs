@@ -364,28 +364,110 @@ fn portal(route: &Route, mouth: &Mouth, m: &mut FlatMesh) {
 /// Whether a point (the camera) is inside a tunnel's bore: no rain falls
 /// there.
 pub fn under(route: &Route, p: Vec3) -> bool {
-    let count = route.line.len();
-    route.tunnels.iter().any(|tunnel| {
-        let points: Vec<usize> = tunnel.points(count).collect();
-        points.windows(2).any(|pair| {
-            let (a, b) = (route.line[pair[0]], route.line[pair[1]]);
-            let (a2, b2) = (Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1]));
-            let ab = b2 - a2;
-            let t = ((Vec2::new(p.x, p.z) - a2).dot(ab) / ab.length_squared().max(1e-6))
+    Bores::of(route).hold(p)
+}
+
+/// The bores of a route's tunnels: each stretch of the road in one, from
+/// a point of its line to the next (on the ground and how high, each
+/// end), and how wide the bore is there.
+pub struct Bores(Vec<([Vec2; 2], [f32; 2], f32)>);
+
+impl Bores {
+    pub fn of(route: &Route) -> Self {
+        let count = route.line.len();
+        let mut stretches = Vec::new();
+        for tunnel in &route.tunnels {
+            let points: Vec<usize> = tunnel.points(count).collect();
+            for pair in points.windows(2) {
+                let (a, b) = (route.line[pair[0]], route.line[pair[1]]);
+                stretches.push((
+                    [Vec2::new(a[0], a[1]), Vec2::new(b[0], b[1])],
+                    [a[2], b[2]],
+                    route.bore_half_width_at(pair[0]),
+                ));
+            }
+        }
+        Self(stretches)
+    }
+
+    /// Whether a point is inside one of them.
+    pub fn hold(&self, p: Vec3) -> bool {
+        self.0.iter().any(|([a, b], [low, high], half)| {
+            let ab = *b - *a;
+            let t = ((Vec2::new(p.x, p.z) - *a).dot(ab) / ab.length_squared().max(1e-6))
                 .clamp(0.0, 1.0);
-            let foot = a2 + ab * t;
-            let road = a[2] + (b[2] - a[2]) * t;
-            foot.distance(Vec2::new(p.x, p.z)) <= route.bore_half_width_at(pair[0]) + 0.5
+            let foot = *a + ab * t;
+            let road = low + (high - low) * t;
+            foot.distance(Vec2::new(p.x, p.z)) <= half + 0.5
                 && p.y < road + TUNNEL_CROWN_M + 0.5
                 && p.y > road - 1.0
         })
-    })
+    }
+}
+
+/// A mesh of the road's (or of other ways'), dry where it runs through a
+/// tunnel: no rain falls there, and nothing of it shines for the rain
+/// (`geometry::shining`).
+pub fn dried(route: &Route, mut m: FlatMesh) -> FlatMesh {
+    if route.tunnels.is_empty() {
+        return m;
+    }
+    let bores = Bores::of(route);
+    m.paint_at(|p, color| {
+        if crate::geometry::shine_of(color) > 0.0 && bores.hold(p) {
+            crate::geometry::shining(color, 0.0)
+        } else {
+            color
+        }
+    });
+    m
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::route::tests::through_a_ridge;
+
+    #[test]
+    fn the_road_is_dry_in_its_tunnel() {
+        use crate::geometry::shine_of;
+        let route = through_a_ridge();
+        let bores = Bores::of(&route);
+        // The corners that shine when wet, in the bore and out of it.
+        let shining = |m: &FlatMesh| {
+            m.positions()
+                .iter()
+                .zip(m.colors())
+                .filter(|(_, color)| shine_of(**color) > 0.0)
+                .fold((0, 0), |(inside, outside), (p, _)| {
+                    if bores.hold(Vec3::from_array(*p)) {
+                        (inside + 1, outside)
+                    } else {
+                        (inside, outside + 1)
+                    }
+                })
+        };
+        let road = crate::route::road_in(&route, crate::season::Look::default());
+        let (inside, outside) = shining(&road);
+        assert!(inside > 50 && outside > 50, "{inside} {outside}");
+        // Dried: nothing of it in the bore shines, all of it outside does
+        // as before, and no triangle is gone.
+        let triangles = road.triangle_count();
+        let dry = dried(&route, road);
+        assert_eq!(shining(&dry), (0, outside));
+        assert_eq!(dry.triangle_count(), triangles);
+        // The camera in the bore is under it, as ever.
+        let bored: Vec<usize> = route.tunnels[0].points(route.line.len()).collect();
+        let middle = route.line[bored[bored.len() / 2]];
+        assert!(under(
+            &route,
+            Vec3::new(middle[0], middle[2] + 1.5, middle[1])
+        ));
+        assert!(!under(
+            &route,
+            Vec3::new(middle[0], middle[2] + 60.0, middle[1])
+        ));
+    }
 
     #[test]
     fn a_tunnel_has_its_bore_its_lamps_and_two_portals() {

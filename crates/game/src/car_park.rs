@@ -10,7 +10,7 @@ use rustine_world::{Line, Route, Way, Ways};
 
 use crate::drape::{self, Corner};
 use crate::geometry::{FlatMesh, rgb};
-use crate::route::{ASPHALT, brighten, chance, triangles_of};
+use crate::route::{asphalt, brighten, chance, triangles_of};
 
 /// How far above the ground the asphalt lies, metres: under the paths and
 /// the tracks painted on it (`route::lift_of`), over the fringes of their
@@ -44,7 +44,7 @@ pub fn car_parks(route: &Route) -> FlatMesh {
     let white = rgb(0xe8e6df);
     for (n, ring) in route.car_parks.iter().enumerate() {
         let outline: Vec<Vec2> = ring.iter().map(|p| Vec2::from(*p)).collect();
-        let shade = brighten(rgb(ASPHALT), 0.97 + chance(n as u32, 41) * 0.06);
+        let shade = brighten(asphalt(), 0.97 + chance(n as u32, 41) * 0.06);
         for triangle in triangles_of(&outline) {
             let corners: [Corner; 3] = triangle.map(|p| (p, shade));
             drape::triangle(&mut m, g, corners, LIFT_M);

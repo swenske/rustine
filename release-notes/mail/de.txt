@@ -1,3 +1,4 @@
 🗺️ Ein schönerer Himmel: ein weicher Verlauf vom Horizont zum Zenit, ohne Facetten, mit runden Sternen und dem Mond; auch über dem Velodrom und hinter den Menüs.
 🗺️ Seen, Flüsse und das Meer spiegeln die Farben, die der Himmel gerade hat, vom Blau des Mittags bis zum Glühen des Sonnenuntergangs, und was an ihnen steht: die Ufer, die Häuser, die Brücken, die Boote.
-⚙️ In den Einstellungen › Video: „Spiegelungen auf dem Wasser“, anfangs angehakt, abzuwählen, wenn die Grafikkarte kämpft (der leichte Modus kommt ohne aus).
+🚴 Im Regen wird die Straße nass: Der Asphalt wird dunkler, glänzt und hält Pfützen, die den Himmel spiegeln; nachts zeigen sich dein Rücklicht und die Laternen darin. Sie trocknet in wenigen Minuten, wenn der Schauer vorbei ist, in der Sonne schneller, und bleibt in Tunneln trocken.
+⚙️ In den Einstellungen › Video: „Spiegelungen auf Wasser und nasser Straße“, anfangs angehakt, abzuwählen, wenn die Grafikkarte kämpft (der leichte Modus kommt ohne aus).

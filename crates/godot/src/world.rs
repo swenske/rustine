@@ -13,7 +13,7 @@ use rustine_world::Route;
 use std::time::Instant;
 use tracing::info;
 
-use crate::mesh::{glow_at, glowing, instance};
+use crate::mesh::{Materials, glow_at, glowing, instance};
 
 /// How much further than the haze's end a square of the world is still
 /// drawn: Godot measures to its middle, which lies up to half its
@@ -111,12 +111,12 @@ impl Building {
     }
 
     /// Puts more squares in, until `until`; true once all of them are.
-    pub fn step(&mut self, material: &Gd<StandardMaterial3D>, until: Instant) -> bool {
+    pub fn step(&mut self, materials: &Materials, until: Instant) -> bool {
         while let Some(tile) = self.world.tiles.get(self.next) {
             if Instant::now() >= until {
                 return false;
             }
-            let node = instance(tile, material);
+            let node = instance(tile, &materials.land);
             self.root.add_child(&node);
             self.squares.push(node);
             self.next += 1;
@@ -138,7 +138,8 @@ impl Building {
     /// The world done: a mesh for each square of ground (Godot leaves out
     /// those the camera does not see), what glows at night, and the
     /// clouds.
-    pub fn finish(self, route: &Route, material: &Gd<StandardMaterial3D>) -> Drawn {
+    pub fn finish(self, route: &Route, materials: &Materials) -> Drawn {
+        let material = &materials.lit;
         let Self {
             world,
             mut root,
