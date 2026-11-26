@@ -1,1 +1,2 @@
 Unter Windows eine neue Einstellung unter Einstellungen › Video: mit Direct3D 12 statt Vulkan zeichnen, auf der eingebauten Grafikkarte eines Laptops oft flüssiger.
+Mit mehreren Bildschirmen wählst du den, auf dem sich das Spiel öffnet (Einstellungen › Video).

@@ -119,6 +119,9 @@ pub struct Video {
     /// The graphics card the game draws with; none is Godot's choice, a
     /// dedicated card first (`gpu.rs`).
     pub gpu: Option<GpuId>,
+    /// The screen the game opens on, where the computer has several;
+    /// none is the system's choice, its main one (`window.rs`).
+    pub monitor: Option<crate::window::Monitor>,
     /// What the game draws with, where the system has more than one way
     /// (on Windows, Vulkan or Direct3D 12): the game's own unless a
     /// player says, from the next start (`gpu.rs`).
@@ -146,6 +149,7 @@ impl Default for Video {
             fps: false,
             details: false,
             gpu: None,
+            monitor: None,
             driver: DriverChoice::Auto,
         }
     }
@@ -564,6 +568,8 @@ mod tests {
         // with what the game draws with by itself.
         assert!(!video.fps && video.gpu.is_none());
         assert_eq!(video.driver, DriverChoice::Auto);
+        // On the screen the system opens the game on.
+        assert!(video.monitor.is_none());
     }
 
     #[test]
@@ -592,9 +598,20 @@ mod tests {
         // A choice of what to draw with is kept; one a newer game made,
         // of something this one does not know, is none, and the rest of
         // the file is read all the same.
-        let chosen: Config =
-            serde_json::from_str(r#"{"video":{"driver":"d3d12","fps":true}}"#).unwrap();
+        let chosen: Config = serde_json::from_str(
+            r#"{"video":{"driver":"d3d12","fps":true,"monitor":{"index":0,"size":[1920,1200]}}}"#,
+        )
+        .unwrap();
         assert_eq!(chosen.video.driver, DriverChoice::Direct3d12);
+        // And the screen chosen, where the file before said none.
+        assert!(video.monitor.is_none());
+        assert_eq!(
+            chosen.video.monitor,
+            Some(crate::window::Monitor {
+                index: 0,
+                size: (1920, 1200)
+            })
+        );
         let newer: Config =
             serde_json::from_str(r#"{"video":{"driver":"metal","fps":true}}"#).unwrap();
         assert_eq!(newer.video.driver, DriverChoice::Auto);

@@ -13,6 +13,7 @@ use rustine_game::menus::settings::{
     Change, START_HOURS, Tab, anti_aliasing_name, hour_name, season_name, trainer_state,
     weather_name,
 };
+use rustine_game::window::Monitor;
 use rustine_game::{news, tr};
 
 use super::super::Action;
@@ -309,6 +310,46 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 |size| Action::Change(Change::Size(size)),
             ));
             b.add_child(&r);
+            // The screen, where the computer has several: the system's
+            // main one unless a player says another.
+            let display = context.display;
+            if display.screens.len() > 1 {
+                let screens: Vec<(Option<Monitor>, String)> = display
+                    .screens
+                    .iter()
+                    .enumerate()
+                    .map(|(k, (width, height))| {
+                        let name = if k == display.main {
+                            tr!(
+                                "video.monitor_main",
+                                n = k + 1,
+                                width = width,
+                                height = height
+                            )
+                        } else {
+                            tr!(
+                                "video.monitor_value",
+                                n = k + 1,
+                                width = width,
+                                height = height
+                            )
+                        };
+                        (display.kept(k), name)
+                    })
+                    .collect();
+                let mut r = row();
+                r.add_child(&word(t("video.monitor"), 18, TEXT));
+                let mut picker = choice(
+                    &screens,
+                    display.kept(display.chosen(video.monitor)),
+                    true,
+                    actions,
+                    |monitor| Action::Change(Change::Monitor(monitor)),
+                );
+                picker.set_tooltip_text(t("video.monitor_hint"));
+                r.add_child(&picker);
+                b.add_child(&r);
+            }
             let mut vsync = tick(t("video.vsync"), video.vsync, true, actions, Change::Vsync);
             vsync.set_tooltip_text(t("video.vsync_hint"));
             b.add_child(&vsync);

@@ -40,6 +40,7 @@ use rustine_game::overview::Overviews;
 use rustine_game::route::Found;
 use rustine_game::tr;
 use rustine_game::update::{Stage, Updater};
+use rustine_game::window::Display;
 
 use super::ui::{
     Actions, ERROR, Frame, LINE, Panel, SOFT, TEXT, button, link, pin_badge, rgb, row, strong,
@@ -62,8 +63,11 @@ pub struct Context<'a> {
     pub crashed: bool,
     /// Rides this computer still holds for the server.
     pub waiting: usize,
-    /// The screen's size, for the window sizes it has room for.
+    /// The size of the screen the window is on, for the window sizes it
+    /// has room for; and the computer's screens, to choose the one the
+    /// game opens on.
     pub screen: Option<(u32, u32)>,
+    pub display: &'a Display,
     /// The graphics card, as its driver names it.
     pub gpu: String,
     /// The computer's cards, to choose the one to draw with.
@@ -248,6 +252,9 @@ impl Context<'_> {
                 self.devices.control,
             );
             s += &format!("|{:?}|{:?}", self.config.hud, s2.hud);
+            // The screens, which come and go, and the one the window is
+            // on: the sizes it may have and the screens to choose from.
+            s += &format!("|{:?}", self.display);
         }
         if m.screen == Screen::Activity
             && let Some(shown) = &m.rides.shown

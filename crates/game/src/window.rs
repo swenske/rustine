@@ -1,4 +1,7 @@
-//! The game's window: the sizes it can have, and the one it opens with.
+//! The game's window: the sizes it can have, the one it opens with, and
+//! the screen it opens on where a computer has several ([`Display`]).
+
+use serde::{Deserialize, Serialize};
 
 /// The window of a first start, where the screen has room for it.
 pub const DEFAULT_SIZE: (u32, u32) = (1600, 900);
@@ -14,6 +17,67 @@ const SIZES: [(u32, u32); 7] = [
     (3440, 1440),
     (3840, 2160),
 ];
+
+/// A screen a player chose for the game: its place among the computer's
+/// screens, and its size, which tells it from another once screens have
+/// been plugged in or taken away and are counted again. (The system
+/// gives a screen no name a game could keep.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Monitor {
+    pub index: u32,
+    pub size: (u32, u32),
+}
+
+/// The computer's screens, as the system says them now: each one's size,
+/// by its place; the system's main one, where a game opens by itself;
+/// and the one the game's window is on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Display {
+    pub screens: Vec<(u32, u32)>,
+    pub main: usize,
+    pub on: usize,
+}
+
+impl Display {
+    /// Where the screen a player chose is now: the one of that place if
+    /// it has that size, else the first of that size; none where no
+    /// screen has it (unplugged): the game opens where the system opens
+    /// it, and the choice is kept for the day the screen is back.
+    pub fn screen_for(&self, wanted: Monitor) -> Option<usize> {
+        let there = |index: usize| self.screens.get(index) == Some(&wanted.size);
+        Some(wanted.index as usize)
+            .filter(|index| there(*index))
+            .or_else(|| self.screens.iter().position(|size| *size == wanted.size))
+    }
+
+    /// The screen the settings mean now: the one chosen if it is there,
+    /// else the system's main one.
+    pub fn chosen(&self, wanted: Option<Monitor>) -> usize {
+        wanted
+            .and_then(|wanted| self.screen_for(wanted))
+            .unwrap_or(self.main)
+    }
+
+    /// What is kept of a screen picked in the list: nothing for the
+    /// system's main one, which stays the system's choice.
+    pub fn kept(&self, index: usize) -> Option<Monitor> {
+        if index == self.main {
+            return None;
+        }
+        self.screens.get(index).map(|size| Monitor {
+            index: index as u32,
+            size: *size,
+        })
+    }
+
+    /// The size of the screen the window is on, once it is known.
+    pub fn size(&self) -> Option<(u32, u32)> {
+        self.screens
+            .get(self.on)
+            .copied()
+            .filter(|size| size.0 > 0 && size.1 > 0)
+    }
+}
 
 /// The height the menus and the HUD are drawn for: on a taller window
 /// they are drawn larger, as much larger as it is (never smaller).
@@ -68,6 +132,68 @@ pub fn window_size(chosen: Option<(u32, u32)>, screen: Option<(u32, u32)>) -> (f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_opens_on_the_screen_chosen_while_it_is_there() {
+        // A laptop's own screen, and a wide one beside it, which is the
+        // system's main one.
+        let both = Display {
+            screens: vec![(1920, 1200), (3440, 1440)],
+            main: 1,
+            on: 1,
+        };
+        // The main one is the system's choice: nothing is kept for it.
+        assert_eq!(both.kept(1), None);
+        let laptop = both.kept(0).expect("another screen than the main one");
+        assert_eq!(
+            laptop,
+            Monitor {
+                index: 0,
+                size: (1920, 1200)
+            }
+        );
+        assert_eq!(both.kept(7), None);
+        assert_eq!((both.chosen(None), both.chosen(Some(laptop))), (1, 0));
+        assert_eq!(both.size(), Some((3440, 1440)));
+        // Counted the other way round after a start: found by its size.
+        let swapped = Display {
+            screens: vec![(3440, 1440), (1920, 1200)],
+            main: 0,
+            on: 0,
+        };
+        assert_eq!(swapped.screen_for(laptop), Some(1));
+        // The wide screen unplugged, the laptop's is the only one, where
+        // the system opens the game anyway.
+        let alone = Display {
+            screens: vec![(1920, 1200)],
+            main: 0,
+            on: 0,
+        };
+        assert_eq!(alone.screen_for(laptop), Some(0));
+        // The other way: the wide one chosen on a laptop whose own is the
+        // main one, then unplugged: nowhere, and the main one it is.
+        let wide = Monitor {
+            index: 1,
+            size: (3440, 1440),
+        };
+        assert_eq!(alone.screen_for(wide), None);
+        assert_eq!(alone.chosen(Some(wide)), 0);
+        // Two screens alike: the one of the place chosen.
+        let twins = Display {
+            screens: vec![(2560, 1440), (2560, 1440)],
+            main: 0,
+            on: 0,
+        };
+        let second = twins.kept(1).expect("the second of two alike");
+        assert_eq!(twins.screen_for(second), Some(1));
+        // Nothing known yet.
+        assert_eq!(Display::default().size(), None);
+        assert_eq!(Display::default().chosen(Some(wide)), 0);
+        // It is kept as a place and a size.
+        let said = serde_json::to_string(&laptop).unwrap();
+        assert_eq!(said, r#"{"index":0,"size":[1920,1200]}"#);
+        assert_eq!(serde_json::from_str::<Monitor>(&said).unwrap(), laptop);
+    }
 
     #[test]
     fn the_menus_grow_with_the_screen() {

@@ -219,6 +219,8 @@ pub enum Change {
     Gpu(Option<GpuId>),
     /// What to draw with, from the next start.
     Driver(DriverChoice),
+    /// The screen the game is on, and opens on; none is the system's.
+    Monitor(Option<crate::window::Monitor>),
     StartHour(f32),
     TimePasses(bool),
     RouteHour(bool),
@@ -324,6 +326,7 @@ impl Change {
             Self::Details(on) => video.details = on,
             Self::Gpu(card) => video.gpu = card,
             Self::Driver(driver) => video.driver = driver,
+            Self::Monitor(monitor) => video.monitor = monitor,
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
             Self::RouteHour(on) => config.ambiance.route_hour = on,
@@ -558,6 +561,14 @@ mod tests {
         let direct = Change::Driver(DriverChoice::Direct3d12);
         direct.apply(&mut config);
         assert!(config.video.driver == DriverChoice::Direct3d12 && !direct.video());
+        // The screen is the window's affair: made again on it at once.
+        let laptop = crate::window::Monitor {
+            index: 0,
+            size: (1920, 1200),
+        };
+        let moved = Change::Monitor(Some(laptop));
+        moved.apply(&mut config);
+        assert!(config.video.monitor == Some(laptop) && moved.video());
         assert_eq!(config.trainer.difficulty_pct, 100);
         assert_eq!(config.video.size, Some((1280, 720)));
         assert_eq!(config.ambiance.weather, WeatherChoice::Rain);

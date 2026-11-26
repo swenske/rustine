@@ -1,1 +1,2 @@
 ⚙️ On Windows, Settings › Video offers a "Rendering driver": Direct3D 12 in place of Vulkan, often smoother on a laptop's built-in graphics card. The game restarts to apply it, and goes back to Vulkan by itself if Direct3D 12 does not start.
+⚙️ With several screens, Settings › Video offers a "Screen": the game moves there at once and opens there the next time.

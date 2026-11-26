@@ -72,7 +72,7 @@ use rustine_game::trainer::{self, road_grade};
 use rustine_game::update::{Stage, Updater};
 use rustine_game::warm_up::{self as warming, WarmUp};
 use rustine_game::weather::{self, Kind, Weather};
-use rustine_game::window::{DEFAULT_SIZE, parse_size, ui_scale};
+use rustine_game::window::{DEFAULT_SIZE, Display, parse_size, ui_scale};
 use rustine_game::{environment, i18n, logfile, reports, tr, velodrome};
 use rustine_net::feedback::MAX_PICTURE_BYTES;
 use rustine_net::social::MailChange;
@@ -109,6 +109,8 @@ const HAZE_M: (f32, f32) = (140.0, 900.0);
 const FOV_DEG: f32 = 45.0;
 /// How often the light and the sky are made the hour's, seconds.
 const PAINT_EVERY_S: f32 = 0.5;
+/// How often the computer's screens are looked at again, seconds.
+const DISPLAY_EVERY_S: f64 = 0.5;
 /// How long a frame gives at least to putting a route into Godot: the
 /// loading screen goes on.
 const LOADING_FRAME: Duration = Duration::from_millis(12);
@@ -258,6 +260,10 @@ pub struct RustineGame {
     /// next, by the clock (what Godot says of it is smoothed, and held
     /// under an eighth of a second).
     frame_began: Option<std::time::Instant>,
+    /// The computer's screens and the one the window is on, looked at
+    /// now and then (one may be plugged in or taken away), and when.
+    display: Display,
+    displayed_at: f64,
     /// The computer's graphics cards, to choose the one to draw with.
     cards: Cards,
     /// What Godot draws with, where it is one a game may choose.
@@ -412,6 +418,8 @@ impl INode3D for RustineGame {
             gpu: String::new(),
             fps: None,
             frame_began: None,
+            display: Display::default(),
+            displayed_at: f64::NEG_INFINITY,
             cards: Cards::default(),
             draws_with: None,
             fell_back: false,
@@ -482,6 +490,10 @@ impl INode3D for RustineGame {
                 Err(why) => warn!("--photo: {why}"),
             }
         }
+        // On the screen the settings say, before the window is made the
+        // size it is to have there.
+        self.look_at_display();
+        self.put_on_screen();
         let picture = self.make_picture();
         #[cfg(debug_assertions)]
         if self.args.motion_vectors
@@ -1013,6 +1025,12 @@ impl INode3D for RustineGame {
             }
         }
         let now = self.seconds;
+        // The screens, now and then: one may have been plugged in or
+        // taken away, the window moved to another.
+        if now - self.displayed_at >= DISPLAY_EVERY_S {
+            self.displayed_at = now;
+            self.look_at_display();
+        }
         // A mouse left alone: its pointer goes, until it moves again.
         if !self.pointer_hidden && self.seconds - self.mouse_at > f64::from(POINTER_HIDES_AFTER_S) {
             self.pointer_hidden = true;
@@ -1913,7 +1931,8 @@ impl INode3D for RustineGame {
                 ),
                 crashed: self.crashed,
                 waiting: self.recorder.waiting.load(Ordering::SeqCst),
-                screen: screen_size(),
+                screen: self.display.size(),
+                display: &self.display,
                 gpu: self.gpu.clone(),
                 cards: &self.cards,
                 gpu_undone: crate::start::started().undone.as_deref(),
@@ -3246,6 +3265,11 @@ impl RustineGame {
             Action::Change(change) => {
                 change.apply(&mut self.config);
                 let _ = self.config.save();
+                // Another screen: the window goes there, then is made
+                // again for it.
+                if matches!(change, Change::Monitor(_)) {
+                    self.put_on_screen();
+                }
                 // Another season: the velodrome has it at once.
                 if matches!(change, Change::Season(_)) {
                     self.velodrome_again();
@@ -3370,6 +3394,55 @@ impl RustineGame {
             crate::video::smoothing(&mut viewport, &picture);
         }
         picture
+    }
+
+    /// The computer's screens as the system says them now, and the one
+    /// the window is on (`rustine_game::window::Display`).
+    fn look_at_display(&mut self) {
+        // `--preview video-screens`: a made-up computer with two.
+        #[cfg(debug_assertions)]
+        if self.args.preview.as_deref() == Some("video-screens") {
+            self.display = Display {
+                screens: vec![(1920, 1200), (3440, 1440)],
+                main: 1,
+                on: 1,
+            };
+            return;
+        }
+        let screens = godot::classes::DisplayServer::singleton();
+        let place = |n: i32| usize::try_from(n).unwrap_or(0);
+        self.display = Display {
+            screens: (0..screens.get_screen_count())
+                .map(|n| {
+                    let size = screens.screen_get_size_ex().screen(n).done();
+                    (size.x.max(0) as u32, size.y.max(0) as u32)
+                })
+                .collect(),
+            main: place(screens.get_primary_screen()),
+            on: self
+                .base()
+                .get_window()
+                .map_or(0, |window| place(window.get_current_screen())),
+        };
+    }
+
+    /// The window on the screen the settings say (the system's main one
+    /// where they say none, or where the one they say is not there now).
+    /// Not for a capture, whose pictures are to be alike wherever they
+    /// are made.
+    fn put_on_screen(&mut self) {
+        if self.args.screenshot.is_some() {
+            return;
+        }
+        let wanted = self.display.chosen(self.config.video.monitor);
+        if wanted == self.display.on || wanted >= self.display.screens.len() {
+            return;
+        }
+        if let Some(mut window) = self.base().get_window() {
+            info!("window: on screen #{wanted}, as the settings say");
+            window.set_current_screen(wanted as i32);
+            self.display.on = wanted;
+        }
     }
 
     /// Whether the rain and the snow are drops and flakes of their own
@@ -4254,12 +4327,6 @@ fn avatar_png(path: &std::path::Path) -> Result<Vec<u8>, String> {
     square.convert(Format::RGB8);
     let png = square.save_png_to_buffer();
     Ok(png.to_vec())
-}
-
-/// The screen's size, once it is known.
-fn screen_size() -> Option<(u32, u32)> {
-    let size = godot::classes::DisplayServer::singleton().screen_get_size();
-    (size.x > 0 && size.y > 0).then_some((size.x as u32, size.y as u32))
 }
 
 /// Opens a page of the server's website in the browser.

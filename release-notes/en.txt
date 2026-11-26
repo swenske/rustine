@@ -1,1 +1,2 @@
 On Windows, a new setting in Settings › Video: draw with Direct3D 12 rather than Vulkan, often smoother on a laptop's built-in graphics card.
+With several screens, you choose the one the game opens on (Settings › Video).

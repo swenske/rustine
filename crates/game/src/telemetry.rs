@@ -179,6 +179,15 @@ pub fn settings(config: &Config) -> BTreeMap<String, String> {
         .to_string(),
     );
     put(
+        "video.screen",
+        if video.monitor.is_some() {
+            "chosen"
+        } else {
+            "auto"
+        }
+        .to_string(),
+    );
+    put(
         "video.driver",
         match video.driver {
             crate::gpu::DriverChoice::Auto => "auto",

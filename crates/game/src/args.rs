@@ -201,7 +201,8 @@ pub struct Args {
     /// `unverified`, `pending`, `directory`, `locker`, `routes`, `rides`
     /// (the menu of somebody who rode), `activity`, `settings` or
     /// `settings-new` (before Strava is linked), `video` (the video
-    /// settings, without an account), `trainer` (the trainer's, the same)
+    /// settings, without an account; `video-screens` on a computer made
+    /// up with two screens), `trainer` (the trainer's, the same)
     /// or `settings-video`; `ride` starts a ride as
     /// soon as the menu is reached, `latest` opens the latest ride,
     /// `connections` the account's settings. Development builds only.

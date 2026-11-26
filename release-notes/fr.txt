@@ -1,1 +1,2 @@
 Sous Windows, un nouveau réglage dans Paramètres › Vidéo : dessiner avec Direct3D 12 plutôt que Vulkan, souvent plus fluide sur la carte graphique intégrée d'un portable.
+Avec plusieurs écrans, tu choisis celui où le jeu s'ouvre (Paramètres › Vidéo).

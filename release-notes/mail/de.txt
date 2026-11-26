@@ -1,1 +1,2 @@
 ⚙️ Unter Windows bietet Einstellungen › Video eine „Grafikschnittstelle“: Direct3D 12 anstelle von Vulkan, auf der eingebauten Grafikkarte eines Laptops oft flüssiger. Das Spiel startet dafür neu und kehrt von selbst zu Vulkan zurück, wenn Direct3D 12 nicht startet.
+⚙️ Mit mehreren Bildschirmen bietet Einstellungen › Video einen „Bildschirm“: Das Spiel wechselt sofort dorthin und öffnet sich beim nächsten Mal dort.

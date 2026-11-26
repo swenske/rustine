@@ -1,1 +1,2 @@
 ⚙️ Sous Windows, Paramètres › Vidéo propose un « Moteur de rendu » : Direct3D 12 à la place de Vulkan, souvent plus fluide sur la carte graphique intégrée d'un portable. Le jeu redémarre pour l'appliquer, et revient à Vulkan de lui-même si Direct3D 12 ne démarre pas.
+⚙️ Avec plusieurs écrans, Paramètres › Vidéo propose un « Écran » : le jeu y passe tout de suite et s'y rouvre la fois suivante.

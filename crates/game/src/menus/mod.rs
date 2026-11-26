@@ -1386,10 +1386,10 @@ impl Menus {
                     self.session_done(done, true);
                 }
             }
-            "video" | "trainer" | "sound" | "hud" => {
+            "video" | "video-screens" | "trainer" | "sound" | "hud" => {
                 // As from the foot of the first screen: no account.
                 self.settings.tab = match screen {
-                    "video" => settings::Tab::Video,
+                    "video" | "video-screens" => settings::Tab::Video,
                     "trainer" => settings::Tab::Trainer,
                     "hud" => settings::Tab::Hud,
                     _ => settings::Tab::Sound,
