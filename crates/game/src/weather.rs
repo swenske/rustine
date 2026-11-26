@@ -155,6 +155,16 @@ impl Kind {
             around,
             rain,
             snow: if self == Self::Snow { 1.0 } else { 0.0 },
+            // A breeze on a fine day, still air in a fog, a wind with the
+            // rain.
+            wind: match self {
+                Self::Fine => 0.3,
+                Self::Hazy => 0.2,
+                Self::Overcast => 0.45,
+                Self::Fog => 0.08,
+                Self::Rain => 0.75,
+                Self::Snow => 0.3,
+            },
         }
     }
 
@@ -274,6 +284,8 @@ pub struct Conditions {
     pub rain: f32,
     /// How hard it snows.
     pub snow: f32,
+    /// How hard the wind blows: what sways in it sways by as much.
+    pub wind: f32,
 }
 
 impl Conditions {
@@ -315,6 +327,7 @@ impl Conditions {
             around: mix(self.around, to.around),
             rain: mix(self.rain, to.rain),
             snow: mix(self.snow, to.snow),
+            wind: mix(self.wind, to.wind),
         }
     }
 }

@@ -6151,6 +6151,9 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
     };
     let shed = leafless_share(look.season);
     let evergreen = rgb(leaves_of(Season::Summer).2);
+    // Each tree sways in the wind, from its foot to its top: where its
+    // corners start, its foot and how tall it is.
+    let mut swaying: Vec<(usize, f32, f32)> = Vec::new();
     for (n, &Tree(x, z, height, kind)) in route.trees.iter().enumerate() {
         let species = route.species_of(n);
         // What keeps its leaves catches the light as in summer.
@@ -6161,6 +6164,7 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
         };
         let n = n as u32;
         let base = Vec3::new(x, g.height(x, z) - 0.25, z);
+        swaying.push((m.corner_count(), base.y, height));
         let close = near.within(x, z, TREES_NEAR_M);
         let turn = chance(n, 3) * 3.0;
         if species == Species::DatePalm {
@@ -6403,6 +6407,10 @@ pub fn trees_in(route: &Route, look: Look) -> FlatMesh {
                 }
             }
         }
+    }
+    for (k, &(from, foot, height)) in swaying.iter().enumerate() {
+        let to = swaying.get(k + 1).map_or(m.corner_count(), |next| next.0);
+        m.sways(from..to, foot, height);
     }
     m
 }
@@ -6894,6 +6902,10 @@ pub struct World {
     /// All that neither moves nor glows, in one mesh for each square of
     /// ground (`TILE_M`): one thing to draw, or to leave out, for each.
     pub tiles: Vec<FlatMesh>,
+    /// Its trees and what grows small at their feet, by squares too:
+    /// they sway in the wind (`geometry::FlatMesh::sways`), and are drawn
+    /// as what does.
+    pub swaying: Vec<FlatMesh>,
     /// Its water (lakes, rivers, the sea and the sea beyond), by squares
     /// too: drawn as water.
     pub water: Vec<FlatMesh>,
@@ -7062,11 +7074,18 @@ impl World {
                 ("neon", neon.triangle_count()),
             ],
         );
+        // What sways in the wind is drawn apart.
+        let mut swaying = FlatMesh::new();
         for (name, part) in parts {
             shares.push((name, part.triangle_count()));
-            whole.append(part);
+            if name == "trees" || name == "undergrowth" {
+                swaying.append(part);
+            } else {
+                whole.append(part);
+            }
         }
         let triangles = whole.triangle_count()
+            + swaying.triangle_count()
             + water_triangles
             + stained.triangle_count()
             + lava.mesh.triangle_count()
@@ -7085,11 +7104,13 @@ impl World {
         }
         said(Step::Squares);
         let tiles = whole.tiles(TILE_M);
+        let swaying = swaying.tiles(TILE_M);
         let water = water.tiles(TILE_M);
         let (stained, stained_lit) = (stained.tiles(TILE_M), stained_lit.tiles(TILE_M));
         said(Step::Clouds);
         Self {
             tiles,
+            swaying,
             water,
             glowing,
             stained,
@@ -8143,7 +8164,6 @@ pub mod tests {
         let route = made_up();
         let (ground, water) = terrain_parts(&route, true, Look::default());
         assert_eq!((most(&ground), most(&water)), (0.0, 0.0));
-        assert_eq!(most(&trees_in(&route, Look::default())), 0.0);
         assert_eq!(most(&houses(&route).0), 0.0);
     }
 
@@ -8900,7 +8920,7 @@ pub mod tests {
         assert!(poplar < 3.6 && oak > 6.5, "{poplar} {oak}");
         // A Scots pine's trunk turns orange, and its crown is high on it.
         let orange = rgb(0x9a6650);
-        assert!(drawn.colors().contains(&orange));
+        assert!(drawn.colors().iter().any(|color| same(*color, orange)));
         // In winter, the holm oak keeps its leaves, as green as in summer
         // and as wide; the poplar has lost its own.
         let winter = Look {
@@ -9122,6 +9142,29 @@ pub mod tests {
         // road for their windows.
         assert!(buildings(&route).triangle_count() > 3 * 14 + 20);
         assert!(trees(&route).triangle_count() >= 5 * 12);
+        // The trees sway in the wind: each from its foot, which does not,
+        // to its top; and the world keeps them in squares of their own,
+        // all of them and nothing else.
+        let swaying = trees(&route);
+        let sways: Vec<f32> = swaying
+            .colors()
+            .iter()
+            .map(|c| crate::geometry::sway_of(*c))
+            .collect();
+        assert!(sways.contains(&0.0) && sways.iter().any(|by| *by > 0.05));
+        assert!(sways.iter().all(|by| (0.0..=1.0).contains(by)));
+        let world = World::build(&route, true);
+        let apart: usize = world.swaying.iter().map(FlatMesh::triangle_count).sum();
+        let small = crate::undergrowth::undergrowth(&route, Look::default()).small;
+        assert_eq!(apart, swaying.triangle_count() + small.triangle_count());
+        let land: usize = world.tiles.iter().map(FlatMesh::triangle_count).sum();
+        let lit: usize = world
+            .shares
+            .iter()
+            .filter(|(name, _)| !["water", "stained glass", "lava", "neon"].contains(name))
+            .map(|(_, count)| count)
+            .sum();
+        assert_eq!(land + apart, lit);
         assert!(landmarks(&route).triangle_count() > 100);
         assert!(clouds(&route).triangle_count() > 500);
         // Far from any road, the same ground takes fewer triangles.

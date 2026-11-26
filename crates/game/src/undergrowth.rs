@@ -30,6 +30,9 @@ pub const SMALL_M: f32 = 30.0;
 pub const LARGE_M: f32 = 90.0;
 /// The side of the squares of ground that hold one thing at most, metres.
 const SPOT_M: f32 = 3.0;
+/// How much a flower's head or a fern's tip nods in the wind, of what
+/// the top of the tallest tree sways (`geometry::FlatMesh::sways_by`).
+const NODS: f32 = 0.12;
 
 /// What lies and grows by the road: the large things (boulders, fallen
 /// trunks, stumps), and the small ones (flowers, ferns, mushrooms).
@@ -378,17 +381,18 @@ fn place(
             found.counts[1] += 1;
         }
         Kind::Flowers => {
-            flowers(
-                &mut found.small,
-                ground(p),
-                seed,
-                route.climate,
-                look.season,
-            );
+            // They nod in the wind, and so do the ferns.
+            let (from, at) = (found.small.corner_count(), ground(p));
+            flowers(&mut found.small, at, seed, route.climate, look.season);
+            let to = found.small.corner_count();
+            found.small.sways_by(from..to, at.y, 0.5, NODS);
             found.counts[3] += 1;
         }
         Kind::Fern => {
-            fern(&mut found.small, ground(p), seed, look.season, south);
+            let (from, at) = (found.small.corner_count(), ground(p));
+            fern(&mut found.small, at, seed, look.season, south);
+            let to = found.small.corner_count();
+            found.small.sways_by(from..to, at.y, 0.5, NODS);
             found.counts[4] += 1;
         }
         Kind::Mushrooms => {

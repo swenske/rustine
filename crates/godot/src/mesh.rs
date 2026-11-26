@@ -23,8 +23,17 @@ pub struct Materials {
     /// The same for the squares of a route's world, as a shader
     /// (`shaders/land.gdshader`): the ground answers the weather there.
     pub land: Gd<ShaderMaterial>,
-    /// How wet the ground was last said to be.
+    /// And for what sways in the wind (`shaders/swaying.gdshader`): the
+    /// trees, each corner moved by as much as it says it sways.
+    pub swaying: Gd<ShaderMaterial>,
+    /// Whether what sways does (the video settings; not in the light
+    /// mode): else it is drawn as all that is lit.
+    pub windy: bool,
+    /// How wet the ground was last said to be, and the wind.
     wet: f32,
+    wind: glam::Vec2,
+    /// How long the world has stood still since the start, seconds.
+    held: f32,
 }
 
 impl Materials {
@@ -33,10 +42,46 @@ impl Materials {
         shader.set_code(include_str!("shaders/land.gdshader"));
         let mut land = ShaderMaterial::new_gd();
         land.set_shader(&shader);
+        let mut shader = Shader::new_gd();
+        shader.set_code(include_str!("shaders/swaying.gdshader"));
+        let mut swaying = ShaderMaterial::new_gd();
+        swaying.set_shader(&shader);
         Self {
             lit: material(),
             land,
+            swaying,
+            windy: true,
             wet: 0.0,
+            wind: glam::Vec2::ZERO,
+            held: 0.0,
+        }
+    }
+
+    /// What the trees and what grows at their feet are drawn with: what
+    /// sways, or, without wind, the one material.
+    pub fn sways(&self) -> Gd<Material> {
+        if self.windy {
+            self.swaying.clone().upcast()
+        } else {
+            self.lit.clone().upcast()
+        }
+    }
+
+    /// The wind: which way it blows on the ground (east, south) as long
+    /// as it is strong, 0 to 1 and a little more; and, of the frame's
+    /// `delta` seconds, how many the world stood `still`: what sways
+    /// holds its lean meanwhile. Told only as it changes.
+    pub fn blow(&mut self, wind: glam::Vec2, still: f32) {
+        if wind.distance(self.wind) > 0.004 {
+            self.wind = wind;
+            let said = godot::builtin::Vector2::new(wind.x, wind.y);
+            self.swaying
+                .set_shader_parameter("wind", &said.to_variant());
+        }
+        if still > 0.0 {
+            self.held += still;
+            self.swaying
+                .set_shader_parameter("held", &self.held.to_variant());
         }
     }
 

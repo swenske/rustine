@@ -18,6 +18,8 @@ pub struct Picture {
     pub reflections: bool,
     /// The rain and the snow are drops and flakes of their own.
     pub falling: bool,
+    /// What grows sways in the wind.
+    pub wind: bool,
     pub fine_shadows: bool,
 }
 
@@ -37,6 +39,7 @@ impl Picture {
                 light_shafts: false,
                 reflections: false,
                 falling: false,
+                wind: false,
                 fine_shadows: false,
             };
         }
@@ -55,6 +58,7 @@ impl Picture {
             light_shafts: video.light_shafts,
             reflections: video.reflections,
             falling: video.falling,
+            wind: video.wind,
             fine_shadows: video.fine_shadows,
         }
     }
@@ -87,16 +91,17 @@ mod tests {
         assert_eq!(low.anti_aliasing, AntiAliasing::Multisample);
         assert!(!low.ambient_occlusion && !low.light_shafts && !low.bokeh);
         assert!(!low.sharpening && !low.fine_shadows && low.bloom);
-        assert!(!low.reflections && !low.falling);
-        assert!(full.falling);
+        assert!(!low.reflections && !low.falling && !low.wind);
+        assert!(full.falling && full.wind);
         // Unticked, none in the full picture either.
         let plain = Video {
             reflections: false,
             falling: false,
+            wind: false,
             ..Video::default()
         };
         let plain = Picture::of(false, &plain);
-        assert!(!plain.reflections && !plain.falling);
+        assert!(!plain.reflections && !plain.falling && !plain.wind);
         // No darkened corners with several samples a pixel.
         let msaa = Video {
             anti_aliasing: AntiAliasing::Multisample,

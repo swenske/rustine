@@ -206,6 +206,8 @@ pub enum Change {
     Reflections(bool),
     /// The rain and the snow as drops and flakes of their own.
     Falling(bool),
+    /// What grows sways in the wind.
+    Wind(bool),
     FineShadows(bool),
     Sharpening(bool),
     Bloom(bool),
@@ -312,6 +314,7 @@ impl Change {
             Self::Shafts(on) => video.light_shafts = on,
             Self::Reflections(on) => video.reflections = on,
             Self::Falling(on) => video.falling = on,
+            Self::Wind(on) => video.wind = on,
             Self::FineShadows(on) => video.fine_shadows = on,
             Self::Sharpening(on) => video.sharpening = on,
             Self::Bloom(on) => video.bloom = on,

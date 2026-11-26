@@ -1126,6 +1126,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   drops and flakes of their own (`crates/godot`'s `falling.rs`), not in
   the light mode nor where a processor draws the picture
   (`gpu::software`; the hidden `--particles` has them all the same);
+  "Wind in the trees", `Video::wind`: what grows sways, not in the light
+  mode (the hidden `--calm`: no wind, for a series of frames to show
+  what flickers and not what the wind moves);
   no bands where a dark colour fades, Godot's debanding; "Show FPS", `Video::fps`, puts the
   frames a second and the graphics card in a corner over everything,
   top left in a ride and bottom left in the menus, `crates/godot`'s
@@ -1226,7 +1229,23 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `asphalt`, `stones`, `earth`, `paving`), never in a tunnel
   (`tunnel::dried`), and crates/godot's `shaders/land.gdshader` draws it
   (darker, smooth, mirroring the sky and, with the reflections of the
-  video settings, the lamps and the houses). A rain is now and then a storm
+  video settings, the lamps and the houses). The wind blows as hard as
+  the weather has it (`Conditions::wind`: a breeze on a fine day, still
+  air in a fog, a wind with the rain, harder in a storm), the way the
+  ride's smoke goes (`smoke::wind`), and the trees, the flowers and the
+  ferns sway in it: each of their corners says how far
+  (`geometry::FlatMesh::sways`, in its colour's fourth number as a
+  road's shine is: none at a tree's foot, most at its top, a tall tree
+  more than a short one; `sways_by` for a flower, which nods more than
+  its height says), they are kept in squares of their own
+  (`World::swaying`: the trees and the small undergrowth) and drawn with
+  crates/godot's `shaders/swaying.gdshader`: a gust goes down the wind,
+  long against a crown, on Godot's own clock, so that Godot knows where
+  each corner was a frame before and what smooths the picture over the
+  frames follows the leaves (the hidden `--motion-vectors` of a debug
+  build draws that); they hold their lean while the world stands still;
+  without wind (`Materials::windy`) they are drawn with the one
+  material. A rain is now and then a storm
   (`Weather::storm`, `--storm` always): a strike every quarter of a
   minute or so as hard as it rains, one to three flashes in under half a
   second that light everything and the haze (`light.rs`' `flash`) and a
@@ -1598,7 +1617,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `shaders/land.gdshader`: that material to the pixel while the ground is
   dry, and its answer to the rain; it leaves the corners where they are,
   so Godot draws the squares' shadows and depth as every plain
-  surface's), others for what is painted (an aircraft, the rain)
+  surface's), another for what sways in the wind (`swaying`,
+  `shaders/swaying.gdshader`, which moves the corners: only the trees
+  and the small undergrowth are drawn with it), others for what is
+  painted (an aircraft, the rain)
   and what glows; the riders' own (the rider's, those riding together,
   the pacers: `mesh::riders`), whose silhouette shows in a light coral through
   a tree or a house that hides one (Godot's stencil, X-ray), but in the

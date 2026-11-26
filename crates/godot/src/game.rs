@@ -455,11 +455,19 @@ impl INode3D for RustineGame {
             }
         }
         let picture = self.make_picture();
+        #[cfg(debug_assertions)]
+        if self.args.motion_vectors
+            && let Some(mut viewport) = self.base().get_viewport()
+        {
+            // `--motion-vectors`: how far each pixel moved, drawn.
+            viewport.set_debug_draw(godot::classes::viewport::DebugDraw::MOTION_VECTORS);
+        }
         self.shots = Shots::of(&self.args);
 
-        let materials = Materials::new();
+        let mut materials = Materials::new();
+        materials.windy = picture.wind && !self.args.calm;
         let models = Models::new(&materials.lit);
-        let drawn = self.velodrome_drawn(&materials.lit, self.velodrome_look());
+        let drawn = self.velodrome_drawn(&materials, self.velodrome_look());
         let life = Life::velodrome(&models);
         self.base_mut().add_child(&drawn.root);
         self.base_mut().add_child(&life.root);
@@ -1308,9 +1316,22 @@ impl INode3D for RustineGame {
             self.clock.ride_on(passes, world_dt);
         }
         let conditions = self.weather.conditions;
-        // A road shines once the rain has wet it.
+        // A road shines once the rain has wet it; and the wind in the
+        // trees, the way the ride's smoke goes (`smoke::wind`), as hard as
+        // the weather has it, harder in a storm.
+        let blows = {
+            let seed = self
+                .course
+                .as_ref()
+                .map_or(0, |course| course.route.line.len() as u32);
+            let towards = rustine_game::smoke::wind(seed).normalize_or_zero();
+            let strength = conditions.wind + 0.4 * self.weather.storm(self.args.storm);
+            glam::Vec2::new(towards.x, towards.z) * strength
+        };
         if let Some(materials) = &mut self.materials {
             materials.soak(self.weather.soaked);
+            // What sways holds its lean while the world stands still.
+            materials.blow(blows, (delta as f32 - world_dt).max(0.0));
         }
         // Lamps come on earlier under a grey sky.
         let night = (self.clock.daylight().night + 0.3 * conditions.grey).min(1.0);
@@ -2081,17 +2102,17 @@ impl RustineGame {
     }
 
     /// The velodrome, in a season, with its scoreboard.
-    fn velodrome_drawn(&mut self, material: &Gd<StandardMaterial3D>, look: Look) -> Drawn {
-        Self::with_scoreboard(&mut self.scoreboard, material, look)
+    fn velodrome_drawn(&mut self, materials: &Materials, look: Look) -> Drawn {
+        Self::with_scoreboard(&mut self.scoreboard, materials, look)
     }
 
     fn with_scoreboard(
         scoreboard: &mut Option<BoardView>,
-        material: &Gd<StandardMaterial3D>,
+        materials: &Materials,
         look: Look,
     ) -> Drawn {
-        let mut drawn = Drawn::velodrome(material, look);
-        let board = BoardView::new(&LapBoard::velodrome(), material);
+        let mut drawn = Drawn::velodrome(materials, look);
+        let board = BoardView::new(&LapBoard::velodrome(), &materials.lit);
         drawn.root.add_child(&board.root);
         *scoreboard = Some(board);
         drawn
@@ -2105,12 +2126,12 @@ impl RustineGame {
 
     /// The velodrome made again in `look`.
     fn velodrome_in(&mut self, look: Look) {
-        let Some(material) = self.materials.as_ref().map(|all| all.lit.clone()) else {
+        let Some(materials) = self.materials.clone() else {
             return;
         };
         if let Some((drawn, _)) = &mut self.velodrome {
             let shown = drawn.root.is_visible();
-            let mut again = Self::with_scoreboard(&mut self.scoreboard, &material, look);
+            let mut again = Self::with_scoreboard(&mut self.scoreboard, &materials, look);
             again.root.set_visible(shown);
             let old = std::mem::replace(drawn, again);
             let mut root = old.root;
@@ -3138,6 +3159,19 @@ impl RustineGame {
                     let own = self.drops_of_their_own(&picture);
                     if let Some(falling) = &mut self.falling {
                         falling.of_their_own(own);
+                    }
+                    // What sways in the wind, or no longer.
+                    let windy = picture.wind && !self.args.calm;
+                    if let Some(materials) = &mut self.materials
+                        && materials.windy != windy
+                    {
+                        materials.windy = windy;
+                        if let Some((drawn, _)) = &mut self.velodrome {
+                            drawn.blown(materials);
+                        }
+                        if let Some(course) = &mut self.course {
+                            course.drawn.blown(materials);
+                        }
                     }
                 }
             }

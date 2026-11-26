@@ -160,6 +160,11 @@ pub struct Args {
     /// them without a graphics card.
     #[arg(long, hide = true)]
     pub particles: bool,
+    /// No wind: nothing sways, whatever the weather and the settings. A
+    /// series of frames then shows what flickers, not what the wind
+    /// moves.
+    #[arg(long, hide = true)]
+    pub calm: bool,
     /// With --inspect: the photo mode, and what is asked of it once the
     /// route is there (`photo::script`).
     #[arg(long, hide = true)]
@@ -197,6 +202,13 @@ pub struct Args {
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]
     pub preview: Option<String>,
+    /// The picture shows how far each pixel has moved since the frame
+    /// before, as what smooths the picture over the frames is told
+    /// (Godot's motion vectors): to see whether what sways in the wind is
+    /// followed. Development builds only.
+    #[cfg(debug_assertions)]
+    #[arg(long, hide = true)]
+    pub motion_vectors: bool,
 }
 
 /// `WATTS,BPM`, either empty: an FTP and a highest heart rate.

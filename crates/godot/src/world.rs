@@ -22,6 +22,8 @@ use crate::mesh::{Materials, glow_at, glowing, instance};
 const SQUARE_REACH_M: f32 = rustine_game::route::TILE_M * 0.71 + 60.0;
 /// How much the reach may change before the squares are told again.
 const RETOLD: f32 = 0.05;
+/// How far what sways may lean out of where it stands, metres.
+const SWAYS_M: f32 = 1.5;
 
 /// The world being ridden, and what in it changes with the hour and the
 /// weather.
@@ -54,23 +56,31 @@ pub struct Drawn {
     /// how far they are drawn (none: as far as they go).
     squares: Vec<Gd<MeshInstance3D>>,
     seen_m: Option<f32>,
+    /// Its trees and what grows at their feet: they sway in the wind, or
+    /// not ([`Drawn::blown`]).
+    swaying: Vec<Gd<MeshInstance3D>>,
 }
 
 impl Drawn {
     /// The velodrome and the land around it, as the season has it.
-    pub fn velodrome(material: &Gd<StandardMaterial3D>, look: Look) -> Self {
+    pub fn velodrome(materials: &Materials, look: Look) -> Self {
         let mut root = Node3D::new_alloc();
         for mesh in [
             velodrome::track_mesh(&velodrome::Palette::default()),
             velodrome::stand_mesh(),
             environment::ground_mesh_in(look),
-            environment::trees_mesh_in(look),
             life::velodrome_still(),
         ] {
-            let mut node = instance(&mesh, material);
+            let mut node = instance(&mesh, &materials.lit);
             node.set_layer_mask_value(SHELTERS, true);
             root.add_child(&node);
         }
+        // Its trees sway in the wind.
+        let mut trees = instance(&environment::trees_mesh_in(look), &materials.sways());
+        trees.set_layer_mask_value(SHELTERS, true);
+        // A crown that leans is still drawn where its square ends.
+        trees.set_extra_cull_margin(SWAYS_M);
+        root.add_child(&trees);
         Self {
             root,
             lamps: Vec::new(),
@@ -86,6 +96,7 @@ impl Drawn {
             neon: None,
             squares: Vec::new(),
             seen_m: None,
+            swaying: vec![trees],
         }
     }
 }
@@ -113,13 +124,25 @@ impl Building {
         }
     }
 
-    /// Puts more squares in, until `until`; true once all of them are.
+    /// Puts more squares in, until `until`; true once all of them are:
+    /// the land's, then those of what sways in the wind.
     pub fn step(&mut self, materials: &Materials, until: Instant) -> bool {
-        while let Some(tile) = self.world.tiles.get(self.next) {
+        let land = self.world.tiles.len();
+        while self.next < land + self.world.swaying.len() {
             if Instant::now() >= until {
                 return false;
             }
-            let mut node = instance(tile, &materials.land);
+            let mut node = match self.world.tiles.get(self.next) {
+                Some(tile) => instance(tile, &materials.land),
+                None => {
+                    let mut node =
+                        instance(&self.world.swaying[self.next - land], &materials.sways());
+                    // A crown that leans is still drawn where its square
+                    // ends.
+                    node.set_extra_cull_margin(SWAYS_M);
+                    node
+                }
+            };
             // The rain stops on it (`falling.rs`).
             node.set_layer_mask_value(SHELTERS, true);
             self.root.add_child(&node);
@@ -131,7 +154,8 @@ impl Building {
 
     /// How many of the squares are in, 0 to 1.
     pub fn share(&self) -> f32 {
-        self.next as f32 / self.world.tiles.len().max(1) as f32
+        let all = self.world.tiles.len() + self.world.swaying.len();
+        self.next as f32 / all.max(1) as f32
     }
 
     /// Lets it go, unfinished.
@@ -152,7 +176,9 @@ impl Building {
             started,
             ..
         } = self;
-        let pieces = world.tiles.len();
+        let pieces = world.tiles.len() + world.swaying.len();
+        // The squares so far: the land's, then those of what sways.
+        let swaying = squares[world.tiles.len().min(squares.len())..].to_vec();
         // The lit windows and the street lamps' heads: warm, glowing by
         // themselves.
         let (lamp, strongest) = glowing([1.0, 0.78, 0.45, 1.0], [1.7, 1.0, 0.38]);
@@ -246,6 +272,7 @@ impl Building {
             neon,
             squares,
             seen_m: None,
+            swaying,
         }
     }
 }
@@ -269,6 +296,15 @@ impl Drawn {
         for square in &mut self.squares {
             square.set_visibility_range_end(end);
             square.set_visibility_range_end_margin(if end > 0.0 { 40.0 } else { 0.0 });
+        }
+    }
+
+    /// What sways in the wind drawn as the video settings have it now
+    /// (`Materials::windy`).
+    pub fn blown(&mut self, materials: &Materials) {
+        let material = materials.sways();
+        for node in &mut self.swaying {
+            node.set_material_override(&material);
         }
     }
 

@@ -156,7 +156,11 @@ pub fn trees_mesh_in(look: Look) -> FlatMesh {
         let base = Vec3::new(pos.x, height(pos.x, pos.y) - 0.2, pos.y);
         let size = 0.8 + hash(tries, 3, SEED) * 0.6;
         let turn = hash(tries, 4, SEED) * 3.0;
-        if hash(tries, 5, SEED) < 0.4 {
+        // It sways in the wind, from its foot to its top.
+        let from = m.corner_count();
+        let pine_tree = hash(tries, 5, SEED) < 0.4;
+        let tall = if pine_tree { 9.2 } else { 7.2 } * size;
+        if pine_tree {
             // Pine: a trunk and stacked cones.
             m.beam(base, base + Vec3::Y * 2.0 * size, 0.5 * size, trunk);
             for (k, (radius, height, lift)) in [(3.2, 5.0, 1.6), (2.5, 4.2, 3.8), (1.7, 3.4, 5.8)]
@@ -194,6 +198,7 @@ pub fn trees_mesh_in(look: Look) -> FlatMesh {
                 );
             }
         }
+        m.sways(from..m.corner_count(), base.y, tall);
     }
     m
 }

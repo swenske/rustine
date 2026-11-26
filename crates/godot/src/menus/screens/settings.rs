@@ -390,6 +390,16 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
+            let mut r = row();
+            let mut wind = tick(t("video.wind"), video.wind, !low, actions, Change::Wind);
+            wind.set_tooltip_text(t("video.wind_hint"));
+            r.add_child(&wind);
+            if news::is_new(config, news::WIND) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
             b.add_child(&tick(
                 t("video.fine_shadows"),
                 video.fine_shadows,

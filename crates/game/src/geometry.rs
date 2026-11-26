@@ -45,6 +45,17 @@ pub fn shine_of(color: [f32; 4]) -> f32 {
     1.0 - color[3]
 }
 
+/// How tall what sways in the wind is at most, metres: the top of
+/// something that tall moves as far as anything does
+/// ([`FlatMesh::sways`]).
+pub const TALLEST_M: f32 = 25.0;
+
+/// How far a corner sways in the wind, 0 (not at all) to 1 (as the top of
+/// the tallest tree does): what [`FlatMesh::sways`] keeps in its colour.
+pub fn sway_of(color: [f32; 4]) -> f32 {
+    1.0 - color[3]
+}
+
 #[derive(Default, Clone)]
 pub struct FlatMesh {
     positions: Vec<[f32; 3]>,
@@ -447,6 +458,43 @@ impl FlatMesh {
         }
     }
 
+    /// How many corners it has: where what is added next starts.
+    pub fn corner_count(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Those of its corners sway in the wind (what was added since
+    /// [`FlatMesh::corner_count`] said where it would start): something
+    /// that stands on `foot_y` and is `height` metres tall, each of its
+    /// corners by how high it is on it (none at its foot, most at its
+    /// top), a tall thing more than a short one ([`TALLEST_M`]). It is
+    /// kept in each colour's fourth number, as 1 less it ([`sway_of`]),
+    /// the way [`shining`] keeps how a road shines: what sways is drawn
+    /// apart from what shines, by what reads that number as swaying
+    /// (crates/godot's `shaders/swaying.gdshader`).
+    pub fn sways(&mut self, corners: std::ops::Range<usize>, foot_y: f32, height: f32) {
+        self.sways_by(corners, foot_y, height, height / TALLEST_M);
+    }
+
+    /// The same, the top of it swaying by `most` (0 to 1) whatever its
+    /// height: a flower nods more than a tree of its height would.
+    pub fn sways_by(
+        &mut self,
+        corners: std::ops::Range<usize>,
+        foot_y: f32,
+        height: f32,
+        most: f32,
+    ) {
+        let tall = most.clamp(0.0, 1.0);
+        for (position, color) in self.positions[corners.clone()]
+            .iter()
+            .zip(&mut self.colors[corners])
+        {
+            let up = ((position[1] - foot_y) / height.max(1e-3)).clamp(0.0, 1.0);
+            color[3] = 1.0 - up.powf(1.5) * tall;
+        }
+    }
+
     /// Paints each corner again, in the colour `paint` gives it for where
     /// it is and the colour it has.
     pub fn paint_at(&mut self, paint: impl Fn(Vec3, [f32; 4]) -> [f32; 4]) {
@@ -567,6 +615,63 @@ mod tests {
         whole.paint_at(|p, c| if p.x > 100.0 { shining(c, 0.0) } else { c });
         assert_eq!(shines(&whole), 3 + 1);
         assert_eq!(whole.triangle_count(), 4);
+    }
+
+    #[test]
+    fn what_sways_in_the_wind_sways_more_the_higher_it_is() {
+        let mut m = FlatMesh::new();
+        let green = rgb(0x4f8a3c);
+        // A wall that stands still, then a tree of 10 m on ground at 100 m:
+        // a trunk and a crown.
+        m.cuboid(
+            Vec3::new(-20.0, 101.0, 0.0),
+            Vec3::ONE,
+            Quat::IDENTITY,
+            green,
+        );
+        let still = m.corner_count();
+        let foot = Vec3::new(0.0, 100.0, 0.0);
+        m.beam(foot, foot + Vec3::Y * 4.0, 0.5, rgb(0x8a5a3b));
+        m.icosahedron(foot + Vec3::Y * 7.0, Vec3::splat(3.0), green, green);
+        m.sways(still..m.corner_count(), foot.y, 10.0);
+        let sway = |k: usize| sway_of(m.colors()[k]);
+        // The wall not at all, nor the tree's foot; its top the most, by
+        // as much as a tree of that height does; higher, more.
+        assert!((0..still).all(|k| sway(k) == 0.0));
+        let tree: Vec<(f32, f32)> = (still..m.corner_count())
+            .map(|k| (m.positions()[k][1] - foot.y, sway(k)))
+            .collect();
+        for (up, by) in &tree {
+            let said = (up / 10.0).clamp(0.0, 1.0).powf(1.5) * (10.0 / TALLEST_M);
+            assert!((by - said).abs() < 1e-5, "{up} m up: {by}");
+        }
+        // Its top, nearly 10 m up, nearly as far as a tree of 10 m goes.
+        let most = tree.iter().map(|(_, by)| *by).fold(0.0, f32::max);
+        assert!(
+            most > 0.85 * 10.0 / TALLEST_M && most <= 10.0 / TALLEST_M,
+            "{most}"
+        );
+        assert!(tree.iter().any(|(up, by)| *up < 0.3 && *by < 0.01));
+        // The colours are what they were, and it goes with them into the
+        // squares.
+        assert_eq!(m.colors()[still + 50][..3], green[..3]);
+        let swaying: usize = m
+            .clone()
+            .tiles(100.0)
+            .iter()
+            .map(|tile| tile.colors().iter().filter(|c| sway_of(**c) > 0.0).count())
+            .sum();
+        assert_eq!(swaying, tree.iter().filter(|(_, by)| *by > 0.0).count());
+        // A thing taller than any sways no further than the tallest.
+        let mut tall = FlatMesh::new();
+        tall.beam(Vec3::ZERO, Vec3::Y * 60.0, 1.0, green);
+        tall.sways(0..tall.corner_count(), 0.0, 60.0);
+        assert!(
+            tall.colors()
+                .iter()
+                .all(|c| (0.0..=1.0).contains(&sway_of(*c)))
+        );
+        assert!(tall.colors().iter().any(|c| sway_of(*c) == 1.0));
     }
 
     fn normals(m: &FlatMesh) -> Vec<Vec3> {
