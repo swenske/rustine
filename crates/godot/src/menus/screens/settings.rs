@@ -390,6 +390,14 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 Change::TimePasses,
             ));
             muted(b, t("video.time_passes_hint"));
+            b.add_child(&tick(
+                t("video.route_hour"),
+                ambiance.route_hour,
+                true,
+                actions,
+                Change::RouteHour,
+            ));
+            muted(b, t("video.route_hour_hint"));
             let mut r = row();
             r.add_child(&word(t("video.weather"), 18, TEXT));
             let weathers: Vec<_> = WeatherChoice::ALL

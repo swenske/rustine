@@ -36,9 +36,12 @@ pub struct Args {
     pub session: Option<String>,
     #[arg(long, hide = true, default_value_t = 0)]
     pub session_at: u32,
-    /// With --session: on the road made for it (`session_road.rs`).
+    /// With --session: on the road made for it (`session_road.rs`), in
+    /// the land `--session-land` says (mountains, desert, volcano, city).
     #[arg(long, hide = true)]
     pub session_road: bool,
+    #[arg(long, hide = true, value_parser = land_of, default_value = "mountains")]
+    pub session_land: rustine_world::corridor::Landscape,
     /// The FTP and the highest heart rate the HUD's zones are made of in
     /// this run, as `WATTS,BPM`, whatever the account says.
     #[arg(long, hide = true, value_parser = zones_of)]
@@ -184,6 +187,14 @@ pub struct Args {
 }
 
 /// `WATTS,BPM`, either empty: an FTP and a highest heart rate.
+/// A land as `--session-land` says it.
+fn land_of(text: &str) -> Result<rustine_world::corridor::Landscape, String> {
+    rustine_world::corridor::Landscape::ALL
+        .into_iter()
+        .find(|land| land.tag() == text)
+        .ok_or_else(|| format!("{text}: mountains, desert, volcano or city"))
+}
+
 fn zones_of(text: &str) -> Result<crate::zones::Zones, String> {
     let (ftp, heart) = text
         .split_once(',')

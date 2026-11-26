@@ -123,7 +123,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   glass on them (the file's `towers`, `Route::towers`, `GlassTower`),
   none on a street nor within 40 m of the road, the road on a skyway
   over it all (a bridge of style `skyway`, `BridgeStyle::Skyway`: no
-  bench under it), onto the roof of a last tower; for the Voie céleste,
+  bench under it), onto the roof of a last tower, at night (the file's
+  `hour`, `Route::hour`: a ride starts at it unless the player unticks
+  `Ambiance::route_hour`); for the Voie céleste,
   across Lumenstadt to the Tour Lumen, 22 km, `la_voie_celeste`,
   `LUMEN_VERSION`); a file that says `session` (`Route::session`):
   ridden alone, no board, no climb timed, no stars. A volcano's ground (rock's tints 4 to 6,
@@ -889,8 +891,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   judges them as the rider's own). A session is ridden on the velodrome,
   a route, or its own road (`session_road.rs`: made for the session, the
   FTP and the rider's weight, kept in the data directory's
-  `generated/sessions/`, the last four; its ride says no route length
-  nor climbs, so no board; `--session-road` with `--demo --session`).
+  `generated/sessions/`, the last four; in the land the player picks,
+  the mountains, the Grand Erg, the Monts Brûlés or over Lumenstadt,
+  `corridor::Landscape`; its ride says no route length nor climbs, so
+  no board; `--session-road` with `--demo --session`, `--session-land`).
   The plans are on the
   same tab (`Training::plan`: the one looked at, its weeks with what was
   done ticked, the days and the reminder; the one followed as the
@@ -1746,7 +1750,8 @@ more slowly).
   Glutberg, N° 6 the Voie céleste, a region's route the next, and the
   map of them all (`Listenbourg-Carte`), on the website's home page in a
   row of their own (the Col
-  du Lurenberg's first poster, A, `Main`, stays the game's own), each in
+  du Lurenberg's first poster, A, `Main`, stays on the website's FTP
+  row; the game shows N° 2 as the col loads), each in
   the three languages, which the game shows as the route loads
   (`listenbourg.rs`). Every poster has its
   English copy, and the travel posters, which the website shows, their

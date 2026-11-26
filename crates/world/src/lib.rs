@@ -1113,6 +1113,9 @@ struct File {
     /// A volcano's fumaroles, x and z.
     #[serde(default)]
     vents: Vec<[f32; 2]>,
+    /// The hour a ride on it starts at, when it has one of its own.
+    #[serde(default)]
+    hour: Option<f32>,
     closed: bool,
     length: f32,
     #[serde(default)]
@@ -1464,6 +1467,9 @@ pub struct Route {
     pub snowline: Option<f32>,
     /// Where a volcano's fumaroles smoke, day and night, x and z.
     pub vents: Vec<[f32; 2]>,
+    /// The hour a ride on it starts at, 0 to 24, when it has its own
+    /// (Lumenstadt's, at night); the player may keep theirs.
+    pub hour: Option<f32>,
     /// A loop: its end is its start, and laps add up.
     pub closed: bool,
     /// Metres.
@@ -1774,6 +1780,7 @@ impl Route {
             geo: file.geo.filter(|geo| geo.len() == file.line.len()),
             session: file.session,
             snowline: file.snowline.filter(|h| h.is_finite()),
+            hour: file.hour.filter(|h| (0.0..24.0).contains(h)),
             vents: file
                 .vents
                 .into_iter()

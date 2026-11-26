@@ -195,6 +195,9 @@ pub struct Ambiance {
     pub start_hour: f32,
     /// The hour goes by during a ride: a day in two hours.
     pub time_passes: bool,
+    /// A route that has an hour of its own starts at it (Lumenstadt at
+    /// night); else at `start_hour`.
+    pub route_hour: bool,
     pub weather: WeatherChoice,
     pub season: SeasonChoice,
 }
@@ -204,6 +207,7 @@ impl Default for Ambiance {
         Self {
             start_hour: 17.0,
             time_passes: true,
+            route_hour: true,
             weather: WeatherChoice::Changing,
             season: SeasonChoice::Today,
         }
@@ -606,6 +610,7 @@ mod tests {
         let config: Config = serde_json::from_str(r#"{"language":"fr"}"#).unwrap();
         assert_eq!(config.ambiance, Ambiance::default());
         assert_eq!(config.ambiance.start_hour, 17.0);
+        assert!(config.ambiance.route_hour);
         assert!(config.ambiance.time_passes);
         let config: Config =
             serde_json::from_str(r#"{"ambiance":{"start_hour":7.5,"rain":"often"}}"#).unwrap();

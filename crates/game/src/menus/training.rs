@@ -36,9 +36,9 @@ pub struct Training {
     /// The FTP it is ridden at, as chosen here: none, the rider's.
     pub ftp_w: Option<u16>,
     /// Where: none is the velodrome, else a route's file; or the road
-    /// made for the session (`session_road.rs`).
+    /// made for the session (`session_road.rs`), in the land chosen.
     pub road: Option<PathBuf>,
-    pub session_road: bool,
+    pub session_road: Option<rustine_world::corridor::Landscape>,
     /// Ridden in ERG, as chosen here: none, wherever it is offered.
     pub erg: Option<bool>,
     /// What the last session came to, and whether its ride is kept.
@@ -62,7 +62,7 @@ impl Default for Training {
             picked: "endurance_60",
             ftp_w: None,
             road: None,
-            session_road: false,
+            session_road: None,
             erg: None,
             done: None,
             kept: false,

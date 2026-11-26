@@ -1,3 +1,3 @@
-New Training tab: fourteen sessions written from the studies, a ramp test, four plans of several weeks and your own sessions (.zwo), scored at the end; a strip shows the steps with beeps, and the ERG box has your trainer hold the power asked.
-Four new roads in Listenbourg: the Col du Firn and its glacier, the Grand Erg and its dunes, the Glutberg and its lava lake, the Voie céleste above Lumenstadt.
-A new, easier to read HUD (time in zones, metres climbed, riders ahead and behind you, richer map and profile, power and heart rate of the last minutes), set up in Settings › HUD; while riding, ▲ (or Tab) changes the camera and sends emojis.
+The session's own road can now be ridden in the Grand Erg, on the Monts Brûlés or above Lumenstadt, and the Voie céleste starts at night (a box in the settings lets it choose its hour).
+Roundabouts have their balises, flower beds, cypresses or a sculpture; the Col du Lurenberg shows its poster of the series as it loads.
+Fixed: barges on small rivers, signs behind a fence or a tree, fire hydrants in gardens, the bus sign inside its shelter.

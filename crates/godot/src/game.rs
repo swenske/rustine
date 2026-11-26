@@ -651,6 +651,7 @@ impl INode3D for RustineGame {
                             &workout.run().workout,
                             ftp,
                             weight,
+                            self.args.session_land,
                         ) {
                             Ok(found) => self.chosen = Some(found.path),
                             Err(e) => warn!("the session's road could not be made: {e}"),
@@ -2331,11 +2332,14 @@ impl RustineGame {
             self.decide_ride();
         }
         self.weather = self.ride_weather.take().unwrap_or_default();
-        self.clock = Clock::starting(
-            self.args.hour,
-            self.config.ambiance.start_hour,
-            self.season(),
-        );
+        // A route with an hour of its own starts at it, if the player lets
+        // it.
+        let start_hour = route
+            .as_ref()
+            .and_then(|route| route.hour)
+            .filter(|_| self.config.ambiance.route_hour)
+            .unwrap_or(self.config.ambiance.start_hour);
+        self.clock = Clock::starting(self.args.hour, start_hour, self.season());
         self.since_painted = PAINT_EVERY_S;
         self.signs.forget();
         self.tally.forget();
@@ -2831,11 +2835,11 @@ impl RustineGame {
             Action::SessionFtp(watts) => m.training.ftp_w = Some(watts),
             Action::SessionRoad(road) => {
                 m.training.road = road;
-                m.training.session_road = false;
+                m.training.session_road = None;
             }
-            Action::SessionMadeRoad => {
+            Action::SessionMadeRoad(land) => {
                 m.training.road = None;
-                m.training.session_road = true;
+                m.training.session_road = Some(land);
             }
             Action::SessionErg(on) => m.training.erg = Some(on),
             Action::PickPlan(key) => m.pick_plan(key, &self.config),
@@ -2878,7 +2882,7 @@ impl RustineGame {
                     self.inspection = None;
                     self.test = None;
                     self.warm_up = None;
-                    let road = if m.training.session_road {
+                    let road = if let Some(land) = m.training.session_road {
                         // The road made for it, made now if it is not yet.
                         let weight = self
                             .config
@@ -2893,6 +2897,7 @@ impl RustineGame {
                                     &workout,
                                     m.training.ftp(zones),
                                     weight,
+                                    land,
                                 ) {
                                     Ok(found) => Some(found.path),
                                     Err(e) => {

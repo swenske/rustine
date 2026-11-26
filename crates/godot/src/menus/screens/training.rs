@@ -270,18 +270,26 @@ fn plan_panel(context: &Context, actions: &Actions, plan: &'static Plan) -> Gd<P
 /// Where to ride: the velodrome, the road made for the session, or a
 /// route of this computer.
 fn road_picker(context: &Context, actions: &Actions) -> Gd<OptionButton> {
-    const FIRST_ROUTE: usize = 2;
+    use rustine_world::corridor::Landscape;
+    const FIRST_ROUTE: usize = 1 + Landscape::ALL.len();
     let mut picker = OptionButton::new_alloc();
     picker.add_item(t("training.velodrome"));
-    picker.add_item(t("training.session_road"));
+    for land in Landscape::ALL {
+        picker.add_item(t(match land {
+            Landscape::Mountains => "training.session_road",
+            Landscape::Desert => "training.session_road_desert",
+            Landscape::Volcano => "training.session_road_volcano",
+            Landscape::City => "training.session_road_city",
+        }));
+    }
     let mut roads: Vec<_> = context.found.iter().collect();
     roads.sort_by(|a, b| a.name.cmp(&b.name));
     for road in &roads {
         picker.add_item(&road.name);
     }
     let page = &context.menus.training;
-    let at = if page.session_road {
-        1
+    let at = if let Some(land) = page.session_road {
+        1 + Landscape::ALL.iter().position(|l| *l == land).unwrap_or(0)
     } else {
         page.road
             .as_ref()
@@ -293,7 +301,7 @@ fn road_picker(context: &Context, actions: &Actions) -> Gd<OptionButton> {
     let actions = actions.clone();
     picker.signals().item_selected().connect(move |k: i64| {
         let action = match k as usize {
-            1 => Action::SessionMadeRoad,
+            k if (1..FIRST_ROUTE).contains(&k) => Action::SessionMadeRoad(Landscape::ALL[k - 1]),
             k if k >= FIRST_ROUTE => Action::SessionRoad(paths.get(k - FIRST_ROUTE).cloned()),
             _ => Action::SessionRoad(None),
         };
@@ -470,7 +478,7 @@ pub fn training(context: &Context, actions: &Actions) -> Shell {
     }
     heading(d, t("training.where"));
     d.add_child(&road_picker(context, actions));
-    if page.session_road {
+    if page.session_road.is_some() {
         muted(d, t("training.session_road_hint"));
     }
     // The trainer holds the power asked, where it can.

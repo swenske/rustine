@@ -274,7 +274,7 @@ night, its fumaroles smoking; and the Voie céleste, a road in the sky
 across Lumenstadt, on slim piers between parapets of glass and neon,
 over avenues and streets with their traffic and towers of glass whose
 offices light up in the evening, onto the roof of the Tour Lumen. A session may also be ridden
-on a road made for it in the mountains of Listenbourg, at its FTP and the rider's weight: holding the
+on a road made for it in a land of Listenbourg (its mountains, the Grand Erg, the Monts Brûlés or above Lumenstadt), at its FTP and the rider's weight: holding the
 target, each climb tops out as its effort ends, and the recoveries roll
 down. A ramp test, a minute at a time harder each until the legs
 give up, offers 75 % of the best minute as the FTP; the rider's own

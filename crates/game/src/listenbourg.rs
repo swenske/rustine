@@ -22,19 +22,20 @@ use crate::route::Found;
 /// say they are from.
 pub const FLAG: &str = "listenbourg";
 
-/// The col's poster in each language: the website's.
+/// The col's poster in each language: N° 2 of « Les routes du
+/// Listenbourg » (`assets/posters/`), as the website shows it too.
 const POSTERS: [(Lang, &[u8]); 3] = [
     (
         Lang::Fr,
-        include_bytes!("../../server/web/img/affiches/fr/lurenberg-large.webp"),
+        include_bytes!("../../server/web/img/affiches/fr/col-lurenberg-large.webp"),
     ),
     (
         Lang::En,
-        include_bytes!("../../server/web/img/affiches/en/lurenberg-large.webp"),
+        include_bytes!("../../server/web/img/affiches/en/col-lurenberg-large.webp"),
     ),
     (
         Lang::De,
-        include_bytes!("../../server/web/img/affiches/de/lurenberg-large.webp"),
+        include_bytes!("../../server/web/img/affiches/de/col-lurenberg-large.webp"),
     ),
 ];
 

@@ -134,7 +134,7 @@ pub enum Action {
     SessionFtp(u16),
     SessionRoad(Option<PathBuf>),
     /// The road made for the session.
-    SessionMadeRoad,
+    SessionMadeRoad(rustine_world::corridor::Landscape),
     SessionErg(bool),
     /// A training plan looked at; a day of it ticked or not (0 Monday);
     /// its reminder by mail or not, and its hour; followed, or left.

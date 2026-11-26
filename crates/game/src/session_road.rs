@@ -9,7 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
-use rustine_world::{Route, corridor};
+use rustine_world::Route;
+use rustine_world::corridor::{self, Landscape};
 use tracing::info;
 
 use crate::route::Found;
@@ -26,24 +27,26 @@ fn dir() -> Option<PathBuf> {
 }
 
 /// The road of the session `name`d, its steps `workout`, at `ftp_w` for a
-/// rider of `weight_kg`: made, or found made already.
+/// rider of `weight_kg`, in `land`: made, or found made already.
 pub fn road_for(
     name: &str,
     workout: &rustine_workout::Workout,
     ftp_w: u16,
     weight_kg: f32,
+    land: Landscape,
 ) -> Result<Found, String> {
     let dir = dir().ok_or("no data directory")?;
-    road_in(&dir, name, workout, ftp_w, weight_kg)
+    road_in(&dir, name, workout, ftp_w, weight_kg, land)
 }
 
 /// A number that says what the road is made of.
-fn seed_of(workout: &rustine_workout::Workout, ftp_w: u16, weight_kg: f32) -> u64 {
+fn seed_of(workout: &rustine_workout::Workout, ftp_w: u16, weight_kg: f32, land: Landscape) -> u64 {
     let said = format!(
-        "{}|{ftp_w}|{:.0}|{}",
+        "{}|{ftp_w}|{:.0}|{}|{}",
         serde_json::to_string(workout).unwrap_or_default(),
         weight_kg,
-        corridor::VERSION
+        corridor::VERSION,
+        land.tag()
     );
     said.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -56,10 +59,12 @@ fn road_in(
     workout: &rustine_workout::Workout,
     ftp_w: u16,
     weight_kg: f32,
+    land: Landscape,
 ) -> Result<Found, String> {
-    let seed = seed_of(workout, ftp_w, weight_kg);
+    let seed = seed_of(workout, ftp_w, weight_kg, land);
     let path = dir.join(format!(
-        "{seed:016x}-{}.route.json",
+        "{seed:016x}-{}-{}.route.json",
+        land.tag(),
         crate::i18n::language().code()
     ));
     let json = match std::fs::read_to_string(&path) {
@@ -71,7 +76,7 @@ fn road_in(
             };
             let profile = rustine_workout::road::profile(workout, ftp_w, &rider, corridor::STEP_M);
             let title = tr!("routes.session_road", session = name);
-            let json = corridor::session_road(&title, &profile.grades, seed as u32);
+            let json = corridor::session_road(&title, &profile.grades, seed as u32, land);
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             let aside = path.with_extension("part");
             std::fs::write(&aside, &json).map_err(|e| e.to_string())?;
@@ -120,7 +125,15 @@ mod tests {
         let workout = rustine_workout::catalogue::find("seiler_4x4")
             .unwrap()
             .workout();
-        let found = road_in(&dir, "Seiler 4 × 4", &workout, 250, 72.0).unwrap();
+        let found = road_in(
+            &dir,
+            "Seiler 4 × 4",
+            &workout,
+            250,
+            72.0,
+            Landscape::Mountains,
+        )
+        .unwrap();
         assert!(found.path.is_file());
         assert!(found.name.contains("Seiler 4 × 4"), "{}", found.name);
         assert!(found.climb_m > 100.0, "{}", found.climb_m);
@@ -129,9 +142,16 @@ mod tests {
         // The same again: found, not made.
         let written = std::fs::metadata(&found.path).unwrap().modified().unwrap();
         assert_eq!(
-            road_in(&dir, "Seiler 4 × 4", &workout, 250, 72.0)
-                .unwrap()
-                .path,
+            road_in(
+                &dir,
+                "Seiler 4 × 4",
+                &workout,
+                250,
+                72.0,
+                Landscape::Mountains
+            )
+            .unwrap()
+            .path,
             found.path
         );
         assert_eq!(
@@ -140,7 +160,15 @@ mod tests {
         );
         // Another FTP, another road; the last few kept.
         for ftp in [200, 210, 220, 230, 240] {
-            road_in(&dir, "Seiler 4 × 4", &workout, ftp, 72.0).unwrap();
+            road_in(
+                &dir,
+                "Seiler 4 × 4",
+                &workout,
+                ftp,
+                72.0,
+                Landscape::Mountains,
+            )
+            .unwrap();
         }
         let left = std::fs::read_dir(&dir).unwrap().count();
         assert_eq!(left, KEPT);

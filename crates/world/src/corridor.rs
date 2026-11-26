@@ -1250,6 +1250,7 @@ fn made(name: &str, grades: &[f32], seed: u32, land: Land, extras: Extras<'_>) -
             "name": name,
         }]);
         file["widths"] = json!([[0, 7.0]]);
+        file["hour"] = json!(LUMEN_HOUR);
         file["normals"] = json!({
             "station": "Lumenstadt",
             "temperature": LUMEN_NORMALS.map(|(t, _)| t),
@@ -1385,54 +1386,137 @@ fn city_of(
     (roads, towers)
 }
 
+/// The lands a session's road may be made in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Landscape {
+    /// The valleys of the mountains ([`VALLEY`]).
+    #[default]
+    Mountains,
+    /// The Grand Erg's dunes and tables ([`ERG`]).
+    Desert,
+    /// The Monts Brûlés' flanks and cones ([`VOLCANO`]).
+    Volcano,
+    /// Over Lumenstadt, on a skyway ([`CITY`]).
+    City,
+}
+
+impl Landscape {
+    pub const ALL: [Landscape; 4] = [Self::Mountains, Self::Desert, Self::Volcano, Self::City];
+
+    /// What names it in a file's name.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::Mountains => "mountains",
+            Self::Desert => "desert",
+            Self::Volcano => "volcano",
+            Self::City => "city",
+        }
+    }
+}
+
 /// The road of a session as a file the game reads: `name`d, the grade of
 /// each step of [`STEP_M`] metres along it, winding as `seed` says, in
-/// the valleys ([`VALLEY`]).
-pub fn session_road(name: &str, grades: &[f32], seed: u32) -> String {
+/// the land chosen.
+pub fn session_road(name: &str, grades: &[f32], seed: u32, land: Landscape) -> String {
     let length = grades.len() as f32 * STEP;
-    // A lake where the road runs flat along it, from every so far on.
-    let flat_at = |s: f32| {
-        let from = ((s - LAKE_ALONG_M) / STEP).max(0.0) as usize;
-        let to = (((s + LAKE_ALONG_M) / STEP) as usize).min(grades.len());
-        from < to && grades[from..to].iter().all(|g| g.abs() < 0.012)
+    // So many things, every so far along it, from half that, on one side
+    // then the other.
+    let every = |apart: f32| -> Vec<(f32, f32)> {
+        let mut at = Vec::new();
+        let (mut s, mut side) = (apart / 2.0, if seed.is_multiple_of(2) { 1.0 } else { -1.0 });
+        while s < length - 300.0 {
+            at.push((s, side));
+            side = -side;
+            s += apart;
+        }
+        at
     };
-    let lakes = VALLEY
-        .lakes_every_m
-        .map(|every| {
-            let mut at = Vec::new();
-            let mut s = every / 2.0;
-            let mut side = if seed.is_multiple_of(2) { 1.0 } else { -1.0 };
-            while s < length {
-                let flat = (0..40)
-                    .map(|k| s + k as f32 * 100.0)
-                    .find(|s| *s < length && flat_at(*s));
-                if let Some(flat) = flat {
-                    at.push((flat, side));
-                    side = -side;
-                }
-                s += every;
-            }
-            at
-        })
-        .unwrap_or_default();
-    made(
-        name,
-        grades,
-        seed,
-        VALLEY,
-        Extras {
-            village: None,
-            col: None,
-            lakes,
-            oasis: None,
-            mesas: Vec::new(),
-            cones: Vec::new(),
-            flows: Vec::new(),
-            crater: None,
-            city: None,
-            session: true,
-        },
-    )
+    let extras = |lakes, mesas, cones, flows, city| Extras {
+        village: None,
+        col: None,
+        lakes,
+        oasis: None,
+        mesas,
+        cones,
+        flows,
+        crater: None,
+        city,
+        session: true,
+    };
+    match land {
+        Landscape::Mountains => {
+            // A lake where the road runs flat along it.
+            let flat_at = |s: f32| {
+                let from = ((s - LAKE_ALONG_M) / STEP).max(0.0) as usize;
+                let to = (((s + LAKE_ALONG_M) / STEP) as usize).min(grades.len());
+                from < to && grades[from..to].iter().all(|g| g.abs() < 0.012)
+            };
+            let lakes = VALLEY
+                .lakes_every_m
+                .map(|apart| {
+                    every(apart)
+                        .into_iter()
+                        .filter_map(|(s, side)| {
+                            (0..40)
+                                .map(|k| s + k as f32 * 100.0)
+                                .find(|s| *s < length && flat_at(*s))
+                                .map(|flat| (flat, side))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            made(
+                name,
+                grades,
+                seed,
+                VALLEY,
+                extras(lakes, Vec::new(), Vec::new(), Vec::new(), None),
+            )
+        }
+        Landscape::Desert => {
+            // A table of sandstone every few kilometres, off the road.
+            let mesas = every(3_500.0)
+                .into_iter()
+                .map(|(s, side)| (s, side * 620.0, 260.0, 120.0))
+                .collect();
+            made(
+                name,
+                grades,
+                seed,
+                ERG,
+                extras(Vec::new(), mesas, Vec::new(), Vec::new(), None),
+            )
+        }
+        Landscape::Volcano => {
+            // A cone of cinders every few kilometres, every other one
+            // pouring its lava.
+            let cones: Vec<(f32, f32, f32, f32)> = every(3_000.0)
+                .into_iter()
+                .map(|(s, side)| (s, side * 560.0, 75.0, 125.0))
+                .collect();
+            let flows = (0..cones.len()).step_by(2).collect();
+            made(
+                name,
+                grades,
+                seed,
+                VOLCANO,
+                extras(Vec::new(), Vec::new(), cones, flows, None),
+            )
+        }
+        Landscape::City => made(
+            name,
+            grades,
+            seed,
+            CITY,
+            extras(
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Some(SKYWAY_FROM_M),
+            ),
+        ),
+    }
 }
 
 /// The Col du Firn, the col under the Firnenhorn and its glacier, from
@@ -1640,7 +1724,9 @@ pub fn le_glutberg() -> String {
 pub const LUMEN_NAME: &str = "La Voie céleste";
 pub const LUMEN_CITY: &str = "Lumenstadt";
 /// Changed whenever what the Voie céleste's file holds changes.
-pub const LUMEN_VERSION: u32 = 1;
+pub const LUMEN_VERSION: u32 = 2;
+/// The hour a ride over Lumenstadt starts at: at night, its neon lit.
+const LUMEN_HOUR: f32 = 21.5;
 /// Where the skyway leaves the ground, metres along.
 const SKYWAY_FROM_M: f32 = 240.0;
 
@@ -1718,8 +1804,32 @@ mod tests {
     }
 
     #[test]
+    fn a_session_s_road_is_made_in_every_land() {
+        for land in [Landscape::Desert, Landscape::Volcano, Landscape::City] {
+            let made = session_road("Route de la séance", &grades(), 7, land);
+            let route = Route::parse(&made).unwrap();
+            assert!(route.session, "{land:?}");
+            assert!((route.length - 4000.0 * STEP).abs() < 1.0, "{land:?}");
+            let climate = route.climate;
+            match land {
+                Landscape::Desert => assert_eq!(climate, crate::Climate::Desert),
+                Landscape::Volcano => assert!(!route.vents.is_empty()),
+                Landscape::City => {
+                    assert_eq!(route.bridges.len(), 1);
+                    assert!(!route.towers.is_empty());
+                }
+                Landscape::Mountains => {}
+            }
+            // Nowhere does the ground stand above the road.
+            for p in route.line.iter().step_by(5) {
+                assert!(route.grid.height(p[0], p[1]) <= p[2] - 0.05, "{land:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_road_climbs_and_falls_as_its_profile_says() {
-        let made = session_road("Route de la séance", &grades(), 7);
+        let made = session_road("Route de la séance", &grades(), 7, Landscape::Mountains);
         let route = Route::parse(&made).unwrap();
         assert!(route.session);
         assert!(!route.closed);
@@ -1745,8 +1855,14 @@ mod tests {
         }
         assert!(!route.trees.is_empty());
         // The same every time; another seed, another valley.
-        assert_eq!(session_road("Route de la séance", &grades(), 7), made);
-        assert_ne!(session_road("Route de la séance", &grades(), 8), made);
+        assert_eq!(
+            session_road("Route de la séance", &grades(), 7, Landscape::Mountains),
+            made
+        );
+        assert_ne!(
+            session_road("Route de la séance", &grades(), 8, Landscape::Mountains),
+            made
+        );
         // Larches among the firs; snow up high in summer.
         assert_eq!(route.species.len(), route.trees.len());
         assert!(route.species.contains(&crate::Species::Larch));

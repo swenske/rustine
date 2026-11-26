@@ -210,6 +210,7 @@ pub enum Change {
     Gpu(Option<GpuId>),
     StartHour(f32),
     TimePasses(bool),
+    RouteHour(bool),
     Weather(WeatherChoice),
     Season(SeasonChoice),
     Resistance(bool),
@@ -309,6 +310,7 @@ impl Change {
             Self::Gpu(card) => video.gpu = card,
             Self::StartHour(hour) => config.ambiance.start_hour = hour,
             Self::TimePasses(on) => config.ambiance.time_passes = on,
+            Self::RouteHour(on) => config.ambiance.route_hour = on,
             Self::Weather(choice) => config.ambiance.weather = choice,
             Self::Season(choice) => config.ambiance.season = choice,
             Self::Resistance(on) => config.trainer.resistance = on,
@@ -332,6 +334,7 @@ impl Change {
                 | Self::Gpu(_)
                 | Self::StartHour(_)
                 | Self::TimePasses(_)
+                | Self::RouteHour(_)
                 | Self::Weather(_)
                 | Self::Season(_)
                 | Self::Resistance(_)

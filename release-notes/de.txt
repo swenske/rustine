@@ -1,3 +1,3 @@
-Neuer Reiter Training: vierzehn Einheiten nach den Studien, ein Rampentest, vier Pläne über mehrere Wochen und deine eigenen Einheiten (.zwo), am Ende bewertet; ein Band zeigt die Abschnitte mit Tönen, und das Feld ERG lässt deinen Trainer die verlangte Leistung halten.
-Vier neue Straßen in Listenbourg: der Col du Firn und sein Gletscher, der Grand Erg und seine Dünen, der Glutberg und sein Lavasee, die Voie céleste über Lumenstadt.
-Ein neues, besser lesbares HUD (Zeit je Zone, Höhenmeter, Fahrer vor und hinter dir, reichere Karte und Profil, Leistung und Puls der letzten Minuten), einstellbar unter Einstellungen › HUD; beim Fahren wechselt ▲ (oder Tab) die Kamera und schickt Emojis.
+Die Straße der Einheit lässt sich jetzt auch im Grand Erg, auf den Monts Brûlés oder über Lumenstadt fahren, und die Voie céleste beginnt nachts (ein Feld in den Einstellungen lässt sie ihre Uhrzeit wählen).
+Kreisverkehre haben ihre Baken, Beete, Zypressen oder eine Skulptur; der Col du Lurenberg zeigt beim Laden sein Plakat der Reihe.
+Behoben: Lastkähne auf kleinen Flüssen, Schilder hinter einem Zaun oder Baum, Hydranten in Gärten, das Bus-Schild in seinem Wartehäuschen.

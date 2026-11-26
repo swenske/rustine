@@ -1,3 +1,3 @@
-Nouvel onglet Entraînement : quatorze séances écrites d'après les études, un test rampe, quatre programmes de plusieurs semaines et tes propres séances (.zwo), notées à la fin ; une bande montre les étapes avec des bips, et la case ERG fait tenir la puissance demandée à ton home trainer.
-Quatre nouvelles routes au Listenbourg : le Col du Firn et son glacier, le Grand Erg et ses dunes, le Glutberg et son lac de lave, la Voie céleste au-dessus de Lumenstadt.
-Nouveau HUD plus lisible (temps par zone, dénivelé, cyclistes devant et derrière toi, carte et profil plus riches, puissance et cardio des dernières minutes), à régler dans Paramètres › HUD ; en roulant, ▲ (ou Tab) change la caméra et envoie des émojis.
+La route de la séance se roule aussi dans le Grand Erg, sur les Monts Brûlés ou au-dessus de Lumenstadt, et la Voie céleste part de nuit (une case des réglages la laisse choisir son heure).
+Les ronds-points ont leurs balises, leurs massifs, des cyprès ou une sculpture ; le Col du Lurenberg montre son affiche de la série au chargement.
+Corrigé : péniches sur de petites rivières, panneaux derrière une clôture ou un arbre, bornes à incendie dans les jardins, panneau de bus dans son abri.
