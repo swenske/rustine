@@ -3,5 +3,7 @@
 🗺️ Les arbres plient au vent, du pied à la cime, les fleurs et les fougères bougent : une brise par beau temps, l'air immobile dans le brouillard, du vent avec la pluie et davantage sous l'orage ; leurs ombres bougent avec eux.
 🚴 Sous la pluie la route se mouille : l'asphalte fonce, brille et garde des flaques qui renvoient le ciel ; la nuit, ton feu arrière et les lampadaires s'y reflètent. Elle sèche en quelques minutes une fois l'averse passée, plus vite au soleil, et reste sèche dans les tunnels.
 🚴 La pluie et la neige tombent là où elles sont, emportées par le vent : tu roules à travers à n'importe quelle vitesse, elles s'arrêtent sous les ponts, les arbres et les toits, la pluie éclabousse le sol ; elles tombent plus ou moins fort par moments.
+🚴 Le jeu est nettement plus fluide sur les cartes graphiques intégrées, surtout en mode léger : l'affichage des chiffres et de la carte ne se refait plus à chaque image.
 ⚙️ Dans Paramètres › Vidéo : « Reflets sur l'eau et la route mouillée », « Pluie et neige détaillées » et « Vent dans les arbres », cochés au départ, à décocher si la carte graphique peine (le mode léger s'en passe).
 ⚙️ Les détails techniques (Paramètres › Vidéo) disent la durée réelle d'une image et la part qu'y prend le jeu.
+🔧 Corrigé : un à-coup chaque seconde quand les détails techniques étaient affichés.

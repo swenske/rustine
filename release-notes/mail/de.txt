@@ -3,5 +3,7 @@
 🗺️ Bäume biegen sich im Wind, vom Fuß bis zur Spitze, Blumen und Farne bewegen sich: eine Brise bei schönem Wetter, stille Luft im Nebel, Wind mit dem Regen und mehr im Gewitter; ihre Schatten bewegen sich mit.
 🚴 Im Regen wird die Straße nass: Der Asphalt wird dunkler, glänzt und hält Pfützen, die den Himmel spiegeln; nachts zeigen sich dein Rücklicht und die Laternen darin. Sie trocknet in wenigen Minuten, wenn der Schauer vorbei ist, in der Sonne schneller, und bleibt in Tunneln trocken.
 🚴 Regen und Schnee fallen dort, wo sie sind, vom Wind getragen: Du fährst bei jedem Tempo hindurch, sie hören unter Brücken, Bäumen und Dächern auf, der Regen spritzt am Boden; sie fallen mal stärker, mal schwächer.
+🚴 Das Spiel läuft auf integrierten Grafikkarten deutlich flüssiger, vor allem im leichten Modus: Zahlen und Karte werden nicht mehr bei jedem Bild neu gezeichnet.
 ⚙️ In den Einstellungen › Video: „Spiegelungen auf Wasser und nasser Straße“, „Regen und Schnee im Detail“ und „Wind in den Bäumen“, anfangs angehakt, abzuwählen, wenn die Grafikkarte kämpft (der leichte Modus kommt ohne aus).
 ⚙️ Die technischen Details (Einstellungen › Video) sagen, wie lange ein Bild wirklich dauert und wie viel davon das Spiel selbst braucht.
+🔧 Behoben: ein Ruck jede Sekunde, solange die technischen Details angezeigt wurden.

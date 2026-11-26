@@ -1,3 +1,3 @@
-A finer sky: a smooth gradient, the sun, the moon and round stars, over the velodrome too; trees bend in the wind, flowers and ferns move.
-In the rain the road gets wet, shines and holds puddles; rain and snow, carried by the wind, stop under bridges and trees.
-Water and a wet road reflect the sky and what stands around them (three new settings in Settings › Video).
+A finer sky: a smooth gradient, the sun, the moon and round stars; trees bend in the wind, water and a wet road reflect the sky and what stands around them.
+In the rain the road gets wet, shines and holds puddles; rain and snow, carried by the wind, stop under bridges and trees (three new settings in Settings › Video).
+The game runs much more smoothly on integrated graphics cards, most of all in the light mode.
