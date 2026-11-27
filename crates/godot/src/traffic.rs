@@ -1,20 +1,24 @@
 //! The cars of a route, as `rustine_game::traffic` drives them: on the
 //! other roads, and on the rider's by its rules (`manners`). Each is
 //! drawn from the shared meshes of its vehicle (`life::Models`), its
-//! lamps on; a two-wheeler leans into its bends as it rides them.
+//! lamps on, its indicators flashing on the side it says
+//! (`Car::indicates`); a two-wheeler leans into its bends as it rides
+//! them.
 
 use glam::{Affine3A, Quat, Vec3};
-use godot::classes::Node3D;
+use godot::classes::{MeshInstance3D, Node3D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::night::HEADLIGHTS_FROM;
 use rustine_game::ride::looking_to;
-use rustine_game::traffic::{Car, Network, Rider};
+use rustine_game::traffic::{Car, Network, Rider, Turn};
 
 use crate::convert::{quaternion, vector};
 use crate::life::{Models, part};
 
 /// How far a two-wheeler leans into a bend at most, radians.
 const MOST_LEAN: f32 = 0.6;
+/// How often an indicator flashes, a second: on half of each.
+const FLASHES_HZ: f32 = 1.5;
 
 pub struct Traffic {
     pub root: Gd<Node3D>,
@@ -22,11 +26,15 @@ pub struct Traffic {
     /// Each car, its node, how it is turned now and how it leans (a
     /// two-wheeler), and where it was drawn last.
     cars: Vec<Shown>,
+    /// Seconds, for the indicators' flashes.
+    clock: f32,
 }
 
 struct Shown {
     car: Car,
     node: Gd<Node3D>,
+    /// Its indicators, left and right: shown while they flash.
+    indicators: [Gd<MeshInstance3D>; 2],
     turn: Quat,
     lean: f32,
     last: Option<Vec3>,
@@ -47,10 +55,21 @@ impl Traffic {
                 let [front, rear] = &models.vehicle_lamps[n];
                 part(&mut node, front, &models.lamp.0, false);
                 part(&mut node, rear, &models.rear_lamp.0, false);
+                let indicators = [0, 1].map(|side| {
+                    let mut lamp = part(
+                        &mut node,
+                        &models.vehicle_indicators[n][side],
+                        &models.indicator.0,
+                        false,
+                    );
+                    lamp.set_visible(false);
+                    lamp
+                });
                 root.add_child(&node);
                 Shown {
                     car,
                     node,
+                    indicators,
                     turn: Quat::IDENTITY,
                     lean: 0.0,
                     last: None,
@@ -61,6 +80,7 @@ impl Traffic {
             root,
             network,
             cars,
+            clock: 0.0,
         }
     }
 
@@ -69,7 +89,16 @@ impl Traffic {
     pub fn drive(&mut self, riders: &[Rider], dt: f32) {
         let mut all: Vec<&mut Car> = self.cars.iter_mut().map(|shown| &mut shown.car).collect();
         self.network.step(&mut all, riders, dt);
+        self.clock = (self.clock + dt).rem_euclid(1000.0);
+        let flash = (self.clock * FLASHES_HZ).fract() < 0.5;
         for one in &mut self.cars {
+            let side = one.car.indicates();
+            for (lamp, turn) in one.indicators.iter_mut().zip([Turn::Left, Turn::Right]) {
+                let lit = flash && side == Some(turn);
+                if lamp.is_visible() != lit {
+                    lamp.set_visible(lit);
+                }
+            }
             let Some(at) = one.car.shown else {
                 one.last = None;
                 continue;

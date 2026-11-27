@@ -14,7 +14,8 @@
 //! - a car that meets the rider, or catches up from behind, keeps to the
 //!   half of the road the rider is not on, and slows down to go by;
 //! - a car does not overtake while another one comes the other way: it
-//!   waits behind;
+//!   waits behind; one that goes by indicates: its left as it pulls out,
+//!   its right as it comes back to its lane;
 //! - a car in front of a rider who comes faster than it goes speeds up:
 //!   a rider never runs into the back of one;
 //! - a car does not leave the road across a rider who is close;
@@ -148,6 +149,34 @@ pub struct Network {
     turnings: Vec<(f32, u32, u8)>,
 }
 
+/// A side of a car, its own: the one its indicators flash on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    Left,
+    Right,
+}
+
+/// How far from where it wants to be across the road a car indicates,
+/// metres; and how long it goes on once it is there, seconds.
+const INDICATES_M: f32 = 0.25;
+const INDICATES_S: f32 = 0.9;
+
+/// What a car that goes the riders' way indicates as it changes its
+/// place across their road: its left as it pulls out to go by a rider,
+/// its right as it comes back (or the other way round, by a rider who
+/// keeps to the left). One that comes the other way only makes room: it
+/// indicates nothing.
+fn indicated(way: f32, across: f32, wanted: f32) -> Option<Turn> {
+    let to_the_right = wanted - across;
+    if way <= 0.0 || to_the_right.abs() < INDICATES_M {
+        None
+    } else if to_the_right < 0.0 {
+        Some(Turn::Left)
+    } else {
+        Some(Turn::Right)
+    }
+}
+
 /// Where a car is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Place {
@@ -177,12 +206,31 @@ pub struct Car {
     pub forward: Vec3,
     /// What it is: a car of some kind, a motorbike, a scooter.
     pub vehicle: Vehicle,
+    /// The side it indicates, and for how long still once it is where it
+    /// wanted to be.
+    indicating: Option<(Turn, f32)>,
 }
 
 impl Car {
     fn roll(&mut self) -> f32 {
         self.rolls += 1;
         dice(self.seed, self.rolls)
+    }
+
+    /// The side its indicators flash on, while it changes its place
+    /// across the rider's road.
+    pub fn indicates(&self) -> Option<Turn> {
+        self.indicating.map(|(turn, _)| turn)
+    }
+
+    /// `dt` seconds later, changing its place as `now` says: an
+    /// indicator stays on a moment after the car is where it wanted.
+    fn indicate(&mut self, now: Option<Turn>, dt: f32) {
+        self.indicating = match (now, self.indicating) {
+            (Some(turn), _) => Some((turn, INDICATES_S)),
+            (None, Some((turn, left))) if left > dt => Some((turn, left - dt)),
+            _ => None,
+        };
     }
 }
 
@@ -544,6 +592,7 @@ impl Car {
             settling: 0.0,
             forward: Vec3::NEG_Z,
             vehicle: Vehicle::of(seed),
+            indicating: None,
         }
     }
 }
@@ -649,6 +698,7 @@ impl Network {
                         .min(pace_by(line.ends[0], through(line.ends[0]), to_start))
                         .min(pace_by(line.ends[1], through(line.ends[1]), to_end));
                     let s = s + way * speed * dt;
+                    car.indicate(None, dt);
                     car.place = if s <= 0.0 && way < 0.0 {
                         at_an_end(self, car, road, 0, riders)
                     } else if s >= length && way > 0.0 {
@@ -699,7 +749,9 @@ impl Network {
                         .fold(f32::MAX, f32::min);
                     let speed = speed * ((gap - 8.0) / 12.0).clamp(0.0, 1.0);
                     let speed = speed.min(6.0 + (2.5 - car.settling) * 6.0);
-                    // Across the road at the pace a car changes lane.
+                    // Across the road at the pace a car changes lane,
+                    // indicating as it goes by a rider.
+                    car.indicate(indicated(way, car.across, wanted), dt);
                     car.across += (wanted - car.across).clamp(-1.8 * dt, 1.8 * dt);
                     let mut next = d + way * speed * dt;
                     let length = self.route.length;
@@ -788,6 +840,7 @@ mod tests {
             settling: 0.0,
             forward: Vec3::NEG_Z,
             vehicle: Vehicle::of(seed),
+            indicating: None,
         }
     }
 
@@ -1172,6 +1225,50 @@ mod tests {
         // Once beside the rider there is no going back: it goes on, wide.
         let (across, _) = manners(1.0, 16.0, -3.0, rider(2.0), true);
         assert_eq!(across, -ASIDE_M);
+    }
+
+    #[test]
+    fn a_car_that_goes_by_indicates_its_way_out_and_its_way_back() {
+        // In its lane, where it wants to be: nothing.
+        assert_eq!(indicated(1.0, LANE_M, LANE_M), None);
+        // Pulling out to the other half of the road: its left; coming
+        // back: its right.
+        assert_eq!(indicated(1.0, LANE_M, -ASIDE_M), Some(Turn::Left));
+        assert_eq!(indicated(1.0, -ASIDE_M, LANE_M), Some(Turn::Right));
+        // One that comes the other way only makes room.
+        assert_eq!(indicated(-1.0, -LANE_M, -ASIDE_M), None);
+        // On the road: a car catching up with a rider on the right half
+        // indicates left while it pulls out, goes on a moment once in the
+        // other half, and stops.
+        let network = crossroads();
+        let mut behind = car(3);
+        behind.place = Place::WithRider { d: 480.0, way: 1.0 };
+        behind.across = LANE_M;
+        let rider = Rider {
+            d: 500.0,
+            across: 1.0,
+            speed: 0.0,
+        };
+        let mut seen = Vec::new();
+        for _ in 0..80 {
+            network.step(&mut [&mut behind], &[rider], 0.05);
+            seen.push(behind.indicates());
+        }
+        assert_eq!(seen[0], Some(Turn::Left));
+        assert!(seen.contains(&Some(Turn::Left)));
+        // Once well past the rider, back to its lane: its right.
+        for _ in 0..400 {
+            network.step(&mut [&mut behind], &[rider], 0.05);
+            seen.push(behind.indicates());
+        }
+        let first_right = seen.iter().position(|turn| *turn == Some(Turn::Right));
+        let last_left = seen.iter().rposition(|turn| *turn == Some(Turn::Left));
+        assert!(first_right > last_left, "{first_right:?} {last_left:?}");
+        assert_eq!(seen.last(), Some(&None));
+        // A car on another road indicates nothing.
+        let mut aside = car(4);
+        network.step(&mut [&mut aside], &[rider], 0.05);
+        assert_eq!(aside.indicates(), None);
     }
 
     #[test]

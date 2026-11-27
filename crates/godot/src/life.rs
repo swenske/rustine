@@ -43,6 +43,8 @@ pub struct Models {
     /// in front and behind.
     pub vehicles: Vec<Vec<Gd<ArrayMesh>>>,
     pub vehicle_lamps: Vec<[Gd<ArrayMesh>; 2]>,
+    /// Each vehicle's indicators, its left ones and its right ones.
+    pub vehicle_indicators: Vec<[Gd<ArrayMesh>; 2]>,
     tractors: Vec<Gd<ArrayMesh>>,
     /// A body and a wing, dark birds then white ones.
     birds: [(Gd<ArrayMesh>, Gd<ArrayMesh>); 2],
@@ -68,6 +70,8 @@ pub struct Models {
     /// strongly in the Bevy game.
     pub lamp: (Gd<StandardMaterial3D>, f32),
     pub rear_lamp: (Gd<StandardMaterial3D>, f32),
+    /// An indicator's amber.
+    pub indicator: (Gd<StandardMaterial3D>, f32),
     /// What lives on the water.
     lake: crate::lake::Models,
 }
@@ -128,6 +132,10 @@ impl Models {
             .iter()
             .map(|vehicle| vehicles::lamps_of(*vehicle).map(|lamps| array_mesh(&lamps)))
             .collect();
+        let vehicle_indicators = Vehicle::ALL
+            .iter()
+            .map(|vehicle| vehicles::indicators_of(*vehicle).map(|lamps| array_mesh(&lamps)))
+            .collect();
         let tractors = (0..TRACTORS.len() as u32)
             .map(|k| solid(&|m| tractor(m, k * 7)))
             .collect();
@@ -139,6 +147,7 @@ impl Models {
             dogs,
             vehicles,
             vehicle_lamps,
+            vehicle_indicators,
             tractors,
             birds: [
                 (array_mesh(&bird_body(dark)), array_mesh(&wing(dark))),
@@ -195,6 +204,8 @@ impl Models {
             lamp: glowing([1.0, 1.0, 1.0, 1.0], [60.0, 52.0, 34.0]),
             // Red in the sun too: a white lamp lit by day showed white.
             rear_lamp: glowing([0.78, 0.06, 0.07, 1.0], [22.0, 1.2, 0.8]),
+            // Amber, seen in the sun as at night.
+            indicator: glowing([1.0, 0.62, 0.08, 1.0], [46.0, 22.0, 1.5]),
             lake: crate::lake::Models::new(),
         }
     }

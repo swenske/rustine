@@ -462,6 +462,108 @@ pub fn lamps_of(vehicle: Vehicle) -> [FlatMesh; 2] {
     [front, rear]
 }
 
+/// The indicators of a vehicle, its left ones and its right ones (in
+/// front and behind), each side in a mesh of its own, for a material
+/// that glows amber and is shown only while it flashes
+/// (`traffic::Car::indicates`).
+pub fn indicators_of(vehicle: Vehicle) -> [FlatMesh; 2] {
+    let white = [1.0; 4];
+    [-1.0f32, 1.0].map(|side| {
+        let mut mesh = FlatMesh::new();
+        let mut kit = Kit {
+            m: &mut mesh,
+            at: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+        };
+        match vehicle.shape() {
+            Some(shape) => {
+                for quad in car_indicators(shape, side) {
+                    let out = if quad[0].z < 0.0 {
+                        Vec3::NEG_Z
+                    } else {
+                        Vec3::Z
+                    };
+                    let quad = quad.map(|p| p + out * 0.006);
+                    kit.poly(&quad, out, white);
+                }
+            }
+            None => {
+                // On the faces of its amber ones, at its corners.
+                let b = vehicle.bike();
+                kit.disc(
+                    b.lamp
+                        + BIKE_INDICATOR[0] * Vec3::new(side, 1.0, 1.0)
+                        + Vec3::new(side * b.lamp_r, 0.0, -0.036),
+                    0.03,
+                    Vec3::NEG_Z,
+                    8,
+                    white,
+                );
+                kit.disc(
+                    b.tail_lamp
+                        + BIKE_INDICATOR[1] * Vec3::new(side, 1.0, 1.0)
+                        + Vec3::new(0.0, 0.0, 0.036),
+                    0.03,
+                    Vec3::Z,
+                    8,
+                    white,
+                );
+            }
+        }
+        mesh
+    })
+}
+
+/// Where a two-wheeler's indicators are, from its headlamp (beyond its
+/// radius) and from its rear lamp: its right ones.
+const BIKE_INDICATOR: [Vec3; 2] = [Vec3::new(0.08, -0.04, 0.04), Vec3::new(0.12, -0.06, -0.02)];
+
+/// A car's indicators on one side (-1 its left, 1 its right): a quad
+/// under its headlamp and one under its rear lamp, at its corner. Its
+/// body has them in amber, and they glow there when they flash.
+fn car_indicators(shape: &Shape, side: f32) -> [[Vec3; 4]; 2] {
+    let (front, back) = (shape.body[0], shape.body[shape.body.len() - 1]);
+    // Its corners in the same order whichever side it is on.
+    let quad = |z: f32, inner: f32, outer: f32, y0: f32, y1: f32| {
+        let (x0, x1) = (inner.min(outer), inner.max(outer));
+        [
+            Vec3::new(x0, y0, z),
+            Vec3::new(x1, y0, z),
+            Vec3::new(x1, y1, z),
+            Vec3::new(x0, y1, z),
+        ]
+    };
+    let (fz, fy, fh) = (front[0] - 0.006, front[2], front[3]);
+    let (bz, by, bh) = (back[0] + 0.006, back[2], back[3]);
+    [
+        quad(
+            fz,
+            side * fh * 0.82 - side * 0.06,
+            side * fh * 0.82 + side * 0.06,
+            fy - 0.205,
+            fy - 0.155,
+        ),
+        if shape.rear_glass {
+            quad(
+                bz,
+                side * bh * 0.58,
+                side * bh * 0.92,
+                by - 0.235,
+                by - 0.185,
+            )
+        } else {
+            // A van's, under its tall lamps.
+            quad(
+                bz,
+                side * bh * 0.8,
+                side * bh * 0.95,
+                back[1] + 0.15,
+                back[1] + 0.23,
+            )
+        },
+    ]
+}
+
 /// Draws a model's parts, given in its own frame, where it stands.
 struct Kit<'a> {
     m: &'a mut FlatMesh,
@@ -1181,6 +1283,12 @@ fn car(kit: &mut Kit, vehicle: Vehicle, shape: &Shape, paint: [f32; 4], k: u32, 
             rgb(0x9aa0a6),
         );
     }
+    // Its indicators behind, amber, under its lamps (those in front are
+    // under its headlamps).
+    for side in [-1.0f32, 1.0] {
+        let quad = car_indicators(shape, side)[1].map(|p| p + Vec3::Z * 0.002);
+        kit.poly(&quad, Vec3::Z, rgb(AMBER));
+    }
     let pipes: &[f32] = if vehicle == Vehicle::Coupe {
         &[-0.45, -0.3, 0.3, 0.45]
     } else if vehicle == Vehicle::Van {
@@ -1593,12 +1701,12 @@ fn bike(kit: &mut Kit, vehicle: Vehicle, paint: [f32; 4], k: u32, lamps: bool, r
     // Indicators, amber, at its corners.
     for side in [-1.0f32, 1.0] {
         kit.block(
-            b.lamp + Vec3::new(side * (b.lamp_r + 0.08), -0.04, 0.04),
+            b.lamp + BIKE_INDICATOR[0] * Vec3::new(side, 1.0, 1.0) + Vec3::X * side * b.lamp_r,
             Vec3::new(0.025, 0.02, 0.03),
             rgb(AMBER),
         );
         kit.block(
-            b.tail_lamp + Vec3::new(side * 0.12, -0.06, -0.02),
+            b.tail_lamp + BIKE_INDICATOR[1] * Vec3::new(side, 1.0, 1.0),
             Vec3::new(0.025, 0.02, 0.03),
             rgb(AMBER),
         );
@@ -2087,6 +2195,68 @@ mod tests {
             ridden,
         );
         m
+    }
+
+    #[test]
+    fn each_vehicle_has_its_indicators_at_its_corners_in_front_and_behind() {
+        for vehicle in Vehicle::ALL {
+            let body = drawn(vehicle, 0, false, vehicle.two_wheels());
+            let (mut low, mut high) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            for p in body.corners() {
+                low = low.min(p);
+                high = high.max(p);
+            }
+            let [left, right] = indicators_of(vehicle);
+            for (mesh, side) in [(&left, -1.0f32), (&right, 1.0)] {
+                assert!(mesh.triangle_count() >= 4, "{vehicle:?}");
+                let (mut ahead, mut behind) = (false, false);
+                for p in mesh.corners() {
+                    // On its own side, within the vehicle, off the ground.
+                    assert!(p.x * side > 0.0, "{vehicle:?} {p}");
+                    assert!(p.x.abs() <= vehicle.half().x + 0.01, "{vehicle:?} {p}");
+                    assert!(p.y > 0.3 && p.y < high.y, "{vehicle:?} {p}");
+                    assert!(p.z > low.z - 0.05 && p.z < high.z + 0.05, "{vehicle:?} {p}");
+                    ahead |= p.z < 0.0;
+                    behind |= p.z > 0.0;
+                }
+                assert!(ahead && behind, "{vehicle:?}");
+            }
+        }
+    }
+
+    /// Writes each vehicle as it drives, its lamps and its indicators,
+    /// for a look outside the game: a line a triangle, its nine
+    /// coordinates then its colour, in `$VEHICLES/<vehicle>.txt`.
+    /// `VEHICLES=dir cargo test -p rustine-game vehicles_to_look_at --
+    /// --ignored`.
+    #[test]
+    #[ignore]
+    fn vehicles_to_look_at() {
+        use std::fmt::Write as _;
+        let Ok(dir) = std::env::var("VEHICLES") else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).unwrap();
+        for vehicle in Vehicle::ALL {
+            let mut out = String::new();
+            let mut write = |mesh: &FlatMesh, paint: Option<[f32; 3]>| {
+                for (corners, colour) in mesh.faces() {
+                    let c = paint.unwrap_or([colour[0], colour[1], colour[2]]);
+                    for p in corners {
+                        let _ = write!(out, "{} {} {} ", p.x, p.y, p.z);
+                    }
+                    let _ = writeln!(out, "{} {} {}", c[0], c[1], c[2]);
+                }
+            };
+            write(&drawn(vehicle, 0, false, vehicle.two_wheels()), None);
+            let [front, rear] = lamps_of(vehicle);
+            write(&front, Some([1.0, 0.95, 0.8]));
+            write(&rear, Some([0.9, 0.05, 0.05]));
+            // Its right ones flashing.
+            let [_, right] = indicators_of(vehicle);
+            write(&right, Some([1.0, 0.75, 0.0]));
+            std::fs::write(format!("{dir}/{vehicle:?}.txt"), out).unwrap();
+        }
     }
 
     #[test]
