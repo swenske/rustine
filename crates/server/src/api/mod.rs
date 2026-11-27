@@ -18,6 +18,8 @@ mod fitness;
 mod fitness_flows;
 #[cfg(test)]
 mod flows;
+#[cfg(test)]
+mod home_flows;
 mod keys;
 #[cfg(test)]
 mod keys_flows;
@@ -259,6 +261,24 @@ pub fn router() -> Router<AppState> {
         .route("/admin/feedback/{id}/picture", get(feedback::picture))
         .route("/admin/feedback/{id}/answer", post(feedback::answer))
         .route("/admin/feedback/{id}/done", post(feedback::done))
+        // The home page's pictures: one is larger than the server's small
+        // bodies, the same twice as large more so.
+        .route(
+            "/admin/home/shots",
+            get(crate::home::list)
+                .post(crate::home::add)
+                .layer(DefaultBodyLimit::max(
+                    rustine_net::home::MAX_SHOT_BYTES + 1024,
+                )),
+        )
+        .route("/admin/home/shots/{id}", delete(crate::home::remove))
+        .route(
+            "/admin/home/shots/{id}/large",
+            put(crate::home::put_large).layer(DefaultBodyLimit::max(
+                rustine_net::home::MAX_LARGE_BYTES + 1024,
+            )),
+        )
+        .route("/admin/home/shots/{id}/alt", put(crate::home::put_alt))
         .route("/admin/keys", get(keys::list).post(keys::create))
         .route("/admin/keys/{id}", delete(keys::revoke))
         .route("/admin/users", get(admin::list))

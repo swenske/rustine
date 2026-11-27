@@ -11,7 +11,8 @@
 //! what only an administrator logged in sees, `{{member_hidden}}` what
 //! only a member logged in does and `{{guest_hidden}}` what they no
 //! longer need; `{{together}}` is what all
-//! the members rode, on the home page (`web.rs`). The scripts of the pages
+//! the members rode, on the home page (`web.rs`), `{{shot_opening}}` and
+//! `{{shot_closing}}` its pictures (`home.rs`). The scripts of the pages
 //! get the `js` texts from `/texts-<lang>.js`.
 
 use std::sync::LazyLock;
@@ -73,6 +74,9 @@ pub struct Page<'a> {
     /// What all the members rode, as the home page shows it: written by
     /// `web.rs`, nothing on the other pages.
     pub together: &'a str,
+    /// The home page's pictures, at its opening and at its close: written
+    /// by `home.rs`, nothing on the other pages.
+    pub shots: [&'a str; 2],
 }
 
 /// A page from its template.
@@ -103,6 +107,8 @@ fn expand(template: &str, page: &Page<'_>, parts: bool) -> String {
             "guest_hidden" if page.member => out.push_str(" hidden"),
             "admin_hidden" | "member_hidden" | "guest_hidden" => {}
             "together" => out.push_str(page.together),
+            "shot_opening" => out.push_str(page.shots[0]),
+            "shot_closing" => out.push_str(page.shots[1]),
             ">nav" if parts => out.push_str(&expand(page.nav, page, false)),
             ">footer" if parts => out.push_str(&expand(page.footer, page, false)),
             key => {
@@ -213,6 +219,7 @@ mod tests {
             member: false,
             admin: false,
             together: "",
+            shots: ["", ""],
         }
     }
 
@@ -234,6 +241,8 @@ mod tests {
             "member_hidden",
             "guest_hidden",
             "together",
+            "shot_opening",
+            "shot_closing",
             ">nav",
             ">footer",
         ];
@@ -297,6 +306,8 @@ mod tests {
                     || key.starts_with("passkey.")
                     || key.starts_with("together.")
             };
+            // What the home page's pictures show: `home.rs` writes them.
+            let used = used || key.starts_with("web.home.shot_");
             assert!(used, "{key} is not used");
         }
     }

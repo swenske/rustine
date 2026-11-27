@@ -1,7 +1,7 @@
 // The administrators' page: the accounts asked for, to approve or refuse,
 // and the others, to switch off, on, or remove; what the players told
 // the administrators; the routes shared with the members, to add, replace
-// or remove.
+// or remove; the home page's pictures, framed here (crop.js).
 //
 // Everything a person typed (names, messages) is put in the page as text,
 // never as HTML.
@@ -618,6 +618,127 @@ onSubmit(document.getElementById("route-form"), async (form) => {
   return null;
 });
 
+// The home page's pictures an administrator gave, by where the page shows
+// them, each to take back; a place without any shows the game's own.
+async function homeShots() {
+  const answer = await api("GET", "/admin/home/shots");
+  const section = document.getElementById("home");
+  section.hidden = answer.status !== 200;
+  if (answer.status !== 200) return;
+  for (const slot of ["opening", "closing"]) {
+    const list = document.getElementById(`shots-${slot}`);
+    list.replaceChildren();
+    for (const shot of answer.body.filter((shot) => shot.slot === slot)) {
+      const item = element("li");
+      const alts = shot.alts || {};
+      const words = alts[LANG] || Object.values(alts)[0];
+      const picture = element("img");
+      picture.src = shot.src;
+      picture.alt = words || t("admin.home_picture", { id: shot.id });
+      picture.width = 248;
+      picture.height = 140;
+      picture.loading = "lazy";
+      const facts = t(shot.large ? "admin.home_added_large" : "admin.home_added", {
+        date: when(shot.created_at),
+        size: Math.round(shot.size / 1024).toLocaleString(LOCALE),
+      });
+      item.append(
+        picture,
+        element("p", "meta", facts),
+        element("p", "meta", words || t("admin.home_no_alt")),
+        buttons(button(t("admin.home_remove"), "button quiet", t("admin.home_picture", { id: shot.id }),
+          () => api("DELETE", `/admin/home/shots/${shot.id}`), t("admin.home_confirm_remove"))),
+      );
+      list.append(lined(item));
+    }
+    document.getElementById(`no-${slot}`).hidden = list.children.length > 0;
+  }
+  counted("home", answer.body.length, false);
+}
+
+// The picture chosen, framed as the home page will show it (crop.js).
+const shotForm = document.getElementById("shot-form");
+const cropFacts = document.getElementById("crop-facts");
+// The size the home page shows a picture at, and the same for a screen
+// with twice the pixels, sent too when the frame holds enough of them.
+const SHOT = [1240, 698];
+const LARGE_SHOT = [2480, 1396];
+const LARGE_FROM = 1860;
+const frame = cropper(document.getElementById("crop"), shotForm.elements.zoom, () => {
+  const size = frame.size();
+  if (!size) return;
+  const key = size.frame < SHOT[0] ? "admin.home_small" : size.frame >= LARGE_FROM ? "admin.home_facts_large" : "admin.home_facts";
+  cropFacts.textContent = t(key, { width: size.width, height: size.height, crop: size.frame });
+});
+
+shotForm.elements.file.addEventListener("change", async () => {
+  const error = shotForm.querySelector(".error");
+  error.hidden = true;
+  const file = shotForm.elements.file.files[0];
+  if (!file) {
+    frame.clear();
+    hide("cropper");
+    return;
+  }
+  try {
+    await frame.load(file);
+    show("cropper");
+  } catch {
+    frame.clear();
+    hide("cropper");
+    error.textContent = t("admin.home_unreadable");
+    error.hidden = false;
+  }
+});
+
+// Sends a picture as it is. Resolves with { status, body } whatever the
+// status.
+async function sendPicture(method, path, picture) {
+  const response = await fetch("/api/v1" + path, {
+    method,
+    credentials: "same-origin",
+    headers: { "Accept-Language": LANG, "Content-Type": picture.type },
+    body: picture,
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    // Not JSON: the refusal says so in general terms.
+  }
+  return { status: response.status, body };
+}
+
+// Adds what the frame holds to the home page: the picture, the same twice
+// as large when the frame holds the pixels for it, then what it shows.
+onSubmit(shotForm, async (form) => {
+  if (!frame.size()) return t("admin.home_choose");
+  const picture = await frame.render(...SHOT);
+  if (!picture) return t("admin.home_encoder");
+  const sent = await sendPicture("POST", `/admin/home/shots?slot=${form.get("slot")}`, picture);
+  if (sent.status !== 201) return refusal(sent);
+  let problem = null;
+  if (frame.size().frame >= LARGE_FROM) {
+    const large = await frame.render(...LARGE_SHOT);
+    const answer = large && await sendPicture("PUT", `/admin/home/shots/${sent.body.id}/large`, large);
+    if (answer && answer.status >= 400) problem = refusal(answer);
+  }
+  const alts = {};
+  for (const lang of ["fr", "en", "de"]) {
+    const words = form.get(`alt_${lang}`).trim();
+    if (words) alts[lang] = words;
+  }
+  if (Object.keys(alts).length) {
+    const answer = await api("PUT", `/admin/home/shots/${sent.body.id}/alt`, { alts });
+    if (answer.status >= 400) problem = refusal(answer);
+  }
+  shotForm.reset();
+  frame.clear();
+  hide("cropper");
+  await homeShots();
+  return problem;
+});
+
 // The directory's entries, when this server keeps one.
 async function instances() {
   const answer = await directory("GET", "/admin/instances");
@@ -805,6 +926,7 @@ async function lists() {
   await telemetry();
   await proposals();
   await routes();
+  await homeShots();
   await instances();
   await keys();
   choose();

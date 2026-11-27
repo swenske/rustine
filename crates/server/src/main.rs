@@ -10,6 +10,7 @@ mod db;
 mod directory;
 mod error;
 mod extract;
+mod home;
 mod i18n;
 mod keys;
 mod mail;
@@ -18,6 +19,7 @@ mod mfa;
 mod news;
 mod notices;
 mod passkeys;
+mod picture;
 mod presence;
 mod ratelimit;
 mod security;
@@ -203,6 +205,7 @@ async fn serve(options: Options) -> Result<()> {
         directory: options.directory,
         strava,
         routes_dir: Some(options.data.join("routes")),
+        home_dir: Some(options.data.join("home")),
         mfa,
     };
     let state = AppState::new(conn, setup, settings, mailer, keys)?;

@@ -24,8 +24,7 @@
           <a class="button quiet" href="{{base}}/inscription">{{home.register}}</a>
         </p>
       </div>
-      <img class="shot" src="/img/opening.webp" srcset="/img/opening.webp 1240w, /img/opening-2x.webp 2480w"
-           sizes="(min-width: 1100px) 570px, 100vw" width="1240" height="698" alt="{{home.shot_opening}}">
+      {{shot_opening}}
     </div>
     {{together}}
 
@@ -158,9 +157,7 @@
       <li><strong>{{home.feat_bike_t}}</strong>{{home.feat_bike}}</li>
     </ul>
     <div class="opening closing">
-      <img class="shot" src="/img/velodrome.webp" srcset="/img/velodrome.webp 1240w, /img/velodrome-2x.webp 2480w"
-           sizes="(min-width: 1100px) 570px, 100vw" width="1240" height="698" loading="lazy"
-           alt="{{home.shot_velodrome}}">
+      {{shot_closing}}
       <div>
         <h2>{{home.free}}</h2>
         <p>{{home.free_text}}</p>

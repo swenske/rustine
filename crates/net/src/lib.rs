@@ -10,6 +10,7 @@ pub mod countries;
 pub mod directory;
 pub mod feedback;
 pub mod fitness;
+pub mod home;
 pub mod identity;
 pub mod keys;
 pub mod mfa;

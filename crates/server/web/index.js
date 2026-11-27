@@ -1,6 +1,7 @@
 // The home page's rows of posters: the routes' in an order drawn at random
 // each time the page loads, every row scrolled sideways by its chevrons (a
-// view at a time) as well as by a finger or a trackpad.
+// view at a time) as well as by a finger or a trackpad; and its pictures,
+// one after the other where a place has several.
 "use strict";
 
 const routes = document.getElementById("routes");
@@ -39,6 +40,44 @@ for (const carousel of document.querySelectorAll(".carousel")) {
   window.addEventListener("resize", update);
   carousel.classList.add("ready");
   update();
+}
+
+// A place of the page with several pictures (the server's administrators
+// gave them; `data-shots`, a list of [src, srcset, alt] from the one shown
+// on) shows the next every few seconds, one fading into the other: while
+// the reader looks at it, and not for one who asks for less motion.
+for (const picture of document.querySelectorAll("img.shot[data-shots]")) {
+  let shots = [];
+  try {
+    shots = JSON.parse(picture.dataset.shots);
+  } catch {
+    // Not a list: the picture stays.
+  }
+  if (!smooth || shots.length < 2) continue;
+  let at = 0;
+  setInterval(() => {
+    const box = picture.getBoundingClientRect();
+    if (document.hidden || box.bottom < 0 || box.top > window.innerHeight) return;
+    const [src, srcset, alt] = shots[(at + 1) % shots.length];
+    // The next one fetched first, then shown at once.
+    const next = new Image();
+    next.addEventListener("load", () => {
+      picture.classList.add("turning");
+      setTimeout(() => {
+        if (srcset) picture.srcset = srcset;
+        else picture.removeAttribute("srcset");
+        picture.src = src;
+        picture.alt = alt;
+        picture.classList.remove("turning");
+        at = (at + 1) % shots.length;
+      }, 450);
+    });
+    if (srcset) {
+      next.sizes = picture.sizes;
+      next.srcset = srcset;
+    }
+    next.src = src;
+  }, 9000);
 }
 
 // A poster clicked opens large over the page, the page darkened behind

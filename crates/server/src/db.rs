@@ -686,6 +686,21 @@ const MIGRATIONS: &[&str] = &[
     r"
     ALTER TABLE activities ADD COLUMN pedal_turns INTEGER;
 ",
+    // The pictures an administrator gave the home page
+    // (`rustine_net::home`): the files are in the data directory
+    // (`home/`), this is their list. A number never serves twice: a
+    // browser may keep a picture for good.
+    r"
+    CREATE TABLE home_shots (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        slot         TEXT NOT NULL CHECK (slot IN ('opening', 'closing')),
+        format       TEXT NOT NULL CHECK (format IN ('webp', 'jpeg')),
+        size         INTEGER NOT NULL,
+        large_format TEXT CHECK (large_format IN ('webp', 'jpeg')),
+        alts         TEXT,
+        created_at   INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -4250,6 +4265,88 @@ pub fn put_poster(
         params![route, poster.lang, poster.sha256, poster.size as i64, at],
     )?;
     Ok(())
+}
+
+fn home_shot_from(row: &Row<'_>) -> rusqlite::Result<crate::home::Kept> {
+    use rustine_net::home::{Format, Slot};
+    Ok(crate::home::Kept {
+        id: row.get(0)?,
+        slot: Slot::from_text(&row.get::<_, String>(1)?),
+        format: Format::from_text(&row.get::<_, String>(2)?),
+        size: row.get::<_, i64>(3)?.max(0) as u64,
+        large: row
+            .get::<_, Option<String>>(4)?
+            .map(|format| Format::from_text(&format)),
+        alts: row.get(5)?,
+        created_at: row.get(6)?,
+    })
+}
+
+const HOME_SHOT_COLUMNS: &str = "id, slot, format, size, large_format, alts, created_at";
+
+/// The pictures an administrator gave the home page, in the order they
+/// came.
+pub fn home_shots(conn: &Connection) -> Result<Vec<crate::home::Kept>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {HOME_SHOT_COLUMNS} FROM home_shots ORDER BY id"
+    ))?;
+    let rows = query.query_map([], home_shot_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn home_shot(conn: &Connection, id: i64) -> Result<Option<crate::home::Kept>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {HOME_SHOT_COLUMNS} FROM home_shots WHERE id = ?1"),
+            [id],
+            home_shot_from,
+        )
+        .optional()?)
+}
+
+/// Lists a new picture of the home page: its number.
+pub fn add_home_shot(
+    conn: &Connection,
+    slot: rustine_net::home::Slot,
+    format: rustine_net::home::Format,
+    size: u64,
+    now: i64,
+) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO home_shots (slot, format, size, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![slot.as_str(), format.as_str(), size as i64, now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// A picture of the home page has the same twice as large, kept as
+/// `format`.
+pub fn set_home_shot_large(
+    conn: &Connection,
+    id: i64,
+    format: rustine_net::home::Format,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE home_shots SET large_format = ?2 WHERE id = ?1",
+        params![id, format.as_str()],
+    )?;
+    Ok(())
+}
+
+/// What a picture of the home page shows, by language, as JSON: whether
+/// there is such a picture.
+pub fn set_home_shot_alts(conn: &Connection, id: i64, alts: Option<&str>) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE home_shots SET alts = ?2 WHERE id = ?1",
+        params![id, alts],
+    )? > 0)
+}
+
+/// Takes a picture of the home page off the list: what it was.
+pub fn delete_home_shot(conn: &Connection, id: i64) -> Result<Option<crate::home::Kept>> {
+    let kept = home_shot(conn, id)?;
+    conn.execute("DELETE FROM home_shots WHERE id = ?1", [id])?;
+    Ok(kept)
 }
 
 /// Forgets a route's poster in `lang`: whether it had one.

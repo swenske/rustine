@@ -643,6 +643,10 @@ pub enum ErrorCode {
     /// Not a plan to follow: one of the server's, on days of the week,
     /// at an hour of the day (`crate::training`).
     InvalidPlan,
+    /// Not a picture the home page can show: a WebP or a JPEG of the
+    /// size it shows them at, for one of its places, no more than it
+    /// holds (`crate::home`).
+    InvalidPicture,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

@@ -53,6 +53,9 @@ pub struct Settings {
     /// Where the files of the routes shared with the members are; none
     /// shares no route.
     pub routes_dir: Option<PathBuf>,
+    /// Where the pictures an administrator gives the home page are; none
+    /// keeps the game's own.
+    pub home_dir: Option<PathBuf>,
     /// What is asked of the accounts without a second factor.
     pub mfa: crate::mfa::Settings,
 }

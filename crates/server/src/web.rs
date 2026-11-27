@@ -68,6 +68,12 @@ pub async fn site(
             sitemap(site, &pages).into_bytes(),
         );
     }
+    // A picture an administrator gave the home page.
+    if named.is_none()
+        && let Some(name) = path.strip_prefix(crate::home::PATH)
+    {
+        return crate::home::picture(&state, name).await;
+    }
     if let Some(lang) = texts_file(path) {
         return file(
             StatusCode::OK,
@@ -87,11 +93,19 @@ pub async fn site(
     let admin = reader.is_some_and(|user| user.is_admin);
     let name = site_file(path);
     // The home page says what all the members rode.
-    let together = match name.as_deref() {
-        Some("index.html") => crate::db::stats(&state.db())
+    let home = name.as_deref() == Some("index.html");
+    let together = if home {
+        crate::db::stats(&state.db())
             .map(|stats| together(lang, &stats))
-            .unwrap_or_default(),
-        _ => String::new(),
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    // And shows its pictures: the game's own, or an administrator's.
+    let shots = if home {
+        crate::home::pictures(&state, lang)
+    } else {
+        Default::default()
     };
     let view = View {
         lang,
@@ -102,6 +116,7 @@ pub async fn site(
         admin,
         personal: session.is_some(),
         together,
+        shots,
     };
     if let Some(name) = name
         && let Some(body) = read(view.web_dir.as_deref(), &name, lang).await
@@ -210,6 +225,9 @@ struct View {
     personal: bool,
     /// What all the members rode, on the home page (`together`).
     together: String,
+    /// The home page's pictures, at its opening and at its close
+    /// (`crate::home::pictures`).
+    shots: [String; 2],
 }
 
 impl View {
@@ -250,6 +268,7 @@ impl View {
                 } else {
                     ""
                 },
+                shots: [&self.shots[0], &self.shots[1]],
             },
         );
         let mut response = file(status, name, html.into_bytes());
