@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="{{lang}}" data-base="{{base}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{guide.title}} · Rustine</title>
+  <meta name="description" content="{{guide.description}}">
+  {{alternates}}
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/texts-{{lang}}.js" defer></script>
+  <script src="/site.js" defer></script>
+</head>
+<body>
+{{>nav}}
+  <main class="card wide guide">
+    <h1>{{guide.title}}</h1>
+    <p>{{guide.intro}}</p>
+    <nav class="contents" aria-label="{{guide.contents}}">
+      <ol>
+        <li><a href="#start">{{guide.start_t}}</a></li>
+        <li><a href="#ride">{{guide.ride_t}}</a></li>
+        <li><a href="#hud">{{guide.hud_t}}</a></li>
+        <li><a href="#trainer">{{guide.trainer_t}}</a></li>
+        <li><a href="#training">{{guide.training_t}}</a></li>
+        <li><a href="#fitness">{{guide.fitness_t}}</a></li>
+        <li><a href="#video">{{guide.video_t}}</a></li>
+        <li><a href="#more">{{guide.more_t}}</a></li>
+        <li><a href="#community">{{guide.community_t}}</a></li>
+        <li><a href="#achievements">{{guide.achievements_t}}</a></li>
+        <li><a href="#keys">{{guide.keys_t}}</a></li>
+      </ol>
+    </nav>
+
+    <section id="start">
+      <h2>{{guide.start_t}}</h2>
+      <p>{{guide.start_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/welcome.webp"><img class="shot" src="/img/guide/{{lang}}/welcome.webp" width="1280" height="720" loading="lazy" alt="{{guide.welcome_alt}}"></a>
+      <p>{{guide.start_2}}</p>
+      <p>{{guide.start_3}}</p>
+    </section>
+
+    <section id="ride">
+      <h2>{{guide.ride_t}}</h2>
+      <p>{{guide.ride_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/home.webp"><img class="shot" src="/img/guide/{{lang}}/home.webp" width="1280" height="720" loading="lazy" alt="{{guide.home_alt}}"></a>
+      <p>{{guide.ride_2}}</p>
+      <a class="view" href="/img/guide/{{lang}}/routes.webp"><img class="shot" src="/img/guide/{{lang}}/routes.webp" width="1280" height="720" loading="lazy" alt="{{guide.routes_alt}}"></a>
+      <p>{{guide.ride_3}}</p>
+    </section>
+
+    <section id="hud">
+      <h2>{{guide.hud_t}}</h2>
+      <p>{{guide.hud_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/ride.webp"><img class="shot" src="/img/guide/{{lang}}/ride.webp" width="1280" height="720" loading="lazy" alt="{{guide.ride_alt}}"></a>
+      <p>{{guide.hud_2}}</p>
+      <a class="view" href="/img/guide/{{lang}}/hud.webp"><img class="shot" src="/img/guide/{{lang}}/hud.webp" width="1280" height="720" loading="lazy" alt="{{guide.hud_alt}}"></a>
+      <p>{{guide.hud_3}}</p>
+    </section>
+
+    <section id="trainer">
+      <h2>{{guide.trainer_t}}</h2>
+      <p>{{guide.trainer_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/trainer.webp"><img class="shot" src="/img/guide/{{lang}}/trainer.webp" width="1280" height="720" loading="lazy" alt="{{guide.trainer_alt}}"></a>
+      <p>{{guide.trainer_2}}</p>
+      <p>{{guide.trainer_3}}</p>
+    </section>
+
+    <section id="training">
+      <h2>{{guide.training_t}}</h2>
+      <p>{{guide.training_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/training.webp"><img class="shot" src="/img/guide/{{lang}}/training.webp" width="1280" height="720" loading="lazy" alt="{{guide.training_alt}}"></a>
+      <p>{{guide.training_2}}</p>
+    </section>
+
+    <section id="fitness">
+      <h2>{{guide.fitness_t}}</h2>
+      <p>{{guide.fitness_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/fitness.webp"><img class="shot" src="/img/guide/{{lang}}/fitness.webp" width="1280" height="720" loading="lazy" alt="{{guide.fitness_alt}}"></a>
+      <p>{{guide.fitness_2}}</p>
+    </section>
+
+    <section id="video">
+      <h2>{{guide.video_t}}</h2>
+      <p>{{guide.video_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/video.webp"><img class="shot" src="/img/guide/{{lang}}/video.webp" width="1280" height="720" loading="lazy" alt="{{guide.video_alt}}"></a>
+      <p>{{guide.video_2}}</p>
+      <p>{{guide.video_3}}</p>
+      <p>{{guide.video_4}}</p>
+    </section>
+
+    <section id="more">
+      <h2>{{guide.more_t}}</h2>
+      <p>{{guide.more_1}}</p>
+      <p>{{guide.more_2}}</p>
+    </section>
+
+    <section id="community">
+      <h2>{{guide.community_t}}</h2>
+      <p>{{guide.community_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/people.webp"><img class="shot" src="/img/guide/{{lang}}/people.webp" width="1280" height="720" loading="lazy" alt="{{guide.people_alt}}"></a>
+      <p>{{guide.community_2}}</p>
+    </section>
+
+    <section id="achievements">
+      <h2>{{guide.achievements_t}}</h2>
+      <p>{{guide.achievements_1}}</p>
+      <a class="view" href="/img/guide/{{lang}}/achievements.webp"><img class="shot" src="/img/guide/{{lang}}/achievements.webp" width="1280" height="720" loading="lazy" alt="{{guide.achievements_alt}}"></a>
+      {{achievements}}
+      <h3>{{guide.achievements_souvenirs}}</h3>
+      {{souvenirs}}
+    </section>
+
+    <section id="keys">
+      <h2>{{guide.keys_t}}</h2>
+      <p>{{guide.keys_1}}</p>
+      <ul class="keys">
+        <li><kbd>↑</kbd> <kbd>↓</kbd> <span>{{guide.keys_power}}</span></li>
+        <li><kbd>←</kbd> <kbd>→</kbd> <span>{{guide.keys_steer}}</span></li>
+        <li><kbd>{{guide.key_space}}</kbd> <span>{{guide.keys_brake}}</span></li>
+        <li><kbd>+</kbd> <kbd>−</kbd> <span>{{guide.keys_gears}}</span></li>
+        <li><kbd>Tab</kbd> <span>{{guide.keys_menu}}</span></li>
+        <li><kbd>N</kbd> <span>{{guide.keys_next}}</span></li>
+        <li><kbd>{{guide.key_escape}}</kbd> <span>{{guide.keys_end}}</span></li>
+        <li><kbd>F11</kbd> <span>{{guide.keys_full}}</span></li>
+        <li><kbd>P</kbd> <span>{{guide.keys_photo}}</span></li>
+      </ul>
+    </section>
+  </main>
+{{>footer}}
+</body>
+</html>

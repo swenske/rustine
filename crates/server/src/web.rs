@@ -912,13 +912,19 @@ mod tests {
             .skip(1)
             .filter_map(|rest| rest.split("</loc>").next())
             .collect();
-        for page in ["/", "/telecharger", "/inscription", "/confidentialite"] {
+        for page in [
+            "/",
+            "/telecharger",
+            "/guide",
+            "/inscription",
+            "/confidentialite",
+        ] {
             for start in ["", "/fr", "/en", "/de"] {
                 let address = format!("{ADDRESS}{start}{page}");
                 assert!(addresses.contains(&address.as_str()), "{address}");
             }
         }
-        assert_eq!(addresses.len(), 4 * 4, "{addresses:?}");
+        assert_eq!(addresses.len(), 5 * 4, "{addresses:?}");
         assert_eq!(
             map.matches(&format!(
                 "<xhtml:link rel=\"alternate\" hreflang=\"de\" href=\"{ADDRESS}/de/telecharger\"/>"

@@ -50,6 +50,73 @@ pub fn count(lang: Lang, key: &str, n: u64, values: &[Value<'_>]) -> String {
     CATALOGUE.count(lang, key, n, values)
 }
 
+/// What there is to achieve, for the guide: each achievement by its
+/// name with what it takes, in the words the profile's page has
+/// (`js.achievement.*`): its first tier in words, the next ones as
+/// numbers after an arrow where the same words say them; the `souvenirs`
+/// apart, and the secret one stays so.
+fn achievements(lang: Lang, souvenirs: bool) -> String {
+    use rustine_net::achievements::listed;
+    let words = |key: &str, at: f64| {
+        let key = format!("js.achievement.{key}");
+        let (whole, n) = (lang.whole(at), at.round().max(0.0) as u64);
+        // A text about a number chooses its form by it; the others say
+        // it as people read it.
+        let about_a_number = CATALOGUE
+            .entries(lang, &key)
+            .any(|(rest, entry)| rest.is_empty() && matches!(entry, Entry::Forms { .. }));
+        if about_a_number {
+            CATALOGUE.count(lang, &key, n, &[("km", &whole), ("m", &whole)])
+        } else {
+            CATALOGUE.format(lang, &key, &[("n", &whole), ("km", &whole), ("m", &whole)])
+        }
+    };
+    let item = |def: &rustine_net::achievements::Listed| {
+        let key = serde_json::to_value(def.key)
+            .ok()
+            .and_then(|key| key.as_str().map(str::to_string))
+            .unwrap_or_default();
+        let name = CATALOGUE.format(lang, &format!("js.achievement.{key}"), &[]);
+        // The words of each tier, as the profile's page chooses them.
+        let worded = |k: usize, at: f64| match key.as_str() {
+            "lurenberg" if k >= 1 => "lurenberg_hour".to_string(),
+            "explorer" if k >= 1 => "explorer_all".to_string(),
+            "listenbourg" if at >= 5.0 => "listenbourg_all".to_string(),
+            _ => format!("{key}_takes"),
+        };
+        let mut said: Vec<String> = Vec::new();
+        let mut k = 0;
+        while k < def.tiers.len() {
+            let by = worded(k, def.tiers[k]);
+            let mut takes = words(&by, def.tiers[k]);
+            k += 1;
+            while k < def.tiers.len() && worded(k, def.tiers[k]) == by {
+                takes.push_str(&format!(" → {}", lang.whole(def.tiers[k])));
+                k += 1;
+            }
+            said.push(takes);
+        }
+        format!(
+            "<li><strong>{}</strong> <span>{}</span></li>",
+            escaped(&name),
+            escaped(&said.join(" "))
+        )
+    };
+    let list: String = listed()
+        .iter()
+        .filter(|def| !def.secret && def.souvenir == souvenirs)
+        .map(item)
+        .collect();
+    format!("<ul class=\"achieved\">{list}</ul>")
+}
+
+/// A text, safe between two tags.
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 /// What a page is rendered for.
 pub struct Page<'a> {
     pub lang: Lang,
@@ -107,6 +174,8 @@ fn expand(template: &str, page: &Page<'_>, parts: bool) -> String {
             "guest_hidden" if page.member => out.push_str(" hidden"),
             "admin_hidden" | "member_hidden" | "guest_hidden" => {}
             "together" => out.push_str(page.together),
+            "achievements" => out.push_str(&achievements(page.lang, false)),
+            "souvenirs" => out.push_str(&achievements(page.lang, true)),
             "shot_opening" => out.push_str(page.shots[0]),
             "shot_closing" => out.push_str(page.shots[1]),
             ">nav" if parts => out.push_str(&expand(page.nav, page, false)),
@@ -241,6 +310,8 @@ mod tests {
             "member_hidden",
             "guest_hidden",
             "together",
+            "achievements",
+            "souvenirs",
             "shot_opening",
             "shot_closing",
             ">nav",
@@ -354,6 +425,34 @@ mod tests {
         };
         for (key, _) in CATALOGUE.entries(Lang::Fr, "js.achievement.") {
             assert!(known(key), "{key} is no achievement's");
+        }
+    }
+
+    #[test]
+    fn the_guide_lists_what_there_is_to_achieve_in_the_profile_s_words() {
+        let list = achievements(Lang::Fr, false);
+        // A first tier in words, the next ones as numbers.
+        assert!(
+            list.contains(
+                "<strong>Kilomètres</strong> <span>100 km en tout. → 1\u{a0}000 → 3\u{a0}400 → \
+                 10\u{a0}000</span>"
+            ),
+            "{list}"
+        );
+        // One thing is said as one.
+        assert!(list.contains("<span>Une route du Listenbourg d'un bout à l'autre"));
+        assert!(!list.contains(" 1 routes") && !list.contains(" 1 séances"));
+        // The secret one stays so, and the souvenirs are listed apart.
+        assert!(!list.contains("Secret") && !list.contains("Arc-en-ciel"));
+        let souvenirs = achievements(Lang::Fr, true);
+        assert!(souvenirs.contains("Arc-en-ciel") && !souvenirs.contains("Kilomètres"));
+        // Every achievement has its words, in every language.
+        for lang in Lang::ALL {
+            for apart in [false, true] {
+                let list = achievements(lang, apart);
+                assert!(!list.contains('⟦'), "{list}");
+                assert!(list.matches("<li>").count() >= 5);
+            }
         }
     }
 
