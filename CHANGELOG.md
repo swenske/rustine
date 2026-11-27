@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.81.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.81.0...v0.81.1) (2026-11-27)
+
+### Bug Fixes
+
+* an emoji of what is new drags no little box behind it on the update page ([4b894a7](https://gitlab.sw-servers.net/swenske/rustine/commit/4b894a79f873c33c4f997db9e04b2f478d4bca46))
+
 ## [0.81.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.80.0...v0.81.0) (2026-11-27)
 
 ### Features
