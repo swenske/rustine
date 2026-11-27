@@ -29,6 +29,9 @@ const NOT_FOUND_PAGE: &str = "404.html";
 /// Tour de France and the height of Everest.
 const TOUR_KM: f64 = 3_400.0;
 const EVEREST_M: f64 = 8_849.0;
+/// And the work they did by a butter croissant (55 g, some 420 kcal for
+/// 100 g).
+const CROISSANT_KCAL: f64 = 230.0;
 
 /// Serves the page or file a path names; the fallback of the whole service.
 ///
@@ -253,17 +256,46 @@ impl View {
 }
 
 /// What all the members rode, added up, for everyone (`{{together}}`):
-/// the kilometres, the metres climbed and the hours in the saddle, each
-/// with what it amounts to; a figure still at nothing is left out, and so
-/// is everything before a first ride. How many members they are waits
-/// until they are more.
+/// the kilometres, the metres climbed and the hours in the saddle in a
+/// row of three, then, in a row of two, the kilocalories burned (as many
+/// as the kilojoules of work at the pedals, as cyclists reckon: a quarter
+/// of what a body burns reaches them) and the turns of the pedals, both
+/// on a trainer only; each with what it amounts to. A figure still at
+/// nothing is left out, and so is everything before a first ride. How
+/// many members they are waits until they are more.
 fn together(lang: Lang, stats: &ServerStats) -> String {
     if stats.rides == 0 {
         return String::new();
     }
     let hours = stats.moving_s as f64 / 3600.0;
     let days = stats.moving_s / 86_400;
-    let figures = [
+    let kcal = stats.energy_kj as f64;
+    let croissants = (kcal / CROISSANT_KCAL).round() as u64;
+    let figure = |(value, label, like): (f64, &str, String)| {
+        let n = value.round().max(0.0) as u64;
+        if n == 0 {
+            // Flat rides only: no "0 metres of climbing".
+            return String::new();
+        }
+        let like = if like.is_empty() {
+            like
+        } else {
+            format!(" <em>{like}</em>")
+        };
+        format!(
+            "<li><strong>{}</strong> <span>{}</span>{like}</li>",
+            lang.whole(value.max(0.0)),
+            i18n::count(lang, label, n, &[])
+        )
+    };
+    let row = |figures: String| {
+        if figures.is_empty() {
+            figures
+        } else {
+            format!("<ul class=\"figures\">{figures}</ul>")
+        }
+    };
+    let road = [
         (
             stats.distance_m / 1000.0,
             "together.km",
@@ -284,29 +316,28 @@ fn together(lang: Lang, stats: &ServerStats) -> String {
             },
         ),
     ]
-    .map(|(value, label, like)| {
-        let n = value.round().max(0.0) as u64;
-        if n == 0 {
-            // Flat rides only: no "0 metres of climbing".
-            return String::new();
-        }
-        let like = if like.is_empty() {
-            like
-        } else {
-            format!(" <em>{like}</em>")
-        };
-        format!(
-            "<li><strong>{}</strong> <span>{}</span>{like}</li>",
-            lang.whole(value.max(0.0)),
-            i18n::count(lang, label, n, &[])
-        )
-    });
+    .map(figure);
+    let legs = [
+        (
+            kcal,
+            "together.kcal",
+            if croissants > 0 {
+                let n = lang.whole(croissants as f64);
+                i18n::count(lang, "together.croissants", croissants, &[("count", &n)])
+            } else {
+                String::new()
+            },
+        ),
+        (stats.pedal_turns as f64, "together.turns", String::new()),
+    ]
+    .map(figure);
     format!(
         "<section class=\"together\" aria-labelledby=\"together\">\
-         <h2 id=\"together\">{}</h2><p>{}</p><ul class=\"figures\">{}</ul></section>",
+         <h2 id=\"together\">{}</h2><p>{}</p>{}{}</section>",
         i18n::format(lang, "together.heading", &[]),
         i18n::format(lang, "together.text", &[]),
-        figures.concat()
+        row(road.concat()),
+        row(legs.concat()),
     )
 }
 
@@ -432,6 +463,8 @@ mod tests {
             distance_m: 12_480_000.0,
             climb_m: 98_300.0,
             moving_s: 412 * 3600 + 600,
+            energy_kj: 296_700,
+            pedal_turns: 2_104_380,
         };
         let french = together(Lang::Fr, &some);
         for said in [
@@ -442,17 +475,37 @@ mod tests {
             "11 fois la hauteur de l'Everest",
             "<strong>412</strong> <span>heures en selle</span>",
             "plus de 17 jours entiers",
+            // As many kilocalories as kilojoules at the pedals.
+            "<strong>296\u{a0}700</strong> <span>kilocalories brûlées</span>",
+            "de quoi s'offrir 1\u{a0}290 croissants",
+            "<strong>2\u{a0}104\u{a0}380</strong> <span>coups de pédale</span></li>",
         ] {
             assert!(french.contains(said), "{said} in {french}");
         }
+        // Two rows: three figures of the road, then two of the legs.
+        let rows: Vec<&str> = french.split("<ul class=\"figures\">").collect();
+        assert_eq!(rows.len(), 3, "{french}");
+        assert_eq!(rows[1].matches("<li>").count(), 3, "{french}");
+        assert_eq!(rows[2].matches("<li>").count(), 2, "{french}");
+        assert!(rows[2].contains("kilocalories") && rows[2].contains("pédale"));
         // How many members they are is not said yet.
         assert!(!french.contains(">3<"), "{french}");
         let english = together(Lang::En, &some);
         assert!(english.contains("<strong>12,480</strong>"), "{english}");
         assert!(english.contains("3.7 times the length"), "{english}");
+        assert!(
+            english.contains("enough to earn 1,290 croissants")
+                && english.contains("<span>pedal strokes</span>"),
+            "{english}"
+        );
         let german = together(Lang::De, &some);
         assert!(german.contains("<strong>12.480</strong>"), "{german}");
         assert!(german.contains("3,7-mal die Länge"), "{german}");
+        assert!(
+            german.contains("<span>verbrannte Kilokalorien</span>")
+                && german.contains("<strong>2.104.380</strong> <span>Pedalumdrehungen</span>"),
+            "{german}"
+        );
 
         // A first short ride: a share of the Tour, no day yet.
         let first = ServerStats {
@@ -461,6 +514,8 @@ mod tests {
             distance_m: 43_800.0,
             climb_m: 316.0,
             moving_s: 3_900,
+            energy_kj: 0,
+            pedal_turns: 0,
         };
         let french = together(Lang::Fr, &first);
         assert!(french.contains("<strong>44</strong>"), "{french}");
@@ -477,6 +532,9 @@ mod tests {
             "{french}"
         );
         assert!(!french.contains("jour"), "{french}");
+        // Ridden with the keys: no work, no turn of the pedals, no row.
+        assert_eq!(french.matches("<ul").count(), 1, "{french}");
+        assert!(!french.contains("calorie") && !french.contains("pédale"));
         let flat = ServerStats {
             climb_m: 0.2,
             ..first

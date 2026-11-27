@@ -1468,6 +1468,7 @@ impl Menus {
                     distance_m: 12_845_300.0,
                     climb_m: 98_740.0,
                     moving_s: 1_652_400,
+                    ..Default::default()
                 });
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = match screen {

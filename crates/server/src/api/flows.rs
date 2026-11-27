@@ -1677,3 +1677,86 @@ async fn administrators_see_when_an_account_was_last_used_and_with_which_game() 
     crate::db::seen(&conn, id, Some("0.83.0"), start + 601).unwrap();
     assert_eq!(at(&conn), start + 601);
 }
+
+#[tokio::test]
+async fn what_the_members_burned_and_pedalled_is_added_up_from_trainers_only() {
+    use rustine_net::api::ServerStats;
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let now = crate::db::now();
+
+    // Ten minutes on a trainer, at 200 W and 90 turns a minute; and ten
+    // with the keys, which count for the road and not for the legs.
+    let trainer = ride(1, now - 7200, 600);
+    let mut keys = ride(2, now - 3600, 600);
+    keys.source = Source::Keyboard;
+    for ride in [&trainer, &keys] {
+        let (status, _) = server
+            .call("POST", "/activities", Some(&lea.token), sent(ride))
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let stats = async || -> ServerStats {
+        let (status, stats) = server.call("GET", "/stats", Some(&lea.token), None).await;
+        assert_eq!(status, StatusCode::OK);
+        parse(stats)
+    };
+    let all = stats().await;
+    assert_eq!((all.rides, all.moving_s), (2, 1200));
+    assert_eq!((all.energy_kj, all.pedal_turns), (120, 900));
+    // On the home page, in a second row.
+    let home = String::from_utf8(server.get("/").await.body).unwrap();
+    for said in [
+        "<strong>120</strong> <span>kilocalories brûlées</span>",
+        "<strong>900</strong> <span>coups de pédale</span>",
+    ] {
+        assert!(home.contains(said), "{said} in {home}");
+    }
+    assert_eq!(home.matches("<ul class=\"figures\">").count(), 2);
+
+    // A ride kept before its turns were counted: told by its mean cadence
+    // over the time it moved, until the housekeeping counts them from
+    // its seconds.
+    {
+        let conn = server.state.db();
+        conn.execute("UPDATE activities SET pedal_turns = NULL", [])
+            .unwrap();
+        conn.execute(
+            "UPDATE activities SET avg_cadence_rpm = 80 WHERE source = 'trainer'",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(stats().await.pedal_turns, 800);
+    assert_eq!(crate::api::count_old_turns(&server.state).unwrap(), 2);
+    assert_eq!(stats().await.pedal_turns, 900);
+    assert_eq!(crate::api::count_old_turns(&server.state).unwrap(), 0);
+
+    // One sealed since, whose seconds the server reads no more: its mean
+    // cadence stands, and nothing is counted.
+    {
+        let conn = server.state.db();
+        conn.execute("UPDATE activities SET pedal_turns = NULL", [])
+            .unwrap();
+        conn.execute(
+            "UPDATE activity_samples SET format = ?1",
+            [crate::db::SAMPLES_SEALED],
+        )
+        .unwrap();
+    }
+    assert_eq!(crate::api::count_old_turns(&server.state).unwrap(), 0);
+    assert_eq!(stats().await.pedal_turns, 800);
+    // But with a copy still waiting for Strava: counted from it.
+    {
+        let conn = server.state.db();
+        conn.execute(
+            "INSERT INTO clear_samples (activity_id, data, kept_at)
+             SELECT activity_id, data, 1 FROM activity_samples",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(crate::api::count_old_turns(&server.state).unwrap(), 2);
+    assert_eq!(stats().await.pedal_turns, 900);
+}

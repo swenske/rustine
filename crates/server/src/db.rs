@@ -680,6 +680,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN seen_at INTEGER;
     ALTER TABLE users ADD COLUMN game_version TEXT;
 ",
+    // The turns of the pedals a ride counts (`Totals::pedal_turns`), for
+    // what all the members rode: none for a ride kept before, until the
+    // housekeeping counts them where the server still reads its seconds.
+    r"
+    ALTER TABLE activities ADD COLUMN pedal_turns INTEGER;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1776,13 +1782,54 @@ pub fn stats(conn: &Connection) -> Result<ServerStats> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
+    // The work and the turns of the pedals are real legs': a trainer's
+    // rides only. A ride whose turns were never counted (kept before, and
+    // sealed since) has its mean cadence over the time it moved.
+    let (energy_kj, pedal_turns): (i64, i64) = conn.query_row(
+        "SELECT IFNULL(SUM(energy_kj), 0), \
+             IFNULL(SUM(IFNULL(pedal_turns, IFNULL(avg_cadence_rpm, 0) * moving_s / 60)), 0) \
+         FROM activities WHERE source = 'trainer'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     Ok(ServerStats {
         members,
         rides,
         distance_m,
         climb_m,
         moving_s: moving_s.max(0) as u64,
+        energy_kj: energy_kj.max(0) as u64,
+        pedal_turns: pedal_turns.max(0) as u64,
     })
+}
+
+/// The rides whose turns of the pedals are not counted yet and whose
+/// seconds the server still reads (kept as they came, or sealed with a
+/// copy still waiting for Strava): their samples, compressed.
+pub fn uncounted_turns(conn: &Connection, limit: i64) -> Result<Vec<(i64, Vec<u8>)>> {
+    let mut query = conn.prepare(
+        "SELECT a.id, CASE WHEN s.format = ?1 THEN s.data ELSE c.data END \
+         FROM activities a \
+         JOIN activity_samples s ON s.activity_id = a.id \
+         LEFT JOIN clear_samples c ON c.activity_id = a.id \
+         WHERE a.pedal_turns IS NULL AND (s.format = ?1 OR c.data IS NOT NULL) \
+         ORDER BY a.id LIMIT ?2",
+    )?;
+    let rows = query.query_map(params![SAMPLES_ZLIB_JSON, limit], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps the turns of the pedals counted in a ride; `None` for one whose
+/// seconds do not read: what its mean cadence says, and not read again.
+pub fn set_pedal_turns(conn: &Connection, id: i64, turns: Option<u32>) -> Result<()> {
+    conn.execute(
+        "UPDATE activities \
+         SET pedal_turns = IFNULL(?2, IFNULL(avg_cadence_rpm, 0) * moving_s / 60) WHERE id = ?1",
+        params![id, turns],
+    )?;
+    Ok(())
 }
 
 /// What a rider is told of, the latest first: of active riders only.
@@ -2200,9 +2247,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s, bests, souvenirs) \
+         room, best_s, bests, souvenirs, pedal_turns) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -2238,6 +2285,7 @@ pub fn keep_activity(
                     )
                 })
                 .transpose()?,
+            totals.pedal_turns,
         ],
     )?;
     let id = tx.last_insert_rowid();

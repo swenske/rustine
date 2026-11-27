@@ -1343,5 +1343,17 @@ other = "heures en selle"
 one = "plus d'un jour entier"
 other = "plus de {n} jours entiers"
 
+[together.kcal]
+one = "kilocalorie brûlée"
+other = "kilocalories brûlées"
+
+[together.croissants]
+one = "de quoi s'offrir un croissant"
+other = "de quoi s'offrir {count} croissants"
+
+[together.turns]
+one = "coup de pédale"
+other = "coups de pédale"
+
 [js.admin.scope]
 feedback = "retours des joueurs"

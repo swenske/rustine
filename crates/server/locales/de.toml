@@ -1337,5 +1337,17 @@ other = "Stunden im Sattel"
 one = "mehr als ein ganzer Tag"
 other = "mehr als {n} ganze Tage"
 
+[together.kcal]
+one = "verbrannte Kilokalorie"
+other = "verbrannte Kilokalorien"
+
+[together.croissants]
+one = "genug für ein Croissant"
+other = "genug für {count} Croissants"
+
+[together.turns]
+one = "Pedalumdrehung"
+other = "Pedalumdrehungen"
+
 [js.admin.scope]
 feedback = "Rückmeldungen der Spieler"

@@ -154,6 +154,8 @@ pub struct Totals {
     pub avg_cadence_rpm: Option<u8>,
     /// The work put in the pedals.
     pub energy_kj: u32,
+    /// The turns of the pedals, from the cadence of each second.
+    pub pedal_turns: u32,
 }
 
 impl Samples {
@@ -265,6 +267,7 @@ impl Samples {
             max_heart_bpm: beats.iter().copied().max(),
             avg_cadence_rpm: mean(turning.iter().sum::<u64>(), turning.len()).map(|rpm| rpm as u8),
             energy_kj: (work_j as f64 / 1000.0).round() as u32,
+            pedal_turns: (turning.iter().sum::<u64>() as f64 / 60.0).round() as u32,
         }
     }
 
@@ -767,6 +770,8 @@ mod tests {
         );
         assert_eq!(totals.avg_cadence_rpm, Some(90));
         assert_eq!(totals.energy_kj, 24);
+        // A hundred seconds at 90 turns a minute.
+        assert_eq!(totals.pedal_turns, 150);
         // The velodrome, without a strap: what is not measured is not zero.
         let bare = Samples {
             heart_bpm: Vec::new(),

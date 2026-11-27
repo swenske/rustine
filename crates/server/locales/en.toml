@@ -1337,5 +1337,17 @@ other = "hours in the saddle"
 one = "more than a whole day"
 other = "more than {n} whole days"
 
+[together.kcal]
+one = "kilocalorie burned"
+other = "kilocalories burned"
+
+[together.croissants]
+one = "enough to earn a croissant"
+other = "enough to earn {count} croissants"
+
+[together.turns]
+one = "pedal stroke"
+other = "pedal strokes"
+
 [js.admin.scope]
 feedback = "players' reports"

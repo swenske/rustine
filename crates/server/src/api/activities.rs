@@ -334,6 +334,35 @@ pub fn measure_old_rides(state: &AppState) -> anyhow::Result<usize> {
     Ok(measured)
 }
 
+/// Rides kept before the server counted the turns of the pedals
+/// (`Totals::pedal_turns`, for what all the members rode) get theirs, a
+/// few at a time, where the server still reads their seconds; the others,
+/// sealed since, are told by their mean cadence (`db::stats`). Says how
+/// many.
+pub fn count_old_turns(state: &AppState) -> anyhow::Result<usize> {
+    const AT_ONCE: i64 = 100;
+    let mut counted = 0;
+    loop {
+        let waiting = db::uncounted_turns(&state.db(), AT_ONCE)?;
+        if waiting.is_empty() {
+            break;
+        }
+        for (id, data) in waiting {
+            // Samples that do not read are not read again.
+            let turns = expand(db::SAMPLES_ZLIB_JSON, &data)
+                .map(|samples| samples.totals().pedal_turns)
+                .inspect_err(|e| tracing::warn!(id, "a ride's samples do not read: {e:#}"))
+                .ok();
+            db::set_pedal_turns(&state.db(), id, turns)?;
+            counted += 1;
+        }
+    }
+    if counted > 0 {
+        tracing::info!(counted, "the turns of the pedals of older rides counted");
+    }
+    Ok(counted)
+}
+
 /// Who lost a first place to `rider`: whoever held one (over 90 days,
 /// since the beginning) that `rider` holds now; each once.
 fn firsts_taken(before: [Option<i64>; 2], after: [Option<i64>; 2], rider: i64) -> Vec<i64> {

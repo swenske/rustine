@@ -169,6 +169,18 @@ pub struct ServerStats {
     pub climb_m: f64,
     /// The time they spent moving, seconds.
     pub moving_s: u64,
+    /// The work they did at the pedals, kilojoules: about as many
+    /// kilocalories burned (a quarter of what a body burns reaches the
+    /// pedals, and a kilocalorie is 4.184 kJ). Nothing from a server
+    /// before 0.81.
+    #[serde(default)]
+    pub energy_kj: u64,
+    /// The turns of the pedals: counted from the cadence of each second
+    /// of a ride; for a ride kept before the server counted them and
+    /// whose seconds it can read no more (sealed), its mean cadence over
+    /// the time it moved, a little over.
+    #[serde(default)]
+    pub pedal_turns: u64,
 }
 
 /// How a server takes new players.

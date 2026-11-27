@@ -78,6 +78,10 @@ fn run(state: &AppState, backups: &Path, now: i64) -> Result<()> {
     if let Err(e) = crate::api::measure_old_rides(state) {
         tracing::error!("what older rides say not worked out: {e:#}");
     }
+    // The turns of the pedals of rides kept before they were counted.
+    if let Err(e) = crate::api::count_old_turns(state) {
+        tracing::error!("the turns of the pedals of older rides not counted: {e:#}");
+    }
     // What riders reached since (bravos, boards, proposals, fitness).
     match crate::achievements::update_all(&state.db(), now) {
         Ok(0) => {}
