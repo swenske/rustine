@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.83.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.82.0...v0.83.0) (2026-11-27)
+
+### Features
+
+* "Virtual gears" to choose Zwift's or the bike's, Quit before an account, Training to "Ta forme" ([c2ad62a](https://gitlab.sw-servers.net/swenske/rustine/commit/c2ad62afbe1e415930fd4c97ec180fbac3e0a7ef))
+
 ## [0.82.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.81.1...v0.82.0) (2026-11-27)
 
 ### Features
