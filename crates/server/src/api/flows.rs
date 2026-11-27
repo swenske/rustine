@@ -1579,3 +1579,101 @@ async fn a_long_ride_fits_where_nothing_else_that_large_does() {
         .await;
     assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
 }
+
+#[tokio::test]
+async fn administrators_see_when_an_account_was_last_used_and_with_which_game() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    server.approved(&admin, "tom").await;
+    let before = crate::db::now();
+    let of = |users: &[AdminUser], name: &str| {
+        let user = users.iter().find(|u| u.username == name).unwrap();
+        (user.seen_at, user.game.clone())
+    };
+
+    // Tom never signed in; Léa did, with a game that says no version.
+    let users = server.users(&admin, "").await;
+    assert_eq!(of(&users, "tom"), (None, None));
+    let (seen, game) = of(&users, "lea");
+    assert!(seen.is_some_and(|at| at >= before - 5) && game.is_none());
+
+    // A game says its version with all it asks: the last one is kept.
+    let bearer = format!("Bearer {}", lea.token);
+    let asks = async |agent: &str| {
+        let headers = [("authorization", bearer.as_str()), ("user-agent", agent)];
+        let answer = server.request("GET", "/api/v1/me", &headers, None).await;
+        assert_eq!(answer.status, StatusCode::OK, "{agent}");
+    };
+    asks("Rustine/0.81.0").await;
+    let users = server.users(&admin, "").await;
+    assert_eq!(of(&users, "lea").1.as_deref(), Some("0.81.0"));
+    // What is no version of the game is not kept: the last one stays.
+    for agent in [
+        "Mozilla/5.0 (X11; Linux x86_64)",
+        "ureq/3.5.2",
+        "Rustine/<script>alert(1)</script>",
+        "Rustine/1.2",
+        "rustine/9.9.9",
+        "Rustine/",
+    ] {
+        asks(agent).await;
+    }
+    let users = server.users(&admin, "").await;
+    assert_eq!(of(&users, "lea").1.as_deref(), Some("0.81.0"));
+    asks("Rustine/0.82.1-dev (linux)").await;
+    let users = server.users(&admin, "").await;
+    assert_eq!(of(&users, "lea").1.as_deref(), Some("0.82.1"));
+
+    // An older game says its version when it signs in, nowhere else.
+    let body = json!({ "username": "tom", "password": PASSWORD, "client": "0.80.0" });
+    let (status, _) = server.call("POST", "/sign-in", None, Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    let users = server.users(&admin, "").await;
+    let (seen, game) = of(&users, "tom");
+    assert!(seen.is_some_and(|at| at >= before));
+    assert_eq!(game.as_deref(), Some("0.80.0"));
+
+    // The website is no game: its session is a use, whatever it says it is.
+    let login = json!({ "username": "seb", "password": PASSWORD });
+    let answer = server
+        .request(
+            "POST",
+            "/api/v1/web/login",
+            &[("origin", SITE)],
+            Some(login),
+        )
+        .await;
+    let cookie = answer
+        .header("set-cookie")
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let headers = [("cookie", cookie.as_str()), ("user-agent", "Rustine/9.9.9")];
+    let answer = server.request("GET", "/api/v1/me", &headers, None).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let users = server.users(&admin, "").await;
+    let (seen, game) = of(&users, "seb");
+    assert!(seen.is_some() && game.is_none(), "{game:?}");
+
+    // Noted every few minutes, not at every request.
+    let conn = server.state.db();
+    let id = users.iter().find(|u| u.username == "lea").unwrap().id;
+    let at = |conn: &rusqlite::Connection| -> i64 {
+        conn.query_row("SELECT seen_at FROM users WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    let start = at(&conn);
+    crate::db::seen(&conn, id, Some("0.82.1"), start + 60).unwrap();
+    assert_eq!(at(&conn), start);
+    crate::db::seen(&conn, id, None, start + 599).unwrap();
+    assert_eq!(at(&conn), start);
+    crate::db::seen(&conn, id, None, start + 600).unwrap();
+    assert_eq!(at(&conn), start + 600);
+    // But at once with another version of the game.
+    crate::db::seen(&conn, id, Some("0.83.0"), start + 601).unwrap();
+    assert_eq!(at(&conn), start + 601);
+}

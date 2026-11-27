@@ -220,6 +220,8 @@ impl AppState {
         let enrol = {
             let conn = self.db();
             db::create_session(&conn, &auth::token_hash(&token), user.id, device)?;
+            // Signing in is using the account.
+            db::seen(&conn, user.id, None, now)?;
             let has_factor = db::has_second_factor(&conn, user.id)?;
             let prompted = db::mfa_prompted_at(&conn, user.id)?;
             self.mfa().prompt(has_factor, prompted, now)

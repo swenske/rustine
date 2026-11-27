@@ -73,12 +73,37 @@ fn session(parts: &Parts, state: &AppState) -> Result<Auth, ApiError> {
         }
     };
     let token_hash = auth::token_hash(&token);
-    let user = db::session_user(&state.db(), &token_hash)?.ok_or_else(ApiError::not_logged_in)?;
+    let conn = state.db();
+    let user = db::session_user(&conn, &token_hash)?.ok_or_else(ApiError::not_logged_in)?;
+    // For the administrators: when the account was last used, and by
+    // which version of the game.
+    let game = if by_cookie {
+        None
+    } else {
+        game_version(&parts.headers)
+    };
+    db::seen(&conn, user.id, game.as_deref(), db::now())?;
+    drop(conn);
     Ok(Auth {
         user,
         token_hash,
         by_cookie,
     })
+}
+
+/// The version of the game a request comes from, as its `User-Agent`
+/// says (`Rustine/0.81.0`): none from a browser, nor from a game before
+/// 0.81, which did not say.
+pub fn game_version(headers: &HeaderMap) -> Option<String> {
+    let agent = headers.get(header::USER_AGENT)?.to_str().ok()?;
+    let said = agent.strip_prefix("Rustine/")?.split(' ').next()?;
+    version_said(said)
+}
+
+/// A version as a game says it, read and written again: nothing of what
+/// came from outside is kept as it came.
+pub fn version_said(said: &str) -> Option<String> {
+    rustine_net::version::Version::parse(said).map(|version| version.to_string())
 }
 
 /// The language a request asks for (`Accept-Language`), among ours: the

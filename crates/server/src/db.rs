@@ -673,6 +673,13 @@ const MIGRATIONS: &[&str] = &[
         finished_at INTEGER NOT NULL
     );
 ",
+    // When an account was last used, by its game or on the website, and
+    // the version of the game that last used it: for its administrators
+    // (`AdminUser::seen_at`, `game`).
+    r"
+    ALTER TABLE users ADD COLUMN seen_at INTEGER;
+    ALTER TABLE users ADD COLUMN game_version TEXT;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3095,7 +3102,7 @@ pub fn export_of(conn: &Connection, activity_id: i64) -> Result<Option<Export>> 
 const ADMIN_COLUMNS: &str = "id, username, display_name, email, state, is_admin, created_at, \
      signup_message, first_name, last_name, (SELECT at FROM avatars WHERE user_id = users.id), \
      EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = users.id AND confirmed_at IS NOT NULL) \
-     OR EXISTS (SELECT 1 FROM mfa_passkeys WHERE user_id = users.id)";
+     OR EXISTS (SELECT 1 FROM mfa_passkeys WHERE user_id = users.id), seen_at, game_version";
 
 fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
     Ok(AdminUser {
@@ -3111,7 +3118,26 @@ fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
         last_name: row.get(9)?,
         avatar: row.get(10)?,
         mfa: row.get(11)?,
+        seen_at: row.get(12)?,
+        game: row.get(13)?,
     })
+}
+
+/// An account was used again longer than this after it was last noted to
+/// be: noted again (not at every request).
+const SEEN_EVERY_S: i64 = 600;
+
+/// Notes that an account is used `now`, and by which version of the game
+/// when a game says its own (`game`): at most every few minutes, or when
+/// the version changes.
+pub fn seen(conn: &Connection, user_id: i64, game: Option<&str>, now: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE users SET seen_at = ?2, game_version = IFNULL(?3, game_version)
+         WHERE id = ?1 AND (seen_at IS NULL OR seen_at <= ?2 - ?4
+             OR (?3 IS NOT NULL AND game_version IS NOT ?3))",
+        params![user_id, now, game, SEEN_EVERY_S],
+    )?;
+    Ok(())
 }
 
 /// Accounts as administrators see them: those in `state`, or all of them,

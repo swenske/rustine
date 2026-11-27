@@ -679,15 +679,28 @@ function person(user) {
   const title = element("p", "who");
   title.append(element("strong", null, user.display_name), ` (${user.username})`);
   if (user.is_admin) title.append(t("admin.administrator"));
+  // A second factor: a small label.
+  if (user.mfa) {
+    const label = element("span", "tag", t("admin.mfa_on"));
+    label.title = t("admin.mfa_title");
+    title.append(" ", label);
+  }
   item.append(title);
   // Their names, which only they and the administrators read.
   const names = [user.first_name, user.last_name].filter(Boolean).join(" ");
   if (names) item.append(element("p", "meta", names));
   const details = [user.email || t("admin.no_email"), t("admin.asked_on", { date: when(user.created_at) })];
-  if (user.mfa) details.push(t("admin.mfa_on"));
-  item.append(element("p", "meta", details.join(" · ")));
+  item.append(element("p", "meta facts", details.join(" · ")));
   if (user.message) item.append(element("p", "message", user.message));
   return item;
+}
+
+// When an account was last used, by its game or on this site, and the
+// version of the game it last played with, once a game said.
+function lastSeen(user) {
+  const parts = [user.seen_at ? t("admin.seen", { date: moment(user.seen_at) }) : t("admin.never_seen")];
+  if (user.game) parts.push(t("admin.game", { version: user.game }));
+  return element("p", "meta", parts.join(" · "));
 }
 
 function buttons(...nodes) {
@@ -726,7 +739,8 @@ async function lists() {
   accounts.replaceChildren();
   for (const user of users.filter((u) => u.state !== "pending")) {
     const item = person(user);
-    item.querySelector(".meta").append(` · ${named("admin.state.", user.state)}`);
+    item.querySelector(".facts").append(` · ${named("admin.state.", user.state)}`);
+    item.append(lastSeen(user));
     const row = [];
     if (user.state === "active") {
       row.push(action(t("admin.disable"), "button quiet", user, "POST", "/disable", t("admin.confirm_disable", { name: user.username })));

@@ -538,6 +538,20 @@ form.pane,
   opacity: 0.6;
 }
 
+/* A small label beside a name: what an account has (a second factor). */
+.tag {
+  display: inline-block;
+  padding: 0 7px;
+  background: rgb(42 157 143 / 16%);
+  border-radius: 999px;
+  color: #1c6f66;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.6;
+  vertical-align: 1px;
+}
+
 .people details {
   margin: 0 0 6px;
 }

@@ -161,6 +161,9 @@ pub fn is_unencrypted(server: &str) -> bool {
     normalize_server(server).starts_with("http://")
 }
 
+/// What the game says it is to a server: its name and its version.
+pub const USER_AGENT: &str = concat!("Rustine/", env!("CARGO_PKG_VERSION"));
+
 pub struct Client {
     base: String,
     agent: ureq::Agent,
@@ -181,6 +184,9 @@ impl Client {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(timeout))
+            // Which game asks: a server's administrators see the version
+            // each account last played with.
+            .user_agent(USER_AGENT)
             .build()
             .into();
         Self {

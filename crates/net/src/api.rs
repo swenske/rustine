@@ -332,6 +332,15 @@ pub struct AdminUser {
     /// Whether the account has a second factor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mfa: bool,
+    /// When the account was last used, by its game or on the website
+    /// (Unix time, to a few minutes): none for one not used since a server
+    /// keeps that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_at: Option<i64>,
+    /// The version of the game that last used it (`0.81.0`), once a game
+    /// that says its version did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
 }
 
 /// Creates the administrator account on a fresh server.

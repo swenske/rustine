@@ -25,7 +25,9 @@ use serde::Deserialize;
 use crate::auth::{self, Checked, Secret};
 use crate::db::{self, Credentials, NewUser, User};
 use crate::error::{ApiError, ApiResult};
-use crate::extract::{ClientIp, Enrolling, Language, asked_language, cookie, same_origin};
+use crate::extract::{
+    ClientIp, Enrolling, Language, asked_language, cookie, same_origin, version_said,
+};
 use crate::i18n::Lang;
 use crate::mfa;
 use crate::security::{self, Happened};
@@ -686,6 +688,10 @@ pub async fn sign_in(
     Ok(Json(match step {
         Step::Session { user, device } => {
             speaks(&state, &user, lang)?;
+            // The version a game says when it signs in, which those
+            // before 0.81 say nowhere else.
+            let game = req.client.as_deref().and_then(version_said);
+            db::seen(&state.db(), user.id, game.as_deref(), db::now())?;
             SignedIn::Session(Box::new(state.new_session(&user, device)?))
         }
         Step::Challenge(challenge) => SignedIn::SecondFactor(challenge),
