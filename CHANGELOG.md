@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.82.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.81.1...v0.82.0) (2026-11-27)
+
+### Features
+
+* FE-C trainers over Bluetooth and exercise bikes that take levels ([5f16d35](https://gitlab.sw-servers.net/swenske/rustine/commit/5f16d351fee79dd52ea2c0739dd4601aee85fe01))
+* Strava's athlete capacity, admin labels, new routes in the weekly mail ([11ea530](https://gitlab.sw-servers.net/swenske/rustine/commit/11ea530ce069d3f9ee5a15d54c5245efdec09cb6))
+* the game tells what a device can do the first time, and offers a report ([c2f5f20](https://gitlab.sw-servers.net/swenske/rustine/commit/c2f5f20df6b0387d436cddb171386b7f3545523b))
+* the HUD page shows the screen in its own shape, 21:9 included ([623bdcc](https://gitlab.sw-servers.net/swenske/rustine/commit/623bdcc5fcdb287f928ff98a338d193744248ba0))
+* the new devices are on trial, ticked in the trainer settings ([4f8dcfe](https://gitlab.sw-servers.net/swenske/rustine/commit/4f8dcfefe8febaaa6f7f7a9a138da891da6f94ae))
+
+### Bug Fixes
+
+* the menus scroll without a grey bar beside them ([11731cf](https://gitlab.sw-servers.net/swenske/rustine/commit/11731cf8968ea416dd5df8e53cf7d413ebf31ad9))
+
 ## [0.81.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.81.0...v0.81.1) (2026-11-27)
 
 ### Bug Fixes
