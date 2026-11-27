@@ -1,3 +1,11 @@
-⚙️ Sous Windows, Paramètres › Vidéo propose un « Moteur de rendu » : Direct3D 12 à la place de Vulkan, souvent plus fluide sur la carte graphique intégrée d'un portable. Le jeu redémarre pour l'appliquer, et revient à Vulkan de lui-même si Direct3D 12 ne démarre pas.
-⚙️ Avec plusieurs écrans, Paramètres › Vidéo propose un « Écran » : le jeu y passe tout de suite et s'y rouvre la fois suivante.
-⚙️ Sur un écran en mode HDR, avec Direct3D 12, Paramètres › Vidéo propose une case « HDR » : des lumières plus vives et des couleurs moins ternes, tout de suite, sans redémarrer. Si l'image paraît terne, l'application « Windows HDR Calibration » règle l'écran.
+👥 Sur l'accueil du jeu, tu vois qui de ceux que tu suis est en train de rouler : sur quel parcours, à quelle vitesse et à quel kilomètre. « Rejoindre » te dépose à côté d'eux : tu es porté à leur vitesse pendant 15 secondes, avec un compte à rebours, le temps de te lancer.
+🚴 Une voiture qui te double met son clignotant : à gauche pour déboîter, à droite pour se rabattre.
+🚴 Au premier lancement, une courte visite te fait passer par l'essentiel (tes appareils, le home-trainer, Strava, l'image) et finit au vestiaire.
+⚙️ Paramètres › Home-trainer : dis si tu roules avec des manettes Zwift et un capteur cardio. En roulant, un signe remplace le message « manettes non connectées » : une pastille verte avec le nombre d'appareils connectés, ou un triangle jaune s'il manque quelque chose.
+⚙️ Dans Paramètres › HUD, deux éléments ne se chevauchent plus : celui que tu poses se range à côté. Dans la liste des cyclistes, ta ligne porte ton drapeau et ton nom.
+⚙️ Le menu « Caméra et émojis » se clique à la souris. Les infos techniques (Paramètres › Vidéo) disent aussi ce que fait le Bluetooth.
+📊 La page de mise à jour du jeu liste les nouveautés une à une, comme ce mail.
+👥 Sur le site, une page « Mon profil » : ta carte, tes sorties, tes amis et tes hauts faits. Dans Mon compte, « Services connectés » relie Strava et te laisse proposer un autre service.
+📊 Sur le site, un guide du jeu avec des captures : l'écran en roulant, le home-trainer, l'entraînement, les réglages, les hauts faits. L'accueil du site compte aussi les kilocalories brûlées et les coups de pédale de tous les membres.
+⚙️ Administration : les images de la page d'accueil se choisissent et se recadrent depuis le site, les comptes montrent leur dernière connexion et la version du jeu, les retours des joueurs se replient.
+🔧 Corrigé : le lien « Administration » a quitté la barre du jeu ; toutes les pages du site commencent à la même hauteur ; ce mail écrit chaque version en gras.

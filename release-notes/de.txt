@@ -1,3 +1,3 @@
-Unter Windows eine neue Einstellung unter Einstellungen › Video: mit Direct3D 12 statt Vulkan zeichnen, auf der eingebauten Grafikkarte eines Laptops oft flüssiger.
-Mit mehreren Bildschirmen wählst du den, auf dem sich das Spiel öffnet (Einstellungen › Video).
-Auf einem HDR-Bildschirm, mit Direct3D 12: ein Kästchen „HDR“ unter Einstellungen › Video, für hellere Lichter.
+Auf der Startseite: deine Freunde, die gerade fahren. „Mitfahren“ setzt dich neben sie, 15 Sekunden lang in ihrem Tempo getragen. Beim ersten Start ein kurzer Rundgang durch die wichtigen Einstellungen.
+Beim Fahren: Ein Zeichen zeigt deine verbundenen Geräte (die Controller-Meldung ist weg), überholende Autos blinken, und das Menü „Kamera und Emojis“ lässt sich anklicken. In den HUD-Einstellungen überdecken sich Elemente nicht mehr.
+Auf der Website: eine Anleitung zum Spiel, eine Seite „Mein Profil“ (deine Fahrten, deine Freunde, deine Erfolge) und Strava unter Mein Konto.

@@ -1,3 +1,3 @@
-On Windows, a new setting in Settings › Video: draw with Direct3D 12 rather than Vulkan, often smoother on a laptop's built-in graphics card.
-With several screens, you choose the one the game opens on (Settings › Video).
-On an HDR screen, with Direct3D 12: an "HDR" box in Settings › Video, for brighter lights.
+On the home page, your friends riding right now: "Join" drops you beside them, carried at their speed for 15 seconds. At the first start, a short tour of the settings that matter.
+While riding: a sign shows your connected devices (no more controllers message), cars that overtake you indicate, and the "Camera and emojis" menu takes clicks. In the HUD settings, elements no longer overlap.
+On the website: a guide to the game, a "My profile" page (your rides, your friends, your achievements) and Strava in My account.

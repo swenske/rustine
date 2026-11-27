@@ -558,14 +558,53 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   website's hills (`assets/mail-logo.png`, `mail-sky.png` above it and
   `mail-hills.png` under it, made by `scripts/make-icons.sh`:
   pictures above and under, never behind, which many mail readers do not
-  show, Outlook on the web among them), what people typed escaped; each
-  has its own `Message-ID`. Web pages put what people typed in the page
+  show, Outlook on the web among them), what people typed escaped, a
+  version's name in bold in the HTML of the mail that tells what is new;
+  each has its own `Message-ID`. Web pages put what people typed in the page
   as text (`textContent`), never as HTML. The account's page and the
   administrators' (`/compte`, `/admin`) show one section at a time, from
   a menu beside it (a row of tabs on a phone; `site.js`' `sections`), the
   one the address names (a mail links to `/admin#feedback`); the way
   around the site shows an administrator logged in their page, which the
-  server renders (`{{admin_hidden}}`).
+  server renders (`{{admin_hidden}}`). A member logged in finds their
+  profile in the way around the site and no longer how to ask for an
+  account (`{{member_hidden}}`, `{{guest_hidden}}`, as the server renders
+  them; `site.js`' `navMember` follows every `GET /me`). `/profil`
+  (`profil.js`) is what a member finds of themselves: their card, their
+  rides as the server keeps them (never their seconds; a `.fit` only
+  where they are not sealed), who they follow and who follows them, and
+  what they achieved, worded by the page in the game's own words
+  (`[js.achievement]` of the server's catalogues, copied from
+  `crates/game/locales`' `[achievements]`: a test fails on an achievement
+  without its words or its badge there; the catalogue itself from
+  `GET /achievements`, `rustine_net::achievements::listed`). `/guide`
+  (`guide.html`) is the game's manual, for players: its pictures are the
+  game's own screens in the three languages (`img/guide/<lang>/`, made by
+  `scripts/make-guide-shots.sh` from a debug build: again after a change
+  to a screen it shows), its list of what there is to achieve written by
+  the server from the same catalogue and words (`i18n.rs`'
+  `achievements`), and a text of a page holds no markup but a link (a
+  key's name is the page's to dress). `/sitemap.xml` lists the pages that
+  do not say `noindex`, in the three languages with their alternates, on
+  a server that knows its address; a page for members or administrators
+  says `noindex`. The administrators see when an account was last used
+  (`users.seen_at`, noted at sign-in and with a session, every ten
+  minutes at most) and the version of the game it last played with
+  (`users.game_version`: the game's `User-Agent`, `Rustine/<version>`;
+  never a browser's).
+  `home.rs` is the home page's pictures (`rustine_net::home`): the game's
+  own two until an administrator gives others on the admin page, which
+  frames each in the page's shape (`web/crop.js`: a canvas, dragged and
+  zoomed, no library); a WebP or a JPEG of exactly 1240 × 698, and the
+  same twice as large, read without being decoded and kept with nothing
+  but the picture in it (`picture.rs`), in the data directory (`home/`),
+  served with the website's own (`/img/shots/`). They are one lot: the
+  page shows two of them drawn at random, never the same, one at its
+  opening and one at its close (one alone at its opening, the game's own
+  at its close), and where there are more its script changes one, then
+  the other half a turn later, never both at once, each fading into a
+  picture neither shows (`index.js`), not for a reader who asks for less
+  motion.
   `api/keys.rs` is the administrators' API keys (`rustine_net::keys`,
   `docs/security.md`, "API keys"): made on the admin page for a tool,
   shown once, kept hashed, each for one kind of thing (`Scope::Feedback`:
@@ -576,7 +615,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   something wrong they saw on a route (from the photo mode: what they
   wrote, which it needs, where it was, `Place`, and its picture, a JPEG
   sent apart once by its sender, `report_pictures`, checked by its first
-  bytes), kept with the end of the game's log when it came with it; each
+  bytes), kept with the end of the game's log when it came with it (what
+  a page of the website sends says `web` where a game says its version,
+  and nothing of a system); each
   mailed to the administrators, who alone read them, on the admin page,
   and say where each stands with a word to its sender (`ReportStatus`,
   `/answer`: the sender mailed); a player reads theirs again, with their
@@ -632,7 +673,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   followed at least half the road's grade all along it (the samples'
   `grade_pct`, `MIN_GRADE_PCT`; a ride of a game before 0.50 does not
   say, and its laps count), which the server works out from the samples (`Samples::best_lap_s`, the route's
-  length said by the game; a game before 0.49 said none: its rides go
+  length said by the game, and where along it the ride began when not on
+  its line, `NewActivity::route_from_m`: a lap is from the line to the
+  line; a game before 0.49 said none: its rides go
   on the board of the route shared under their route's name, as long as
   its file says it is, when they come, when it is shared and every hour,
   `place_old_rides`), goes on that route's board with their name,
@@ -658,7 +701,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`FeedRide`: never its seconds, its file nor where it went) and may
   give it a bravo, whose ride it is sees who did; a rider not active,
   oneself or unknown is a 404 alike. Members find each other by name
-  (`/social/riders`), as riding together shows their names already.
+  (`/social/riders`), as riding together shows their names already. A
+  follower is told who of those they follow rides now (`/social/riding`,
+  `RidingNow`, on a server that says `riding_now`: the room of their
+  route, how far along, how fast, as `presence.rs` has them; nothing
+  kept, and nothing of anyone who did not say yes), to go and ride beside
+  them.
   A rider is told (`notices`, `/social/notices`) of who asks to follow
   them, who said yes, who gave a bravo, who took their first place on a
   route's board (over 90 days or since the beginning: `firsts_lost`, a
@@ -679,7 +727,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   up what all the members rode, for the game's home page; the website's
   shows the same sums to everyone (`web.rs`' `together`: kilometres,
   metres climbed, hours, no names; how many members waits until they are
-  more).
+  more). Both also add up the work at the pedals (as many kilocalories)
+  and the turns of the pedals, on a trainer only
+  (`activities.pedal_turns`, counted from a ride's cadence; an older ride
+  sealed since is told by its mean cadence over the time it moved).
   `training.rs` and `api/training.rs` keep the training plan a rider
   follows (`rustine_net::training`, `plan_enrolments`, `plans_finished`;
   for them alone): its next item done by a session the server judged,
@@ -743,7 +794,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   other.
   `strava.rs` and `api/connections.rs` send rides on to Strava
   (`rustine_net::connections`, `docs/strava.md`), with the application a
-  server's administrator registered. A linking starts in the game and
+  server's administrator registered. A linking starts in the game, or
+  from the account's page, "Services connectés" (`compte.js`, which opens
+  only Strava's own address, as the game does; a member also proposes
+  another service to the administrators there, a comment), and
   ends on the website's `/strava` page, which names the account and
   links nothing before a click: what Strava sends back does not say who
   started. Strava's tokens stay in the database: never in an answer,
@@ -790,7 +844,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   on a large town took minutes; a panic on the way is a failure it
   says, never a loading screen that waits for ever.
   `reports.rs` keeps the problems the game met (a panic, from the log's
-  hook; a route file that would not be read) as files of the data
+  hook, but what BlueZ's client panics about as the game closes and its
+  runtime stops, `logfile::let_go`: logged and no more; a route file
+  that would not be read) as files of the data
   directory, the same one counted once, until the player says whether
   the administrators are to hear of them: `menus/feedback.rs` offers
   each on an account's pages (on a server that says `feedback`), what
@@ -913,22 +969,31 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   session-done` its pages.
   `hud_layout.rs` is the HUD as the player makes it on the settings'
   HUD page (`config::hud`; `menus/settings.rs`' `HudChange`, crates/
-  godot's `screens/hud_settings.rs`): seven elements (the power and the
+  godot's `screens/hud_settings.rs`): eight elements (the power and the
   figures chosen, the time in each zone of power, who rides here, the
   map, the profile, the last minutes' power and heart, the reminder of
-  the icons' menu), each shown or not, in one of the three first
+  the icons' menu, the sign of the devices), each shown or not, in one of the three first
   drafts' looks (A, a band at the top, the game's own; B, the cockpit;
   C, the dial) and a size, anywhere on a screen of 1920 × 1080 of its
   own units; moved, an element sticks to the screen's edges and middle
   and to the others' (`Layout::snap`: dragged on a picture of the screen
   a ride made up fills, `hud_sample.rs`, or pushed by the Ride's pad
   from one to the next, `Layout::pushed`), and what changes its size
-  keeps it to its side; on another shape of screen, what stood by a
+  keeps it to its side; none is ever put on another: dragged or pushed
+  onto one, it goes beside it, the nearest place that is free
+  (`Layout::clear_of`); grown, it pushes those it would cover to theirs;
+  shown again where another came to stand, it finds its place; where the
+  screen has no room, nothing changes and the page says so
+  (`Layout::change`'s answer, `HudPage::no_room`; a layout of an older
+  game that overlaps is left to the player, and gets the devices' sign
+  where it has room, `Layout::settled`); on another shape of screen, what stood by a
   side or the middle keeps to it (`frame_on`). Four layouts ready made
   (`Preset`), A the first a game has; a file of an older game has A's,
   one of a newer game what this one knows of it. What the HUD shows
   besides `Hud` is `hud::More`: the figures chosen, the time in each
-  zone, the riders around (`hud::ladder`, `hud::ruler`), the last
+  zone, the riders around (`hud::ladder`, `hud::ruler`; the rider's own
+  row bears their name and flag as the others see them, `hud::Me`, "Toi"
+  without an account), the last
   minutes and the road ahead (`hud_road.rs`: the grades, the next
   kilometres, the hairpins, the climb's top, water and cafés, worked out
   once for a route), from what a ride adds up as it goes (`tally.rs`:
@@ -941,7 +1006,45 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `Layout::camera`), then the signs to send (`rustine_net::ride::Emote`,
   shown rising from the rider and, to those riding together, over their
   name, `presence::EMOTE_SHOWN_S`); B closes it before it asks whether
-  the ride is to end. `--preview hud` shows the page.
+  the ride is to end; the mouse works it too, a click on its reminder
+  opens it and a click on an item takes it (`IconMenu::point`,
+  crates/godot's `hud_menu::Click`). The sign of the devices
+  (`devices::Standing`, `Hud::devices`): how many are connected, on a
+  green badge, or a yellow triangle while something the rider rides with
+  is missing (the trainer, and as `config::Trainer` says, Zwift's
+  controllers and a heart rate monitor; a monitor that says nothing):
+  no words in the middle of a ride for it, what is missing said to the
+  mouse that stops on it. `--preview hud` shows the page.
+  `join.rs` is going to ride beside someone followed who rides now: the
+  home page lists them (`People::riding`, asked for every ten seconds
+  while it is up, on a server that says `riding_now`: where, how far
+  along, how fast; `join::place_of` finds their road among this
+  computer's by its room), and "Rejoindre" starts a ride on the track or
+  on that route from where they were (`Join::start_km`), without a
+  warm-up; once riding together has them there (`Presence::where_is`),
+  the rider is carried beside them at their speed for `ASSIST_S`,
+  whatever the legs do (`RideSession::carried`), a count in the middle of
+  the screen (`Hud::join`), then rides on their own; who never comes is
+  not waited for. The ride's clock starts when that help ends
+  (`RideSession::begin_again`), and nothing before it is kept; it says
+  where along the route it began (`RideSession::began_m`,
+  `NewActivity::route_from_m`), and its laps and climbs are timed from
+  the line as any ride's, what it rode before first coming to the line
+  left out (`Samples::best_lap_s_from`, the game's `laps_ridden`): the
+  route ridden whole after that goes on its board (the owner's choice of
+  2026-11-27). `--preview
+  join` does it without a hand: it takes two games logged in as two
+  riders, one following the other, as looking at riding together does.
+  `menus/welcome.rs` is a first start's way round what matters
+  (`Screen::Welcome`, crates/godot's `screens/welcome.rs`), once an
+  account is logged in and the vault has asked what it had to: what the
+  rider rides with, what the trainer does, Strava where the server links
+  it, the light mode and the whole screen, then the Vestiaire; each step
+  the same ticks as the settings' own pages, followed at once; left for
+  good with a word. Only a first start asks for it (`Config::welcome`,
+  set by `Config::first_start`, never by a file of an older game), and a
+  page looked at with `--preview` never (`--preview welcome`,
+  `welcome-trainer`, `-strava`, `-picture`, `-locker` show its steps).
   `warm_up.rs` is a few laps of the velodrome before a route
   (`config::WarmUp`, off at first, four laps): the route gets ready
   behind (out of the scene, a quarter of each frame), then the ride goes
@@ -1142,7 +1245,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   own: Windows takes milliseconds to answer, which made one frame a
   second several times as long as the others), and riding together
   the round trip to the server, a WebSocket ping it answers by itself,
-  and the positions sent and heard a second; where the computer has two graphics cards, the one to draw
+  and the positions sent and heard a second; and what the Bluetooth
+  does (`details::bluetooth`): its adapter and what it last said, the
+  trainer and how it is driven, the controllers and the heart rate
+  monitor, each with what it says of itself and how many messages a
+  second it sends (`Devices::heard`); where the computer has two graphics cards, the one to draw
   with, `Video::gpu`, none being Godot's choice, a dedicated card first:
   from the next start or at once with "Restart the game now",
   `rustine_game::gpu`; a game started on a card is a trial, marked
@@ -1180,15 +1287,19 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   from a screen to another; the window's affair, as the vertical sync
   is: not in `Picture`, and the light mode keeps it; its row and its
   red dot only where it can be), and the trainer's (its resistance,
-  how much of the grade, and whether the Ride's paddles brake: on at
-  first, `config::Trainer::brakes`). A new setting is
+  how much of the grade, whether the Ride's paddles brake: on at
+  first, `config::Trainer::brakes`; and what the rider rides with besides
+  it, `controllers` and `heart`, ticked at first: unticked, one that is
+  not there is not missed, and one that is there is used all the same).
+  A new setting is
   a field whose default is what a first start has; a file written by an
   older or a newer game never loses the rest of what it says (tests in
   `config.rs`; what 0.26 said of rays and DLSS is read and let go). The
   game opens in full screen (F11 or Alt+Enter for a window), and gave it
   once to the files of games up to 0.31, which opened a window
   (`whole_screen_given`, one of the two fields whose absence is not a
-  first start's, with `seen_news`); `--screenshot` keeps a window of 1600×900 unless `--size`
+  first start's, with `seen_news`; `welcome`, which only a first start
+  sets, is a third thing a first start has of its own); `--screenshot` keeps a window of 1600×900 unless `--size`
   says otherwise. The mouse's pointer hides after three seconds
   still. The menus and the HUD are drawn for a window 1080
   pixels high, larger on a taller one (`window::ui_scale`). The
@@ -1584,7 +1695,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   a car on the rider's road follows the rules at the top of that file
   (`manners`, tested; with riders together, for the one nearest to it,
   and giving way to all): it gives way at a turning, keeps to the half of
-  the road the rider is not on, never overtakes into a car that comes,
+  the road the rider is not on, never overtakes into a car that comes
+  (one that goes by indicates: its left as it pulls out, its right as it
+  comes back, `Car::indicates`),
   and is never run into from behind; on a single lane it pulls over
   onto the verge and waits for the rider to go by, and does not overtake
   at all; and it drives onto the rider's road only where that is a road
@@ -1603,7 +1716,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   it rides its rider in a helmet; parked, it leans on its stand. None is
   wider than a car may be where it parks and where it passes a rider
   (`life::CAR_HALF_M`, tested). Each driven vehicle's lamps shine from
-  where they are on it (`lamps_of`, `Vehicle::headlight`), and a
+  where they are on it (`lamps_of`, `Vehicle::headlight`), its
+  indicators, amber on every body, flash where a car says
+  (`indicators_of`; `VEHICLES=dir cargo test -p rustine-game
+  vehicles_to_look_at -- --ignored` writes each vehicle's triangles, to
+  look at them outside the game), and a
   two-wheeler leans into its bends as fast as it rides them
   (`crates/godot`'s `traffic.rs`).
 - `crates/godot`: the game, in Godot 4.7 (up to 0.26 it was a Bevy game,
@@ -1645,11 +1762,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   heart of the last minutes, `hud_histogram.rs`; the reminder of the
   icons' menu, the menu open in its look (a bar, two rows, a ring round
   the rider), the camera taken said and a sign sent rising,
-  `hud_menu.rs`; the power and the heart in the colour of their zone,
+  `hud_menu.rs`; the sign of the devices, waves and a badge,
+  `hud_devices.rs`; the power and the heart in the colour of their zone,
   `ui::zone_colour`; in the middle, under what stands at the top and
-  over what stands at the bottom, the brakes, a warm-up's laps, the
-  place just entered and, without a trainer, where the power comes
-  from), and
+  over what stands at the bottom, the brakes, a warm-up's laps, who is
+  joined and for how long still, the place just entered and, without a
+  trainer, where the power comes from), and
   the menus (`menus/`, built in code from
   `rustine_game::menus`, again whenever what they show changes, the
   focus coming back to the control of the same key, `ui::FOCUS`): an
@@ -1735,7 +1853,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   for the game to close and starts it again, is what games up to 0.16
   run and must keep working; it takes away what a game built with DLSS
   left) (`crates/game/src/update.rs`: a minisign-signed manifest, a
-  strictly newer version, a download checked against it). A change to either goes
+  strictly newer version, a download checked against it; the manifest
+  also carries what is new at more length, `news`, the weekly mail's
+  lines of `release-notes/mail/`, which the game lists when it offers
+  the update, each with its emoji, `Offer::news_in`, in a box that
+  scrolls; a release that says none has its short notes there). A change to either goes
   through `make test-self-update` (Wine, two release builds), and
   `docs/release.md` stays true. `assets/icon/` holds the logo, and
   `scripts/make-icons.sh` makes the game's icons (`godot/icon.*`) and the

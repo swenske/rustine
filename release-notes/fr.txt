@@ -1,3 +1,3 @@
-Sous Windows, un nouveau réglage dans Paramètres › Vidéo : dessiner avec Direct3D 12 plutôt que Vulkan, souvent plus fluide sur la carte graphique intégrée d'un portable.
-Avec plusieurs écrans, tu choisis celui où le jeu s'ouvre (Paramètres › Vidéo).
-Sur un écran HDR, avec Direct3D 12 : une case « HDR » dans Paramètres › Vidéo, pour des lumières plus vives.
+Sur l'accueil, tes amis en train de rouler : « Rejoindre » te dépose à côté d'eux, porté 15 secondes à leur vitesse. Au premier lancement, une courte visite des réglages qui comptent.
+En roulant : un signe montre tes appareils connectés (fini le message des manettes), les voitures qui te doublent mettent leur clignotant, et le menu « Caméra et émojis » se clique. Dans le réglage du HUD, les éléments ne se chevauchent plus.
+Sur le site : un guide du jeu, une page « Mon profil » (tes sorties, tes amis, tes hauts faits) et Strava dans Mon compte.
