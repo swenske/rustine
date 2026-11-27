@@ -553,7 +553,10 @@ impl Recorder {
     /// try without an account), for this server and account. A
     /// `warm_up`'s laps of the track, kept as a ride of their own, are
     /// called so; a ride that follows a `session` (its name, and what it
-    /// is) by its name and the road's.
+    /// is) by its name and the road's. One begun beside another rider
+    /// (`joined`, `join.rs`) starts where they were, not on the line: it
+    /// says no route length nor climbs, and none of it goes on a board.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &mut self,
         keep: bool,
@@ -562,6 +565,7 @@ impl Recorder {
         route: Option<&Route>,
         warm_up: bool,
         session: Option<(&str, WorkoutRun)>,
+        joined: bool,
     ) {
         self.ride = None;
         let (Some(server), Some(username), Some(dir)) = (server, username, dir()) else {
@@ -599,12 +603,13 @@ impl Recorder {
                 country: route.map_or(Some(rustine_world::LISTENBOURG.to_string()), |r| {
                     r.country.clone()
                 }),
-                // A session's own road has no board, nor climbs timed.
+                // A session's own road has no board, nor climbs timed;
+                // nor a ride begun beside someone, somewhere along it.
                 route_length_m: route
-                    .filter(|r| !r.session)
+                    .filter(|r| !r.session && !joined)
                     .map(|r| r.length.round().max(0.0) as u32),
                 climbs: route
-                    .filter(|r| !r.session)
+                    .filter(|r| !r.session && !joined)
                     .map(crate::poi::climb_spans)
                     .unwrap_or_default(),
                 workout: session.map(|(_, run)| run),

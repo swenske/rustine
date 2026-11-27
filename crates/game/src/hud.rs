@@ -184,6 +184,9 @@ pub struct Hud {
     pub brake: Option<String>,
     /// Where a warm-up stands (the game's to say).
     pub warm_up: Option<String>,
+    /// Who the rider joins, and how long they are carried beside them
+    /// still (`join.rs`; the game's to say).
+    pub join: Option<String>,
     /// Where the FTP test stands, what it asks (`ftp_test.rs`; the game's
     /// to say).
     pub test: Option<String>,
@@ -328,6 +331,7 @@ impl Hud {
             },
             brake: (session.brake > 0.05).then(|| t("hud.brake").to_string()),
             warm_up: None,
+            join: None,
             test: None,
             session: None,
             inspect: None,

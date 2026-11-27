@@ -216,6 +216,47 @@ pub fn home(context: &Context, actions: &Actions) -> Shell {
     }
     b.add_child(&top);
 
+    // Those followed who ride now: where, how far along, how fast, and
+    // the way to ride beside them where this computer has their road.
+    if !m.people.riding.is_empty() {
+        use rustine_game::join::{Place, brief, place_of};
+        let (panel, mut inside) = card(8);
+        heading(&mut inside, t("home.riding_now"));
+        for riding in &m.people.riding {
+            let place = place_of(riding, context.found);
+            let mut one = row();
+            one.add_theme_constant_override("separation", 14);
+            one.add_child(&super::avatar::avatar(
+                context,
+                &riding.rider.username,
+                &riding.rider.display_name,
+                34.0,
+            ));
+            let mut name = strong(&riding.rider.display_name, 19, TEXT);
+            name.set_custom_minimum_size(Vector2::new(220.0, 0.0));
+            name.set_clip_text(true);
+            one.add_child(&name);
+            let mut words = word(&brief(riding, place), 17, SOFT);
+            words.set_h_size_flags(SizeFlags::EXPAND_FILL);
+            words.set_clip_text(true);
+            one.add_child(&words);
+            if place != Place::Elsewhere {
+                let mut join = to_all(
+                    t("home.join"),
+                    actions,
+                    Action::Join(riding.rider.username.clone()),
+                );
+                join.set_custom_minimum_size(Vector2::new(180.0, 0.0));
+                one.add_child(&super::super::ui::keyed(
+                    join,
+                    &format!("join {}", riding.rider.username),
+                ));
+            }
+            inside.add_child(&one);
+        }
+        b.add_child(&panel);
+    }
+
     // A few routes, the last ridden first.
     if !context.found.is_empty() {
         let mut head = row();

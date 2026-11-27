@@ -181,6 +181,7 @@ pub enum Reply {
     Circle(Result<Circle, ApiError>),
     /// The latest rides of those followed.
     Feed(Result<Vec<FeedRide>, ApiError>),
+    Riding(Result<Vec<rustine_net::social::RidingNow>, ApiError>),
     /// The riders found for what was typed.
     Found(String, Result<Vec<social::Found>, ApiError>),
     /// A ride of the feed was given a bravo, or no longer.
@@ -1133,6 +1134,12 @@ impl Menus {
                 warn!("feed: {}", e.message());
                 self.people.feed_failed = self.people.feed.is_none();
             }
+            Reply::Riding(Ok(riding)) => self.people.riding = riding,
+            // Nobody to list rather than who rode a while ago.
+            Reply::Riding(Err(e)) => {
+                warn!("riding: {}", e.message());
+                self.people.riding.clear();
+            }
             // What was looked for before what is typed now is nobody's.
             Reply::Found(typed, Ok(found)) => {
                 if typed == self.people.query.trim() {
@@ -1412,6 +1419,32 @@ impl Menus {
             | "settings-video" => {
                 if screen == "home" {
                     *found = preview_routes();
+                    // Three she follows ride now: on a route she has, on
+                    // the track, and on a route she does not have.
+                    let riding = |name: &str, shown: &str, room: Option<String>, m: f64, mps| {
+                        rustine_net::social::RidingNow {
+                            rider: rustine_net::social::Rider {
+                                username: name.to_string(),
+                                display_name: shown.to_string(),
+                                country: Some("FR".to_string()),
+                            },
+                            room,
+                            distance_m: m,
+                            speed_mps: mps,
+                        }
+                    };
+                    let room = |name: &str, m: f32| Some(rustine_net::ride::route_room(name, m));
+                    self.people.riding = vec![
+                        riding("ines", "Inès", room("Tour du lac", 24_600.0), 8_340.0, 7.9),
+                        riding("tom", "Tom H.", None, 12_250.0, 10.4),
+                        riding(
+                            "max",
+                            "Max le Grimpeur",
+                            room("Ailleurs", 5_000.0),
+                            930.0,
+                            4.2,
+                        ),
+                    ];
                 }
                 // Somebody who rode, on a server that kept it and has an
                 // application at Strava.

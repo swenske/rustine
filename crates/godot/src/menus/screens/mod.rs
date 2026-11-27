@@ -306,6 +306,10 @@ impl Context<'_> {
         {
             s += &format!("|{:?}", shown.bravos);
         }
+        if m.screen == Screen::Menu {
+            // Who rides now, as the home page lists them.
+            s += &format!("|{:?}", m.people.riding);
+        }
         if matches!(m.screen, Screen::Menu | Screen::Routes) {
             s += &format!(
                 "|{:?}|{}|{:?}|{:?}",

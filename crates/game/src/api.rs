@@ -17,7 +17,9 @@ use rustine_net::identity::{InstanceProof, SignedDirectory};
 use rustine_net::mfa::{BrowserApproval, Code, SignIn, SignedIn, ToBrowser, Wait};
 use rustine_net::proof::{Kdf, KdfAsk};
 use rustine_net::routes::{Board, NewProposal, Proposal, Rating, RatingChange, SharedRoute};
-use rustine_net::social::{Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices};
+use rustine_net::social::{
+    Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notices, RidingNow,
+};
 use rustine_net::telemetry::{Consent, Report as TelemetryReport};
 use rustine_net::vault::{Item, NewRecovery, NewVault, PutItem, Rewrapped, Vault};
 use serde::Serialize;
@@ -954,6 +956,12 @@ impl Client {
     /// The latest rides of those the player follows.
     pub fn feed(&self, token: &str, limit: usize) -> Result<Vec<FeedRide>, ApiError> {
         self.get(&format!("/social/feed?limit={limit}"), Some(token))
+    }
+
+    /// Who of those followed rides now, on a server that says
+    /// `riding_now`.
+    pub fn riding(&self, token: &str) -> Result<Vec<RidingNow>, ApiError> {
+        self.get("/social/riding", Some(token))
     }
 
     /// Gives a bravo to a ride (`on`), or takes it back.

@@ -425,6 +425,23 @@ impl Presence {
         others
     }
 
+    /// Where the rider of this user name is drawn now along the course,
+    /// its line and its speed: none while it is not there, or has not
+    /// said where it is (`crate::join`).
+    pub fn where_is(&self, username: &str) -> Option<(f64, f32, f32)> {
+        self.riders
+            .values()
+            .filter(|remote| remote.who.username == username)
+            .find_map(|remote| {
+                let (said, _) = remote.said?;
+                Some((
+                    remote.drawn.distance_m,
+                    remote.drawn.lateral_m,
+                    said.speed_mps,
+                ))
+            })
+    }
+
     /// The others on a route's road, as cars see them: how far along it
     /// each is drawn, its line, and its speed. None on the track.
     pub fn on_the_road(&self) -> Vec<(f64, f32, f32)> {

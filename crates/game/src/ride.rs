@@ -416,6 +416,25 @@ impl RideSession {
         self.lean = ease_lean(self.lean, wanted, dt);
     }
 
+    /// Carried beside another rider for a moment (`crate::join`): moved
+    /// `by_m` along the road to be level with them, onto the line
+    /// `lateral_m` (within what the road is there), at their speed
+    /// whatever the legs do. The ride stays its own: its clock, what it
+    /// rode.
+    pub fn carried(&mut self, route: Option<&Route>, by_m: f64, lateral_m: f32, speed_mps: f32) {
+        self.motion.distance_m = (self.motion.distance_m + by_m).max(self.pass_from_m);
+        self.motion.speed_mps = speed_mps.max(0.0);
+        self.started = true;
+        self.heading = 0.0;
+        self.lateral_m = match route {
+            Some(route) => {
+                let (low, high) = route::lines(route, self.road_m());
+                lateral_m.clamp(low, high)
+            }
+            None => lateral_m.clamp(0.3, crate::velodrome::WIDTH_M - 0.5),
+        };
+    }
+
     /// Looking a route or the track over (`crate::inspect`): the rider
     /// set `at` metres along it, going at `speed_mps` (pedalling as if it
     /// were ridden there), with no power, no physics and no dark.

@@ -32,6 +32,7 @@ pub mod hud_sample;
 pub mod i18n;
 pub mod icon_menu;
 pub mod inspect;
+pub mod join;
 pub mod lake;
 pub mod lap_board;
 pub mod lava;

@@ -139,6 +139,9 @@ pub struct RustineGame {
     /// A warm-up on the velodrome before the route chosen, while it gets
     /// ready: its laps, and where the route stands.
     warm_up: Option<WarmUp>,
+    /// The ride was begun beside someone followed (`join.rs`): who, and
+    /// how long the rider is carried still.
+    join: Option<rustine_game::join::Join>,
     /// The FTP test ridden, and the col it is ridden on, as this computer
     /// has it (`rustine_game::listenbourg`).
     test: Option<FtpTest>,
@@ -357,6 +360,7 @@ impl INode3D for RustineGame {
             fetching: None,
             overviews: Overviews::default(),
             warm_up: None,
+            join: None,
             test: None,
             col: None,
             workout: None,
@@ -1100,6 +1104,18 @@ impl INode3D for RustineGame {
         }
         self.menus.want_avatars(self.config.token.as_deref());
 
+        // `--preview join`: from the menu (or the vault's question over
+        // it) to beside the first of those followed who rides, as soon as
+        // the home page hears of one.
+        #[cfg(debug_assertions)]
+        if self.args.preview.as_deref() == Some("join")
+            && matches!(self.menus.screen, Screen::Menu | Screen::Shield)
+            && let Some(riding) = self.menus.people.riding.first()
+        {
+            let username = riding.rider.username.clone();
+            self.args.preview = None;
+            self.apply(Action::Join(username));
+        }
         // `--preview ride`: from the menu straight to the track, or to
         // the route `--route` names, as if picked there (with `--inspect`,
         // to look it over).
@@ -1346,6 +1362,14 @@ impl INode3D for RustineGame {
             }
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);
+            // Begun beside someone: carried level with them for a while,
+            // once riding together has them on the road.
+            if riding && let Some(join) = &mut self.join {
+                let friend = self.presence.where_is(&join.username);
+                if !join.step(&mut self.session, friend, route.as_deref(), dt) {
+                    self.join = None;
+                }
+            }
             if let (Some(company), Some(route)) = (&mut self.company, route.as_deref())
                 && riding
             {
@@ -1867,6 +1891,7 @@ impl INode3D for RustineGame {
             hud.dark = hud.dark.max(warm_up.dark());
             hud.warm_up = warm_up.words(self.session.motion.distance_m);
         }
+        hud.join = self.join.as_ref().map(|join| join.words());
         if let Some(look) = &self.inspection {
             hud.inspecting(look, self.session.road_m());
         }
@@ -2052,6 +2077,9 @@ impl RustineGame {
                 return true;
             }
             let shown = self.menus.preview(&screen, &mut self.found);
+            // A page looked at is that page: a first start's way round
+            // does not come up over it (it has its own previews).
+            self.config.welcome = false;
             if screen == "training-plan" || screen == "home" {
                 self.config.training = Some(rustine_game::menus::training::preview(
                     rustine_game::clock::now(),
@@ -2177,6 +2205,38 @@ impl RustineGame {
                 true
             }
         }
+    }
+
+    /// To ride beside `username`, who rides now (`rustine_game::join`):
+    /// on the track, or on their route where this computer has it, from
+    /// where they are, without a warm-up nor anything else of a ride's.
+    fn join_rider(&mut self, username: &str) {
+        use rustine_game::join::{Join, Place, place_of};
+        let Some(riding) = self
+            .menus
+            .people
+            .riding
+            .iter()
+            .find(|riding| riding.rider.username == username)
+        else {
+            return;
+        };
+        let path = match place_of(riding, &self.found) {
+            Place::Velodrome => None,
+            Place::Route(route) => Some(route.path.clone()),
+            Place::Elsewhere => return,
+        };
+        self.join = Some(Join::new(riding));
+        self.inspection = None;
+        self.test = None;
+        self.workout = None;
+        self.warm_up = None;
+        let route = path.is_some();
+        let pick = path.clone().map_or(Pick::Velodrome, Pick::Route);
+        self.menus.pick_road(pick, &self.found);
+        self.chosen = path;
+        let page = self.menus.routes_page(self.args.demo);
+        self.menus.ride(&page, route);
     }
 
     /// Back from the screen up (Escape, B).
@@ -2468,11 +2528,16 @@ impl RustineGame {
             drawn.root.set_visible(shown);
             life.root.set_visible(shown);
         }
+        // Beside someone: from where they were along the road.
+        let at_km = match (&self.join, route.as_deref()) {
+            (Some(join), Some(route)) => join.start_km(route),
+            _ => self.args.at,
+        };
         self.session = RideSession::start(
             self.session.rider,
             self.config.weight_kg,
             route.as_deref(),
-            self.args.at,
+            at_km,
         );
         if self.ride_weather.is_none() {
             self.decide_ride();
@@ -2508,6 +2573,7 @@ impl RustineGame {
             route.as_deref(),
             warming,
             self.workout.as_ref().map(|w| (w.name(), w.run())),
+            self.join.is_some(),
         );
         // Together only from the menu of a logged-in player: on the track,
         // or on a route with those who ride it where the server has them;
@@ -2666,6 +2732,7 @@ impl RustineGame {
             Some(&route),
             false,
             self.workout.as_ref().map(|w| (w.name(), w.run())),
+            false,
         );
         // The laps were ridden alone: the route is ridden with those who
         // ride it, and its company.
@@ -2721,6 +2788,7 @@ impl RustineGame {
         self.reseason = None;
         self.photo_weather = None;
         self.warm_up = None;
+        self.join = None;
         self.inspection = None;
         self.inspect_asks.clear();
         self.route_ready = false;
@@ -2930,11 +2998,14 @@ impl RustineGame {
                 self.chosen = path;
                 let page = self.menus.routes_page(self.args.demo);
                 self.warm_up = None;
+                self.join = None;
                 self.inspection = Some(Inspection::default());
                 // A route loads; the track is there.
                 self.menus.ride(&page, route);
             }
+            Action::Join(username) => self.join_rider(&username),
             Action::Ride(path) => {
+                self.join = None;
                 self.inspection = None;
                 self.test = None;
                 self.workout = None;
@@ -3027,6 +3098,7 @@ impl RustineGame {
                     self.inspection = None;
                     self.test = None;
                     self.warm_up = None;
+                    self.join = None;
                     let road = if let Some(land) = m.training.session_road {
                         // The road made for it, made now if it is not yet.
                         let weight = self
@@ -3245,6 +3317,7 @@ impl RustineGame {
                 if let Some(path) = self.col.clone() {
                     self.inspection = None;
                     self.warm_up = None;
+                    self.join = None;
                     self.menus.pick_road(Pick::Route(path.clone()), &self.found);
                     self.chosen = Some(path);
                     let page = self.menus.routes_page(self.args.demo);

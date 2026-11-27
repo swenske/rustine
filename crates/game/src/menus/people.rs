@@ -6,7 +6,7 @@
 
 use rustine_net::social::{
     Bravos, Circle, FeedRide, Found, MailChange, MailSettings, Notice, NoticeKind, Notices,
-    Relation, Rider, SEARCH_MIN_CHARS,
+    Relation, Rider, RidingNow, SEARCH_MIN_CHARS,
 };
 
 use super::{Menus, Reply, Screen};
@@ -23,6 +23,9 @@ pub const FEED: usize = 30;
 const LOOK_EVERY_S: f64 = 60.0;
 /// The same elsewhere, for the requests the bar shows.
 const LOOK_AWAY_EVERY_S: f64 = 300.0;
+/// Seconds between two looks at who rides now, while the home page is
+/// up.
+const RIDING_EVERY_S: f64 = 10.0;
 
 /// What the menus know of the riders of the server.
 #[derive(Default)]
@@ -46,6 +49,10 @@ pub struct People {
     /// What the tab marks as new while it is up: not seen when it came
     /// (the server hears at once that it is seen), until the tab is left.
     pub fresh: Vec<i64>,
+    /// Who of those followed rides now, as the home page lists them.
+    pub riding: Vec<RidingNow>,
+    /// When to ask again who rides.
+    next_riding: f64,
     /// When to look again, and whether the tab was up then.
     next_look: Option<(f64, bool)>,
     /// Whether the tab was up at the last frame.
@@ -170,6 +177,16 @@ impl Menus {
         let Some(token) = config.token.clone().filter(|_| self.social()) else {
             return;
         };
+        // Who rides now, for the home page: asked while it is up, and at
+        // once when it comes up again.
+        if self.screen == Screen::Menu && self.tells_riding() {
+            if now >= self.people.next_riding {
+                self.people.next_riding = now + RIDING_EVERY_S;
+                self.fetch_riding(token.clone());
+            }
+        } else {
+            self.people.next_riding = 0.0;
+        }
         let due = match self.people.next_look {
             Some((at, was_up)) => now >= at || (up && !was_up),
             None => up,
@@ -193,6 +210,21 @@ impl Menus {
     /// logged in.
     pub fn social(&self) -> bool {
         self.user.is_some() && self.server_info.as_ref().is_some_and(|info| info.social)
+    }
+
+    /// Whether this server tells who of those followed rides now.
+    pub fn tells_riding(&self) -> bool {
+        self.social()
+            && self
+                .server_info
+                .as_ref()
+                .is_some_and(|info| info.riding_now)
+    }
+
+    /// Asks who of those followed rides now.
+    pub fn fetch_riding(&mut self, token: String) {
+        let server = self.server.clone();
+        self.run_quietly(move || Reply::Riding(Client::new(&server).riding(&token)));
     }
 
     /// Asks who the player follows and who follows them, and what they are

@@ -66,6 +66,7 @@ const TRUNK_PIECE_M: f32 = 1.6;
 pub const ROAD_HAZE_M: (f32, f32) = (350.0, 4200.0);
 
 /// A route found on this computer.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub path: PathBuf,
     pub name: String,

@@ -164,6 +164,9 @@ pub enum Action {
     OpenRoutesFolder,
     Quit,
     LogOut,
+    /// To ride beside someone followed who rides now, by their user
+    /// name.
+    Join(String),
     /// A first start's way round: on, back, out of it.
     WelcomeNext,
     WelcomeBack,

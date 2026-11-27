@@ -360,6 +360,7 @@ impl HudView {
         let line = hud
             .warm_up
             .as_deref()
+            .or(hud.join.as_deref())
             .or(hud.inspect.as_deref())
             .or(hud.test.as_deref());
         let h = self.line.show(line, size.x, y);

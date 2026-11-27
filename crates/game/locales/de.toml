@@ -586,6 +586,10 @@ week_rides = { one = "Fahrt", other = "Fahrten" }
 week_none = "In den letzten sieben Tagen noch nicht gefahren."
 all_rides = "Alle deine Fahrten"
 no_rides = "{name} speichert keine Fahrten: Sie werden nirgends aufgezeichnet."
+riding_now = "Gerade im Sattel"
+riding_on = "{place} · km {km} · {kmh} km/h"
+riding_elsewhere = "Auf einer Strecke, die du nicht hast · km {km} · {kmh} km/h"
+join = "Mitfahren"
 
 [rides]
 column_date = "DATUM"
@@ -1717,3 +1721,7 @@ locker_text = "In der Umkleide wählst du die Farben deines Trikots, deines Helm
 next = "Weiter"
 to_locker = "Zur Umkleide"
 skip = "Rundgang überspringen"
+
+[join]
+waiting = "Du stößt zu {name} …"
+carried = "Mit {name}: noch {s} s Hilfe zum Anfahren"

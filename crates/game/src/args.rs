@@ -214,7 +214,8 @@ pub struct Args {
     /// up with two screens, `video-hdr` one of which shows its high
     /// dynamic range), `trainer` (the trainer's, the same)
     /// or `settings-video`; `ride` starts a ride as
-    /// soon as the menu is reached, `latest` opens the latest ride,
+    /// soon as the menu is reached, `join` goes to ride beside the first
+    /// of those followed who rides, `latest` opens the latest ride,
     /// `connections` the account's settings. Development builds only.
     #[cfg(debug_assertions)]
     #[arg(long, hide = true)]

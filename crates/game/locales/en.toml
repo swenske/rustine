@@ -586,6 +586,10 @@ week_rides = { one = "ride", other = "rides" }
 week_none = "No ride in the last seven days yet."
 all_rides = "All your rides"
 no_rides = "{name} does not keep rides: they are recorded nowhere."
+riding_now = "Riding right now"
+riding_on = "{place} · km {km} · {kmh} km/h"
+riding_elsewhere = "On a route you do not have · km {km} · {kmh} km/h"
+join = "Join"
 
 [rides]
 column_date = "DATE"
@@ -1717,3 +1721,7 @@ locker_text = "In the locker room, you choose the colours of your jersey, your h
 next = "Continue"
 to_locker = "Go to the locker room"
 skip = "Skip the tour"
+
+[join]
+waiting = "Joining {name}…"
+carried = "With {name}: {s} s of help left to get going"
