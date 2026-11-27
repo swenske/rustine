@@ -8,6 +8,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use directories::ProjectDirs;
@@ -31,6 +32,25 @@ pub const QUIET: &[(&str, tracing::Level)] = &[
 
 /// The log file of this run, shared by the logger and the panic hook.
 static LOG: OnceLock<Mutex<File>> = OnceLock::new();
+
+/// The game is letting its devices go, as it ends.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// Says the game is closing: what the Bluetooth stack's own teardown
+/// panics about from now on is logged, and no problem of the game's
+/// ([`let_go`]).
+pub fn closing() {
+    CLOSING.store(true, Ordering::SeqCst);
+}
+
+/// Whether a panic at `place` is one to let go: raised while the game
+/// closes, in BlueZ's client (bluez-async), whose streams unsubscribe from
+/// a bus that is already gone when their runtime stops ("No match with
+/// that id found", on one of its threads). Nothing of a ride is lost by
+/// it, and a player is not to be asked to report it at the next start.
+fn let_go(closing: bool, place: &str) -> bool {
+    closing && place.contains("bluez-async")
+}
 
 /// Writes to the shared log file, one locked write at a time: what the
 /// game shell's logger writes through.
@@ -98,6 +118,11 @@ fn install_panic_hook() {
             .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
             .unwrap_or_default();
         let thread = std::thread::current();
+        if let_go(CLOSING.load(Ordering::SeqCst), &place) {
+            let _ = writeln!(LogWriter, "let go while closing: {info}");
+            let _ = LogWriter.flush();
+            return;
+        }
         crate::reports::panicked(
             &message,
             &place,
@@ -214,6 +239,20 @@ pub(crate) fn logged(quiet: bool, run: impl FnOnce()) -> String {
     run();
     drop(guard);
     String::from_utf8_lossy(&text.lock().unwrap()).into_owned()
+}
+
+#[cfg(test)]
+mod closing {
+    #[test]
+    fn only_the_bluetooth_stack_s_teardown_is_let_go_and_only_while_closing() {
+        let bluez = "/home/u/.cargo/registry/src/x/bluez-async-0.9.0/src/messagestream.rs:40:84";
+        assert!(super::let_go(true, bluez));
+        // While the game runs, it is a problem like any other.
+        assert!(!super::let_go(false, bluez));
+        // And the game's own panics are, closing or not.
+        assert!(!super::let_go(true, "crates/game/src/route.rs:12:5"));
+        assert!(!super::let_go(true, ""));
+    }
 }
 
 #[cfg(test)]

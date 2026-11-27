@@ -280,6 +280,9 @@ impl Devices {
     /// now, while the game waits for it, rather than whenever what is left
     /// of the game goes.
     pub fn stop(&mut self) {
+        // What BlueZ's client panics about as its runtime stops is not
+        // the game's problem to report (`logfile::closing`).
+        crate::logfile::closing();
         drop(self.feed.take());
     }
 
