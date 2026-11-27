@@ -442,6 +442,11 @@ pub struct Config {
     /// first start has seen everything (`Config::first_start`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seen_news: Vec<String>,
+    /// A first start's way round what matters is still to be offered
+    /// (`menus/welcome.rs`): only a first start says so
+    /// (`Config::first_start`), never a file of an older game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub welcome: bool,
     /// What this computer has now of what not every computer has
     /// (`news::Here`): what is new only where it is. Never in the file.
     #[serde(skip)]
@@ -534,11 +539,12 @@ impl Config {
         config
     }
 
-    /// What a first start has: the defaults, and nothing new, everything
-    /// being so.
+    /// What a first start has: the defaults, nothing new, everything
+    /// being so, and a way round what matters to be offered.
     pub fn first_start() -> Self {
         Self {
             seen_news: crate::news::all_seen(),
+            welcome: true,
             ..Self::default()
         }
     }

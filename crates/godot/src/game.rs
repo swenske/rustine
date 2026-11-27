@@ -1157,7 +1157,7 @@ impl INode3D for RustineGame {
         match screen {
             // The instances to choose from, asked once.
             Screen::Connect => self.menus.ask_directory(),
-            Screen::Settings => {
+            Screen::Settings | Screen::Welcome => {
                 if let Some(url) = self.menus.follow_strava(&self.config, now) {
                     open_page(&url);
                 }
@@ -2181,6 +2181,11 @@ impl RustineGame {
 
     /// Back from the screen up (Escape, B).
     fn go_back(&mut self) {
+        // A first start's way round: a step back.
+        if self.menus.screen == Screen::Welcome {
+            self.menus.welcome_back(&self.config);
+            return;
+        }
         if self.menus.back(self.args.demo) == Back::GiveUp {
             self.give_up_loading();
         }
@@ -3336,6 +3341,9 @@ impl RustineGame {
             }
             Action::HudMagnets(on) => m.settings.hud.magnets = on,
             Action::HudPlacing(on) => m.settings.hud.placing = on,
+            Action::WelcomeNext => m.welcome_next(&mut self.config),
+            Action::WelcomeBack => m.welcome_back(&self.config),
+            Action::WelcomeSkip => m.welcome_skip(&mut self.config),
             Action::LinkStrava => m.link_strava(&self.config),
             Action::StopWaiting => m.settings.linking = false,
             Action::Unlink => m.unlink_strava(&self.config),

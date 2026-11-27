@@ -197,11 +197,12 @@ impl Menus {
     }
 
     /// Every frame: a screen of the vault that waits comes up once the
-    /// menu is (or one of its own, which it replaces).
+    /// menu is (or one of its own, which it replaces; or a first start's
+    /// way round, which goes on after it).
     pub(super) fn vault_screen(&mut self) {
         let free = matches!(
             self.screen,
-            Screen::Menu | Screen::VaultLocked | Screen::Shield
+            Screen::Menu | Screen::Welcome | Screen::VaultLocked | Screen::Shield
         );
         if free && let Some(screen) = self.sealed.waiting.take() {
             self.error = None;

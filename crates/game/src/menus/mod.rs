@@ -25,6 +25,7 @@ pub mod settings;
 pub mod tabs;
 pub mod training;
 pub mod update;
+pub mod welcome;
 
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -89,6 +90,9 @@ pub enum Screen {
     Register,
     /// Where an account that cannot log in yet stands.
     Account,
+    /// A first start's way round what matters (`welcome.rs`), before
+    /// the home page.
+    Welcome,
     /// The home page of an account.
     Menu,
     /// Where to ride: the velodrome, or one of this computer's routes,
@@ -297,6 +301,8 @@ pub struct Menus {
     pub rides: rides::Rides,
     /// Where rides go on to, as far as the server said.
     pub settings: settings::Settings,
+    /// A first start's way round what matters.
+    pub welcome: welcome::Welcome,
     /// The riders of the server, as far as it said.
     pub people: people::People,
     /// What the player tells the administrators: a comment, a problem.
@@ -802,6 +808,7 @@ impl Menus {
         }
         self.keep_weight(config);
         self.vault_screen();
+        self.welcome_screen(config);
         self.offer_problems();
         // A ride reached the server: the list on the menu is no longer
         // the latest.
@@ -1295,6 +1302,28 @@ impl Menus {
                 self.country = Some("FR".to_string());
                 self.server = EXAMPLE_SERVER.to_string();
                 self.screen = Screen::Locker;
+            }
+            "welcome" | "welcome-trainer" | "welcome-strava" | "welcome-picture"
+            | "welcome-locker" => {
+                // A first start's way round, at one of its steps.
+                self.user = serde_json::from_str(
+                    r#"{"username":"lea","display_name":"Léa","is_admin":false,"country":"FR"}"#,
+                )
+                .ok();
+                self.server_info = serde_json::from_str(
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"strava":true}"#,
+                )
+                .ok();
+                self.server = EXAMPLE_SERVER.to_string();
+                self.settings.connections = Some(Default::default());
+                self.welcome.step = match screen {
+                    "welcome-trainer" => welcome::Step::Trainer,
+                    "welcome-strava" => welcome::Step::Strava,
+                    "welcome-picture" => welcome::Step::Picture,
+                    "welcome-locker" => welcome::Step::Locker,
+                    _ => welcome::Step::Equipment,
+                };
+                self.screen = Screen::Welcome;
             }
             "loading" | "loading-poster" => {
                 // A route of no poster, whose poster the game draws; or

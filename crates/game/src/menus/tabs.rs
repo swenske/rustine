@@ -181,7 +181,8 @@ impl Menus {
             // The vault waits; its recovery key, shown once, is to be
             // said noted.
             Screen::VaultLocked | Screen::Shield => self.vault_later(),
-            Screen::Connect | Screen::Menu | Screen::RecoveryKey => {}
+            // A step back; the game shell does it, with the settings.
+            Screen::Connect | Screen::Menu | Screen::RecoveryKey | Screen::Welcome => {}
         }
         Back::Done
     }

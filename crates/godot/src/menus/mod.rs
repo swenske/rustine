@@ -164,6 +164,10 @@ pub enum Action {
     OpenRoutesFolder,
     Quit,
     LogOut,
+    /// A first start's way round: on, back, out of it.
+    WelcomeNext,
+    WelcomeBack,
+    WelcomeSkip,
     OpenRide(i64),
     Settings(Tab),
     Logs,

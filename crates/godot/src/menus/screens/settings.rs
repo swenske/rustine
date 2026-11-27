@@ -54,7 +54,7 @@ fn choice<T: Copy + PartialEq + 'static>(
 }
 
 /// A box to tick for a setting.
-fn tick(
+pub(super) fn tick(
     caption: &str,
     on: bool,
     enabled: bool,
@@ -177,7 +177,7 @@ fn subtitle(context: &Context) -> &'static str {
 
 /// A slider of a percentage, and what it says beside it, which follows it
 /// at once: the page is not built again while it moves.
-fn percent(
+pub(super) fn percent(
     value: u8,
     enabled: bool,
     actions: &Actions,
@@ -221,6 +221,71 @@ fn kind_hint(kind: Kind) -> &'static str {
         Kind::Devices => t("privacy.devices_hint"),
         Kind::Usage => t("privacy.usage_hint"),
         Kind::System => t("privacy.system_hint"),
+    }
+}
+
+/// Strava, as the server says the account stands with it: linked (as
+/// whom, and whether rides go by themselves), on its way (the browser is
+/// there), or the way to link it. On the settings' page of the rides and
+/// in a first start's way round.
+pub(super) fn strava(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
+    let m = context.menus;
+    let offered = m.server_info.as_ref().is_some_and(|info| info.strava);
+    let known = m.settings.connections.as_ref();
+    match known {
+        _ if !offered => muted(b, t("settings.strava_none")),
+        None if m.settings.failed => muted(b, t("settings.failed")),
+        None => spinner(b, ""),
+        Some(connections) => {
+            let link_ = connections.strava.as_ref();
+            match link_ {
+                Some(link_) if !link_.broken => {
+                    b.add_child(&text(
+                        &tr!("settings.strava_linked", athlete = link_.athlete),
+                        18,
+                        TEXT,
+                    ));
+                    b.add_child(&check(
+                        t("settings.strava_auto"),
+                        link_.auto,
+                        actions,
+                        Action::StravaAuto,
+                    ));
+                }
+                _ if m.settings.linking => {
+                    spinner(b, t("settings.strava_waiting"));
+                    b.add_child(&link(t("common.cancel"), 18, actions, Action::StopWaiting));
+                }
+                _ => {
+                    if link_.is_some() {
+                        b.add_child(&text(t("settings.strava_broken"), 18, TEXT));
+                    }
+                    let mut connect = primary(
+                        t("settings.strava_connect"),
+                        !m.busy(),
+                        actions,
+                        Action::LinkStrava,
+                    );
+                    // Strava's own orange, in every state.
+                    super::super::ui::paint(
+                        &mut connect,
+                        0xfc5200,
+                        0xe34a00,
+                        godot::builtin::Color::WHITE,
+                    );
+                    b.add_child(&connect);
+                    muted(b, t("settings.strava_how"));
+                }
+            }
+            if link_.is_some() {
+                b.add_child(&button(
+                    t("settings.strava_unlink"),
+                    !m.busy(),
+                    actions,
+                    Action::Unlink,
+                ));
+            }
+        }
     }
 }
 
@@ -779,69 +844,9 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             }
         }
         Tab::Rides => {
-            let offered = m.server_info.as_ref().is_some_and(|info| info.strava);
             let known = m.settings.connections.as_ref();
             title(b, "Strava");
-            match known {
-                _ if !offered => muted(b, t("settings.strava_none")),
-                None if m.settings.failed => muted(b, t("settings.failed")),
-                None => spinner(b, ""),
-                Some(connections) => {
-                    let link_ = connections.strava.as_ref();
-                    match link_ {
-                        Some(link_) if !link_.broken => {
-                            b.add_child(&text(
-                                &tr!("settings.strava_linked", athlete = link_.athlete),
-                                18,
-                                TEXT,
-                            ));
-                            b.add_child(&check(
-                                t("settings.strava_auto"),
-                                link_.auto,
-                                actions,
-                                Action::StravaAuto,
-                            ));
-                        }
-                        _ if m.settings.linking => {
-                            spinner(b, t("settings.strava_waiting"));
-                            b.add_child(&link(
-                                t("common.cancel"),
-                                18,
-                                actions,
-                                Action::StopWaiting,
-                            ));
-                        }
-                        _ => {
-                            if link_.is_some() {
-                                b.add_child(&text(t("settings.strava_broken"), 18, TEXT));
-                            }
-                            let mut connect = primary(
-                                t("settings.strava_connect"),
-                                !m.busy(),
-                                actions,
-                                Action::LinkStrava,
-                            );
-                            // Strava's own orange, in every state.
-                            super::super::ui::paint(
-                                &mut connect,
-                                0xfc5200,
-                                0xe34a00,
-                                godot::builtin::Color::WHITE,
-                            );
-                            b.add_child(&connect);
-                            muted(b, t("settings.strava_how"));
-                        }
-                    }
-                    if link_.is_some() {
-                        b.add_child(&button(
-                            t("settings.strava_unlink"),
-                            !m.busy(),
-                            actions,
-                            Action::Unlink,
-                        ));
-                    }
-                }
-            }
+            strava(b, context, actions);
             title(b, t("settings.position"));
             match known {
                 Some(connections) => {

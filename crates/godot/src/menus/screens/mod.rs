@@ -23,6 +23,7 @@ mod routes;
 mod settings;
 mod training;
 mod update;
+mod welcome;
 
 use godot::builtin::Vector2;
 use godot::classes::control::{MouseFilter, SizeFlags};
@@ -257,6 +258,20 @@ impl Context<'_> {
             // The screens, which come and go, and the one the window is
             // on: the sizes it may have and the screens to choose from.
             s += &format!("|{:?}", self.display);
+        }
+        if m.screen == Screen::Welcome {
+            // A first start's way round: its step, and what its ticks
+            // change of what it shows.
+            let s2 = &m.settings;
+            s += &format!(
+                "|{:?}|{:?}|{:?}|{:?}|{}|{}",
+                m.welcome.step,
+                s2.connections,
+                s2.failed,
+                s2.linking,
+                self.config.trainer.resistance,
+                self.config.trainer.controllers,
+            );
         }
         if m.screen == Screen::Activity
             && let Some(shown) = &m.rides.shown
@@ -825,6 +840,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
         Screen::Register => account::register(context, actions),
         Screen::Account => account::account(context, actions),
         Screen::Settings => settings::settings_panel(context, actions),
+        Screen::Welcome => welcome::welcome(context, actions),
         Screen::Ride => update::ending(context, actions),
         // The pages of an account, without one: back to where one starts.
         _ => {
