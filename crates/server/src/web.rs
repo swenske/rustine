@@ -943,7 +943,7 @@ mod tests {
         }
         for private in [
             "compte", "admin", "reset", "verify", "valider", "securite", "strava", "404", "api",
-            "annuaire", "mentions", "_nav", "sitemap",
+            "annuaire", "mentions", "_nav", "sitemap", "profil",
         ] {
             assert!(
                 !addresses.iter().any(|address| address.contains(private)),
