@@ -4,11 +4,14 @@
 //! and once riding together has them there, the rider is carried beside
 //! them for a quarter of a minute, at their speed whatever the legs do,
 //! the time to get going; a count says how long is left. Then the ride is
-//! the rider's own.
+//! the rider's own: its clock starts there (`RideSession::begin_again`),
+//! and nothing of what came before is kept.
 //!
-//! A ride begun so starts where another was, not on the line: it says no
-//! route length nor climbs (`recorder.rs`), so none of it goes on a
-//! board.
+//! A ride begun so starts where another was, not on the line: it says
+//! where (`NewActivity::route_from_m`), and its laps and climbs are timed
+//! from the line as any ride's, the stretch before it first comes to the
+//! line left out: a lap goes on a board once the route is ridden whole
+//! after that.
 
 use rustine_net::ride::route_room;
 use rustine_net::social::RidingNow;

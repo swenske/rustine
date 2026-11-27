@@ -30,6 +30,7 @@ fn effort(id: u32, started_at: i64, watts: u16, bpm: u8, source: Source) -> NewA
         country: Some("XL".to_string()),
         source,
         route_length_m: None,
+        route_from_m: None,
         samples: Samples {
             distance_dm: (1..=count as u32).map(|k| k * 90).collect(),
             speed_cms: vec![900; count],

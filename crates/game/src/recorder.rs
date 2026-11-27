@@ -56,6 +56,10 @@ struct Head {
     /// The route's length, whole metres: which route, and its laps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route_length_m: Option<u32>,
+    /// Where along the route the ride began, when not on its line
+    /// (`RideSession::began_m`): its laps are timed from the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route_from_m: Option<u32>,
     /// Its climbs, where they are timed (`poi::climb_spans`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     climbs: Vec<Climb>,
@@ -340,6 +344,7 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
         country: head.country.clone(),
         source,
         route_length_m: head.route_length_m,
+        route_from_m: head.route_from_m,
         samples,
     };
     Some((head, ride))
@@ -553,10 +558,7 @@ impl Recorder {
     /// try without an account), for this server and account. A
     /// `warm_up`'s laps of the track, kept as a ride of their own, are
     /// called so; a ride that follows a `session` (its name, and what it
-    /// is) by its name and the road's. One begun beside another rider
-    /// (`joined`, `join.rs`) starts where they were, not on the line: it
-    /// says no route length nor climbs, and none of it goes on a board.
-    #[allow(clippy::too_many_arguments)]
+    /// is) by its name and the road's.
     pub fn start(
         &mut self,
         keep: bool,
@@ -565,7 +567,6 @@ impl Recorder {
         route: Option<&Route>,
         warm_up: bool,
         session: Option<(&str, WorkoutRun)>,
-        joined: bool,
     ) {
         self.ride = None;
         let (Some(server), Some(username), Some(dir)) = (server, username, dir()) else {
@@ -603,13 +604,14 @@ impl Recorder {
                 country: route.map_or(Some(rustine_world::LISTENBOURG.to_string()), |r| {
                     r.country.clone()
                 }),
-                // A session's own road has no board, nor climbs timed;
-                // nor a ride begun beside someone, somewhere along it.
+                // A session's own road has no board, nor climbs timed.
                 route_length_m: route
-                    .filter(|r| !r.session && !joined)
+                    .filter(|r| !r.session)
                     .map(|r| r.length.round().max(0.0) as u32),
+                // Said once the rider sets off, with where they are then.
+                route_from_m: None,
                 climbs: route
-                    .filter(|r| !r.session && !joined)
+                    .filter(|r| !r.session)
                     .map(crate::poi::climb_spans)
                     .unwrap_or_default(),
                 workout: session.map(|(_, run)| run),
@@ -684,6 +686,15 @@ impl Recorder {
             let now = clock::now();
             ride.head.started_at = now;
             ride.head.utc_offset_s = clock::local_offset_s(now);
+            // A ride that began along its route (beside another rider,
+            // once on its own) says where: its laps are timed from the
+            // line.
+            let began_m = session.began_m.round().max(0.0) as u32;
+            ride.head.route_from_m = ride
+                .head
+                .route_length_m
+                .filter(|length| began_m > 0 && began_m < *length)
+                .map(|_| began_m);
             let head = serde_json::to_string(&ride.head).unwrap_or_default();
             let _ = writeln!(file, "{head}");
             // What was seen before the rider set off.
@@ -800,6 +811,7 @@ mod tests {
             route: Some("Le tour".to_string()),
             country: Some("FR".to_string()),
             route_length_m: Some(12_000),
+            route_from_m: None,
             climbs: vec![Climb {
                 from_m: 2000,
                 to_m: 6000,

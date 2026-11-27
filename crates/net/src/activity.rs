@@ -280,7 +280,15 @@ impl Samples {
     /// followed [`MIN_GRADE_PCT`] of the grade or more all along it (when
     /// the ride says). None before a lap is whole.
     pub fn best_lap_s(&self, length_m: u32) -> Option<u32> {
-        self.best_lap(length_m)
+        self.best_lap_s_from(length_m, 0)
+    }
+
+    /// [`Samples::best_lap_s`] of a ride that began `from_m` metres along
+    /// the route rather than on its line
+    /// ([`NewActivity::route_from_m`]): what it rode before it first came
+    /// to the line is no lap, and its laps are counted from there.
+    pub fn best_lap_s_from(&self, length_m: u32, from_m: u32) -> Option<u32> {
+        self.best_lap(length_m, from_m)
             .map(|(_, from, to)| (to - from).round().max(1.0) as u32)
     }
 
@@ -289,7 +297,13 @@ impl Samples {
     /// the first second at or past its end, a lap or more. What a ghost
     /// rides.
     pub fn best_lap_trace(&self, length_m: u32) -> Option<Vec<u32>> {
-        let (line, from, to) = self.best_lap(length_m)?;
+        self.best_lap_trace_from(length_m, 0)
+    }
+
+    /// [`Samples::best_lap_trace`] of a ride that began `from_m` metres
+    /// along the route.
+    pub fn best_lap_trace_from(&self, length_m: u32, from_m: u32) -> Option<Vec<u32>> {
+        let (line, from, to) = self.best_lap(length_m, from_m)?;
         let seconds = (to - from).ceil().max(1.0) as usize;
         Some(
             (0..=seconds)
@@ -304,14 +318,27 @@ impl Samples {
     /// trainer following the grade as a lap must ([`MIN_GRADE_PCT`]).
     /// None where it never went up it whole.
     pub fn best_climb_s(&self, length_m: u32, climb: Climb) -> Option<u32> {
-        if length_m < MIN_LAP_M || !climb.fits(length_m) {
+        self.best_climb_s_from(length_m, 0, climb)
+    }
+
+    /// [`Samples::best_climb_s`] of a ride that began `from_m` metres
+    /// along the route: a climb it began above the foot of is not timed
+    /// that time round.
+    pub fn best_climb_s_from(&self, length_m: u32, from_m: u32, climb: Climb) -> Option<u32> {
+        if length_m < MIN_LAP_M || !climb.fits(length_m) || from_m >= length_m {
             return None;
         }
         let lap_dm = f64::from(length_m) * 10.0;
         let ridden = f64::from(*self.distance_dm.last()?);
-        let (foot, top) = (f64::from(climb.from_m) * 10.0, f64::from(climb.to_m) * 10.0);
+        // Where the climb is in what the ride rode: its place on the
+        // route, less where the ride began.
+        let began = f64::from(from_m) * 10.0;
+        let (foot, top) = (
+            f64::from(climb.from_m) * 10.0 - began,
+            f64::from(climb.to_m) * 10.0 - began,
+        );
         let mut best: Option<f64> = None;
-        let mut lap = 0.0;
+        let mut lap = if foot < 0.0 { 1.0 } else { 0.0 };
         while lap * lap_dm + top <= ridden {
             let from = self.time_at(lap * lap_dm + foot);
             let to = self.time_at(lap * lap_dm + top);
@@ -372,34 +399,34 @@ impl Samples {
         at(k) + (at(k + 1.0) - at(k)) * (t - k)
     }
 
-    /// The fastest whole lap that counts: its line, decimetres, and when
-    /// it was passed and passed again, seconds.
-    fn best_lap(&self, length_m: u32) -> Option<(f64, f64, f64)> {
-        if length_m < MIN_LAP_M {
+    /// The fastest whole lap that counts, of a ride that began `from_m`
+    /// metres along the route: its line, decimetres into the ride, and
+    /// when it was passed and passed again, seconds.
+    fn best_lap(&self, length_m: u32, from_m: u32) -> Option<(f64, f64, f64)> {
+        if length_m < MIN_LAP_M || from_m >= length_m {
             return None;
         }
         let lap_dm = f64::from(length_m) * 10.0;
         let ridden = f64::from(*self.distance_dm.last()?);
-        let laps = (ridden / lap_dm).floor() as usize;
-        // When the distance reached each lap's line, seconds.
-        let mut lines = Vec::with_capacity(laps + 1);
-        lines.push(0.0);
-        let mut k = 0;
-        for lap in 1..=laps {
-            let line = lap as f64 * lap_dm;
-            while f64::from(self.distance_dm[k]) < line {
-                k += 1;
-            }
-            let after = f64::from(self.distance_dm[k]);
-            let before = k
-                .checked_sub(1)
-                .map_or(0.0, |b| f64::from(self.distance_dm[b]));
-            let share = if after > before {
-                (line - before) / (after - before)
+        // What the ride rode before it first came to the line: nothing
+        // when it began on it.
+        let first = if from_m == 0 {
+            0.0
+        } else {
+            f64::from(length_m - from_m) * 10.0
+        };
+        // When the distance reached each line, seconds: the ride's start
+        // on the line itself.
+        let mut lines = Vec::new();
+        let mut lap = 0.0;
+        while first + lap * lap_dm <= ridden {
+            let line = first + lap * lap_dm;
+            lines.push(if line == 0.0 {
+                0.0
             } else {
-                1.0
-            };
-            lines.push(k as f64 - 1.0 + share);
+                self.time_at(line)?
+            });
+            lap += 1.0;
         }
         // The seconds a lap took in, from the one before its start to the
         // one after its end, followed the grade as much as they must.
@@ -408,7 +435,7 @@ impl Samples {
             .enumerate()
             .filter(|(_, pair)| self.followed(pair[0], pair[1]))
             .min_by(|(_, a), (_, b)| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
-            .map(|(lap, pair)| (lap as f64 * lap_dm, pair[0], pair[1]))
+            .map(|(lap, pair)| (first + lap as f64 * lap_dm, pair[0], pair[1]))
     }
 
     /// Whether the ride is long enough to keep.
@@ -467,6 +494,12 @@ pub struct NewActivity {
     /// the velodrome, and from games before 0.49.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_length_m: Option<u32>,
+    /// Where along the route the ride began, whole metres from its line,
+    /// when not on it (one begun beside another rider, once on its own):
+    /// its laps and its climbs are timed from the line all the same
+    /// ([`Samples::best_lap_s_from`]). None, on the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_from_m: Option<u32>,
     pub samples: Samples,
     /// The same samples sealed in the rider's vault (base64url of
     /// [`Samples::canonical`], zlib, sealed): what the server keeps once it
@@ -827,6 +860,53 @@ mod tests {
     }
 
     #[test]
+    fn a_ride_that_began_along_the_route_is_timed_from_the_line() {
+        // 10 m/s for 600 s, begun 1500 m along a loop of 2 km: 500 m to
+        // the line, then two whole laps and the start of a third.
+        let mut ride = ride();
+        ride.distance_dm = (0..600u32).map(|k| k * 100).collect();
+        // Taken for a ride from the line, its first 2 km would be a lap.
+        assert_eq!(ride.best_lap_s(2000), Some(200));
+        assert_eq!(ride.best_lap_s_from(2000, 0), Some(200));
+        assert_eq!(ride.best_lap_s_from(2000, 1500), Some(200));
+        // Faster before the line only: no lap is the faster for it.
+        let mut at = 0u32;
+        ride.distance_dm = (0..600)
+            .map(|_| {
+                let here = at;
+                at += if at < 5000 { 200 } else { 100 };
+                here
+            })
+            .collect();
+        assert_eq!(ride.best_lap_s(2000), Some(175));
+        assert_eq!(ride.best_lap_s_from(2000, 1500), Some(200));
+        // Its trace starts on the line: 500 m into the ride.
+        let trace = ride.best_lap_trace_from(2000, 1500).unwrap();
+        assert!(lap_trace_fits(&trace, 200, 2000), "{trace:?}");
+        assert!(trace[0] < 100 && *trace.last().unwrap() >= 20_000);
+        // Not yet round to the line and round again: no lap.
+        ride.distance_dm.truncate(120);
+        assert_eq!(ride.best_lap_s_from(2000, 1500), None);
+        // A place that is not on the route is none.
+        assert_eq!(ride.best_lap_s_from(2000, 2000), None);
+
+        // A climb from 1000 m to 2500 m of a loop of 5 km: begun above
+        // its foot, it is timed the next time round; begun below, at once.
+        let mut ride = self::ride();
+        ride.distance_dm = (0..900u32).map(|k| k * 100).collect();
+        let climb = Climb {
+            from_m: 1000,
+            to_m: 2500,
+        };
+        assert_eq!(ride.best_climb_s_from(5000, 2000, climb), Some(150));
+        assert_eq!(ride.best_climb_s_from(5000, 500, climb), Some(150));
+        // 3 km ridden: from 2000 m, to the line and its foot, no higher.
+        ride.distance_dm.truncate(300);
+        assert_eq!(ride.best_climb_s_from(5000, 2000, climb), None);
+        assert_eq!(ride.best_climb_s_from(5000, 500, climb), Some(150));
+    }
+
+    #[test]
     fn the_best_lap_is_traced_as_it_went() {
         // 10 m/s, then 20 m/s from 4 km to 6 km: the third lap of 2 km.
         let mut ride = ride();
@@ -963,6 +1043,7 @@ mod tests {
             country: None,
             source: Source::Trainer,
             route_length_m: None,
+            route_from_m: None,
             samples: Samples {
                 heart_bpm: Vec::new(),
                 ..ride()

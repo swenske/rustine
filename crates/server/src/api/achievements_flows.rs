@@ -27,6 +27,7 @@ fn a_long_climb(id: u32, started_at: i64) -> NewActivity {
         country: Some("FR".to_string()),
         source: Source::Trainer,
         route_length_m: None,
+        route_from_m: None,
         samples: Samples {
             distance_dm: (0..seconds).map(|k| k * 93).collect(),
             speed_cms: vec![930; count],
@@ -280,6 +281,7 @@ async fn listenbourg_s_own_roads_ridden_whole_are_counted() {
             route: Some(name.to_string()),
             country: Some(rustine_world::LISTENBOURG.to_string()),
             route_length_m: Some(length.round() as u32),
+            route_from_m: None,
             samples: Samples {
                 distance_dm: (0..seconds).map(|k| (k * 80).min(ridden_m * 10)).collect(),
                 speed_cms: vec![800; count],

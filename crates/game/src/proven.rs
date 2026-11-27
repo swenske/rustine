@@ -217,6 +217,7 @@ mod tests {
                 country: None,
                 source: Source::Trainer,
                 route_length_m: None,
+                route_from_m: None,
                 samples,
             }
         };

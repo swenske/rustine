@@ -1366,8 +1366,15 @@ impl INode3D for RustineGame {
             // once riding together has them on the road.
             if riding && let Some(join) = &mut self.join {
                 let friend = self.presence.where_is(&join.username);
-                if !join.step(&mut self.session, friend, route.as_deref(), dt) {
+                if join.step(&mut self.session, friend, route.as_deref(), dt) {
+                    // The ride's clock waits for the count to be over.
+                    self.session.motion.elapsed_s = 0.0;
+                } else {
+                    // On their own from here: the ride's clock, what it
+                    // adds up and what is kept of it start now.
                     self.join = None;
+                    self.session.begin_again(route.as_deref());
+                    self.tally.forget();
                 }
             }
             if let (Some(company), Some(route)) = (&mut self.company, route.as_deref())
@@ -1434,8 +1441,12 @@ impl INode3D for RustineGame {
                 self.devices.control.is_some(),
                 erg,
             );
-            self.recorder
-                .record(&self.session, route.as_deref(), followed);
+            // Nothing is kept of a ride begun beside someone before the
+            // rider is on their own: its clock starts then.
+            if self.join.is_none() {
+                self.recorder
+                    .record(&self.session, route.as_deref(), followed);
+            }
             // The session counts its seconds as the journal does, and the
             // steps left early go to both between the same seconds.
             if let Some(workout) = &mut self.workout {
@@ -1923,8 +1934,8 @@ impl INode3D for RustineGame {
         match (&mut self.course, &mut self.scoreboard) {
             (Some(course), _) => {
                 if let Some(board) = &mut course.board {
-                    let laps = looked
-                        .unwrap_or_else(|| laps_done(self.session.road_m(), course.route.length));
+                    let laps =
+                        looked.unwrap_or_else(|| self.session.laps_ridden(Some(&course.route)));
                     board.show(laps, dim);
                 }
             }
@@ -2573,7 +2584,6 @@ impl RustineGame {
             route.as_deref(),
             warming,
             self.workout.as_ref().map(|w| (w.name(), w.run())),
-            self.join.is_some(),
         );
         // Together only from the menu of a logged-in player: on the track,
         // or on a route with those who ride it where the server has them;
@@ -2732,7 +2742,6 @@ impl RustineGame {
             Some(&route),
             false,
             self.workout.as_ref().map(|w| (w.name(), w.run())),
-            false,
         );
         // The laps were ridden alone: the route is ridden with those who
         // ride it, and its company.
@@ -2752,11 +2761,7 @@ impl RustineGame {
             && self.recorder.keeping()
         {
             let route = &course.route;
-            let whole = if route.closed {
-                laps_done(self.session.road_m(), route.length) >= 1
-            } else {
-                self.session.pass_from_m > 0.0
-            };
+            let whole = self.session.laps_ridden(Some(route)) >= 1;
             // A session's own road is nobody else's: no stars.
             if whole && !route.session {
                 self.menus.ask_rating(&route.name, route.length);

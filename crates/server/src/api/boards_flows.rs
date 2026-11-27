@@ -35,6 +35,7 @@ fn lapping(id: u32, started_at: i64, dm_per_s: u32, seconds: u32, source: Source
         country: Some("FR".to_string()),
         source,
         route_length_m: Some(LENGTH_M),
+        route_from_m: None,
         samples: Samples {
             distance_dm: (0..seconds).map(|k| k * dm_per_s).collect(),
             speed_cms: vec![(dm_per_s * 10) as u16; count],
@@ -205,6 +206,7 @@ async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
         title: village.name.clone(),
         route: Some(village.name.clone()),
         route_length_m: None,
+        route_from_m: None,
         ..lapping(
             id,
             db::now() - 86_400,

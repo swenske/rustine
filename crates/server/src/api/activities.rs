@@ -135,14 +135,17 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
         .as_ref()
         .filter(|_| ride.source == Source::Trainer)
         .and(ride.route_length_m);
-    let best_s = length.and_then(|length| ride.samples.best_lap_s(length));
+    // A ride begun along the route (beside another rider) is timed from
+    // the line all the same.
+    let from = ride.route_from_m.unwrap_or(0);
+    let best_s = length.and_then(|length| ride.samples.best_lap_s_from(length, from));
     // Its route's climbs, timed the same way.
     let climbs = length
         .map(|length| {
             ride.climbs
                 .iter()
                 .filter_map(|climb| {
-                    let time_s = ride.samples.best_climb_s(length, *climb)?;
+                    let time_s = ride.samples.best_climb_s_from(length, from, *climb)?;
                     Some((*climb, time_s))
                 })
                 .collect()
@@ -151,15 +154,15 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
     db::Lapped {
         room,
         best_s,
-        trace: traced(&ride.samples, length),
+        trace: traced(&ride.samples, length, from),
         climbs,
     }
 }
 
-/// How the best lap of a route `length` long went, compressed: none
-/// without one.
-fn traced(samples: &Samples, length: Option<u32>) -> Option<Vec<u8>> {
-    let trace = samples.best_lap_trace(length?)?;
+/// How the best lap of a route `length` long went, compressed, the ride
+/// begun `from` metres along it: none without one.
+fn traced(samples: &Samples, length: Option<u32>, from: u32) -> Option<Vec<u8>> {
+    let trace = samples.best_lap_trace_from(length?, from)?;
     compress(&trace)
         .inspect_err(|e| tracing::warn!("a lap not traced: {e:#}"))
         .ok()
@@ -179,7 +182,7 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
             match expand(format, &data) {
                 Ok(samples) => (
                     samples.best_lap_s(length_m),
-                    traced(&samples, Some(length_m)),
+                    traced(&samples, Some(length_m), 0),
                 ),
                 Err(e) => {
                     tracing::warn!(id = ride.id, "a ride's samples do not read: {e:#}");
@@ -238,7 +241,7 @@ pub fn trace_old_laps(state: &AppState) -> anyhow::Result<usize> {
                 let length = length_of(&ride.route, &ride.room, ride.distance_m)?;
                 // The lap the board knows, or none.
                 (samples.best_lap_s(length) == Some(ride.best_s))
-                    .then(|| traced(&samples, Some(length)))
+                    .then(|| traced(&samples, Some(length), 0))
                     .flatten()
             });
             traced_ += usize::from(trace.is_some());

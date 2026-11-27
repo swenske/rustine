@@ -98,6 +98,11 @@ pub struct RideSession {
     /// How many times the end of a road that is not a loop sent the rider
     /// back to its start: the times it was ridden whole.
     pub passes: u32,
+    /// Where along the road the ride's clock began, metres from its line:
+    /// none (0) for a ride from the line; a ride begun elsewhere (beside
+    /// another rider, `crate::join`) counts its laps from the line all
+    /// the same, the stretch before it left out.
+    pub began_m: f64,
     /// Seconds since the rider went back to the start of the road, while
     /// the picture comes back.
     pub back_since_s: Option<f32>,
@@ -148,6 +153,7 @@ impl Default for RideSession {
             backdrop_m: f64::from(velodrome::finish_line_m()) - 60.0,
             pass_from_m: 0.0,
             passes: 0,
+            began_m: 0.0,
             back_since_s: None,
             dark: 0.0,
             drink: 0.0,
@@ -165,15 +171,40 @@ impl RideSession {
 
     /// The laps ridden, as the boards count them: of the track (no
     /// route) from its finish line, of a loop from its start; of a road
-    /// with ends, the times it was ridden to its end.
+    /// with ends, the times it was ridden to its end. A ride that began
+    /// along the road ([`RideSession::began_m`]) has not ridden a lap
+    /// the first time it comes to the line.
     pub fn laps_ridden(&self, route: Option<&Route>) -> u32 {
+        let before_the_line = u32::from(self.began_m > 0.5);
         match route {
             None => crate::lap_board::laps_done(
                 self.track_m() - f64::from(velodrome::finish_line_m()),
                 LAP_M,
             ),
-            Some(route) if route.closed => crate::lap_board::laps_done(self.road_m(), route.length),
-            Some(_) => self.passes,
+            Some(route) if route.closed => crate::lap_board::laps_done(self.road_m(), route.length)
+                .saturating_sub(before_the_line),
+            Some(_) => self.passes.saturating_sub(before_the_line),
+        }
+    }
+
+    /// The ride's clock starts again from here, the rider going on as
+    /// they are (the end of the help a ride begun beside another rider
+    /// has, `crate::join`): what was ridden until now is not the ride's,
+    /// and its laps are counted from the next time it comes to the line.
+    pub fn begin_again(&mut self, route: Option<&Route>) {
+        self.motion.elapsed_s = 0.0;
+        self.started = true;
+        self.began_m = match route {
+            Some(route) if route.closed && route.length > 0.0 => {
+                self.road_m().rem_euclid(f64::from(route.length))
+            }
+            Some(_) => self.road_m().max(0.0),
+            // The track counts from its finish line by itself.
+            None => 0.0,
+        };
+        // A loop's laps are counted from where the ride is now.
+        if route.is_some_and(|route| route.closed && route.length > 0.0) {
+            self.pass_from_m += self.road_m() - self.began_m;
         }
     }
 
@@ -260,6 +291,13 @@ impl RideSession {
             motion: Motion {
                 distance_m: if on_road { at_km * 1000.0 } else { 0.0 },
                 ..Motion::default()
+            },
+            // A ride that starts along the road has not ridden what is
+            // before it.
+            began_m: if on_road {
+                (at_km * 1000.0).max(0.0)
+            } else {
+                0.0
             },
             ..RideSession::default()
         }
@@ -924,6 +962,45 @@ mod tests {
         assert_eq!(session.laps_ridden(Some(&road)), 0);
         session.passes = 3;
         assert_eq!(session.laps_ridden(Some(&road)), 3);
+    }
+
+    #[test]
+    fn a_ride_whose_clock_starts_along_the_road_counts_its_laps_from_the_line() {
+        // A loop, the rider carried somewhere along it (a ride begun
+        // beside another rider): the clock starts there.
+        let ring = ring(50.0, true);
+        let length = f64::from(ring.length);
+        let mut session = RideSession::start(Rider::default(), None, Some(&ring), 0.0);
+        session.motion.distance_m = 1.4 * length;
+        session.motion.elapsed_s = 17.0;
+        session.begin_again(Some(&ring));
+        assert_eq!(session.motion.elapsed_s, 0.0);
+        assert!((session.began_m - 0.4 * length).abs() < 1e-6);
+        // Where it is on the road has not moved.
+        assert!((session.road_m() - 0.4 * length).abs() < 1e-6);
+        // To the line: no lap yet; round again: one.
+        session.motion.distance_m += 0.7 * length;
+        assert_eq!(session.laps_ridden(Some(&ring)), 0);
+        session.motion.distance_m += length;
+        assert_eq!(session.laps_ridden(Some(&ring)), 1);
+        // A road with ends: the first time its end sends the rider back
+        // is no ride of it whole.
+        let road = road_of(&[(0.0, 0.0), (0.0, 4.0), (0.0, 8.0)]);
+        let mut session = RideSession::start(Rider::default(), None, Some(&road), 0.0);
+        session.motion.distance_m = 3.0;
+        session.begin_again(Some(&road));
+        assert!((session.began_m - 3.0).abs() < 1e-6);
+        session.passes = 1;
+        assert_eq!(session.laps_ridden(Some(&road)), 0);
+        session.passes = 2;
+        assert_eq!(session.laps_ridden(Some(&road)), 1);
+        // A ride from the line counts as ever, and the track by itself.
+        let mut session = RideSession::start(Rider::default(), None, Some(&ring), 0.0);
+        assert_eq!(session.began_m, 0.0);
+        session.motion.distance_m = 1.2 * length;
+        assert_eq!(session.laps_ridden(Some(&ring)), 1);
+        session.begin_again(None);
+        assert_eq!(session.began_m, 0.0);
     }
 
     #[test]
