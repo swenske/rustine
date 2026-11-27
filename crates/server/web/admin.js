@@ -618,41 +618,39 @@ onSubmit(document.getElementById("route-form"), async (form) => {
   return null;
 });
 
-// The home page's pictures an administrator gave, by where the page shows
-// them, each to take back; a place without any shows the game's own.
+// The home page's pictures an administrator gave, each to take back: the
+// page shows two of them drawn at random, and the game's own without any.
 async function homeShots() {
   const answer = await api("GET", "/admin/home/shots");
   const section = document.getElementById("home");
   section.hidden = answer.status !== 200;
   if (answer.status !== 200) return;
-  for (const slot of ["opening", "closing"]) {
-    const list = document.getElementById(`shots-${slot}`);
-    list.replaceChildren();
-    for (const shot of answer.body.filter((shot) => shot.slot === slot)) {
-      const item = element("li");
-      const alts = shot.alts || {};
-      const words = alts[LANG] || Object.values(alts)[0];
-      const picture = element("img");
-      picture.src = shot.src;
-      picture.alt = words || t("admin.home_picture", { id: shot.id });
-      picture.width = 248;
-      picture.height = 140;
-      picture.loading = "lazy";
-      const facts = t(shot.large ? "admin.home_added_large" : "admin.home_added", {
-        date: when(shot.created_at),
-        size: Math.round(shot.size / 1024).toLocaleString(LOCALE),
-      });
-      item.append(
-        picture,
-        element("p", "meta", facts),
-        element("p", "meta", words || t("admin.home_no_alt")),
-        buttons(button(t("admin.home_remove"), "button quiet", t("admin.home_picture", { id: shot.id }),
-          () => api("DELETE", `/admin/home/shots/${shot.id}`), t("admin.home_confirm_remove"))),
-      );
-      list.append(lined(item));
-    }
-    document.getElementById(`no-${slot}`).hidden = list.children.length > 0;
+  const list = document.getElementById("shots");
+  list.replaceChildren();
+  for (const shot of answer.body) {
+    const item = element("li");
+    const alts = shot.alts || {};
+    const words = alts[LANG] || Object.values(alts)[0];
+    const picture = element("img");
+    picture.src = shot.src;
+    picture.alt = words || t("admin.home_picture", { id: shot.id });
+    picture.width = 248;
+    picture.height = 140;
+    picture.loading = "lazy";
+    const facts = t(shot.large ? "admin.home_added_large" : "admin.home_added", {
+      date: when(shot.created_at),
+      size: Math.round(shot.size / 1024).toLocaleString(LOCALE),
+    });
+    item.append(
+      picture,
+      element("p", "meta", facts),
+      element("p", "meta", words || t("admin.home_no_alt")),
+      buttons(button(t("admin.home_remove"), "button quiet", t("admin.home_picture", { id: shot.id }),
+        () => api("DELETE", `/admin/home/shots/${shot.id}`), t("admin.home_confirm_remove"))),
+    );
+    list.append(lined(item));
   }
+  document.getElementById("no-shots").hidden = list.children.length > 0;
   counted("home", answer.body.length, false);
 }
 
@@ -715,7 +713,7 @@ onSubmit(shotForm, async (form) => {
   if (!frame.size()) return t("admin.home_choose");
   const picture = await frame.render(...SHOT);
   if (!picture) return t("admin.home_encoder");
-  const sent = await sendPicture("POST", `/admin/home/shots?slot=${form.get("slot")}`, picture);
+  const sent = await sendPicture("POST", "/admin/home/shots", picture);
   if (sent.status !== 201) return refusal(sent);
   let problem = null;
   if (frame.size().frame >= LARGE_FROM) {

@@ -3,7 +3,7 @@
 
 use axum::http::StatusCode;
 use rustine_net::api::{ErrorBody, ErrorCode, Registration};
-use rustine_net::home::{MAX_SHOTS, Shot, Slot};
+use rustine_net::home::{MAX_SHOTS, Shot};
 use serde_json::json;
 
 use super::flows::{SITE, open_server};
@@ -56,12 +56,7 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let picture = webp_of(1240, 698, true);
     let refused = server
-        .send(
-            "POST",
-            "/admin/home/shots?slot=opening",
-            &lea.token,
-            picture.clone(),
-        )
+        .send("POST", "/admin/home/shots", &lea.token, picture.clone())
         .await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     let (_, list) = server
@@ -70,16 +65,12 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
     assert_eq!(parse::<Vec<Shot>>(list), Vec::new());
 
     // What is no picture of the page's is refused: not a picture, not its
-    // size, no place of the page.
+    // size.
     for (path, body) in [
-        ("/admin/home/shots?slot=opening", b"<svg/>".to_vec()),
-        (
-            "/admin/home/shots?slot=opening",
-            b"\x89PNG\r\n\x1a\n0000".to_vec(),
-        ),
-        ("/admin/home/shots?slot=opening", webp_of(1280, 720, false)),
-        ("/admin/home/shots?slot=opening", webp_of(2480, 1396, false)),
-        ("/admin/home/shots?slot=middle", picture.clone()),
+        ("/admin/home/shots", b"<svg/>".to_vec()),
+        ("/admin/home/shots", b"\x89PNG\r\n\x1a\n0000".to_vec()),
+        ("/admin/home/shots", webp_of(1280, 720, false)),
+        ("/admin/home/shots", webp_of(2480, 1396, false)),
     ] {
         let refused = server.send("POST", path, &admin.token, body).await;
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{path}");
@@ -90,16 +81,10 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
     // Given: kept with nothing but the picture in it, and served to
     // everyone as the website's own pictures are.
     let added = server
-        .send(
-            "POST",
-            "/admin/home/shots?slot=opening",
-            &admin.token,
-            picture.clone(),
-        )
+        .send("POST", "/admin/home/shots", &admin.token, picture.clone())
         .await;
     assert_eq!(added.status, StatusCode::CREATED);
     let shot: Shot = serde_json::from_slice(&added.body).unwrap();
-    assert_eq!(shot.slot, Slot::Opening);
     assert_eq!(shot.src, format!("/img/shots/{}.webp", shot.id));
     assert_eq!((shot.large.as_deref(), shot.alts.len()), (None, 0));
     let served = server.get(&shot.src).await;
@@ -198,12 +183,12 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
     let home = text(server.get("/de/").await);
     assert!(home.contains("alt=\"Ein Bild aus dem Spiel Rustine.\""));
 
-    // A second one at the same place: the page shows one of the two, and
-    // names both for its script to show in turn.
+    // A second one: the page shows one at its opening and the other at
+    // its close, with nothing to change to.
     let added = server
         .send(
             "POST",
-            "/admin/home/shots?slot=opening",
+            "/admin/home/shots",
             &admin.token,
             jpeg_of(1240, 698, false),
         )
@@ -213,13 +198,43 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
     assert_eq!(second.src, format!("/img/shots/{}.jpg", second.id));
     assert!(second.id > shot.id);
     let home = text(server.get("/").await);
-    let listed = home
-        .split("data-shots=\"")
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .expect("the pictures of the place");
-    assert!(listed.contains(&shot.src) && listed.contains(&second.src));
-    assert_eq!(home.matches("data-shots").count(), 1);
+    assert!(home.contains(&format!("src=\"{}\"", shot.src)), "{home}");
+    assert!(home.contains(&format!("src=\"{}\"", second.src)), "{home}");
+    assert!(!home.contains("data-shots") && !home.contains("/img/velodrome.webp"));
+    // A third: two of them shown, never the same, and all three named
+    // at both places for the page's script to change one then the other.
+    let added = server
+        .send(
+            "POST",
+            "/admin/home/shots",
+            &admin.token,
+            webp_of(1240, 698, false),
+        )
+        .await;
+    assert_eq!(added.status, StatusCode::CREATED);
+    let extra: Shot = serde_json::from_slice(&added.body).unwrap();
+    for _ in 0..8 {
+        let home = text(server.get("/").await);
+        assert_eq!(home.matches("data-shots").count(), 2);
+        let shown: Vec<&str> = home
+            .split("<img class=\"shot\" src=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert_eq!(shown.len(), 2);
+        assert_ne!(shown[0], shown[1]);
+        let listed = home
+            .split("data-shots=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the pictures of the page");
+        for src in [&shot.src, &second.src, &extra.src] {
+            assert!(listed.contains(src.as_str()));
+        }
+    }
+    let gone = format!("/admin/home/shots/{}", extra.id);
+    let (status, _) = server.call("DELETE", &gone, Some(&admin.token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
     let (_, list) = server
         .call("GET", "/admin/home/shots", Some(&admin.token), None)
         .await;
@@ -250,50 +265,25 @@ async fn an_administrator_gives_the_home_page_its_pictures() {
     let home = text(server.get("/").await);
     assert!(home.contains("src=\"/img/opening.webp\""));
     let added = server
-        .send(
-            "POST",
-            "/admin/home/shots?slot=closing",
-            &admin.token,
-            picture.clone(),
-        )
+        .send("POST", "/admin/home/shots", &admin.token, picture.clone())
         .await;
     let third: Shot = serde_json::from_slice(&added.body).unwrap();
     assert!(third.id > second.id);
     let home = text(server.get("/").await);
     assert!(home.contains(&format!("<img class=\"shot\" src=\"{}\" sizes=", third.src)));
-    assert!(home.contains("loading=\"lazy\" alt=\"Une image du jeu Rustine.\""));
+    assert!(home.contains("src=\"/img/velodrome.webp\""));
 
-    // A place holds so many, no more.
+    // The page holds so many, no more.
     for _ in 1..MAX_SHOTS {
         let added = server
-            .send(
-                "POST",
-                "/admin/home/shots?slot=closing",
-                &admin.token,
-                picture.clone(),
-            )
+            .send("POST", "/admin/home/shots", &admin.token, picture.clone())
             .await;
         assert_eq!(added.status, StatusCode::CREATED);
     }
     let refused = server
-        .send(
-            "POST",
-            "/admin/home/shots?slot=closing",
-            &admin.token,
-            picture.clone(),
-        )
+        .send("POST", "/admin/home/shots", &admin.token, picture.clone())
         .await;
     assert_eq!(code(&refused.body), Some(ErrorCode::InvalidPicture));
-    // The other place has room still.
-    let added = server
-        .send(
-            "POST",
-            "/admin/home/shots?slot=opening",
-            &admin.token,
-            picture,
-        )
-        .await;
-    assert_eq!(added.status, StatusCode::CREATED);
 
     // What is no picture's name is nothing.
     for path in [
@@ -321,7 +311,7 @@ async fn a_server_that_keeps_no_pictures_shows_the_game_s_own() {
     let refused = server
         .send(
             "POST",
-            "/admin/home/shots?slot=opening",
+            "/admin/home/shots",
             &admin.token,
             webp_of(1240, 698, false),
         )

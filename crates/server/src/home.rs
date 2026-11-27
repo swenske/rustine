@@ -17,15 +17,14 @@ use std::path::PathBuf;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rustine_net::api::ErrorCode;
 use rustine_net::home::{
     Alts, Format, LARGE_SIZE, MAX_ALT_CHARS, MAX_LARGE_BYTES, MAX_SHOT_BYTES, MAX_SHOTS, SHOT_SIZE,
-    Shot, Slot,
+    Shot,
 };
-use serde::Deserialize;
 
 use crate::db;
 use crate::error::{ApiError, ApiResult};
@@ -82,7 +81,6 @@ fn named(name: &str) -> Option<(i64, bool, Format)> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
     pub id: i64,
-    pub slot: Slot,
     pub format: Format,
     pub size: u64,
     pub large: Option<Format>,
@@ -111,7 +109,6 @@ impl Kept {
     fn shot(&self) -> Shot {
         Shot {
             id: self.id,
-            slot: self.slot,
             src: self.src(),
             size: self.size,
             large: self.large_src(),
@@ -163,6 +160,7 @@ fn escape(text: &str) -> String {
 
 /// What stands for a picture where the page shows one: its address, the
 /// addresses by width when it has a large one, and what it shows.
+#[derive(Clone)]
 struct Shown {
     src: String,
     srcset: Option<String>,
@@ -198,22 +196,24 @@ impl Shown {
     }
 }
 
-/// The picture of a place of the page, as HTML: `first` of `shown` now,
-/// and all of them for the page's script to show in turn when there are
-/// several (`data-shots`: a list of `[src, srcset, alt]`).
-fn tag(shown: &[Shown], first: usize, lazy: bool) -> String {
-    let Some(now) = shown.get(first) else {
+/// The picture of a place of the page, as HTML: the one of `shown` at
+/// `now`, and all of them for the page's script, which changes the
+/// page's two pictures in turn when there are more than it shows
+/// (`data-shots`: a list of `[src, srcset, alt]`, the same at both
+/// places; `data-at`: which of them this place shows).
+fn tag(shown: &[Shown], now: usize, lazy: bool) -> String {
+    let Some(first) = shown.get(now) else {
         return String::new();
     };
-    let srcset = now
+    let srcset = first
         .srcset
         .as_deref()
         .map(|srcset| format!(" srcset=\"{}\"", escape(srcset)))
         .unwrap_or_default();
     let lazy = if lazy { " loading=\"lazy\"" } else { "" };
-    let others = if shown.len() > 1 {
-        let list: Vec<[&str; 3]> = (0..shown.len())
-            .map(|k| &shown[(first + k) % shown.len()])
+    let others = if shown.len() > 2 {
+        let list: Vec<[&str; 3]> = shown
+            .iter()
             .map(|s| {
                 [
                     s.src.as_str(),
@@ -223,21 +223,21 @@ fn tag(shown: &[Shown], first: usize, lazy: bool) -> String {
             })
             .collect();
         let json = serde_json::to_string(&list).unwrap_or_default();
-        format!(" data-shots=\"{}\"", escape(&json))
+        format!(" data-shots=\"{}\" data-at=\"{now}\"", escape(&json))
     } else {
         String::new()
     };
     format!(
         "<img class=\"shot\" src=\"{}\"{srcset} sizes=\"(min-width: 1100px) 570px, 100vw\" \
          width=\"{}\" height=\"{}\"{lazy} alt=\"{}\"{others}>",
-        escape(&now.src),
+        escape(&first.src),
         SHOT_SIZE.0,
         SHOT_SIZE.1,
-        escape(&now.alt),
+        escape(&first.alt),
     )
 }
 
-/// A number drawn at random under `n`: which picture a page shows first.
+/// A number drawn at random under `n`.
 fn drawn(n: usize) -> usize {
     let mut byte = [0u8; 1];
     // Without randomness, the first one.
@@ -245,31 +245,41 @@ fn drawn(n: usize) -> usize {
     usize::from(byte[0]) % n.max(1)
 }
 
+/// Which two of `n` pictures a page shows, at its opening and at its
+/// close: two different ones, as `first` and `second` draw them (numbers
+/// under `n` and under `n - 1`).
+fn pair(n: usize, first: usize, second: usize) -> (usize, usize) {
+    let opening = first % n.max(1);
+    let closing = (opening + 1 + second % n.saturating_sub(1).max(1)) % n.max(1);
+    (opening, closing)
+}
+
 /// The home page's pictures, at its opening and at its close
-/// (`{{shot_opening}}`, `{{shot_closing}}`): those an administrator gave
-/// for each place, else the game's own.
+/// (`{{shot_opening}}`, `{{shot_closing}}`): two of those an
+/// administrator gave, drawn at random, never the same at both; one
+/// alone at its opening, the game's own at its close; without any, the
+/// game's own two.
 pub fn pictures(state: &AppState, lang: Lang) -> [String; 2] {
     let kept = if state.settings().home_dir.is_some() {
         db::home_shots(&state.db()).unwrap_or_default()
     } else {
         Vec::new()
     };
-    [
-        (Slot::Opening, "opening", false),
-        (Slot::Closing, "velodrome", true),
-    ]
-    .map(|(slot, own, lazy)| {
-        let given: Vec<Shown> = kept
-            .iter()
-            .filter(|shot| shot.slot == slot)
-            .map(|shot| Shown::of(shot, lang))
-            .collect();
-        if given.is_empty() {
-            tag(&[Shown::own(own, lang)], 0, lazy)
-        } else {
-            tag(&given, drawn(given.len()), lazy)
+    let given: Vec<Shown> = kept.iter().map(|shot| Shown::of(shot, lang)).collect();
+    match given.len() {
+        0 => [
+            tag(&[Shown::own("opening", lang)], 0, false),
+            tag(&[Shown::own("velodrome", lang)], 0, true),
+        ],
+        1 => [
+            tag(&given, 0, false),
+            tag(&[Shown::own("velodrome", lang)], 0, true),
+        ],
+        n => {
+            let (opening, closing) = pair(n, drawn(n), drawn(n - 1));
+            [tag(&given, opening, false), tag(&given, closing, true)]
         }
-    })
+    }
 }
 
 /// The pictures given, for an administrator.
@@ -308,42 +318,26 @@ async fn write(dir: &std::path::Path, name: &str, bytes: &[u8]) -> ApiResult<()>
     Ok(())
 }
 
-#[derive(Deserialize)]
-pub struct At {
-    slot: String,
-}
-
-/// Gives the home page a picture for one of its places, for an
-/// administrator.
+/// Gives the home page a picture, for an administrator.
 pub async fn add(
     State(state): State<AppState>,
     Admin(admin): Admin,
-    Query(at): Query<At>,
     body: Bytes,
 ) -> ApiResult<(StatusCode, Json<Shot>)> {
     let dir = dir(&state)?;
-    let slot = Slot::from_text(&at.slot);
-    if slot == Slot::Unknown {
-        return Err(invalid("a picture goes at the page's opening or closing"));
-    }
     if body.len() > MAX_SHOT_BYTES {
         return Err(invalid("too large a picture"));
     }
     let picture = checked(&body, SHOT_SIZE)?;
-    let held = db::home_shots(&state.db())?
-        .iter()
-        .filter(|shot| shot.slot == slot)
-        .count();
-    if held >= MAX_SHOTS {
+    if db::home_shots(&state.db())?.len() >= MAX_SHOTS {
         return Err(invalid(format!(
-            "this place of the page holds {MAX_SHOTS} pictures already"
+            "the page holds {MAX_SHOTS} pictures already"
         )));
     }
     // Its number first: the file is named after it. The page shows a
     // picture only once its file is there (`picture` reads it).
     let id = db::add_home_shot(
         &state.db(),
-        slot,
         picture.format,
         picture.bytes.len() as u64,
         db::now(),
@@ -353,7 +347,7 @@ pub async fn add(
         db::delete_home_shot(&state.db(), id)?;
         return Err(e);
     }
-    tracing::info!(id, slot = slot.as_str(), size = picture.bytes.len(), by = %admin.username, "home picture given");
+    tracing::info!(id, size = picture.bytes.len(), by = %admin.username, "home picture given");
     let kept = db::home_shot(&state.db(), id)?.ok_or_else(ApiError::not_found)?;
     Ok((StatusCode::CREATED, Json(kept.shot())))
 }
@@ -469,7 +463,6 @@ mod tests {
         );
         let kept = |id, large, alts: Option<&str>| Kept {
             id,
-            slot: Slot::Closing,
             format: Format::Webp,
             size: 9,
             large,
@@ -493,7 +486,14 @@ mod tests {
              100vw\" width=\"1240\" height=\"698\" loading=\"lazy\" \
              alt=\"Une image du jeu Rustine.\">"
         );
+        // Two given: each place shows its own, with nothing to change to.
+        assert!(!tag(&shown, 1, true).contains("data-shots"));
+        // More than the page shows: the script is told of them all, and
+        // which this place shows.
+        let third = Shown::of(&kept(5, None, None), Lang::Fr);
+        let shown = [shown[0].clone(), shown[1].clone(), third];
         let two = tag(&shown, 1, true);
+        assert!(two.contains(" data-at=\"1\""), "{two}");
         assert!(
             two.contains(
                 "src=\"/img/shots/3.webp\" srcset=\"/img/shots/3.webp 1240w, \
@@ -505,7 +505,7 @@ mod tests {
             two.contains("alt=\"Le col &quot;du&quot; &lt;Firn&gt; &amp; son lac\""),
             "{two}"
         );
-        // The others, from the one shown on: what the script reads.
+        // All of them, in their order: what the script reads.
         let list = two
             .split("data-shots=\"")
             .nth(1)
@@ -516,11 +516,11 @@ mod tests {
             .replace("&gt;", ">")
             .replace("&amp;", "&");
         let list: Vec<[String; 3]> = serde_json::from_str(&list).unwrap();
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0][0], "/img/shots/3.webp");
-        assert_eq!(list[0][2], "Le col \"du\" <Firn> & son lac");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[1][0], "/img/shots/3.webp");
+        assert_eq!(list[1][2], "Le col \"du\" <Firn> & son lac");
         assert_eq!(
-            list[1],
+            list[0],
             ["/img/shots/2.webp", "", "Une image du jeu Rustine."]
         );
         // A language without words has the page's own.
@@ -529,5 +529,14 @@ mod tests {
             "Ein Bild aus dem Spiel Rustine."
         );
         assert!(drawn(3) < 3 && drawn(0) == 0);
+        // The page's two places never show the same picture.
+        for n in 2..7 {
+            for first in 0..n {
+                for second in 0..n {
+                    let (opening, closing) = pair(n, first, second);
+                    assert!(opening < n && closing < n && opening != closing, "{n}");
+                }
+            }
+        }
     }
 }

@@ -42,24 +42,37 @@ for (const carousel of document.querySelectorAll(".carousel")) {
   update();
 }
 
-// A place of the page with several pictures (the server's administrators
-// gave them; `data-shots`, a list of [src, srcset, alt] from the one shown
-// on) shows the next every few seconds, one fading into the other: while
-// the reader looks at it, and not for one who asks for less motion.
-for (const picture of document.querySelectorAll("img.shot[data-shots]")) {
-  let shots = [];
-  try {
-    shots = JSON.parse(picture.dataset.shots);
-  } catch {
-    // Not a list: the picture stays.
-  }
-  if (!smooth || shots.length < 2) continue;
-  let at = 0;
+// The page's two pictures, where the server's administrators gave more
+// than it shows (`data-shots`, the same list of [src, srcset, alt] at
+// both places; `data-at`, which of them each shows): one changes, then
+// the other half a turn later, never both at once, each to a picture
+// drawn at random among those neither shows, one fading into the other;
+// only a picture the reader looks at, and not for one who asks for less
+// motion.
+const TURN_MS = 9000;
+const places = [...document.querySelectorAll("img.shot[data-shots]")];
+let shots = [];
+try {
+  shots = places.length ? JSON.parse(places[0].dataset.shots) : [];
+} catch {
+  // Not a list: the pictures stay.
+}
+if (smooth && shots.length > places.length) {
+  const shown = places.map((picture) => Number(picture.dataset.at) || 0);
+  let turn = 0;
   setInterval(() => {
+    const place = turn % places.length;
+    turn += 1;
+    const picture = places[place];
     const box = picture.getBoundingClientRect();
     if (document.hidden || box.bottom < 0 || box.top > window.innerHeight) return;
-    const [src, srcset, alt] = shots[(at + 1) % shots.length];
-    // The next one fetched first, then shown at once.
+    const free = shots.map((_, k) => k).filter((k) => !shown.includes(k));
+    if (!free.length) return;
+    const drawn = free[Math.floor(Math.random() * free.length)];
+    const [src, srcset, alt] = shots[drawn];
+    // Its place is taken now: the other never draws the same meanwhile.
+    shown[place] = drawn;
+    // Fetched first, then shown at once.
     const next = new Image();
     next.addEventListener("load", () => {
       picture.classList.add("turning");
@@ -69,7 +82,6 @@ for (const picture of document.querySelectorAll("img.shot[data-shots]")) {
         picture.src = src;
         picture.alt = alt;
         picture.classList.remove("turning");
-        at = (at + 1) % shots.length;
       }, 450);
     });
     if (srcset) {
@@ -77,7 +89,7 @@ for (const picture of document.querySelectorAll("img.shot[data-shots]")) {
       next.srcset = srcset;
     }
     next.src = src;
-  }, 9000);
+  }, TURN_MS / places.length);
 }
 
 // A poster clicked opens large over the page, the page darkened behind

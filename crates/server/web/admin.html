@@ -114,12 +114,8 @@
         <section class="pane" id="home" hidden>
           <h2>{{admin.home}}</h2>
           <p class="meta">{{admin.home_intro}}</p>
-          <h3>{{admin.home_opening}}</h3>
-          <p class="note" id="no-opening" hidden>{{admin.home_default}}</p>
-          <ul class="people rows shots" id="shots-opening"></ul>
-          <h3>{{admin.home_closing}}</h3>
-          <p class="note" id="no-closing" hidden>{{admin.home_default}}</p>
-          <ul class="people rows shots" id="shots-closing"></ul>
+          <p class="note" id="no-shots" hidden>{{admin.home_default}}</p>
+          <ul class="people rows shots" id="shots"></ul>
           <form id="shot-form">
             <h3>{{admin.home_add}}</h3>
             <label>{{admin.home_file}}
@@ -133,12 +129,6 @@
               </label>
               <p class="meta" id="crop-facts"></p>
             </div>
-            <label>{{admin.home_slot}}
-              <select name="slot">
-                <option value="opening">{{admin.home_opening}}</option>
-                <option value="closing">{{admin.home_closing}}</option>
-              </select>
-            </label>
             <label>{{admin.home_alt_fr}}
               <input name="alt_fr" type="text" maxlength="300" lang="fr">
             </label>

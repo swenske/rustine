@@ -693,7 +693,6 @@ const MIGRATIONS: &[&str] = &[
     r"
     CREATE TABLE home_shots (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        slot         TEXT NOT NULL CHECK (slot IN ('opening', 'closing')),
         format       TEXT NOT NULL CHECK (format IN ('webp', 'jpeg')),
         size         INTEGER NOT NULL,
         large_format TEXT CHECK (large_format IN ('webp', 'jpeg')),
@@ -4268,21 +4267,20 @@ pub fn put_poster(
 }
 
 fn home_shot_from(row: &Row<'_>) -> rusqlite::Result<crate::home::Kept> {
-    use rustine_net::home::{Format, Slot};
+    use rustine_net::home::Format;
     Ok(crate::home::Kept {
         id: row.get(0)?,
-        slot: Slot::from_text(&row.get::<_, String>(1)?),
-        format: Format::from_text(&row.get::<_, String>(2)?),
-        size: row.get::<_, i64>(3)?.max(0) as u64,
+        format: Format::from_text(&row.get::<_, String>(1)?),
+        size: row.get::<_, i64>(2)?.max(0) as u64,
         large: row
-            .get::<_, Option<String>>(4)?
+            .get::<_, Option<String>>(3)?
             .map(|format| Format::from_text(&format)),
-        alts: row.get(5)?,
-        created_at: row.get(6)?,
+        alts: row.get(4)?,
+        created_at: row.get(5)?,
     })
 }
 
-const HOME_SHOT_COLUMNS: &str = "id, slot, format, size, large_format, alts, created_at";
+const HOME_SHOT_COLUMNS: &str = "id, format, size, large_format, alts, created_at";
 
 /// The pictures an administrator gave the home page, in the order they
 /// came.
@@ -4307,14 +4305,13 @@ pub fn home_shot(conn: &Connection, id: i64) -> Result<Option<crate::home::Kept>
 /// Lists a new picture of the home page: its number.
 pub fn add_home_shot(
     conn: &Connection,
-    slot: rustine_net::home::Slot,
     format: rustine_net::home::Format,
     size: u64,
     now: i64,
 ) -> Result<i64> {
     conn.execute(
-        "INSERT INTO home_shots (slot, format, size, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![slot.as_str(), format.as_str(), size as i64, now],
+        "INSERT INTO home_shots (format, size, created_at) VALUES (?1, ?2, ?3)",
+        params![format.as_str(), size as i64, now],
     )?;
     Ok(conn.last_insert_rowid())
 }
