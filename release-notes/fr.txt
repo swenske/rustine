@@ -1,1 +1,1 @@
-Le mail des nouveautés et la page de mise à jour du jeu ont des pictogrammes plus variés : un par thème (le compte, l'image, les routes, la météo…).
+La page du HUD montre l'écran à sa forme, 21:9 compris : ce qu'on y place est là où on le verra en roulant. Les menus défilent sans barre grise.

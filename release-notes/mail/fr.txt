@@ -1,1 +1,2 @@
-✉️ Ce mail et la page de mise à jour du jeu ont des pictogrammes plus variés, un par thème : le compte, le site, l'image, les routes, la météo, l'entraînement…
+🎮 La page du HUD montre l'écran à sa forme, 21:9 compris : chaque élément est là où il sera en roulant.
+🎮 Les menus défilent sans barre grise sur le côté.

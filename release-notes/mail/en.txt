@@ -1,1 +1,2 @@
-✉️ This mail and the game's update page have more varied pictograms, one per theme: the account, the website, the picture, roads, the weather, training…
+🎮 The HUD page shows your screen in its own shape, 21:9 included: each element is where it will be while riding.
+🎮 Menus scroll without a grey bar at their side.

@@ -4,8 +4,10 @@
 //! power and the heart of the last minutes, the reminder of the icons'
 //! menu), each shown or not, in one of the looks the three first drafts
 //! had (A, the band at the top, is the game's own; B, the cockpit; C, the
-//! dial) and in a size, put anywhere on a screen of 1920 × 1080 (the
-//! HUD's own units, `window::ui_scale` makes them pixels). Moved, an
+//! dial) and in a size, put anywhere on the screen (in the HUD's own units,
+//! 1080 high at least, `window::ui_scale` makes them pixels; 1920 wide at
+//! 16:9, wider at 21:9), which the layout keeps: on a screen of another
+//! shape, what stood by a side or a middle keeps to it. Moved, an
 //! element sticks to what is near (`Layout::snap`): the screen's edges
 //! and middle, the others' edges and middles, a gap from them. Four
 //! layouts are ready made (`Preset`), A the first a game has.
@@ -14,9 +16,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::camera::View;
 
-/// The HUD's own screen, in its units.
+/// The HUD's own screen, in its units: the layouts ready made are made
+/// on it, and a layout of a game before 0.82 was.
 pub const WIDTH: f32 = 1920.0;
 pub const HEIGHT: f32 = 1080.0;
+
+/// The screen the HUD is shown on, in its units, for a picture `width` ×
+/// `height` big as the menus count (the window's pixels over
+/// `window::ui_scale`): never less than [`HEIGHT`] high, a lower one
+/// drawing the HUD smaller.
+pub fn screen_of(width: f32, height: f32) -> (f32, f32) {
+    let scale = (height / HEIGHT).clamp(0.1, 1.0);
+    (width / scale, height / scale)
+}
 /// How far from the screen's sides and its top and bottom an element
 /// sticks.
 pub const MARGIN_X: f32 = 24.0;
@@ -365,6 +377,11 @@ pub struct Layout {
     pub histogram_wide: bool,
     /// The camera chosen from the icons' menu.
     pub camera: View,
+    /// The screen it was laid out on, in the HUD's units: its places are
+    /// on it ([`WIDTH`] × [`HEIGHT`] for a file that does not say). On
+    /// another, what stood by a side or a middle keeps to it
+    /// ([`Layout::laid_on`]).
+    pub screen: (f32, f32),
 }
 
 impl Default for Layout {
@@ -406,6 +423,7 @@ impl Layout {
             minutes: 3,
             histogram_wide: true,
             camera: View::Behind,
+            screen: (WIDTH, HEIGHT),
         };
         match preset {
             Preset::A => base,
@@ -532,7 +550,7 @@ impl Layout {
             (Element::Profile, Look::C) => (372.0, 140.0),
             (Element::Histogram, look) => (
                 if self.histogram_wide {
-                    WIDTH - 2.0 * MARGIN_X
+                    self.screen.0 - 2.0 * MARGIN_X
                 } else {
                     1100.0
                 },
@@ -543,14 +561,15 @@ impl Layout {
         }
     }
 
-    /// Where an element stands on the HUD's own screen, and how large.
+    /// Where an element stands on the screen it was laid out on, and how
+    /// large.
     pub fn frame(&self, element: Element) -> Frame {
         let place = self.place(element);
         let k = place.size.factor();
         let (iw, ih) = self.inner(element);
         // Never wider than the screen between its margins: the drawing is
         // made wider still at a smaller scale.
-        let w = (iw * k).min(WIDTH - 2.0 * MARGIN_X).round();
+        let w = (iw * k).min(self.screen.0 - 2.0 * MARGIN_X).round();
         let h = (ih * k).round();
         Frame {
             x: place.x,
@@ -563,24 +582,47 @@ impl Layout {
     }
 
     /// Where an element stands on a screen `width` × `height` of the HUD's
-    /// units (another shape than 16:9): what stood by a side or a middle
-    /// keeps to it, inside the screen.
+    /// units: as [`Layout::laid_on`] it.
     pub fn frame_on(&self, element: Element, width: f32, height: f32) -> Frame {
-        let mut frame = self.frame(element);
-        let side = |at: f32, size: f32, whole: f32, now: f32| {
+        self.laid_on(width, height).frame(element)
+    }
+
+    /// The layout on a screen `width` × `height` of the HUD's units
+    /// (another shape than the one it was laid out on): what stood by a
+    /// side or a middle keeps to it, inside the screen; what takes the
+    /// whole width takes the new one's. The HUD a ride shows, and the one
+    /// its page shows and changes there: a layout laid on a screen and
+    /// back is the same (but for what stood against a side of a screen
+    /// too narrow for it).
+    pub fn laid_on(&self, width: f32, height: f32) -> Self {
+        if self.screen == (width, height) {
+            return self.clone();
+        }
+        let (was_w, was_h) = self.screen;
+        // Where an element `size` long at `at` on a side `whole` long goes
+        // on one `now` long, `fits` long there.
+        let side = |at: f32, size: f32, fits: f32, whole: f32, now: f32| {
             let middle = at + size / 2.0;
             let moved = if middle < whole / 3.0 {
                 at
             } else if middle > whole * 2.0 / 3.0 {
-                at + now - whole
+                at + size + (now - whole) - fits
             } else {
-                at + (now - whole) / 2.0
+                middle + (now - whole) / 2.0 - fits / 2.0
             };
-            moved.clamp(0.0, (now - size).max(0.0))
+            moved.clamp(0.0, (now - fits).max(0.0))
         };
-        frame.x = side(frame.x, frame.w, WIDTH, width);
-        frame.y = side(frame.y, frame.h, HEIGHT, height);
-        frame
+        let mut laid = Self {
+            screen: (width, height),
+            ..self.clone()
+        };
+        for element in Element::ALL {
+            let (was, now) = (self.frame(element), laid.frame(element));
+            let place = laid.place_mut(element);
+            place.x = side(was.x, was.w, now.w, was_w, width);
+            place.y = side(was.y, was.h, now.h, was_h, height);
+        }
+        laid
     }
 
     /// The frames of the elements shown, but `but`.
@@ -608,7 +650,10 @@ impl Layout {
     /// against it); none where the screen has no room left for it.
     pub fn clear_of(&self, element: Element, x: f32, y: f32) -> Option<(f32, f32)> {
         let frame = self.frame(element);
-        let (max_x, max_y) = ((WIDTH - frame.w).max(0.0), (HEIGHT - frame.h).max(0.0));
+        let (max_x, max_y) = (
+            (self.screen.0 - frame.w).max(0.0),
+            (self.screen.1 - frame.h).max(0.0),
+        );
         let (x, y) = (x.clamp(0.0, max_x).round(), y.clamp(0.0, max_y).round());
         let others = self.others(element);
         let free = |x: f32, y: f32| {
@@ -646,13 +691,13 @@ impl Layout {
     fn magnets(&self, element: Element, w: f32, h: f32) -> (Vec<Magnet>, Vec<Magnet>) {
         let mut across = vec![
             (MARGIN_X, MARGIN_X),
-            (WIDTH - MARGIN_X - w, WIDTH - MARGIN_X),
-            ((WIDTH - w) / 2.0, WIDTH / 2.0),
+            (self.screen.0 - MARGIN_X - w, self.screen.0 - MARGIN_X),
+            ((self.screen.0 - w) / 2.0, self.screen.0 / 2.0),
         ];
         let mut along = vec![
             (MARGIN_Y, MARGIN_Y),
-            (HEIGHT - MARGIN_Y - h, HEIGHT - MARGIN_Y),
-            ((HEIGHT - h) / 2.0, HEIGHT / 2.0),
+            (self.screen.1 - MARGIN_Y - h, self.screen.1 - MARGIN_Y),
+            ((self.screen.1 - h) / 2.0, self.screen.1 / 2.0),
         ];
         for o in self.others(element) {
             across.extend([
@@ -702,8 +747,14 @@ impl Layout {
                 snapped.guides.push(Guide::Level(line));
             }
         }
-        snapped.x = snapped.x.clamp(0.0, (WIDTH - frame.w).max(0.0)).round();
-        snapped.y = snapped.y.clamp(0.0, (HEIGHT - frame.h).max(0.0)).round();
+        snapped.x = snapped
+            .x
+            .clamp(0.0, (self.screen.0 - frame.w).max(0.0))
+            .round();
+        snapped.y = snapped
+            .y
+            .clamp(0.0, (self.screen.1 - frame.h).max(0.0))
+            .round();
         if !self.free(element, snapped.x, snapped.y) {
             let (x, y) = self
                 .clear_of(element, snapped.x, snapped.y)
@@ -731,9 +782,9 @@ impl Layout {
         };
         let next = |lines: &[(f32, f32)], at: f32, forward: bool, level: bool| {
             let most = if level {
-                (HEIGHT - frame.h).max(0.0)
+                (self.screen.1 - frame.h).max(0.0)
             } else {
-                (WIDTH - frame.w).max(0.0)
+                (self.screen.0 - frame.w).max(0.0)
             };
             let is_free = |to: f32| {
                 if level {
@@ -776,8 +827,8 @@ impl Layout {
             Push::Down => (frame.x, next(&along, frame.y, true, true)),
         };
         (
-            x.clamp(0.0, (WIDTH - frame.w).max(0.0)).round(),
-            y.clamp(0.0, (HEIGHT - frame.h).max(0.0)).round(),
+            x.clamp(0.0, (self.screen.0 - frame.w).max(0.0)).round(),
+            y.clamp(0.0, (self.screen.1 - frame.h).max(0.0)).round(),
         )
     }
 
@@ -803,25 +854,26 @@ impl Layout {
             let place = self.place(element);
             place.on && !self.free(element, place.x, place.y)
         };
+        let (sw, sh) = self.screen;
         let before = self.frame(element);
         change(self);
         let after = self.frame(element);
         let near = |a: f32, b: f32| (a - b).abs() < 40.0;
         let left = near(before.x, MARGIN_X);
-        let right = near(before.x + before.w, WIDTH - MARGIN_X);
-        let middle = near(before.x + before.w / 2.0, WIDTH / 2.0);
+        let right = near(before.x + before.w, sw - MARGIN_X);
+        let middle = near(before.x + before.w / 2.0, sw / 2.0);
         let place = self.place_mut(element);
         // What took the whole width, or stood in the middle, stays there.
         if middle && left == right {
-            place.x = ((WIDTH - after.w) / 2.0).round();
+            place.x = ((sw - after.w) / 2.0).round();
         } else if right && !left {
-            place.x = WIDTH - MARGIN_X - after.w;
+            place.x = sw - MARGIN_X - after.w;
         }
-        if near(before.y + before.h, HEIGHT - MARGIN_Y) {
-            place.y = HEIGHT - MARGIN_Y - after.h;
+        if near(before.y + before.h, sh - MARGIN_Y) {
+            place.y = sh - MARGIN_Y - after.h;
         }
-        place.x = place.x.clamp(0.0, (WIDTH - after.w).max(0.0));
-        place.y = place.y.clamp(0.0, (HEIGHT - after.h).max(0.0));
+        place.x = place.x.clamp(0.0, (sw - after.w).max(0.0));
+        place.y = place.y.clamp(0.0, (sh - after.h).max(0.0));
         self.preset = None;
         let (on, x, y) = {
             let place = self.place(element);
@@ -883,6 +935,11 @@ impl Layout {
     /// layout ready made has it, else where the player's own leaves room
     /// near there (hidden where it leaves none).
     pub fn settled(mut self) -> Self {
+        // A screen no window has: the HUD's own.
+        let (w, h) = self.screen;
+        if !((320.0..=20_000.0).contains(&w) && (HEIGHT - 1.0..=20_000.0).contains(&h)) {
+            self.screen = (WIDTH, HEIGHT);
+        }
         if self.devices.x >= 0.0 {
             return self;
         }
@@ -901,11 +958,11 @@ impl Layout {
     }
 
     /// The layout as it is but for the camera, to tell whether it is one
-    /// ready made.
+    /// ready made (laid on its screen).
     pub fn is(&self, preset: Preset) -> bool {
         Self {
             camera: self.camera,
-            ..Self::preset(preset)
+            ..Self::preset(preset).laid_on(self.screen.0, self.screen.1)
         } == Self {
             preset: Some(preset),
             ..self.clone()
@@ -1159,6 +1216,82 @@ mod tests {
             let riders = layout.frame_on(Element::Riders, width, HEIGHT);
             assert_eq!(riders.x, MARGIN_X);
         }
+    }
+
+    #[test]
+    fn the_screen_of_a_window_is_1080_units_high_at_least() {
+        assert_eq!(screen_of(1920.0, 1080.0), (1920.0, 1080.0));
+        assert_eq!(screen_of(2560.0, 1080.0), (2560.0, 1080.0));
+        // Lower: the HUD drawn smaller, its screen as high as its own.
+        assert_eq!(screen_of(1600.0, 900.0), (1920.0, 1080.0));
+        assert_eq!(screen_of(2646.0, 1108.0), (2646.0, 1108.0));
+    }
+
+    #[test]
+    fn a_layout_is_shown_and_changed_on_the_screen_s_own_shape() {
+        let wide = (2560.0, 1080.0);
+        for preset in Preset::ALL {
+            let made = Layout::preset(preset);
+            let laid = made.laid_on(wide.0, wide.1);
+            assert_eq!(laid.screen, wide);
+            // Still the layout ready made, on that screen, covering
+            // nothing, all of it on it.
+            assert!(laid.is(preset), "{preset:?}");
+            assert_eq!(laid.overlaps(), [], "{preset:?}");
+            for element in Element::ALL {
+                let frame = laid.frame(element);
+                assert!(
+                    frame.x >= 0.0 && frame.x + frame.w <= wide.0,
+                    "{preset:?} {element:?}"
+                );
+                // Where a ride shows it.
+                assert_eq!(made.frame_on(element, wide.0, wide.1), frame);
+            }
+            // Back on 16:9, as it was.
+            assert_eq!(laid.laid_on(WIDTH, HEIGHT), made, "{preset:?}");
+        }
+        let a = Layout::preset(Preset::A).laid_on(wide.0, wide.1);
+        // The map against the right side, the band in the middle, the
+        // riders on the left, the histogram across the whole width.
+        let map = a.frame(Element::Map);
+        assert_eq!(map.x + map.w, wide.0 - MARGIN_X);
+        let band = a.frame(Element::Figures);
+        assert_eq!(band.x + band.w / 2.0, wide.0 / 2.0);
+        assert_eq!(a.frame(Element::Riders).x, MARGIN_X);
+        let histogram = a.frame(Element::Histogram);
+        assert_eq!(
+            (histogram.x, histogram.w),
+            (MARGIN_X, wide.0 - 2.0 * MARGIN_X)
+        );
+
+        // Moved on that screen, it sticks to that screen's side; and a
+        // ride on it shows it exactly where it was put.
+        let mut own = a.clone();
+        let menu = own.frame(Element::Menu);
+        let s = own.snap(Element::Menu, wide.0 - menu.w - 30.0, 600.0, true);
+        assert_eq!(s.x, wide.0 - MARGIN_X - menu.w);
+        own.put(Element::Menu, s.x, s.y);
+        assert!(!own.is(Preset::A));
+        let ridden = own.frame_on(Element::Menu, wide.0, wide.1);
+        assert_eq!((ridden.x, ridden.y), (s.x, s.y));
+        // On 16:9 then, still against the right side.
+        let narrow = own.frame_on(Element::Menu, WIDTH, HEIGHT);
+        assert_eq!(narrow.x + narrow.w, WIDTH - MARGIN_X);
+
+        // Kept in the file with its screen; a file that says none was
+        // laid out on 16:9, and one that says a screen no window has is
+        // read as if it said none.
+        let said = serde_json::to_string(&own).expect("a layout");
+        let read = serde_json::from_str::<Layout>(&said)
+            .expect("read")
+            .settled();
+        assert_eq!(read, own);
+        let mut said = serde_json::to_value(&own).expect("a layout");
+        said["screen"] = serde_json::json!([0.0, -3.0]);
+        let read = serde_json::from_value::<Layout>(said)
+            .expect("read")
+            .settled();
+        assert_eq!(read.screen, (WIDTH, HEIGHT));
     }
 
     #[test]

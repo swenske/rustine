@@ -69,6 +69,10 @@ pub struct Context<'a> {
     /// game opens on.
     pub screen: Option<(u32, u32)>,
     pub display: &'a Display,
+    /// The screen the HUD is shown on, in its units
+    /// (`hud_layout::screen_of` the window): the HUD's page shows it
+    /// in its shape.
+    pub hud_screen: (f32, f32),
     /// The graphics card, as its driver names it.
     pub gpu: String,
     /// The computer's cards, to choose the one to draw with.

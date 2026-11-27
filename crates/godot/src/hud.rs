@@ -21,7 +21,7 @@ use godot::classes::{CanvasLayer, ColorRect, Control, Label, PanelContainer, Sty
 use godot::obj::{Gd, NewAlloc, NewGd};
 use rustine_game::camera::View;
 use rustine_game::hud::{Hud, More};
-use rustine_game::hud_layout::{Element, Frame, HEIGHT, Layout, Look, WIDTH};
+use rustine_game::hud_layout::{Element, Frame, HEIGHT, Layout, Look, WIDTH, screen_of};
 use rustine_game::icon_menu::Emote;
 use rustine_game::icon_menu::IconMenu;
 
@@ -109,6 +109,7 @@ impl Elements {
     ) -> Vec<Frame> {
         let mut shown = Vec::new();
         let inspecting = hud.inspect.is_some();
+        let laid = layout.laid_on(units.x, units.y);
         for element in Element::ALL {
             let place = layout.place(element);
             let mut look = layout.look(element);
@@ -118,7 +119,9 @@ impl Elements {
                 look = Look::A;
                 on = true;
             }
-            let frame = {
+            let frame = if look == layout.look(element) {
+                laid.frame(element)
+            } else {
                 let mut layout_now = layout.clone();
                 layout_now.place_mut(element).look = look;
                 layout_now.frame_on(element, units.x, units.y)
@@ -181,7 +184,7 @@ impl Elements {
                     RING_CENTRE.y + (units.y - HEIGHT) / 2.0 - m.y / 2.0,
                 )
             } else {
-                let hint = layout.frame_on(Element::Menu, units.x, units.y);
+                let hint = laid.frame(Element::Menu);
                 let x = hint.x + hint.w / 2.0 - m.x / 2.0;
                 let y = if hint.y + hint.h / 2.0 > units.y / 2.0 {
                     hint.y + hint.h - m.y
@@ -335,8 +338,9 @@ impl HudView {
         self.dark
             .set_color(seen(Color::from_rgba(0.0, 0.0, 0.0, hud.dark)));
         // A window lower than the HUD's screen draws it smaller.
-        let scale = (size.y / HEIGHT).clamp(0.1, 1.0);
-        let units = size / scale;
+        let (w, h) = screen_of(size.x, size.y);
+        let units = Vector2::new(w, h);
+        let scale = size.y / h;
         let frames = self
             .elements
             .show(hud, more, layout, menu, units, scale, dt);

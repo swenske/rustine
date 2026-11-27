@@ -1,1 +1,1 @@
-Die Neuigkeiten-Mail und die Aktualisierungsseite des Spiels haben abwechslungsreichere Piktogramme: eines pro Thema (Konto, Bild, Straßen, Wetter …).
+Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9: Was man dort platziert, steht beim Fahren genau dort. Die Menüs scrollen ohne graue Leiste.

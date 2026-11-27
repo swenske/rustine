@@ -1,1 +1,2 @@
-✉️ Diese Mail und die Aktualisierungsseite des Spiels haben abwechslungsreichere Piktogramme, eines pro Thema: Konto, Website, Bild, Straßen, Wetter, Training …
+🎮 Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9: Jedes Element steht dort, wo es beim Fahren sein wird.
+🎮 Die Menüs scrollen ohne graue Leiste am Rand.

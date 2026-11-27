@@ -1,7 +1,7 @@
 //! The settings' HUD page (`rustine_game::menus::settings`, `Tab::Hud`):
 //! the elements, each shown or not and chosen to be changed; a picture of
-//! the screen with the HUD on it as a ride made up shows it
-//! (`hud_sample`), where an element is dragged with the mouse and sticks
+//! the screen, in the window's shape, with the HUD on it as a ride made up
+//! shows it there (`hud_sample`, `Layout::laid_on`), where an element is dragged with the mouse and sticks
 //! to the edges, the middle and the others (orange lines), or pushed by
 //! the Ride's pad from one to the next; the layouts ready made; and what
 //! the element chosen shows and how.
@@ -30,7 +30,9 @@ use super::super::ui::{
 use super::{Context, heading, muted};
 use crate::hud::Elements;
 
-/// How large the picture of the screen is drawn.
+/// How large the picture of the screen is drawn: a screen of 16:9 this
+/// much of the HUD's; one of another shape within the same width and
+/// height.
 const PREVIEW: f32 = 0.44;
 
 /// An element's name.
@@ -104,6 +106,8 @@ fn hud(change: HudChange) -> Action {
 /// What a drag on the picture holds.
 struct Drag {
     layout: Layout,
+    /// How large the picture is drawn.
+    scale: f32,
     magnets: bool,
     /// Each element's drawing and the control that takes the mouse over
     /// it.
@@ -124,7 +128,9 @@ impl Drag {
 
 /// The HUD's page, in `b`.
 pub fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
-    let layout = &context.config.hud;
+    // As a ride shows it on this screen, and as it is changed here.
+    let (w, h) = context.hud_screen;
+    let layout = &context.config.hud.laid_on(w, h);
     let page = context.menus.settings.hud;
     let mut columns = row();
     columns.add_theme_constant_override("separation", 22);
@@ -379,7 +385,9 @@ fn preview(
     me: Option<rustine_game::hud::Me>,
     actions: &Actions,
 ) -> Gd<Control> {
-    let size = Vector2::new(WIDTH * PREVIEW, HEIGHT * PREVIEW);
+    let (w, h) = layout.screen;
+    let k = (WIDTH * PREVIEW / w).min(HEIGHT * PREVIEW / h);
+    let size = Vector2::new(w * k, h * k);
     let mut frame = Control::new_alloc();
     frame.set_custom_minimum_size(size);
     frame.set_clip_contents(true);
@@ -394,8 +402,8 @@ fn preview(
     ground.set_mouse_filter(MouseFilter::IGNORE);
     frame.add_child(&ground);
     let mut stage = Control::new_alloc();
-    stage.set_size(Vector2::new(WIDTH, HEIGHT));
-    stage.set_scale(Vector2::splat(PREVIEW));
+    stage.set_size(Vector2::new(w, h));
+    stage.set_scale(Vector2::splat(k));
     stage.set_mouse_filter(MouseFilter::IGNORE);
     stage.set_theme(&super::super::ui::theme());
     frame.add_child(&stage);
@@ -408,7 +416,7 @@ fn preview(
         &more,
         layout,
         &IconMenu::default(),
-        Vector2::new(WIDTH, HEIGHT),
+        Vector2::new(w, h),
         1.0,
         0.0,
     );
@@ -422,12 +430,13 @@ fn preview(
         line.set_visible(false);
         line
     };
-    let guides = [guide(5.0, HEIGHT), guide(WIDTH, 5.0)];
+    let guides = [guide(5.0, h), guide(w, 5.0)];
     for g in &guides {
         stage.add_child(g);
     }
     let drag = Rc::new(RefCell::new(Drag {
         layout: layout.clone(),
+        scale: k,
         magnets: page.magnets,
         parts: Vec::new(),
         guides,
@@ -507,7 +516,7 @@ fn pointer(drag: &Rc<RefCell<Drag>>, actions: &Actions, element: Element, event:
     let Some((held, from, (x0, y0))) = d.held else {
         return;
     };
-    let by = (motion.get_global_position() - from) / PREVIEW;
+    let by = (motion.get_global_position() - from) / d.scale;
     if d.moved.is_none() && by.length() < 6.0 {
         return;
     }

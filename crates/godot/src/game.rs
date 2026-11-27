@@ -1997,6 +1997,7 @@ impl INode3D for RustineGame {
                 waiting: self.recorder.waiting.load(Ordering::SeqCst),
                 screen: self.display.size(),
                 display: &self.display,
+                hud_screen: rustine_game::hud_layout::screen_of(size.x, size.y),
                 gpu: self.gpu.clone(),
                 cards: &self.cards,
                 gpu_undone: crate::start::started().undone.as_deref(),
@@ -2167,6 +2168,16 @@ impl RustineGame {
         self.menus.screen == Screen::Settings
             && self.menus.settings_tab() == Tab::Hud
             && self.menus.settings.hud.placing
+    }
+
+    /// The screen the HUD is shown on, in its units: the window's.
+    fn hud_screen(&self) -> (f32, f32) {
+        let size = self
+            .base()
+            .get_viewport()
+            .map(|v| v.get_visible_rect().size)
+            .unwrap_or(Vector2::new(1600.0, 900.0));
+        rustine_game::hud_layout::screen_of(size.x, size.y)
     }
 
     /// A move placing an element of the HUD.
@@ -3374,6 +3385,11 @@ impl RustineGame {
                 }
             }
             Action::Change(change) => {
+                // The HUD is changed as its page shows it: on this screen.
+                if matches!(change, Change::Hud(hud) if !matches!(hud, HudChange::Camera(_))) {
+                    let (w, h) = self.hud_screen();
+                    self.config.hud = self.config.hud.laid_on(w, h);
+                }
                 let taken = change.apply(&mut self.config);
                 if matches!(change, Change::Hud(_)) {
                     self.menus.settings.hud.no_room = !taken;

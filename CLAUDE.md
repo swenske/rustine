@@ -974,9 +974,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   map, the profile, the last minutes' power and heart, the reminder of
   the icons' menu, the sign of the devices), each shown or not, in one of the three first
   drafts' looks (A, a band at the top, the game's own; B, the cockpit;
-  C, the dial) and a size, anywhere on a screen of 1920 × 1080 of its
-  own units; moved, an element sticks to the screen's edges and middle
+  C, the dial) and a size, anywhere on the screen, in its own units
+  (1080 high at least, 1920 wide at 16:9, `hud_layout::screen_of`): the
+  layout keeps the screen it was laid out on (`Layout::screen`, 1920 ×
+  1080 where a file does not say); moved, an element sticks to the screen's edges and middle
   and to the others' (`Layout::snap`: dragged on a picture of the screen
+  in the window's shape, the layout laid on it as a ride shows it, which
   a ride made up fills, `hud_sample.rs`, or pushed by the Ride's pad
   from one to the next, `Layout::pushed`), and what changes its size
   keeps it to its side; none is ever put on another: dragged or pushed
@@ -987,7 +990,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`Layout::change`'s answer, `HudPage::no_room`; a layout of an older
   game that overlaps is left to the player, and gets the devices' sign
   where it has room, `Layout::settled`); on another shape of screen, what stood by a
-  side or the middle keeps to it (`frame_on`). Four layouts ready made
+  side or the middle keeps to it, and the histogram across the whole
+  width takes the new one's (`Layout::laid_on`: a ride shows it so, and
+  the page changes it so; laid on a screen and back, it is the same).
+  Four layouts ready made
   (`Preset`), A the first a game has; a file of an older game has A's,
   one of a newer game what this one knows of it. What the HUD shows
   besides `Hud` is `hud::More`: the figures chosen, the time in each
