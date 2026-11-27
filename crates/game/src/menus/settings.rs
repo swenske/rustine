@@ -184,6 +184,8 @@ pub fn trainer_state(devices: &Devices, resistance: bool, demo: bool) -> String 
             tr!("trainer.zwift", name = name, gears = Gear::COUNT)
         }
         (Some(name), Some(Protocol::Ftms)) => tr!("trainer.ftms", name = name),
+        (Some(name), Some(Protocol::Levels)) => tr!("trainer.levels", name = name),
+        (Some(name), Some(Protocol::Fec)) => tr!("trainer.fec", name = name),
         (Some(name), None) if demo => tr!("trainer.demo", name = name),
         (Some(name), None) if resistance => tr!("trainer.taking", name = name),
         (Some(name), None) => tr!("trainer.read", name = name),

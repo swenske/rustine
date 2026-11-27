@@ -145,7 +145,10 @@ pub async fn run(options: Options) -> Result<()> {
                 Event::Connected { device } => {
                     eprintln!("✓ {} ({})", device.name, device.kind.label());
                     names.insert(device.address.to_string(), device.name.clone());
-                    if device.kind == DeviceKind::FtmsTrainer {
+                    if matches!(
+                        device.kind,
+                        DeviceKind::FtmsTrainer | DeviceKind::FecTrainer
+                    ) {
                         trainers.insert(device.address.to_string());
                     }
                     rec.record(
@@ -174,6 +177,13 @@ pub async fn run(options: Options) -> Result<()> {
                         ),
                         Some(Protocol::Ftms) => {
                             eprintln!("► {} driven with FTMS: grade only", device.name)
+                        }
+                        Some(Protocol::Levels) => eprintln!(
+                            "► {} driven with FTMS by resistance levels: the grade made a level",
+                            device.name
+                        ),
+                        Some(Protocol::Fec) => {
+                            eprintln!("► {} driven with FE-C: grade only", device.name)
                         }
                         None => eprintln!("► {} is only read now", device.name),
                     }
@@ -251,6 +261,9 @@ pub async fn run(options: Options) -> Result<()> {
                     });
                     eprintln!("  {} holds a power asked (ERG){within}", device.name);
                 }
+                Event::Resistance { share } => {
+                    eprintln!("► resistance at {:.0} % of the machine's", share * 100.0)
+                }
                 Event::HeartRate { .. } | Event::Silent { .. } | Event::Adapter(_) => {}
             }
         }
@@ -314,6 +327,8 @@ pub async fn run(options: Options) -> Result<()> {
                     wish.gear_ratio
                 ),
                 Some(Protocol::Ftms) => "no gears (FTMS)".to_string(),
+                Some(Protocol::Levels) => "no gears (FTMS, by levels)".to_string(),
+                Some(Protocol::Fec) => "no gears (FE-C)".to_string(),
                 None => "not driven".to_string(),
             };
             let asked = match (erg, held) {

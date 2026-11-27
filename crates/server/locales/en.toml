@@ -705,6 +705,7 @@ card_full = "Your card already has three: take one off first."
 
 [js.profile.source]
 keyboard = "on the keyboard"
+estimated = "estimated from the cadence"
 simulated = "made up by the game"
 
 [js.achievement]

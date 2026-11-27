@@ -1,2 +1,3 @@
+📡 Der erste D500-Rollentrainer von Van Rysel und vernetzte Heimtrainer werden erkannt; bei diesen Rädern wird die Leistung aus dem Treten geschätzt.
 🎮 Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9: Jedes Element steht dort, wo es beim Fahren sein wird.
 🎮 Die Menüs scrollen ohne graue Leiste am Rand.

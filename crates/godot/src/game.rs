@@ -1275,6 +1275,7 @@ impl INode3D for RustineGame {
             .power_w(now)
             .filter(|_| !self.args.simulate_power)
             .map(|p| (p, devices.cadence_rpm(now).unwrap_or(0.0)));
+        let estimated = trainer.is_some() && devices.estimating(now);
         // A demo's heart, where no strap beats: a little up and down.
         let demo_heart =
             self.args.demo_heart.filter(|_| self.args.demo).map(|bpm| {
@@ -1282,6 +1283,7 @@ impl INode3D for RustineGame {
             });
         let input = Input {
             trainer,
+            estimated,
             heart_rate: devices.heart_rate(now).or(demo_heart),
             simulate: self.args.demo || self.args.simulate_power,
             demo_power: self.args.demo_power,

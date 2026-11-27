@@ -77,6 +77,10 @@ pub struct ForExport {
 pub enum Source {
     /// A trainer: real legs.
     Trainer,
+    /// A trainer that measures no power (an exercise bike): real legs,
+    /// a power estimated from their cadence. Nothing it says is a time
+    /// on a board nor a best.
+    Estimated,
     /// The arrow keys.
     Keyboard,
     /// Made up by the game.
@@ -92,6 +96,7 @@ impl Source {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Trainer => "trainer",
+            Self::Estimated => "estimated",
             Self::Keyboard => "keyboard",
             Self::Simulated => "simulated",
             Self::Unknown => "unknown",
@@ -101,6 +106,7 @@ impl Source {
     pub fn from_text(text: &str) -> Self {
         match text {
             "trainer" => Self::Trainer,
+            "estimated" => Self::Estimated,
             "keyboard" => Self::Keyboard,
             "simulated" => Self::Simulated,
             _ => Self::Unknown,

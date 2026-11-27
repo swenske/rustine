@@ -6,6 +6,7 @@
 //! Bluetooth plumbing lives in `rustine-hub`. [`fit`] writes a ride as a
 //! FIT activity file.
 
+pub mod fec;
 pub mod fit;
 pub mod ftms;
 pub mod gatt;
@@ -73,6 +74,9 @@ pub enum DeviceKind {
     ZwiftController(zwift::ControllerType),
     /// A smart trainer exposing the Fitness Machine Service.
     FtmsTrainer,
+    /// A smart trainer speaking FE-C over Bluetooth (Tacx's service)
+    /// without FTMS: Van Rysel's first D500, older Tacx.
+    FecTrainer,
     /// A power meter (or a trainer seen only through its power service).
     CyclingPower,
     /// A heart rate monitor.
@@ -81,14 +85,17 @@ pub enum DeviceKind {
 
 impl DeviceKind {
     /// Recognises a device from its advertisement. Zwift manufacturer data
-    /// wins over services, then FTMS over plain cycling power, so a trainer
-    /// that also advertises a power service is reported as a trainer.
+    /// wins over services, then FTMS over FE-C, and both over plain
+    /// cycling power, so a trainer that also advertises a power service is
+    /// reported as a trainer.
     pub fn classify(manufacturer_data: &HashMap<u16, Vec<u8>>, services: &[Uuid]) -> Option<Self> {
         if let Some(data) = manufacturer_data.get(&zwift::MANUFACTURER_ID) {
             return zwift::ControllerType::from_manufacturer_data(data).map(Self::ZwiftController);
         }
         if services.contains(&ftms::SERVICE) {
             Some(Self::FtmsTrainer)
+        } else if services.contains(&fec::SERVICE) {
+            Some(Self::FecTrainer)
         } else if services.contains(&sensors::CYCLING_POWER_SERVICE) {
             Some(Self::CyclingPower)
         } else if services.contains(&sensors::HEART_RATE_SERVICE) {
@@ -98,10 +105,20 @@ impl DeviceKind {
         }
     }
 
+    /// What a rider rides on: a trainer, or a power meter standing for
+    /// one. Only one is connected at a time.
+    pub fn is_trainer(&self) -> bool {
+        matches!(
+            self,
+            Self::FtmsTrainer | Self::FecTrainer | Self::CyclingPower
+        )
+    }
+
     pub fn label(&self) -> String {
         match self {
             Self::ZwiftController(t) => t.label().to_string(),
             Self::FtmsTrainer => "FTMS trainer".to_string(),
+            Self::FecTrainer => "FE-C trainer".to_string(),
             Self::CyclingPower => "cycling power".to_string(),
             Self::HeartRate => "heart rate".to_string(),
         }
@@ -131,6 +148,36 @@ mod tests {
             DeviceKind::classify(&HashMap::new(), &services),
             Some(DeviceKind::FtmsTrainer)
         );
+    }
+
+    #[test]
+    fn fe_c_wins_over_power_but_not_over_ftms() {
+        // Van Rysel's first D500: its power service and Tacx's FE-C.
+        let d500 = [sensors::CYCLING_POWER_SERVICE, fec::SERVICE];
+        assert_eq!(
+            DeviceKind::classify(&HashMap::new(), &d500),
+            Some(DeviceKind::FecTrainer)
+        );
+        // A trainer with both is driven with FTMS, as before.
+        let both = [fec::SERVICE, ftms::SERVICE];
+        assert_eq!(
+            DeviceKind::classify(&HashMap::new(), &both),
+            Some(DeviceKind::FtmsTrainer)
+        );
+    }
+
+    /// Whether it is what a rider rides on: the trainer (or a power
+    /// meter standing for it).
+    #[test]
+    fn what_is_ridden_on() {
+        for kind in [
+            DeviceKind::FtmsTrainer,
+            DeviceKind::FecTrainer,
+            DeviceKind::CyclingPower,
+        ] {
+            assert!(kind.is_trainer(), "{kind:?}");
+        }
+        assert!(!DeviceKind::HeartRate.is_trainer());
     }
 
     #[test]

@@ -3,6 +3,12 @@
 //! game wants of the trainer ([`Devices::wish`]), which the feed only
 //! writes to it while the player has its resistance follow the road.
 //!
+//! A trainer that measures no power (an exercise bike: the Domyos EB140
+//! B) has one estimated from its cadence and how hard it is
+//! ([`estimated_power_w`]), once its cadence has come for a few seconds
+//! without any ([`Devices::estimating`]); a ride so ridden says so, and
+//! counts on no board.
+//!
 //! What the game shell does: start it, drain it every frame, and stop it
 //! when the game ends.
 
@@ -23,6 +29,20 @@ use crate::trainer::Gear;
 /// Readings older than this are treated as gone (the trainer stopped
 /// talking).
 const STALE_S: f64 = 3.0;
+/// How long a trainer's cadence comes without a power before its power
+/// is estimated: one that measures it says it with the first strokes.
+const ESTIMATE_AFTER_S: f64 = 5.0;
+
+/// The power an exercise bike that measures none is taken to take, watts,
+/// at a cadence and as hard as it is made (the share of its resistance
+/// levels, 0 to 1: the middle where nothing says): its brake takes about
+/// as the square of the cadence, from 40 W at 80 rpm at its easiest to
+/// 260 W at its hardest. About: nothing it says tells more.
+pub fn estimated_power_w(cadence_rpm: f32, share: f32) -> f32 {
+    let at_80 = 40.0 + 220.0 * share.clamp(0.0, 1.0);
+    let k = cadence_rpm.max(0.0) / 80.0;
+    (at_80 * k * k).min(1500.0)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Paddles {
@@ -130,6 +150,14 @@ pub struct Devices {
     power_w: Option<(f64, f32)>,
     cadence_rpm: Option<(f64, f32)>,
     heart_rate: Option<(f64, u16)>,
+    /// The trainer said a power above nothing since it connected: it
+    /// measures it, and nothing is estimated.
+    power_said: bool,
+    /// Since when its cadence comes without any power said.
+    unpowered_since: Option<f64>,
+    /// The resistance level written to a machine driven by levels, as a
+    /// share of its range.
+    resistance: Option<f32>,
     ride: HashMap<String, RideState>,
     /// How the trainer is driven; none while it is only read.
     pub control: Option<Protocol>,
@@ -154,8 +182,26 @@ impl Devices {
         value.filter(|(t, _)| now - t < STALE_S).map(|(_, v)| v)
     }
 
+    /// The trainer's power: as it says it, or estimated where it says
+    /// none ([`Devices::estimating`]).
     pub fn power_w(&self, now: f64) -> Option<f32> {
+        if self.estimating(now) {
+            let cadence = self.cadence_rpm(now).unwrap_or(0.0);
+            return Some(estimated_power_w(cadence, self.resistance.unwrap_or(0.5)));
+        }
         Self::fresh(self.power_w, now)
+    }
+
+    /// Whether the trainer's power is estimated from its cadence: its
+    /// cadence has come for [`ESTIMATE_AFTER_S`] without any power said
+    /// since it connected (an exercise bike that measures none).
+    pub fn estimating(&self, now: f64) -> bool {
+        self.trainer.is_some()
+            && !self.power_said
+            && self.cadence_rpm(now).is_some()
+            && self
+                .unpowered_since
+                .is_some_and(|since| now - since >= ESTIMATE_AFTER_S)
     }
 
     pub fn cadence_rpm(&self, now: f64) -> Option<f32> {
@@ -212,7 +258,7 @@ impl Devices {
         self.seen
             .iter()
             .filter(|seen| match seen.kind {
-                DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                DeviceKind::FtmsTrainer | DeviceKind::FecTrainer | DeviceKind::CyclingPower => {
                     self.trainer.as_deref() == Some(seen.name.as_str())
                 }
                 DeviceKind::ZwiftController(kind) => {
@@ -359,7 +405,7 @@ impl Devices {
                     });
                 }
                 match device.kind {
-                    DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                    DeviceKind::FtmsTrainer | DeviceKind::FecTrainer | DeviceKind::CyclingPower => {
                         self.trainer = Some(device.name)
                     }
                     DeviceKind::ZwiftController(t) => self.controllers.push(t.label().to_string()),
@@ -369,10 +415,13 @@ impl Devices {
             Event::Disconnected { device } => {
                 self.status = tr!("devices.disconnected", name = device.name);
                 match device.kind {
-                    DeviceKind::FtmsTrainer | DeviceKind::CyclingPower => {
+                    DeviceKind::FtmsTrainer | DeviceKind::FecTrainer | DeviceKind::CyclingPower => {
                         self.trainer = None;
                         self.control = None;
                         self.holds_power = false;
+                        self.power_said = false;
+                        self.unpowered_since = None;
+                        self.resistance = None;
                     }
                     DeviceKind::ZwiftController(t) => {
                         let label = t.label();
@@ -388,11 +437,24 @@ impl Devices {
             Event::Trainer(d) => {
                 if let Some(p) = d.power_w {
                     self.power_w = Some((now, f32::from(p.max(0))));
+                    if p > 0 && !self.power_said {
+                        self.power_said = true;
+                        if self.unpowered_since.is_some() {
+                            info!("trainer: it says a power after all: none estimated");
+                        }
+                    }
                 }
                 if let Some(c) = d.cadence_rpm {
                     self.cadence_rpm = Some((now, c));
+                    if c > 0.0 && !self.power_said && self.unpowered_since.is_none() {
+                        self.unpowered_since = Some(now);
+                        info!(
+                            "trainer: a cadence and no power: estimated from {ESTIMATE_AFTER_S} s on"
+                        );
+                    }
                 }
             }
+            Event::Resistance { share } => self.resistance = Some(share),
             Event::HeartRate { bpm } => {
                 self.heart_rate = Some((now, bpm));
                 self.heart_silent = false;
@@ -537,6 +599,66 @@ mod tests {
         devices.take(Event::Silent { device: watch }, 30.0);
         assert_eq!(devices.standing_now(bare).missing, [Missing::HeartSilent]);
         assert!(!devices.standing_now(bare).words().is_empty());
+    }
+
+    fn trainer_data(power_w: Option<i16>, cadence_rpm: f32) -> Event {
+        Event::Trainer(rustine_hub::feed::TrainerData {
+            power_w,
+            cadence_rpm: Some(cadence_rpm),
+            speed_kmh: Some(25.0),
+        })
+    }
+
+    #[test]
+    fn the_power_of_a_bike_that_measures_none_is_estimated_from_its_cadence() {
+        let bike = Device {
+            address: Default::default(),
+            kind: DeviceKind::FtmsTrainer,
+            name: "Domyos-Bike-0042".to_string(),
+        };
+        let mut devices = Devices::default();
+        devices.take(
+            Event::Connected {
+                device: bike.clone(),
+            },
+            0.0,
+        );
+        // Its cadence, no power: nothing at first, as with no trainer.
+        devices.take(trainer_data(None, 80.0), 1.0);
+        assert_eq!(devices.power_w(1.5), None);
+        assert!(!devices.estimating(1.5));
+        // Five seconds on, estimated: the middle of its levels at 80 rpm.
+        devices.take(trainer_data(None, 80.0), 6.0);
+        assert!(devices.estimating(6.0));
+        assert_eq!(devices.power_w(6.0), Some(150.0));
+        // As hard as it was made, and as fast as the legs turn.
+        devices.take(Event::Resistance { share: 1.0 }, 6.5);
+        devices.take(trainer_data(Some(0), 40.0), 7.0);
+        assert_eq!(devices.power_w(7.0), Some(65.0));
+        // The legs stopped: nothing.
+        devices.take(trainer_data(None, 0.0), 8.0);
+        assert_eq!(devices.power_w(8.0), Some(0.0));
+        // Nothing said for long: gone, as any reading.
+        assert_eq!(devices.power_w(20.0), None);
+        // A trainer that says a power is never estimated, whatever its
+        // first notifications said.
+        let mut kickr = Devices::default();
+        kickr.take(Event::Connected { device: bike }, 0.0);
+        kickr.take(trainer_data(Some(0), 60.0), 0.5);
+        kickr.take(trainer_data(Some(180), 85.0), 1.0);
+        kickr.take(trainer_data(Some(180), 85.0), 7.0);
+        assert!(!kickr.estimating(7.0));
+        assert_eq!(kickr.power_w(7.0), Some(180.0));
+    }
+
+    #[test]
+    fn an_estimated_power_follows_the_cadence_and_the_resistance() {
+        assert_eq!(estimated_power_w(80.0, 0.0), 40.0);
+        assert_eq!(estimated_power_w(80.0, 1.0), 260.0);
+        assert_eq!(estimated_power_w(40.0, 0.5), 37.5);
+        assert_eq!(estimated_power_w(0.0, 1.0), 0.0);
+        assert_eq!(estimated_power_w(-5.0, 1.0), 0.0);
+        assert_eq!(estimated_power_w(400.0, 1.0), 1500.0);
     }
 
     #[test]

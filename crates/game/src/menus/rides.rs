@@ -294,6 +294,7 @@ pub fn headline(ride: &ActivitySummary) -> String {
     match ride.source {
         Source::Trainer => tr!("activity.on_trainer", when = when),
         Source::Keyboard => tr!("activity.on_keyboard", when = when),
+        Source::Estimated => tr!("activity.estimated", when = when),
         Source::Simulated => tr!("activity.simulated", when = when),
         Source::Unknown => when,
     }

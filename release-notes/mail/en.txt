@@ -1,2 +1,3 @@
+📡 Van Rysel's first D500 trainer and connected exercise bikes are recognised; on those bikes, the power is estimated from the pedalling.
 🎮 The HUD page shows your screen in its own shape, 21:9 included: each element is where it will be while riding.
 🎮 Menus scroll without a grey bar at their side.

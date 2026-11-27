@@ -9,9 +9,13 @@
 //! Nothing here writes to a trainer unless the game, or the command line,
 //! asked for it ([`Wish::control`]). A trainer is taken with Zwift's
 //! protocol when it has it (`RideOn`, then a simulated road and a gear),
-//! else with FTMS (control requested, then a simulated road). It is handed
-//! back when control is no longer wished for, or the feed stops: FTMS is
-//! reset, and the trainer is disconnected either way, which is what ends
+//! else with FTMS (control requested, then a simulated road; on a machine
+//! that takes no road but resistance levels, an exercise bike, the road's
+//! grade made a level, [`Protocol::Levels`]), else with FE-C over
+//! Bluetooth (Tacx's: what it can do asked, then the weights and a
+//! simulated road). It is handed back when control is no longer wished
+//! for, or the feed stops: FTMS is reset, an FE-C trainer given a flat
+//! road, and the trainer is disconnected either way, which is what ends
 //! Zwift's mode (the feed then reconnects it, to read it only).
 //!
 //! [`Plan`] decides what to write and when, without Bluetooth, and is
@@ -22,7 +26,7 @@ use std::time::{Duration, Instant};
 use btleplug::api::{CharPropFlags, Characteristic, Peripheral as _, WriteType};
 use btleplug::platform::Peripheral;
 use rustine_proto::zwift::trainer as zt;
-use rustine_proto::{ftms, zwift};
+use rustine_proto::{fec, ftms, zwift};
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
@@ -35,6 +39,12 @@ pub enum Protocol {
     Zwift,
     /// The standard one: the road only.
     Ftms,
+    /// The standard one on a machine that takes no road but a resistance
+    /// level (an exercise bike: Domyos's): the road's grade made a level
+    /// ([`level_share`]).
+    Levels,
+    /// FE-C over Bluetooth (Tacx's): the road, the weights.
+    Fec,
 }
 
 impl Protocol {
@@ -98,6 +108,22 @@ const GRADE_SETTLE_S: f64 = 5.0;
 const GRADE_AGAIN_S: f64 = 10.0;
 /// The most a trainer is ever asked to hold, watts.
 pub const MAX_POWER_W: u16 = 1500;
+/// A resistance level goes once it changed, at most this often, seconds
+/// (exercise bikes refuse what comes quicker)…
+const LEVEL_EVERY_S: f64 = 1.5;
+/// …and the same one again this long after it went.
+const LEVEL_AGAIN_S: f64 = 10.0;
+/// How the tyre rolls on the road, as said to a trainer that simulates
+/// it.
+const CRR: f32 = 0.004;
+
+/// How hard a machine driven by levels is made for a road's grade
+/// (percent, as felt: the difficulty applied), from its easiest, 0, to
+/// its hardest, 1: a flat road a quarter of the way, 4 % half, 12 % and
+/// steeper the hardest, a descent of 4 % and steeper the easiest.
+pub fn level_share(grade_pct: f32) -> f32 {
+    (0.25 + grade_pct / 16.0).clamp(0.0, 1.0)
+}
 /// A power goes once it changed, at most this often, seconds…
 const POWER_EVERY_S: f64 = 1.0;
 /// …and the same one again this long after it went.
@@ -115,6 +141,11 @@ pub struct Plan {
     power: Option<(u16, f64)>,
     /// What the trainer says it can hold.
     range: Option<ftms::PowerRange>,
+    /// The levels a machine driven by levels takes, whether it wants one
+    /// on a single byte, and the level sent and when.
+    levels: ftms::ResistanceRange,
+    short: bool,
+    level: Option<(i16, f64)>,
 }
 
 impl Plan {
@@ -125,7 +156,42 @@ impl Plan {
             physical: None,
             power: None,
             range: None,
+            levels: ftms::ResistanceRange::UNSAID,
+            short: false,
+            level: None,
         }
+    }
+
+    /// The levels the machine says it takes ([`ftms::ResistanceRange::UNSAID`]
+    /// where it does not say).
+    pub fn with_levels(mut self, levels: Option<ftms::ResistanceRange>) -> Self {
+        self.levels = levels.unwrap_or(ftms::ResistanceRange::UNSAID);
+        self
+    }
+
+    /// The machine wants its level on one byte: the same level goes again
+    /// so.
+    pub fn short_levels(&mut self) {
+        self.short = true;
+        self.level = None;
+    }
+
+    pub fn is_short(&self) -> bool {
+        self.short
+    }
+
+    /// Forgets what was sent: all of it goes again (to a machine that
+    /// was taken back and given again).
+    pub fn again(&mut self) {
+        self.grade = None;
+        self.physical = None;
+        self.power = None;
+        self.level = None;
+    }
+
+    /// The level last sent, as a share of the machine's range.
+    pub fn level_share(&self) -> Option<f32> {
+        self.level.map(|(level, _)| self.levels.share(level))
     }
 
     /// The powers the trainer says it can hold: none asked beyond them.
@@ -146,6 +212,7 @@ impl Plan {
     fn power(&mut self, watts: u16, now_s: f64) -> Option<Write> {
         self.grade = None;
         self.physical = None;
+        self.level = None;
         let w = self.held(watts);
         let due = match self.power {
             None => true,
@@ -163,10 +230,35 @@ impl Plan {
                 to: zwift::SYNC_RX_CHARACTERISTIC,
                 bytes: zt::power_target(u32::from(w)),
             },
-            Protocol::Ftms => Write {
+            Protocol::Ftms | Protocol::Levels => Write {
                 to: ftms::CONTROL_POINT,
                 bytes: ftms::control::target_power(w as i16),
             },
+            Protocol::Fec => Write {
+                to: fec::TO_TRAINER,
+                bytes: fec::target_power(w),
+            },
+        })
+    }
+
+    /// The level for the road's grade, when it changed and not too often,
+    /// and again now and then.
+    fn level(&mut self, grade_pct: f32, now_s: f64) -> Option<Write> {
+        let level = self.levels.level(level_share(grade_pct));
+        let due = match self.level {
+            None => true,
+            Some((sent, at)) => {
+                let since = now_s - at;
+                (sent != level && since >= LEVEL_EVERY_S) || since >= LEVEL_AGAIN_S
+            }
+        };
+        if !due {
+            return None;
+        }
+        self.level = Some((level, now_s));
+        Some(Write {
+            to: ftms::CONTROL_POINT,
+            bytes: ftms::control::target_resistance(level, self.short),
         })
     }
 
@@ -183,17 +275,33 @@ impl Plan {
             return out;
         }
         self.power = None;
-        if self.protocol == Protocol::Zwift {
+        if self.protocol == Protocol::Levels {
+            out.extend(self.level(wish.grade_pct, now_s));
+            return out;
+        }
+        if matches!(self.protocol, Protocol::Zwift | Protocol::Fec) {
+            // FE-C has no gears: the weights only.
+            let gear = if self.protocol == Protocol::Zwift {
+                wish.gear_ratio
+            } else {
+                0.0
+            };
             let physical = (
-                (wish.gear_ratio * 10_000.0).round().max(0.0) as u32,
+                (gear * 10_000.0).round().max(0.0) as u32,
                 (wish.bike_kg * 100.0).round().max(0.0) as u32,
                 (wish.rider_kg * 100.0).round().max(0.0) as u32,
             );
             if self.physical != Some(physical) {
                 self.physical = Some(physical);
-                out.push(Write {
-                    to: zwift::SYNC_RX_CHARACTERISTIC,
-                    bytes: zt::physical(wish.gear_ratio, wish.bike_kg, wish.rider_kg),
+                out.push(match self.protocol {
+                    Protocol::Zwift => Write {
+                        to: zwift::SYNC_RX_CHARACTERISTIC,
+                        bytes: zt::physical(wish.gear_ratio, wish.bike_kg, wish.rider_kg),
+                    },
+                    _ => Write {
+                        to: fec::TO_TRAINER,
+                        bytes: fec::user_configuration(wish.rider_kg, wish.bike_kg),
+                    },
                 });
             }
         }
@@ -216,9 +324,13 @@ impl Plan {
                     to: zwift::SYNC_RX_CHARACTERISTIC,
                     bytes: zt::simulation(grade_pct),
                 },
-                Protocol::Ftms => Write {
+                Protocol::Ftms | Protocol::Levels => Write {
                     to: ftms::CONTROL_POINT,
-                    bytes: ftms::control::simulation(0.0, grade_pct, 0.004, 0.51),
+                    bytes: ftms::control::simulation(0.0, grade_pct, CRR, 0.51),
+                },
+                Protocol::Fec => Write {
+                    to: fec::TO_TRAINER,
+                    bytes: fec::track_resistance(grade_pct, CRR),
                 },
             });
         }
@@ -232,6 +344,8 @@ const ANSWER: Duration = Duration::from_secs(3);
 const FTMS_ANSWER: Duration = Duration::from_secs(1);
 /// How often the plan is looked at while nothing else happens.
 const TICK: Duration = Duration::from_millis(200);
+/// How long after control was asked again it may be asked again.
+const RETAKE: Duration = Duration::from_secs(3);
 
 /// What drives one trainer for as long as it stays connected.
 pub(crate) struct Driver {
@@ -322,6 +436,69 @@ impl Driver {
         }
     }
 
+    /// The levels a machine driven by levels takes (its Supported
+    /// Resistance Level Range), said in a status.
+    async fn levels(&self) -> Option<ftms::ResistanceRange> {
+        let levels = self
+            .read(ftms::SUPPORTED_RESISTANCE_LEVEL_RANGE)
+            .await
+            .and_then(|v| ftms::ResistanceRange::parse(&v));
+        let tenths = |t: i16| f32::from(t) / 10.0;
+        self.status(match levels {
+            Some(r) => format!(
+                "takes resistance levels {} to {} by {}",
+                tenths(r.min),
+                tenths(r.max),
+                f32::from(r.step) / 10.0
+            ),
+            None => {
+                let r = ftms::ResistanceRange::UNSAID;
+                format!(
+                    "does not say its resistance levels: {} to {} taken",
+                    tenths(r.min),
+                    tenths(r.max)
+                )
+            }
+        });
+        levels
+    }
+
+    /// What an FE-C trainer can do, asked once: whether it holds a power
+    /// (ERG), told to the game.
+    async fn fec_capabilities(&mut self) {
+        if !self.write(fec::TO_TRAINER, &fec::ask_capabilities()).await {
+            return;
+        }
+        let said = self
+            .answer(ANSWER, |uuid, value| match fec::Page::parse(value) {
+                Some(fec::Page::Capabilities(c)) if uuid == fec::FROM_TRAINER => Some(c),
+                _ => None,
+            })
+            .await;
+        match said {
+            Some(c) => {
+                self.status(format!(
+                    "FE-C: {}{}{}",
+                    if c.simulation { "a road" } else { "no road" },
+                    if c.power_target {
+                        ", holds a power asked (ERG)"
+                    } else {
+                        ", no ERG"
+                    },
+                    c.max_resistance_n
+                        .map_or(String::new(), |n| format!(", up to {n} N"))
+                ));
+                if c.power_target {
+                    let _ = self.events.send(Event::HoldsPower {
+                        device: self.device.clone(),
+                        range: None,
+                    });
+                }
+            }
+            None => self.status("FE-C: does not say what it can do".to_string()),
+        }
+    }
+
     /// What a characteristic of the trainer reads, if it lets it be read.
     async fn read(&self, uuid: Uuid) -> Option<Vec<u8>> {
         let c = self
@@ -384,12 +561,26 @@ impl Driver {
             }
             self.status("no answer to RideOn, trying FTMS".to_string());
         }
-        self.characteristic(ftms::CONTROL_POINT)?;
+        if self.characteristic(ftms::CONTROL_POINT).is_none() {
+            // FE-C over Bluetooth, where there is no FTMS: nothing to ask
+            // before it is told a road.
+            self.characteristic(fec::TO_TRAINER)?;
+            self.fec_capabilities().await;
+            return Some(Protocol::Fec);
+        }
         let granted = self.ftms(ftms::control::request_control()).await;
         match granted {
             Some(r) if r.succeeded() => {
                 // Some trainers do not need it, or do not know it.
                 self.ftms(ftms::control::start()).await;
+                let features = self
+                    .read(ftms::FEATURE)
+                    .await
+                    .and_then(|v| ftms::Features::parse(&v));
+                // A machine that says it takes levels and no road.
+                if features.is_some_and(|f| f.resistance_target() && !f.simulation()) {
+                    return Some(Protocol::Levels);
+                }
                 Some(Protocol::Ftms)
             }
             Some(r) => {
@@ -424,35 +615,95 @@ impl Driver {
         }
     }
 
+    /// What drives the trainer with `protocol`, from what it says it can
+    /// do.
+    async fn plan(&self, protocol: Protocol) -> Plan {
+        match protocol {
+            Protocol::Fec => Plan::new(protocol),
+            Protocol::Levels => Plan::new(protocol)
+                .with_range(self.power_range().await)
+                .with_levels(self.levels().await),
+            Protocol::Zwift | Protocol::Ftms => {
+                Plan::new(protocol).with_range(self.power_range().await)
+            }
+        }
+    }
+
     /// Applies the wishes to a trainer under control until it goes or
-    /// control is not wished for any more.
-    async fn ride(&mut self, protocol: Protocol) -> Gone {
+    /// control is not wished for any more; and how it was driven last.
+    async fn ride(&mut self, mut protocol: Protocol) -> (Gone, Protocol) {
         let start = Instant::now();
-        let range = self.power_range().await;
-        let mut plan = Plan::new(protocol).with_range(range);
+        let mut plan = self.plan(protocol).await;
+        // When control was last asked again, the machine having taken it
+        // back (an exercise bike's console): not more often than this.
+        let mut asked_again: Option<Instant> = None;
         loop {
             let wish = *self.wish.borrow_and_update();
             if !wish.control {
-                return Gone::NotWished;
+                return (Gone::NotWished, protocol);
             }
             for w in plan.writes(&wish, start.elapsed().as_secs_f64()) {
-                if protocol == Protocol::Ftms {
-                    let what = match w.bytes.first() {
-                        Some(&ftms::control::SET_TARGET_POWER) => "power target",
-                        _ => "simulation",
-                    };
-                    if let Some(r) = self.ftms(w.bytes).await
-                        && !r.succeeded()
-                    {
-                        self.status(format!("{what} refused (FTMS result {})", r.result));
+                if !matches!(protocol, Protocol::Ftms | Protocol::Levels) {
+                    if !self.write(w.to, &w.bytes).await {
+                        return (Gone::Lost, protocol);
                     }
-                } else if !self.write(w.to, &w.bytes).await {
-                    return Gone::Lost;
+                    continue;
+                }
+                let op = w.bytes.first().copied().unwrap_or_default();
+                let what = match op {
+                    ftms::control::SET_TARGET_POWER => "power target",
+                    ftms::control::SET_TARGET_RESISTANCE_LEVEL => "resistance level",
+                    _ => "simulation",
+                };
+                let Some(r) = self.ftms(w.bytes).await else {
+                    continue;
+                };
+                if r.succeeded() {
+                    if op == ftms::control::SET_TARGET_RESISTANCE_LEVEL
+                        && let Some(share) = plan.level_share()
+                    {
+                        let _ = self.events.send(Event::Resistance { share });
+                    }
+                } else if op == ftms::control::SET_INDOOR_BIKE_SIMULATION
+                    && r.result == ftms::control::NOT_SUPPORTED
+                    && protocol == Protocol::Ftms
+                {
+                    // It takes no road: by levels from now on.
+                    self.status("takes no road: driven by resistance levels".to_string());
+                    protocol = Protocol::Levels;
+                    plan = self.plan(protocol).await;
+                    self.control(Some(protocol));
+                    break;
+                } else if r.result == ftms::control::CONTROL_NOT_PERMITTED
+                    && asked_again.is_none_or(|at| at.elapsed() >= RETAKE)
+                {
+                    // Taken back: asked again, and all of it goes again.
+                    asked_again = Some(Instant::now());
+                    self.status(format!("{what}: control taken back, asking again"));
+                    if self
+                        .ftms(ftms::control::request_control())
+                        .await
+                        .is_some_and(|r| r.succeeded())
+                    {
+                        self.ftms(ftms::control::start()).await;
+                        plan.again();
+                    }
+                    break;
+                } else if op == ftms::control::SET_TARGET_RESISTANCE_LEVEL
+                    && r.result == ftms::control::INVALID_PARAMETER
+                    && !plan.is_short()
+                {
+                    // The first version of the standard: on one byte.
+                    self.status("wants its level on one byte".to_string());
+                    plan.short_levels();
+                    break;
+                } else {
+                    self.status(format!("{what} refused (FTMS result {})", r.result));
                 }
             }
             tokio::select! {
-                alive = Self::changed(&mut self.wish) => if !alive { return Gone::NotWished },
-                answer = self.answers.recv() => if answer.is_none() { return Gone::Lost },
+                alive = Self::changed(&mut self.wish) => if !alive { return (Gone::NotWished, protocol) },
+                answer = self.answers.recv() => if answer.is_none() { return (Gone::Lost, protocol) },
                 _ = tokio::time::sleep(TICK) => {}
             }
         }
@@ -476,10 +727,18 @@ impl Driver {
                 continue;
             };
             self.control(Some(protocol));
-            let gone = self.ride(protocol).await;
+            let (gone, protocol) = self.ride(protocol).await;
             self.control(None);
-            if let (Gone::NotWished, Protocol::Ftms) = (gone, protocol) {
-                self.ftms(ftms::control::reset()).await;
+            match (gone, protocol) {
+                (Gone::NotWished, Protocol::Ftms | Protocol::Levels) => {
+                    self.ftms(ftms::control::reset()).await;
+                }
+                // FE-C has nothing to hand it back: a flat road.
+                (Gone::NotWished, Protocol::Fec) => {
+                    self.write(fec::TO_TRAINER, &fec::track_resistance(0.0, CRR))
+                        .await;
+                }
+                _ => {}
             }
             // What ends Zwift's mode, and a trainer that no longer takes
             // what is written is not left in it; the feed reconnects it,
@@ -596,7 +855,12 @@ mod tests {
 
     #[test]
     fn a_power_held_writes_no_road_nor_gear() {
-        for protocol in [Protocol::Zwift, Protocol::Ftms] {
+        for protocol in [
+            Protocol::Zwift,
+            Protocol::Ftms,
+            Protocol::Levels,
+            Protocol::Fec,
+        ] {
             let mut plan = Plan::new(protocol);
             let first = plan.writes(&erg(150), 0.0);
             assert_eq!(first.len(), 1, "{protocol:?}");
@@ -605,9 +869,13 @@ mod tests {
                     to: zwift::SYNC_RX_CHARACTERISTIC,
                     bytes: zt::power_target(150),
                 },
-                Protocol::Ftms => Write {
+                Protocol::Ftms | Protocol::Levels => Write {
                     to: ftms::CONTROL_POINT,
                     bytes: ftms::control::target_power(150),
+                },
+                Protocol::Fec => Write {
+                    to: fec::TO_TRAINER,
+                    bytes: fec::target_power(150),
                 },
             };
             assert_eq!(first[0], expected);
@@ -634,6 +902,12 @@ mod tests {
                     zt::simulation(3.0),
                 ],
                 Protocol::Ftms => vec![ftms::control::simulation(0.0, 3.0, 0.004, 0.51)],
+                // 3 %: level 7.
+                Protocol::Levels => vec![ftms::control::target_resistance(70, false)],
+                Protocol::Fec => vec![
+                    fec::user_configuration(75.0, 8.0),
+                    fec::track_resistance(3.0, 0.004),
+                ],
             };
             assert_eq!(
                 back.into_iter().map(|w| w.bytes).collect::<Vec<_>>(),
@@ -681,6 +955,122 @@ mod tests {
     #[test]
     fn only_zwift_shifts() {
         assert!(Protocol::Zwift.gears());
-        assert!(!Protocol::Ftms.gears());
+        for protocol in [Protocol::Ftms, Protocol::Levels, Protocol::Fec] {
+            assert!(!protocol.gears(), "{protocol:?}");
+        }
+    }
+
+    #[test]
+    fn a_machine_driven_by_levels_gets_the_road_as_a_level() {
+        // Levels 1 to 15 (where it does not say).
+        let mut plan = Plan::new(Protocol::Levels).with_levels(None);
+        let level = |grade| ftms::control::target_resistance(grade, false);
+        // Flat: a quarter of the way, level 4.5 on a step of 1: 5.
+        let flat = plan.writes(&wish(0.0), 0.0);
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat[0].to, ftms::CONTROL_POINT);
+        assert_eq!(flat[0].bytes, level(50));
+        assert_eq!(plan.level_share(), Some(40.0 / 140.0));
+        // A climb as felt: harder, but not before a second and a half.
+        assert!(plan.writes(&wish(4.0), 1.0).is_empty());
+        assert_eq!(plan.writes(&wish(4.0), 1.5)[0].bytes, level(80));
+        // The same level: again only ten seconds later.
+        assert!(plan.writes(&wish(4.1), 5.0).is_empty());
+        assert_eq!(plan.writes(&wish(4.1), 11.5)[0].bytes, level(80));
+        // Steep: the hardest; down: the easiest.
+        assert_eq!(plan.writes(&wish(15.0), 13.0)[0].bytes, level(150));
+        assert_eq!(plan.writes(&wish(-6.0), 14.5)[0].bytes, level(10));
+        // On one byte, once it wants it so: the same level at once.
+        plan.short_levels();
+        assert_eq!(
+            plan.writes(&wish(-6.0), 14.6)[0].bytes,
+            ftms::control::target_resistance(10, true)
+        );
+        // Its own levels where it says them.
+        let mut said = Plan::new(Protocol::Levels).with_levels(Some(ftms::ResistanceRange {
+            min: 0,
+            max: 1000,
+            step: 10,
+        }));
+        assert_eq!(said.writes(&wish(4.0), 0.0)[0].bytes, level(500));
+        // A power held as on FTMS, then the level again at once.
+        assert_eq!(
+            said.writes(&erg(180), 1.0)[0].bytes,
+            ftms::control::target_power(180)
+        );
+        assert_eq!(said.writes(&wish(4.0), 1.1)[0].bytes, level(500));
+        // Nothing without the player's word.
+        let idle = Wish {
+            control: false,
+            ..wish(8.0)
+        };
+        assert!(said.writes(&idle, 30.0).is_empty());
+    }
+
+    #[test]
+    fn a_machine_given_again_gets_all_of_it_again() {
+        let mut plan = Plan::new(Protocol::Levels);
+        assert_eq!(plan.writes(&wish(0.0), 0.0).len(), 1);
+        assert!(plan.writes(&wish(0.0), 2.0).is_empty());
+        plan.again();
+        assert_eq!(plan.writes(&wish(0.0), 2.1).len(), 1);
+        let mut zwift = Plan::new(Protocol::Zwift);
+        assert_eq!(zwift.writes(&wish(1.0), 0.0).len(), 2);
+        zwift.again();
+        assert_eq!(zwift.writes(&wish(1.0), 0.1).len(), 2);
+    }
+
+    #[test]
+    fn the_share_of_a_machine_s_levels_follows_the_road() {
+        assert_eq!(level_share(0.0), 0.25);
+        assert_eq!(level_share(4.0), 0.5);
+        assert_eq!(level_share(12.0), 1.0);
+        assert_eq!(level_share(20.0), 1.0);
+        assert_eq!(level_share(-4.0), 0.0);
+        assert_eq!(level_share(-10.0), 0.0);
+    }
+
+    #[test]
+    fn fe_c_gets_the_weights_then_the_road() {
+        let mut plan = Plan::new(Protocol::Fec);
+        let first = plan.writes(&wish(2.0), 0.0);
+        assert!(first.iter().all(|w| w.to == fec::TO_TRAINER));
+        assert_eq!(
+            first.into_iter().map(|w| w.bytes).collect::<Vec<_>>(),
+            vec![
+                fec::user_configuration(75.0, 8.0),
+                fec::track_resistance(2.0, 0.004)
+            ]
+        );
+        // A road as often as FTMS's; a gear shifted is nothing to it.
+        assert!(plan.writes(&wish(4.0), 0.5).is_empty());
+        assert_eq!(
+            plan.writes(&wish(4.0), 1.0)[0].bytes,
+            fec::track_resistance(4.0, 0.004)
+        );
+        let shifted = Wish {
+            gear_ratio: zt::gear_ratio(20),
+            ..wish(4.0)
+        };
+        assert!(plan.writes(&shifted, 2.0).is_empty());
+        // A new weight goes at once.
+        let heavier = Wish {
+            rider_kg: 80.0,
+            ..shifted
+        };
+        assert_eq!(
+            plan.writes(&heavier, 2.1)[0].bytes,
+            fec::user_configuration(80.0, 8.0)
+        );
+        // A power held: FE-C's page, alone.
+        let held = plan.writes(&erg(210), 3.0);
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].bytes, fec::target_power(210));
+        // Nothing without the player's word.
+        let idle = Wish {
+            control: false,
+            ..erg(210)
+        };
+        assert!(plan.writes(&idle, 30.0).is_empty());
     }
 }

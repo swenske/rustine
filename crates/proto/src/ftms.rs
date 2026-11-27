@@ -99,6 +99,10 @@ pub struct Features {
 }
 
 impl Features {
+    /// It measures the power (of the machine's features).
+    pub const POWER_MEASUREMENT: u32 = 1 << 14;
+    /// It takes a resistance level: Set Target Resistance Level.
+    pub const RESISTANCE_TARGET: u32 = 1 << 2;
     /// It holds a power asked for (ERG): Set Target Power.
     pub const POWER_TARGET: u32 = 1 << 3;
     /// It simulates a road: Set Indoor Bike Simulation Parameters.
@@ -118,6 +122,60 @@ impl Features {
 
     pub fn simulation(&self) -> bool {
         self.targets & Self::SIMULATION != 0
+    }
+
+    pub fn resistance_target(&self) -> bool {
+        self.targets & Self::RESISTANCE_TARGET != 0
+    }
+
+    pub fn measures_power(&self) -> bool {
+        self.machine & Self::POWER_MEASUREMENT != 0
+    }
+}
+
+/// The resistance levels a machine takes (Supported Resistance Level
+/// Range, 0x2AD6, read), in tenths of a level as the standard counts
+/// them, and by how much one moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResistanceRange {
+    pub min: i16,
+    pub max: i16,
+    pub step: u16,
+}
+
+impl ResistanceRange {
+    /// What a machine that does not say is taken to take: levels 1 to 15,
+    /// as Decathlon's exercise bikes have (the Domyos EB140 B).
+    pub const UNSAID: Self = Self {
+        min: 10,
+        max: 150,
+        step: 10,
+    };
+
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let mut r = Reader::new(bytes);
+        let range = Self {
+            min: r.i16()?,
+            max: r.i16()?,
+            step: r.u16()?,
+        };
+        (range.min < range.max).then_some(range)
+    }
+
+    /// The level `share` of the way from the easiest to the hardest (0 to
+    /// 1), on a step of the range.
+    pub fn level(&self, share: f32) -> i16 {
+        let (min, max) = (i32::from(self.min), i32::from(self.max));
+        let step = i32::from(self.step.max(1));
+        let wanted = min as f32 + share.clamp(0.0, 1.0) * (max - min) as f32;
+        let steps = ((wanted - min as f32) / step as f32).round() as i32;
+        (min + steps * step).clamp(min, max) as i16
+    }
+
+    /// How far a level is from the easiest to the hardest, 0 to 1.
+    pub fn share(&self, level: i16) -> f32 {
+        let span = f32::from(self.max) - f32::from(self.min);
+        ((f32::from(level) - f32::from(self.min)) / span).clamp(0.0, 1.0)
     }
 }
 
@@ -153,6 +211,7 @@ impl PowerRange {
 pub mod control {
     pub const REQUEST_CONTROL: u8 = 0x00;
     pub const RESET: u8 = 0x01;
+    pub const SET_TARGET_RESISTANCE_LEVEL: u8 = 0x04;
     pub const SET_TARGET_POWER: u8 = 0x05;
     pub const START_OR_RESUME: u8 = 0x07;
     pub const STOP_OR_PAUSE: u8 = 0x08;
@@ -174,6 +233,12 @@ pub mod control {
 
     /// The result of a request that went well.
     pub const SUCCESS: u8 = 0x01;
+    /// The machine does not know the request.
+    pub const NOT_SUPPORTED: u8 = 0x02;
+    /// It knows it, but not what it was given.
+    pub const INVALID_PARAMETER: u8 = 0x03;
+    /// It is not ours to drive (any more): control is to be asked again.
+    pub const CONTROL_NOT_PERMITTED: u8 = 0x05;
 
     /// The trainer's answer to a request.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +264,19 @@ pub mod control {
         pub fn succeeded(&self) -> bool {
             self.result == SUCCESS
         }
+    }
+
+    /// A resistance level, in tenths of a level (a [`super::ResistanceRange`]'s):
+    /// on two bytes as the standard says now (`short`: one, as its first
+    /// version said, which some machines still want).
+    pub fn target_resistance(tenths: i16, short: bool) -> Vec<u8> {
+        let mut v = vec![SET_TARGET_RESISTANCE_LEVEL];
+        if short {
+            v.push(tenths.clamp(0, 255) as u8);
+        } else {
+            v.extend_from_slice(&tenths.to_le_bytes());
+        }
+        v
     }
 
     /// ERG mode: hold `watts` whatever the cadence.
@@ -306,6 +384,52 @@ mod tests {
             None
         );
         assert_eq!(PowerRange::parse(&[0x00, 0x00]), None);
+    }
+
+    #[test]
+    fn resistance_levels() {
+        // Measures the power, takes levels and no road (0x4000, 0x0004).
+        let f = Features::parse(&[0x00, 0x40, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00]).unwrap();
+        assert!(f.measures_power() && f.resistance_target() && !f.simulation());
+        // Levels 0 to 100, one at a time.
+        let range = ResistanceRange::parse(&[0x00, 0x00, 0xe8, 0x03, 0x0a, 0x00]).unwrap();
+        assert_eq!(
+            range,
+            ResistanceRange {
+                min: 0,
+                max: 1000,
+                step: 10
+            }
+        );
+        assert_eq!(range.level(0.0), 0);
+        assert_eq!(range.level(0.5), 500);
+        assert_eq!(range.level(0.333), 330);
+        assert_eq!(range.level(2.0), 1000);
+        assert_eq!(range.share(250), 0.25);
+        // A range the wrong way round, or cut short.
+        assert_eq!(
+            ResistanceRange::parse(&[0x0a, 0x00, 0x0a, 0x00, 0x01, 0x00]),
+            None
+        );
+        assert_eq!(ResistanceRange::parse(&[0x00, 0x00, 0xe8]), None);
+        // Fifteen levels where none is said: from 1 to 15.
+        let unsaid = ResistanceRange::UNSAID;
+        assert_eq!((unsaid.level(0.0), unsaid.level(1.0)), (10, 150));
+        assert_eq!(unsaid.level(0.5), 80);
+        // A step of nothing is a step of a tenth.
+        let fine = ResistanceRange {
+            min: 0,
+            max: 20,
+            step: 0,
+        };
+        assert_eq!(fine.level(0.26), 5);
+        // Level 8, on two bytes, then on one.
+        assert_eq!(
+            control::target_resistance(80, false),
+            vec![0x04, 0x50, 0x00]
+        );
+        assert_eq!(control::target_resistance(80, true), vec![0x04, 0x50]);
+        assert_eq!(control::target_resistance(1000, true), vec![0x04, 0xff]);
     }
 
     #[test]

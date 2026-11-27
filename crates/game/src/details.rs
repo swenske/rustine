@@ -247,16 +247,13 @@ pub fn bluetooth(devices: &Devices) -> Vec<String> {
     }];
     let rate = |per_s: f32| number(f64::from(per_s), 0);
     let connected = devices.connected();
-    if let Some(trainer) = connected.iter().find(|seen| {
-        matches!(
-            seen.kind,
-            DeviceKind::FtmsTrainer | DeviceKind::CyclingPower
-        )
-    }) {
+    if let Some(trainer) = connected.iter().find(|seen| seen.kind.is_trainer()) {
         let name = named(trainer);
         let driven = match devices.control {
             Some(Protocol::Zwift) => tr!("details.bt_zwift", name = name),
             Some(Protocol::Ftms) => tr!("details.bt_ftms", name = name),
+            Some(Protocol::Levels) => tr!("details.bt_levels", name = name),
+            Some(Protocol::Fec) => tr!("details.bt_fec", name = name),
             None => tr!("details.bt_read", name = name),
         };
         lines.push(tr!(

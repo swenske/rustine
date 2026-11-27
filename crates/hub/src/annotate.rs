@@ -1,6 +1,6 @@
 //! Human-readable reading of a characteristic value, for the console.
 
-use rustine_proto::{ftms, gatt, pb, sensors, zwift};
+use rustine_proto::{fec, ftms, gatt, pb, sensors, zwift};
 use uuid::Uuid;
 
 /// What a notification means, when Rustine knows. `None` for values it
@@ -11,6 +11,26 @@ pub fn annotate(characteristic: &Uuid, value: &[u8]) -> Option<String> {
         sensors::CYCLING_POWER_MEASUREMENT => {
             sensors::cycling_power_w(value).map(|w| format!("power {w} W"))
         }
+        sensors::CSC_MEASUREMENT => Some(match sensors::csc_crank(value) {
+            Some(c) => format!("crank {} turns at {}/1024 s", c.revolutions, c.event_time),
+            None => "speed and cadence, no crank".to_string(),
+        }),
+        fec::FROM_TRAINER => fec::Page::parse(value).map(|page| fec_page(&page)),
+        ftms::FEATURE => ftms::Features::parse(value).map(|f| {
+            format!(
+                "features: power {}, road {}, levels {}, ERG {}",
+                yes(f.measures_power()),
+                yes(f.simulation()),
+                yes(f.resistance_target()),
+                yes(f.power_target())
+            )
+        }),
+        ftms::SUPPORTED_RESISTANCE_LEVEL_RANGE => ftms::ResistanceRange::parse(value).map(|r| {
+            format!(
+                "resistance levels {} to {} by {} (tenths)",
+                r.min, r.max, r.step
+            )
+        }),
         sensors::HEART_RATE_MEASUREMENT => {
             sensors::heart_rate_bpm(value).map(|b| format!("heart rate {b} bpm"))
         }
@@ -33,6 +53,38 @@ pub fn is_zwift_idle(characteristic: &Uuid, value: &[u8]) -> bool {
                 ..
             })
         )
+}
+
+fn yes(said: bool) -> &'static str {
+    if said { "yes" } else { "no" }
+}
+
+fn fec_page(page: &fec::Page) -> String {
+    let or = |v: Option<String>| v.unwrap_or_else(|| "unsaid".to_string());
+    match page {
+        fec::Page::General { speed_kmh } => {
+            format!(
+                "FE-C speed {}",
+                or(speed_kmh.map(|v| format!("{v:.1} km/h")))
+            )
+        }
+        fec::Page::Trainer {
+            cadence_rpm,
+            power_w,
+        } => format!(
+            "FE-C cadence {}, power {}",
+            or(cadence_rpm.map(|v| format!("{v} rpm"))),
+            or(power_w.map(|v| format!("{v} W")))
+        ),
+        fec::Page::Capabilities(c) => format!(
+            "FE-C can do: road {}, ERG {}, basic {}, up to {}",
+            yes(c.simulation),
+            yes(c.power_target),
+            yes(c.basic),
+            or(c.max_resistance_n.map(|n| format!("{n} N")))
+        ),
+        fec::Page::Other(n) => format!("FE-C page {n}"),
+    }
 }
 
 fn bike_data(d: &ftms::IndoorBikeData) -> String {

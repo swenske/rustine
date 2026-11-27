@@ -24,15 +24,29 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   repository, to check ours is fine). A file says who made it
   (`fit::Maker`): Rustine, but the one a player imports into Garmin
   Connect says an Edge 830, as Garmin counts no independent maker's ride
-  in a training load (the owner's choice of 2026-11-18).
+  in a training load (the owner's choice of 2026-11-18). `fec.rs` is
+  FE-C over Bluetooth (Tacx's service: ANT+'s Fitness Equipment pages in
+  ANT messages), written from the public descriptions (openant,
+  GoldenCheetah's, the community's), never from the ANT+ documents
+  behind Garmin's adopter agreement.
 - `crates/hub`: Bluetooth LE through btleplug (BlueZ on Linux, WinRT on
   Windows), tokio, and the `rustine-hub` CLI. `feed.rs` is what the game
   sees of the devices (a trainer's FTMS Feature read once connected: it
-  holds a power asked, `Event::HoldsPower`); `control.rs` drives a trainer from what the game
+  holds a power asked, `Event::HoldsPower`; a cadence counted from the
+  power service's crank, else the speed and cadence service's, else as
+  the trainer says it); `control.rs` drives a trainer from what the game
   wishes (`Plan` decides what to write and when, tested without
   Bluetooth: a road, a gear, or a power to hold, ERG, within what the
   trainer says it holds and 1500 W, no road nor gear meanwhile and both
-  at once after); `erg.rs`'s `Guard` keeps a power held from stalling the
+  at once after), with Zwift's protocol, FTMS, FTMS by resistance levels
+  on a machine that takes no road (an exercise bike: the Domyos EB140 B;
+  `Protocol::Levels`, the grade made a level, `level_share`, within the
+  levels it says, 1 to 15 where it says none, on one byte where it
+  refuses two, `Event::Resistance`; control asked again, every 3 s at
+  most, where the machine says it took it back), or FE-C over Bluetooth where there
+  is no FTMS (`DeviceKind::FecTrainer`, `Protocol::Fec`: Van Rysel's
+  first D500, older Tacx; what it can do asked once it is driven, a flat
+  road when it is handed back); `erg.rs`'s `Guard` keeps a power held from stalling the
   legs (asked from 50 rpm, let go under 45 for 2 s until 65, a big rise
   over 3 s, or, `at_once`, only from the road); `rustine-hub trainer`
   goes through the same feed. A device
@@ -1317,7 +1331,13 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the difficulty, flat outside a ride, and the virtual gear, which
   `devices.rs` counts from the Ride's shifters; the gear is shown where the
   trainer has them (Zwift's protocol). The game's speed comes from the
-  power as ever, never from the trainer's.
+  power as ever, never from the trainer's. A trainer that measures no
+  power (an exercise bike: its cadence has come for five seconds and no
+  power since it connected) has one estimated from its cadence and the
+  share of its levels written (`devices::estimated_power_w`, the middle
+  where none was), the HUD saying so; its rides are `Source::Estimated`
+  (`rustine_net::activity`), which no board nor best counts, as the
+  keyboard's.
   `daylight.rs` is the hour: twelve times as fast as a ride (a day in
   two hours), from a start the settings choose, in a season (`season.rs`:
   the date's, unless the settings or `--season` hold one; winter on
@@ -1894,7 +1914,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
 
 ## Hardware safety
 
-- Nothing writes to a trainer unless the user asked for that command: in
+- Nothing writes to a trainer unless the user asked for that command (an
+  FE-C trainer is asked what it can do only once it is driven): in
   the game, while "the trainer follows the grade" is ticked
   (`config::Trainer`: ticked at a first start, at 50 %, as in Zwift, the
   owner's choice of 2026-11-17; never in `--demo` nor with

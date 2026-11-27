@@ -705,6 +705,7 @@ card_full = "Deine Karte hat schon drei: Nimm zuerst einen ab."
 
 [js.profile.source]
 keyboard = "mit der Tastatur"
+estimated = "aus der Trittfrequenz geschätzt"
 simulated = "vom Spiel simuliert"
 
 [js.achievement]

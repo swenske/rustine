@@ -317,6 +317,7 @@ impl Hud {
         // from, and the controllers say what they do.
         let bottom = match session.source {
             PowerSource::Trainer => None,
+            PowerSource::Estimated => Some(t("hud.source_estimated").to_string()),
             PowerSource::Simulated => Some(t("hud.source_simulated").to_string()),
             PowerSource::Keyboard => Some(t("hud.source_keyboard").to_string()),
         };

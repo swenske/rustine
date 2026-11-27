@@ -51,6 +51,9 @@ pub fn steer_line(lateral_m: f32, heading: f32, steer: f32, speed_mps: f32, dt: 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PowerSource {
     Trainer,
+    /// A trainer that measures no power: estimated from its cadence
+    /// (`devices::estimated_power_w`).
+    Estimated,
     Keyboard,
     Simulated,
 }
@@ -245,6 +248,9 @@ pub struct Input {
     /// The trainer's power and cadence, when it sends them and the power
     /// is not simulated.
     pub trainer: Option<(f32, f32)>,
+    /// The trainer's power is estimated from its cadence: it measures
+    /// none.
+    pub estimated: bool,
     pub heart_rate: Option<u16>,
     /// The power is simulated: a demo, or `--simulate-power`.
     pub simulate: bool,
@@ -341,6 +347,7 @@ impl RideSession {
                 self.keyboard_power_w = (self.keyboard_power_w + by).clamp(0.0, 1500.0);
             }
             let (power, cadence, source) = match (input.trainer, input.simulate) {
+                (Some((p, cadence)), _) if input.estimated => (p, cadence, PowerSource::Estimated),
                 (Some((p, cadence)), _) => (p, cadence, PowerSource::Trainer),
                 (None, true) => {
                     let p = input.demo_power

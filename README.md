@@ -23,7 +23,8 @@ friends, and send your rides to Strava.
   and sensors around the bike and records what they send.
 
 Once asked to, in the settings, the game sets the trainer's resistance
-from the road: the grade on any FTMS trainer, and 24 virtual gears on a
+from the road: the grade on any FTMS or FE-C trainer (a resistance level
+on an exercise bike that takes no grade), and 24 virtual gears on a
 trainer that speaks Zwift's protocol (the Wahoo KICKR CORE with the Zwift
 Cog, for one), shifted with the Zwift Ride.
 
@@ -34,6 +35,8 @@ Cog, for one), shifted with the Zwift Ride.
 | Zwift Ride controllers (V1) | 1.2.0 | buttons and paddles decoded |
 | Wahoo KICKR CORE (Zwift One, Zwift Cog) | 1.5.36 | power, cadence and speed read; grade and 24 virtual gears through Zwift's protocol |
 | Any FTMS trainer | – | power, cadence and speed read; grade through FTMS simulation |
+| FTMS exercise bike without grade nor power (Domyos EB140 B) | – | cadence read, power estimated from it; grade made a resistance level (untried) |
+| FE-C over Bluetooth, without FTMS (Van Rysel D500 of 2023, older Tacx) | – | power, cadence and speed read; grade and ERG through FE-C (untried) |
 | BLE power meter, BLE heart rate strap | – | standard profiles, decoded |
 
 > **Do not update your Zwift Ride controllers past firmware 1.2.0** (nor use a
@@ -415,7 +418,8 @@ rustine-hub trainer --power 150     # hold 150 W (ERG), once the legs turn
 
 `trainer` writes to the trainer: that is what it is for. It goes through
 the game's own feed: Zwift's protocol where the trainer has it (a road and
-a virtual gear), FTMS otherwise or with `--ftms` (a road). On the Ride,
+a virtual gear), FTMS otherwise or with `--ftms` (a road; a resistance
+level on a machine that takes no road), FE-C where there is no FTMS. On the Ride,
 the shifters shift and the pad's up and down make the grade a percent
 steeper or gentler (Y: flat); on the keyboard, `+` or `-` shift, `g 4.5`
 asks for a 4.5 % grade, `f` for flat, and `q` quits, which hands the
@@ -496,7 +500,7 @@ Later:
 
 ```
 crates/
-├─ proto/   wire formats: Zwift controllers, FTMS, cycling power, heart rate (no I/O)
+├─ proto/   wire formats: Zwift controllers, FTMS, FE-C, cycling power, heart rate (no I/O)
 ├─ hub/     Bluetooth LE through btleplug: the device feed + the rustine-hub CLI
 ├─ sim/     rider physics, shared by client and server (no I/O)
 ├─ net/     client/server messages, the directory's, and the rules both enforce (no I/O)
@@ -520,8 +524,11 @@ and [pymmog/virtual-cog](https://github.com/pymmog/virtual-cog); for the
 trainers, [Makinolo's write-up of Zwift's trainer protocol](https://www.makinolo.com/blog/2024/10/20/zwift-trainer-protocol/)
 (made on a KICKR Core) and [WouterWisse/swift-gears](https://github.com/WouterWisse/swift-gears)
 for Zwift's 24 gear ratios; all checked against our own captures. No code
-was copied from them. FTMS, Cycling Power
-and Heart Rate follow the Bluetooth SIG specifications.
+was copied from them. FTMS, Cycling Power, Cycling Speed and Cadence
+and Heart Rate follow the Bluetooth SIG specifications; FE-C over
+Bluetooth follows the public descriptions of
+[openant](https://github.com/Tigge/openant) and
+[GoldenCheetah](https://github.com/GoldenCheetah/GoldenCheetah).
 
 Rustine is an independent interoperability project, not affiliated with or
 endorsed by Zwift, Inc., Wahoo Fitness, Strava, Garmin or GoPro. Product

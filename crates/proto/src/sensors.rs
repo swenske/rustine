@@ -1,4 +1,5 @@
-//! Standard Bluetooth sensor profiles: cycling power and heart rate.
+//! Standard Bluetooth sensor profiles: cycling power, cycling speed and
+//! cadence, and heart rate.
 
 use uuid::Uuid;
 
@@ -7,6 +8,8 @@ use crate::gatt::sig;
 
 pub const CYCLING_POWER_SERVICE: Uuid = sig(0x1818);
 pub const CYCLING_POWER_MEASUREMENT: Uuid = sig(0x2a63);
+pub const CYCLING_SPEED_CADENCE_SERVICE: Uuid = sig(0x1816);
+pub const CSC_MEASUREMENT: Uuid = sig(0x2a5b);
 pub const HEART_RATE_SERVICE: Uuid = sig(0x180d);
 pub const HEART_RATE_MEASUREMENT: Uuid = sig(0x2a37);
 
@@ -64,6 +67,25 @@ impl CyclingPower {
         };
         Some(Self { power_w, crank })
     }
+}
+
+/// The crank data of a Cycling Speed and Cadence Measurement (0x2A5B),
+/// where it has some: after the flags, the wheel's data when bit 0 says
+/// (u32 revolutions, u16 event time), then the crank's when bit 1 says. A
+/// trainer whose power service carries no crank data may say its cadence
+/// there (Van Rysel's first D500).
+pub fn csc_crank(bytes: &[u8]) -> Option<CrankRevolutions> {
+    let mut r = Reader::new(bytes);
+    let flags = r.u8()?;
+    if flags & 0x01 != 0 {
+        r.u32()?;
+        r.u16()?;
+    }
+    (flags & 0x02 != 0).then_some(())?;
+    Some(CrankRevolutions {
+        revolutions: r.u16()?,
+        event_time: r.u16()?,
+    })
 }
 
 /// Cadence from successive crank readings. It reacts to the first pedal
@@ -193,6 +215,30 @@ mod tests {
             .unwrap();
         assert!(cadence.update(last, 6.0) > 90.0);
         assert_eq!(cadence.update(last, 9.0), 0.0);
+    }
+
+    #[test]
+    fn crank_data_of_a_speed_and_cadence_sensor() {
+        // Crank data only: 0x1234 revolutions, the last at 0x5678.
+        assert_eq!(
+            csc_crank(&[0x02, 0x34, 0x12, 0x78, 0x56]),
+            Some(CrankRevolutions {
+                revolutions: 0x1234,
+                event_time: 0x5678
+            })
+        );
+        // The wheel's first, then the crank's.
+        assert_eq!(
+            csc_crank(&frame("03 10 00 00 00 00 04 07 00 00 08")),
+            Some(CrankRevolutions {
+                revolutions: 7,
+                event_time: 0x0800
+            })
+        );
+        // The wheel's only, or cut short: no crank.
+        assert_eq!(csc_crank(&frame("01 10 00 00 00 00 04")), None);
+        assert_eq!(csc_crank(&[0x02, 0x34, 0x12, 0x78]), None);
+        assert_eq!(csc_crank(&[]), None);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use anyhow::{Context, Result};
 use btleplug::api::{BDAddr, CharPropFlags, Peripheral as _, WriteType};
 use btleplug::platform::{Adapter, Peripheral};
 use futures::StreamExt;
-use rustine_proto::{DeviceKind, ftms, sensors, zwift};
+use rustine_proto::{DeviceKind, fec, ftms, sensors, zwift};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
@@ -64,10 +64,17 @@ pub enum Event {
     },
     /// A trainer says it holds a power asked for (ERG, FTMS's Fitness
     /// Machine Feature), and within what, where it says (its Supported
-    /// Power Range): read once connected, nothing written.
+    /// Power Range): read once connected, nothing written. An FE-C
+    /// trainer says it when it is asked what it can do, once driven.
     HoldsPower {
         device: Device,
         range: Option<ftms::PowerRange>,
+    },
+    /// The resistance level written to a machine driven by levels
+    /// (`control::Protocol::Levels`), as a share of its range: from the
+    /// easiest, 0, to the hardest, 1.
+    Resistance {
+        share: f32,
     },
     /// What a device says of itself once connected (its Device
     /// Information): maker, model, firmware. Never its serial number.
@@ -264,6 +271,8 @@ fn named(uuid: &uuid::Uuid) -> String {
     let name = match *uuid {
         sensors::HEART_RATE_MEASUREMENT => "heart rate",
         sensors::CYCLING_POWER_MEASUREMENT => "cycling power",
+        sensors::CSC_MEASUREMENT => "speed and cadence",
+        fec::FROM_TRAINER => "FE-C",
         ftms::INDOOR_BIKE_DATA => "indoor bike data",
         ftms::CONTROL_POINT => "FTMS control point",
         zwift::SYNC_TX_CHARACTERISTIC => "Zwift sync",
@@ -307,9 +316,7 @@ async fn run(
                 let _ = tx.send(Event::Disconnected { device });
             }
         }
-        let has_trainer = connected
-            .values()
-            .any(|(_, d)| matches!(d.kind, DeviceKind::FtmsTrainer | DeviceKind::CyclingPower));
+        let has_trainer = connected.values().any(|(_, d)| d.kind.is_trainer());
         let _ = tx.send(Event::Status("Bluetooth: looking for devices…".to_string()));
 
         let found = tokio::select! {
@@ -323,9 +330,7 @@ async fn run(
                     if connected.contains_key(&f.address()) {
                         continue;
                     }
-                    let is_trainer =
-                        matches!(kind, DeviceKind::FtmsTrainer | DeviceKind::CyclingPower);
-                    if is_trainer
+                    if kind.is_trainer()
                         && (has_trainer || connected.values().any(|(_, d)| d.kind == kind))
                     {
                         continue;
@@ -454,17 +459,26 @@ async fn attach(
 
     let wanted: &[uuid::Uuid] = match device.kind {
         // Both: FTMS for power and speed, the power service for its crank
-        // data, which gives a cadence that reacts at the first strokes.
-        // And where the trainer answers whoever drives it: they say
-        // nothing until somebody does.
+        // data, which gives a cadence that reacts at the first strokes
+        // (else the speed and cadence service's). And where the trainer
+        // answers whoever drives it: they say nothing until somebody
+        // does.
         DeviceKind::FtmsTrainer => &[
             ftms::INDOOR_BIKE_DATA,
             sensors::CYCLING_POWER_MEASUREMENT,
+            sensors::CSC_MEASUREMENT,
             ftms::CONTROL_POINT,
             zwift::SYNC_TX_CHARACTERISTIC,
             zwift::ASYNC_CHARACTERISTIC,
         ],
-        DeviceKind::CyclingPower => &[sensors::CYCLING_POWER_MEASUREMENT],
+        // FE-C's pages: the speed, the cadence and the power, and what
+        // the trainer can do when it is asked.
+        DeviceKind::FecTrainer => &[
+            fec::FROM_TRAINER,
+            sensors::CYCLING_POWER_MEASUREMENT,
+            sensors::CSC_MEASUREMENT,
+        ],
+        DeviceKind::CyclingPower => &[sensors::CYCLING_POWER_MEASUREMENT, sensors::CSC_MEASUREMENT],
         DeviceKind::HeartRate => &[sensors::HEART_RATE_MEASUREMENT],
         DeviceKind::ZwiftController(_) => {
             &[zwift::ASYNC_CHARACTERISTIC, zwift::SYNC_TX_CHARACTERISTIC]
@@ -517,7 +531,11 @@ async fn attach(
     }
 
     let (answers_tx, answers) = tokio::sync::mpsc::unbounded_channel();
-    let driver = (device.kind == DeviceKind::FtmsTrainer).then(|| Driver {
+    let driven = matches!(
+        device.kind,
+        DeviceKind::FtmsTrainer | DeviceKind::FecTrainer
+    );
+    let driver = driven.then(|| Driver {
         peripheral: p.clone(),
         device: device.clone(),
         characteristics: characteristics.iter().cloned().collect(),
@@ -603,7 +621,10 @@ async fn attach(
             }
             if matches!(
                 n.uuid,
-                ftms::CONTROL_POINT | zwift::SYNC_TX_CHARACTERISTIC | zwift::ASYNC_CHARACTERISTIC
+                ftms::CONTROL_POINT
+                    | zwift::SYNC_TX_CHARACTERISTIC
+                    | zwift::ASYNC_CHARACTERISTIC
+                    | fec::FROM_TRAINER
             ) {
                 // Nobody listens on a controller's.
                 let _ = answers_tx.send((n.uuid, n.value.clone()));
@@ -629,6 +650,14 @@ pub struct Decoder {
     /// Once crank data has been seen, cadence comes only from it: the FTMS
     /// cadence field of some trainers lags behind for seconds.
     crank_seen: bool,
+    /// The speed and cadence service's crank, counted apart (its counts
+    /// are not the power service's): only where the power service has
+    /// none.
+    csc: sensors::CrankCadence,
+    csc_seen: bool,
+    /// Once FE-C has said a power, the power service's is let go: the
+    /// first D500's is of its own making, and two would jitter.
+    fec_power: bool,
 }
 
 impl Decoder {
@@ -637,7 +666,16 @@ impl Decoder {
             from,
             crank: sensors::CrankCadence::default(),
             crank_seen: false,
+            csc: sensors::CrankCadence::default(),
+            csc_seen: false,
+            fec_power: false,
         }
+    }
+
+    /// Whether a cadence the trainer says itself is let go: one is
+    /// counted from the crank.
+    fn cranked(&self) -> bool {
+        self.crank_seen || self.csc_seen
     }
 
     /// `now_s` is the caller's clock, in seconds.
@@ -652,10 +690,39 @@ impl Decoder {
                 let d = ftms::IndoorBikeData::parse(value)?;
                 Some(Event::Trainer(TrainerData {
                     power_w: d.power_w,
-                    cadence_rpm: d.cadence_rpm.filter(|_| !self.crank_seen),
+                    cadence_rpm: d.cadence_rpm.filter(|_| !self.cranked()),
                     speed_kmh: d.speed_kmh,
                 }))
             }
+            sensors::CSC_MEASUREMENT => {
+                let crank = sensors::csc_crank(value).filter(|_| !self.crank_seen)?;
+                self.csc_seen = true;
+                Some(Event::Trainer(TrainerData {
+                    power_w: None,
+                    cadence_rpm: Some(self.csc.update(crank, now_s)),
+                    speed_kmh: None,
+                }))
+            }
+            fec::FROM_TRAINER => match fec::Page::parse(value)? {
+                fec::Page::General { speed_kmh } => Some(Event::Trainer(TrainerData {
+                    power_w: None,
+                    cadence_rpm: None,
+                    speed_kmh,
+                })),
+                fec::Page::Trainer {
+                    cadence_rpm,
+                    power_w,
+                } => {
+                    // Said: the power service's is let go from now on.
+                    self.fec_power |= power_w.is_some();
+                    Some(Event::Trainer(TrainerData {
+                        power_w: power_w.map(|w| w.min(i16::MAX as u16) as i16),
+                        cadence_rpm: cadence_rpm.map(f32::from).filter(|_| !self.cranked()),
+                        speed_kmh: None,
+                    }))
+                }
+                fec::Page::Capabilities(_) | fec::Page::Other(_) => None,
+            },
             sensors::CYCLING_POWER_MEASUREMENT => {
                 let m = sensors::CyclingPower::parse(value)?;
                 let cadence_rpm = m.crank.map(|crank| {
@@ -663,7 +730,7 @@ impl Decoder {
                     self.crank.update(crank, now_s)
                 });
                 Some(Event::Trainer(TrainerData {
-                    power_w: Some(m.power_w),
+                    power_w: (!self.fec_power).then_some(m.power_w),
                     cadence_rpm,
                     speed_kmh: None,
                 }))
@@ -737,6 +804,89 @@ mod tests {
         hex.split_whitespace()
             .map(|b| u8::from_str_radix(b, 16).unwrap())
             .collect()
+    }
+
+    /// An FE-C page as a trainer broadcasts it.
+    fn fec_page(page: [u8; 8]) -> Vec<u8> {
+        let mut v = vec![0xa4, 0x09, 0x4e, 0x05];
+        v.extend_from_slice(&page);
+        v.push(v.iter().fold(0, |sum, b| sum ^ b));
+        v
+    }
+
+    #[test]
+    fn decodes_fe_c_and_the_speed_and_cadence_service() {
+        // Van Rysel's first D500: its power in FE-C's pages and its
+        // power service (no crank there), its cadence in FE-C's pages
+        // until the speed and cadence service counts it.
+        let mut decoder = Decoder::new(BDAddr::default());
+        let trainer = |decoder: &mut Decoder, page, now| match decoder.decode(
+            &fec::FROM_TRAINER,
+            &fec_page(page),
+            now,
+        ) {
+            Some(Event::Trainer(data)) => data,
+            other => panic!("{other:?}"),
+        };
+        let data = trainer(&mut decoder, [0x19, 1, 88, 0, 0, 0xfa, 0x30, 0x30], 0.0);
+        assert_eq!((data.power_w, data.cadence_rpm), (Some(250), Some(88.0)));
+        let general = trainer(
+            &mut decoder,
+            [0x10, 0x19, 0, 0, 0x8d, 0x20, 0xff, 0x34],
+            0.1,
+        );
+        assert!((general.speed_kmh.unwrap() - 30.0).abs() < 0.01);
+        assert_eq!(general.power_w, None);
+        // A page Rustine does not read, or what the trainer can do: no
+        // event.
+        assert_eq!(
+            decoder.decode(
+                &fec::FROM_TRAINER,
+                &fec_page([0x50, 0, 0, 0, 0, 0, 0, 0]),
+                0.2
+            ),
+            None
+        );
+        // The speed and cadence service: two turns in a second, 120 rpm.
+        let csc = sensors::CSC_MEASUREMENT;
+        decoder.decode(&csc, &[0x02, 0x10, 0x00, 0x00, 0x04], 1.0);
+        let Some(Event::Trainer(counted)) =
+            decoder.decode(&csc, &[0x02, 0x12, 0x00, 0x00, 0x08], 2.0)
+        else {
+            panic!()
+        };
+        assert!((counted.cadence_rpm.unwrap() - 120.0).abs() < 0.01);
+        // From now on, FE-C's own cadence is let go, its power kept.
+        let data = trainer(&mut decoder, [0x19, 2, 90, 0, 0, 0xfa, 0x30, 0x30], 2.1);
+        assert_eq!((data.power_w, data.cadence_rpm), (Some(250), None));
+        // And the power service's power, which FE-C says already.
+        let Some(Event::Trainer(power)) = decoder.decode(
+            &sensors::CYCLING_POWER_MEASUREMENT,
+            &[0x00, 0x01, 0xf0, 0x00],
+            2.2,
+        ) else {
+            panic!()
+        };
+        assert_eq!(power.power_w, None);
+    }
+
+    #[test]
+    fn the_power_service_s_crank_wins_over_the_speed_and_cadence_service_s() {
+        let mut decoder = Decoder::new(BDAddr::default());
+        decoder.decode(
+            &sensors::CYCLING_POWER_MEASUREMENT,
+            &frame("34 00 70 03 ce d8 b6 03 00 00 10 52 38 a8 60 b6"),
+            0.0,
+        );
+        // Its counts are not the power service's: let go.
+        assert_eq!(
+            decoder.decode(
+                &sensors::CSC_MEASUREMENT,
+                &[0x02, 0x10, 0x00, 0x00, 0x04],
+                0.5
+            ),
+            None
+        );
     }
 
     #[test]

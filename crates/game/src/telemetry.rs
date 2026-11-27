@@ -106,7 +106,7 @@ pub fn computer(config: &mut Config) -> String {
 /// What a device is to the game, as a report says it.
 fn kind(kind: DeviceKind) -> &'static str {
     match kind {
-        DeviceKind::FtmsTrainer => "trainer",
+        DeviceKind::FtmsTrainer | DeviceKind::FecTrainer => "trainer",
         DeviceKind::CyclingPower => "power",
         DeviceKind::HeartRate => "heart_rate",
         DeviceKind::ZwiftController(_) => "controller",
@@ -129,6 +129,8 @@ pub fn told_devices(devices: &Devices) -> Vec<Device> {
             protocol: seen.protocol.map(|protocol| {
                 match protocol {
                     Protocol::Ftms => "ftms",
+                    Protocol::Levels => "levels",
+                    Protocol::Fec => "fec",
                     Protocol::Zwift => "zwift",
                 }
                 .to_string()

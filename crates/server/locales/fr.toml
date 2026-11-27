@@ -711,6 +711,7 @@ card_full = "Ta carte en a déjà trois : retires-en un d'abord."
 
 [js.profile.source]
 keyboard = "au clavier"
+estimated = "estimée d'après la cadence"
 simulated = "simulée par le jeu"
 
 [js.achievement]

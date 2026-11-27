@@ -1,1 +1,2 @@
 La page du HUD montre l'écran à sa forme, 21:9 compris : ce qu'on y place est là où on le verra en roulant. Les menus défilent sans barre grise.
+Rustine reconnaît aussi le premier home-trainer D500 de Van Rysel et les vélos d'appartement connectés, dont la puissance est estimée d'après le pédalage.

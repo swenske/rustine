@@ -326,10 +326,15 @@ fn ride_of(file: File) -> Option<(Head, NewActivity)> {
     }
     // Where the power came from: where most of its seconds did.
     let count = |source: Source| seconds.iter().filter(|s| s.source == source).count();
-    let source = [Source::Trainer, Source::Keyboard, Source::Simulated]
-        .into_iter()
-        .max_by_key(|source| count(*source))
-        .unwrap_or_default();
+    let source = [
+        Source::Trainer,
+        Source::Estimated,
+        Source::Keyboard,
+        Source::Simulated,
+    ]
+    .into_iter()
+    .max_by_key(|source| count(*source))
+    .unwrap_or_default();
     let ride = NewActivity {
         workout,
         souvenirs,
@@ -547,6 +552,7 @@ impl Recorder {
 fn source_of(source: PowerSource) -> Source {
     match source {
         PowerSource::Trainer => Source::Trainer,
+        PowerSource::Estimated => Source::Estimated,
         PowerSource::Keyboard => Source::Keyboard,
         PowerSource::Simulated => Source::Simulated,
     }
