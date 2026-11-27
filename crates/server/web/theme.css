@@ -324,8 +324,11 @@ button.link {
   }
 }
 
+/* One column as wide as the page, whatever it holds: a line that does not
+   wrap (a folded report) is cut, it does not widen the page. */
 .layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0 40px;
 }
 
@@ -536,6 +539,43 @@ form.pane,
 /* A report dealt with steps back; its stack and log scroll. */
 .people .done {
   opacity: 0.6;
+}
+
+/* A report folds down to its first line (admin.js): who, what, where it
+   stands, when, and, folded, its first words as far as the line goes. */
+.people.rows li > details.report {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.people details.report > summary {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.people details.report[open] > summary {
+  margin-bottom: 4px;
+  white-space: normal;
+}
+
+.people details.report > summary .excerpt {
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Unfolded, its lines say both again, whole. */
+.people details.report[open] > summary .excerpt,
+.people details.report[open] > summary .meta {
+  display: none;
+}
+
+.people details.report .actions {
+  justify-content: flex-start;
+  margin-top: 8px;
 }
 
 /* A small label beside a name: what an account has (a second factor). */

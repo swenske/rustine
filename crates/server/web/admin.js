@@ -159,23 +159,57 @@ function answerForm(report) {
   return form;
 }
 
+// The reports an administrator folded or unfolded by hand, by their
+// number: they stay so while the list is shown anew.
+const folded = new Map();
+
+// The button that unfolds every report, or folds them all once they are
+// all unfolded.
+const foldAll = document.getElementById("fold-reports");
+
+function foldAllSays() {
+  const folds = [...document.querySelectorAll("#reports details.report")];
+  foldAll.hidden = folds.length === 0;
+  foldAll.textContent = t(folds.every((fold) => fold.open) ? "admin.feedback_fold" : "admin.feedback_unfold");
+}
+
+foldAll.addEventListener("click", () => {
+  const folds = [...document.querySelectorAll("#reports details.report")];
+  const open = !folds.every((fold) => fold.open);
+  for (const fold of folds) {
+    fold.open = open;
+    folded.set(Number(fold.dataset.id), open);
+  }
+  foldAllSays();
+});
+
 // What the players told the administrators: the problems their games met,
 // their comments, and what they saw wrong on a route, the latest first;
 // where each stands, and what was answered; a problem's stack and the
-// game's log are fetched when asked for.
+// game's log are fetched when asked for. Each folds down to its line (who,
+// what, where it stands, when, and its first words): those dealt with are
+// folded at first, the others not.
 async function feedback() {
   const answer = await api("GET", "/admin/feedback");
   const list = document.getElementById("reports");
   list.replaceChildren();
   if (answer.status !== 200) return;
   for (const report of answer.body) {
-    const item = element("li", report.done ? "done" : null);
-    const title = element("p", "who");
+    const row = element("li", report.done ? "done" : null);
+    const item = element("details", "report");
+    item.dataset.id = report.id;
+    item.open = folded.has(report.id) ? folded.get(report.id) : !report.done;
+    const title = element("summary", "who");
     title.append(
       element("strong", null, report.from.display_name),
       ` (${report.from.username}) · ${named("admin.report.", report.kind)}`,
       ` · ${named("admin.status.", report.status || (report.done ? "done" : "received"))}`,
+      element("span", "meta", ` · ${when(report.created_at)}`),
     );
+    if (report.text) title.append(element("span", "excerpt", report.text));
+    // A click folds or unfolds it: what the administrator chose is kept.
+    title.addEventListener("click", () => folded.set(report.id, !item.open));
+    item.addEventListener("toggle", foldAllSays);
     item.append(title);
     const facts = [moment(report.created_at), t("admin.report_version", { version: report.version })];
     if (report.system) facts.push(report.system);
@@ -212,8 +246,10 @@ async function feedback() {
     item.append(answerForm(report));
     item.append(buttons(button(t("admin.delete"), "button quiet", name,
       () => api("DELETE", `/admin/feedback/${report.id}`), t("admin.confirm_report_delete"))));
-    list.append(lined(item));
+    row.append(item);
+    list.append(row);
   }
+  foldAllSays();
   document.getElementById("no-feedback").hidden = list.children.length > 0;
   counted("feedback", answer.body.filter((report) => !report.done).length, true);
 }
