@@ -161,6 +161,8 @@ pub struct Devices {
     /// The devices on trial (`config::Trainer::trials`), as the feed was
     /// started: off, no power is estimated.
     trials: bool,
+    /// What each device is found to do, the first time (`compat.rs`).
+    pub compat: crate::compat::Compat,
     ride: HashMap<String, RideState>,
     /// How the trainer is driven; none while it is only read.
     pub control: Option<Protocol>,
@@ -373,6 +375,7 @@ impl Devices {
 
     /// Takes in one thing the devices said, at `now`.
     fn take(&mut self, event: Event, now: f64) {
+        self.compat.take(&event, now);
         match &event {
             Event::Status(s) => info!("bluetooth: {s}"),
             Event::Connected { device } => info!(
@@ -518,7 +521,18 @@ impl Devices {
                 info!("bluetooth: adapter {name}");
                 self.adapter = Some(name);
             }
-            Event::Raw { .. } => {}
+            Event::Locked { device } => {
+                self.status = tr!("devices.locked", name = device.name);
+            }
+            Event::Unknown { name, .. } => info!(
+                "bluetooth: {} looks like a device of sport, and the game does not know it",
+                name.as_deref().unwrap_or("?")
+            ),
+            // What `compat.rs` keeps, for a report.
+            Event::Raw { .. }
+            | Event::Layout { .. }
+            | Event::Sample { .. }
+            | Event::Refused { .. } => {}
         }
     }
 

@@ -810,6 +810,7 @@ impl Menus {
         self.keep_weight(config);
         self.vault_screen();
         self.welcome_screen(config);
+        self.offer_devices(config);
         self.offer_problems();
         // A ride reached the server: the list on the menu is no longer
         // the latest.
@@ -1625,7 +1626,7 @@ impl Menus {
                     self.feedback.title = "Le col des Aravis".to_string();
                 }
             }
-            "feedback" | "report" => {
+            "feedback" | "report" | "device" | "device-whole" => {
                 *found = preview_routes();
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,
@@ -1638,7 +1639,11 @@ impl Menus {
                 self.server = EXAMPLE_SERVER.to_string();
                 self.rides = rides::preview();
                 self.screen = Screen::Menu;
-                if screen == "feedback" {
+                if screen.starts_with("device") {
+                    self.feedback.form = Some(feedback::Form::Device(crate::compat::preview(
+                        screen == "device-whole",
+                    )));
+                } else if screen == "feedback" {
                     self.open_comment();
                     self.feedback.text =
                         "Le pont de Conflans est trop étroit pour les camions.".to_string();
@@ -1658,6 +1663,7 @@ impl Menus {
                               INFO loading: ground"
                             .to_string(),
                         panic: true,
+                        device: None,
                     }));
                     self.feedback.details = true;
                 }

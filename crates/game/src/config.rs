@@ -449,6 +449,10 @@ pub struct Config {
     /// first start has seen everything (`Config::first_start`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub seen_news: Vec<String>,
+    /// The devices whose verdict was told (`compat::Verdict::key`: a kind,
+    /// a maker, a model, a firmware): not again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices_told: Vec<String>,
     /// A first start's way round what matters is still to be offered
     /// (`menus/welcome.rs`): only a first start says so
     /// (`Config::first_start`), never a file of an older game.

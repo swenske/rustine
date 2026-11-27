@@ -125,9 +125,118 @@ impl DeviceKind {
     }
 }
 
+/// Services a device of sport may say it has, beyond those Rustine reads:
+/// running speed and cadence, a physical activity monitor; Zwift's own,
+/// Wahoo's, Elite's; the serial link of ISSC's chips that Domyos's older
+/// machines speak through.
+const SPORTY_SERVICES: [Uuid; 7] = [
+    gatt::sig(0x1814),
+    gatt::sig(0x183e),
+    zwift::SERVICE,
+    zwift::RIDE_SERVICE,
+    Uuid::from_u128(0xa026ee01_0a7d_4ab3_97fa_f1500f9feb8b),
+    Uuid::from_u128(0x347b0001_7635_408b_8918_8ff3949ce592),
+    Uuid::from_u128(0x49535343_fe7d_4ae5_8fa9_9fafd205e455),
+];
+
+/// Words in a name that only sport says: makers of trainers, bikes and
+/// sensors, and their models. Looked for anywhere in the name.
+const SPORTY_MAKERS: [&str; 26] = [
+    "kickr",
+    "tacx",
+    "direto",
+    "suito",
+    "domyos",
+    "wahoo",
+    "saris",
+    "magene",
+    "thinkrider",
+    "wattbike",
+    "keiser",
+    "echelon",
+    "schwinn",
+    "yesoul",
+    "cycplus",
+    "assioma",
+    "favero",
+    "4iiii",
+    "powertap",
+    "zwift",
+    "kettler",
+    "technogym",
+    "peloton",
+    "bkool",
+    "jetblack",
+    "rysel",
+];
+
+/// Words that say it whole: looked for as words of the name.
+const SPORTY_WORDS: [&str; 8] = [
+    "bike", "trainer", "hrm", "ftms", "cadence", "heart", "stages", "polar",
+];
+
+/// Whether a device Rustine does not know looks like one of sport, from
+/// what it advertises: a service of sport, or a name only sport gives.
+/// What does not (a phone, earphones, a laptop, named after a person
+/// often) is never looked at more.
+pub fn sporty(name: Option<&str>, services: &[Uuid]) -> bool {
+    let known = [
+        ftms::SERVICE,
+        fec::SERVICE,
+        sensors::CYCLING_POWER_SERVICE,
+        sensors::CYCLING_SPEED_CADENCE_SERVICE,
+        sensors::HEART_RATE_SERVICE,
+    ];
+    if services
+        .iter()
+        .any(|s| known.contains(s) || SPORTY_SERVICES.contains(s))
+    {
+        return true;
+    }
+    let Some(name) = name else {
+        return false;
+    };
+    let name = name.to_lowercase();
+    SPORTY_MAKERS.iter().any(|maker| name.contains(maker))
+        || name
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| SPORTY_WORDS.contains(&word))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_of_sport_is_told_from_the_rest() {
+        // By name: Domyos's machines, Van Rysel's trainers, a strap.
+        for name in [
+            "Domyos-Bike-1740",
+            "VANRYSEL-HT-0042",
+            "KICKR HEADWIND 1234",
+            "Polar H10 ABCD",
+            "My Bike",
+        ] {
+            assert!(sporty(Some(name), &[]), "{name}");
+        }
+        // By service, whatever its name.
+        let issc = Uuid::from_u128(0x49535343_fe7d_4ae5_8fa9_9fafd205e455);
+        assert!(sporty(Some("XX-1234"), &[issc]));
+        assert!(sporty(None, &[gatt::sig(0x1814)]));
+        // Not a phone, earphones, a laptop, a keyboard, nor nothing.
+        for name in [
+            "iPhone de Marie",
+            "AirPods de Léa",
+            "HP EliteBook",
+            "ERGO K860",
+            "Recycled speaker",
+            "Galaxy Buds",
+        ] {
+            assert!(!sporty(Some(name), &[]), "{name}");
+        }
+        assert!(!sporty(None, &[gatt::sig(0x180f)]));
+        assert!(!sporty(None, &[]));
+    }
 
     #[test]
     fn zwift_manufacturer_data_wins() {

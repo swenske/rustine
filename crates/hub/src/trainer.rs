@@ -271,7 +271,22 @@ pub async fn run(options: Options) -> Result<()> {
                 Event::Resistance { share } => {
                     eprintln!("► resistance at {:.0} % of the machine's", share * 100.0)
                 }
-                Event::HeartRate { .. } | Event::Silent { .. } | Event::Adapter(_) => {}
+                Event::Refused { device, what } => {
+                    eprintln!("✗ {} refused: {what:?}", device.name)
+                }
+                Event::Locked { device } => eprintln!(
+                    "✗ {}: its firmware keeps it to Zwift, it cannot be used",
+                    device.name
+                ),
+                Event::Unknown { name, .. } => eprintln!(
+                    "? {}: a device of sport Rustine does not know",
+                    name.as_deref().unwrap_or("(no name)")
+                ),
+                Event::HeartRate { .. }
+                | Event::Silent { .. }
+                | Event::Adapter(_)
+                | Event::Layout { .. }
+                | Event::Sample { .. } => {}
             }
         }
         for line in lines.try_iter() {

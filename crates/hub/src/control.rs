@@ -47,6 +47,18 @@ pub enum Protocol {
     Fec,
 }
 
+/// What a trainer refused, or did not answer: what a game tells its
+/// player of it (`compat.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// To be driven: its FTMS result, none where it did not answer.
+    Control(Option<u8>),
+    /// A road (a simulation or a resistance level): its FTMS result.
+    Road(u8),
+    /// A power to hold: its FTMS result.
+    Power(u8),
+}
+
 impl Protocol {
     /// Whether the trainer shifts virtual gears.
     pub fn gears(self) -> bool {
@@ -381,6 +393,13 @@ impl Driver {
         )));
     }
 
+    fn refused(&self, what: Refusal) {
+        let _ = self.events.send(Event::Refused {
+            device: self.device.clone(),
+            what,
+        });
+    }
+
     fn control(&self, protocol: Option<Protocol>) {
         let _ = self.events.send(Event::Control {
             device: self.device.clone(),
@@ -591,10 +610,12 @@ impl Driver {
             }
             Some(r) => {
                 self.status(format!("control refused (FTMS result {})", r.result));
+                self.refused(Refusal::Control(Some(r.result)));
                 None
             }
             None => {
                 self.status("no answer to the request for control".to_string());
+                self.refused(Refusal::Control(None));
                 None
             }
         }
@@ -707,6 +728,11 @@ impl Driver {
                     break;
                 } else {
                     self.status(format!("{what} refused (FTMS result {})", r.result));
+                    self.refused(if op == ftms::control::SET_TARGET_POWER {
+                        Refusal::Power(r.result)
+                    } else {
+                        Refusal::Road(r.result)
+                    });
                 }
             }
             tokio::select! {

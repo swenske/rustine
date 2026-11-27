@@ -602,8 +602,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `scripts/make-guide-shots.sh` from a debug build: again after a change
   to a screen it shows), its list of what there is to achieve written by
   the server from the same catalogue and words (`i18n.rs`'
-  `achievements`), and a text of a page holds no markup but a link (a
-  key's name is the page's to dress). `/sitemap.xml` lists the pages that
+  `achievements`), its section of the devices supported (`#devices`,
+  kept true with `crates/hub` and `compat.rs`: what each kind does, what
+  is on trial, what not yet), and a text of a page holds no markup but a
+  link (a key's name is the page's to dress). `/sitemap.xml` lists the pages that
   do not say `noindex`, in the three languages with their alternates, on
   a server that knows its address; a page for members or administrators
   says `noindex`. The administrators see when an account was last used
@@ -872,6 +874,22 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   would go shown on demand, the log without the player's folder; it is
   also the comment written from the bar ("Envoyer un commentaire", left
   of "Se déconnecter"). Nothing is sent without the player's word.
+  `compat.rs` is what the game finds a device can do, the first time a
+  model of it, in a firmware, is connected (`Config::devices_told`): a
+  trainer's power (measured, estimated, none), cadence and road
+  (followed, refused, not asked), its gears and ERG, settled once the
+  legs turned (all seen, or 90 s of them); the Zwift Ride's firmware
+  (1.2.0 at most, never to be updated; a firmware kept to Zwift,
+  `Event::Locked`; another controller's buttons not read); a heart rate
+  monitor's heart rate; a device of sport the game does not know
+  (`rustine_proto::sporty`: a service or a name only sport gives, never a
+  phone's; never connected to). Told once on an account's pages, never
+  in a ride (`menus/feedback.rs`' `Form::Device`): 100 % compatible, or
+  what does not work and a report to send where the server takes them
+  (`reports::device`: what the feed read of it without any risk,
+  `Event::Layout`, its first values, `Event::Sample`, what it refused,
+  `Event::Refused`, never its serial number, and the end of the log; seen
+  before it goes). `--preview device` and `device-whole` show it.
   `telemetry.rs` makes what the game may tell (`menus/privacy.rs`: the
   settings' Privacy page, the boxes of the form to ask for an account):
   the devices connected this run with what their Device Information says

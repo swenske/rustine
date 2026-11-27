@@ -1051,6 +1051,18 @@ impl INode3D for RustineGame {
             Keyboard::singleton().set_mouse_mode(MouseMode::HIDDEN);
         }
         self.devices.drain(now);
+        // What a device was found to do, the first time: told in the
+        // menus, once.
+        let resistance =
+            self.config.trainer.resistance && !self.args.demo && !self.args.simulate_power;
+        let estimating = self.devices.estimating(now);
+        self.devices.compat.settle(now, resistance, estimating);
+        for verdict in self.devices.compat.take_ready() {
+            info!("devices: {}", verdict.gist().replace('\n', " — "));
+            if !self.config.devices_told.contains(&verdict.key) {
+                self.menus.feedback.devices.push(verdict);
+            }
+        }
         self.telemetry.frame(
             delta,
             self.menus.screen == Screen::Ride && !self.menus.ending,
@@ -3193,6 +3205,7 @@ impl RustineGame {
                 }
             }
             Action::CloseFeedback => m.close_feedback(),
+            Action::DeviceReport => m.report_device(),
             Action::Rate(stars) => {
                 if !m.busy() {
                     m.rate(self.config.token.clone(), stars);

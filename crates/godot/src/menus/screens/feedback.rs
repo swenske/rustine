@@ -12,8 +12,11 @@ use rustine_game::menus::feedback::Form;
 use rustine_game::tr;
 use rustine_net::feedback::ReportKind;
 
+use rustine_game::compat::{Kind, Line, Verdict};
+
 use super::super::ui::{
-    Actions, Panel, TEXT, button, check, end_stops, link, primary, row, text, text_area,
+    Actions, ERROR, FOUND, Panel, SOFT, TEXT, button, check, end_stops, link, primary, row, text,
+    text_area, word,
 };
 use super::super::{Action, Field};
 use super::{Context, error, input, muted, spinner};
@@ -72,13 +75,19 @@ pub fn feedback(context: &Context, actions: &Actions) -> Option<Panel> {
             ));
             panel
         }
+        Form::Device(verdict) => device(verdict, m.takes_feedback(), actions),
         Form::Problem(pending) => {
-            let subtitle = match (&pending.route, pending.panic) {
-                (Some(route), false) => tr!("feedback.problem_unread", route = route),
-                (Some(route), true) => tr!("feedback.problem_on_route", route = route),
-                (None, _) => t("feedback.problem_game").to_string(),
+            let subtitle = match (&pending.route, pending.panic, &pending.device) {
+                (_, _, Some(_)) => t("compat.report_subtitle").to_string(),
+                (Some(route), false, _) => tr!("feedback.problem_unread", route = route),
+                (Some(route), true, _) => tr!("feedback.problem_on_route", route = route),
+                (None, _, _) => t("feedback.problem_game").to_string(),
             };
-            let mut panel = Panel::new(t("feedback.problem_title"), &subtitle);
+            let title = match &pending.device {
+                Some(name) => tr!("compat.report_title", name = name),
+                None => t("feedback.problem_title").to_string(),
+            };
+            let mut panel = Panel::new(&title, &subtitle);
             let b = &mut panel.body;
             b.add_child(&text(
                 &tr!("feedback.problem_ask", instance = instance),
@@ -251,4 +260,92 @@ pub fn feedback(context: &Context, actions: &Actions) -> Option<Panel> {
         }
     };
     Some(panel)
+}
+
+/// What a line of a verdict says, in the player's language.
+fn said(line: &Line) -> String {
+    match line {
+        Line::PowerMeasured => t("compat.power_measured").to_string(),
+        Line::PowerEstimated => t("compat.power_estimated").to_string(),
+        Line::PowerNone => t("compat.power_none").to_string(),
+        Line::Cadence => t("compat.cadence").to_string(),
+        Line::CadenceNone => t("compat.cadence_none").to_string(),
+        Line::RoadFollowed => t("compat.road_followed").to_string(),
+        Line::RoadUnticked => t("compat.road_unticked").to_string(),
+        Line::RoadRefused => t("compat.road_refused").to_string(),
+        Line::ControlRefused => t("compat.control_refused").to_string(),
+        Line::Gears(true) => t("compat.gears_yes").to_string(),
+        Line::Gears(false) => t("compat.gears_no").to_string(),
+        Line::Erg(true) => t("compat.erg_yes").to_string(),
+        Line::Erg(false) => t("compat.erg_no").to_string(),
+        Line::Firmware(firmware) => tr!("compat.firmware", firmware = firmware),
+        Line::DontUpdate => t("compat.dont_update").to_string(),
+        Line::Locked => t("compat.locked").to_string(),
+        Line::TooNew(firmware) => tr!("compat.too_new", firmware = firmware),
+        Line::ButtonsUnread => t("compat.buttons_unread").to_string(),
+        Line::HeartRate => t("compat.heart_rate").to_string(),
+        Line::HeartSilent => t("compat.heart_silent").to_string(),
+        Line::Unknown => t("compat.unknown").to_string(),
+    }
+}
+
+/// What the game found a device can do: whole, or what does not work and
+/// a report of it to send (where the server takes them).
+fn device(verdict: &Verdict, takes_feedback: bool, actions: &Actions) -> Panel {
+    let name = verdict.name.as_str();
+    let title = match (verdict.kind, verdict.whole()) {
+        (Kind::Unknown, _) => tr!("compat.title_unknown", name = name),
+        (_, true) => tr!("compat.title_whole", name = name),
+        (_, false) => tr!("compat.title_partial", name = name),
+    };
+    let subtitle = match verdict.kind {
+        Kind::Trainer => t("compat.subtitle_trainer"),
+        Kind::Controllers => t("compat.subtitle_controllers"),
+        Kind::Heart => t("compat.subtitle_heart"),
+        Kind::Unknown => t("compat.subtitle_unknown"),
+    };
+    let mut panel = Panel::new(&title, subtitle);
+    let b = &mut panel.body;
+    for line in &verdict.lines {
+        let mut r = row();
+        let (mark, colour) = match line.works() {
+            Some(true) => ("✓", FOUND),
+            Some(false) => ("!", ERROR),
+            None => ("·", SOFT),
+        };
+        let mut mark = word(mark, 18, colour);
+        mark.set_custom_minimum_size(godot::builtin::Vector2::new(20.0, 0.0));
+        r.add_child(&mark);
+        let mut words = text(&said(line), 17, TEXT);
+        words.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        r.add_child(&words);
+        b.add_child(&r);
+    }
+    if verdict.whole() {
+        b.add_child(&primary(
+            t("compat.great"),
+            true,
+            actions,
+            Action::CloseFeedback,
+        ));
+        return panel;
+    }
+    if takes_feedback {
+        muted(b, t("compat.send_ask"));
+        b.add_child(&primary(
+            t("compat.send"),
+            true,
+            actions,
+            Action::DeviceReport,
+        ));
+    } else {
+        muted(b, t("compat.no_feedback"));
+    }
+    b.add_child(&button(
+        t("feedback.close"),
+        true,
+        actions,
+        Action::CloseFeedback,
+    ));
+    panel
 }

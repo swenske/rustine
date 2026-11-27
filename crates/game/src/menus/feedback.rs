@@ -3,11 +3,16 @@
 //! account's pages, or a problem the game met (`reports.rs`), offered as
 //! soon as the player is on an account's pages. Either has the screen
 //! until it is sent or put aside; nothing goes without the player's word.
+//! So does what the game found a device can do, the first time
+//! (`compat.rs`): whole, or what does not work, and a report of it to
+//! send.
 
 use rustine_net::feedback::{MAX_TEXT_CHARS, NewReport, ReportKind};
 
 use super::{Menus, Reply, Screen};
 use crate::api::Client;
+use crate::compat::Verdict;
+use crate::config::Config;
 use crate::i18n::t;
 use crate::reports::{self, Pending};
 
@@ -18,6 +23,8 @@ pub enum Form {
     Comment,
     /// A problem the game met, to send or not.
     Problem(Pending),
+    /// What the game found a device can do, the first time.
+    Device(Verdict),
     /// What was sent went: thanks.
     Sent(ReportKind),
     /// The stars of a route ridden whole (`boards.rs`): its name, and its
@@ -41,6 +48,7 @@ impl Form {
         match self {
             Self::Comment => "comment".to_string(),
             Self::Problem(pending) => format!("problem {}", pending.id),
+            Self::Device(verdict) => format!("device {}", verdict.key),
             Self::Sent(kind) => format!("sent {}", kind.as_str()),
             Self::Rate { room, .. } => format!("rate {room}"),
             Self::Propose { file, .. } => format!("propose {file}"),
@@ -82,6 +90,8 @@ pub struct Feedback {
     waiting: Vec<Pending>,
     /// Those put off until the next start (Escape, or B).
     put_off: Vec<String>,
+    /// What the game found devices can do, to be told.
+    pub devices: Vec<Verdict>,
 }
 
 /// The pages a problem is offered on: an account's.
@@ -260,6 +270,38 @@ impl Menus {
         }
     }
 
+    /// Every frame: what the game found a device can do is told once the
+    /// player is on an account's pages with nothing else up; remembered
+    /// at once, so as never to be told again (`Config::devices_told`).
+    pub(super) fn offer_devices(&mut self, config: &mut Config) {
+        if self.feedback.form.is_some()
+            || self.busy()
+            || self.user.is_none()
+            || !offered_on(self.screen)
+            || self.feedback.devices.is_empty()
+        {
+            return;
+        }
+        let verdict = self.feedback.devices.remove(0);
+        if config.devices_told.contains(&verdict.key) {
+            return;
+        }
+        config.devices_told.push(verdict.key.clone());
+        let _ = config.save();
+        self.feedback.form = Some(Form::Device(verdict));
+        self.feedback.details = false;
+    }
+
+    /// The player asks for a report of the device told: what it would
+    /// say, to send or not.
+    pub fn report_device(&mut self) {
+        if let Some(Form::Device(verdict)) = &self.feedback.form {
+            self.feedback.form = Some(Form::Problem(reports::device(verdict)));
+            self.feedback.details = false;
+            self.error = None;
+        }
+    }
+
     /// Every frame: a problem waiting is offered once the player is on an
     /// account's pages with nothing else up.
     pub(super) fn offer_problems(&mut self) {
@@ -321,6 +363,7 @@ mod tests {
             times: 1,
             log: "INFO une ligne".to_string(),
             panic: true,
+            device: None,
         }
     }
 
@@ -388,6 +431,52 @@ mod tests {
         m.reported(Ok(()));
         assert_eq!(m.feedback.form, Some(Form::Sent(ReportKind::Comment)));
         assert!(m.feedback.text.is_empty());
+    }
+
+    fn verdict(key: &str, lines: Vec<crate::compat::Line>) -> Verdict {
+        Verdict {
+            key: key.to_string(),
+            name: "Domyos-Bike".to_string(),
+            kind: crate::compat::Kind::Trainer,
+            lines,
+            report: "service 0x1826\n".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_device_is_told_once_on_an_account_s_pages_and_its_report_offered() {
+        use crate::compat::Line;
+        let mut config = Config::default();
+        // Even where the server takes no report.
+        let mut m = menus(false);
+        let half = verdict("trainer|domyos|bike|1.0", vec![Line::PowerNone]);
+        m.feedback.devices = vec![half.clone(), half.clone()];
+        // Not in a ride.
+        m.screen = Screen::Ride;
+        m.offer_devices(&mut config);
+        assert_eq!(m.feedback.form, None);
+        m.screen = Screen::Menu;
+        m.offer_devices(&mut config);
+        assert_eq!(m.feedback.form, Some(Form::Device(half.clone())));
+        assert_eq!(config.devices_told, std::slice::from_ref(&half.key));
+        // Its report: what it found, and what the device is.
+        m.report_device();
+        let Some(Form::Problem(report)) = &m.feedback.form else {
+            panic!("{:?}", m.feedback.form)
+        };
+        assert_eq!(report.device.as_deref(), Some("Domyos-Bike"));
+        assert!(report.problem().contains("no power received"));
+        assert!(report.problem().contains("service 0x1826"));
+        // Closed: the same is never told again.
+        m.close_feedback();
+        m.offer_devices(&mut config);
+        assert_eq!(m.feedback.form, None);
+        assert!(m.feedback.devices.is_empty());
+        // Nor without an account.
+        m.user = None;
+        m.feedback.devices = vec![verdict("heart|polar|h10|", vec![Line::HeartRate])];
+        m.offer_devices(&mut config);
+        assert_eq!(m.feedback.form, None);
     }
 
     #[test]

@@ -1418,16 +1418,26 @@ fieldset.choice .meta {
 }
 
 .guide .achieved,
-.guide .keys {
+.guide .keys,
+.guide .devices {
   margin: 12px 0;
   padding: 0;
   list-style: none;
 }
 
 .guide .achieved li,
-.guide .keys li {
+.guide .keys li,
+.guide .devices li {
   padding: 7px 0;
   border-bottom: 1px solid var(--panel);
+}
+
+.guide .devices li {
+  max-width: 78ch;
+}
+
+.guide .devices strong {
+  display: block;
 }
 
 .guide .achieved span {

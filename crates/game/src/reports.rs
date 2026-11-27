@@ -53,6 +53,10 @@ pub struct Pending {
     /// was given.
     #[serde(default)]
     pub panic: bool,
+    /// The device it is of, a report the player asked for when the game
+    /// found it does not do all (`compat.rs`): never kept as a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 fn once() -> u32 {
@@ -121,6 +125,7 @@ pub fn panicked(message: &str, place: &str, thread: &str, stack: &str) {
             .map(|log| private(&log))
             .unwrap_or_default(),
         panic: true,
+        device: None,
     });
 }
 
@@ -138,7 +143,26 @@ pub fn route_failed(file: &str, why: &str) {
             .map(|log| private(&log))
             .unwrap_or_default(),
         panic: false,
+        device: None,
     });
+}
+
+/// A report of a device that does not do all the game found it should
+/// (`verdict`): what it found, what the device is made of and said, and
+/// the end of the log. Nothing is kept: it goes, or is forgotten.
+pub fn device(verdict: &crate::compat::Verdict) -> Pending {
+    Pending {
+        id: "device".to_string(),
+        what: verdict.gist(),
+        stack: Some(verdict.report.clone()),
+        route: None,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        at: clock::now(),
+        times: 1,
+        log: log_now().unwrap_or_default(),
+        panic: false,
+        device: Some(verdict.name.clone()),
+    }
 }
 
 /// The end of the log as it is now, without the player's folder: what
@@ -275,6 +299,7 @@ mod tests {
             times: 1,
             log: "INFO une ligne".to_string(),
             panic: true,
+            device: None,
         }
     }
 

@@ -1,2 +1,3 @@
 Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9: Was man dort platziert, steht beim Fahren genau dort. Die Menüs scrollen ohne graue Leiste.
 In Erprobung, in den Rollentrainer-Einstellungen: der erste D500 von Van Rysel und vernetzte Heimtrainer, deren Leistung aus dem Treten geschätzt wird.
+Beim ersten Verbinden eines Geräts sagt dir das Spiel, ob es zu 100 % kompatibel ist oder was nicht geht, mit einem Bericht an uns; der Leitfaden listet die unterstützten Geräte.

@@ -13,6 +13,7 @@ pub mod car_park;
 pub mod cemetery;
 pub mod clock;
 pub mod company;
+pub mod compat;
 pub mod config;
 pub mod countries;
 pub mod daylight;

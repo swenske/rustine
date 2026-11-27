@@ -271,6 +271,8 @@ pub enum Action {
     FeedbackDetails(bool),
     SendFeedback,
     CloseFeedback,
+    /// A report of the device the game told of, to look at and send.
+    DeviceReport,
     /// The stars given to the route ridden whole.
     Rate(u8),
     /// A route's best times since the beginning, or of the last 90 days.

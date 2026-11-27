@@ -1,3 +1,5 @@
 📡 In Erprobung, in den Rollentrainer-Einstellungen: der erste D500 von Van Rysel und vernetzte Heimtrainer, deren Leistung aus dem Treten geschätzt wird.
+📡 Beim ersten Verbinden eines Geräts sagt dir das Spiel, ob es zu 100 % kompatibel ist oder was nicht geht, mit einem Bericht an uns.
+📖 Der Leitfaden listet die unterstützten Geräte und was jedes kann.
 🎮 Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9: Jedes Element steht dort, wo es beim Fahren sein wird.
 🎮 Die Menüs scrollen ohne graue Leiste am Rand.

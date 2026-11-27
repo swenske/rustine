@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::ble;
-use crate::control::{Driver, Protocol, Wish};
+use crate::control::{Driver, Protocol, Refusal, Wish};
 
 /// What the feed reports.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +75,38 @@ pub enum Event {
     /// easiest, 0, to the hardest, 1.
     Resistance {
         share: f32,
+    },
+    /// What a device is made of, as far as is read without any risk, once
+    /// connected: what it advertised, its services and characteristics,
+    /// what the standard ones that say what it can do read (never its
+    /// serial number): what a report of it says ([`layout`]).
+    Layout {
+        device: Device,
+        layout: String,
+    },
+    /// One of the first values a characteristic of a device notified
+    /// ([`SAMPLES`] of each a connection), as it came: for a report.
+    Sample {
+        from: BDAddr,
+        characteristic: uuid::Uuid,
+        value: Vec<u8>,
+    },
+    /// The trainer refused what it was asked, or did not answer.
+    Refused {
+        device: Device,
+        what: Refusal,
+    },
+    /// A Zwift controller whose firmware keeps it to Zwift: its session
+    /// cannot be opened, and it is let go.
+    Locked {
+        device: Device,
+    },
+    /// A device nearby that looks like one of sport
+    /// (`rustine_proto::sporty`) and that Rustine does not know: once a
+    /// run, never connected to.
+    Unknown {
+        name: Option<String>,
+        services: Vec<uuid::Uuid>,
     },
     /// What a device says of itself once connected (its Device
     /// Information): maker, model, firmware. Never its serial number.
@@ -138,6 +170,79 @@ async fn describe(p: &Peripheral) -> DeviceInfo {
         hardware: read_text(p, gatt::HARDWARE_REVISION).await,
         software: read_text(p, gatt::SOFTWARE_REVISION).await,
     }
+}
+
+/// What is read of a device for a report: the standard characteristics
+/// that say what it can do, and what it says of itself, but its serial
+/// number. Reading them changes nothing.
+const LAYOUT_READS: [uuid::Uuid; 15] = [
+    rustine_proto::gatt::MANUFACTURER_NAME,
+    rustine_proto::gatt::MODEL_NUMBER,
+    rustine_proto::gatt::HARDWARE_REVISION,
+    rustine_proto::gatt::FIRMWARE_REVISION,
+    rustine_proto::gatt::SOFTWARE_REVISION,
+    rustine_proto::gatt::BATTERY_LEVEL,
+    ftms::FEATURE,
+    rustine_proto::gatt::sig(0x2ad4),
+    rustine_proto::gatt::sig(0x2ad5),
+    ftms::SUPPORTED_RESISTANCE_LEVEL_RANGE,
+    ftms::SUPPORTED_POWER_RANGE,
+    rustine_proto::gatt::sig(0x2a65),
+    rustine_proto::gatt::sig(0x2a5c),
+    rustine_proto::gatt::sig(0x2a5d),
+    rustine_proto::gatt::sig(0x2a38),
+];
+
+/// What a device is made of, as text: what it advertised (`advertised`,
+/// its services), then each service and its characteristics, how each
+/// may be used, and what [`LAYOUT_READS`] read.
+async fn layout(p: &Peripheral, device: &Device, advertised: &[uuid::Uuid]) -> String {
+    use std::fmt::Write as _;
+    let mut text = format!("{} ({})\n", device.name, device.kind.label());
+    let names: Vec<String> = advertised.iter().map(named).collect();
+    let _ = writeln!(text, "advertised: {}", names.join(", "));
+    for service in p.services() {
+        let _ = writeln!(text, "service {}", named(&service.uuid));
+        for c in &service.characteristics {
+            let _ = write!(text, "  {} {}", named(&c.uuid), properties(c.properties));
+            if LAYOUT_READS.contains(&c.uuid) && c.properties.contains(CharPropFlags::READ) {
+                match tokio::time::timeout(DESCRIBE, p.read(c)).await {
+                    Ok(Ok(value)) => {
+                        let _ = write!(text, " = {}", rustine_proto::hex(&value));
+                        if let Ok(words) = std::str::from_utf8(&value) {
+                            let words = words.trim_matches('\0');
+                            if !words.is_empty() && !words.chars().any(char::is_control) {
+                                let _ = write!(text, " “{words}”");
+                            }
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        let _ = write!(text, " (read: {e})");
+                    }
+                    Err(_) => text.push_str(" (read: no answer)"),
+                }
+            }
+            text.push('\n');
+        }
+    }
+    text
+}
+
+/// How a characteristic may be used, in short.
+fn properties(flags: CharPropFlags) -> String {
+    let all = [
+        (CharPropFlags::READ, "read"),
+        (CharPropFlags::WRITE, "write"),
+        (CharPropFlags::WRITE_WITHOUT_RESPONSE, "write-no-answer"),
+        (CharPropFlags::NOTIFY, "notify"),
+        (CharPropFlags::INDICATE, "indicate"),
+    ];
+    let said: Vec<&str> = all
+        .iter()
+        .filter(|(flag, _)| flags.contains(*flag))
+        .map(|(_, word)| *word)
+        .collect();
+    format!("[{}]", said.join(" "))
 }
 
 /// Whether a trainer says it holds a power asked for (`Some`), and
@@ -260,6 +365,10 @@ impl Drop for Feed {
 const SCAN: Duration = Duration::from_secs(5);
 /// Pause between looks once the trainer is there.
 const IDLE: Duration = Duration::from_secs(10);
+/// How many of the first values of each characteristic of a device are
+/// told ([`Event::Sample`]).
+pub const SAMPLES: usize = 3;
+
 /// How long a stopping feed gives its trainer to be handed back.
 const HAND_BACK: Duration = Duration::from_secs(3);
 /// How long a heart rate monitor may say nothing, a heart rate coming
@@ -313,6 +422,8 @@ async fn run(
     }
     let (closed_tx, mut closed_rx) = tokio::sync::mpsc::unbounded_channel::<BDAddr>();
     let mut connected: HashMap<BDAddr, (Peripheral, Device)> = HashMap::new();
+    // The devices of sport Rustine does not know, told once.
+    let mut unknown = std::collections::HashSet::new();
     let mut drivers = JoinSet::new();
 
     'feed: loop {
@@ -332,7 +443,17 @@ async fn run(
         match found {
             Ok(found) => {
                 for f in found {
-                    let Some(kind) = f.kind else { continue };
+                    let Some(kind) = f.kind else {
+                        if rustine_proto::sporty(f.name(), &f.props.services)
+                            && unknown.insert(f.address())
+                        {
+                            let _ = tx.send(Event::Unknown {
+                                name: f.name().map(str::to_string),
+                                services: f.props.services.clone(),
+                            });
+                        }
+                        continue;
+                    };
                     let kind = seen_as(kind, options);
                     if connected.contains_key(&f.address()) {
                         continue;
@@ -373,7 +494,13 @@ async fn run(
                             // the next devices' connections.
                             let (peripheral, described, told) =
                                 (f.peripheral.clone(), device.clone(), tx.clone());
+                            let advertised = f.props.services.clone();
                             tokio::spawn(async move {
+                                let layout = layout(&peripheral, &described, &advertised).await;
+                                let _ = told.send(Event::Layout {
+                                    device: described.clone(),
+                                    layout,
+                                });
                                 let info = describe(&peripheral).await;
                                 if info != DeviceInfo::default() {
                                     let _ = told.send(Event::Described {
@@ -547,10 +674,15 @@ async fn attach(
         }
     )));
     if let DeviceKind::ZwiftController(_) = device.kind {
-        let sync_rx = characteristics
+        let Some(sync_rx) = characteristics
             .iter()
             .find(|c| c.uuid == zwift::SYNC_RX_CHARACTERISTIC)
-            .context("Zwift controller without its sync RX characteristic (locked firmware?)")?;
+        else {
+            let _ = tx.send(Event::Locked {
+                device: device.clone(),
+            });
+            anyhow::bail!("Zwift controller without its sync RX characteristic (locked firmware?)");
+        };
         p.write(sync_rx, zwift::RIDE_ON, WriteType::WithoutResponse)
             .await
             .context("write RideOn")?;
@@ -581,6 +713,8 @@ async fn attach(
     let (peripheral, device) = (p.clone(), device.clone());
     tokio::spawn(async move {
         let mut decoder = Decoder::new(from);
+        // How many values of each characteristic were told as samples.
+        let mut sampled: HashMap<uuid::Uuid, usize> = HashMap::new();
         let start = std::time::Instant::now();
         let mut heard_heart = std::time::Instant::now();
         let mut asked_again = false;
@@ -638,6 +772,15 @@ async fn attach(
                 }
             };
             let now_s = start.elapsed().as_secs_f64();
+            let told = sampled.entry(n.uuid).or_default();
+            if *told < SAMPLES {
+                *told += 1;
+                let _ = tx.send(Event::Sample {
+                    from,
+                    characteristic: n.uuid,
+                    value: n.value.clone(),
+                });
+            }
             if options.raw {
                 let _ = tx.send(Event::Raw {
                     device: from,
