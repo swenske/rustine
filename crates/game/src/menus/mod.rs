@@ -1387,7 +1387,7 @@ impl Menus {
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"training":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"training":true,"fitness":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();

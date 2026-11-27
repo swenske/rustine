@@ -28,7 +28,7 @@ use rustine_workout::run::Row;
 use super::super::Action;
 use super::super::ui::{
     ACCENT, Actions, DEEP, DEVICES_SLOT, FIRST, POWER_ZONES, SOFT, Shell, TEXT, button, check,
-    keyed, primary, rgb, row, spring, strong, style, text, word,
+    keyed, link, primary, rgb, row, spring, strong, style, text, word,
 };
 use super::{Context, card, cell, error, figure, heading, muted, name_cell, rule, table_row};
 
@@ -473,6 +473,17 @@ pub fn training(context: &Context, actions: &Actions) -> Shell {
     d.add_child(&r);
     if page.ftp_w.is_none() && zones.ftp_w.is_none() {
         muted(d, t("training.ftp_none"));
+        // Straight there, where the server keeps it.
+        if m.takes_fitness() {
+            let mut r = row();
+            r.add_child(&link(
+                t("training.ftp_open"),
+                17,
+                actions,
+                Action::OpenFitness,
+            ));
+            d.add_child(&r);
+        }
     } else {
         muted(d, t("training.ftp_hint"));
     }

@@ -244,6 +244,8 @@ pub enum Change {
     HeartMonitor(bool),
     /// The devices on trial, from the next start.
     Trials(bool),
+    /// Zwift's protocol and its virtual gears, where a trainer speaks it.
+    VirtualGears(bool),
     /// The sound on or off, and how loud: everything, the bike, the world
     /// (percent).
     SoundOn(bool),
@@ -372,6 +374,7 @@ impl Change {
             Self::Controllers(on) => config.trainer.controllers = on,
             Self::HeartMonitor(on) => config.trainer.heart = on,
             Self::Trials(on) => config.trainer.trials = on,
+            Self::VirtualGears(on) => config.trainer.virtual_gears = Some(on),
             Self::SoundOn(on) => config.sound.on = on,
             Self::Volume(pct) => config.sound.volume_pct = pct.min(100),
             Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
@@ -401,6 +404,7 @@ impl Change {
                 | Self::Controllers(_)
                 | Self::HeartMonitor(_)
                 | Self::Trials(_)
+                | Self::VirtualGears(_)
                 | Self::SoundOn(_)
                 | Self::Volume(_)
                 | Self::BikeVolume(_)

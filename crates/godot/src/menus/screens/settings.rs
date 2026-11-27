@@ -697,6 +697,23 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             r.add_child(&said);
             b.add_child(&r);
             muted(b, t("trainer.difficulty_hint"));
+            // Zwift's protocol, where a trainer speaks it: its virtual
+            // gears, or the bike's.
+            let mut r = row();
+            r.add_child(&tick(
+                t("trainer.virtual_gears"),
+                trainer.virtual_gears(),
+                true,
+                actions,
+                Change::VirtualGears,
+            ));
+            if news::is_new(config, news::VIRTUAL_GEARS) {
+                let mut dot = CenterContainer::new_alloc();
+                dot.add_child(&badge(None));
+                r.add_child(&dot);
+            }
+            b.add_child(&r);
+            muted(b, t("trainer.virtual_gears_hint"));
             title(b, t("trainer.brakes_title"));
             let mut r = row();
             r.add_child(&tick(

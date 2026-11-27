@@ -1,7 +1,3 @@
-📡 In Erprobung, in den Rollentrainer-Einstellungen: der erste D500 von Van Rysel und vernetzte Heimtrainer, deren Leistung aus dem Treten geschätzt wird.
-📡 Beim ersten Verbinden eines Geräts sagt dir das Spiel, ob es zu 100 % kompatibel ist oder was nicht geht, mit einem Bericht an uns.
-📖 Der Leitfaden listet die unterstützten Geräte und was jedes kann.
-🗺️ Diese Mail kündigt jetzt neue Strecken an, jede mit ihrem Plakat.
-🌐 Auf der Website gehen die Fotos der Startseite fließend ineinander über.
-🎮 Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9: Jedes Element steht dort, wo es beim Fahren sein wird.
-🎮 Die Menüs scrollen ohne graue Leiste am Rand.
+⚙️ „Virtuelle Gänge“ in den Rollentrainer-Einstellungen: die 24 Gänge des Zwift-Protokolls oder die deines Rads (anfangs so, ohne Zwift-Controller).
+🎮 Der Anmeldebildschirm hat seine Schaltfläche „Beenden“.
+🎯 Wenn deine FTP nicht bekannt ist, führt das Training direkt zu „Deine Form“.

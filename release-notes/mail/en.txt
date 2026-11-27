@@ -1,7 +1,3 @@
-📡 On trial, in the trainer settings: Van Rysel's first D500 and connected exercise bikes, whose power is estimated from the pedalling.
-📡 The first time you connect a device, the game tells you whether it is 100 % compatible, or what does not work, with a report to send us.
-📖 The guide lists the supported devices and what each can do.
-🗺️ This mail now announces new routes, each with its poster.
-🌐 On the website, the home page's photos fade from one to the next.
-🎮 The HUD page shows your screen in its own shape, 21:9 included: each element is where it will be while riding.
-🎮 Menus scroll without a grey bar at their side.
+⚙️ “Virtual gears”, in the trainer settings: Zwift's protocol and its 24 gears, or your bike's own (at first without Zwift controllers).
+🎮 The login screen has its “Quit” button.
+🎯 When your FTP is not known, training leads straight to “Your fitness”.

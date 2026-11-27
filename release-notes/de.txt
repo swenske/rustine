@@ -1,3 +1,1 @@
-Die HUD-Seite zeigt den Bildschirm in seinem eigenen Format, auch 21:9, und die Menüs scrollen ohne graue Leiste.
-Beim ersten Verbinden eines Geräts sagt das Spiel, ob es zu 100 % kompatibel ist oder was nicht geht, mit einem Bericht an uns; der erste D500 von Van Rysel und vernetzte Heimtrainer sind in den Einstellungen in Erprobung.
-Die Neuigkeiten-Mail kündigt neue Strecken mit ihrem Plakat an.
+Ein Kästchen „Virtuelle Gänge“ wählt zwischen den Gängen von Zwift und denen deines Rads; der Anmeldebildschirm hat seine Schaltfläche „Beenden“, und das Training führt direkt zu „Deine Form“, wenn deine FTP nicht bekannt ist.

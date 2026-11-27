@@ -43,6 +43,9 @@ pub struct Page {
     pub tested: Option<crate::ftp_test::Outcome>,
     /// The offers shown this session: not again.
     shown: Vec<(Kind, u16)>,
+    /// The page it was opened from, where it is not the profile: back
+    /// goes there (the Training tab, where no FTP is known yet).
+    pub from: Option<Screen>,
 }
 
 /// How the FTP went: each value taken, from 0 (left, the first; bottom,
@@ -164,6 +167,7 @@ impl Menus {
         }
         self.error = None;
         self.notice = None;
+        self.fitness.from = (self.screen == Screen::Training).then_some(Screen::Training);
         self.screen = Screen::Fitness;
         if let Some(token) = token {
             self.fetch_fitness(token, false);
@@ -533,6 +537,22 @@ mod tests {
             ..outcome
         });
         assert_eq!(m.fitness.tested, None);
+    }
+
+    #[test]
+    fn opened_from_the_training_tab_it_goes_back_there() {
+        let mut m = menus();
+        // From the Training tab, where no FTP is known yet: back there.
+        m.screen = Screen::Training;
+        m.open_fitness(None);
+        assert_eq!(m.screen, Screen::Fitness);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Training);
+        // From the profile, as ever: back to it.
+        m.screen = Screen::Profile;
+        m.open_fitness(None);
+        m.back(false);
+        assert_eq!(m.screen, Screen::Profile);
     }
 
     #[test]

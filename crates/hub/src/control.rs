@@ -657,8 +657,11 @@ impl Driver {
     }
 
     /// Applies the wishes to a trainer under control until it goes or
-    /// control is not wished for any more; and how it was driven last.
-    async fn ride(&mut self, mut protocol: Protocol) -> (Gone, Protocol) {
+    /// control is not wished for any more; and how it was driven last. It
+    /// was taken as `wished` (its protocol chosen by it): a wish for
+    /// Zwift's protocol, or for FTMS, that changes since hands it back,
+    /// to be taken again so.
+    async fn ride(&mut self, mut protocol: Protocol, wished: Wish) -> (Gone, Protocol) {
         let start = Instant::now();
         let mut plan = self.plan(protocol).await;
         // When control was last asked again, the machine having taken it
@@ -667,6 +670,17 @@ impl Driver {
         loop {
             let wish = *self.wish.borrow_and_update();
             if !wish.control {
+                return (Gone::NotWished, protocol);
+            }
+            // Virtual gears turned off, or on again where FTMS was taken
+            // because they were off (not because RideOn went unanswered).
+            let unwished = protocol == Protocol::Zwift && wish.ftms_only;
+            let wished_again = wished.ftms_only
+                && !wish.ftms_only
+                && protocol == Protocol::Ftms
+                && self.characteristic(zwift::SYNC_RX_CHARACTERISTIC).is_some();
+            if unwished || wished_again {
+                self.status("virtual gears turned on or off: taken again".to_string());
                 return (Gone::NotWished, protocol);
             }
             for w in plan.writes(&wish, start.elapsed().as_secs_f64()) {
@@ -761,7 +775,7 @@ impl Driver {
                 continue;
             };
             self.control(Some(protocol));
-            let (gone, protocol) = self.ride(protocol).await;
+            let (gone, protocol) = self.ride(protocol, wish).await;
             self.control(None);
             match (gone, protocol) {
                 (Gone::NotWished, Protocol::Ftms | Protocol::Levels) => {

@@ -904,7 +904,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`reports::device`: what the feed read of it without any risk,
   `Event::Layout`, its first values, `Event::Sample`, what it refused,
   `Event::Refused`, never its serial number, and the end of the log; seen
-  before it goes). `--preview device` and `device-whole` show it.
+  before it goes). `--preview device` and `device-whole` show it. The
+  panels before an account (the server, logging in) end on "Quitter", as
+  the bar of an account's pages does.
   `telemetry.rs` makes what the game may tell (`menus/privacy.rs`: the
   settings' Privacy page, the boxes of the form to ask for an account):
   the devices connected this run with what their Device Information says
@@ -968,7 +970,8 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the one picked with its steps in the colours of their zones, what it
   is and the study it comes from, `workouts.rs`, in the three
   languages; the FTP it is ridden at, the rider's at first, 200 W when
-  none is known; where, the velodrome or a route): its seconds counted
+  none is known, a link to "Ta forme" then, back from which returns to
+  the tab, `fitness::Page::from`; where, the velodrome or a route): its seconds counted
   as the journal counts its own (`ride::Seconds`, the same rounding),
   so that a server finds what the game found; the HUD's strip over what
   stands at the bottom of the screen (`Hud::session`, crates/godot's
@@ -1348,7 +1351,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   how much of the grade, whether the Ride's paddles brake: on at
   first, `config::Trainer::brakes`; and what the rider rides with besides
   it, `controllers` and `heart`, ticked at first: unticked, one that is
-  not there is not missed, and one that is there is used all the same).
+  not there is not missed, and one that is there is used all the same;
+  whether a trainer that speaks Zwift's protocol is driven with it and
+  its virtual gears, `Trainer::virtual_gears`, as the rider says they ride
+  with Zwift's controllers until they say otherwise (Zwift too shifts
+  virtually only with one): unticked, FTMS and the bike's gears,
+  `Wish::ftms_only`, the trainer taken again at once the other way).
   A new setting is
   a field whose default is what a first start has; a file written by an
   older or a newer game never loses the rest of what it says (tests in

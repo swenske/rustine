@@ -143,7 +143,11 @@ impl Menus {
             Screen::Locker | Screen::Rides | Screen::People | Screen::Profile => {
                 self.switch_tab(Screen::Menu)
             }
-            Screen::Fitness | Screen::Achievements => self.switch_tab(Screen::Profile),
+            Screen::Fitness => match self.fitness.from.take() {
+                Some(from) => self.switch_tab(from),
+                None => self.switch_tab(Screen::Profile),
+            },
+            Screen::Achievements => self.switch_tab(Screen::Profile),
             Screen::SessionDone => self.switch_tab(Screen::Training),
             Screen::Training if self.with_account(demo) => self.switch_tab(Screen::Menu),
             Screen::Training => self.switch_tab(Screen::Routes),

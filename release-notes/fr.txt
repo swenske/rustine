@@ -1,3 +1,1 @@
-La page du HUD montre l'écran à sa forme, 21:9 compris, et les menus défilent sans barre grise.
-À la première connexion d'un appareil, le jeu dit s'il est compatible à 100 % ou ce qui ne marche pas, avec un rapport à nous envoyer ; le premier D500 de Van Rysel et les vélos d'appartement connectés sont à l'essai dans les réglages.
-Le mail des nouveautés annonce les nouveaux parcours, avec leur affiche.
+Une case « Vitesses virtuelles » choisit entre les vitesses de Zwift et celles du vélo ; l'écran de connexion a son bouton « Quitter », et l'entraînement mène tout droit à « Ta forme » quand ta FTP n'est pas connue.

@@ -286,6 +286,20 @@ pub struct Trainer {
     /// the game then does exactly what it did before them. Followed from
     /// the next start (`rustine_hub::feed::Options::trials`).
     pub trials: bool,
+    /// A trainer that speaks Zwift's protocol is driven with it, its
+    /// virtual gears shifted with the controllers or the keyboard; not,
+    /// with FTMS, the gears shifted on the bike. None: as the rider says
+    /// they ride with Zwift's controllers ([`Trainer::virtual_gears`]):
+    /// Zwift too shifts virtually only with one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub virtual_gears: Option<bool>,
+}
+
+impl Trainer {
+    /// Whether a trainer that speaks Zwift's protocol is driven with it.
+    pub fn virtual_gears(&self) -> bool {
+        self.virtual_gears.unwrap_or(self.controllers)
+    }
 }
 
 impl Default for Trainer {
@@ -297,6 +311,7 @@ impl Default for Trainer {
             controllers: true,
             heart: true,
             trials: false,
+            virtual_gears: None,
         }
     }
 }

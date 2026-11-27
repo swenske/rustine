@@ -1,3 +1,1 @@
-The HUD page shows your screen in its own shape, 21:9 included, and menus scroll without a grey bar.
-The first time you connect a device, the game says whether it is 100 % compatible or what does not work, with a report to send us; Van Rysel's first D500 and connected exercise bikes are on trial in the settings.
-The what's-new mail announces new routes, with their poster.
+A “Virtual gears” box chooses between Zwift's gears and your bike's; the login screen has its “Quit” button, and training leads straight to “Your fitness” when your FTP is not known.

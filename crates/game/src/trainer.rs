@@ -106,7 +106,9 @@ pub fn wish(
         gear_ratio: gear_ratio(gear.0),
         rider_kg: config.weight_kg.unwrap_or(DEFAULT_WEIGHT_KG),
         bike_kg: BIKE_KG,
-        ftms_only: false,
+        // Virtual gears only where the rider wants them: else FTMS, and
+        // the gears on the bike.
+        ftms_only: !config.trainer.virtual_gears(),
         power_w: None,
     };
     match erg.filter(|_| !demo && !simulate_power) {
@@ -206,6 +208,30 @@ mod tests {
         config.trainer.resistance = false;
         assert_eq!(followed_pct(&config, false, false, true, None), 0);
         assert_eq!(followed_pct(&config, false, false, true, road), 0);
+    }
+
+    #[test]
+    fn virtual_gears_go_with_zwift_s_controllers_unless_said() {
+        let mut config = Config::default();
+        let asked = |config: &Config| wish(config, false, false, 0.0, Gear::default(), None);
+        // Riding with Zwift's controllers, as at first: Zwift's protocol
+        // where the trainer speaks it.
+        assert!(config.trainer.virtual_gears());
+        assert!(!asked(&config).ftms_only);
+        // Without them: FTMS, the gears shifted on the bike.
+        config.trainer.controllers = false;
+        assert!(!config.trainer.virtual_gears());
+        assert!(asked(&config).ftms_only);
+        // Said otherwise on the trainer's page, either way.
+        config.trainer.virtual_gears = Some(true);
+        assert!(!asked(&config).ftms_only);
+        config.trainer.controllers = true;
+        config.trainer.virtual_gears = Some(false);
+        assert!(asked(&config).ftms_only);
+        // A file that says nothing of it follows the controllers.
+        let read: Config = serde_json::from_str(r#"{"trainer":{"controllers":false}}"#).unwrap();
+        assert_eq!(read.trainer.virtual_gears, None);
+        assert!(!read.trainer.virtual_gears());
     }
 
     #[test]

@@ -3,8 +3,8 @@
 //! account, and where an account that cannot log in yet stands.
 
 use godot::builtin::Vector2;
-use godot::classes::VBoxContainer;
 use godot::classes::control::SizeFlags;
+use godot::classes::{HBoxContainer, VBoxContainer};
 use godot::obj::Gd;
 use rustine_game::api::normalize_server;
 use rustine_game::i18n::t;
@@ -15,7 +15,7 @@ use rustine_net::api::AccountState;
 use rustine_net::identity::Standing;
 
 use super::super::ui::{
-    ACCENT, Actions, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, text,
+    ACCENT, Actions, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, spring, text,
 };
 use super::super::{Action, Field};
 use super::{Context, error, heading, input, muted, notice, spinner, unencrypted};
@@ -95,8 +95,15 @@ pub fn connect(context: &Context, actions: &Actions) -> Panel {
             Action::OtherServer(false),
         ));
     }
+    quit(&mut r, actions);
     b.add_child(&r);
     panel
+}
+
+/// The way out of the game, at the end of a panel's last row.
+fn quit(r: &mut Gd<HBoxContainer>, actions: &Actions) {
+    r.add_child(&spring());
+    r.add_child(&button(t("menu.quit"), true, actions, Action::Quit));
 }
 
 pub fn setup(context: &Context, actions: &Actions) -> Panel {
@@ -257,6 +264,7 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
         actions,
         Action::Show(Screen::Connect),
     ));
+    quit(&mut r, actions);
     b.add_child(&r);
     panel
 }

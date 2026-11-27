@@ -198,6 +198,14 @@ pub const EQUIPMENT: New = New {
     tab: Some(Tab::Trainer),
 };
 
+/// Whether a trainer that speaks Zwift's protocol is driven with it and
+/// its virtual gears, on the trainer's page (0.83).
+pub const VIRTUAL_GEARS: New = New {
+    key: "virtual_gears",
+    screen: Screen::Settings,
+    tab: Some(Tab::Trainer),
+};
+
 /// What a computer has now of what not every computer has: said by the
 /// game shell as it looks ([`Config::here`]), never kept. What is not
 /// here is new to nobody, and stays to be seen the day it is.
@@ -212,7 +220,7 @@ pub struct Here {
 
 /// What is new, the latest last. One leaves the list a release or two
 /// after it came: by then, who updates has seen it.
-pub const NEWS: [New; 24] = [
+pub const NEWS: [New; 25] = [
     COUNTRY,
     COMMUNITY,
     BRAKES,
@@ -237,6 +245,7 @@ pub const NEWS: [New; 24] = [
     MONITOR,
     HDR,
     EQUIPMENT,
+    VIRTUAL_GEARS,
 ];
 
 /// Whether something is not to be seen here: on this system, which never
