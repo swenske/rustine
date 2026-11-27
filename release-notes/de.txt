@@ -1,3 +1,1 @@
-Auf der Startseite: deine Freunde, die gerade fahren. „Mitfahren“ setzt dich neben sie, 15 Sekunden lang in ihrem Tempo getragen. Beim ersten Start ein kurzer Rundgang durch die wichtigen Einstellungen.
-Beim Fahren: Ein Zeichen zeigt deine verbundenen Geräte (die Controller-Meldung ist weg), überholende Autos blinken, und das Menü „Kamera und Emojis“ lässt sich anklicken. In den HUD-Einstellungen überdecken sich Elemente nicht mehr.
-Auf der Website: eine Anleitung zum Spiel, eine Seite „Mein Profil“ (deine Fahrten, deine Freunde, deine Erfolge) und Strava unter Mein Konto.
+Die Neuigkeiten-Mail und die Aktualisierungsseite des Spiels haben abwechslungsreichere Piktogramme: eines pro Thema (Konto, Bild, Straßen, Wetter …).

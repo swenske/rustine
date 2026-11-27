@@ -1,11 +1,1 @@
-👥 Auf der Startseite des Spiels siehst du, wer von denen, denen du folgst, gerade fährt: auf welcher Strecke, wie schnell und bei welchem Kilometer. „Mitfahren“ setzt dich neben sie: Du wirst 15 Sekunden lang in ihrem Tempo getragen, mit Countdown, bis du in Fahrt bist.
-🚴 Ein Auto, das dich überholt, blinkt: links zum Ausscheren, rechts zum Einscheren.
-🚴 Beim ersten Start führt dich ein kurzer Rundgang durch das Wichtigste (deine Geräte, der Rollentrainer, Strava, das Bild) und endet in der Umkleide.
-⚙️ Einstellungen › Rollentrainer: Sag, ob du mit Zwift-Controllern und einem Herzfrequenzmesser fährst. Beim Fahren ersetzt ein Zeichen die Meldung „Controller nicht verbunden“: ein grüner Punkt mit der Zahl der verbundenen Geräte oder ein gelbes Dreieck, wenn etwas fehlt.
-⚙️ Unter Einstellungen › HUD überdecken sich zwei Elemente nicht mehr: Was du ablegst, rückt daneben. In der Liste der Fahrer trägt deine Zeile deine Flagge und deinen Namen.
-⚙️ Das Menü „Kamera und Emojis“ lässt sich mit der Maus anklicken. Die technischen Details (Einstellungen › Video) sagen auch, was Bluetooth tut.
-📊 Die Update-Seite des Spiels listet die Neuerungen einzeln auf, wie diese Mail.
-👥 Auf der Website eine Seite „Mein Profil“: deine Karte, deine Fahrten, deine Freunde und deine Erfolge. Unter Mein Konto verknüpft „Verbundene Dienste“ Strava und lässt dich einen anderen Dienst vorschlagen.
-📊 Auf der Website eine Anleitung zum Spiel mit Bildern: der Bildschirm beim Fahren, der Rollentrainer, Training, Einstellungen, Erfolge. Die Startseite der Website zählt auch die verbrannten Kilokalorien und die Pedalumdrehungen aller Mitglieder.
-⚙️ Verwaltung: Die Bilder der Startseite werden auf der Website gewählt und zugeschnitten, Konten zeigen ihre letzte Nutzung und die Spielversion, Rückmeldungen der Spieler lassen sich einklappen.
-🔧 Behoben: Der Link „Verwaltung“ ist aus der Leiste des Spiels verschwunden; alle Seiten der Website beginnen auf gleicher Höhe; diese Mail schreibt jede Version fett.
+✉️ Diese Mail und die Aktualisierungsseite des Spiels haben abwechslungsreichere Piktogramme, eines pro Thema: Konto, Website, Bild, Straßen, Wetter, Training …

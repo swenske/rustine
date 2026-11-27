@@ -1,11 +1,1 @@
-👥 On the game's home page, you see who of those you follow is riding right now: on which route, how fast and how far along. "Join" drops you beside them: you are carried at their speed for 15 seconds, with a countdown, the time to get going.
-🚴 A car that overtakes you indicates: left to pull out, right to come back in.
-🚴 At the first start, a short tour takes you through what matters (your devices, the trainer, Strava, the picture) and ends in the locker room.
-⚙️ Settings › Trainer: say whether you ride with Zwift controllers and a heart rate monitor. While riding, a sign replaces the "controllers not connected" message: a green badge with the number of devices connected, or a yellow triangle if something is missing.
-⚙️ In Settings › HUD, two elements no longer overlap: the one you put down goes beside the other. In the list of riders, your row bears your flag and your name.
-⚙️ The "Camera and emojis" menu takes mouse clicks. The technical details (Settings › Video) also say what the Bluetooth does.
-📊 The game's update page lists what is new item by item, like this mail.
-👥 On the website, a "My profile" page: your card, your rides, your friends and your achievements. In My account, "Connected services" links Strava and lets you propose another service.
-📊 On the website, a guide to the game with pictures: the screen while riding, the trainer, training, the settings, the achievements. The website's home page also adds up the kilocalories burned and the pedal strokes of all the members.
-⚙️ Administration: the home page's pictures are chosen and cropped on the website, accounts show their last use and the game's version, players' reports fold.
-🔧 Fixed: the "Administration" link has left the game's bar; every page of the website starts at the same height; this mail writes each version in bold.
+✉️ This mail and the game's update page have more varied pictograms, one per theme: the account, the website, the picture, roads, the weather, training…

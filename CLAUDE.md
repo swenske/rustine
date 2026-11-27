@@ -2030,9 +2030,21 @@ both ways.
   (`scripts/check-release-notes.sh`): it is what a game shows when it
   offers the update, to people who are not developers. Its `mail/` says
   it again for the server's weekly mail, at more length (a dozen lines
-  at most), a line a thing, each its emoji for its theme (🏆 times, 🗺️
-  routes, 🚴 riding, 👥 community, 📊 figures, ⚙️ settings, 🔧 fixes, last),
-  kept up to date the same way. What a player
+  at most), a line a thing, each its emoji for what it is about, from a
+  palette wide enough that a mail of several versions is no column of
+  gears (the owner's wish of 2026-11-27): 🚴 riding, 🎯 training, 📅
+  plans, 📡 devices, 🎮 the HUD and the menus, 🎨 the locker, 🏆 times,
+  🏅 achievements, 📊 figures, 👥 community; 🗺️ routes, 🏡 villages and
+  what is built, ⛪ heritage, 🚧 roads and junctions, 🚦 signs and
+  markings, 🌳 trees and animals, 🌊 water, ⛅ weather and sky, 🌙 night,
+  🚗 traffic, 🔊 sound, 📸 the photo mode, 🖼️ posters; 🖥️ the picture,
+  ⚡ speed, 🔐 the account, 🔒 privacy, 🌐 the website, ✉️ mails, 📖 the
+  guide, 👋 first steps, ⬆️ updates, 🛠️ administration, ⚙️ a setting
+  that is none of these, 🔧 fixes, last. The game lists the same lines
+  when it offers the update, with its own fonts: the script holds the
+  palette and refuses an emoji that is not of it, and a new one goes
+  there once the update page (`--preview update`) is seen to draw it.
+  Kept up to date the same way. What a player
   sees or can do, in everyday words: no technical term, nothing of how;
   several changes share a line, and fixes come last in a few words
   ("Corrigé : …"). A change players will notice is said there, in the

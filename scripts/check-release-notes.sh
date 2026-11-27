@@ -9,6 +9,11 @@
 set -eu
 last=${1:-}
 cd "$(dirname "$0")/.."
+# The emoji a line of the mail starts with, one for each theme (CLAUDE.md
+# says which): those the game's own fonts draw, as it lists the same
+# lines when it offers the update. Another one first goes here, once the
+# update page of a debug build (`--preview update`) is seen to draw it.
+palette="🏆 🏅 📊 🚴 🎯 📅 📡 🎮 🎨 👥 🗺️ 🏡 ⛪ 🚧 🚦 🌳 🌊 ⛅ 🌙 🚗 🔊 📸 🖼️ 🖥️ ⚡ ⚙️ 🔐 🔒 🌐 ✉️ 📖 👋 ⬆️ 🛠️ 🔧"
 for lang in fr en de; do
     file=release-notes/$lang.txt
     [ -s "$file" ] || { echo "$file is missing or empty" >&2; exit 1; }
@@ -24,6 +29,16 @@ for lang in fr en de; do
     mail=release-notes/mail/$lang.txt
     [ -s "$mail" ] || { echo "$mail is missing or empty" >&2; exit 1; }
     [ "$(grep -c . "$mail")" -le 12 ] || { echo "$mail: twelve lines at most" >&2; exit 1; }
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case " $palette " in
+            *" ${line%% *} "*) ;;
+            *)
+                echo "$mail: a line starts with \"${line%% *}\", which is none of: $palette" >&2
+                exit 1
+                ;;
+        esac
+    done <"$mail"
     if [ -n "$last" ] && git rev-parse -q --verify "$last^{commit}" >/dev/null &&
         git cat-file -e "$last:$mail" 2>/dev/null &&
         git diff --quiet "$last" HEAD -- "$mail"; then

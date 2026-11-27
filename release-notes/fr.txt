@@ -1,3 +1,1 @@
-Sur l'accueil, tes amis en train de rouler : « Rejoindre » te dépose à côté d'eux, porté 15 secondes à leur vitesse. Au premier lancement, une courte visite des réglages qui comptent.
-En roulant : un signe montre tes appareils connectés (fini le message des manettes), les voitures qui te doublent mettent leur clignotant, et le menu « Caméra et émojis » se clique. Dans le réglage du HUD, les éléments ne se chevauchent plus.
-Sur le site : un guide du jeu, une page « Mon profil » (tes sorties, tes amis, tes hauts faits) et Strava dans Mon compte.
+Le mail des nouveautés et la page de mise à jour du jeu ont des pictogrammes plus variés : un par thème (le compte, l'image, les routes, la météo…).

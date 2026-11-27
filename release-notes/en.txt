@@ -1,3 +1,1 @@
-On the home page, your friends riding right now: "Join" drops you beside them, carried at their speed for 15 seconds. At the first start, a short tour of the settings that matter.
-While riding: a sign shows your connected devices (no more controllers message), cars that overtake you indicate, and the "Camera and emojis" menu takes clicks. In the HUD settings, elements no longer overlap.
-On the website: a guide to the game, a "My profile" page (your rides, your friends, your achievements) and Strava in My account.
+The what's-new mail and the game's update page have more varied pictograms: one per theme (the account, the picture, roads, the weather…).
