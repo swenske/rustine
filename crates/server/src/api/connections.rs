@@ -84,6 +84,18 @@ pub async fn link(
 ) -> ApiResult<Json<LinkStart>> {
     let app = app(&state)?;
     state.limit("strava-link", &auth.user.username, 20, 3600)?;
+    // As many athletes as Strava lets the application have: no use going
+    // there, but for an account linked already (linked again).
+    if let Some(athletes) = app.athletes {
+        let conn = state.db();
+        if db::strava_links(&conn)? >= athletes && !db::has_strava_link(&conn, auth.user.id)? {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                ErrorCode::StravaFull,
+                "this server's application at Strava takes no more athletes",
+            ));
+        }
+    }
     // Checked when the server started: a link needs somewhere to come back.
     let site = state
         .settings()

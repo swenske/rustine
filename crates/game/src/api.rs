@@ -115,6 +115,7 @@ impl ApiError {
                     t("error.strava_unavailable").to_string()
                 }
                 (Some(ErrorCode::StravaRefused), _) => t("error.strava_refused").to_string(),
+                (Some(ErrorCode::StravaFull), _) => t("error.strava_full").to_string(),
                 (Some(ErrorCode::MissingPermission), _) => {
                     t("error.missing_permission").to_string()
                 }

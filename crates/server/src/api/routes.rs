@@ -381,6 +381,9 @@ pub async fn add(
     tokio::fs::write(&part, &gz)
         .await
         .map_err(anyhow::Error::from)?;
+    // A route of a name not shared yet is new: the mail that tells what is
+    // new names it.
+    let new = db::route_named(&state.db(), &route.name)?.is_none();
     let put = db::put_route(&state.db(), &route, admin.id, author);
     let id = match put {
         Ok(id) => id,
@@ -393,6 +396,9 @@ pub async fn add(
         .await
         .map_err(anyhow::Error::from)?;
     tracing::info!(id, name = %route.name, size = route.size, by = %admin.username, "route shared");
+    if new {
+        db::announce_route(&state.db(), id, db::now())?;
+    }
     if let Some(proposal) = publishing.proposal {
         super::proposals::published(&state, proposal, id, &route.name)?;
     }

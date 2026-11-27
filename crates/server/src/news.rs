@@ -2,16 +2,59 @@
 //! each version this server ran brought (`release-notes/mail/`, in the
 //! game's three languages, written with the version), every version a
 //! rider was not told of yet in one mail, on the Monday morning after it
-//! came. A rider who joined after a version is not told of it; one who
-//! does not want it says so in the game (`MailSettings::news`).
+//! came; and the routes shared new since (`db::route_news`), each with
+//! its poster, small, in the reader's language where it has one. A rider
+//! who joined after a version or a route is not told of it; one who does
+//! not want it says so in the game (`MailSettings::news`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
 
 use crate::db;
 use crate::i18n::{self, Lang};
+use crate::mail::RouteNews;
 use crate::state::AppState;
+
+/// How wide a poster is in the mail, pixels (twice what it is shown at).
+const POSTER_PX: u32 = 280;
+
+/// A poster made small for a mail: a JPEG `POSTER_PX` wide, from the
+/// WebP an administrator gave; none where it does not read.
+pub fn small_poster(webp: &[u8]) -> Option<Vec<u8>> {
+    let picture = image::load_from_memory_with_format(webp, image::ImageFormat::WebP).ok()?;
+    let small = picture
+        .resize(POSTER_PX, u32::MAX, image::imageops::FilterType::Triangle)
+        .to_rgb8();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82)
+        .encode_image(&small)
+        .ok()?;
+    Some(jpeg)
+}
+
+/// A route's poster, small, in `lang`, else French, English or German:
+/// as found in the routes' directory (`routes/<id>.poster.<lang>.webp`).
+fn poster(
+    state: &AppState,
+    route: i64,
+    lang: Lang,
+    made: &mut HashMap<(i64, Lang), Option<Vec<u8>>>,
+) -> Option<Vec<u8>> {
+    let dir = state.settings().routes_dir.clone()?;
+    let mut langs = vec![lang];
+    langs.extend(Lang::ALL.into_iter().filter(|l| *l != lang));
+    langs.into_iter().find_map(|lang| {
+        made.entry((route, lang))
+            .or_insert_with(|| {
+                let path = dir.join(format!("{route}.poster.{}.webp", lang.code()));
+                std::fs::read(path)
+                    .ok()
+                    .and_then(|webp| small_poster(&webp))
+            })
+            .clone()
+    })
+}
 
 /// What this version brought, by language.
 const NOTES: [(Lang, &str); 3] = [
@@ -58,9 +101,17 @@ pub fn run(state: &AppState, now: i64) -> Result<usize> {
     let until = last_monday(now);
     let readers = db::news_readers(&state.db())?;
     let mut sent = 0;
+    // Each poster made small once a run, in each language asked.
+    let mut made = HashMap::new();
     for (user, after) in readers {
         let releases = db::releases(&state.db(), after, until)?;
-        let Some(latest) = releases.last().map(|release| release.at) else {
+        let routes = db::route_news(&state.db(), after, until)?;
+        let Some(latest) = releases
+            .iter()
+            .map(|release| release.at)
+            .chain(routes.iter().map(|route| route.at))
+            .max()
+        else {
             continue;
         };
         let Some(address) = user.email.as_deref() else {
@@ -82,11 +133,21 @@ pub fn run(state: &AppState, now: i64) -> Result<usize> {
             })
             .filter(|(_, said)| !said.trim().is_empty())
             .collect();
-        if versions.is_empty() {
+        let routes: Vec<RouteNews<'_>> = routes
+            .iter()
+            .map(|route| RouteNews {
+                name: &route.name,
+                length_m: route.length_m,
+                climb_m: route.climb_m,
+                author: route.author.as_deref(),
+                poster: poster(state, route.id, texts.lang, &mut made),
+            })
+            .collect();
+        if versions.is_empty() && routes.is_empty() {
             db::told_news(&state.db(), user.id, latest)?;
             continue;
         }
-        let mail = texts.news(address, &user.display_name, &versions);
+        let mail = texts.news(address, &user.display_name, &versions, &routes);
         if state.mailer().notify(mail, now) {
             db::told_news(&state.db(), user.id, latest)?;
             sent += 1;

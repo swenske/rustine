@@ -203,6 +203,13 @@ pub struct Options {
         global = true
     )]
     pub strava_client_secret: Option<String>,
+    /// How many athletes the application at Strava takes (its "athlete
+    /// capacity" on strava.com/settings/api: one for a new application,
+    /// more once Strava raised it): once that many accounts are linked, a
+    /// link is refused here, before the player goes to Strava for
+    /// nothing. Not said: no limit counted here.
+    #[arg(long, env = "RUSTINE_STRAVA_ATHLETES", global = true)]
+    pub strava_athletes: Option<u32>,
     /// Where Strava is: only ever something else in tests.
     #[arg(
         long,
@@ -275,6 +282,7 @@ impl Options {
                 client_id,
                 client_secret,
                 site: self.strava_url.trim_end_matches('/').to_string(),
+                athletes: self.strava_athletes.filter(|n| *n > 0),
             })),
             (None, None) => Ok(None),
             _ => anyhow::bail!(
@@ -398,6 +406,16 @@ mod tests {
             ("1234", "hush")
         );
         assert_eq!(app.site, "https://www.strava.com");
+        assert_eq!(app.athletes, None);
+        let ten = with(&[
+            "--strava-client-id",
+            "1234",
+            "--strava-client-secret",
+            "hush",
+            "--strava-athletes",
+            "10",
+        ]);
+        assert_eq!(ten.strava().unwrap().unwrap().athletes, Some(10));
         assert!(with(&["--strava-client-id", "1234"]).strava().is_err());
         assert!(with(&["--strava-client-secret", "hush"]).strava().is_err());
         // An empty variable, as a compose file leaves it, is no application.

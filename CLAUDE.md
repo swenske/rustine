@@ -612,7 +612,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   (`users.seen_at`, noted at sign-in and with a session, every ten
   minutes at most) and the version of the game it last played with
   (`users.game_version`: the game's `User-Agent`, `Rustine/<version>`;
-  never a browser's).
+  never a browser's); an administrator's account labelled "Admin", one
+  linked with Strava "Strava" (`AdminUser::strava`), whose link an
+  administrator takes back ("Revoke Strava",
+  `DELETE /admin/users/{id}/strava`: its tokens given back to Strava,
+  noted in its journal), and above them how many are linked of how many
+  the application takes (`GET /admin/strava`, `StravaCapacity`).
   `home.rs` is the home page's pictures (`rustine_net::home`): the game's
   own two until an administrator gives others on the admin page, which
   frames each in the page's shape (`web/crop.js`: a canvas, dragged and
@@ -623,8 +628,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   page shows two of them drawn at random, never the same, one at its
   opening and one at its close (one alone at its opening, the game's own
   at its close), and where there are more its script changes one, then
-  the other half a turn later, never both at once, each fading into a
-  picture neither shows (`index.js`), not for a reader who asks for less
+  the other half a turn later, never both at once, each to a picture
+  neither shows, laid over it and fading in, never the page between them
+  (`index.js`, `.shot.over`), not for a reader who asks for less
   motion.
   `api/keys.rs` is the administrators' API keys (`rustine_net::keys`,
   `docs/security.md`, "API keys"): made on the admin page for a tool,
@@ -744,7 +750,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   `release-notes/mail/` says of it (a line a thing, its emoji first, in
   the three languages, written with the change like the release notes),
   and a member hears, in one mail, of those that came since they were
-  last told (and since they joined), unless they said no. `/stats` adds
+  last told (and since they joined), unless they said no; and of the
+  routes shared new since (`route_news`, a table filled when a route of
+  a name not shared yet is, never by a route replaced nor one shared
+  before it; `db::route_news`), each with its poster in the reader's
+  language made a small JPEG (`news::small_poster`, the `image` crate),
+  an inline picture of the HTML above its line (`Mail::pictures`). `/stats` adds
   up what all the members rode, for the game's home page; the website's
   shows the same sums to everyone (`web.rs`' `together`: kilometres,
   metres climbed, hours, no names; how many members waits until they are
@@ -823,7 +834,11 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   links nothing before a click: what Strava sends back does not say who
   started. Strava's tokens stay in the database: never in an answer,
   never in the log, and given back to Strava when a link or an account
-  goes. Calls to Strava block: on the blocking pool, and never while
+  goes. Strava lets an application link so many athletes
+  (`--strava-athletes`, `App::athletes`): once that many accounts are
+  linked, a link is refused before the player goes there
+  (`ErrorCode::StravaFull`), but for an account linked already. Calls to
+  Strava block: on the blocking pool, and never while
   holding the database (`state.db()` is not re-entrant: a function that
   takes it says so). Rides on their way are a queue in the database,
   worked by one task; the tests talk to a Strava of their own

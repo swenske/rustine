@@ -44,6 +44,22 @@ place for it.
 Once restarted, the log says `players can link their Strava account`, and
 `/api/v1/server` answers `"strava": true`: games show the button.
 
+Strava lets an application link only so many athletes (its "athlete
+capacity", on the application's page: one for a new one, more once Strava
+raised it). Tell the server how many:
+
+```sh
+RUSTINE_STRAVA_ATHLETES=10
+```
+
+Once that many accounts are linked, a player who starts a link is told the
+application is full (`strava_full`) rather than sent to Strava for nothing;
+an account linked already may link again. The administrators' page shows,
+above the accounts, how many are linked of how many, marks each linked
+account "Strava", and takes a link back ("Revoke Strava": its tokens given
+back to Strava, as when its owner unlinks, and noted in the account's
+journal), which frees its place.
+
 ## What players do
 
 In the game, **Settings**, then **Connect with Strava**; or on the

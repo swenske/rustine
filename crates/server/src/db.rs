@@ -700,6 +700,15 @@ const MIGRATIONS: &[&str] = &[
         created_at   INTEGER NOT NULL
     );
 ",
+    // The routes shared new, when: what the mail that tells what is new
+    // names (`news.rs`). A route replaced is not new; one shared before
+    // this table never is.
+    r"
+    CREATE TABLE route_news (
+        route_id INTEGER PRIMARY KEY,
+        at       INTEGER NOT NULL
+    );
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3027,6 +3036,20 @@ pub fn break_strava_link(conn: &Connection, user_id: i64) -> Result<()> {
 }
 
 /// Unlinks an account; its rides still on their way stop there.
+/// How many accounts are linked with Strava.
+pub fn strava_links(conn: &Connection) -> Result<u32> {
+    Ok(conn.query_row("SELECT COUNT(*) FROM strava_links", [], |r| r.get(0))?)
+}
+
+/// Whether an account is linked with Strava.
+pub fn has_strava_link(conn: &Connection, user_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM strava_links WHERE user_id = ?1)",
+        [user_id],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn delete_strava_link(conn: &Connection, user_id: i64) -> Result<()> {
     conn.execute("DELETE FROM strava_links WHERE user_id = ?1", [user_id])?;
     conn.execute(
@@ -3164,7 +3187,8 @@ pub fn export_of(conn: &Connection, activity_id: i64) -> Result<Option<Export>> 
 const ADMIN_COLUMNS: &str = "id, username, display_name, email, state, is_admin, created_at, \
      signup_message, first_name, last_name, (SELECT at FROM avatars WHERE user_id = users.id), \
      EXISTS (SELECT 1 FROM mfa_totp WHERE user_id = users.id AND confirmed_at IS NOT NULL) \
-     OR EXISTS (SELECT 1 FROM mfa_passkeys WHERE user_id = users.id), seen_at, game_version";
+     OR EXISTS (SELECT 1 FROM mfa_passkeys WHERE user_id = users.id), seen_at, game_version, \
+     EXISTS (SELECT 1 FROM strava_links WHERE user_id = users.id)";
 
 fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
     Ok(AdminUser {
@@ -3182,6 +3206,7 @@ fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
         mfa: row.get(11)?,
         seen_at: row.get(12)?,
         game: row.get(13)?,
+        strava: row.get(14)?,
     })
 }
 
@@ -4655,6 +4680,8 @@ pub fn decide_proposal(
 
 /// Stops sharing a route: whether there was one.
 pub fn delete_route(conn: &Connection, id: i64) -> Result<bool> {
+    // Its number may serve another one day: that one is new then.
+    conn.execute("DELETE FROM route_news WHERE route_id = ?1", [id])?;
     Ok(conn.execute("DELETE FROM routes WHERE id = ?1", [id])? > 0)
 }
 
@@ -5431,6 +5458,59 @@ pub fn keep_release(conn: &Connection, version: &str, notes: &str, now: i64) -> 
         params![version, now, notes],
     )?;
     Ok(())
+}
+
+/// The route of this name, if one is shared.
+pub fn route_named(conn: &Connection, name: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row("SELECT id FROM routes WHERE name = ?1", [name], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+/// A route is shared new, `at`: the mail that tells what is new names it.
+pub fn announce_route(conn: &Connection, route_id: i64, at: i64) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO route_news (route_id, at) VALUES (?1, ?2)",
+        params![route_id, at],
+    )?;
+    Ok(())
+}
+
+/// A route shared new, as the mail that tells what is new names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewRoute {
+    pub id: i64,
+    pub name: String,
+    pub length_m: f64,
+    pub climb_m: f64,
+    /// Whose track it was, while they are active.
+    pub author: Option<String>,
+    pub at: i64,
+}
+
+/// The routes shared new after `after` and up to `until`, still shared,
+/// the oldest first.
+pub fn route_news(conn: &Connection, after: i64, until: i64) -> Result<Vec<NewRoute>> {
+    let mut query = conn.prepare(
+        "SELECT r.id, r.name, r.length_m, r.climb_m,
+             CASE WHEN u.state = 'active' THEN u.display_name END, n.at
+         FROM route_news n JOIN routes r ON r.id = n.route_id
+         LEFT JOIN users u ON u.id = r.author_id
+         WHERE n.at > ?1 AND n.at <= ?2 ORDER BY n.at, r.id",
+    )?;
+    let rows = query.query_map(params![after, until], |r| {
+        Ok(NewRoute {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            length_m: r.get(2)?,
+            climb_m: r.get(3)?,
+            author: r.get(4)?,
+            at: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The versions this server first ran after `after` and up to `until`,

@@ -1,5 +1,7 @@
 📡 À l'essai, dans les réglages du home-trainer : le premier D500 de Van Rysel et les vélos d'appartement connectés, dont la puissance est estimée d'après le pédalage.
 📡 La première fois que tu connectes un appareil, le jeu te dit s'il est compatible à 100 %, ou ce qui ne marche pas, avec un rapport à nous envoyer.
 📖 Le guide liste les appareils pris en charge et ce que chacun permet.
+🗺️ Ce mail annonce désormais les nouveaux parcours, chacun avec son affiche.
+🌐 Sur le site, les photos de l'accueil passent de l'une à l'autre en fondu.
 🎮 La page du HUD montre l'écran à sa forme, 21:9 compris : chaque élément est là où il sera en roulant.
 🎮 Les menus défilent sans barre grise sur le côté.

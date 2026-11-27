@@ -48,6 +48,23 @@ pub struct Mail {
     /// image `cid:logo`, the sky and the first hills above it `cid:sky`,
     /// the other hills under it `cid:hills`.
     pub html: String,
+    /// Pictures of its own its HTML shows (`cid:<name>`): JPEGs, the
+    /// posters of the routes the mail that tells what is new names.
+    pub pictures: Vec<(String, Vec<u8>)>,
+}
+
+/// A route new to the members, as the mail that tells what is new says
+/// it ([`Texts::news`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RouteNews<'a> {
+    pub name: &'a str,
+    pub length_m: f64,
+    pub climb_m: f64,
+    /// Whose track it was: a community route.
+    pub author: Option<&'a str>,
+    /// Its poster, small (a JPEG), in the reader's language where it has
+    /// one.
+    pub poster: Option<Vec<u8>>,
 }
 
 /// The logo at the top of a mail; above its message the website's sky and
@@ -194,9 +211,19 @@ fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
     getrandom::fill(&mut random).map_err(|e| anyhow::anyhow!("no randomness: {e}"))?;
     let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let png: ContentType = "image/png".parse().context("PNG type")?;
+    let jpeg: ContentType = "image/jpeg".parse().context("JPEG type")?;
     let logo = Attachment::new_inline("logo".to_string()).body(LOGO.to_vec(), png.clone());
     let sky = Attachment::new_inline("sky".to_string()).body(SKY_PICTURE.to_vec(), png.clone());
     let hills = Attachment::new_inline("hills".to_string()).body(HILLS.to_vec(), png);
+    let mut related = MultiPart::related()
+        .singlepart(SinglePart::html(mail.html.clone()))
+        .singlepart(logo)
+        .singlepart(sky)
+        .singlepart(hills);
+    for (name, picture) in &mail.pictures {
+        related = related
+            .singlepart(Attachment::new_inline(name.clone()).body(picture.clone(), jpeg.clone()));
+    }
     Message::builder()
         .from(from.clone())
         .to(to)
@@ -206,13 +233,7 @@ fn message(from: &Mailbox, mail: &Mail) -> Result<Message> {
         .multipart(
             MultiPart::alternative()
                 .singlepart(SinglePart::plain(mail.body.clone()))
-                .multipart(
-                    MultiPart::related()
-                        .singlepart(SinglePart::html(mail.html.clone()))
-                        .singlepart(logo)
-                        .singlepart(sky)
-                        .singlepart(hills),
-                ),
+                .multipart(related),
         )
         .context("cannot build the mail")
 }
@@ -259,7 +280,8 @@ fn line_of(text: &str) -> String {
 /// reader takes; pictures above and under the paper, never behind it,
 /// which many leave out (Outlook on the web among them). A line that is
 /// one of `headings` (a version, in the mail that tells what is new) is
-/// in bold; the plain text has no such thing.
+/// in bold; the plain text has no such thing. A line of `pictures` has its
+/// picture above it (a route's poster, small).
 fn html_of(
     subject: &str,
     text: &str,
@@ -267,6 +289,7 @@ fn html_of(
     site: &str,
     open: &str,
     headings: &[String],
+    pictures: &[(String, String)],
 ) -> String {
     let paragraphs: String = text
         .trim()
@@ -288,10 +311,21 @@ fn html_of(
                 let lines: Vec<String> = paragraph
                     .lines()
                     .map(|line| {
+                        let above = pictures
+                            .iter()
+                            .find(|(said, _)| said == line.trim())
+                            .map(|(_, name)| {
+                                format!(
+                                    "<img src=\"cid:{name}\" width=\"140\" alt=\"\" \
+                                     style=\"display:block;width:140px;height:auto;border:0;\
+                                     border-radius:6px;margin:12px 0 6px;\">"
+                                )
+                            })
+                            .unwrap_or_default();
                         if headings.iter().any(|heading| heading == line.trim()) {
-                            format!("<strong>{}</strong>", line_of(line))
+                            format!("{above}<strong>{}</strong>", line_of(line))
                         } else {
-                            line_of(line)
+                            format!("{above}{}", line_of(line))
                         }
                     })
                     .collect();
@@ -432,12 +466,42 @@ impl Texts<'_> {
 
     /// A mail of this subject and this text.
     fn compose(&self, to: &str, subject: String, body: String, headings: &[String]) -> Mail {
+        self.pictured(to, subject, body, headings, Vec::new())
+    }
+
+    /// The same, a picture above each line `pictures` names (its JPEG).
+    fn pictured(
+        &self,
+        to: &str,
+        subject: String,
+        body: String,
+        headings: &[String],
+        pictures: Vec<(String, Vec<u8>)>,
+    ) -> Mail {
         let open = i18n::format(self.lang, "mail.common.open", &[]);
+        let named: Vec<(String, String)> = pictures
+            .iter()
+            .enumerate()
+            .map(|(k, (line, _))| (line.clone(), format!("picture-{k}")))
+            .collect();
         Mail {
             to: to.to_string(),
-            html: html_of(&subject, &body, self.instance, self.site, &open, headings),
+            html: html_of(
+                &subject,
+                &body,
+                self.instance,
+                self.site,
+                &open,
+                headings,
+                &named,
+            ),
             body: format!("{body}\n\n-- \n{} · {}\n", self.instance, self.site),
             subject,
+            pictures: pictures
+                .into_iter()
+                .enumerate()
+                .map(|(k, (_, picture))| (format!("picture-{k}"), picture))
+                .collect(),
         }
     }
 
@@ -921,31 +985,65 @@ impl Texts<'_> {
 
     /// To a rider (`name`): what is new, a version after another, each
     /// with what it brought in the reader's language (`versions`); a
-    /// version's name ("Rustine 0.50.0") in bold in the HTML.
-    pub fn news(&self, to: &str, name: &str, versions: &[(&str, &str)]) -> Mail {
-        let heads: Vec<String> = versions
+    /// version's name ("Rustine 0.50.0") in bold in the HTML; then the
+    /// routes shared since (`routes`), each its poster small above it in
+    /// the HTML where it has one.
+    pub fn news(
+        &self,
+        to: &str,
+        name: &str,
+        versions: &[(&str, &str)],
+        routes: &[RouteNews<'_>],
+    ) -> Mail {
+        let mut heads: Vec<String> = versions
             .iter()
             .map(|(version, _)| {
                 i18n::format(self.lang, "mail.news.version", &[value("version", version)])
             })
             .collect();
-        let parts: Vec<String> = heads
+        let mut parts: Vec<String> = heads
             .iter()
             .zip(versions)
             .map(|(head, (_, notes))| format!("{head}\n{}", notes.trim()))
             .collect();
+        let mut pictures = Vec::new();
+        if !routes.is_empty() {
+            let head = i18n::format(self.lang, "mail.news.routes", &[]);
+            let mut lines = vec![head.clone()];
+            for route in routes {
+                let km = format!("{:.1}", route.length_m / 1000.0);
+                let climb = format!("{:.0}", route.climb_m);
+                let mut said = vec![
+                    value("route", &route.name),
+                    value("km", &km),
+                    value("climb", &climb),
+                ];
+                let key = match &route.author {
+                    Some(author) => {
+                        said.push(value("author", author));
+                        "mail.news.route_by"
+                    }
+                    None => "mail.news.route",
+                };
+                let line = i18n::format(self.lang, key, &said);
+                if let Some(poster) = &route.poster {
+                    pictures.push((line.clone(), poster.clone()));
+                }
+                lines.push(line);
+            }
+            parts.push(lines.join("\n"));
+            heads.push(head);
+        }
         let versions = parts.join("\n\n");
         let stop = i18n::format(self.lang, "mail.common.stop", &[]);
-        self.headed(
-            to,
-            "news",
-            &[
-                value("name", &name),
-                value("versions", &versions),
-                value("stop", &stop),
-            ],
-            &heads,
-        )
+        let all = [
+            value("instance", &self.instance),
+            value("name", &name),
+            value("versions", &versions),
+            value("stop", &stop),
+        ];
+        let text = |part: &str| i18n::format(self.lang, &format!("mail.news.{part}"), &all);
+        self.pictured(to, text("subject"), text("body"), &heads, pictures)
     }
 }
 
@@ -1006,6 +1104,28 @@ mod tests {
                     &[
                         ("0.50.0", "🏆 Des temps\n🗺️ Des parcours"),
                         ("0.50.1", "🔧 Corrigé"),
+                    ],
+                    &[],
+                ),
+                texts.news(
+                    to,
+                    "Léa",
+                    &[],
+                    &[
+                        RouteNews {
+                            name: "Col du Firn",
+                            length_m: 15_900.0,
+                            climb_m: 1_060.0,
+                            author: None,
+                            poster: Some(vec![0xff, 0xd8, 0xff]),
+                        },
+                        RouteNews {
+                            name: "Tour du lac",
+                            length_m: 24_600.0,
+                            climb_m: 210.0,
+                            author: Some("Léa"),
+                            poster: None,
+                        },
                     ],
                 ),
             ]
@@ -1300,6 +1420,7 @@ mod tests {
                 ("0.50.0", "🏆 Des temps\nRustine 9.9.9 <b>"),
                 ("0.50.1", "🔧 Corrigé"),
             ],
+            &[],
         );
         assert!(
             news.html.contains(
@@ -1313,6 +1434,52 @@ mod tests {
                 .contains("<strong>Rustine 0.50.1</strong><br>🔧 Corrigé")
         );
         assert_eq!(news.html.matches("<strong>").count(), 2, "{}", news.html);
+        assert!(news.pictures.is_empty());
+        // The routes shared since: under their heading, in bold, each its
+        // poster above it where it has one, and what the members of their
+        // track ride on.
+        let routes = TEXTS.news(
+            "lea@example.org",
+            "Léa",
+            &[("0.50.1", "🔧 Corrigé")],
+            &[
+                RouteNews {
+                    name: "Col du Firn",
+                    length_m: 15_900.0,
+                    climb_m: 1_060.0,
+                    author: None,
+                    poster: Some(vec![0xff, 0xd8, 0xff]),
+                },
+                RouteNews {
+                    name: "Tour du lac",
+                    length_m: 24_600.0,
+                    climb_m: 210.0,
+                    author: Some("Léa"),
+                    poster: None,
+                },
+            ],
+        );
+        assert!(
+            routes.html.contains("<strong>Nouveaux parcours</strong>"),
+            "{}",
+            routes.html
+        );
+        assert_eq!(routes.html.matches("src=\"cid:picture-0\"").count(), 1);
+        assert!(!routes.html.contains("cid:picture-1"));
+        assert_eq!(
+            routes.pictures,
+            [("picture-0".to_string(), vec![0xff, 0xd8, 0xff])]
+        );
+        assert!(
+            routes
+                .body
+                .contains("Col du Firn : 15.9 km, 1060 m de dénivelé"),
+            "{}",
+            routes.body
+        );
+        assert!(routes.body.contains("Léa"));
+        let first = routes.body.find("Rustine 0.50.1").unwrap();
+        assert!(first < routes.body.find("Nouveaux parcours").unwrap());
         assert!(news.body.contains("\nRustine 0.50.0\n🏆 Des temps") && !news.body.contains('*'));
         // The paper across the whole width, the sky and the first hills
         // above it, the hills rising from it below, and on their last band,

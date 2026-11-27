@@ -566,6 +566,7 @@ other = "Der Server hat abgelehnt. Versuch es gleich noch einmal."
 strava_refused = "Strava wollte dieses Konto nicht verknüpfen. Beginne von vorn, im Spiel oder unter Mein Konto."
 missing_permission = "Bei Strava muss das Häkchen gesetzt bleiben, das das Hinzufügen von Aktivitäten erlaubt. Beginne von vorn, im Spiel oder unter Mein Konto."
 strava_unavailable = "Dieser Server hat keine Anwendung bei Strava."
+strava_full = "Die Anwendung dieses Servers bei Strava ist voll: Strava lässt sie nur so viele Konten verbinden. Frag ihren Administrator."
 not_linked = "Dieses Konto ist nicht mit Strava verknüpft."
 too_many_followed = "Du folgst schon vielen Fahrern: Folge zuerst einem nicht mehr."
 invalid_poster = "Ein Plakat ist ein hochkant stehendes WebP-Bild, 400 bis 5.000 Pixel breit, in einer der Sprachen des Spiels."
@@ -795,7 +796,7 @@ secret_takes = "Noch zu entdecken."
 remove_avatar = "Bild entfernen"
 confirm_remove_avatar = "Das Profilbild von {name} entfernen?"
 problem = "{name}: {problem}"
-administrator = " · Administrator"
+administrator = "Admin"
 no_email = "ohne E-Mail-Adresse"
 asked_on = "angefragt am {date}"
 proposed_by = "vorgeschlagen von {name}"
@@ -870,6 +871,8 @@ telemetry_usage = { one = "{riding} h gefahren, {menus} h in den Menüs · {n} F
 telemetry_settings = "Genutzte Einstellungen"
 mfa_on = "MFA"
 mfa_title = "Zwei-Schritt-Verifizierung ist aktiv"
+revoke_strava = "Strava widerrufen"
+confirm_revoke_strava = "Die Verbindung von {name} mit Strava widerrufen? Die Fahrten gehen nicht mehr dorthin, und der Platz in der Anwendung bei Strava wird frei."
 seen = "zuletzt angemeldet am {date}"
 never_seen = "nicht angemeldet, seit der Server es notiert"
 game = "Spiel {version}"
@@ -898,6 +901,14 @@ key_used = "benutzt {date}"
 key_unused = "nie benutzt"
 key_revoke = "Entfernen"
 confirm_key_revoke = "Den Schlüssel „{name}“ entfernen? Die Werkzeuge, die ihn benutzen, können dann nichts mehr tun."
+
+[js.admin.strava_capacity]
+one = "Strava: {n} von {athletes} Konten verbunden, die die Anwendung annimmt."
+other = "Strava: {n} von {athletes} Konten verbunden, die die Anwendung annimmt."
+
+[js.admin.strava_linked]
+one = "Strava: {n} Konto verbunden."
+other = "Strava: {n} Konten verbunden."
 
 [js.admin.report]
 problem = "Problem"
@@ -995,6 +1006,9 @@ Die Bestzeiten stehen im Spiel unter der Liste der Strecken.
 [mail.news]
 subject = "{instance}: Was gibt’s Neues?"
 version = "Rustine {version}"
+routes = "Neue Strecken"
+route = "🗺️ {route}: {km} km, {climb} Höhenmeter"
+route_by = "🗺️ {route}: {km} km, {climb} Höhenmeter, nach dem Track von {author}"
 body = """
 Hallo {name},
 

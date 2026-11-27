@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use rustine_net::activity::{ActivityDetail, ActivitySummary, Source, fit};
-use rustine_net::api::{ErrorCode, Registration, ServerInfo, Session};
+use rustine_net::api::{AdminUser, ErrorCode, Registration, ServerInfo, Session, StravaCapacity};
 use rustine_net::connections::{
     Connections, Export, ExportError, ExportState, LinkStart, PendingLink,
 };
@@ -188,11 +188,17 @@ impl Fake {
 
 /// A server whose players can link their Strava account: ours.
 fn linked_server(strava: &str) -> TestServer {
+    taking(strava, None)
+}
+
+/// The same, its application at Strava taking so many athletes.
+fn taking(strava: &str, athletes: Option<u32>) -> TestServer {
     TestServer::with(Settings {
         name: "Test".into(),
         public_url: Some(SITE.into()),
         registration: Registration::Approval,
         strava: Some(App {
+            athletes,
             client_id: "1234".into(),
             client_secret: "hush".into(),
             site: strava.to_string(),
@@ -801,6 +807,87 @@ async fn what_strava_refuses_is_said_and_not_tried_for_ever() {
     let stopped = server.export_of(&lea, orphan.id).await.unwrap();
     assert_eq!(stopped.state, ExportState::Failed);
     assert_eq!(stopped.error, Some(ExportError::NotLinked));
+}
+
+#[tokio::test]
+async fn a_full_application_links_nobody_more_and_an_administrator_frees_a_place() {
+    let (fake, url) = Fake::start().await;
+    let server = taking(&url, Some(1));
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    server.link(&lea).await;
+    // Full: Tom is told so before going to Strava for nothing; Léa may
+    // link again.
+    let (status, answer) = server
+        .call("POST", "/connections/strava/link", Some(&tom.token), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(code(answer), Some(ErrorCode::StravaFull));
+    let _ = server.link_state(&lea).await;
+
+    // The administrators see how many of how many, and who.
+    let at = &server;
+    let capacity = |who: &Session| {
+        let token = who.token.clone();
+        async move { at.call("GET", "/admin/strava", Some(&token), None).await }
+    };
+    let (status, _) = capacity(&tom).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, said) = capacity(&admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        parse::<StravaCapacity>(said),
+        StravaCapacity {
+            linked: 1,
+            athletes: Some(1)
+        }
+    );
+    let users = || async {
+        let (_, users) = server
+            .call("GET", "/admin/users", Some(&admin.token), None)
+            .await;
+        parse::<Vec<AdminUser>>(users)
+    };
+    let listed = users().await;
+    let of = |name: &str| listed.iter().find(|u| u.username == name).unwrap().clone();
+    assert!(of("lea").strava);
+    assert!(!of("tom").strava);
+
+    // A member may not take a link back; an administrator does, and
+    // Strava has its tokens back, as when its owner does.
+    let revoke = |who: &Session, id: i64| {
+        let token = who.token.clone();
+        async move {
+            let path = format!("/admin/users/{id}/strava");
+            at.call("DELETE", &path, Some(&token), None).await
+        }
+    };
+    let (status, _) = revoke(&tom, of("lea").id).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = revoke(&admin, of("lea").id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    fake.wait_revoked("access-1").await;
+    assert_eq!(server.connections(&lea).await.strava, None);
+    assert!(!users().await.iter().any(|u| u.strava));
+    // Nothing more to take back.
+    let (status, _) = revoke(&admin, of("lea").id).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // A place again: Tom links.
+    let state = server.link_state(&tom).await;
+    let (status, _) = server
+        .link_answer(&state, "nameless", "read,activity:write")
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // Without a capacity said, nothing is counted against.
+    let (_, said) = capacity(&admin).await;
+    assert_eq!(parse::<StravaCapacity>(said).linked, 1);
+    let unbounded = linked_server(&url);
+    let admin = unbounded.admin().await;
+    let (_, said) = unbounded
+        .call("GET", "/admin/strava", Some(&admin.token), None)
+        .await;
+    assert_eq!(parse::<StravaCapacity>(said).athletes, None);
 }
 
 #[tokio::test]

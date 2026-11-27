@@ -403,6 +403,12 @@ button.link {
   display: none;
 }
 
+/* How many accounts Strava's application has, once it takes no more. */
+.meta.due {
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .sections .count.due {
   background: var(--accent);
   color: #fff;
@@ -592,6 +598,18 @@ form.pane,
   vertical-align: 1px;
 }
 
+/* An administrator's, and an account linked to Strava (in Strava's
+   orange, as its name is written). */
+.tag.admin {
+  background: rgb(231 111 81 / 16%);
+  color: #b4432a;
+}
+
+.tag.strava {
+  background: rgb(252 76 2 / 14%);
+  color: #c63c00;
+}
+
 .people details {
   margin: 0 0 6px;
 }
@@ -625,18 +643,25 @@ form.pane,
 }
 
 /* Screenshots of the game; where a place of the home page has several,
-   one fades out before the next shows (index.js). */
+   the next is laid over the one shown and fades in (index.js). */
 .shot {
   display: block;
   width: 100%;
   height: auto;
   margin: 18px 0;
   border-radius: 12px;
-  transition: opacity 0.45s;
 }
 
-.shot.turning {
+.shot.over {
+  position: absolute;
+  margin: 0;
   opacity: 0;
+  transition: opacity 0.9s;
+  pointer-events: none;
+}
+
+.shot.over.shown {
+  opacity: 1;
 }
 
 /* The home page's pictures on the administrators' page, small, and the
@@ -721,6 +746,7 @@ ul.note {
 /* The home page: its opening beside its picture on a large screen, the
    routes in a gallery, what the game does in a grid. */
 .opening {
+  position: relative;
   display: grid;
   gap: 8px 40px;
   align-items: center;

@@ -264,3 +264,61 @@ async fn an_administrator_gives_a_route_its_posters_and_games_get_them() {
     assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn a_route_shared_new_is_told_with_its_poster_in_the_weekly_mail() {
+    let dir = std::env::temp_dir().join(format!("rustine-route-news-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let server = sharing(&dir);
+    let admin = server.admin().await;
+    let _lea = server.player(&admin, "lea").await;
+    // Members since a while: what is shared from now on is new to them.
+    let now = crate::db::now();
+    server
+        .state
+        .db()
+        .execute("UPDATE users SET created_at = ?1", [now - 86_400])
+        .unwrap();
+    let shared = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    assert_eq!(shared.status, StatusCode::CREATED);
+    let route: SharedRoute = serde_json::from_slice(&shared.body).unwrap();
+    // Shared again (replaced): not new a second time.
+    let again = server
+        .send("POST", "/admin/routes", &admin.token, VILLAGE.to_vec())
+        .await;
+    assert!(again.status.is_success());
+    let told = crate::db::route_news(&server.state.db(), 0, i64::MAX).unwrap();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].name, route.name);
+    // Its poster, in French only (an English reader gets it all the same).
+    let mut webp = Vec::new();
+    let picture = image::RgbImage::from_pixel(600, 848, image::Rgb([231, 111, 81]));
+    image::codecs::webp::WebPEncoder::new_lossless(&mut webp)
+        .encode(&picture, 600, 848, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    std::fs::write(dir.join(format!("{}.poster.fr.webp", route.id)), &webp).unwrap();
+    server.new_mails();
+    // The Monday after: the route, its poster made small.
+    let sent = crate::news::run(&server.state, now + 8 * 86_400).unwrap();
+    assert!(sent >= 1);
+    let mails = server.new_mails();
+    let lea = mails
+        .iter()
+        .find(|mail| mail.to == "lea@example.org")
+        .expect("Léa's mail");
+    assert!(lea.body.contains(&route.name), "{}", lea.body);
+    assert_eq!(lea.pictures.len(), 1);
+    let (name, jpeg) = &lea.pictures[0];
+    assert!(lea.html.contains(&format!("src=\"cid:{name}\"")));
+    assert_eq!(&jpeg[..2], &[0xff, 0xd8]);
+    let small = image::load_from_memory(jpeg).unwrap();
+    assert_eq!(small.width(), 280);
+    // Told once.
+    assert_eq!(
+        crate::news::run(&server.state, now + 8 * 86_400 + 60).unwrap(),
+        0
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

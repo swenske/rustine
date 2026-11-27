@@ -833,7 +833,10 @@ function person(user) {
   const item = element("li");
   const title = element("p", "who");
   title.append(element("strong", null, user.display_name), ` (${user.username})`);
-  if (user.is_admin) title.append(t("admin.administrator"));
+  if (user.is_admin) title.append(" ", element("span", "tag admin", t("admin.administrator")));
+  // Linked with Strava, which counts the athletes of this server's
+  // application: a label in its colour.
+  if (user.strava) title.append(" ", element("span", "tag strava", "Strava"));
   // A second factor: a small label.
   if (user.mfa) {
     const label = element("span", "tag", t("admin.mfa_on"));
@@ -913,6 +916,10 @@ async function lists() {
       item.querySelector(".who").prepend(picture);
       row.push(action(t("admin.remove_avatar"), "button quiet", user, "DELETE", "/avatar", t("admin.confirm_remove_avatar", { name: user.username })));
     }
+    // Its link with Strava, which takes a place of the application's.
+    if (user.strava) {
+      row.push(action(t("admin.revoke_strava"), "button quiet", user, "DELETE", "/strava", t("admin.confirm_revoke_strava", { name: user.username })));
+    }
     row.push(
       action(t("admin.delete"), "button quiet", user, "DELETE", "", t("admin.confirm_delete", { name: user.username })),
     );
@@ -920,6 +927,7 @@ async function lists() {
     accounts.append(lined(item));
   }
   counted("accounts", accounts.children.length, false);
+  await stravaCapacity();
   await feedback();
   await telemetry();
   await proposals();
@@ -928,6 +936,23 @@ async function lists() {
   await instances();
   await keys();
   choose();
+}
+
+// How many accounts are linked with Strava, of how many its application
+// takes where the server was told: in the accent's colour once full.
+async function stravaCapacity() {
+  const line = document.getElementById("strava-capacity");
+  const answer = await api("GET", "/admin/strava");
+  if (answer.status !== 200) {
+    line.hidden = true;
+    return;
+  }
+  const { linked, athletes } = answer.body;
+  line.textContent = athletes
+    ? t("admin.strava_capacity", { n: linked, athletes })
+    : t("admin.strava_linked", { n: linked });
+  line.classList.toggle("due", Boolean(athletes && linked >= athletes));
+  line.hidden = false;
 }
 
 // Shows the login form, the refusal or the lists, from who is logged in.

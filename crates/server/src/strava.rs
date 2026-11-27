@@ -50,6 +50,8 @@ pub struct App {
     pub client_secret: String,
     /// Where Strava is: [`SITE`], except in tests.
     pub site: String,
+    /// How many athletes it takes (`--strava-athletes`), where it is said.
+    pub athletes: Option<u32>,
 }
 
 // The secret stays out of whatever prints the settings.
@@ -599,6 +601,7 @@ mod tests {
     #[test]
     fn the_way_to_strava_names_what_is_asked() {
         let app = App {
+            athletes: None,
             client_id: "1234".into(),
             client_secret: "hush".into(),
             site: SITE.into(),

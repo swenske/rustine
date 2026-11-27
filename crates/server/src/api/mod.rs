@@ -288,6 +288,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users/{id}/reject", post(admin::reject))
         .route("/admin/users/{id}/disable", post(admin::disable))
         .route("/admin/users/{id}/enable", post(admin::enable))
+        .route("/admin/users/{id}/strava", delete(admin::unlink_strava))
+        .route("/admin/strava", get(admin::strava_capacity))
         .fallback(not_found)
 }
 

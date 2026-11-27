@@ -21,6 +21,8 @@
 //! | GET    | `/admin/users`       | `?state=`            | `[`[`AdminUser`]`]`    |
 //! | POST   | `/admin/users/{id}/{approve,reject,disable,enable}` | – | [`AdminUser`] |
 //! | DELETE | `/admin/users/{id}`  | –                    | 204                    |
+//! | DELETE | `/admin/users/{id}/strava` | –              | 204                    |
+//! | GET    | `/admin/strava`      | –                    | [`StravaCapacity`]     |
 //!
 //! A player's rides are in [`crate::activity`] (`/activities…`), what
 //! they say of their fitness in [`crate::fitness`] (`/me/fitness…`), where
@@ -353,6 +355,19 @@ pub struct AdminUser {
     /// that says its version did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    /// Whether it is linked with Strava.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strava: bool,
+}
+
+/// How many accounts are linked with this server's application at
+/// Strava, and how many it takes where the server was told
+/// (`GET /admin/strava`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct StravaCapacity {
+    pub linked: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub athletes: Option<u32>,
 }
 
 /// Creates the administrator account on a fresh server.
@@ -581,6 +596,9 @@ pub enum ErrorCode {
     TooManyActivities,
     /// This server has no application at Strava: nothing to link with.
     StravaUnavailable,
+    /// This server's application at Strava takes no more athletes: as
+    /// many accounts are linked as Strava lets it have.
+    StravaFull,
     /// Strava would not link: a code it does not know, or its own trouble.
     StravaRefused,
     /// The member did not let the application add rides: nothing to link

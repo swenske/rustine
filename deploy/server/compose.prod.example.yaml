@@ -60,4 +60,7 @@ services:
       # in a file that gets copied around.
       # RUSTINE_STRAVA_CLIENT_ID: "${RUSTINE_STRAVA_CLIENT_ID}"
       # RUSTINE_STRAVA_CLIENT_SECRET: "${RUSTINE_STRAVA_CLIENT_SECRET}"
+      # How many athletes Strava lets that application link (its "athlete
+      # capacity"): a link is refused once that many accounts are linked.
+      # RUSTINE_STRAVA_ATHLETES: "10"
       RUST_LOG: info

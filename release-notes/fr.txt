@@ -1,3 +1,3 @@
-La page du HUD montre l'écran à sa forme, 21:9 compris : ce qu'on y place est là où on le verra en roulant. Les menus défilent sans barre grise.
-À l'essai, dans les réglages du home-trainer : le premier D500 de Van Rysel et les vélos d'appartement connectés, dont la puissance est estimée d'après le pédalage.
-La première fois que tu connectes un appareil, le jeu te dit s'il est compatible à 100 %, ou ce qui ne marche pas, avec un rapport à nous envoyer ; le guide liste les appareils pris en charge.
+La page du HUD montre l'écran à sa forme, 21:9 compris, et les menus défilent sans barre grise.
+À la première connexion d'un appareil, le jeu dit s'il est compatible à 100 % ou ce qui ne marche pas, avec un rapport à nous envoyer ; le premier D500 de Van Rysel et les vélos d'appartement connectés sont à l'essai dans les réglages.
+Le mail des nouveautés annonce les nouveaux parcours, avec leur affiche.

@@ -46,9 +46,9 @@ for (const carousel of document.querySelectorAll(".carousel")) {
 // than it shows (`data-shots`, the same list of [src, srcset, alt] at
 // both places; `data-at`, which of them each shows): one changes, then
 // the other half a turn later, never both at once, each to a picture
-// drawn at random among those neither shows, one fading into the other;
-// only a picture the reader looks at, and not for one who asks for less
-// motion.
+// drawn at random among those neither shows, the next fading in over the
+// one shown (never the page between them); only a picture the reader
+// looks at, and not for one who asks for less motion.
 const TURN_MS = 9000;
 const places = [...document.querySelectorAll("img.shot[data-shots]")];
 let shots = [];
@@ -72,17 +72,32 @@ if (smooth && shots.length > places.length) {
     const [src, srcset, alt] = shots[drawn];
     // Its place is taken now: the other never draws the same meanwhile.
     shown[place] = drawn;
-    // Fetched first, then shown at once.
+    // Fetched first, then laid over the picture where it stands and
+    // faded in; once it covers it, the picture becomes it beneath, and
+    // what was laid over goes.
     const next = new Image();
     next.addEventListener("load", () => {
-      picture.classList.add("turning");
-      setTimeout(() => {
-        if (srcset) picture.srcset = srcset;
-        else picture.removeAttribute("srcset");
-        picture.src = src;
-        picture.alt = alt;
-        picture.classList.remove("turning");
-      }, 450);
+      next.className = "shot over";
+      next.alt = "";
+      next.style.top = `${picture.offsetTop}px`;
+      next.style.left = `${picture.offsetLeft}px`;
+      next.style.width = `${picture.offsetWidth}px`;
+      next.style.height = `${picture.offsetHeight}px`;
+      picture.after(next);
+      // Laid down unseen, then shown: the fade is a change it sees.
+      next.getBoundingClientRect();
+      next.classList.add("shown");
+      next.addEventListener(
+        "transitionend",
+        () => {
+          if (srcset) picture.srcset = srcset;
+          else picture.removeAttribute("srcset");
+          picture.src = src;
+          picture.alt = alt;
+          picture.decode().catch(() => {}).finally(() => next.remove());
+        },
+        { once: true },
+      );
     });
     if (srcset) {
       next.sizes = picture.sizes;

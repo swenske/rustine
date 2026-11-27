@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use rustine_net::api::{AccountState, AdminUser, ErrorCode};
+use rustine_net::api::{AccountState, AdminUser, ErrorCode, StravaCapacity};
 use rustine_net::security::EventKind;
 use serde::Deserialize;
 
@@ -145,6 +145,38 @@ pub async fn delete_avatar(
     }
     journal(&state, id, EventKind::AvatarRemoved, &admin)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Takes an account's link with Strava back, for an administrator: here,
+/// and at Strava, where its tokens are given back (as when its owner
+/// does); noted in its journal.
+pub async fn unlink_strava(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let Some(told) = crate::strava::unlink(&state, id)? else {
+        return Err(ApiError::not_found());
+    };
+    let _ = told.await;
+    journal(&state, id, EventKind::StravaUnlinked, &admin)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// How many accounts are linked with Strava, and how many the
+/// application takes.
+pub async fn strava_capacity(
+    State(state): State<AppState>,
+    Admin(_): Admin,
+) -> ApiResult<Json<StravaCapacity>> {
+    Ok(Json(StravaCapacity {
+        linked: db::strava_links(&state.db())?,
+        athletes: state
+            .settings()
+            .strava
+            .as_ref()
+            .and_then(|app| app.athletes),
+    }))
 }
 
 /// Notes in an account's journal what an administrator did to it.

@@ -566,6 +566,7 @@ other = "The server refused. Try again in a moment."
 strava_refused = "Strava would not link this account. Start again from the game or from My account."
 missing_permission = "At Strava, the box that lets activities be added must stay ticked. Start again from the game or from My account."
 strava_unavailable = "This server has no application at Strava."
+strava_full = "This server's application at Strava is full: Strava only lets it link that many accounts. Ask its administrator."
 not_linked = "This account is not linked with Strava."
 too_many_followed = "You already follow many riders: unfollow one first."
 invalid_poster = "A poster is an upright WebP picture, 400 to 5,000 pixels wide, in one of the game's languages."
@@ -795,7 +796,7 @@ secret_takes = "Still to be found."
 remove_avatar = "Remove the picture"
 confirm_remove_avatar = "Remove the profile picture of {name}?"
 problem = "{name}: {problem}"
-administrator = " · administrator"
+administrator = "Admin"
 no_email = "no e-mail address"
 asked_on = "asked on {date}"
 proposed_by = "proposed by {name}"
@@ -870,6 +871,8 @@ telemetry_usage = { one = "{riding} h riding, {menus} h in the menus · {n} ride
 telemetry_settings = "Settings in use"
 mfa_on = "MFA"
 mfa_title = "Two-step verification is on"
+revoke_strava = "Revoke Strava"
+confirm_revoke_strava = "Revoke {name}'s link with Strava? Their rides will no longer go there, and their place in the application at Strava is freed."
 seen = "last signed in on {date}"
 never_seen = "not signed in since the server notes it"
 game = "game {version}"
@@ -898,6 +901,14 @@ key_used = "used {date}"
 key_unused = "never used"
 key_revoke = "Take back"
 confirm_key_revoke = "Take back the key “{name}”? The tools that use it will no longer be able to do anything."
+
+[js.admin.strava_capacity]
+one = "Strava: {n} account linked of the {athletes} the application takes."
+other = "Strava: {n} accounts linked of the {athletes} the application takes."
+
+[js.admin.strava_linked]
+one = "Strava: {n} account linked."
+other = "Strava: {n} accounts linked."
 
 [js.admin.report]
 problem = "problem"
@@ -995,6 +1006,9 @@ The best times are under the list of routes, in the game.
 [mail.news]
 subject = "{instance}: what's new?"
 version = "Rustine {version}"
+routes = "New routes"
+route = "🗺️ {route}: {km} km, {climb} m of climbing"
+route_by = "🗺️ {route}: {km} km, {climb} m of climbing, from {author}'s track"
 body = """
 Hello {name},
 
