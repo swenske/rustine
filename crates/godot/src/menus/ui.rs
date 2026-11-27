@@ -593,11 +593,13 @@ pub fn boxed(inside: &Gd<impl Inherits<Node>>, alpha: u8, margin: f32) -> Gd<Pan
     panel
 }
 
-/// A column that scrolls when it is longer than its room, and follows the
-/// focus.
+/// A column that scrolls when it is longer than its room (the wheel, a
+/// finger, the focus it follows), with no bar beside it.
 pub fn scrolled(inside: &Gd<impl Inherits<Node>>) -> Gd<ScrollContainer> {
+    use godot::classes::scroll_container::ScrollMode;
     let mut scroll = ScrollContainer::new_alloc();
-    scroll.set_horizontal_scroll_mode(godot::classes::scroll_container::ScrollMode::DISABLED);
+    scroll.set_horizontal_scroll_mode(ScrollMode::DISABLED);
+    scroll.set_vertical_scroll_mode(ScrollMode::SHOW_NEVER);
     scroll.set_follow_focus(true);
     scroll.set_v_size_flags(SizeFlags::EXPAND_FILL);
     scroll.set_h_size_flags(SizeFlags::EXPAND_FILL);
