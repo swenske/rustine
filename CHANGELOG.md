@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.81.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.80.0...v0.81.0) (2026-11-27)
+
+### Features
+
+* a car that goes by a rider indicates ([53809f8](https://gitlab.sw-servers.net/swenske/rustine/commit/53809f8940428dd5f019e151284b395b78718a3f))
+* a first start goes round what matters, then to the Vestiaire ([e20d983](https://gitlab.sw-servers.net/swenske/rustine/commit/e20d98316e20d9dde1ac9e1fa5a8e90d63dd9682))
+* a member finds their rides, their friends and their achievements on the website ([026dda7](https://gitlab.sw-servers.net/swenske/rustine/commit/026dda722a0382fa8906cc7cde8a2e84f49520fb))
+* a ride begun beside someone counts from the line once its clock has started ([51c7614](https://gitlab.sw-servers.net/swenske/rustine/commit/51c76149192220669332e68819c99a1fc83d873f))
+* a server tells a rider who of those they follow rides now ([e8cf46a](https://gitlab.sw-servers.net/swenske/rustine/commit/e8cf46a500ae6a530cc234f78ba1f99d74da81ea))
+* a sign of the devices in a ride, and what the rider rides with ([4393798](https://gitlab.sw-servers.net/swenske/rustine/commit/4393798cfabb028ba4eac74a32c46ca61f536d95))
+* administrators give the home page its pictures, cropped on the admin page ([8195401](https://gitlab.sw-servers.net/swenske/rustine/commit/819540182656762b091434dc02b5f38f1a5d4b23))
+* administrators see when an account was last used and with which game ([68da280](https://gitlab.sw-servers.net/swenske/rustine/commit/68da2808e09bda4c90eb84f96221067dcb2ffd80))
+* an element of the HUD is never put on another ([5ce01e8](https://gitlab.sw-servers.net/swenske/rustine/commit/5ce01e8bfa466b1abfe45f6dfe861f0c627e1da4))
+* an update says what is new line by line, each with its emoji ([9aeca41](https://gitlab.sw-servers.net/swenske/rustine/commit/9aeca41e9ce35341609a56f116893139276a2c42))
+* the account's page links Strava and takes a word for another service ([51a28a3](https://gitlab.sw-servers.net/swenske/rustine/commit/51a28a36d8bbbe92f19e548bd3806ca9f5504861))
+* the home page adds up the kilocalories burned and the pedal strokes ([337b0fa](https://gitlab.sw-servers.net/swenske/rustine/commit/337b0fac68557b96e710dede727257ae1ba311a0))
+* the home page lists who rides now, and a click goes to ride beside them ([10280be](https://gitlab.sw-servers.net/swenske/rustine/commit/10280beaeca2a6b46b31329e194f060c9dcf5c7f))
+* the home page's pictures are one lot, two drawn at random and changed in turn ([856fc4d](https://gitlab.sw-servers.net/swenske/rustine/commit/856fc4d80e7c5ac1d4e8f130ca113203973fe616))
+* the icons' menu of a ride takes the mouse ([8d48c33](https://gitlab.sw-servers.net/swenske/rustine/commit/8d48c33aa6977ebea04bc15701e9570f11caff7f))
+* the mail that tells what is new writes each version in bold ([78f5667](https://gitlab.sw-servers.net/swenske/rustine/commit/78f56675c7aa21a97b120c41ca387a205f3341ba))
+* the players' reports fold on the admin page ([c38a4e9](https://gitlab.sw-servers.net/swenske/rustine/commit/c38a4e98c29b5eff278d1ad0b977d268619b1d28))
+* the rider's own row of who rides here bears their flag and their name ([b5ed621](https://gitlab.sw-servers.net/swenske/rustine/commit/b5ed6216ae2cae35849a89dbe9c4577f2f1a42b3))
+* the technical details say what the Bluetooth does ([f7e3d3d](https://gitlab.sw-servers.net/swenske/rustine/commit/f7e3d3d6558f20e40fec436be19f4f66b84ca2ae))
+* the website has a guide to the game ([9ae7b85](https://gitlab.sw-servers.net/swenske/rustine/commit/9ae7b85b302887581f95237fc75f7da16328cffc))
+* the website has a sitemap of its public pages ([2eed040](https://gitlab.sw-servers.net/swenske/rustine/commit/2eed0405f3b51e1d65cd3569077ffcb751b20def))
+
+### Bug Fixes
+
+* every page of the website starts at the same height ([a56aae0](https://gitlab.sw-servers.net/swenske/rustine/commit/a56aae09f3ab8cfce5000bddc600ddfd7a8e6e6f))
+* the account's page says Garmin Connect cannot be linked for now, without a reason nobody checked ([27aa005](https://gitlab.sw-servers.net/swenske/rustine/commit/27aa005f06768856352268d3b009b142d50c0ebf))
+* the bar of an account's pages no longer links to the administration ([3622a9b](https://gitlab.sw-servers.net/swenske/rustine/commit/3622a9be31fc6de6efe728ac5901c9adeeeb324b))
+* what BlueZ's client panics about as the game closes is no problem to report ([91928cf](https://gitlab.sw-servers.net/swenske/rustine/commit/91928cfe15a6373b104dd7981264667114827005))
+
 ## [0.80.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.79.0...v0.80.0) (2026-11-26)
 
 ### Features
