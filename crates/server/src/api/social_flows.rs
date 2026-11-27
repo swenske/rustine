@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use rustine_net::activity::{ActivityDetail, ActivitySummary};
 use rustine_net::api::{ErrorCode, ServerInfo, Session};
 use rustine_net::social::{
-    Bravos, Circle, FeedRide, Found, MailSettings, NoticeKind, Notices, Relation,
+    Bravos, Circle, FeedRide, Found, MailSettings, NoticeKind, Notices, Relation, RidingNow,
 };
 use serde_json::Value;
 
@@ -198,6 +198,77 @@ async fn a_rider_is_followed_once_they_said_yes_and_sees_who_cheered() {
     assert_eq!(server.circle(&tom).await, Circle::default());
     let (status, _) = server.social("PUT", &path, &tom).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_follower_is_told_who_rides_now_and_nobody_else_is() {
+    let server = open_server();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).riding_now);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let max = server.player(&admin, "max").await;
+    server.follows(&tom, &lea).await;
+    let riding = |who: Session| {
+        let server = &server;
+        async move {
+            let (status, riding) = server.social("GET", "/social/riding", &who).await;
+            assert_eq!(status, StatusCode::OK);
+            parse::<Vec<RidingNow>>(riding)
+        }
+    };
+    // Nobody rides.
+    assert!(riding(tom.clone()).await.is_empty());
+    // Léa gets on a route: seated, she has not said where she is yet.
+    let user = |name: &str| {
+        crate::db::find_user(&server.state.db(), name)
+            .unwrap()
+            .unwrap()
+            .0
+    };
+    let room = rustine_net::ride::route_room("Le tour du Lac", 10_480.0);
+    let (seat, _inbox) = server
+        .state
+        .room()
+        .join(&user("lea"), Some(room.clone()))
+        .unwrap();
+    assert!(riding(tom.clone()).await.is_empty());
+    server.state.room().update(
+        seat,
+        rustine_net::ride::RiderState {
+            distance_m: 4_300.0,
+            lateral_m: 1.0,
+            heading: 0.0,
+            speed_mps: 8.5,
+            power_w: 180.0,
+            cadence_rpm: 88.0,
+            at_s: Some(12.0),
+        },
+    );
+    // Tom, who follows her, is told where; Max, who does not, nothing,
+    // nor Léa of herself; and nobody without a session.
+    let told = riding(tom.clone()).await;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].rider.username, "lea");
+    assert_eq!(told[0].room.as_deref(), Some(room.as_str()));
+    assert_eq!((told[0].distance_m, told[0].speed_mps), (4_300.0, 8.5));
+    assert!(riding(max.clone()).await.is_empty());
+    assert!(riding(lea.clone()).await.is_empty());
+    let (status, _) = server.call("GET", "/social/riding", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Max asked to follow her and she has not said yes: still nothing.
+    let (status, _) = server.social("PUT", "/social/following/lea", &max).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(riding(max).await.is_empty());
+    // She takes Tom's follow back, or gets off: nothing more.
+    let (status, _) = server.social("DELETE", "/social/followers/tom", &lea).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(riding(tom.clone()).await.is_empty());
+    server.follows(&tom, &lea).await;
+    assert_eq!(riding(tom.clone()).await.len(), 1);
+    server.state.room().leave(seat);
+    assert!(riding(tom).await.is_empty());
 }
 
 #[tokio::test]

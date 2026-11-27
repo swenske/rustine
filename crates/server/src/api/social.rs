@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use rustine_net::api::ErrorCode;
 use rustine_net::social::{
     Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices, RiderCard,
-    SEARCH_MIN_CHARS,
+    RidingNow, SEARCH_MIN_CHARS,
 };
 use serde::Deserialize;
 
@@ -76,6 +76,30 @@ pub async fn avatar(
 
 pub async fn circle(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Circle>> {
     circle_of(&state, &auth)
+}
+
+/// Who of those this rider follows (they said yes) rides now: where
+/// riding together has them, by their name. Nothing of anyone else, nor
+/// of one who has not said where they are yet.
+pub async fn riding(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<RidingNow>>> {
+    state.limit("riding", &auth.user.username, 1800, 3600)?;
+    let following = db::circle(&state.db(), auth.user.id)?.following;
+    let mut riding: Vec<RidingNow> = state
+        .room()
+        .riding()
+        .into_iter()
+        .filter_map(|(username, room, said)| {
+            let rider = following.iter().find(|r| r.username == username)?;
+            Some(RidingNow {
+                rider: rider.clone(),
+                room,
+                distance_m: said.distance_m,
+                speed_mps: said.speed_mps,
+            })
+        })
+        .collect();
+    riding.sort_by(|a, b| a.rider.username.cmp(&b.rider.username));
+    Ok(Json(riding))
 }
 
 #[derive(Deserialize)]

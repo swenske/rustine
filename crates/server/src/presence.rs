@@ -186,6 +186,17 @@ impl Room {
         }
     }
 
+    /// Who rides now and said where: each by their user name, the room
+    /// of their route (none on the track) and their last word. What
+    /// those who follow them are told (`api/social.rs`' `riding`).
+    pub fn riding(&self) -> Vec<(String, Option<String>, RiderState)> {
+        self.seats()
+            .taken
+            .values()
+            .filter_map(|seat| Some((seat.rider.username.clone(), seat.room.clone(), seat.state?)))
+            .collect()
+    }
+
     /// Records where a rider says it is.
     pub fn update(&self, id: u64, state: RiderState) {
         if let Some(seat) = self.seats().taken.get_mut(&id) {

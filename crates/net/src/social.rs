@@ -10,6 +10,7 @@
 //! | PUT    | `/social/followers/{username}`  | –                 | [`Circle`]                |
 //! | DELETE | `/social/followers/{username}`  | –                 | [`Circle`]                |
 //! | GET    | `/social/feed`                  | `?limit=&before=` | `[`[`FeedRide`]`]`, the latest first |
+//! | GET    | `/social/riding`                | –                 | `[`[`RidingNow`]`]`       |
 //! | PUT    | `/activities/{id}/bravo`        | –                 | [`Bravos`]                |
 //! | DELETE | `/activities/{id}/bravo`        | –                 | [`Bravos`]                |
 //! | GET    | `/activities/{id}/bravos`       | –                 | [`Bravos`], with who      |
@@ -29,7 +30,9 @@
 //! their side), and they may say no, or take it back, at any time. A
 //! follower sees what a ride adds up to ([`FeedRide`]), never its seconds
 //! nor where it went, and may give it a bravo; whose ride it is sees who
-//! did. Somebody who is not on this server, not active, or oneself, is
+//! did. A follower also sees who of those they follow rides now
+//! ([`RidingNow`]: in which room, how far along and how fast, as riding
+//! together would show them), to go and ride beside them. Somebody who is not on this server, not active, or oneself, is
 //! not found; a ride one may not see neither.
 
 use serde::{Deserialize, Serialize};
@@ -110,6 +113,22 @@ pub struct Found {
     /// Whether they follow, or asked to follow, the one who searched.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follows_you: bool,
+}
+
+/// Someone followed who rides now, on a server that says `riding_now`
+/// (`crate::api::ServerInfo`): where riding together has them. The room
+/// names their route only to a game that has the same file
+/// (`crate::ride::route_room`); the server knows no more of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RidingNow {
+    pub rider: Rider,
+    /// The room of the route they ride; none on the track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
+    /// How far along they are, metres, laps adding up
+    /// (`crate::ride::RiderState::distance_m`), and how fast.
+    pub distance_m: f64,
+    pub speed_mps: f32,
 }
 
 /// A ride of someone followed, as their followers see it: what it adds up

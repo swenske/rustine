@@ -94,6 +94,10 @@ pub struct ServerInfo {
     /// (`rustine_net::ride`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub riding_routes: bool,
+    /// Whether a rider is told who of those they follow rides now
+    /// (`rustine_net::social::RidingNow`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub riding_now: bool,
     /// Whether its players can tell its administrators of a problem, or
     /// send them a comment (`rustine_net::feedback`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
