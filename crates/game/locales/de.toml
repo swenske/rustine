@@ -787,6 +787,8 @@ equipment_title = "Deine Ausrüstung"
 uses_controllers = "Ich fahre mit Zwift-Controllern (Ride, Play oder Click)"
 uses_heart = "Ich fahre mit einem Herzfrequenzmesser (Brustgurt oder Uhr)"
 equipment_hint = "Was du ankreuzt, wird erwartet: Beim Fahren zeigt das Zeichen der Geräte ein gelbes Dreieck, solange eines fehlt, danach einen grünen Punkt mit der Zahl der verbundenen Geräte. Ein nicht angekreuztes Gerät, das sich trotzdem verbindet, wird benutzt."
+trials = "Die Geräte in Erprobung ausprobieren"
+trials_hint = "Der erste D500 von Van Rysel und Heimtrainer (Domyos EB140 B), deren Leistung geschätzt wird. Noch nicht erprobt; wirksam ab dem nächsten Start."
 
 [rating]
 title = "Deine Meinung"

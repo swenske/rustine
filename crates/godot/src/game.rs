@@ -615,8 +615,11 @@ impl INode3D for RustineGame {
         self.materials = Some(materials);
         self.models = Some(models);
 
-        self.devices
-            .start(!self.args.no_bluetooth, self.args.adapter);
+        self.devices.start(
+            !self.args.no_bluetooth,
+            self.args.adapter,
+            self.config.trainer.trials,
+        );
         let hud = HudView::new();
         self.base_mut().add_child(&hud.layer);
         self.hud = Some(hud);

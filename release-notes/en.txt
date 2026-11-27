@@ -1,2 +1,2 @@
 The HUD page shows your screen in its own shape, 21:9 included: what you place there is where you will see it while riding. Menus scroll without a grey bar.
-Rustine also knows Van Rysel's first D500 trainer and connected exercise bikes, whose power is estimated from the pedalling.
+On trial, in the trainer settings: Van Rysel's first D500 and connected exercise bikes, whose power is estimated from the pedalling.

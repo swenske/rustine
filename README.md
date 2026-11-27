@@ -35,8 +35,8 @@ Cog, for one), shifted with the Zwift Ride.
 | Zwift Ride controllers (V1) | 1.2.0 | buttons and paddles decoded |
 | Wahoo KICKR CORE (Zwift One, Zwift Cog) | 1.5.36 | power, cadence and speed read; grade and 24 virtual gears through Zwift's protocol |
 | Any FTMS trainer | – | power, cadence and speed read; grade through FTMS simulation |
-| FTMS exercise bike without grade nor power (Domyos EB140 B) | – | cadence read, power estimated from it; grade made a resistance level (untried) |
-| FE-C over Bluetooth, without FTMS (Van Rysel D500 of 2023, older Tacx) | – | power, cadence and speed read; grade and ERG through FE-C (untried) |
+| FTMS exercise bike without grade nor power (Domyos EB140 B) | – | on trial (Settings › Trainer): cadence read, power estimated from it; grade made a resistance level |
+| FE-C over Bluetooth, without FTMS (Van Rysel D500 of 2023, older Tacx) | – | on trial (Settings › Trainer): power, cadence and speed read; grade and ERG through FE-C; else read as a power meter |
 | BLE power meter, BLE heart rate strap | – | standard profiles, decoded |
 
 > **Do not update your Zwift Ride controllers past firmware 1.2.0** (nor use a

@@ -158,6 +158,9 @@ pub struct Devices {
     /// The resistance level written to a machine driven by levels, as a
     /// share of its range.
     resistance: Option<f32>,
+    /// The devices on trial (`config::Trainer::trials`), as the feed was
+    /// started: off, no power is estimated.
+    trials: bool,
     ride: HashMap<String, RideState>,
     /// How the trainer is driven; none while it is only read.
     pub control: Option<Protocol>,
@@ -196,7 +199,8 @@ impl Devices {
     /// cadence has come for [`ESTIMATE_AFTER_S`] without any power said
     /// since it connected (an exercise bike that measures none).
     pub fn estimating(&self, now: f64) -> bool {
-        self.trainer.is_some()
+        self.trials
+            && self.trainer.is_some()
             && !self.power_said
             && self.cadence_rpm(now).is_some()
             && self
@@ -312,14 +316,20 @@ impl Devices {
     }
 
     /// Starts looking for the devices, unless the game was told not to
-    /// (`--no-bluetooth`).
-    pub fn start(&mut self, bluetooth: bool, adapter: usize) {
+    /// (`--no-bluetooth`); those on trial too where the settings say
+    /// (`trials`).
+    pub fn start(&mut self, bluetooth: bool, adapter: usize, trials: bool) {
         if !bluetooth {
             self.status = t("devices.bluetooth_off").to_string();
             return;
         }
         self.status = t("devices.bluetooth_starting").to_string();
-        self.feed = Some(Mutex::new(Feed::start(adapter)));
+        self.trials = trials;
+        if trials {
+            info!("bluetooth: the devices on trial too");
+        }
+        let options = rustine_hub::feed::Options { raw: false, trials };
+        self.feed = Some(Mutex::new(Feed::start_with(adapter, options)));
     }
 
     /// The game ends: the trainer is handed back and every device let go
@@ -616,7 +626,10 @@ mod tests {
             kind: DeviceKind::FtmsTrainer,
             name: "Domyos-Bike-0042".to_string(),
         };
-        let mut devices = Devices::default();
+        let mut devices = Devices {
+            trials: true,
+            ..Devices::default()
+        };
         devices.take(
             Event::Connected {
                 device: bike.clone(),
@@ -640,9 +653,24 @@ mod tests {
         assert_eq!(devices.power_w(8.0), Some(0.0));
         // Nothing said for long: gone, as any reading.
         assert_eq!(devices.power_w(20.0), None);
+        // Off trial, never: as before.
+        let mut before = Devices::default();
+        before.take(
+            Event::Connected {
+                device: bike.clone(),
+            },
+            0.0,
+        );
+        before.take(trainer_data(None, 80.0), 1.0);
+        before.take(trainer_data(None, 80.0), 7.0);
+        assert!(!before.estimating(7.0));
+        assert_eq!(before.power_w(7.0), None);
         // A trainer that says a power is never estimated, whatever its
         // first notifications said.
-        let mut kickr = Devices::default();
+        let mut kickr = Devices {
+            trials: true,
+            ..Devices::default()
+        };
         kickr.take(Event::Connected { device: bike }, 0.0);
         kickr.take(trainer_data(Some(0), 60.0), 0.5);
         kickr.take(trainer_data(Some(180), 85.0), 1.0);

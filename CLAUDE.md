@@ -46,7 +46,12 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   most, where the machine says it took it back), or FE-C over Bluetooth where there
   is no FTMS (`DeviceKind::FecTrainer`, `Protocol::Fec`: Van Rysel's
   first D500, older Tacx; what it can do asked once it is driven, a flat
-  road when it is handed back); `erg.rs`'s `Guard` keeps a power held from stalling the
+  road when it is handed back). FE-C, levels and the estimated power are
+  on trial until tried on a bike (`feed::Options::trials`, the settings'
+  `config::Trainer::trials`, unticked at first, from the next start;
+  `rustine-hub trainer` has them): unticked, the game does exactly what
+  it did before them (an FE-C trainer read as a power meter, nothing
+  more read nor written); `erg.rs`'s `Guard` keeps a power held from stalling the
   legs (asked from 50 rpm, let go under 45 for 2 s until 65, a big rise
   over 3 s, or, `at_once`, only from the road); `rustine-hub trainer`
   goes through the same feed. A device
@@ -1331,8 +1336,9 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   the difficulty, flat outside a ride, and the virtual gear, which
   `devices.rs` counts from the Ride's shifters; the gear is shown where the
   trainer has them (Zwift's protocol). The game's speed comes from the
-  power as ever, never from the trainer's. A trainer that measures no
-  power (an exercise bike: its cadence has come for five seconds and no
+  power as ever, never from the trainer's. On trial
+  (`config::Trainer::trials`), a trainer that measures no power (an
+  exercise bike: its cadence has come for five seconds and no
   power since it connected) has one estimated from its cadence and the
   share of its levels written (`devices::estimated_power_w`, the middle
   where none was), the HUD saying so; its rides are `Source::Estimated`

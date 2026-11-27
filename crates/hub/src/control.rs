@@ -359,6 +359,9 @@ pub(crate) struct Driver {
     pub events: std::sync::mpsc::Sender<Event>,
     /// Every write is reported as an [`Event::Raw`].
     pub raw: bool,
+    /// Machines driven by levels, on trial (`feed::Options::trials`): off,
+    /// an FTMS trainer is driven with its road only, as before.
+    pub trials: bool,
 }
 
 /// Why driving stopped.
@@ -573,12 +576,15 @@ impl Driver {
             Some(r) if r.succeeded() => {
                 // Some trainers do not need it, or do not know it.
                 self.ftms(ftms::control::start()).await;
-                let features = self
-                    .read(ftms::FEATURE)
-                    .await
-                    .and_then(|v| ftms::Features::parse(&v));
-                // A machine that says it takes levels and no road.
-                if features.is_some_and(|f| f.resistance_target() && !f.simulation()) {
+                // A machine that says it takes levels and no road (on
+                // trial only: else nothing more is read).
+                if self.trials
+                    && self
+                        .read(ftms::FEATURE)
+                        .await
+                        .and_then(|v| ftms::Features::parse(&v))
+                        .is_some_and(|f| f.resistance_target() && !f.simulation())
+                {
                     return Some(Protocol::Levels);
                 }
                 Some(Protocol::Ftms)
@@ -667,6 +673,7 @@ impl Driver {
                 } else if op == ftms::control::SET_INDOOR_BIKE_SIMULATION
                     && r.result == ftms::control::NOT_SUPPORTED
                     && protocol == Protocol::Ftms
+                    && self.trials
                 {
                     // It takes no road: by levels from now on.
                     self.status("takes no road: driven by resistance levels".to_string());
@@ -675,6 +682,7 @@ impl Driver {
                     self.control(Some(protocol));
                     break;
                 } else if r.result == ftms::control::CONTROL_NOT_PERMITTED
+                    && protocol == Protocol::Levels
                     && asked_again.is_none_or(|at| at.elapsed() >= RETAKE)
                 {
                     // Taken back: asked again, and all of it goes again.

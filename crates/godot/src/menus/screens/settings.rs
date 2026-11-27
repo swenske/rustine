@@ -738,6 +738,15 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 Change::HeartMonitor,
             ));
             muted(b, t("trainer.equipment_hint"));
+            // What is not yet tried on a bike, for who has it to try.
+            b.add_child(&tick(
+                t("trainer.trials"),
+                trainer.trials,
+                true,
+                actions,
+                Change::Trials,
+            ));
+            muted(b, t("trainer.trials_hint"));
             title(b, t("trainer.state"));
             b.add_child(&text(
                 &trainer_state(context.devices, trainer.resistance, context.demo),

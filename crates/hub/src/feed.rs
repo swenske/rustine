@@ -99,6 +99,12 @@ pub struct Options {
     /// Also report every notification and every write
     /// ([`Event::Raw`]), for a capture.
     pub raw: bool,
+    /// The devices on trial, not yet tried on a bike: FE-C trainers over
+    /// Bluetooth (read and driven; else seen as power meters, as before),
+    /// and machines driven by resistance levels
+    /// ([`crate::control::Protocol::Levels`]). Off, the feed does exactly
+    /// what it did before them.
+    pub trials: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -327,6 +333,7 @@ async fn run(
             Ok(found) => {
                 for f in found {
                     let Some(kind) = f.kind else { continue };
+                    let kind = seen_as(kind, options);
                     if connected.contains_key(&f.address()) {
                         continue;
                     }
@@ -417,6 +424,15 @@ async fn run(
     disconnect_all(&connected).await;
 }
 
+/// What a device is taken for: off trial, an FE-C trainer is the power
+/// meter it was before them.
+fn seen_as(kind: DeviceKind, options: Options) -> DeviceKind {
+    match kind {
+        DeviceKind::FecTrainer if !options.trials => DeviceKind::CyclingPower,
+        kind => kind,
+    }
+}
+
 /// What a connected device is tied to.
 #[derive(Clone, Copy)]
 struct Link<'a> {
@@ -459,26 +475,26 @@ async fn attach(
 
     let wanted: &[uuid::Uuid] = match device.kind {
         // Both: FTMS for power and speed, the power service for its crank
-        // data, which gives a cadence that reacts at the first strokes
-        // (else the speed and cadence service's). And where the trainer
-        // answers whoever drives it: they say nothing until somebody
-        // does.
+        // data, which gives a cadence that reacts at the first strokes.
+        // And where the trainer answers whoever drives it: they say
+        // nothing until somebody does.
         DeviceKind::FtmsTrainer => &[
             ftms::INDOOR_BIKE_DATA,
             sensors::CYCLING_POWER_MEASUREMENT,
-            sensors::CSC_MEASUREMENT,
             ftms::CONTROL_POINT,
             zwift::SYNC_TX_CHARACTERISTIC,
             zwift::ASYNC_CHARACTERISTIC,
         ],
         // FE-C's pages: the speed, the cadence and the power, and what
-        // the trainer can do when it is asked.
+        // the trainer can do when it is asked; the speed and cadence
+        // service's crank, where the power service has none (the first
+        // D500's).
         DeviceKind::FecTrainer => &[
             fec::FROM_TRAINER,
             sensors::CYCLING_POWER_MEASUREMENT,
             sensors::CSC_MEASUREMENT,
         ],
-        DeviceKind::CyclingPower => &[sensors::CYCLING_POWER_MEASUREMENT, sensors::CSC_MEASUREMENT],
+        DeviceKind::CyclingPower => &[sensors::CYCLING_POWER_MEASUREMENT],
         DeviceKind::HeartRate => &[sensors::HEART_RATE_MEASUREMENT],
         DeviceKind::ZwiftController(_) => {
             &[zwift::ASYNC_CHARACTERISTIC, zwift::SYNC_TX_CHARACTERISTIC]
@@ -494,9 +510,19 @@ async fn attach(
             && c.properties
                 .intersects(CharPropFlags::NOTIFY | CharPropFlags::INDICATE)
     }) {
-        p.subscribe(c)
-            .await
-            .with_context(|| format!("subscribe to {}", c.uuid))?;
+        let subscribed = p.subscribe(c).await;
+        // A cadence of its own is a nicety: no reason to let it go.
+        if c.uuid == sensors::CSC_MEASUREMENT
+            && let Err(e) = &subscribed
+        {
+            let _ = tx.send(Event::Status(format!(
+                "Bluetooth: {}: subscribe to {}: {e}",
+                device.name,
+                named(&c.uuid)
+            )));
+            continue;
+        }
+        subscribed.with_context(|| format!("subscribe to {}", c.uuid))?;
         read.push(named(&c.uuid));
     }
     // What is read of it, for the log; a heart rate monitor that has no
@@ -543,6 +569,7 @@ async fn attach(
         answers,
         events: tx.clone(),
         raw: options.raw,
+        trials: options.trials,
     });
 
     let tx = tx.clone();
@@ -767,6 +794,27 @@ mod tests {
         // Anything else, whole.
         let garmin = uuid::Uuid::from_u128(0x6a4e2401_667b_11e3_949a_0800200c9a66);
         assert_eq!(named(&garmin), garmin.to_string());
+    }
+
+    #[test]
+    fn off_trial_an_fe_c_trainer_is_the_power_meter_it_was() {
+        let off = Options::default();
+        let on = Options {
+            trials: true,
+            ..off
+        };
+        assert_eq!(
+            seen_as(DeviceKind::FecTrainer, off),
+            DeviceKind::CyclingPower
+        );
+        assert_eq!(seen_as(DeviceKind::FecTrainer, on), DeviceKind::FecTrainer);
+        for kind in [
+            DeviceKind::FtmsTrainer,
+            DeviceKind::CyclingPower,
+            DeviceKind::HeartRate,
+        ] {
+            assert_eq!(seen_as(kind, off), kind);
+        }
     }
 
     #[test]

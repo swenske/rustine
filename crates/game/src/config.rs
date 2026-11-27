@@ -280,6 +280,12 @@ pub struct Trainer {
     /// is there is used all the same.
     pub controllers: bool,
     pub heart: bool,
+    /// The devices on trial, not yet tried on a bike (FE-C trainers over
+    /// Bluetooth, exercise bikes driven by resistance levels, a power
+    /// estimated where a trainer measures none): unticked at first, and
+    /// the game then does exactly what it did before them. Followed from
+    /// the next start (`rustine_hub::feed::Options::trials`).
+    pub trials: bool,
 }
 
 impl Default for Trainer {
@@ -290,6 +296,7 @@ impl Default for Trainer {
             brakes: true,
             controllers: true,
             heart: true,
+            trials: false,
         }
     }
 }

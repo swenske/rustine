@@ -242,6 +242,8 @@ pub enum Change {
     /// monitor.
     Controllers(bool),
     HeartMonitor(bool),
+    /// The devices on trial, from the next start.
+    Trials(bool),
     /// The sound on or off, and how loud: everything, the bike, the world
     /// (percent).
     SoundOn(bool),
@@ -369,6 +371,7 @@ impl Change {
             Self::Brakes(on) => config.trainer.brakes = on,
             Self::Controllers(on) => config.trainer.controllers = on,
             Self::HeartMonitor(on) => config.trainer.heart = on,
+            Self::Trials(on) => config.trainer.trials = on,
             Self::SoundOn(on) => config.sound.on = on,
             Self::Volume(pct) => config.sound.volume_pct = pct.min(100),
             Self::BikeVolume(pct) => config.sound.bike_pct = pct.min(100),
@@ -397,6 +400,7 @@ impl Change {
                 | Self::Brakes(_)
                 | Self::Controllers(_)
                 | Self::HeartMonitor(_)
+                | Self::Trials(_)
                 | Self::SoundOn(_)
                 | Self::Volume(_)
                 | Self::BikeVolume(_)

@@ -101,7 +101,14 @@ pub async fn run(options: Options) -> Result<()> {
         json!({ "unix_ms": unix_ms, "tool": concat!("rustine-hub ", env!("CARGO_PKG_VERSION")), "command": "trainer" }),
     )?;
 
-    let feed = Feed::start_with(options.adapter, feed::Options { raw: true });
+    // Trying devices is what it is for: those on trial too.
+    let feed = Feed::start_with(
+        options.adapter,
+        feed::Options {
+            raw: true,
+            trials: true,
+        },
+    );
     let mut wish = Wish {
         control: true,
         grade_pct: options.grade_pct,
