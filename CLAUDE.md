@@ -1857,7 +1857,10 @@ is next to the bike) lives in `CLAUDE.local.md`, which is not committed.
   also carries what is new at more length, `news`, the weekly mail's
   lines of `release-notes/mail/`, which the game lists when it offers
   the update, each with its emoji, `Offer::news_in`, in a box that
-  scrolls; a release that says none has its short notes there). A change to either goes
+  scrolls; without the mark that asks a mail reader for an emoji's
+  colour picture, U+FE0F, which the game's fonts drew as a little box
+  after some: `scripts/make-manifest.sh` leaves it out, and so does
+  `NewsLine::of`; a release that says none has its short notes there). A change to either goes
   through `make test-self-update` (Wine, two release builds), and
   `docs/release.md` stays true. `assets/icon/` holds the logo, and
   `scripts/make-icons.sh` makes the game's icons (`godot/icon.*`) and the

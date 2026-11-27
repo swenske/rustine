@@ -123,7 +123,9 @@ The server serves its `--download-dir` under `/download/`.
    French ones when its own is missing. With `NEWS_DIR=release-notes/mail`
    in the environment, the manifest also carries what is new at more
    length (`news`: a line a thing, its emoji first, the weekly mail's
-   text): a game from 0.81 on shows that list, an older one the notes.
+   text, less the mark that asks for an emoji's colour picture, U+FE0F,
+   which the game's fonts do not know): a game from 0.81 on shows that
+   list, an older one the notes.
 
 3. Copy `latest.json.minisig`, then `latest.json`, to `<download dir>/`.
    The manifest goes last: it is what announces the release.

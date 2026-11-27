@@ -16,7 +16,9 @@
 # NEWS_DIR=DIR (release-notes/mail) adds what is new at more length, a
 # line a thing with its emoji, from DIR/fr.txt, en.txt and de.txt: what a
 # game from 0.81 on shows when it offers the update (an older one reads
-# the notes).
+# the notes). Without the mark that asks a mail reader for an emoji's
+# colour picture (U+FE0F): the game's fonts have one picture of each, and
+# game 0.81.0 drew that mark as a little box after some.
 #
 # LINUX_ARCHIVE=FILE adds the Linux game (make linux-archive), served
 # from beside the installer's directory (.../download/linux). Games on
@@ -53,7 +55,7 @@ def news():
         path = os.path.join(e["NEWS_DIR"], f"{lang}.txt")
         if e["NEWS_DIR"] and os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                text = f.read().strip()
+                text = f.read().replace("\ufe0f", "").strip()
             if text:
                 said[lang] = text
     return {"news": said} if said else {}

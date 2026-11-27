@@ -164,6 +164,9 @@ impl Offer {
     }
 }
 
+/// The mark that asks for an emoji's colour picture, after it.
+const COLOUR_PICTURE: char = '\u{fe0f}';
+
 /// A thing a release brings: its emoji, when its line starts with one,
 /// and what it says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,8 +177,14 @@ pub struct NewsLine {
 
 impl NewsLine {
     /// A line of the notes: a first word without a letter nor a figure
-    /// is its emoji.
+    /// is its emoji. What asks a reader for an emoji's colour picture
+    /// (U+FE0F after it, as the mail has it) is left out: the game's
+    /// fonts draw the one picture they have, and where the font that has
+    /// an emoji knows nothing of that mark, it was drawn after it as a
+    /// little box.
     fn of(line: &str) -> Self {
+        let line = line.replace(COLOUR_PICTURE, "");
+        let line = line.as_str();
         match line.split_once(char::is_whitespace) {
             Some((first, rest))
                 if !first.chars().any(char::is_alphanumeric)
@@ -889,9 +898,16 @@ mod tests {
         );
         let lines = spoken.news_in("de");
         assert_eq!(lines.len(), 3);
-        assert_eq!(lines[0].emoji.as_deref(), Some("🗺️"));
+        // An emoji as the game's fonts draw it: without the mark that
+        // asks for its colour picture, in its words either.
+        assert_eq!(lines[0].emoji.as_deref(), Some("\u{1f5fa}"));
         assert_eq!(lines[0].words, "Un nouveau parcours.");
+        assert_eq!(lines[1].emoji.as_deref(), Some("\u{2699}"));
         assert_eq!(lines[2].emoji.as_deref(), Some("🔧"));
+        assert_eq!(
+            NewsLine::of("\u{2709}\u{fe0f} Ce mail : \u{1f5a5}\u{fe0f} l'image.").words,
+            "Ce mail : \u{1f5a5} l'image."
+        );
         // A line that starts with a word, or a figure, has no emoji.
         assert_eq!(NewsLine::of("3 parcours de plus.").emoji, None);
         assert_eq!(NewsLine::of("— Rien d'autre.").emoji.as_deref(), Some("—"));
