@@ -56,6 +56,18 @@ pub async fn site(
     let lang = named
         .or_else(|| asked_language(&headers))
         .unwrap_or_else(i18n::fallback);
+    // What search engines may list, for a site that knows its address.
+    if named.is_none()
+        && path == SITEMAP_PATH
+        && let Some(site) = state.settings().public_url.as_deref()
+    {
+        let pages = public_pages(&state).await;
+        return file(
+            StatusCode::OK,
+            "sitemap.xml",
+            sitemap(site, &pages).into_bytes(),
+        );
+    }
     if let Some(lang) = texts_file(path) {
         return file(
             StatusCode::OK,
@@ -94,6 +106,11 @@ pub async fn site(
     if let Some(name) = name
         && let Some(body) = read(view.web_dir.as_deref(), &name, lang).await
     {
+        let body = if name == "robots.txt" {
+            robots(body, view.site.as_deref())
+        } else {
+            body
+        };
         return view.answer(StatusCode::OK, &name, body).await;
     }
     let body = read(view.web_dir.as_deref(), NOT_FOUND_PAGE, lang)
@@ -360,6 +377,99 @@ fn measured(lang: Lang, value: f64, unit: f64, what: &str) -> String {
     }
 }
 
+/// Where the sitemap is served.
+const SITEMAP_PATH: &str = "/sitemap.xml";
+
+/// The pages search engines may list, as this server serves them: every
+/// built-in page but those that say `noindex` (the account's, the
+/// administrators', those a mail's link opens), the missing page's, and
+/// the directory's where this server keeps none. The home page first.
+async fn public_pages(state: &AppState) -> Vec<String> {
+    let settings = state.settings();
+    let mut pages = Vec::new();
+    for file in SITE.files() {
+        let Some(name) = file.path().to_str() else {
+            continue;
+        };
+        let Some(stem) = name.strip_suffix(".html") else {
+            continue;
+        };
+        if stem.starts_with('_')
+            || name == NOT_FOUND_PAGE
+            || (stem == "annuaire" && !settings.directory)
+        {
+            continue;
+        }
+        let body = read(settings.web_dir.as_deref(), name, i18n::fallback()).await;
+        let listed = body.is_some_and(|body| {
+            let page = String::from_utf8_lossy(&body);
+            !(page.contains("name=\"robots\"") && page.contains("noindex"))
+        });
+        if listed {
+            pages.push(if stem == "index" {
+                "/".to_string()
+            } else {
+                format!("/{stem}")
+            });
+        }
+    }
+    pages.sort();
+    pages
+}
+
+/// The sitemap of a site at `site`: each page at its address for
+/// everybody and in each language, every one of them with all the others
+/// as its alternates, as each page says them itself (`{{alternates}}`).
+fn sitemap(site: &str, pages: &[String]) -> String {
+    let site = site
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
+    let mut xml = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" \
+         xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
+    );
+    for page in pages {
+        let addresses: Vec<(&str, String)> =
+            std::iter::once(("x-default", format!("{site}{page}")))
+                .chain(
+                    Lang::ALL
+                        .iter()
+                        .map(|lang| (lang.code(), format!("{site}/{}{page}", lang.code()))),
+                )
+                .collect();
+        for (_, address) in &addresses {
+            xml.push_str(&format!("  <url>\n    <loc>{address}</loc>\n"));
+            for (lang, other) in &addresses {
+                xml.push_str(&format!(
+                    "    <xhtml:link rel=\"alternate\" hreflang=\"{lang}\" href=\"{other}\"/>\n"
+                ));
+            }
+            xml.push_str("  </url>\n");
+        }
+    }
+    xml.push_str("</urlset>\n");
+    xml
+}
+
+/// `robots.txt` with where the sitemap is, for a site that knows its
+/// address (and whose own file does not say already).
+fn robots(body: Vec<u8>, site: Option<&str>) -> Vec<u8> {
+    let Some(site) = site else {
+        return body;
+    };
+    let mut text = String::from_utf8_lossy(&body).into_owned();
+    if text.to_ascii_lowercase().contains("sitemap:") {
+        return body;
+    }
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("\nSitemap: {site}{SITEMAP_PATH}\n"));
+    text.into_bytes()
+}
+
 fn file(status: StatusCode, name: &str, body: Vec<u8>) -> Response {
     // Pages change with each release; the rest may be kept a few minutes.
     let cache = if name.ends_with(".html") {
@@ -387,6 +497,7 @@ fn content_type(file: &str) -> &'static str {
         // Compiled as it streams in only when said so.
         "wasm" => "application/wasm",
         "txt" => "text/plain; charset=utf-8",
+        "xml" => "application/xml; charset=utf-8",
         "svg" => "image/svg+xml",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -755,6 +866,128 @@ mod tests {
         assert_eq!(server.get("/mentions-legales").await.body, b"<p>Legal</p>");
         assert_eq!(server.get("/").await.body, b"<p>Ours</p>");
         assert_eq!(server.get("/theme.css").await.status, StatusCode::OK);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const ADDRESS: &str = "https://rustine.example.org";
+
+    fn text(answer: crate::testutil::Answer) -> String {
+        String::from_utf8(answer.body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn search_engines_are_told_of_the_public_pages_only() {
+        let server = TestServer::with(Settings {
+            public_url: Some(ADDRESS.into()),
+            ..Settings::default()
+        });
+        let map = server.get("/sitemap.xml").await;
+        assert_eq!(map.status, StatusCode::OK);
+        assert_eq!(map.header("content-type"), "application/xml; charset=utf-8");
+        let map = text(map);
+        assert!(map.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset "));
+        // Each public page, for everybody and in each language, with all of
+        // them as its alternates.
+        let addresses: Vec<&str> = map
+            .split("<loc>")
+            .skip(1)
+            .filter_map(|rest| rest.split("</loc>").next())
+            .collect();
+        for page in ["/", "/telecharger", "/inscription", "/confidentialite"] {
+            for start in ["", "/fr", "/en", "/de"] {
+                let address = format!("{ADDRESS}{start}{page}");
+                assert!(addresses.contains(&address.as_str()), "{address}");
+            }
+        }
+        assert_eq!(addresses.len(), 4 * 4, "{addresses:?}");
+        assert_eq!(
+            map.matches(&format!(
+                "<xhtml:link rel=\"alternate\" hreflang=\"de\" href=\"{ADDRESS}/de/telecharger\"/>"
+            ))
+            .count(),
+            4
+        );
+        assert_eq!(
+            map.matches(&format!(
+                "<xhtml:link rel=\"alternate\" hreflang=\"x-default\" href=\"{ADDRESS}/\"/>"
+            ))
+            .count(),
+            4
+        );
+        // Every address of it is a page that answers and may be listed; the
+        // account's, the administrators' and the pages a mail opens are not
+        // in it, nor the API.
+        for address in &addresses {
+            let page = server.get(address.strip_prefix(ADDRESS).unwrap()).await;
+            assert_eq!(page.status, StatusCode::OK, "{address}");
+            assert!(!text(page).contains("noindex"), "{address}");
+        }
+        for private in [
+            "compte", "admin", "reset", "verify", "valider", "securite", "strava", "404", "api",
+            "annuaire", "mentions", "_nav", "sitemap",
+        ] {
+            assert!(
+                !addresses.iter().any(|address| address.contains(private)),
+                "{private}"
+            );
+        }
+        // Only at its one address.
+        assert_eq!(
+            server.get("/de/sitemap.xml").await.status,
+            StatusCode::NOT_FOUND
+        );
+
+        // `robots.txt` says where it is.
+        let robots = server.get("/robots.txt").await;
+        assert_eq!(robots.header("content-type"), "text/plain; charset=utf-8");
+        let robots = text(robots);
+        assert!(robots.starts_with("User-agent: *\nDisallow: /api/\n"));
+        assert!(robots.ends_with(&format!("\nSitemap: {ADDRESS}/sitemap.xml\n")));
+
+        // A server that keeps a directory lists its page too.
+        let listing = TestServer::with(Settings {
+            public_url: Some(ADDRESS.into()),
+            directory: true,
+            ..Settings::default()
+        });
+        let map = text(listing.get("/sitemap.xml").await);
+        assert!(map.contains(&format!("<loc>{ADDRESS}/en/annuaire</loc>")));
+
+        // One that does not know its own address has no sitemap to give.
+        let nowhere = TestServer::new();
+        assert_eq!(
+            nowhere.get("/sitemap.xml").await.status,
+            StatusCode::NOT_FOUND
+        );
+        let robots = text(nowhere.get("/robots.txt").await);
+        assert_eq!(robots, "User-agent: *\nDisallow: /api/\n");
+    }
+
+    #[tokio::test]
+    async fn a_site_s_own_robots_file_keeps_what_it_says() {
+        let dir = temp_dir("robots");
+        std::fs::write(
+            dir.join("robots.txt"),
+            "User-agent: *\nDisallow: /\nSitemap: https://elsewhere.example.net/map.xml\n",
+        )
+        .unwrap();
+        let server = TestServer::with(Settings {
+            public_url: Some(ADDRESS.into()),
+            web_dir: Some(dir.clone()),
+            ..Settings::default()
+        });
+        let robots = text(server.get("/robots.txt").await);
+        assert!(robots.ends_with("Sitemap: https://elsewhere.example.net/map.xml\n"));
+        assert_eq!(robots.matches("Sitemap:").count(), 1);
+        // A page the site made its own and hid from search engines is left
+        // out of the sitemap.
+        std::fs::write(
+            dir.join("telecharger.html"),
+            "<meta name=\"robots\" content=\"noindex\"><p>Plus tard.</p>",
+        )
+        .unwrap();
+        let map = text(server.get("/sitemap.xml").await);
+        assert!(!map.contains("telecharger") && map.contains("/inscription</loc>"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
