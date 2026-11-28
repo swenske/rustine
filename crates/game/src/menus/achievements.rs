@@ -64,6 +64,11 @@ impl Menus {
             Ok(mine) => {
                 self.achievements.mine = Some(mine);
                 self.achievements.failed = false;
+                // Asked for once the ride just over reached the server:
+                // what it achieved is known.
+                if let Some(recap) = self.recap.as_mut().filter(|recap| recap.sent) {
+                    recap.heard = true;
+                }
             }
             Err(e) => {
                 tracing::warn!("achievements: {}", e.message());

@@ -2801,8 +2801,10 @@ impl RustineGame {
         {
             self.menus.test_done(outcome);
         }
-        // A session ridden: what it came to, on its summary.
+        // A session ridden: what it came to, on its summary, once the
+        // ride is kept.
         self.skips_asked = 0;
+        let mut session_done = None;
         if let Some(workout) = self.workout.take()
             && workout.ridden()
         {
@@ -2811,7 +2813,7 @@ impl RustineGame {
             if let Some(outcome) = workout.ramp_outcome().filter(|_| kept) {
                 self.menus.test_done(outcome);
             }
-            self.menus.session_done(workout.done(), kept);
+            session_done = Some((workout.done(), kept));
         }
         // The laps ridden, which the ride's title says.
         let laps = self
@@ -2826,12 +2828,21 @@ impl RustineGame {
         self.inspect_asks.clear();
         self.route_ready = false;
         self.route_failed = false;
-        self.recorder.finish(
+        let sent = self.recorder.finish(
             laps,
             self.config.server.as_deref(),
             self.config.token.as_deref(),
             self.config.username.as_deref(),
         );
+        if let Some((done, kept)) = session_done {
+            self.menus.session_done(done, kept);
+        }
+        // What the ride came to: its mean, highest and lowest, its curves,
+        // what it achieved.
+        if let Some(ride) = &sent {
+            self.menus
+                .ride_done(rustine_game::menus::recap::Recap::of(ride));
+        }
         self.presence.leave();
         self.company = None;
         if let Some(mut painted) = self.painted.take() {

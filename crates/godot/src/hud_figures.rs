@@ -19,7 +19,7 @@ use rustine_game::tr;
 use rustine_game::zones::Zone;
 
 use crate::hud_kit::{
-    Chip, PANEL_ALPHA, Slot, arc, caption, centred, clock, column, empty, label, line, panel,
+    Chip, Mean, PANEL_ALPHA, Slot, arc, caption, centred, clock, column, empty, label, line, panel,
     quiet, redraw, row, rule, spring, swatch, tint,
 };
 use crate::menus::ui::{ACCENT, POWER_ZONES, SOFT, TEXT, rgb, rgba, seen, zone_colour};
@@ -173,7 +173,8 @@ impl FiguresView {
                 let mut inside = centred(column(8));
                 let mut top = centred(row(30));
                 let mut slot = |kind: Kind, top: &mut Gd<godot::classes::HBoxContainer>| {
-                    let slot = Slot::new(52, 15, true);
+                    // Under the value, its mean: as the power's.
+                    let slot = Slot::with_mean(52, 15, true, mean_of(kind, Mean::Under));
                     top.add_child(&slot.root);
                     self.slots.push((kind, slot));
                 };
@@ -245,7 +246,7 @@ impl FiguresView {
                 grid.add_theme_constant_override("v_separation", 12);
                 let mut grid = quiet(grid);
                 for kind in kinds {
-                    let mut slot = Slot::new(32, 13, false);
+                    let mut slot = Slot::with_mean(32, 13, false, mean_of(*kind, Mean::Beside));
                     slot.root.set_custom_minimum_size(Vector2::new(150.0, 54.0));
                     grid.add_child(&slot.root);
                     self.slots.push((*kind, slot));
@@ -287,7 +288,7 @@ impl FiguresView {
                 let mut grid = quiet(grid);
                 grid.set_h_size_flags(SizeFlags::EXPAND_FILL);
                 for kind in kinds {
-                    let mut slot = Slot::new(36, 13, false);
+                    let mut slot = Slot::with_mean(36, 13, false, mean_of(*kind, Mean::Beside));
                     slot.root.set_custom_minimum_size(Vector2::new(180.0, 54.0));
                     grid.add_child(&slot.root);
                     self.slots.push((*kind, slot));
@@ -342,6 +343,16 @@ impl FiguresView {
             let watts: f32 = band.power.value.parse().unwrap_or(0.0);
             dial.show(watts / ftp);
         }
+    }
+}
+
+/// Where a figure of `kind` says its mean: `at`, for those that have one
+/// (the legs, the heart, the speed), as the power has its own.
+fn mean_of(kind: Kind, at: Mean) -> Mean {
+    if matches!(kind, Kind::Cadence | Kind::Heart | Kind::Speed) {
+        at
+    } else {
+        Mean::No
     }
 }
 

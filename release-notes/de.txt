@@ -1,1 +1,2 @@
-Ein Kästchen „Virtuelle Gänge“ wählt zwischen den Gängen von Zwift und denen deines Rads; der Anmeldebildschirm hat seine Schaltfläche „Beenden“, und das Training führt direkt zu „Deine Form“, wenn deine FTP nicht bekannt ist.
+Am Ende einer Fahrt oder eines Trainings eine Zusammenfassung: Durchschnitte, Höchst- und Tiefstwerte, Kurven, freigeschaltete Erfolge. Das HUD zeigt auch deinen Durchschnittspuls, deine Trittfrequenz und dein Tempo im Schnitt.
+Behoben: die Schaltfläche „Beenden“, die unter Einstellungen › HUD verschwand.

@@ -1,1 +1,2 @@
-A “Virtual gears” box chooses between Zwift's gears and your bike's; the login screen has its “Quit” button, and training leads straight to “Your fitness” when your FTP is not known.
+At the end of a ride or a session, a summary: averages, highs and lows, curves, achievements unlocked. The HUD also shows your average heart rate, cadence and speed.
+Fixed: the “Quit” button vanishing in Settings › HUD.

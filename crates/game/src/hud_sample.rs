@@ -95,6 +95,7 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
         value: value.to_string(),
         unit: unit.to_string(),
         zone,
+        mean: None,
     };
     hud.band.east = vec![
         figure(t("hud.speed"), &number(17.2, 1), "km/h", None),
@@ -195,9 +196,19 @@ pub fn sample(layout: &Layout) -> (Hud, More) {
     let mut figures = Vec::new();
     for kind in layout.figures_shown() {
         let shown = match kind {
-            Kind::Cadence => hud.band.west.first().cloned(),
-            Kind::Heart => hud.band.west.get(1).cloned(),
-            Kind::Speed => hud.band.east.first().cloned(),
+            // With their means, as a ride shows them.
+            Kind::Cadence => hud.band.west.first().cloned().map(|f| Figure {
+                mean: Some(tr!("hud.mean_value", value = "86")),
+                ..f
+            }),
+            Kind::Heart => hud.band.west.get(1).cloned().map(|f| Figure {
+                mean: Some(tr!("hud.mean_value", value = "146")),
+                ..f
+            }),
+            Kind::Speed => hud.band.east.first().cloned().map(|f| Figure {
+                mean: Some(tr!("hud.mean_value", value = number(16.4, 1))),
+                ..f
+            }),
             Kind::Grade => hud.band.east.get(1).cloned(),
             Kind::Distance => hud.band.line.first().cloned(),
             Kind::Time => hud.band.line.get(1).cloned(),

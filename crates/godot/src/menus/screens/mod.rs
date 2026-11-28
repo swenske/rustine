@@ -17,6 +17,7 @@ mod locker;
 pub mod map;
 mod people;
 mod profile;
+mod recap;
 mod rider_profile;
 mod rides;
 mod routes;
@@ -345,6 +346,14 @@ impl Context<'_> {
         if m.screen == Screen::Menu {
             s += &format!("|{:?}", m.stats);
         }
+        // What a ride over achieved, once the server says.
+        if matches!(m.screen, Screen::RideDone | Screen::SessionDone) {
+            s += &format!(
+                "|{:?}|{:?}",
+                m.recap.as_ref().map(|r| (r.started_at, r.heard)),
+                m.achievements.mine.as_ref().map(|mine| mine.got.len()),
+            );
+        }
         if matches!(m.screen, Screen::Training | Screen::SessionDone) {
             let p = &m.training;
             s += &format!("|{}|{}", self.erg_offered, p.erg(self.erg_offered));
@@ -431,7 +440,7 @@ impl Context<'_> {
     fn in_shell(&self) -> bool {
         let m = self.menus;
         match m.screen {
-            Screen::Routes | Screen::Training | Screen::SessionDone => true,
+            Screen::Routes | Screen::Training | Screen::SessionDone | Screen::RideDone => true,
             Screen::Menu
             | Screen::Rides
             | Screen::People
@@ -820,6 +829,7 @@ pub fn page(context: &Context, actions: &Actions) -> Frame {
             Screen::Achievements => achievements::achievements(context, actions),
             Screen::Training => training::training(context, actions),
             Screen::SessionDone => training::done(context, actions),
+            Screen::RideDone => recap::page(context, actions),
             _ => settings::settings_shell(context, actions),
         };
         bar::fill(&mut shell, context, actions);

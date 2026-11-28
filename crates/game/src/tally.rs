@@ -1,7 +1,8 @@
 //! What a ride adds up to as it goes, for the HUD: the metres climbed
 //! since its start, the seconds spent in each zone of power (with an FTP
-//! known), the mean power, and the power and the heart second by second
-//! over the last minutes (the histogram's). Counted only while the ride
+//! known), the mean power, heart, cadence and speed, and the power and
+//! the heart second by second over the last minutes (the histogram's).
+//! Counted only while the ride
 //! goes on: a route looked over, the world stopped or a ride not yet
 //! started add nothing.
 
@@ -34,6 +35,13 @@ pub struct Tally {
     zone_s: [f32; 7],
     ridden_s: f64,
     joules: f64,
+    /// The heart's beats a minute times the seconds it said them, and
+    /// those seconds.
+    beats: (f64, f64),
+    /// The legs' turns a minute times the seconds they turned, and those
+    /// seconds: freewheeling is no cadence.
+    turns: (f64, f64),
+    metres: f64,
     seconds: VecDeque<Second>,
     /// The second going on: its power added up, its frames, its time.
     going: (f32, u32, f32),
@@ -67,6 +75,15 @@ impl Tally {
         }
         self.ridden_s += f64::from(dt);
         self.joules += f64::from(session.power_w.max(0.0) * dt);
+        if let Some(bpm) = session.heart_rate.filter(|bpm| *bpm > 0) {
+            self.beats.0 += f64::from(bpm) * f64::from(dt);
+            self.beats.1 += f64::from(dt);
+        }
+        if session.cadence_rpm > 0.5 {
+            self.turns.0 += f64::from(session.cadence_rpm * dt);
+            self.turns.1 += f64::from(dt);
+        }
+        self.metres += f64::from(session.motion.speed_kmh() / 3.6 * dt);
         let (power, frames, time) = &mut self.going;
         *power += session.power_w.max(0.0);
         *frames += 1;
@@ -97,6 +114,28 @@ impl Tally {
     pub fn mean_w(&self) -> f32 {
         if self.ridden_s > 0.0 {
             (self.joules / self.ridden_s) as f32
+        } else {
+            0.0
+        }
+    }
+
+    /// The mean heart rate since the start, over the seconds a monitor
+    /// said one; none before.
+    pub fn mean_heart_bpm(&self) -> Option<f32> {
+        (self.beats.1 > 0.0).then(|| (self.beats.0 / self.beats.1) as f32)
+    }
+
+    /// The mean cadence since the start, over the seconds the legs
+    /// turned; none before.
+    pub fn mean_cadence_rpm(&self) -> Option<f32> {
+        (self.turns.1 > 0.0).then(|| (self.turns.0 / self.turns.1) as f32)
+    }
+
+    /// The mean speed since the start, km/h: as the power's mean, over
+    /// the whole time ridden.
+    pub fn mean_speed_kmh(&self) -> f32 {
+        if self.ridden_s > 0.0 {
+            (self.metres / self.ridden_s * 3.6) as f32
         } else {
             0.0
         }
@@ -155,6 +194,9 @@ mod tests {
             tally.zone_s()
         );
         assert!((tally.mean_w() - 240.0).abs() < 0.01, "{}", tally.mean_w());
+        assert_eq!(tally.mean_heart_bpm(), Some(150.0));
+        // The legs never turned: no cadence yet.
+        assert_eq!(tally.mean_cadence_rpm(), None);
         let seconds: Vec<&Second> = tally.last(KEPT_S).collect();
         let whole = (ridden as usize).min(KEPT_S);
         assert!(
@@ -192,5 +234,31 @@ mod tests {
         tally.step(&session, Some(&route), Zones::default(), 0.0);
         tally.forget();
         assert_eq!(tally.mean_w(), 0.0);
+        assert_eq!(tally.mean_heart_bpm(), None);
+    }
+
+    #[test]
+    fn the_means_leave_out_what_was_not_said() {
+        let mut tally = Tally::default();
+        let mut session = RideSession {
+            cadence_rpm: 90.0,
+            heart_rate: Some(140),
+            ..RideSession::default()
+        };
+        session.motion.speed_mps = 10.0;
+        for _ in 0..10 {
+            tally.step(&session, None, Zones::default(), 1.0);
+        }
+        // Freewheeling, the strap gone, stopped: ten seconds more.
+        session.cadence_rpm = 0.0;
+        session.heart_rate = None;
+        session.motion.speed_mps = 0.0;
+        for _ in 0..10 {
+            tally.step(&session, None, Zones::default(), 1.0);
+        }
+        assert_eq!(tally.mean_cadence_rpm(), Some(90.0));
+        assert_eq!(tally.mean_heart_bpm(), Some(140.0));
+        // The speed's mean counts the time stopped, as the power's does.
+        assert!((tally.mean_speed_kmh() - 18.0).abs() < 0.01);
     }
 }

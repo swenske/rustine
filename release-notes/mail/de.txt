@@ -1,3 +1,5 @@
-⚙️ „Virtuelle Gänge“ in den Rollentrainer-Einstellungen: die 24 Gänge des Zwift-Protokolls oder die deines Rads (anfangs so, ohne Zwift-Controller).
-🎮 Der Anmeldebildschirm hat seine Schaltfläche „Beenden“.
-🎯 Wenn deine FTP nicht bekannt ist, führt das Training direkt zu „Deine Form“.
+📊 Am Ende einer Fahrt eine Zusammenfassung: Durchschnitte, Höchst- und Tiefstwerte, Kurven.
+🏅 Die Zusammenfassung zeigt die Erfolge, die die Fahrt freigeschaltet hat.
+🎯 Ein beendetes Training hat dieselbe Zusammenfassung unter seinem Ergebnis.
+🎮 Das HUD zeigt deinen Durchschnittspuls, deine Trittfrequenz und dein Tempo im Schnitt.
+🔧 Behoben: Die Schaltfläche „Beenden“ verschwand unter Einstellungen › HUD.

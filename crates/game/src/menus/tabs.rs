@@ -54,6 +54,8 @@ impl Menus {
             | Screen::People
             | Screen::Locker => Some(self.screen),
             Screen::SessionDone => Some(Screen::Training),
+            // A ride over is among the rides.
+            Screen::RideDone => Some(Screen::Rides),
             Screen::Activity => Some(self.rides.back.unwrap_or(Screen::Menu)),
             _ => None,
         }
@@ -149,6 +151,7 @@ impl Menus {
             },
             Screen::Achievements => self.switch_tab(Screen::Profile),
             Screen::SessionDone => self.switch_tab(Screen::Training),
+            Screen::RideDone => self.switch_tab(Screen::Menu),
             Screen::Training if self.with_account(demo) => self.switch_tab(Screen::Menu),
             Screen::Training => self.switch_tab(Screen::Routes),
             Screen::Routes if self.with_account(demo) => self.switch_tab(Screen::Menu),

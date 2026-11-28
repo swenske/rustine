@@ -773,17 +773,18 @@ impl Recorder {
     }
 
     /// The ride is over, `laps` ridden (`RideSession::laps_ridden`): its
-    /// journal says what it is called, is closed, and sent.
+    /// journal says what it is called, is closed, and sent. What is sent,
+    /// to say what the ride came to (`menus::recap`); none for a ride not
+    /// kept, or too short to be.
     pub fn finish(
         &mut self,
         laps: u32,
         server: Option<&str>,
         token: Option<&str>,
         username: Option<&str>,
-    ) {
-        let Some(ride) = self.ride.take() else {
-            return;
-        };
+    ) -> Option<NewActivity> {
+        let ride = self.ride.take()?;
+        let mut kept = None;
         if let Some(mut file) = ride.journal {
             // A session's ride says the session, not the laps.
             let laps = if ride.head.workout.is_some() { 0 } else { laps };
@@ -793,10 +794,17 @@ impl Recorder {
             }
             let _ = file.flush();
             let _ = file.sync_data();
+            // Read again as it is sent, before it is: once the server has
+            // it, it is gone.
+            kept = File::open(&ride.path)
+                .ok()
+                .and_then(ride_of)
+                .map(|(_, ride)| ride);
         }
         if let (Some(server), Some(token), Some(username)) = (server, token, username) {
             self.send_waiting(server, token, username);
         }
+        kept
     }
 }
 

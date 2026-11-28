@@ -1,1 +1,2 @@
-Une case « Vitesses virtuelles » choisit entre les vitesses de Zwift et celles du vélo ; l'écran de connexion a son bouton « Quitter », et l'entraînement mène tout droit à « Ta forme » quand ta FTP n'est pas connue.
+À la fin d'une sortie ou d'une séance, un récapitulatif : moyennes, maximums et minimums, courbes, hauts faits débloqués. Le HUD donne aussi tes moyennes de cardio, de cadence et de vitesse.
+Corrigé : le bouton « Quitter » qui disparaissait dans Paramètres › HUD.

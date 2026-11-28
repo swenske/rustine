@@ -702,7 +702,16 @@ impl Shell {
         } else {
             margins.add_child(&body);
         }
-        whole.add_child(&margins);
+        // In a holder that takes no notice of how wide the page wants to
+        // be: a page wider than the screen goes past its right edge, and
+        // never pushes the bar's last buttons ("Quitter") off it.
+        let mut holder = Control::new_alloc();
+        holder.set_v_size_flags(SizeFlags::EXPAND_FILL);
+        holder.set_h_size_flags(SizeFlags::EXPAND_FILL);
+        holder.set_mouse_filter(MouseFilter::IGNORE);
+        margins.set_anchors_preset(LayoutPreset::FULL_RECT);
+        holder.add_child(&margins);
+        whole.add_child(&holder);
         // The foot: on a strip of ink where the world is not blurred
         // behind it, for its words to be read on the boards.
         let mut foot = PanelContainer::new_alloc();
@@ -726,12 +735,18 @@ impl Shell {
     }
 
     /// Lays the page out in a picture `size` big: as wide as the screen,
-    /// up to a width it keeps to on a wide one.
+    /// up to a width it keeps to on a wide one; a page that wants more
+    /// (the HUD's, with its picture of the screen) takes it from the
+    /// margins, down to `SNUG`.
     pub fn place(&mut self, size: Vector2) {
+        const SNUG: f32 = 12.0;
         let (left, right) = if self.left {
             (40.0, (size.x - 40.0 - 560.0).max(40.0))
         } else {
-            let side = ((size.x - PAGE_WIDTH) / 2.0).max(40.0);
+            let wanted = self.body.get_combined_minimum_size().x;
+            let side = ((size.x - PAGE_WIDTH) / 2.0)
+                .max(40.0)
+                .min(((size.x - wanted) / 2.0).max(SNUG));
             (side, side)
         };
         for (side, margin) in [

@@ -32,7 +32,7 @@ pub const MAX_SAMPLES: usize = 12 * 3600;
 pub const MIN_SECONDS: usize = 60;
 pub const MIN_METRES: f32 = 200.0;
 /// Slower than this, a rider is not moving, cm/s.
-const MOVING_CMS: u16 = 50;
+pub const MOVING_CMS: u16 = 50;
 /// A route shorter than this has no laps that count.
 pub const MIN_LAP_M: u32 = 200;
 /// As many characters as a ride's title holds.

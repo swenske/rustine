@@ -194,11 +194,30 @@ pub struct Slot {
     name: Gd<Label>,
     value: Gd<Label>,
     unit: Gd<Label>,
+    /// Its mean since the start, for a figure that has one.
+    mean: Option<Gd<Label>>,
+}
+
+/// Where a slot says its figure's mean.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mean {
+    /// It has none.
+    No,
+    /// On a line under the value, as the power's.
+    Under,
+    /// On the name's line, at its right: where a slot has no room for
+    /// another line.
+    Beside,
 }
 
 impl Slot {
     /// `size`: the value's; `named`: its name's; centred or not.
     pub fn new(size: i32, named: i32, centre: bool) -> Self {
+        Self::with_mean(size, named, centre, Mean::No)
+    }
+
+    /// The same, saying the figure's mean where `mean` says.
+    pub fn with_mean(size: i32, named: i32, centre: bool, mean: Mean) -> Self {
         let mut root = column(-2);
         let mut name = label(named, SOFT, true);
         let mut line = row(5);
@@ -211,13 +230,39 @@ impl Slot {
             name.set_horizontal_alignment(godot::global::HorizontalAlignment::CENTER);
             line = centred(line);
         }
-        root.add_child(&name);
-        root.add_child(&line);
+        let mean = match mean {
+            Mean::No => {
+                root.add_child(&name);
+                root.add_child(&line);
+                None
+            }
+            Mean::Under => {
+                root.add_child(&name);
+                root.add_child(&line);
+                let mut under = label((size * 3 / 10).max(15), SOFT, false);
+                if centre {
+                    under.set_horizontal_alignment(godot::global::HorizontalAlignment::CENTER);
+                }
+                root.add_child(&under);
+                Some(under)
+            }
+            Mean::Beside => {
+                let mut head = row(8);
+                name.set_h_size_flags(godot::classes::control::SizeFlags::EXPAND_FILL);
+                head.add_child(&name);
+                let beside = label(named, SOFT, false);
+                head.add_child(&beside);
+                root.add_child(&head);
+                root.add_child(&line);
+                Some(beside)
+            }
+        };
         Self {
             root,
             name,
             value,
             unit,
+            mean,
         }
     }
 
@@ -227,6 +272,10 @@ impl Slot {
         tint(&mut self.value, rgb(zone_colour(figure.zone)));
         self.unit.set_text(&figure.unit);
         self.unit.set_visible(!figure.unit.is_empty());
+        if let Some(mean) = &mut self.mean {
+            mean.set_text(figure.mean.as_deref().unwrap_or(""));
+            mean.set_visible(figure.mean.is_some());
+        }
     }
 }
 

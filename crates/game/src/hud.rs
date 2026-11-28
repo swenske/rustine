@@ -37,6 +37,9 @@ pub struct Figure {
     pub value: String,
     pub unit: String,
     pub zone: Option<Zone>,
+    /// Its mean since the start, "moy. 138", where the element of the
+    /// power and the figures shows one (`More::of`).
+    pub mean: Option<String>,
 }
 
 fn figure(name: &str, value: String, unit: &str) -> Figure {
@@ -45,6 +48,7 @@ fn figure(name: &str, value: String, unit: &str) -> Figure {
         value,
         unit: unit.to_string(),
         zone: None,
+        mean: None,
     }
 }
 
@@ -661,12 +665,28 @@ impl More {
                 .find(|f| f.name == name)
                 .cloned()
         };
+        let mean = |value: String| Some(tr!("hud.mean_value", value = value));
         let mut figures = Vec::new();
         for chosen in layout.figures_shown() {
             let shown = match chosen {
-                F::Cadence => named("hud.cadence"),
-                F::Heart => named("hud.heart"),
-                F::Speed => named("hud.speed"),
+                // Beside what they say now, their means since the start,
+                // as the power's.
+                F::Cadence => named("hud.cadence").map(|f| Figure {
+                    mean: tally
+                        .mean_cadence_rpm()
+                        .and_then(|rpm| mean(format!("{rpm:.0}"))),
+                    ..f
+                }),
+                F::Heart => named("hud.heart").map(|f| Figure {
+                    mean: tally
+                        .mean_heart_bpm()
+                        .and_then(|bpm| mean(format!("{bpm:.0}"))),
+                    ..f
+                }),
+                F::Speed => named("hud.speed").map(|f| Figure {
+                    mean: mean(number(f64::from(tally.mean_speed_kmh()), 1)),
+                    ..f
+                }),
                 // On the track, its laps.
                 F::Grade => named("hud.grade").or_else(|| named("hud.laps")),
                 F::Distance => named("hud.distance"),

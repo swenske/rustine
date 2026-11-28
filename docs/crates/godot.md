@@ -31,7 +31,9 @@ colour and a panel's look it draws again each time, which on a long
 route took a fifth of a frame on an integrated card: the power and the figures, `hud_figures.rs` (A, a
 band at the top, the power large between the legs and the heart and
 the speed and the slope, the rest in a row under; B, a column; C, a
-dial in the zones' colours with an FTP mark), and the time in each
+dial in the zones' colours with an FTP mark; the legs', the heart's
+and the speed's means under their values in A, beside their names in
+B and C, `hud_kit::Mean`), and the time in each
 zone (a bar of the zones' colours, or with a line a zone); who rides
 here, `hud_riders.rs` (those ahead above the rider's own row, those
 behind under, their gaps: a list, a ruler to scale whose names keep
@@ -55,7 +57,9 @@ the menus (`menus/`, built in code from
 focus coming back to the control of the same key, `ui::FOCUS`): an
 account's pages under a bar of tabs (home, routes, rides, community,
 locker:
-`menus/tabs.rs` in `crates/game`, `screens/bar.rs`), what comes before
+`menus/tabs.rs` in `crates/game`, `screens/bar.rs`; a page wider than
+the window takes its room from the margins, and never pushes the bar's
+last buttons off the screen, `ui::Shell`), what comes before
 an account or stops it all in a panel in the middle, over the world
 blurred (`ui::backdrop`; not in the locker, where the rider turns),
 the devices in a corner changed in place (`menus/devices.rs`), and so

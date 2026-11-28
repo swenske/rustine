@@ -1,3 +1,5 @@
-⚙️ « Vitesses virtuelles », dans les réglages du home-trainer : les 24 vitesses du protocole Zwift, ou celles de ton vélo (d'emblée sans manettes Zwift).
-🎮 L'écran de connexion a son bouton « Quitter ».
-🎯 Quand ta FTP n'est pas connue, l'entraînement mène tout droit à « Ta forme ».
+📊 À la fin d'une sortie, un récapitulatif : moyennes, maximums, minimums et courbes.
+🏅 Le récapitulatif montre les hauts faits que la sortie a débloqués.
+🎯 Une séance terminée a le même récapitulatif sous son résultat.
+🎮 Le HUD donne tes moyennes de cardio, de cadence et de vitesse.
+🔧 Corrigé : le bouton « Quitter » disparaissait dans Paramètres › HUD.

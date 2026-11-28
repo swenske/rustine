@@ -18,6 +18,7 @@ pub mod people;
 pub mod privacy;
 pub mod profile;
 pub mod proposals;
+pub mod recap;
 pub mod rides;
 pub mod routes;
 pub mod sealed;
@@ -102,6 +103,9 @@ pub enum Screen {
     Training,
     /// What a session ridden came to.
     SessionDone,
+    /// What a ride kept came to (`recap.rs`): a session's is under its
+    /// summary.
+    RideDone,
     /// The rider's rides, the latest first.
     Rides,
     /// The riders of the server: who the player follows, who follows
@@ -326,6 +330,8 @@ pub struct Menus {
     pub achievements: achievements::Page,
     /// The Training tab, and what the last session came to.
     pub training: training::Training,
+    /// What the last ride kept came to (`recap.rs`).
+    pub recap: Option<recap::Recap>,
     /// What all the server's members rode, once asked for (`want_stats`).
     pub stats: Option<rustine_net::api::ServerStats>,
     stats_asked: bool,
@@ -820,8 +826,12 @@ impl Menus {
             // Nor the routes' best times, nor what all rode.
             self.boards.forget();
             self.stats_asked = false;
-            // Nor what the rider achieves.
+            // Nor what the rider achieves, and what the ride just over
+            // achieved is asked for.
             self.achievements.asked = false;
+            if let Some(recap) = &mut self.recap {
+                recap.sent = true;
+            }
             if let Some(token) = config.token.clone().filter(|_| self.user.is_some()) {
                 self.fetch_rides(token.clone());
                 // What the ride says of the rider, offered; and where
@@ -1378,7 +1388,7 @@ impl Menus {
                 self.tried_from = Some(Screen::Connect);
                 self.screen = Screen::Routes;
             }
-            "training" | "session-done" | "training-plan" => {
+            "training" | "session-done" | "training-plan" | "ride-done" => {
                 // Léa, whose FTP is known, a session picked; and one
                 // ridden, nearly as asked.
                 *found = preview_routes();
@@ -1387,7 +1397,7 @@ impl Menus {
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"training":true,"fitness":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"training":true,"fitness":true,"achievements":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();
@@ -1404,6 +1414,15 @@ impl Menus {
                     let done = crate::session::preview();
                     self.session_done(done, true);
                 }
+                // What the ride came to, and what it achieved.
+                if matches!(screen, "session-done" | "ride-done") {
+                    if screen == "ride-done" {
+                        self.screen = Screen::Menu;
+                    }
+                    let (recap, mine) = recap::preview();
+                    self.achievements.mine = Some(mine);
+                    self.ride_done(recap);
+                }
             }
             "video" | "video-screens" | "video-hdr" | "trainer" | "sound" | "hud" => {
                 // As from the foot of the first screen: no account.
@@ -1417,7 +1436,7 @@ impl Menus {
                 self.screen = Screen::Settings;
             }
             "home" | "rides" | "rides-list" | "activity" | "settings" | "settings-new"
-            | "settings-video" => {
+            | "settings-video" | "settings-hud" => {
                 if screen == "home" {
                     *found = preview_routes();
                     // Three she follows ride now: on a route she has, on
@@ -1451,8 +1470,11 @@ impl Menus {
                 // application at Strava.
                 self.rides = rides::preview();
                 self.settings = settings::preview(screen != "settings-new");
-                if screen == "settings-video" {
-                    self.settings.tab = settings::Tab::Video;
+                match screen {
+                    "settings-video" => self.settings.tab = settings::Tab::Video,
+                    // The HUD's page, wider than the others, under the bar.
+                    "settings-hud" => self.settings.tab = settings::Tab::Hud,
+                    _ => {}
                 }
                 self.user = serde_json::from_str(
                     r#"{"username":"lea","display_name":"Léa","is_admin":false}"#,

@@ -684,6 +684,11 @@ pub fn done(context: &Context, actions: &Actions) -> Shell {
         zones.add_child(&z);
     }
     b.add_child(&zones);
+    // What the ride came to, once kept: its mean, highest and lowest,
+    // its curves, what it achieved.
+    if let Some(recap) = &m.recap {
+        super::recap::section(b, context, recap, true);
+    }
     muted(
         b,
         if m.training.kept {

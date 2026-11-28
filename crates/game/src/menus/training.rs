@@ -400,6 +400,8 @@ impl Menus {
     pub fn session_done(&mut self, done: Done, kept: bool) {
         self.training.done = Some(done);
         self.training.kept = kept;
+        // What the ride came to follows, where it was kept (`recap.rs`).
+        self.recap = None;
         self.screen = Screen::SessionDone;
     }
 

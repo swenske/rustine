@@ -153,7 +153,8 @@ step changes and a higher one as the next starts (`sound.rs`'s
 (the icons' menu closed) on to the next step; once over, its summary (`Screen::SessionDone`:
 its score and stars, what was held, the power against what was asked,
 a line for each part, the time in each zone, how much of it the
-trainer held the power). No warm-up laps before it (it has its own),
+trainer held the power; under it, where the ride was kept, what it
+came to as any ride's, `menus/recap.rs`). No warm-up laps before it (it has its own),
 no company; the trainer follows the road's grade as on any road, or,
 ticked under where to ride it (at first where the trainer says it
 holds a power, `Devices::holds_power`), holds the power each step asks
@@ -229,8 +230,12 @@ without an account), the last
 minutes and the road ahead (`hud_road.rs`: the grades, the next
 kilometres, the hairpins, the climb's top, water and cafés, worked out
 once for a route), from what a ride adds up as it goes (`tally.rs`:
-the metres climbed, the seconds in each zone, the mean power, the
-power and the heart second by second over five minutes). The icons'
+the metres climbed, the seconds in each zone, the mean power, heart
+(over the seconds a strap said one), cadence (over those the legs
+turned) and speed (over the whole time, as the power's), the power and
+the heart second by second over five minutes); the cadence, the heart
+and the speed say their means beside them (`hud::Figure::mean`), as
+the power does. The icons'
 menu (`icon_menu.rs`): ▲ on the Ride's pad, or Tab, opens it in a
 ride, its look the reminder's; the cameras (`camera.rs`: behind as
 ever, close, beside, in front, a drone, turning round; over the road
@@ -396,7 +401,15 @@ line a newer game wrote that this one does not know is let go), locked
 while it is written,
 sent when the ride ends or at the next login, and deleted once the
 server has it; a journal is only ever sent to the server and the
-account it was ridden for. A route ridden whole and kept (a lap of a
+account it was ridden for. What a ride kept came to is said once it is
+over (`menus/recap.rs`, `Screen::RideDone`; a session's under its
+summary), from the ride as the journal sends it (`Recorder::finish`
+reads it back): what it adds up to, the power, the heart, the cadence
+and the speed, each its mean (as the ride's page says it), highest and
+lowest (of the seconds that say something), the ride's chart, and what
+it achieved, the server's tiers reached since it started, once the
+server has it (asked for again when the ride reached it). `--preview
+ride-done` shows it. A route ridden whole and kept (a lap of a
 loop, a road to its end) asks for its stars when the ride ends
 (`menus/boards.rs`, on a server that says `boards`), and a route's
 details show its best times (under the list) and its stars.

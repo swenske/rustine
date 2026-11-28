@@ -277,7 +277,7 @@ fn draw_chart(area: &mut Gd<godot::classes::Control>, chart: &Chart) {
 /// The ride from its first second to its last: the ground it went over,
 /// and over it the power and the heart, each to its own scale; as wide as
 /// the page, drawn again whenever its width changes.
-fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples) {
+pub(super) fn chart(body: &mut Gd<VBoxContainer>, samples: &rustine_net::activity::Samples) {
     /// A point every two pixels of the widest page: finer shows nothing
     /// more.
     const POINTS: usize = 720;

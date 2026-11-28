@@ -1,3 +1,5 @@
-⚙️ “Virtual gears”, in the trainer settings: Zwift's protocol and its 24 gears, or your bike's own (at first without Zwift controllers).
-🎮 The login screen has its “Quit” button.
-🎯 When your FTP is not known, training leads straight to “Your fitness”.
+📊 At the end of a ride, a summary: averages, highs, lows and curves.
+🏅 The summary shows the achievements the ride unlocked.
+🎯 A finished session has the same summary under its result.
+🎮 The HUD shows your average heart rate, cadence and speed.
+🔧 Fixed: the “Quit” button vanished in Settings › HUD.
