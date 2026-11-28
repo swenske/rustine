@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.85.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.84.0...v0.85.0) (2026-11-28)
+
+### Features
+
+* follow back on saying yes, [@rustine](https://gitlab.sw-servers.net/rustine) chosen beforehand, brakes with the virtual gears ([a09feb3](https://gitlab.sw-servers.net/swenske/rustine/commit/a09feb3282972646d58f6eac37eae421682025c4))
+* Van Rysel's first D500 and older Tacx work without ticking the devices on trial ([ae9070e](https://gitlab.sw-servers.net/swenske/rustine/commit/ae9070ee8b329e53a084498c9c1dbce597db1236))
+
 ## [0.84.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.83.0...v0.84.0) (2026-11-28)
 
 ### Features
