@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.84.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.83.0...v0.84.0) (2026-11-28)
+
+### Features
+
+* a recap at the end of a ride, the HUD's means of heart, cadence and speed, Quit kept in Settings › HUD ([f25e680](https://gitlab.sw-servers.net/swenske/rustine/commit/f25e680d1c964e7542a156d59cbe97be751e0af9))
+
 ## [0.83.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.82.0...v0.83.0) (2026-11-27)
 
 ### Features
