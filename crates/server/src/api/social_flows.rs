@@ -201,6 +201,80 @@ async fn a_rider_is_followed_once_they_said_yes_and_sees_who_cheered() {
 }
 
 #[tokio::test]
+async fn who_says_yes_may_follow_back_at_once() {
+    let server = open_server();
+    let (_, info) = server.call("GET", "/server", None, None).await;
+    assert!(parse::<ServerInfo>(info).follow_back);
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let his = server.keep(&tom, 1, 1_790_000_000).await;
+
+    // Tom asks; Léa says yes and follows him back: his yes is his asking.
+    server.social("PUT", "/social/following/lea", &tom).await;
+    let (status, circle) = server
+        .social("PUT", "/social/followers/tom?follow_back=true", &lea)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let circle: Circle = parse(circle);
+    assert_eq!(names(&circle.followers), ["tom"]);
+    assert_eq!(names(&circle.following), ["tom"]);
+    let feed = server.feed(&lea).await;
+    assert_eq!(feed.len(), 1);
+    assert_eq!(feed[0].id, his.id);
+    let theirs = server.circle(&tom).await;
+    assert_eq!(names(&theirs.following), ["lea"]);
+    assert_eq!(names(&theirs.followers), ["lea"]);
+    assert!(theirs.requests.is_empty());
+    // He hears she said yes; nobody asks him anything.
+    let told = server.notices(&tom).await;
+    assert_eq!(told.notices.len(), 1);
+    assert_eq!(told.notices[0].kind, NoticeKind::Accepted);
+    // Saying yes again changes nothing.
+    let (status, again) = server
+        .social("PUT", "/social/followers/tom?follow_back=true", &lea)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(parse::<Circle>(again), circle);
+
+    // Where she had asked him already, her asking is answered at once,
+    // and what he was told of it seen.
+    let max = server.player(&admin, "max").await;
+    server.social("PUT", "/social/following/max", &lea).await;
+    server.social("PUT", "/social/following/lea", &max).await;
+    server
+        .social("PUT", "/social/followers/max?follow_back=true", &lea)
+        .await;
+    let his = server.circle(&max).await;
+    assert_eq!(names(&his.followers), ["lea"]);
+    assert_eq!(names(&his.following), ["lea"]);
+    assert!(his.requests.is_empty());
+    let told = server.notices(&max).await;
+    let kind_seen = |kind| told.notices.iter().find(|n| n.kind == kind).map(|n| n.seen);
+    assert_eq!(kind_seen(NoticeKind::Asked), Some(true));
+    assert_eq!(kind_seen(NoticeKind::Accepted), Some(false));
+    assert_eq!(told.unseen, 1);
+
+    // Without it, a yes only, as games before it say it.
+    let zoe = server.player(&admin, "zoe").await;
+    server.social("PUT", "/social/following/lea", &zoe).await;
+    let (_, circle) = server.social("PUT", "/social/followers/zoe", &lea).await;
+    let circle: Circle = parse(circle);
+    assert!(names(&circle.followers).contains(&"zoe"));
+    assert!(!names(&circle.following).contains(&"zoe"));
+    // Nobody who did not ask is followed back.
+    let path = format!("/social/followers/{}?follow_back=true", admin.user.username);
+    let (status, _) = server.social("PUT", &path, &lea).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let mut hers = names(&server.circle(&lea).await.following)
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    hers.sort();
+    assert_eq!(hers, ["max", "tom"]);
+}
+
+#[tokio::test]
 async fn a_follower_is_told_who_rides_now_and_nobody_else_is() {
     let server = open_server();
     let (_, info) = server.call("GET", "/server", None, None).await;

@@ -46,6 +46,10 @@ pub struct People {
     pub notices: Option<Notices>,
     /// Of what they are told by mail.
     pub mails: Option<MailSettings>,
+    /// The box « follow back » unticked: ticked at first, so that who
+    /// the player lets follow them is followed back at once, on a server
+    /// that says `follow_back`.
+    pub follow_back_unticked: bool,
     /// What the tab marks as new while it is up: not seen when it came
     /// (the server hears at once that it is seen), until the tab is left.
     pub fresh: Vec<i64>,
@@ -68,6 +72,32 @@ impl People {
     /// How many riders wait for the player's word.
     pub fn requests(&self) -> usize {
         self.circle.as_ref().map_or(0, |c| c.requests.len())
+    }
+
+    /// Whether the player follows `username`, or asked to.
+    fn follows_or_asked(&self, username: &str) -> bool {
+        self.circle.as_ref().is_some_and(|c| {
+            c.following
+                .iter()
+                .chain(&c.asked)
+                .any(|r| r.username == username)
+        })
+    }
+
+    /// Whether the box « follow back » means something: someone asks
+    /// whom the player neither follows nor asked to.
+    pub fn may_follow_back(&self) -> bool {
+        self.circle.as_ref().is_some_and(|c| {
+            c.requests
+                .iter()
+                .any(|r| !self.follows_or_asked(&r.username))
+        })
+    }
+
+    /// Whether saying yes to `username` follows them back, the server
+    /// `offering` it: as the box says, unless they are followed already.
+    pub fn follows_back(&self, username: &str, offering: bool) -> bool {
+        offering && !self.follow_back_unticked && !self.follows_or_asked(username)
     }
 
     /// What the tab counts: what the player has not seen yet, or, from a
@@ -314,11 +344,25 @@ impl Menus {
         self.run_quietly(move || Reply::Circle(Client::new(&server).follow(&token, &username, on)));
     }
 
-    /// Lets a rider who asked follow the player (`on`), or no longer.
+    /// Whether this server lets who says yes follow back at once.
+    pub fn offers_follow_back(&self) -> bool {
+        self.social()
+            && self
+                .server_info
+                .as_ref()
+                .is_some_and(|info| info.follow_back)
+    }
+
+    /// Lets a rider who asked follow the player (`on`), or no longer; a
+    /// yes follows them back, as the box « follow back » says.
     pub fn let_follow(&mut self, token: String, username: String, on: bool) {
+        let back = on
+            && self
+                .people
+                .follows_back(&username, self.offers_follow_back());
         let server = self.server.clone();
         self.run_quietly(move || {
-            Reply::Circle(Client::new(&server).let_follow(&token, &username, on))
+            Reply::Circle(Client::new(&server).let_follow(&token, &username, on, back))
         });
     }
 
@@ -491,6 +535,31 @@ mod tests {
             avg_power_w: Some(185),
             bravos: Bravos::default(),
         }
+    }
+
+    #[test]
+    fn a_yes_follows_back_who_is_not_followed_yet_as_the_box_says() {
+        let mut people = People {
+            circle: Some(Circle {
+                following: vec![rider("max", None)],
+                asked: vec![rider("zoe", None)],
+                requests: vec![rider("tom", None), rider("max", None), rider("zoe", None)],
+                ..Circle::default()
+            }),
+            ..People::default()
+        };
+        // Ticked at first, on a server that offers it.
+        assert!(people.may_follow_back());
+        assert!(people.follows_back("tom", true));
+        assert!(!people.follows_back("tom", false));
+        // Followed already, or asked: nothing more to ask.
+        assert!(!people.follows_back("max", true));
+        assert!(!people.follows_back("zoe", true));
+        people.follow_back_unticked = true;
+        assert!(!people.follows_back("tom", true));
+        // Nobody left to follow back: the box means nothing.
+        people.circle.as_mut().unwrap().requests.remove(0);
+        assert!(!people.may_follow_back());
     }
 
     #[test]

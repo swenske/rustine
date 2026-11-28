@@ -72,7 +72,7 @@ fn step(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 b.add_child(&tick(
                     t("trainer.brakes"),
                     trainer.brakes,
-                    true,
+                    trainer.virtual_gears(),
                     actions,
                     Change::Brakes,
                 ));

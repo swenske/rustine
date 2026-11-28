@@ -260,6 +260,8 @@ impl Context<'_> {
                 self.devices.control,
             );
             s += &format!("|{:?}|{:?}", self.config.hud, s2.hud);
+            // The brakes, greyed without the virtual gears.
+            s += &format!("|{}", self.config.trainer.virtual_gears());
             // The screens, which come and go, and the one the window is
             // on: the sizes it may have and the screens to choose from.
             s += &format!("|{:?}", self.display);
@@ -269,13 +271,14 @@ impl Context<'_> {
             // change of what it shows.
             let s2 = &m.settings;
             s += &format!(
-                "|{:?}|{:?}|{:?}|{:?}|{}|{}",
+                "|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
                 m.welcome.step,
                 s2.connections,
                 s2.failed,
                 s2.linking,
                 self.config.trainer.resistance,
                 self.config.trainer.controllers,
+                self.config.trainer.virtual_gears(),
             );
         }
         if m.screen == Screen::Activity
@@ -300,8 +303,15 @@ impl Context<'_> {
         if m.screen == Screen::People {
             let p = &m.people;
             s += &format!(
-                "|{:?}|{}|{:?}|{}|{:?}|{:?}|{:?}",
-                p.circle, p.circle_failed, p.feed, p.feed_failed, p.found, p.notices, p.mails
+                "|{:?}|{}|{:?}|{}|{:?}|{:?}|{:?}|{}",
+                p.circle,
+                p.circle_failed,
+                p.feed,
+                p.feed_failed,
+                p.found,
+                p.notices,
+                p.mails,
+                p.follow_back_unticked
             );
         }
         // The bar says who waits for the player's word.

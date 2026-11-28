@@ -5,6 +5,7 @@
 use godot::builtin::Vector2;
 use godot::classes::control::SizeFlags;
 use godot::classes::{HBoxContainer, VBoxContainer};
+use godot::meta::ToGodot;
 use godot::obj::Gd;
 use rustine_game::api::normalize_server;
 use rustine_game::i18n::t;
@@ -15,7 +16,8 @@ use rustine_net::api::AccountState;
 use rustine_net::identity::Standing;
 
 use super::super::ui::{
-    ACCENT, Actions, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, spring, text,
+    ACCENT, Actions, FIRST, FOUND, Panel, SOFT, TEXT, button, check, link, primary, row, spring,
+    text,
 };
 use super::super::{Action, Field};
 use super::{Context, error, heading, input, muted, notice, spinner, unencrypted};
@@ -36,13 +38,18 @@ pub fn connect(context: &Context, actions: &Actions) -> Panel {
         b.add_child(&text(t("connect.crashed"), 18, SOFT));
     }
     if listed {
+        // The one chosen at first is the page's main button, and has the
+        // first move's focus.
+        let chosen = m.chosen_instance();
         for (k, instance) in m.directory.iter().enumerate() {
-            let mut choice = button(
-                &format!("@{}  ·  {}", instance.handle, instance.name),
-                !busy,
-                actions,
-                Action::Pick(k),
-            );
+            let caption = format!("@{}  ·  {}", instance.handle, instance.name);
+            let mut choice = if chosen == Some(k) {
+                let mut main = primary(&caption, !busy, actions, Action::Pick(k));
+                main.set_meta(FIRST, &true.to_variant());
+                main
+            } else {
+                button(&caption, !busy, actions, Action::Pick(k))
+            };
             choice.set_h_size_flags(SizeFlags::EXPAND_FILL);
             choice.set_custom_minimum_size(Vector2::new(0.0, 40.0));
             b.add_child(&choice);

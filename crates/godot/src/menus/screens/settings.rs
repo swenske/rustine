@@ -716,10 +716,12 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
             muted(b, t("trainer.virtual_gears_hint"));
             title(b, t("trainer.brakes_title"));
             let mut r = row();
+            // Greyed without the virtual gears, what it says kept.
+            let gears = trainer.virtual_gears();
             r.add_child(&tick(
                 t("trainer.brakes"),
                 trainer.brakes,
-                true,
+                gears,
                 actions,
                 Change::Brakes,
             ));
@@ -729,7 +731,14 @@ fn fill(b: &mut Gd<VBoxContainer>, context: &Context, actions: &Actions) {
                 r.add_child(&dot);
             }
             b.add_child(&r);
-            muted(b, t("trainer.brakes_hint"));
+            muted(
+                b,
+                t(if gears {
+                    "trainer.brakes_hint"
+                } else {
+                    "trainer.brakes_gears"
+                }),
+            );
             // What the rider rides with besides the trainer: what the
             // sign of the devices misses.
             title(b, t("trainer.equipment_title"));

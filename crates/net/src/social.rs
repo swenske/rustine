@@ -7,7 +7,7 @@
 //! | GET    | `/social/riders`                | `?q=`             | `[`[`Found`]`]`           |
 //! | PUT    | `/social/following/{username}`  | –                 | [`Circle`]                |
 //! | DELETE | `/social/following/{username}`  | –                 | [`Circle`]                |
-//! | PUT    | `/social/followers/{username}`  | –                 | [`Circle`]                |
+//! | PUT    | `/social/followers/{username}`  | `?follow_back=`   | [`Circle`]                |
 //! | DELETE | `/social/followers/{username}`  | –                 | [`Circle`]                |
 //! | GET    | `/social/feed`                  | `?limit=&before=` | `[`[`FeedRide`]`]`, the latest first |
 //! | GET    | `/social/riding`                | –                 | `[`[`RidingNow`]`]`       |
@@ -27,7 +27,9 @@
 //!
 //! All of them need a session. To follow someone is to ask them: nothing
 //! of their rides is shown before they said yes (`PUT /followers/…` on
-//! their side), and they may say no, or take it back, at any time. A
+//! their side), and they may say no, or take it back, at any time. Who
+//! says yes may follow back at once ([`Accepting`]): who asked does not
+//! say yes to that, having asked first. A
 //! follower sees what a ride adds up to ([`FeedRide`]), never its seconds
 //! nor where it went, and may give it a bravo; whose ride it is sees who
 //! did. A follower also sees who of those they follow rides now
@@ -38,6 +40,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::activity::Source;
+
+/// How a rider says yes to someone asking to follow them
+/// (`PUT /social/followers/{username}`, in the query), on a server that
+/// says `follow_back`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Accepting {
+    /// Follows them back at once, without their yes (they asked first):
+    /// as far as one may follow riders.
+    #[serde(default)]
+    pub follow_back: bool,
+}
 
 /// As many riders as a search finds.
 pub const FOUND: usize = 20;

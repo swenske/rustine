@@ -69,6 +69,24 @@ pub fn reach(server: &str) -> Result<Reached, ApiError> {
     })
 }
 
+/// The instance of the directory chosen for the player at first (its
+/// place in the list): the server they went to last, or the one the game
+/// was built for (`server`), else the directory's own (`own`), else the
+/// first listed.
+pub fn chosen(directory: &[Instance], server: &str, own: Option<&str>) -> Option<usize> {
+    let at = |address: &str| {
+        let address = normalize_server(address).to_lowercase();
+        directory
+            .iter()
+            .position(|i| normalize_server(&i.url).to_lowercase() == address)
+    };
+    Some(server)
+        .filter(|s| !s.trim().is_empty())
+        .and_then(at)
+        .or_else(|| own.and_then(at))
+        .or_else(|| (!directory.is_empty()).then_some(0))
+}
+
 /// The directory's instances: its signed list, where the game carries
 /// its keys and the directory signs; else its list as it always was.
 pub fn read_directory(directory: &str) -> Result<(Vec<Instance>, Option<DirectoryList>), ApiError> {
@@ -217,6 +235,39 @@ mod tests {
         m.trust_anyway(&mut config);
         assert!(m.busy());
         assert_eq!(trust::key_of(URL), Some(other.key()));
+    }
+
+    #[test]
+    fn the_server_gone_to_last_is_chosen_else_the_directory_s_own() {
+        let instance = |handle: &str, url: &str| Instance {
+            handle: handle.into(),
+            name: handle.into(),
+            url: url.into(),
+            description: String::new(),
+            key: None,
+            listing: None,
+        };
+        let listed = [
+            instance("club", "https://club.example.org"),
+            instance("rustine", "https://rustine.example.org"),
+            instance("copains", "https://copains.example.org"),
+        ];
+        const OWN: Option<&str> = Some("https://rustine.example.org");
+        // A first start: the server the game was built for, as it says it.
+        assert_eq!(chosen(&listed, "rustine.example.org", OWN), Some(1));
+        // The one gone to last.
+        assert_eq!(
+            chosen(&listed, "https://Copains.example.org/", OWN),
+            Some(2)
+        );
+        // Another one, or none: the directory's own, else the first.
+        assert_eq!(
+            chosen(&listed, "https://elsewhere.example.org", OWN),
+            Some(1)
+        );
+        assert_eq!(chosen(&listed, "", OWN), Some(1));
+        assert_eq!(chosen(&listed, "", None), Some(0));
+        assert_eq!(chosen(&[], "", OWN), None);
     }
 
     #[test]

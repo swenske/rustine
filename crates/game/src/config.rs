@@ -272,7 +272,9 @@ pub struct Trainer {
     /// in Zwift, half at first.
     pub difficulty_pct: u8,
     /// Pushing the Zwift Ride's paddles in (or Space) brakes: on at first;
-    /// off, they do nothing.
+    /// off, they do nothing. Only with the virtual gears
+    /// ([`Trainer::brakes_on`]): the box is greyed without them, and
+    /// keeps what it says for when they come back.
     pub brakes: bool,
     /// The rider rides with Zwift's controllers, and with a heart rate
     /// monitor: ticked at first; unticked, one that is not there is not
@@ -301,6 +303,12 @@ impl Trainer {
     /// Whether a trainer that speaks Zwift's protocol is driven with it.
     pub fn virtual_gears(&self) -> bool {
         self.virtual_gears.unwrap_or(self.controllers)
+    }
+
+    /// Whether the paddles (or Space) brake: ticked, with the virtual
+    /// gears (the owner's wish of 2026-11-29).
+    pub fn brakes_on(&self) -> bool {
+        self.brakes && self.virtual_gears()
     }
 }
 
@@ -770,6 +778,23 @@ mod tests {
         assert!(config.trainer.brakes);
         let off: Config = serde_json::from_str(r#"{"trainer":{"brakes":false}}"#).unwrap();
         assert!(!off.trainer.brakes && off.trainer.resistance);
+    }
+
+    #[test]
+    fn the_brakes_go_with_the_virtual_gears() {
+        let mut trainer = Trainer::default();
+        assert!(trainer.brakes_on());
+        // Without the virtual gears, said or as the controllers go, no
+        // brakes; the box keeps what it says.
+        trainer.virtual_gears = Some(false);
+        assert!(!trainer.brakes_on() && trainer.brakes);
+        trainer.virtual_gears = None;
+        trainer.controllers = false;
+        assert!(!trainer.brakes_on());
+        trainer.virtual_gears = Some(true);
+        assert!(trainer.brakes_on());
+        trainer.brakes = false;
+        assert!(!trainer.brakes_on());
     }
 
     #[test]

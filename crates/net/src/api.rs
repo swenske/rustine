@@ -155,6 +155,11 @@ pub struct ServerInfo {
     /// (`crate::activity::SessionResult`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub training: bool,
+    /// Whether a rider who says yes to someone asking to follow them may
+    /// follow them back at once, without that one's yes
+    /// (`crate::social::Accepting`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_back: bool,
 }
 
 fn is_zero(n: &u32) -> bool {

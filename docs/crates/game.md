@@ -450,13 +450,20 @@ moves (the left pad moves, A takes, B goes back, the shifters change
 tabs in the menus only), a press taken from every state the
 controllers send, as the shifters' are; where back goes from each
 screen is the model's (`Menus::back`), and in a ride it asks first
-whether the ride is to end (Escape the same).
+whether the ride is to end (Escape the same). The choice of a server
+lists the directory's instances (`RUSTINE_DIRECTORY_URL`), one of them
+chosen at first (`identity::chosen`: the server gone to last, or the
+one the game was built for, else the directory's own, else the first),
+drawn as the page's main button and given the first move's focus.
 
 `menus/people.rs` is the community tab (a server that says `social`):
 the rides of those followed with their bravos, what the player is told
 of (its unseen counted in a red dot on the tab, seen as soon as the tab
 shows it, marked new there until it is left), the
-requests to say yes or no to, a search, who follows whom, and of what
+requests to say yes or no to (a yes following back at once, as the box
+« Suivre en retour » says, ticked at first, on a server that says
+`follow_back`, for who is neither followed nor asked yet), a search,
+who follows whom, and of what
 they are told by mail; asked for when the tab comes up and now and
 then.
 
@@ -546,7 +553,8 @@ from a screen to another; the window's affair, as the vertical sync
 is: not in `Picture`, and the light mode keeps it; its row and its
 red dot only where it can be), and the trainer's (its resistance,
 how much of the grade, whether the Ride's paddles brake: on at
-first, `config::Trainer::brakes`; and what the rider rides with besides
+first, `config::Trainer::brakes`, and only with the virtual gears,
+`Trainer::brakes_on`, the box greyed without them; and what the rider rides with besides
 it, `controllers` and `heart`, ticked at first: unticked, one that is
 not there is not missed, and one that is there is used all the same;
 whether a trainer that speaks Zwift's protocol is driven with it and

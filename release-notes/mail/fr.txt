@@ -1,1 +1,4 @@
 📡 Le premier D500 de Van Rysel et les anciens Tacx marchent sans rien cocher : puissance, cadence et pente.
+👥 En acceptant une demande, tu suis en retour du même coup (case « Suivre en retour »).
+🎮 Le serveur @rustine est choisi d'avance dans la liste des serveurs.
+⚙️ Les freins ne marchent qu'avec les vitesses virtuelles : leur case se grise sans elles.

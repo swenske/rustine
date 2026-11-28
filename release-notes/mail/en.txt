@@ -1,1 +1,4 @@
 📡 Van Rysel's first D500 and older Tacx trainers work without ticking anything: power, cadence and grade.
+👥 Accepting a request follows back at once (the “Follow back” box).
+🎮 The @rustine server is chosen beforehand in the list of servers.
+⚙️ The brakes only work with the virtual gears: their box is greyed without them.

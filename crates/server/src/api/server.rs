@@ -54,6 +54,7 @@ pub async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> 
         ghosts: true,
         route_reports: true,
         training: true,
+        follow_back: true,
     }))
 }
 

@@ -419,6 +419,13 @@ impl Menus {
         }
     }
 
+    /// The instance of the directory chosen for the player at first: the
+    /// server they went to last (or the game's own), else the
+    /// directory's, else the first.
+    pub fn chosen_instance(&self) -> Option<usize> {
+        identity::chosen(&self.directory, &self.server, DIRECTORY)
+    }
+
     /// Picks an instance of the directory.
     pub fn pick(&mut self, instance: &Instance) {
         self.server = instance.url.clone();
@@ -1507,7 +1514,7 @@ impl Menus {
                 )
                 .ok();
                 self.server_info = serde_json::from_str(
-                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"profiles":true}"#,
+                    r#"{"name":"Rustine","version":"0","initialized":true,"activities":true,"social":true,"profiles":true,"follow_back":true}"#,
                 )
                 .ok();
                 self.server = EXAMPLE_SERVER.to_string();

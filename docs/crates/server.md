@@ -208,7 +208,10 @@ it, shown only as their average; a route is its room there, the
 digest riding together names it by, shared or not, whole journeys in
 `api/boards_flows.rs`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
 journeys in `api/social_flows.rs`): to follow is to ask, and nothing of
-a rider shows before they said yes; a follower sees a ride's summary
+a rider shows before they said yes; who says yes may follow back at
+once (`?follow_back=true`, `rustine_net::social::Accepting`, on a server
+that says `follow_back`: the game's box « Suivre en retour », ticked at
+first), the asking being the other's yes, which the privacy page says; a follower sees a ride's summary
 (`FeedRide`: never its seconds, its file nor where it went) and may
 give it a bravo, whose ride it is sees who did; a rider not active,
 oneself or unknown is a 404 alike. Members find each other by name

@@ -13,8 +13,8 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rustine_net::api::ErrorCode;
 use rustine_net::social::{
-    Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices, RiderCard,
-    RidingNow, SEARCH_MIN_CHARS,
+    Accepting, Bravos, Circle, FOUND, FeedRide, Found, MailChange, MailSettings, Notices,
+    RiderCard, RidingNow, SEARCH_MIN_CHARS,
 };
 use serde::Deserialize;
 
@@ -168,11 +168,13 @@ pub async fn unfollow(
     circle_of(&state, &auth)
 }
 
-/// Says yes to a rider who asked to follow.
+/// Says yes to a rider who asked to follow; and follows them back at
+/// once, where asked to: they asked first, which is their yes.
 pub async fn accept(
     State(state): State<AppState>,
     auth: Auth,
     Path(username): Path<String>,
+    Query(accepting): Query<Accepting>,
 ) -> ApiResult<Json<Circle>> {
     let them = other(&state, &auth, &username)?;
     {
@@ -186,6 +188,15 @@ pub async fn accept(
                 db::tell(&conn, them, Told::Accepted, auth.user.id, None, db::now())?;
             }
             Some(false) => {}
+        }
+        // As far as one may follow: past it, the yes alone.
+        if accepting.follow_back
+            && db::count_following(&conn, auth.user.id)? < MAX_FOLLOWING
+            && db::follow_back(&conn, auth.user.id, them, db::now())?
+        {
+            tracing::info!(user = %auth.user.username, followed = %username, "followed back");
+            // A request of theirs waiting for this one: answered.
+            db::see_notice(&conn, them, Told::Asked, auth.user.id)?;
         }
     }
     circle_of(&state, &auth)

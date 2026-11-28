@@ -1274,8 +1274,8 @@ impl INode3D for RustineGame {
         // inside, right paddle (or Right) up the banking.
         let up_down = 10.0 * (pressed(0) - pressed(1));
         let paddles = self.devices.paddles();
-        // Unless the player turned the brakes off.
-        let brake = if !self.config.trainer.brakes {
+        // Unless the player turned the brakes off, or the virtual gears.
+        let brake = if !self.config.trainer.brakes_on() {
             0.0
         } else if keys.is_key_pressed(Key::SPACE) {
             1.0
@@ -3292,6 +3292,7 @@ impl RustineGame {
                     self.menus.let_follow(token, username, on);
                 }
             }
+            Action::FollowBack(on) => self.menus.people.follow_back_unticked = !on,
             Action::Bravo(id, on) => {
                 if let Some(token) = self.config.token.clone() {
                     self.menus.bravo(token, id, on);

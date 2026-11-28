@@ -211,6 +211,15 @@ pub fn people(context: &Context, actions: &Actions) -> Shell {
                 actions,
             ));
         }
+        // Who says yes follows back at once, unless the box is unticked.
+        if m.offers_follow_back() && p.may_follow_back() {
+            b.add_child(&check(
+                t("people.follow_back"),
+                !p.follow_back_unticked,
+                actions,
+                Action::FollowBack,
+            ));
+        }
         muted(b, t("people.requests_note"));
     }
 

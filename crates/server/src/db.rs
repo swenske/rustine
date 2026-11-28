@@ -1594,6 +1594,36 @@ pub fn accept_follower(conn: &Connection, followed: i64, follower: i64) -> Resul
     Ok(accepted.map(|was| !was))
 }
 
+/// A rider follows another who asked to follow them, at once: their
+/// yes is the asking. Whether it is new (a request of theirs to that one
+/// waiting is now said yes to).
+pub fn follow_back(conn: &Connection, follower: i64, followed: i64, now: i64) -> Result<bool> {
+    let accepted: Option<bool> = conn
+        .query_row(
+            "SELECT accepted FROM follows WHERE follower_id = ?1 AND followed_id = ?2",
+            params![follower, followed],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match accepted {
+        Some(true) => Ok(false),
+        Some(false) => {
+            conn.execute(
+                "UPDATE follows SET accepted = 1 WHERE follower_id = ?1 AND followed_id = ?2",
+                params![follower, followed],
+            )?;
+            Ok(true)
+        }
+        None => {
+            conn.execute(
+                "INSERT INTO follows (follower_id, followed_id, asked_at, accepted) VALUES (?1, ?2, ?3, 1)",
+                params![follower, followed, now],
+            )?;
+            Ok(true)
+        }
+    }
+}
+
 /// What a rider is told of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Told {

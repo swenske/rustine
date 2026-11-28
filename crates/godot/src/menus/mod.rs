@@ -191,6 +191,8 @@ pub enum Action {
     SearchRiders,
     Follow(String, bool),
     LetFollow(String, bool),
+    /// The box « follow back »: who is let follow is followed back.
+    FollowBack(bool),
     Bravo(i64, bool),
     /// Of what the player is told by mail: follow requests and answers,
     /// bravos.

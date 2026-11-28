@@ -955,9 +955,18 @@ impl Client {
         self.mark(&format!("/social/following/{username}"), token, on)
     }
 
-    /// Lets a rider who asked follow the player (`on`), or no longer.
-    pub fn let_follow(&self, token: &str, username: &str, on: bool) -> Result<Circle, ApiError> {
-        self.mark(&format!("/social/followers/{username}"), token, on)
+    /// Lets a rider who asked follow the player (`on`), or no longer;
+    /// a yes may follow them back at once (`back`, on a server that says
+    /// `follow_back`).
+    pub fn let_follow(
+        &self,
+        token: &str,
+        username: &str,
+        on: bool,
+        back: bool,
+    ) -> Result<Circle, ApiError> {
+        let query = if on && back { "?follow_back=true" } else { "" };
+        self.mark(&format!("/social/followers/{username}{query}"), token, on)
     }
 
     /// The latest rides of those the player follows.
