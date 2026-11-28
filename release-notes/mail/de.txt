@@ -1,5 +1,1 @@
-📊 Am Ende einer Fahrt eine Zusammenfassung: Durchschnitte, Höchst- und Tiefstwerte, Kurven.
-🏅 Die Zusammenfassung zeigt die Erfolge, die die Fahrt freigeschaltet hat.
-🎯 Ein beendetes Training hat dieselbe Zusammenfassung unter seinem Ergebnis.
-🎮 Das HUD zeigt deinen Durchschnittspuls, deine Trittfrequenz und dein Tempo im Schnitt.
-🔧 Behoben: Die Schaltfläche „Beenden“ verschwand unter Einstellungen › HUD.
+📡 Der erste D500 von Van Rysel und ältere Tacx funktionieren, ohne etwas anzukreuzen: Leistung, Trittfrequenz und Steigung.

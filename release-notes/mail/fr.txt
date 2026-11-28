@@ -1,5 +1,1 @@
-📊 À la fin d'une sortie, un récapitulatif : moyennes, maximums, minimums et courbes.
-🏅 Le récapitulatif montre les hauts faits que la sortie a débloqués.
-🎯 Une séance terminée a le même récapitulatif sous son résultat.
-🎮 Le HUD donne tes moyennes de cardio, de cadence et de vitesse.
-🔧 Corrigé : le bouton « Quitter » disparaissait dans Paramètres › HUD.
+📡 Le premier D500 de Van Rysel et les anciens Tacx marchent sans rien cocher : puissance, cadence et pente.

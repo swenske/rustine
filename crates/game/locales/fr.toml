@@ -794,7 +794,7 @@ uses_controllers = "Je roule avec des manettes Zwift (Ride, Play ou Click)"
 uses_heart = "Je roule avec un capteur cardio (ceinture ou montre)"
 equipment_hint = "Ce qui est coché est attendu : s'il manque, le signe des appareils montre un triangle jaune. Un appareil décoché qui se connecte sert quand même."
 trials = "Essayer les appareils à l'essai"
-trials_hint = "Le premier D500 de Van Rysel et les vélos d'appartement (Domyos EB140 B), dont la puissance est estimée. Pas encore essayés ; pris en compte au prochain démarrage."
+trials_hint = "Les vélos d'appartement (Domyos EB140 B), dont la puissance est estimée. Pas encore essayés ; pris en compte au prochain démarrage."
 
 [rating]
 title = "Ton avis"

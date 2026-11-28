@@ -1,5 +1,1 @@
-📊 At the end of a ride, a summary: averages, highs, lows and curves.
-🏅 The summary shows the achievements the ride unlocked.
-🎯 A finished session has the same summary under its result.
-🎮 The HUD shows your average heart rate, cadence and speed.
-🔧 Fixed: the “Quit” button vanished in Settings › HUD.
+📡 Van Rysel's first D500 and older Tacx trainers work without ticking anything: power, cadence and grade.

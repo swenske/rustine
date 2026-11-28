@@ -131,11 +131,11 @@ pub struct Options {
     /// Also report every notification and every write
     /// ([`Event::Raw`]), for a capture.
     pub raw: bool,
-    /// The devices on trial, not yet tried on a bike: FE-C trainers over
-    /// Bluetooth (read and driven; else seen as power meters, as before),
-    /// and machines driven by resistance levels
-    /// ([`crate::control::Protocol::Levels`]). Off, the feed does exactly
-    /// what it did before them.
+    /// The devices on trial, not yet tried on a bike: machines driven by
+    /// resistance levels ([`crate::control::Protocol::Levels`]). Off, the
+    /// feed does exactly what it did before them. (FE-C trainers over
+    /// Bluetooth were on trial until Van Rysel's first D500 was ridden
+    /// on, 2026-11-28: read and driven since, on or off.)
     pub trials: bool,
 }
 
@@ -454,7 +454,6 @@ async fn run(
                         }
                         continue;
                     };
-                    let kind = seen_as(kind, options);
                     if connected.contains_key(&f.address()) {
                         continue;
                     }
@@ -549,15 +548,6 @@ async fn run(
     })
     .await;
     disconnect_all(&connected).await;
-}
-
-/// What a device is taken for: off trial, an FE-C trainer is the power
-/// meter it was before them.
-fn seen_as(kind: DeviceKind, options: Options) -> DeviceKind {
-    match kind {
-        DeviceKind::FecTrainer if !options.trials => DeviceKind::CyclingPower,
-        kind => kind,
-    }
 }
 
 /// What a connected device is tied to.
@@ -937,27 +927,6 @@ mod tests {
         // Anything else, whole.
         let garmin = uuid::Uuid::from_u128(0x6a4e2401_667b_11e3_949a_0800200c9a66);
         assert_eq!(named(&garmin), garmin.to_string());
-    }
-
-    #[test]
-    fn off_trial_an_fe_c_trainer_is_the_power_meter_it_was() {
-        let off = Options::default();
-        let on = Options {
-            trials: true,
-            ..off
-        };
-        assert_eq!(
-            seen_as(DeviceKind::FecTrainer, off),
-            DeviceKind::CyclingPower
-        );
-        assert_eq!(seen_as(DeviceKind::FecTrainer, on), DeviceKind::FecTrainer);
-        for kind in [
-            DeviceKind::FtmsTrainer,
-            DeviceKind::CyclingPower,
-            DeviceKind::HeartRate,
-        ] {
-            assert_eq!(seen_as(kind, off), kind);
-        }
     }
 
     #[test]

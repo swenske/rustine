@@ -793,7 +793,7 @@ uses_controllers = "I ride with Zwift controllers (Ride, Play or Click)"
 uses_heart = "I ride with a heart rate monitor (strap or watch)"
 equipment_hint = "What you tick is expected: while one is missing, the devices' sign shows a yellow triangle. One unticked that connects is used anyway."
 trials = "Try the devices on trial"
-trials_hint = "Van Rysel's first D500 and exercise bikes (Domyos EB140 B), whose power is estimated. Not yet tried; followed from the next start."
+trials_hint = "Exercise bikes (Domyos EB140 B), whose power is estimated. Not yet tried; followed from the next start."
 
 [rating]
 title = "Your opinion"

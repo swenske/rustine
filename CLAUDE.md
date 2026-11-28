@@ -54,12 +54,12 @@ stays short (Claude Code warns past 150k characters of instructions).
   most, where the machine says it took it back), or FE-C over Bluetooth where there
   is no FTMS (`DeviceKind::FecTrainer`, `Protocol::Fec`: Van Rysel's
   first D500, older Tacx; what it can do asked once it is driven, a flat
-  road when it is handed back). FE-C, levels and the estimated power are
-  on trial until tried on a bike (`feed::Options::trials`, the settings'
+  road when it is handed back; tried on a D500 on 2026-11-28, which does
+  not answer that ask: no ERG). Levels and the estimated power are on
+  trial until tried on a bike (`feed::Options::trials`, the settings'
   `config::Trainer::trials`, unticked at first, from the next start;
   `rustine-hub trainer` has them): unticked, the game does exactly what
-  it did before them (an FE-C trainer read as a power meter, nothing
-  more read nor written); `erg.rs`'s `Guard` keeps a power held from stalling the
+  it did before them (FE-C was on it up to 0.84); `erg.rs`'s `Guard` keeps a power held from stalling the
   legs (asked from 50 rpm, let go under 45 for 2 s until 65, a big rise
   over 3 s, or, `at_once`, only from the road); `rustine-hub trainer`
   goes through the same feed. A device
