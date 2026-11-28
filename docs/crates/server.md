@@ -1,0 +1,335 @@
+# `crates/server`: the server and the website
+
+What `crates/server` holds, part by part, and the rules each part
+keeps. `CLAUDE.md` keeps the crate's boundaries and points here: read
+the part you are about to change first (search this file), and keep it
+true in the commit that changes the code, as `CLAUDE.md` itself.
+
+`crates/server`: axum + SQLite (rusqlite, bundled) + Argon2. No secret
+is ever logged, at any level: every server of a test logs at `trace`
+and fails on a secret it saw go by (`testutil.rs`: a field that carries
+a new kind of secret goes into its `SECRET_FIELDS`), and what a
+dependency dumps of the bytes it exchanges is held down whatever
+`RUST_LOG` says (`quiet` in `main.rs`, the game's `logfile::QUIET`;
+`docs/security.md`, "Logs"). Session
+tokens are stored as SHA-256 hashes; the first account needs the one-time
+setup code printed in the log. A password is proven, never sent, where
+the server says `sign_in` 2 (`rustine_net::proof`, `docs/security.md`):
+the game or the page stretches it with the account's salt, the server
+keeps a hash of the proof; an account made before gets its keys at a
+game's sign-in (after its second factor), and older games are then told
+to update; a game that saw it never sends that password again
+(`crates/game`'s `proven.rs`, `trust.rs`). It also serves the website from
+`crates/server/web/` (built into the binary; no inline script or style,
+the content security policy forbids them), `/download/` and `/healthz`.
+Behind its pages, hills under a sky that turns from day to night with
+cyclists riding along them (`sky.svg`, written by `scripts/make-sky.py`,
+animated by SVG alone), still (`hero.svg`) for a reader who asks for
+less motion; the home page's opening and closing pictures are the
+owner's photos from the game's photo mode (`img/`, each also twice as
+large), and its routes are shown by their travel posters in the
+reader's language (`img/affiches/<lang>/`), in a row
+drawn in a random order that chevrons scroll sideways (`index.js`); so
+is its FTP section, the Col du Lurenberg's three posters (its map, the
+test, the col); a poster clicked opens large over the page darkened
+(a link to its large picture where scripts do not run); all made from
+`assets/posters/` (its README).
+Its pages are templates rendered in the reader's language (`i18n.rs`:
+`{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
+(`/de/compte`), else the browser's; `?lang=de` redirects there. A link
+inside a page starts with `{{base}}`. `users.lang`, set from
+`Accept-Language` when a user registers or logs in, is the language
+their mails are written in.
+Schema changes are new entries of `MIGRATIONS` that only add (columns,
+tables). Docker files in `deploy/server/`.
+Accounts are asked for, verified by e-mail, then approved
+(`api/register.rs`, `api/admin.rs`; whole journeys tested in
+`api/flows.rs`). Three rules hold everywhere: a stranger never learns
+whether an address has an account (same answer, and a mail to its
+owner); tokens sent by mail sit in the URL fragment and are used by a
+POST, never by opening the link; the website's session is a cookie that
+only this site's own pages can use (`extract.rs`). The mails (`mail.rs`),
+in the reader's language, are plain text and the same in HTML in the
+website's colours with its logo, its message on paper between the
+website's hills (`assets/mail-logo.png`, `mail-sky.png` above it and
+`mail-hills.png` under it, made by `scripts/make-icons.sh`:
+pictures above and under, never behind, which many mail readers do not
+show, Outlook on the web among them), what people typed escaped, a
+version's name in bold in the HTML of the mail that tells what is new;
+each has its own `Message-ID`. Web pages put what people typed in the page
+as text (`textContent`), never as HTML. The account's page and the
+administrators' (`/compte`, `/admin`) show one section at a time, from
+a menu beside it (a row of tabs on a phone; `site.js`' `sections`), the
+one the address names (a mail links to `/admin#feedback`); the way
+around the site shows an administrator logged in their page, which the
+server renders (`{{admin_hidden}}`). A member logged in finds their
+profile in the way around the site and no longer how to ask for an
+account (`{{member_hidden}}`, `{{guest_hidden}}`, as the server renders
+them; `site.js`' `navMember` follows every `GET /me`). `/profil`
+(`profil.js`) is what a member finds of themselves: their card, their
+rides as the server keeps them (never their seconds; a `.fit` only
+where they are not sealed), who they follow and who follows them, and
+what they achieved, worded by the page in the game's own words
+(`[js.achievement]` of the server's catalogues, copied from
+`crates/game/locales`' `[achievements]`: a test fails on an achievement
+without its words or its badge there; the catalogue itself from
+`GET /achievements`, `rustine_net::achievements::listed`). `/guide`
+(`guide.html`) is the game's manual, for players: its pictures are the
+game's own screens in the three languages (`img/guide/<lang>/`, made by
+`scripts/make-guide-shots.sh` from a debug build: again after a change
+to a screen it shows), its list of what there is to achieve written by
+the server from the same catalogue and words (`i18n.rs`'
+`achievements`), its section of the devices supported (`#devices`,
+kept true with `crates/hub` and `compat.rs`: what each kind does, what
+is on trial, what not yet), and a text of a page holds no markup but a
+link (a key's name is the page's to dress). `/sitemap.xml` lists the pages that
+do not say `noindex`, in the three languages with their alternates, on
+a server that knows its address; a page for members or administrators
+says `noindex`. The administrators see when an account was last used
+(`users.seen_at`, noted at sign-in and with a session, every ten
+minutes at most) and the version of the game it last played with
+(`users.game_version`: the game's `User-Agent`, `Rustine/<version>`;
+never a browser's); an administrator's account labelled "Admin", one
+linked with Strava "Strava" (`AdminUser::strava`), whose link an
+administrator takes back ("Revoke Strava",
+`DELETE /admin/users/{id}/strava`: its tokens given back to Strava,
+noted in its journal), and above them how many are linked of how many
+the application takes (`GET /admin/strava`, `StravaCapacity`).
+
+`home.rs` is the home page's pictures (`rustine_net::home`): the game's
+own two until an administrator gives others on the admin page, which
+frames each in the page's shape (`web/crop.js`: a canvas, dragged and
+zoomed, no library); a WebP or a JPEG of exactly 1240 × 698, and the
+same twice as large, read without being decoded and kept with nothing
+but the picture in it (`picture.rs`), in the data directory (`home/`),
+served with the website's own (`/img/shots/`). They are one lot: the
+page shows two of them drawn at random, never the same, one at its
+opening and one at its close (one alone at its opening, the game's own
+at its close), and where there are more its script changes one, then
+the other half a turn later, never both at once, each to a picture
+neither shows, laid over it and fading in, never the page between them
+(`index.js`, `.shot.over`), not for a reader who asks for less
+motion.
+
+`api/keys.rs` is the administrators' API keys (`rustine_net::keys`,
+`docs/security.md`, "API keys"): made on the admin page for a tool,
+shown once, kept hashed, each for one kind of thing (`Scope::Feedback`:
+read and answer the reports, `extract::FeedbackReader`), worth what
+their maker is.
+
+`api/feedback.rs` is what players tell the administrators
+(`rustine_net::feedback`): a problem their game met, a comment, or
+something wrong they saw on a route (from the photo mode: what they
+wrote, which it needs, where it was, `Place`, and its picture, a JPEG
+sent apart once by its sender, `report_pictures`, checked by its first
+bytes), kept with the end of the game's log when it came with it (what
+a page of the website sends says `web` where a game says its version,
+and nothing of a system); each
+mailed to the administrators, who alone read them, on the admin page,
+and say where each stands with a word to its sender (`ReportStatus`,
+`/answer`: the sender mailed); a player reads theirs again, with their
+route proposals, on their account's page (`/me/feedback`, `#reports`).
+
+`api/telemetry.rs` is what players let their game tell
+(`rustine_net::telemetry`): kind by kind (their devices with their
+firmware, their play time and settings, their computer), chosen with
+the account (`users.telemetry`, nothing at first, offered when asking
+for one) and changed from the game's settings; a report keeps only what
+is consented to, per computer (a number the game drew), and what is
+taken back is erased at once. Only the administrators read it, on the
+admin page.
+A rider's profile (`PUT /me/profile`, `rustine_net::api::Profile`):
+their first and last names, asked for with the account (on the
+website's form, and the game's where the server says `profiles`), which
+only they and the administrators read; the name others see, made of
+them at first (`short_name`: "Léa M."), then chosen again once in
+`RENAME_DAYS`; where they ride and their page at Strava
+(`strava_athlete`: only `https://www.strava.com/athletes/<number>`),
+which members see on their card (`/riders/{name}`); their picture
+(`/me/avatar`): a PNG the game made, square, `AVATAR_PX` at most, kept
+with only its header, palette, transparency and pixels (never what a
+photo says of itself), shown to members (`/riders/{name}/avatar`) and
+taken away by an administrator if need be. Everything is checked
+before anything is kept.
+
+`directory.rs` is the directory of instances (`--directory`): read by
+anyone, proposed to by this server's players, decided by its
+administrators. It never fetches an address it is given.
+
+`presence.rs` is riding together (`rustine_net::ride`, a WebSocket):
+the server relays where each game says its rider is, bounded, and
+simulates nothing; one seat per account, on the track or in the room
+of a route (`?route=`, a digest of its name and length: the server
+never learns which route), each hearing only those of its own, and
+the signs a rider sends them from the icons' menu (`Emote`, one every
+`EMOTE_EVERY_S` at most, the rest let go).
+
+`api/activities.rs` keeps rides (`rustine_net::activity`): a game names
+each ride itself, so one sent twice is kept once; the session it
+followed judged again on its samples as they come, sealed or not
+(`session_results`: what it came to, the session as ridden, what the
+achievements count of it; one not to be judged let go, the ride kept;
+whole journeys in `api/training_flows.rs`), given back with the ride
+to its rider (`ActivitySummary::session`); the samples are
+stored compressed beside what they add up to, or, from a game whose
+rider's vault is open, sealed in it (`NewActivity::sealed`, read once
+as they came to work out what is kept, then only the seal kept, a copy
+as they came for Strava until Strava has it; rides kept before sealed
+again by the game, `PUT /activities/{id}/sealed`, once the server needs
+them no more; a game asks for them sealed, `?sealed=1`, and opens them,
+`crates/game`'s `vault.rs`); a rider's rides are shown
+to nobody else, administrators included (somebody else's is a 404),
+but to the followers they accepted, and to them only what each adds up
+to; and their fastest whole lap of a route on a trainer that
+followed at least half the road's grade all along it (the samples'
+`grade_pct`, `MIN_GRADE_PCT`; a ride of a game before 0.50 does not
+say, and its laps count), which the server works out from the samples (`Samples::best_lap_s`, the route's
+length said by the game, and where along it the ride began when not on
+its line, `NewActivity::route_from_m`: a lap is from the line to the
+line; a game before 0.49 said none: its rides go
+on the board of the route shared under their route's name, as long as
+its file says it is, when they come, when it is shared and every hour,
+`place_old_rides`), goes on that route's board with their name,
+and how that lap went, second by second (`lap_traces`,
+`Samples::best_lap_trace`: the distance from its line, nothing else
+of the ride), a ghost every member may ride against
+(`GET /routes/ghost`; older rides traced by the hourly housekeeping,
+`trace_old_laps`; of one kept sealed, the game that opens it says how
+its lap went, `PUT /activities/{id}/lap`, taken only where it is the
+lap the board knows); and each rider's best up each climb of the
+route, as the games find them (`NewActivity::climbs`, `poi::climb_spans`,
+timed by the server from the samples, `Samples::best_climb_s`, the same
+rule as a lap; `climb_times`, `Board::climbs`), the fastest over 90
+days with their name painted on the road before the top (`painted.rs`,
+`crates/godot`'s `painted.rs`; `--painted NAME` shows it), for every
+member to see (`api/routes.rs`' `board`: each active rider's
+best over 90 days and since the beginning, and the stars riders gave
+it, shown only as their average; a route is its room there, the
+digest riding together names it by, shared or not, whole journeys in
+`api/boards_flows.rs`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
+journeys in `api/social_flows.rs`): to follow is to ask, and nothing of
+a rider shows before they said yes; a follower sees a ride's summary
+(`FeedRide`: never its seconds, its file nor where it went) and may
+give it a bravo, whose ride it is sees who did; a rider not active,
+oneself or unknown is a 404 alike. Members find each other by name
+(`/social/riders`), as riding together shows their names already. A
+follower is told who of those they follow rides now (`/social/riding`,
+`RidingNow`, on a server that says `riding_now`: the room of their
+route, how far along, how fast, as `presence.rs` has them; nothing
+kept, and nothing of anyone who did not say yes), to go and ride beside
+them.
+A rider is told (`notices`, `/social/notices`) of who asks to follow
+them, who said yes, who gave a bravo, who took their first place on a
+route's board (over 90 days or since the beginning: `firsts_lost`, a
+table beside `notices`, whose numbers it gives below zero): once each,
+no longer once taken
+back (done again, it is the same notice, seen and mailed as it was),
+and by mail unless they turned that kind off (`/me/mails`) or saw it
+in the game first: not at once, but all of a rider's in one mail once
+nothing more came for five minutes, or half an hour after the first
+(`notices.rs`, every minute); those mails have a budget of their own,
+a few an hour to anyone (`Mailer::notify`), never taking the place of
+an account's. What is new is mailed too, on Monday mornings at most
+once a week (`news.rs`): each version a server runs is kept with what
+`release-notes/mail/` says of it (a line a thing, its emoji first, in
+the three languages, written with the change like the release notes),
+and a member hears, in one mail, of those that came since they were
+last told (and since they joined), unless they said no; and of the
+routes shared new since (`route_news`, a table filled when a route of
+a name not shared yet is, never by a route replaced nor one shared
+before it; `db::route_news`), each with its poster in the reader's
+language made a small JPEG (`news::small_poster`, the `image` crate),
+an inline picture of the HTML above its line (`Mail::pictures`). `/stats` adds
+up what all the members rode, for the game's home page; the website's
+shows the same sums to everyone (`web.rs`' `together`: kilometres,
+metres climbed, hours, no names; how many members waits until they are
+more). Both also add up the work at the pedals (as many kilocalories)
+and the turns of the pedals, on a trainer only
+(`activities.pedal_turns`, counted from a ride's cadence; an older ride
+sealed since is told by its mean cadence over the time it moved).
+
+`training.rs` and `api/training.rs` keep the training plan a rider
+follows (`rustine_net::training`, `plan_enrolments`, `plans_finished`;
+for them alone): its next item done by a session the server judged,
+in its order and ridden `DONE_PM` through, or by an FTP taken from a
+test; a reminder mailed on a day a session is suggested, at the hour
+the rider chose in their time, once that day, only where they asked
+for one (`remind`, every minute). Whole journeys in
+`api/training_flows.rs`.
+
+`api/fitness.rs` keeps a rider's FTP and highest heart rate as they
+take them (`fitness_marks`, the latest theirs, how and from which ride),
+works out what each ride says of them when it comes (`activities.bests`;
+older rides by the hourly housekeeping, `measure_old_rides`), offers
+what the rides of 90 days say and remembers what was declined
+(`fitness_declined`); with the year they were born and their sex (on
+their profile), all for them alone (whole journeys in
+`api/fitness_flows.rs`).
+
+`achievements.rs` works out what riders achieve
+(`rustine_net::achievements`: a catalogue of keys and their tiers,
+Listenbourg's own roads ridden whole among them, their rooms from
+`rustine_world::corridor::roads` and the col's, a
+secret one kept so until reached) from what the server keeps (what
+rides add up to, their bests against the FTP of their day, the
+catalogue's sessions as it judged them, their efforts at the FTP or
+above counted where ridden at the FTP of their day, the boards,
+bravos, proposals, fitness marks), never from what a game
+says, but for the souvenirs (`Def::souvenir`, shown apart as such):
+the rides whose game said it saw a rainbow, a shooting star,
+lightning, falling snow or the night (`activity::Souvenir`, kept with
+the ride, `activities.souvenirs`); a tier kept with when it was first
+reached, never lost;
+measured again when a ride comes, when a rider or another member
+looks, and every hour. Each rider says who sees theirs
+(`users.achievements_audience`: their accepted followers at first, or
+every member) and puts three on their card (`users.showcase`), which
+every member sees either way (`api/achievements.rs`; whole journeys in
+`api/achievements_flows.rs`).
+
+`api/routes.rs` shares routes with the members
+(`rustine_net::routes`): an administrator sends a route file from the
+website's admin page, the server reads it as the game does
+(`rustine_world`) and keeps it gzipped in the data directory
+(`routes/`, out of the database and its daily copies); a file of the
+same name replaces the route, and keeps its travel posters (a WebP a
+language, an administrator's to give and take back on the admin page,
+one at a time or many at once, each file named after its route and
+its language, `Chaussée Jules-César.fr.webp`; beside the route's file:
+`routes/<id>.poster.<lang>.webp`, listed in `SharedRoute::posters`). Members list them and download them,
+nobody else. A member may propose a track for a route
+(`api/proposals.rs`, `rustine_net::routes::NewProposal`, from the
+website's account page or the game): a GPX file, read by
+`rustine_world::gpx` to know what it is (a kilometre at least), kept
+gzipped in the database until an administrator decides, the
+administrators mailed; one downloads it from the admin page, makes its
+route with the importer, out of the server, and publishes that file
+from the proposal (`POST /admin/routes?proposal=`): the route then says
+whose track it was (`SharedRoute::author`, the member's name while
+they are active; replaced later, it still does), a community route.
+Declined, or published, the track is let go and its member told by
+mail; a deleted account takes its proposals along, not its routes.
+What a server stores about people is said on its privacy page
+(`web.privacy` in the catalogues): a change to one is a change to the
+other.
+
+`strava.rs` and `api/connections.rs` send rides on to Strava
+(`rustine_net::connections`, `docs/strava.md`), with the application a
+server's administrator registered. A linking starts in the game, or
+from the account's page, "Services connectés" (`compte.js`, which opens
+only Strava's own address, as the game does; a member also proposes
+another service to the administrators there, a comment), and
+ends on the website's `/strava` page, which names the account and
+links nothing before a click: what Strava sends back does not say who
+started. Strava's tokens stay in the database: never in an answer,
+never in the log, and given back to Strava when a link or an account
+goes. Strava lets an application link so many athletes
+(`--strava-athletes`, `App::athletes`): once that many accounts are
+linked, a link is refused before the player goes there
+(`ErrorCode::StravaFull`), but for an account linked already. Calls to
+Strava block: on the blocking pool, and never while
+holding the database (`state.db()` is not re-entrant: a function that
+takes it says so). Rides on their way are a queue in the database,
+worked by one task; the tests talk to a Strava of their own
+(`api/strava_flows.rs`), which is also how a new call to Strava gets
+tested.

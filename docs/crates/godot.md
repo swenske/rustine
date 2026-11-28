@@ -1,0 +1,122 @@
+# `crates/godot`: the game in Godot
+
+What `crates/godot` holds, part by part, and the rules each part
+keeps. `CLAUDE.md` keeps the crate's boundaries and points here: read
+the part you are about to change first (search this file), and keep it
+true in the commit that changes the code, as `CLAUDE.md` itself.
+
+`crates/godot`: the game, in Godot 4.7 (up to 0.26 it was a Bevy game,
+`crates/client`, whose look it took): a library Godot loads
+(godot-rust, `godot/rustine.gdextension`), whose `RustineGame` node
+(`game.rs`) is the root of `godot/main.tscn`. It draws what
+`rustine-game` says: the world and the course of a ride (`world.rs`,
+`course.rs`), the light of the hour and the weather (`light.rs`, its
+sky a shader, `shaders/sky.gdshader`, on the velodrome and behind the
+menus as on a route; `sky.rs`, the rainbow and the shooting star added
+to it), the night's lights (`night.rs`), life and traffic, the
+riders (`rider.rs`, leaning into the bends of a road as fast as they
+ride them, `ride::lean_into`; `together.rs` for the others, their
+names above them, their country's flag before: `flags.rs`, one picture
+of them all, `assets/flags.png`, written by `scripts/make-flags.sh`
+from flag-icons, MIT, whose licence the notices carry, and after them
+Listenbourg's, the game's own, `assets/listenbourg.svg`: never by
+hand), the HUD (`hud.rs`, read from three metres away on a bike: the
+elements the player chose, each where they put it, in its look and
+size (`hud_layout.rs`), drawn at their own size and scaled with the
+window, `Elements`; it is told again at every frame what it shows, and
+tells Godot only what has changed, `hud_kit.rs`' `tint`, `paint`,
+`dressed`, `redraw`, `move_dot`: Godot takes no notice of a text, a
+place or a size said again, but a line's points or colour, a label's
+colour and a panel's look it draws again each time, which on a long
+route took a fifth of a frame on an integrated card: the power and the figures, `hud_figures.rs` (A, a
+band at the top, the power large between the legs and the heart and
+the speed and the slope, the rest in a row under; B, a column; C, a
+dial in the zones' colours with an FTP mark), and the time in each
+zone (a bar of the zones' colours, or with a line a zone); who rides
+here, `hud_riders.rs` (those ahead above the rider's own row, those
+behind under, their gaps: a list, a ruler to scale whose names keep
+apart, or a line of initials; ghosts paler, a sign they sent by their
+name); the map, `hud_map.rs` (north up with the road ridden in coral,
+water, cafés, a scale; or round and turning with the road, its
+hairpins numbered) and the profile (the whole route in bars of its
+grade's colour, which a click moves a route looked over along; the
+next kilometres' grades; the next three kilometres); the power and the
+heart of the last minutes, `hud_histogram.rs`; the reminder of the
+icons' menu, the menu open in its look (a bar, two rows, a ring round
+the rider), the camera taken said and a sign sent rising,
+`hud_menu.rs`; the sign of the devices, waves and a badge,
+`hud_devices.rs`; the power and the heart in the colour of their zone,
+`ui::zone_colour`; in the middle, under what stands at the top and
+over what stands at the bottom, the brakes, a warm-up's laps, who is
+joined and for how long still, the place just entered and, without a
+trainer, where the power comes from), and
+the menus (`menus/`, built in code from
+`rustine_game::menus`, again whenever what they show changes, the
+focus coming back to the control of the same key, `ui::FOCUS`): an
+account's pages under a bar of tabs (home, routes, rides, community,
+locker:
+`menus/tabs.rs` in `crates/game`, `screens/bar.rs`), what comes before
+an account or stops it all in a panel in the middle, over the world
+blurred (`ui::backdrop`; not in the locker, where the rider turns),
+the devices in a corner changed in place (`menus/devices.rs`), and so
+is what changes as it goes, a bar and its words (`screens::Live`: an
+update, a route getting ready, the server's routes on their way),
+never a reason to build a page again; a panel is shown once it wants
+the same height twice (its words laid out at their width), the page
+it replaces staying until then. A
+`FlatMesh` becomes Godot's mesh with each triangle's corners turned the
+other way (Godot's front faces) and its colours in sRGB, which Godot
+keeps in 8 bits and its materials read back as linear (`mesh.rs`,
+`convert::corner`, a table: kept linear, the dark colours had a few
+steps only, bands at night and in the woods):
+one material for what is lit (`mesh::Materials`' `lit`), the same as a
+shader for the squares of a route's world (`land`,
+`shaders/land.gdshader`: that material to the pixel while the ground is
+dry, and its answer to the rain; it leaves the corners where they are,
+so Godot draws the squares' shadows and depth as every plain
+surface's), another for what sways in the wind (`swaying`,
+`shaders/swaying.gdshader`, which moves the corners: only the trees
+and the small undergrowth are drawn with it), others for what is
+painted (an aircraft, the rain)
+and what glows; the riders' own (the rider's, those riding together,
+the pacers: `mesh::riders`), whose silhouette shows in a light coral through
+a tree or a house that hides one (Godot's stencil, X-ray), but in the
+photo mode. Where the weather hides the land sooner than a fine day's
+haze (fog, rain, snow: `weather::Conditions::hiding_beyond`), the
+squares of the world further than the haze's end are not drawn
+(`world.rs`' `seen_within`, Godot's visibility ranges). What has no
+words of its own on the menus (a rider's button, a line or a row
+made of others, a colour of the locker, the HUD page's − and +, a
+rider's picture, a red dot, the tab open) is named for a screen
+reader (Godot's AccessKit, `set_accessibility_name`). Nothing of Godot leaves the main thread. A route loads
+behind a loading screen (`Screen::Loading`): `rustine_game::prepare`
+makes it ready on its thread, then `course::Placing` puts it into Godot
+a little every frame (more where frames are slow), and the clock of
+`--screenshot` stands still meanwhile. A key a test
+presses is read from its event, not from how the key is held: under
+software rendering a press can be shorter than a frame. The keys and
+the Ride's moves go through Godot's own actions (`ui_up`, `ui_accept`,
+`ui_cancel`…, which a move is fed as): the first move on a page gives
+the focus to its first choice (`ui::FIRST`, else `ui::PRIMARY`), and
+Space is taken out of `ui_accept` (it is the brake); the hidden
+`--moves down,a,…` plays moves as if from a Ride. The crate
+denies `unsafe` rather than forbids it: only `lib.rs`'s `entry`, which
+says the library is an extension, and `gpus.rs`, which asks Vulkan
+(ash) for the graphics cards, and Windows (DXGI, the `windows` crate)
+where Godot draws with Direct3D 12, may use it (the owner's choice of
+2026-11-21). The extension starts at Godot's Core level, before its
+window: there `start.rs` starts the game again on the card the
+settings name (Godot takes one only from `--gpu-index`, its place in
+the list of what it draws with, `rustine_game::gpu::Driver`: Vulkan's
+list, or under Direct3D 12 Windows' own, the most powerful card
+first; what the game draws with on Windows is said once, in
+`godot/project.godot`, which `start.rs` reads too, and Godot's
+`--rendering-driver` says otherwise for a run) and waits for it.
+
+`godot/` is the Godot
+project in text files (`project.godot`, scenes, `export_presets.cfg`,
+the icons): the game runs with `godot --path godot -- <the game's
+options>` once `cargo build -p rustine-godot` has built the library
+(in a fresh checkout, `godot --headless --path godot --import` first),
+and the options Godot does not know reach the game as well (the
+installer's light-mode shortcut says `rustine.exe --low`).
