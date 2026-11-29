@@ -121,6 +121,32 @@ pub struct RideSession {
     /// Whether the rider has set off: the ride's clock stands still until
     /// the first pedal stroke (or the bike rolls, from a warm-up's laps).
     pub started: bool,
+    /// On the track, how high the wheels were on its boards at the last
+    /// step, and where along it: the banking's slope under them is what
+    /// they climbed since ([`track_grade`]).
+    pub track_was: Option<(f64, f32)>,
+}
+
+/// Over how many seconds the slope of the track under the wheels is
+/// smoothed: a step's climb is a few millimetres.
+const TRACK_GRADE_S: f32 = 0.5;
+/// The steepest slope the track can be climbed or come down at: straight
+/// up its bend, 42°, is no way to ride.
+const TRACK_GRADE_MAX: f32 = 0.2;
+
+/// The slope under the wheels on the track, `grade` a step before: how
+/// much the rider climbed (up the banking, or as a bend raises the line
+/// ridden) over how far they went, from `was` (where along the track, and
+/// how high) to `now`, smoothed over [`TRACK_GRADE_S`] (`dt`). Level as
+/// the line is, more as the rider goes up the banking, downhill coming
+/// down it.
+pub fn track_grade(grade: f32, was: (f64, f32), now: (f64, f32), dt: f32) -> f32 {
+    let run = (now.0 - was.0) as f32;
+    if run.abs() < 1e-3 || dt <= 0.0 {
+        return grade;
+    }
+    let climbed = ((now.1 - was.1) / run).clamp(-TRACK_GRADE_MAX, TRACK_GRADE_MAX);
+    grade + (climbed - grade) * (1.0 - (-dt / TRACK_GRADE_S).exp())
 }
 
 /// A rider drinks every so much work, joules: about every four kilometres
@@ -163,6 +189,7 @@ impl Default for RideSession {
             worked_j: 0.0,
             drinks: 0,
             started: false,
+            track_was: None,
         }
     }
 }
@@ -374,12 +401,13 @@ impl RideSession {
             self.brake = input.brake;
             let mut rider = self.rider;
             // The slope of the road under the wheels, and what the road is
-            // made of: stones and earth roll less well than asphalt. A
-            // velodrome is level, and its boards roll best.
+            // made of: stones and earth roll less well than asphalt. On the
+            // velodrome, what the wheels climbed up its banking, and its
+            // boards roll best.
             let at = self.road_m();
             let (grade, surface) = match route {
                 Some(route) => (route.along(at).grade, route.surface(at)),
-                None => (0.0, Surface::Paved),
+                None => (self.grade, Surface::Paved),
             };
             if route.is_some() {
                 rider.crr = surface.rolling();
@@ -413,6 +441,19 @@ impl RideSession {
                 // narrower than a road.
                 let (low, high) = route::lines(route, self.road_m());
                 self.lateral_m = self.lateral_m.clamp(low, high);
+                self.track_was = None;
+            } else {
+                // How high the wheels are on the boards now: the slope for
+                // the next step, and the trainer's.
+                let s = self.track_m();
+                let high =
+                    velodrome::surface(s.rem_euclid(f64::from(LAP_M)) as f32, self.lateral_m)
+                        .0
+                        .y;
+                if let Some(was) = self.track_was {
+                    self.grade = track_grade(self.grade, was, (s, high), dt);
+                }
+                self.track_was = Some((s, high));
             }
         }
         self.lean_on(route.filter(|_| riding), dt);
@@ -948,6 +989,56 @@ mod tests {
             session.step(&still, Some(&route), true, 0.1);
         }
         assert!((session.motion.elapsed_s - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_banking_is_climbed_and_come_down() {
+        // A lap at a steady power, high on the track: the wheels climb as
+        // a bend raises the line, and come down after it; the line along
+        // the bottom is nearly level.
+        let lap = |line: f32, steer: f32| {
+            let mut ride = RideSession::start(Rider::default(), Some(70.0), None, 0.0);
+            ride.lateral_m = line;
+            let input = Input {
+                simulate: true,
+                demo_power: 250.0,
+                steer,
+                ..Input::default()
+            };
+            let (mut low, mut high, mut sum, mut n) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            let dt = 1.0 / 30.0;
+            for _ in 0..(30 * 60) {
+                ride.step(&input, None, true, dt);
+                if ride.motion.distance_m > 20.0 {
+                    low = low.min(ride.grade);
+                    high = high.max(ride.grade);
+                    sum += ride.grade;
+                    n += 1.0;
+                }
+            }
+            (low, high, sum / n.max(1.0), ride)
+        };
+        let (low, high, mean, _) = lap(4.0, 0.0);
+        assert!(high > 0.03 && low < -0.03, "{low} {high}");
+        assert!(mean.abs() < 0.01, "{mean}");
+        let (low, high, _, _) = lap(RIDING_LINE_M, 0.0);
+        assert!(high < 0.03 && low > -0.03, "{low} {high}");
+        // Steered up the banking, it is a climb; the trainer is told so
+        // as the physics is (the ride's `grade`).
+        let mut ride = RideSession::start(Rider::default(), Some(70.0), None, 0.0);
+        let up = Input {
+            simulate: true,
+            demo_power: 250.0,
+            steer: 1.0,
+            ..Input::default()
+        };
+        let mut climbed = 0.0f32;
+        for _ in 0..(30 * 20) {
+            ride.step(&up, None, true, 1.0 / 30.0);
+            climbed = climbed.max(ride.grade);
+        }
+        assert!(climbed > 0.04, "{climbed}");
+        assert!(ride.grade.abs() <= TRACK_GRADE_MAX);
     }
 
     #[test]

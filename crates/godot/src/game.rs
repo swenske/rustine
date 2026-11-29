@@ -1336,6 +1336,8 @@ impl INode3D for RustineGame {
         // (`trainer::wish`: never in a demo nor with simulated power).
         let grade = match &route {
             Some(route) if riding => road_grade(route, self.session.road_m()),
+            // The track: what the wheels climb up its banking.
+            None if riding && self.inspection.is_none() => self.session.grade,
             _ => 0.0,
         };
         // A session in ERG: the power its step asks, while the legs turn.
