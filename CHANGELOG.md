@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.86.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.85.0...v0.86.0) (2026-11-29)
+
+### Features
+
+* the game stays on [@rustine](https://gitlab.sw-servers.net/rustine) until the player chooses another server ([dffe932](https://gitlab.sw-servers.net/swenske/rustine/commit/dffe932c77d922c9526b84e037daf9d37d99791a))
+
 ## [0.85.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.84.0...v0.85.0) (2026-11-28)
 
 ### Features
