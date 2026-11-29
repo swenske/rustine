@@ -58,6 +58,17 @@ try {
   // Not a list: the pictures stay.
 }
 if (smooth && shots.length > places.length) {
+  // Each picture in a stack, a grid of one cell where what fades in lies
+  // over it: both laid out alike, to the fraction of a pixel, so that
+  // nothing moves when the one goes and the other stays (measured in
+  // whole pixels, the one laid over stood up to a pixel off, and the
+  // picture moved back into place as it went).
+  for (const picture of places) {
+    const stack = document.createElement("span");
+    stack.className = "stack";
+    picture.replaceWith(stack);
+    stack.append(picture);
+  }
   const shown = places.map((picture) => Number(picture.dataset.at) || 0);
   let turn = 0;
   setInterval(() => {
@@ -72,17 +83,16 @@ if (smooth && shots.length > places.length) {
     const [src, srcset, alt] = shots[drawn];
     // Its place is taken now: the other never draws the same meanwhile.
     shown[place] = drawn;
-    // Fetched first, then laid over the picture where it stands and
-    // faded in; once it covers it, the picture becomes it beneath, and
-    // what was laid over goes.
-    const next = new Image();
+    // Fetched first, then laid over the picture in its stack and faded
+    // in; once it covers it, the picture becomes it beneath, and what was
+    // laid over goes.
+    const next = new Image(
+      Number(picture.getAttribute("width")),
+      Number(picture.getAttribute("height")),
+    );
     next.addEventListener("load", () => {
       next.className = "shot over";
       next.alt = "";
-      next.style.top = `${picture.offsetTop}px`;
-      next.style.left = `${picture.offsetLeft}px`;
-      next.style.width = `${picture.offsetWidth}px`;
-      next.style.height = `${picture.offsetHeight}px`;
       picture.after(next);
       // Laid down unseen, then shown: the fade is a change it sees.
       next.getBoundingClientRect();

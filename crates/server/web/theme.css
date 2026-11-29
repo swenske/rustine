@@ -652,9 +652,17 @@ form.pane,
   border-radius: 12px;
 }
 
+/* The picture and the next one, in the same cell (index.js). */
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stack > .shot {
+  grid-area: 1 / 1;
+}
+
 .shot.over {
-  position: absolute;
-  margin: 0;
   opacity: 0;
   transition: opacity 0.9s;
   pointer-events: none;
