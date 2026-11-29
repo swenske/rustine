@@ -15,6 +15,7 @@ use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::label_3d::DrawFlags;
 use godot::classes::{ArrayMesh, Label3D, MeshInstance3D, Node3D, StandardMaterial3D, ThemeDb};
 use godot::obj::{Gd, NewAlloc, Singleton};
+use rustine_game::daylight::EVENING;
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::life::{
     Craft, DOG_AHEAD, Dasher, HEADLAMP, Holds, Mover, PARAGLIDER_LOOKS, Pen, TORCH_LENS, TRACTORS,
@@ -745,6 +746,8 @@ impl Life {
                     (rig.crank_angle, rig.wheel_angle) =
                         motion::pedal(rig.crank_angle, rig.wheel_angle, traveller.speed, dt);
                     body.place(at, turn, *rig);
+                    // Their lamps at night, as the rider's.
+                    body.lamps(night >= EVENING, false, dim);
                 }
                 Living::Tractor { root, traveller } => {
                     let (at, turn) = traveller.step(dt);

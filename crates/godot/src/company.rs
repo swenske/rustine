@@ -77,7 +77,8 @@ impl Companions {
     }
 
     /// The company as it is now, on `route` ridden as `session` says, for
-    /// a camera at `eye`, `dt` seconds after the last frame; none, nobody.
+    /// a camera at `eye`, `dt` seconds after the last frame, their lamps
+    /// `lit` at night; none, nobody.
     pub fn step(
         &mut self,
         company: Option<&Company>,
@@ -85,6 +86,7 @@ impl Companions {
         route: Option<&Route>,
         dt: f32,
         eye: Vec3,
+        lit: Option<f32>,
     ) {
         let (Some(company), Some(route)) = (company, route) else {
             self.clear();
@@ -112,10 +114,18 @@ impl Companions {
         let dt = dt.min(0.1);
         for (id, other) in &mut self.drawn {
             match placed.iter().position(|p| p.id == *id) {
-                Some(k) => other.place(&placed[k], dt, eye, lifts[k], self.font.as_ref(), || {
-                    let member = members.iter().find(|m| m.id == *id)?;
-                    Some((member.name.clone(), member.country.clone()))
-                }),
+                Some(k) => other.place(
+                    &placed[k],
+                    dt,
+                    eye,
+                    lifts[k],
+                    self.font.as_ref(),
+                    lit,
+                    || {
+                        let member = members.iter().find(|m| m.id == *id)?;
+                        Some((member.name.clone(), member.country.clone()))
+                    },
+                ),
                 // A ghost done with its lap.
                 None => other.hide(),
             }

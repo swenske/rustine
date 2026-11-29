@@ -1847,14 +1847,24 @@ impl INode3D for RustineGame {
                 }
             }
         }
+        // The others' lamps at night, as the rider's.
+        let lit = (night >= EVENING).then_some(dim);
         if let Some(together) = &mut self.together {
             // On the route only once it is ridden: not in a warm-up's laps.
             let road = route.as_deref().filter(|_| riding);
-            together.step(&mut self.presence, &mut self.session, road, now, dt, eye);
+            together.step(
+                &mut self.presence,
+                &mut self.session,
+                road,
+                now,
+                dt,
+                eye,
+                lit,
+            );
         }
         if let Some(companions) = &mut self.companions {
             let road = route.as_deref().filter(|_| riding);
-            companions.step(self.company.as_ref(), &self.session, road, dt, eye);
+            companions.step(self.company.as_ref(), &self.session, road, dt, eye, lit);
         }
         let fov = self.photo.as_ref().map_or(FOV_DEG, Photo::fov_deg);
         let looking = Eye {

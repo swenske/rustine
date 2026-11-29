@@ -111,7 +111,9 @@ impl Other {
 
     /// Where `placed` says, `dt` seconds later, its name over it (`rows`
     /// of names higher still, over others') for a camera at `eye` (what
-    /// `said` gives: its name and country).
+    /// `said` gives: its name and country); its bike's lamps lit at night
+    /// (`lit`: as strong as the painted colours' dimming says).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn place(
         &mut self,
         placed: &Placed,
@@ -119,6 +121,7 @@ impl Other {
         eye: Vec3,
         rows: u32,
         font: Option<&Gd<Font>>,
+        lit: Option<f32>,
         said: impl FnOnce() -> Option<(String, Option<String>)>,
     ) {
         let (speed, cadence) = (placed.speed_mps, placed.cadence_rpm);
@@ -129,6 +132,7 @@ impl Other {
         rig.wheel_angle = (rig.wheel_angle - speed / WHEEL_RADIUS * dt) % TAU;
         let rotation = leaning(placed.rotation, rig.stand);
         self.body.place(placed.position, rotation, *rig);
+        self.body.lamps(lit.is_some(), false, lit.unwrap_or(1.0));
         self.body.root.set_visible(true);
         // Straight above the head, however the track leans the rider.
         let head =
@@ -241,7 +245,9 @@ impl Together {
 
     /// A frame later: what the server said taken in (`now`, the game's
     /// clock, seconds), this game's rider told, and the others moved and
-    /// named, on `route` (none: the track), for a camera at `eye`.
+    /// named, on `route` (none: the track), for a camera at `eye`, their
+    /// lamps `lit` at night.
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         presence: &mut Presence,
@@ -250,6 +256,7 @@ impl Together {
         now: f64,
         dt: f32,
         eye: Vec3,
+        lit: Option<f32>,
     ) {
         for change in presence.hear(now, session, route) {
             match change {
@@ -277,7 +284,7 @@ impl Together {
             let Some(other) = self.others.get_mut(&placed.id) else {
                 continue;
             };
-            other.place(&placed, dt, eye, 0, self.font.as_ref(), || {
+            other.place(&placed, dt, eye, 0, self.font.as_ref(), lit, || {
                 let remote = presence.riders().get(&placed.id)?;
                 Some((short(&remote.who.display_name), country_of(&remote.who)))
             });
