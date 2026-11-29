@@ -239,7 +239,10 @@ the power does. The icons'
 menu (`icon_menu.rs`): ▲ on the Ride's pad, or Tab, opens it in a
 ride, its look the reminder's; the cameras (`camera.rs`: behind as
 ever, close, beside, in front, a drone, turning round; over the road
-itself on a route, above the ground everywhere; the one taken kept,
+itself on a route, above the ground everywhere but in a tunnel, where
+the ground is the hill over the bore: there close and in front keep
+the road's height, and the others give way to the camera behind from
+40 m before the tunnel to 40 m after it, tested; the one taken kept,
 `Layout::camera`), then the signs to send (`rustine_net::ride::Emote`,
 shown rising from the rider and, to those riding together, over their
 name, `presence::EMOTE_SHOWN_S`); B closes it before it asks whether

@@ -3,7 +3,11 @@
 //! front looking back, from a drone above, or turning round the rider.
 //! On a road it stands over the road itself as the camera behind does
 //! (`ride::road_point`), never in a house; beside the rider it stands on
-//! the side of the road's middle; anywhere it keeps above the ground.
+//! the side of the road's middle; anywhere it keeps above the ground, but
+//! in a tunnel, where the ground is the hill over it: there the camera
+//! stays in the bore, over the road, and one that would stand beside, high
+//! above or round the rider gives way to the one behind from a little
+//! before the tunnel to a little after it.
 
 use glam::Vec3;
 use rustine_world::Route;
@@ -80,6 +84,51 @@ impl View {
 const ABOVE_GROUND_M: f32 = 0.8;
 /// How many seconds the orbit takes to go round.
 const ORBIT_S: f32 = 40.0;
+/// How far before a tunnel's mouth, and after its other, the camera
+/// behind stands in for one that would leave the bore, metres: far enough
+/// for it to glide down to the road before the mouth, and up again once
+/// it is out.
+const TUNNEL_REACH_M: f64 = 40.0;
+/// How far out of a tunnel a camera over the road keeps the road's height
+/// rather than the ground's: in front of a mouth the ground climbs to the
+/// hill over the bore.
+const MOUTH_REACH_M: f64 = 15.0;
+
+impl View {
+    /// The camera taken near a tunnel: one that stays over the road in the
+    /// bore, else the one behind.
+    fn by_a_tunnel(self) -> View {
+        match self {
+            View::Close | View::Front => self,
+            View::Behind | View::Side | View::Drone | View::Orbit => View::Behind,
+        }
+    }
+}
+
+/// Whether some of the road from `from` to `to` metres along it is in a
+/// tunnel.
+fn tunnel_between(route: &Route, from: f64, to: f64) -> bool {
+    if route.tunnels.is_empty() {
+        return false;
+    }
+    let length = f64::from(route.length);
+    let step = f64::from(route.step()).max(0.5);
+    let count = route.line.len();
+    let mut d = from;
+    while d <= to + step {
+        let at = if route.closed {
+            d.rem_euclid(length)
+        } else {
+            d.clamp(0.0, length)
+        };
+        let index = (at / step).round() as usize;
+        if route.in_tunnel(if route.closed { index % count } else { index }) {
+            return true;
+        }
+        d += step;
+    }
+    false
+}
 
 /// What the camera looks at and where it stands, for `view`; none for
 /// the camera behind, which the ride says (`RiderPose::chase`). On a road
@@ -93,13 +142,25 @@ pub fn place(
     ground: impl Fn(f32, f32) -> f32,
 ) -> Option<(Vec3, Vec3)> {
     let rider = pose.position + Vec3::Y * 1.0;
+    let view = match road {
+        Some((route, at, _)) if tunnel_between(route, at - TUNNEL_REACH_M, at + TUNNEL_REACH_M) => {
+            view.by_a_tunnel()
+        }
+        _ => view,
+    };
+    // Where along the road a camera over it stands, for those that do.
+    let mut over = None;
     let (target, eye) = match (view, road) {
         (View::Behind, _) => return None,
-        (View::Close, Some((route, at, across))) => (
-            road_point(route, at + 6.0, across, 1.2),
-            road_point(route, at - 4.2, across.clamp(-1.0, 1.0), 2.1),
-        ),
+        (View::Close, Some((route, at, across))) => {
+            over = Some(at - 4.2);
+            (
+                road_point(route, at + 6.0, across, 1.2),
+                road_point(route, at - 4.2, across.clamp(-1.0, 1.0), 2.1),
+            )
+        }
         (View::Front, Some((route, at, across))) => {
+            over = Some(at + 7.5);
             (rider, road_point(route, at + 7.5, across * 0.5, 1.7))
         }
         (View::Side, Some((route, at, across))) => {
@@ -127,6 +188,13 @@ pub fn place(
             (rider, rider - around * 7.0 + Vec3::Y * 1.8)
         }
     };
+    // In a tunnel and in front of its mouths, the ground under the camera
+    // is the hill over the bore: it keeps the road's height there.
+    if let (Some((route, ..)), Some(at)) = (road, over)
+        && tunnel_between(route, at - MOUTH_REACH_M, at + MOUTH_REACH_M)
+    {
+        return Some((target, eye));
+    }
     let floor = ground(eye.x, eye.z) + ABOVE_GROUND_M;
     Some((target, eye.with_y(eye.y.max(floor))))
 }
@@ -187,6 +255,50 @@ mod tests {
             assert!(near < 8.0, "{view:?} {near}");
             assert!(eye.y > ground(eye.x, eye.z), "{view:?}");
         }
+    }
+
+    #[test]
+    fn through_a_tunnel_the_camera_stays_in_its_bore() {
+        let route = crate::route::tests::through_a_ridge();
+        let points: Vec<usize> = route.tunnels[0].points(route.line.len()).collect();
+        let step = f64::from(route.step());
+        let first = points[0] as f64 * step;
+        let last = points[points.len() - 1] as f64 * step;
+        let bores = crate::tunnel::Bores::of(&route);
+        let ground = |x: f32, z: f32| route.grid.height(x, z);
+        let camera = |view: View, at: f64| {
+            let (position, _, forward, outward) = crate::ride::on_road(&route, at, 4.5, 0.0);
+            let pose = RiderPose {
+                position,
+                forward,
+                outward,
+                chase: None,
+            };
+            place(view, &pose, Some((&route, at, 1.0)), 9.0, ground)
+        };
+        // From a little before the tunnel to a little after it.
+        let mut at = first - 30.0;
+        while at < last + 30.0 {
+            for view in [View::Behind, View::Side, View::Drone, View::Orbit] {
+                assert_eq!(camera(view, at), None, "{view:?} at {at}");
+            }
+            // The camera behind, the ride's own (`RiderPose::chase`).
+            let behind = at - crate::ride::CAMERA_BEHIND_M;
+            if (first + 1.0..=last - 1.0).contains(&behind) {
+                let eye = road_point(&route, behind, 1.0, crate::ride::CAMERA_UP_M);
+                assert!(bores.hold(eye), "behind at {at}: {eye} out of the bore");
+            }
+            for (view, behind) in [(View::Close, -4.2), (View::Front, 7.5)] {
+                let (_, eye) = camera(view, at).expect("a camera");
+                // In the bore wherever it stands in the tunnel.
+                if (first + 1.0..=last - 1.0).contains(&(at + behind)) {
+                    assert!(bores.hold(eye), "{view:?} at {at}: {eye} out of the bore");
+                }
+            }
+            at += 1.0;
+        }
+        // Far from it, the camera taken.
+        assert!(camera(View::Drone, first - 200.0).is_some());
     }
 
     #[test]
