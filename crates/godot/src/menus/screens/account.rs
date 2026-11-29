@@ -75,7 +75,7 @@ pub fn connect(context: &Context, actions: &Actions) -> Panel {
         error(b, &m.error);
         b.add_child(&primary(
             t("common.log_in"),
-            !busy && !m.server.trim().is_empty(),
+            !busy && m.server_ready(),
             actions,
             Action::CheckServer,
         ));
@@ -283,10 +283,9 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
     unencrypted(b, &m.server);
     standing(b, context);
     error(b, &m.error);
-    let ready = !m.username.trim().is_empty() && !m.password.is_empty();
     b.add_child(&primary(
         t("common.log_in"),
-        ready && !busy,
+        m.login_ready() && !busy,
         actions,
         Action::Login,
     ));
@@ -745,7 +744,7 @@ pub fn vault_locked(context: &Context, actions: &Actions) -> Panel {
     error(b, &m.error);
     b.add_child(&primary(
         t("vault.open"),
-        !busy && !m.sealed.typed.trim().is_empty(),
+        !busy && m.unlock_ready(),
         actions,
         Action::UnlockVault,
     ));
@@ -790,7 +789,7 @@ pub fn shield(context: &Context, actions: &Actions) -> Panel {
     error(b, &m.error);
     b.add_child(&primary(
         t("vault.shield_go"),
-        !busy && !m.password.is_empty(),
+        !busy && m.shield_ready(),
         actions,
         Action::Shield,
     ));

@@ -634,6 +634,48 @@ impl Menus {
         (ready, problem)
     }
 
+    /// Whether the address typed can be asked who it is.
+    pub fn server_ready(&self) -> bool {
+        !self.server.trim().is_empty()
+    }
+
+    /// Whether what is typed can be sent to log in.
+    pub fn login_ready(&self) -> bool {
+        !self.username.trim().is_empty() && !self.password.is_empty()
+    }
+
+    /// Whether a recovery key is typed, to open a vault a reset locked.
+    pub fn unlock_ready(&self) -> bool {
+        !self.sealed.typed.trim().is_empty()
+    }
+
+    /// Whether the password is typed again, for the vault.
+    pub fn shield_ready(&self) -> bool {
+        !self.password.is_empty()
+    }
+
+    /// What the forms make of what is typed: whether each one's button
+    /// can be pressed, and the problem it says. The game shell builds a
+    /// page again when this changes, and not at each key, the fields
+    /// showing what is typed: a button built greyed while its fields
+    /// were empty stayed so, and only Enter sent the form.
+    pub fn forms_say(&self) -> String {
+        format!(
+            "{:?}",
+            (
+                self.server_ready(),
+                self.setup_form(),
+                self.login_ready(),
+                self.second.as_ref().map(mfa::SecondStep::ready),
+                self.register_ready(),
+                self.register_problem(),
+                self.resendable(),
+                self.unlock_ready(),
+                self.shield_ready(),
+            )
+        )
+    }
+
     /// Logs out: the session ends here and on the server.
     pub fn logout(&mut self, token: Option<String>) {
         let server = self.server.clone();

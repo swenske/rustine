@@ -156,4 +156,31 @@ mod tests {
         assert_eq!(state.register_problem(), None);
         assert!(state.register_ready());
     }
+
+    #[test]
+    fn what_the_forms_say_changes_with_a_button_and_not_at_each_key() {
+        // Logging in: the button can be pressed once both are typed, and
+        // the page is built again then, not at the next keys.
+        let mut m = Menus {
+            username: "lea".into(),
+            ..Menus::default()
+        };
+        let named = m.forms_say();
+        assert!(!m.login_ready());
+        m.password = "u".into();
+        assert!(m.login_ready());
+        let typed = m.forms_say();
+        assert_ne!(typed, named);
+        m.password = "un mot".into();
+        assert_eq!(m.forms_say(), typed);
+        // Emptied, it is greyed again.
+        m.password.clear();
+        assert_eq!(m.forms_say(), named);
+        // A problem said, or no more, is a change too.
+        m.password = "un long mot de passe".into();
+        m.password_again = "un long".into();
+        let differ = m.forms_say();
+        m.password_again = "un long mot de passe".into();
+        assert_ne!(m.forms_say(), differ);
+    }
 }

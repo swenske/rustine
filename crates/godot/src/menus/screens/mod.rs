@@ -187,8 +187,10 @@ impl Context<'_> {
 
     /// What the page shows, in a word: the page is built again when it
     /// changes. What is typed is not in it: the fields show it already;
-    /// nor the devices, which show in a corner of their own; nor what
-    /// changes as it goes ([`Live`]), which changes in place.
+    /// but what the forms make of it is (`Menus::forms_say`: a button
+    /// that can be pressed, a problem said); nor the devices, which show
+    /// in a corner of their own; nor what changes as it goes ([`Live`]),
+    /// which changes in place.
     pub fn signature(&self) -> String {
         let m = self.menus;
         let u = self.updater;
@@ -221,6 +223,8 @@ impl Context<'_> {
             self.config.routes_sort,
             i18n::language().code(),
         );
+        // Whether a form's button can be pressed, and the problem it says.
+        s += &format!("|{}", m.forms_say());
         s += &format!(
             "|{}|{}|{}|{:?}|{}|{:?}|{}|{}",
             m.ending,

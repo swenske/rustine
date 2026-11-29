@@ -1,3 +1,3 @@
 🎮 Die Streckenprüfung zeigt nur noch ihre Leiste: Abspielen, Tempo 1× bis 5×, Steigung, Distanz und Höhe, dazu Karte und Profil.
 🌐 Im Leitfaden der Website öffnet sich ein angeklicktes Bild groß auf der Seite.
-🔧 Behoben: Die Kamera fuhr über Tunnel hinweg; die Fotos der Website sprangen beim Wechsel.
+🔧 Behoben: Die Schaltfläche „Anmelden“ blieb ausgegraut (nur Enter ging); die Kamera fuhr über Tunnel hinweg; die Fotos der Website sprangen beim Wechsel.

@@ -57,7 +57,10 @@ something stands there, its buttons taking the mouse, the map and the
 profile), and
 the menus (`menus/`, built in code from
 `rustine_game::menus`, again whenever what they show changes, the
-focus coming back to the control of the same key, `ui::FOCUS`): an
+focus coming back to the control of the same key, `ui::FOCUS`; what is
+typed is not counted, the field showing it, but what the forms make
+of it is, `Menus::forms_say`: a button built greyed while its fields
+were empty would stay so): an
 account's pages under a bar of tabs (home, routes, rides, community,
 locker:
 `menus/tabs.rs` in `crates/game`, `screens/bar.rs`; a page wider than
