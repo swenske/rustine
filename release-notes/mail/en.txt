@@ -1,1 +1,3 @@
-🔧 Fixed: the login screen called @rustine “unofficial”.
+🎮 Inspecting a route now shows only its bar: play, paces 1× to 5×, grade, distance and altitude, with the map and the profile.
+🌐 In the website's guide, a screenshot clicked opens large on the page.
+🔧 Fixed: the camera went above tunnels; the website's photos jumped as they changed.

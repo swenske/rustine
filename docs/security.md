@@ -342,6 +342,19 @@ whatever `RUST_LOG` asks: at `trace`, ureq dumps the bytes it exchanges
 ride together (`tungstenite::handshake`, the game). The game's log matters
 the more as a report carries its end to the administrators.
 
+What they say instead is what tells why somebody cannot connect: the
+game's log, how each call of reaching a server and signing in ended
+(`api.rs`' `told`: where to, how long it took, the server not reached and
+why, with the names of the proxy variables set, never their values; a
+refusal's status and code; an answer it could not read, by its kind and
+size, never itself), what the server says of itself, how the password
+was stretched and how long it took, whether a trusted device's token
+went with it (never the token); the server's, at each request, who asks
+(its `User-Agent`, cut short: the game's version, or the browser) and
+the code of a refusal, as well as the lines it always had of a sign-in
+(the account's name, a wrong password, an account not active, too many
+attempts).
+
 The tests hold it:
 
 - every server of a test (`crates/server`'s `testutil.rs`) logs at

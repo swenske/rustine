@@ -1,1 +1,3 @@
-🔧 Corrigé : l'écran de connexion disait @rustine « non officiel ».
+🎮 L'inspection d'un parcours ne montre plus que sa barre : lecture, vitesses 1× à 5×, pente, distance et altitude, avec la carte et le profil.
+🌐 Dans le guide du site, une capture cliquée s'ouvre en grand sur la page.
+🔧 Corrigé : la caméra passait au-dessus des tunnels ; les photos du site se recalaient en changeant.

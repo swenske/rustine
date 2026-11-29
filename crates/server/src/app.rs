@@ -81,19 +81,36 @@ async fn security_headers(req: Request, next: Next) -> Response {
     resp
 }
 
-/// One line per request, without the query string. Health checks come every
-/// few seconds and are left out.
+/// How much of what a client says it is the log keeps: a game's name and
+/// version, a browser's.
+const AGENT_CHARS: usize = 120;
+
+/// One line per request, without the query string: who asks (the game's
+/// version, or the browser), and why it was refused, with the code the
+/// client words (what tells why a player cannot sign in). Health checks
+/// come every few seconds and are left out.
 async fn access_log(ClientIp(ip): ClientIp, req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
+    let agent: Option<String> = req
+        .headers()
+        .get(header::USER_AGENT)
+        .and_then(|agent| agent.to_str().ok())
+        .map(|agent| agent.chars().take(AGENT_CHARS).collect());
     let start = Instant::now();
     let resp = next.run(req).await;
     if path != HEALTH_PATH {
+        let code = resp
+            .extensions()
+            .get::<rustine_net::api::ErrorCode>()
+            .map(|code| format!("{code:?}"));
         tracing::info!(
             %ip,
             %method,
             path,
             status = resp.status().as_u16(),
+            refused = code.as_deref(),
+            agent = ?agent.as_deref().unwrap_or(""),
             ms = start.elapsed().as_millis() as u64,
             "request"
         );

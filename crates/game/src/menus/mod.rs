@@ -44,7 +44,7 @@ use rustine_net::mfa::{BrowserApproval, Code, Enrol, Policy, SignIn, SignedIn};
 use rustine_net::rules::{self, PasswordError, UsernameError};
 use rustine_net::social::{self, Bravos, Circle, FeedRide};
 use rustine_net::version::Version;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::api::{ApiError, Client, normalize_server};
 use crate::config::Config;
@@ -468,6 +468,12 @@ impl Menus {
             .server_info
             .as_ref()
             .is_some_and(|info| info.sign_in >= 1);
+        info!(
+            server = %normalize_server(&server),
+            %username,
+            sign_in = self.server_info.as_ref().map(|info| info.sign_in),
+            "sign-in: asked"
+        );
         if !signs_in {
             let req = LoginRequest {
                 username,
@@ -486,6 +492,11 @@ impl Menus {
             let url = normalize_server(&server);
             let client = Client::new(&server);
             let trusted = secrets::get(&secrets::device_key(&url, &username));
+            info!(
+                proof = proves,
+                trusted = trusted.is_some(),
+                "sign-in: what goes with the password"
+            );
             // Where the server takes proofs, the password is stretched here.
             let mut proven = if proves {
                 match proven::prove(&client, &url, &username, &password) {
@@ -963,6 +974,11 @@ impl Menus {
                 // The session this computer keeps for it; one an older
                 // game wrote in the configuration goes there.
                 let kept = reached.session.take();
+                info!(
+                    %server,
+                    session_kept = kept.is_some() || config.token.is_some(),
+                    "server: reached"
+                );
                 match (&config.token, kept, &config.username) {
                     (None, Some(kept), _) => config.token = Some(kept.0),
                     (Some(token), kept, Some(username))
@@ -993,6 +1009,7 @@ impl Menus {
                 let needed = newer_game_needed(&info, ours);
                 self.server_info = Some(info);
                 if let Some(needed) = needed {
+                    warn!(ours, %needed, "server: asks for a newer game");
                     self.error = Some(tr!("connect.too_old", ours = ours, needed = needed));
                     self.screen = Screen::Connect;
                     // An update that was put off is what this server asks
@@ -1003,6 +1020,7 @@ impl Menus {
                     self.proceed(config);
                 } else {
                     // Nothing of the player's goes to it before they say.
+                    info!(standing = ?self.standing, "server: its standing asked of the player");
                     self.starting = false;
                     self.screen = Screen::Identity;
                 }
@@ -1024,6 +1042,7 @@ impl Menus {
             }
             Reply::Session(Ok(session)) => self.opened(session, config, recorder),
             Reply::SignedIn(username, Ok(SignedIn::Session(session))) => {
+                info!(%username, enrol = session.enrol.is_some(), "sign-in: signed in");
                 // Signed in by a proof, or by the password one last time
                 // with its keys: never the password again here.
                 if self.proves() {
@@ -1044,6 +1063,7 @@ impl Menus {
                 }
             }
             Reply::SignedIn(username, Ok(SignedIn::SecondFactor(challenge))) => {
+                info!(methods = ?challenge.methods, "sign-in: a second factor asked");
                 self.password.clear();
                 let mut step = mfa::SecondStep::new(challenge.challenge, username);
                 step.methods = challenge.methods;
@@ -1084,6 +1104,7 @@ impl Menus {
             }
             Reply::SignedIn(_, Err(e)) => match e.account_state() {
                 Some(state) => {
+                    info!(?state, "sign-in: the account may not sign in yet");
                     self.account_state = Some(state);
                     self.screen = Screen::Account;
                 }
@@ -1095,6 +1116,7 @@ impl Menus {
                 // The password is right: say where the account stands
                 // rather than refuse.
                 Some(state) => {
+                    info!(?state, "login: the account may not log in yet");
                     self.account_state = Some(state);
                     self.screen = Screen::Account;
                 }

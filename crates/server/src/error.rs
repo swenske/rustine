@@ -64,7 +64,10 @@ impl IntoResponse for ApiError {
             error: self.message,
             code: Some(self.code),
         };
-        (self.status, Json(body)).into_response()
+        let mut resp = (self.status, Json(body)).into_response();
+        // For the request's line in the log (`app.rs`' `access_log`).
+        resp.extensions_mut().insert(self.code);
+        resp
     }
 }
 

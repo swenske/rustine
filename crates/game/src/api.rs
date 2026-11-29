@@ -1,6 +1,6 @@
 //! Talking to a Rustine server (blocking calls, run off the game thread).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, NewActivity, Resealed, Samples,
@@ -24,6 +24,7 @@ use rustine_net::telemetry::{Consent, Report as TelemetryReport};
 use rustine_net::vault::{Item, NewRecovery, NewVault, PutItem, Rewrapped, Vault};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tracing::{info, warn};
 
 use crate::i18n::{language, t};
 use crate::tr;
@@ -165,6 +166,24 @@ pub fn is_unencrypted(server: &str) -> bool {
 /// What the game says it is to a server: its name and its version.
 pub const USER_AGENT: &str = concat!("Rustine/", env!("CARGO_PKG_VERSION"));
 
+/// The variables of the environment that send calls through a proxy,
+/// those set, by their names only: their values may hold a password.
+fn proxies() -> Vec<&'static str> {
+    [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ]
+    .into_iter()
+    .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    .collect()
+}
+
 pub struct Client {
     base: String,
     agent: ureq::Agent,
@@ -204,13 +223,36 @@ impl Client {
         mut resp: ureq::http::Response<ureq::Body>,
     ) -> Result<T, ApiError> {
         let status = resp.status().as_u16();
+        let kind = resp
+            .headers()
+            .get("content-type")
+            .and_then(|kind| kind.to_str().ok())
+            .unwrap_or("")
+            .chars()
+            .take(60)
+            .collect::<String>();
         let text = resp
             .body_mut()
             .read_to_string()
             .map_err(|e| ApiError::Network(e.to_string()))?;
         if (200..300).contains(&status) {
-            // A web site that is not a Rustine server answers with a page.
-            serde_json::from_str(&text).map_err(|_| ApiError::NotRustine)
+            // A web site that is not a Rustine server answers with a page
+            // (a network's own, before it lets anyone out), and a server
+            // newer than the game may answer what it cannot read. Said in
+            // the log, but never the answer itself: it may hold a token.
+            serde_json::from_str(&text).map_err(|e| {
+                warn!(
+                    status,
+                    kind,
+                    bytes = text.len(),
+                    page = text.trim_start().starts_with('<'),
+                    error = ?e.classify(),
+                    line = e.line(),
+                    column = e.column(),
+                    "an answer the game does not understand"
+                );
+                ApiError::NotRustine
+            })
         } else {
             let (code, message) = match serde_json::from_str::<ErrorBody>(&text) {
                 Ok(body) => (body.code, body.error),
@@ -247,8 +289,64 @@ impl Client {
         Self::answer(resp)
     }
 
+    /// Says in the log how a call `what` made at `started` ended, one of
+    /// those that reach a server and sign in: where to, how long it took,
+    /// and why it failed; never what went nor what came back
+    /// (`logfile.rs`' tests), so that a player who cannot connect can
+    /// show why.
+    fn told<T>(
+        &self,
+        what: &str,
+        started: Instant,
+        result: Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        match &result {
+            Ok(_) => info!(
+                server = %self.base,
+                ms = started.elapsed().as_millis() as u64,
+                "{what}: answered"
+            ),
+            Err(e) => self.failed(what, started, e),
+        }
+        result
+    }
+
+    /// The same, for a call that failed.
+    fn failed(&self, what: &str, started: Instant, e: &ApiError) {
+        let (server, ms) = (&self.base, started.elapsed().as_millis() as u64);
+        match e {
+            ApiError::Network(error) => warn!(
+                %server,
+                ms,
+                %error,
+                proxies = ?proxies(),
+                "{what}: the server was not reached"
+            ),
+            ApiError::NotRustine => warn!(%server, ms, "{what}: not a Rustine server's answer"),
+            ApiError::Withheld(why) => warn!(%server, why, "{what}: not sent"),
+            ApiError::Refused {
+                status,
+                code,
+                message,
+            } => info!(%server, ms, status, ?code, %message, "{what}: refused"),
+        }
+    }
+
     pub fn server_info(&self) -> Result<ServerInfo, ApiError> {
-        self.get("/server", None)
+        let started = Instant::now();
+        let info = self.told("server", started, self.get::<ServerInfo>("/server", None));
+        if let Ok(info) = &info {
+            info!(
+                name = %info.name,
+                version = %info.version,
+                initialized = info.initialized,
+                min_client = ?info.min_client,
+                registration = ?info.registration,
+                sign_in = info.sign_in,
+                "server: what it says of itself"
+            );
+        }
+        info
     }
 
     /// For what takes minutes: the files of routes, on a slow line.
@@ -299,22 +397,26 @@ impl Client {
     }
 
     pub fn setup(&self, req: &SetupRequest) -> Result<Session, ApiError> {
-        self.post("/setup", req)
+        self.told("setup", Instant::now(), self.post("/setup", req))
     }
 
     pub fn login(&self, req: &LoginRequest) -> Result<Session, ApiError> {
-        self.post("/login", req)
+        self.told("login", Instant::now(), self.post("/login", req))
     }
 
     /// Signing in, on a server that says `sign_in`: the password, then
     /// a session or a second factor to give.
     pub fn sign_in(&self, req: &SignIn) -> Result<SignedIn, ApiError> {
-        self.post("/sign-in", req)
+        self.told("sign-in", Instant::now(), self.post("/sign-in", req))
     }
 
     /// How an account's password is stretched (`rustine_net::proof`).
     pub fn kdf(&self, req: &KdfAsk) -> Result<Kdf, ApiError> {
-        self.post("/sign-in/kdf", req)
+        self.told(
+            "sign-in: the password's costs",
+            Instant::now(),
+            self.post("/sign-in/kdf", req),
+        )
     }
 
     /// Sends `body` as the logged-in player, with `method`.
@@ -399,18 +501,29 @@ impl Client {
 
     /// The second factor of a sign-in.
     pub fn sign_in_code(&self, req: &Code) -> Result<SignedIn, ApiError> {
-        self.post("/sign-in/code", req)
+        self.told(
+            "sign-in: second factor",
+            Instant::now(),
+            self.post("/sign-in/code", req),
+        )
     }
 
     /// A security key, in a browser: the page to open and the code it
     /// asks for.
     pub fn sign_in_browser(&self, req: &ToBrowser) -> Result<BrowserApproval, ApiError> {
-        self.post("/sign-in/browser", req)
+        self.told(
+            "sign-in: in a browser",
+            Instant::now(),
+            self.post("/sign-in/browser", req),
+        )
     }
 
-    /// Whether the browser approved the sign-in yet.
+    /// Whether the browser approved the sign-in yet: asked every few
+    /// seconds, said in the log only when it fails.
     pub fn sign_in_wait(&self, req: &Wait) -> Result<SignedIn, ApiError> {
+        let started = Instant::now();
         self.post("/sign-in/wait", req)
+            .inspect_err(|e| self.failed("sign-in: the browser's answer", started, e))
     }
 
     /// "Not now": the server asks no more for a month.
@@ -432,12 +545,12 @@ impl Client {
     }
 
     pub fn me(&self, token: &str) -> Result<UserInfo, ApiError> {
-        self.get("/me", Some(token))
+        self.told("the account", Instant::now(), self.get("/me", Some(token)))
     }
 
     /// Asks for an account.
     pub fn register(&self, req: &RegisterRequest) -> Result<AccountStatus, ApiError> {
-        self.post("/register", req)
+        self.told("registering", Instant::now(), self.post("/register", req))
     }
 
     /// Asks for the verification mail again.

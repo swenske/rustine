@@ -66,8 +66,16 @@ pub fn prove(
     let kdf = client.kdf(&KdfAsk {
         username: username.to_string(),
     })?;
+    tracing::info!(
+        legacy = kdf.legacy,
+        memory_kib = kdf.costs.memory_kib,
+        iterations = kdf.costs.iterations,
+        parallelism = kdf.costs.parallelism,
+        "sign-in: how the password is stretched"
+    );
     if kdf.legacy {
         if trust::proves(server, username) {
+            tracing::warn!("sign-in: an account that proved its password asks for it again");
             return Err(ApiError::Withheld("error.downgrade"));
         }
         let (new, kek) = new_keys(password)?;
@@ -80,15 +88,26 @@ pub fn prove(
     // Weaker than the game makes them, the server could guess the
     // password from what it keeps.
     if !kdf.costs.strong_enough() {
+        tracing::warn!("sign-in: costs too low to send a proof");
         return Err(ApiError::Withheld("error.weak_kdf"));
     }
     let salt = URL_SAFE_NO_PAD
         .decode(&kdf.salt)
         .ok()
         .filter(|salt| salt.len() == SALT_LEN)
-        .ok_or(ApiError::NotRustine)?;
-    let master = MasterKey::derive(password, &salt, params(kdf.costs))
-        .map_err(|_| ApiError::Withheld("error.weak_kdf"))?;
+        .ok_or_else(|| {
+            tracing::warn!("sign-in: a salt that is none");
+            ApiError::NotRustine
+        })?;
+    let started = std::time::Instant::now();
+    let master = MasterKey::derive(password, &salt, params(kdf.costs)).map_err(|e| {
+        tracing::warn!("sign-in: the password not stretched ({e:?})");
+        ApiError::Withheld("error.weak_kdf")
+    })?;
+    tracing::info!(
+        ms = started.elapsed().as_millis() as u64,
+        "sign-in: the password stretched"
+    );
     Ok(Proven {
         proof: Some(master.auth_proof()),
         migrate: None,
