@@ -1,1 +1,1 @@
-🎮 Le jeu reste sur @rustine tant que tu n'as pas choisi un autre serveur, et réessaie s'il ne répond pas.
+🔧 Corrigé : l'écran de connexion disait @rustine « non officiel ».

@@ -411,6 +411,9 @@ impl Menus {
         let server = self.server.clone();
         let username = self.username.trim().to_lowercase();
         self.standing = None;
+        // The directory's signed list, where the game has none yet: the
+        // server is judged against it.
+        let directory = DIRECTORY.filter(|_| self.signed.is_none());
         self.run(move || {
             let reached = identity::reach(&server).map(|mut reached| {
                 // The session kept for the player on this server.
@@ -418,6 +421,11 @@ impl Menus {
                     let key = secrets::session_key(&normalize_server(&server), &username);
                     reached.session = secrets::get(&key).map(secrets::Remembered);
                 }
+                reached.listed = directory.and_then(|directory| {
+                    identity::read_directory(directory)
+                        .map_err(|e| warn!("directory: {}", e.message()))
+                        .ok()
+                });
                 Box::new(reached)
             });
             Reply::Server(server, reached)
@@ -940,6 +948,13 @@ impl Menus {
     ) {
         match reply {
             Reply::Server(server, Ok(mut reached)) => {
+                // The directory's list, read with it: what it is judged
+                // against, and the choice of a server.
+                if let Some((instances, signed)) = reached.listed.take() {
+                    self.directory = usable(instances);
+                    self.signed = signed;
+                    self.directory_asked = true;
+                }
                 // A session belongs to the server that gave it: never show
                 // its token to another one.
                 if config.server.as_deref() != Some(server.as_str()) {

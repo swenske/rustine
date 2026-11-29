@@ -1,1 +1,1 @@
-🎮 Das Spiel bleibt auf @rustine, bis du einen anderen Server wählst, und versucht es erneut, wenn er nicht antwortet.
+🔧 Behoben: Der Anmeldebildschirm nannte @rustine „inoffiziell“.

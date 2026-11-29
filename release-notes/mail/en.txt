@@ -1,1 +1,1 @@
-🎮 The game stays on @rustine until you choose another server, and tries again if it does not answer.
+🔧 Fixed: the login screen called @rustine “unofficial”.

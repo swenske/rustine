@@ -45,6 +45,10 @@ pub struct Reached {
     pub proof: Option<InstanceProof>,
     /// The session this computer keeps for the player on it, if any.
     pub session: Option<crate::secrets::Remembered>,
+    /// The directory's list, read with it where the game had none yet:
+    /// what it is judged against (else a server the game starts with,
+    /// whose choice never showed, was judged without it: unofficial).
+    pub listed: Option<(Vec<Instance>, Option<DirectoryList>)>,
 }
 
 /// Asks `server` what it is, and to prove who.
@@ -66,6 +70,7 @@ pub fn reach(server: &str) -> Result<Reached, ApiError> {
         challenge,
         proof,
         session: None,
+        listed: None,
     })
 }
 
@@ -203,6 +208,7 @@ mod tests {
             info,
             challenge,
             session: None,
+            listed: None,
         }
     }
 
@@ -333,5 +339,50 @@ mod tests {
         answered(&mut m, &mut config, URL, reached(URL, &impostor));
         assert_eq!(m.standing, Some(Standing::Impostor));
         assert!(m.warned());
+    }
+
+    /// The server the game starts with, its choice never shown: judged
+    /// against the directory's list read with it, as one picked from it.
+    #[test]
+    fn the_server_reached_first_is_judged_against_the_list_read_with_it() {
+        let (mut m, mut config) = (Menus::default(), Config::default());
+        const URL: &str = "https://first.example.org";
+        let real = Signer::from_seed(&[5; 32]).unwrap();
+        let directory = Signer::from_seed(&[9; 32]).unwrap();
+        let entry = Entry {
+            handle: "rustine".into(),
+            name: "Rustine".into(),
+            url: URL.into(),
+            description: String::new(),
+            key: Some(real.key()),
+            not_after: now() + 3600,
+        };
+        let list = DirectoryList {
+            issued_at: now(),
+            expires_at: now() + 3600,
+            entries: vec![directory.vouch(entry)],
+            revoked: vec![],
+        };
+        let listed = Instance {
+            handle: "rustine".into(),
+            name: "Rustine".into(),
+            url: URL.into(),
+            description: String::new(),
+            key: Some(real.key()),
+            listing: None,
+        };
+        let mut first = reached(URL, &real);
+        first.listed = Some((vec![listed], Some(list)));
+        assert!(m.signed.is_none());
+        answered(&mut m, &mut config, URL, first);
+        assert_eq!(
+            m.standing,
+            Some(Standing::Official {
+                handle: "rustine".into()
+            })
+        );
+        assert!(m.signed.is_some() && m.directory_asked);
+        assert_eq!(m.directory.len(), 1);
+        assert_eq!(config.handle.as_deref(), Some("rustine"));
     }
 }

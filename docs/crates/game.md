@@ -453,7 +453,10 @@ screen is the model's (`Menus::back`), and in a ride it asks first
 whether the ride is to end (Escape the same). The game starts on the
 server gone to last, else the one it was built for
 (`RUSTINE_DEFAULT_SERVER`, @rustine): while it is reached, or where it
-could not be, the page says so and tries again, and that server is the
+could not be, the page says so and tries again (the directory's signed
+list read with it where the game has none yet, which it is judged
+against: `identity::Reached::listed`, else @rustine was said
+unofficial), and that server is the
 one used until the player asks for another (`Menus::starting`, « Changer
 de serveur »). The choice of a server lists the directory's instances (`RUSTINE_DIRECTORY_URL`), one of them
 chosen at first (`identity::chosen`: the server gone to last, or the
