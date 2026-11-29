@@ -116,26 +116,3 @@ if (smooth && shots.length > places.length) {
     next.src = src;
   }, TURN_MS / places.length);
 }
-
-// A poster clicked opens large over the page, the page darkened behind
-// it (a link to the large picture where scripts do not run); a click, the
-// cross or Escape closes it.
-const lightbox = document.getElementById("lightbox");
-let large = null;
-for (const link of document.querySelectorAll(".gallery a.poster")) {
-  link.addEventListener("click", (event) => {
-    event.preventDefault();
-    const small = link.querySelector("img");
-    if (!large) {
-      large = new Image(1320, 1867);
-      lightbox.prepend(large);
-    }
-    // The small picture until the large one has come.
-    large.src = small.currentSrc || small.src;
-    large.src = link.href;
-    large.alt = small.alt;
-    lightbox.setAttribute("aria-label", small.alt);
-    lightbox.showModal();
-  });
-}
-lightbox.addEventListener("click", () => lightbox.close());

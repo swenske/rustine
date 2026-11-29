@@ -290,3 +290,37 @@ function loginForms(loginForm, codeForm, done) {
     return null;
   });
 }
+
+// A poster or a picture clicked (`a.poster`, `a.view`, a link to its large
+// picture) opens large over the page, the page darkened behind it, where
+// the page has its lightbox; a click, the cross or Escape closes it. Where
+// scripts do not run, the link opens the picture.
+{
+  const lightbox = document.getElementById("lightbox");
+  if (lightbox) {
+    let large = null;
+    for (const link of document.querySelectorAll("a.poster, a.view")) {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        const small = link.querySelector("img");
+        // Its own, sized as the picture it shows (a poster's twice its own).
+        if (large) large.remove();
+        const twice = link.classList.contains("poster") ? 2 : 1;
+        large = new Image(
+          Number(small.getAttribute("width")) * twice,
+          Number(small.getAttribute("height")) * twice,
+        );
+        // A screen of the game: as large as the window lets it be.
+      large.className = link.classList.contains("view") ? "screen" : "";
+        lightbox.prepend(large);
+        // The small picture until the large one has come.
+        large.src = small.currentSrc || small.src;
+        large.src = link.href;
+        large.alt = small.alt;
+        lightbox.setAttribute("aria-label", small.alt);
+        lightbox.showModal();
+      });
+    }
+    lightbox.addEventListener("click", () => lightbox.close());
+  }
+}

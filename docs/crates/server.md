@@ -32,8 +32,12 @@ reader's language (`img/affiches/<lang>/`), in a row
 drawn in a random order that chevrons scroll sideways (`index.js`); so
 is its FTP section, the Col du Lurenberg's three posters (its map, the
 test, the col); a poster clicked opens large over the page darkened
-(a link to its large picture where scripts do not run); all made from
-`assets/posters/` (its README).
+(a link to its large picture where scripts do not run; `site.js`, as
+the guide's pictures do); all made from `assets/posters/` (its README).
+Where a place has several pictures, the next fades in over the one
+shown, both in one cell of a grid (`.stack`), never measured in whole
+pixels: laid over in pixels, it stood a fraction off, and the picture
+moved back into place as it went.
 Its pages are templates rendered in the reader's language (`i18n.rs`:
 `{{key}}`, `{{base}}`, `{{>nav}}`): the one the address names
 (`/de/compte`), else the browser's; `?lang=de` redirects there. A link

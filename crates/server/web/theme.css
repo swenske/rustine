@@ -848,7 +848,7 @@ ul.note {
   cursor: zoom-in;
 }
 
-/* A poster large, over the page darkened (index.js). */
+/* A poster or a picture large, over the page darkened (site.js). */
 .lightbox {
   max-width: 94vw;
   max-height: 94vh;
@@ -871,6 +871,12 @@ ul.note {
   max-height: 94vh;
   border-radius: 6px;
   box-shadow: 0 10px 40px rgb(0 0 0 / 45%);
+}
+
+/* A screen of the game, as large as the window lets it be, up to half
+   as large again as it was taken. */
+.lightbox img.screen {
+  width: min(94vw, calc(94vh * 16 / 9), 1920px);
 }
 
 html:has(.lightbox[open]) {
@@ -1444,6 +1450,7 @@ fieldset.choice .meta {
 .guide .view {
   display: block;
   max-width: 880px;
+  cursor: zoom-in;
 }
 
 .guide h3 {
