@@ -2460,6 +2460,32 @@ pub fn unplaced_track_rides(conn: &Connection) -> Result<Vec<(i64, String)>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// `user_id`'s rides on the velodrome, on a trainer, kept sealed and on
+/// no board: kept before its track had one, which the server cannot time
+/// without their seconds, `limit` of them.
+pub fn unplaced_sealed_track(conn: &Connection, user_id: i64, limit: i64) -> Result<Vec<i64>> {
+    let mut query = conn.prepare(
+        "SELECT a.id FROM activities a \
+         JOIN activity_samples s ON s.activity_id = a.id AND s.format = ?2 \
+         WHERE a.user_id = ?1 AND a.route IS NULL AND a.room IS NULL AND a.source = 'trainer' \
+         ORDER BY a.id LIMIT ?3",
+    )?;
+    let rows = query.query_map(params![user_id, SAMPLES_SEALED, limit], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether ride `id` is one of [`unplaced_sealed_track`]'s.
+pub fn is_unplaced_sealed_track(conn: &Connection, user_id: i64, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM activities a \
+         JOIN activity_samples s ON s.activity_id = a.id AND s.format = ?3 \
+         WHERE a.id = ?2 AND a.user_id = ?1 AND a.route IS NULL AND a.room IS NULL \
+         AND a.source = 'trainer')",
+        params![user_id, id, SAMPLES_SEALED],
+        |r| r.get(0),
+    )?)
+}
+
 /// How long the route shared here under `name` is, metres.
 pub fn shared_length(conn: &Connection, name: &str) -> Result<Option<f64>> {
     Ok(conn

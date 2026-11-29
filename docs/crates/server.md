@@ -236,7 +236,10 @@ its laps timed from the finish line (where a game says it set off
 past it, `route_from_m`, else `TRACK_FROM_M`, where the games up to
 0.88 set off), and the rides on the track kept before it had a board
 go on it as the old routes' do, those whose samples the server reads
-(`place_track_rides`). A best lap is kept to the tenth too
+(`place_track_rides`); of those it keeps sealed, the game that opens
+them gives their seconds back once (`GET /activities/unplaced`, `PUT
+/activities/{id}/placed`, `vault::place_old_track`), taken only where
+their SHA-256 is the one the server kept, timed, and not kept. A best lap is kept to the tenth too
 (`best_ds`, `Samples::best_lap_ds_from`, `Time::time_ds`), which ranks
 the boards, a ride kept before by its seconds (`LAP_KEY`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
 journeys in `api/social_flows.rs`): to follow is to ask, and nothing of

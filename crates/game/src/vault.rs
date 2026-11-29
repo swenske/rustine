@@ -494,6 +494,39 @@ pub fn trace_old(client: &Client, token: &str, open: &Open) -> Result<usize, Api
     Ok(traced)
 }
 
+/// Gives the server back, once, the seconds of the player's rides on the
+/// velodrome it keeps sealed and on no board (kept before its track had
+/// one), for it to time their laps: how many found their place. A server
+/// before 0.90 has none to ask for.
+pub fn place_old_track(client: &Client, token: &str, open: &Open) -> Result<usize, ApiError> {
+    let rides = match client.unplaced(token) {
+        Ok(rides) => rides,
+        Err(ApiError::Refused { status: 404, .. }) => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    let mut placed = 0;
+    for id in rides {
+        let detail = client.activity(token, id)?;
+        let (Some(client_id), Some(seal)) = (detail.client_id.as_deref(), detail.seal.as_deref())
+        else {
+            continue;
+        };
+        // One that does not open is left: the others may.
+        let Ok(samples) = open_ride(open, client_id, seal) else {
+            continue;
+        };
+        match client.put_placed(token, id, &rustine_net::activity::ForExport { samples }) {
+            Ok(()) => placed += 1,
+            // Not the seconds sealed, or placed or gone meanwhile.
+            Err(ApiError::Refused {
+                status: 400 | 404, ..
+            }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(placed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

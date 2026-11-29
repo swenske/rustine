@@ -1,3 +1,1 @@
-Auf der Radrennbahn zeigt eine große Anzeigetafel gegenüber der Tribüne deine Runden, die Bestzeiten und das Rennen live; Banner säumen die Bahn.
-Die Runden der Radrennbahn haben ihre Rangliste, auf die Zehntelsekunde.
-Auf der Website filtern und falten Administratoren die Konten und können eine Adresse sperren.
+Auf der Radrennbahn zählen jetzt auch deine älteren verschlüsselten Fahrten in der Runden-Rangliste, sobald dein Spiel startet.

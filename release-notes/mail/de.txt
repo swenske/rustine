@@ -1,4 +1,1 @@
-🚴 Auf der Radrennbahn zeigt eine große Anzeigetafel gegenüber der Tribüne deine Runden, deine beste Runde und deine Fahrt live.
-🏆 Die Runden der Radrennbahn haben ihre Rangliste, auf die Zehntelsekunde, die auch die Anzeigetafel zeigt.
-🏡 Banner von Rustine, Janus, plextube und gotochanger säumen die Geraden der Bahn.
-🛠️ Administratoren filtern und falten die Konten und können eine Adresse mit Begründung sperren.
+🔧 Behoben: Auf der Radrennbahn zählen auch deine älteren verschlüsselten Fahrten in der Runden-Rangliste.

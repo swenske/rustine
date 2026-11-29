@@ -67,6 +67,9 @@ pub enum Answer {
     Resealed(Result<usize, ApiError>),
     /// How many best laps of sealed rides it said how they went.
     Traced(Result<usize, ApiError>),
+    /// Rides on the velodrome kept sealed before its track had a board,
+    /// put on it.
+    Placed(Result<usize, ApiError>),
 }
 
 impl Menus {
@@ -136,6 +139,15 @@ impl Menus {
             Answer::Traced(Ok(0)) => {}
             Answer::Traced(Ok(traced)) => info!(traced, "vault: best laps of sealed rides traced"),
             Answer::Traced(Err(e)) => warn!("vault: best laps not traced ({})", e.message()),
+            Answer::Placed(Ok(0)) => {}
+            Answer::Placed(Ok(placed)) => {
+                info!(placed, "vault: rides on the velodrome put on its board");
+                // The track's board, again.
+                self.boards.forget();
+            }
+            Answer::Placed(Err(e)) => {
+                warn!("vault: rides on the velodrome not timed ({})", e.message())
+            }
             Answer::Opened(Ok(outcome)) => {
                 info!(?outcome, "vault");
                 self.vault_outcome(outcome, config);
@@ -339,13 +351,23 @@ impl Menus {
     }
 
     /// Rides the server kept as they came, sealed by the game once the
-    /// vault is open; and how the best laps of those it keeps sealed went,
-    /// which it cannot read.
+    /// vault is open; how the best laps of those it keeps sealed went,
+    /// which it cannot read; and the laps of those on the velodrome kept
+    /// before its track had a board, which it cannot time.
     fn reseal_old(&mut self, config: &Config) {
         let (Some(token), Some(open)) = (config.token.clone(), self.sealed.open.clone()) else {
             return;
         };
         let server = normalize_server(&self.server);
+        if self.takes_boards() {
+            let (server, token, open) = (server.clone(), token.clone(), open.clone());
+            self.run_quietly(move || {
+                let client = Client::new(&server);
+                Reply::Sealed(Answer::Placed(vault::place_old_track(
+                    &client, &token, &open,
+                )))
+            });
+        }
         let ghosts = self.server_info.as_ref().is_some_and(|info| info.ghosts);
         if ghosts {
             let (server, token, open) = (server.clone(), token.clone(), open.clone());

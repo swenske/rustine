@@ -221,14 +221,73 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
     Ok(placed + place_track_rides(state)?)
 }
 
+/// What a ride on the velodrome kept before its track had a board is on
+/// it: timed from the line where the games of then set off.
+fn track_lapped(samples: &Samples) -> db::Lapped {
+    let length = TRACK_LAP_M as u32;
+    db::Lapped {
+        room: Some(track_room()),
+        best_s: samples.best_lap_s_from(length, TRACK_FROM_M),
+        best_ds: samples.best_lap_ds_from(length, TRACK_FROM_M),
+        trace: traced(samples, Some(length), TRACK_FROM_M),
+        climbs: Vec::new(),
+    }
+}
+
+/// The player's rides on the velodrome the server keeps sealed and on no
+/// board (kept before its track had one): the game that opens them gives
+/// their seconds back once ([`placed`]).
+pub async fn unplaced(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<i64>>> {
+    Ok(Json(db::unplaced_sealed_track(
+        &state.db(),
+        auth.user.id,
+        i64::from(MAX_LISTED),
+    )?))
+}
+
+/// The seconds of such a ride, given back by the game that opens it: taken
+/// only where they are the ones sealed (the SHA-256 the server kept), its
+/// laps timed from them as a ride's that came then, and let go.
+pub async fn placed(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<i64>,
+    Json(given): Json<ForExport>,
+) -> ApiResult<StatusCode> {
+    state.limit("placed", &auth.user.username, 600, 3600)?;
+    if !db::is_unplaced_sealed_track(&state.db(), auth.user.id, id)? {
+        return Err(ApiError::not_found());
+    }
+    let Some(sealed) = db::sealed_digest(&state.db(), id)? else {
+        return Err(ApiError::not_found());
+    };
+    given.samples.check().map_err(invalid)?;
+    let samples = given.samples;
+    let (digest, lapped) =
+        tokio::task::spawn_blocking(move || (samples.digest(), track_lapped(&samples)))
+            .await
+            .map_err(anyhow::Error::from)?;
+    if digest.as_slice() != sealed.as_slice() {
+        return Err(invalid("not the samples sealed"));
+    }
+    let conn = state.db();
+    if !db::place_ride(&conn, id, &lapped)? {
+        return Err(ApiError::not_found());
+    }
+    tracing::info!(user = %auth.user.username, id, "a sealed ride on the velodrome put on its board");
+    if let Err(e) = crate::achievements::update(&conn, auth.user.id, db::now()) {
+        tracing::error!("achievements not measured: {e:#}");
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Rides on the velodrome kept before its track had a board go on it,
 /// those whose samples the server reads (a sealed ride's it cannot):
 /// timed from the line where the games of then set off. Says how many
 /// found their place.
 fn place_track_rides(state: &AppState) -> anyhow::Result<usize> {
     let waiting = db::unplaced_track_rides(&state.db())?;
-    let length = TRACK_LAP_M as u32;
-    let mut placed = 0;
+    let mut count = 0;
     for (id, source) in waiting {
         let samples = if Source::from_text(&source) == Source::Trainer {
             let (format, data) = db::samples_of(&state.db(), id)?;
@@ -238,29 +297,21 @@ fn place_track_rides(state: &AppState) -> anyhow::Result<usize> {
         } else {
             None
         };
-        let lap = |s: &Samples| {
-            (
-                s.best_lap_s_from(length, TRACK_FROM_M),
-                s.best_lap_ds_from(length, TRACK_FROM_M),
-                traced(s, Some(length), TRACK_FROM_M),
-            )
-        };
-        let (best_s, best_ds, trace) = samples.as_ref().map(lap).unwrap_or_default();
-        let lapped = db::Lapped {
-            room: Some(track_room()),
-            best_s,
-            best_ds,
-            trace,
-            climbs: Vec::new(),
+        let lapped = match &samples {
+            Some(samples) => track_lapped(samples),
+            None => db::Lapped {
+                room: Some(track_room()),
+                ..db::Lapped::default()
+            },
         };
         if db::place_ride(&state.db(), id, &lapped)? {
-            placed += 1;
+            count += 1;
         }
     }
-    if placed > 0 {
-        tracing::info!(placed, "rides on the velodrome put on its board");
+    if count > 0 {
+        tracing::info!(count, "rides on the velodrome put on its board");
     }
-    Ok(placed)
+    Ok(count)
 }
 
 /// [`place_old_rides`], off the threads that serve; what goes wrong is

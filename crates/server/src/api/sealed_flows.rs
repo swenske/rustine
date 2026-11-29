@@ -155,3 +155,97 @@ async fn a_ride_kept_before_is_sealed_again_once_it_is_needed_no_more() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_sealed_ride_on_the_velodrome_kept_before_its_board_is_timed_from_its_seconds() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    // A ride on the track (no route) at 9 m/s, sealed.
+    let mut new = ride(1, crate::db::now() - 3600, 120);
+    new.route = None;
+    new.title = "Vélodrome".to_string();
+    new.sealed = Some(URL_SAFE_NO_PAD.encode([1u8; 80]));
+    let (status, kept) = server
+        .call("POST", "/activities", Some(&lea.token), sent(&new))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = parse::<ActivitySummary>(kept).id;
+    // As a server before 0.89 kept it: on no board, which the hourly
+    // housekeeping cannot mend, the seconds sealed.
+    server
+        .state
+        .db()
+        .execute(
+            "UPDATE activities SET room = NULL, best_s = NULL, best_ds = NULL WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+    assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 0);
+    let unplaced = |token: String| {
+        let server = &server;
+        async move {
+            let (status, ids) = server
+                .call("GET", "/activities/unplaced", Some(&token), None)
+                .await;
+            assert_eq!(status, StatusCode::OK);
+            parse::<Vec<i64>>(ids)
+        }
+    };
+    assert_eq!(unplaced(lea.token.clone()).await, [id]);
+    assert!(unplaced(admin.token.clone()).await.is_empty());
+    let path = format!("/activities/{id}/placed");
+    let give = |samples: &rustine_net::activity::Samples| Some(json!({ "samples": samples }));
+
+    // Seconds that are not the ones sealed are refused; nor does another
+    // rider give a ride back.
+    let mut wrong = new.samples.clone();
+    wrong.power_w[0] = 999;
+    let (status, _) = server
+        .call("PUT", &path, Some(&lea.token), give(&wrong))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = server
+        .call("PUT", &path, Some(&admin.token), give(&new.samples))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The ones sealed: its laps timed from the line (27.8 s), once.
+    let (status, _) = server
+        .call("PUT", &path, Some(&lea.token), give(&new.samples))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let room = rustine_net::ride::track_room();
+    let (_, board) = server
+        .call(
+            "GET",
+            &format!("/routes/board?route={room}"),
+            Some(&lea.token),
+            None,
+        )
+        .await;
+    let board: rustine_net::routes::Board = parse(board);
+    let times: Vec<_> = board
+        .ever
+        .iter()
+        .map(|t| (t.rider.username.as_str(), t.time_ds))
+        .collect();
+    assert_eq!(times, [("lea", Some(278))]);
+    assert!(unplaced(lea.token.clone()).await.is_empty());
+    let (status, _) = server
+        .call("PUT", &path, Some(&lea.token), give(&new.samples))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Nothing of its seconds is kept but its seal.
+    let (format, copies): (i64, i64) = server
+        .state
+        .db()
+        .query_row(
+            "SELECT (SELECT format FROM activity_samples WHERE activity_id = ?1), \
+             (SELECT COUNT(*) FROM clear_samples)",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((format, copies), (crate::db::SAMPLES_SEALED, 0));
+}

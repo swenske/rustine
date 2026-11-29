@@ -69,7 +69,11 @@ pub struct Resealed {
 }
 
 /// The samples of a sealed ride, sent for Strava to have it: the server
-/// keeps them only until Strava does.
+/// keeps them only until Strava does. Or of a ride on the velodrome kept
+/// sealed before its track had a board, sent once for the server to time
+/// its laps (`GET /activities/unplaced` lists them, `PUT
+/// /activities/{id}/placed` takes them): it keeps none of them, and takes
+/// them only where their SHA-256 is the one it kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ForExport {
     pub samples: Samples,

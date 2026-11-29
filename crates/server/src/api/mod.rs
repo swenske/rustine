@@ -179,6 +179,11 @@ pub fn router() -> Router<AppState> {
             put(activities::reseal).layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES)),
         )
         .route("/activities/untraced", get(activities::untraced))
+        .route("/activities/unplaced", get(activities::unplaced))
+        .route(
+            "/activities/{id}/placed",
+            put(activities::placed).layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES)),
+        )
         .route(
             "/activities/{id}/lap",
             put(activities::put_lap).layer(DefaultBodyLimit::max(activities::MAX_BODY_BYTES)),

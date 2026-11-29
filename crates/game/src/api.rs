@@ -784,6 +784,24 @@ impl Client {
         Self::done(self.send_as("PUT", &path, token, Some(lap))?)
     }
 
+    /// The player's rides on the velodrome the server keeps sealed and on
+    /// no board, which it cannot time.
+    pub fn unplaced(&self, token: &str) -> Result<Vec<i64>, ApiError> {
+        self.get("/activities/unplaced", Some(token))
+    }
+
+    /// The seconds of such a ride, as this game opened it, for the server
+    /// to time its laps.
+    pub fn put_placed(
+        &self,
+        token: &str,
+        id: i64,
+        given: &rustine_net::activity::ForExport,
+    ) -> Result<(), ApiError> {
+        let path = format!("/activities/{id}/placed");
+        Self::done(self.send_as("PUT", &path, token, Some(given))?)
+    }
+
     /// What all the server's members rode, added up.
     pub fn stats(&self, token: &str) -> Result<rustine_net::api::ServerStats, ApiError> {
         self.get("/stats", Some(token))
