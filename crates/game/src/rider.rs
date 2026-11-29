@@ -224,6 +224,35 @@ pub fn posed(stance: Stance, crank_angle: f32, stand: f32, drink: f32) -> Posed 
     }
 }
 
+/// A rider on the saddle, or `dance` of the way out of it (0 seated, 1
+/// standing on the pedals, `Stance::Dancing`), as `posed` has each: in
+/// between, every part on its way from one to the other.
+pub fn posed_riding(crank_angle: f32, stand: f32, drink: f32, dance: f32) -> Posed {
+    let seated = posed(Stance::Seated, crank_angle, stand, drink);
+    if dance <= 0.0 {
+        return seated;
+    }
+    let dancing = posed(Stance::Dancing, crank_angle, stand, 0.0);
+    if dance >= 1.0 {
+        return dancing;
+    }
+    let t = smooth(dance);
+    let at = |a: (Vec3, Quat), b: (Vec3, Quat)| (a.0.lerp(b.0, t), a.1.slerp(b.1, t));
+    let placed = |a: Placed, b: Placed| (a.0.lerp(b.0, t), a.1.slerp(b.1, t), a.2.lerp(b.2, t));
+    Posed {
+        bike: at(seated.bike, dancing.bike),
+        crank_angle: seated.crank_angle,
+        torso: placed(seated.torso, dancing.torso),
+        hips: at(seated.hips, dancing.hips),
+        head: at(seated.head, dancing.head),
+        legs: std::array::from_fn(|k| placed(seated.legs[k], dancing.legs[k])),
+        arms: std::array::from_fn(|k| placed(seated.arms[k], dancing.arms[k])),
+        bottle: at(seated.bottle, dancing.bottle),
+        hands: std::array::from_fn(|k| at(seated.hands[k], dancing.hands[k])),
+        feet: std::array::from_fn(|k| at(seated.feet[k], dancing.feet[k])),
+    }
+}
+
 /// The bottle's cage on the down tube, in the frame of the bike: the
 /// middle of the bottle in it, and its axis (to its cap), up the tube.
 pub fn cage() -> (Vec3, Vec3) {
@@ -1039,6 +1068,30 @@ mod tests {
         );
         // Done, all is as before.
         assert_eq!(posed(Stance::Seated, 0.4, 0.0, 1.0), still);
+    }
+
+    #[test]
+    fn out_of_the_saddle_and_back_every_part_goes_its_way() {
+        for crank in [0.0, 1.3, 3.5] {
+            assert_eq!(
+                posed_riding(crank, 0.0, 0.0, 0.0),
+                posed(Stance::Seated, crank, 0.0, 0.0)
+            );
+            assert_eq!(
+                posed_riding(crank, 0.0, 0.0, 1.0),
+                posed(Stance::Dancing, crank, 0.0, 0.0)
+            );
+            // Halfway, the hips between the saddle and over the cranks.
+            let (low, high) = (
+                posed(Stance::Seated, crank, 0.0, 0.0).hips.0.y,
+                posed(Stance::Dancing, crank, 0.0, 0.0).hips.0.y,
+            );
+            let half = posed_riding(crank, 0.0, 0.0, 0.5).hips.0.y;
+            assert!(
+                half > low.min(high) && half < low.max(high),
+                "{low} {half} {high}"
+            );
+        }
     }
 
     #[test]

@@ -10,8 +10,8 @@ use godot::obj::{Gd, NewAlloc};
 use rustine_game::geometry::{FlatMesh, rgb};
 use rustine_game::rider::{
     BOTTOM_BRACKET, Colors, Placed, Stance, WHEEL_RADIUS, WHEELBASE_HALF, bottle_mesh, crank_mesh,
-    forearm_mesh, frame_mesh, hand_mesh, head_mesh, hips_mesh, posed, shin_mesh, shoe_mesh,
-    thigh_mesh, torso_mesh, upper_arm_mesh, wheel_mesh,
+    forearm_mesh, frame_mesh, hand_mesh, head_mesh, hips_mesh, posed, posed_riding, shin_mesh,
+    shoe_mesh, thigh_mesh, torso_mesh, upper_arm_mesh, wheel_mesh,
 };
 
 use crate::convert::{quaternion, vector};
@@ -28,6 +28,9 @@ pub struct Rig {
     pub stance: Stance,
     /// How far through a drink from the bottle (0 none).
     pub drink: f32,
+    /// On the saddle, how far out of it (0 seated, 1 standing on the
+    /// pedals: `RideSession::dance`).
+    pub dance: f32,
 }
 
 pub struct Body {
@@ -205,7 +208,10 @@ impl Body {
     pub fn place(&mut self, position: Vec3, rotation: Quat, rig: Rig) {
         self.root.set_position(vector(position));
         self.root.set_quaternion(quaternion(rotation));
-        let posed = posed(rig.stance, rig.crank_angle, rig.stand, rig.drink);
+        let posed = match rig.stance {
+            Stance::Seated => posed_riding(rig.crank_angle, rig.stand, rig.drink, rig.dance),
+            stance => posed(stance, rig.crank_angle, rig.stand, rig.drink),
+        };
         self.bike.set_position(vector(posed.bike.0));
         self.bike.set_quaternion(quaternion(posed.bike.1));
         for (_, wheel) in &mut self.wheels {

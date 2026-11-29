@@ -1307,6 +1307,12 @@ impl INode3D for RustineGame {
             up_down,
             brake,
             steer,
+            ftp_w: self
+                .args
+                .zones
+                .unwrap_or(self.config.zones)
+                .ftp_w
+                .map(f32::from),
         };
         if devices.bluetooth_on() && self.seconds - self.readings_at >= f64::from(READINGS_EVERY_S)
         {
@@ -1586,6 +1592,13 @@ impl INode3D for RustineGame {
             stand: self.session.stand,
             stance,
             drink: self.session.drink,
+            // Out of the saddle as the ride has it; a photo's posture
+            // its own.
+            dance: if stance == Stance::Seated {
+                self.session.dance
+            } else {
+                0.0
+            },
         };
         let braking = self.session.brake > 0.05;
         if let Some(body) = &mut self.body {

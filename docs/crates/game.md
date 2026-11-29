@@ -18,7 +18,13 @@ then, every 100 kJ or so of work and when the riding is easy, it
 bends down to the bottle in its cage on the down tube and drinks, the
 head turned to the right and the elbow raised, the bottle's bottom high
 over the helmet so that it is seen from behind (`--drink`: as soon as
-the ride lets it),
+the ride lets it); out of the saddle, its bike rocking under it, once
+it has pushed hard for a second, 1.2 times its FTP (3 W/kg where none
+is known) at a low cadence and under 30 km/h, up a climb or setting
+off, or 1.9 times it in a sprint, and back on it two seconds after
+easing off, the one pose going into the other (`RideSession::dance_on`,
+`rider::posed_riding`); its bike's lamps lit at night, and so are the
+others', riding together, pacers and ghosts, the country's cyclists,
 `RideSession::drink_on` and
 `posed`'s `drink`, the bottle in the colour the locker gives it; its
 bike's drive on the right, a chainring with its teeth and the chain to

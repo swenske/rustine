@@ -125,7 +125,32 @@ pub struct RideSession {
     /// step, and where along it: the banking's slope under them is what
     /// they climbed since ([`track_grade`]).
     pub track_was: Option<(f64, f32)>,
+    /// Out of the saddle ("en danseuse"): from 0, seated, to 1, standing
+    /// on the pedals, on the way from one to the other; whether the rider
+    /// is to stand, and for how long the effort has been hard, or eased
+    /// off ([`RideSession::dance_on`]).
+    pub dance: f32,
+    pub dancing: bool,
+    pub hard_for_s: f32,
+    pub eased_for_s: f32,
 }
+
+/// Riding out of the saddle: as hard as this share of the FTP, at a
+/// cadence no higher than [`DANCE_CADENCE_RPM`] and slower than
+/// [`DANCE_BELOW_MPS`] (up a climb, setting off); or a sprint, this share
+/// of it, at any speed. The FTP, where none is known: so many watts a
+/// kilo.
+const DANCE_FTP: f32 = 1.2;
+const SPRINT_FTP: f32 = 1.9;
+const DANCE_CADENCE_RPM: f32 = 88.0;
+const DANCE_BELOW_MPS: f32 = 8.5;
+const FTP_W_PER_KG: f32 = 3.0;
+/// How long the effort is to be hard before the rider stands up, and eased
+/// off before they sit down again, seconds; how fast they go from one to
+/// the other (a share a second).
+const DANCE_AFTER_S: f32 = 1.0;
+const DANCE_SITS_S: f32 = 2.0;
+const DANCE_RATE: f32 = 2.5;
 
 /// Over how many seconds the slope of the track under the wheels is
 /// smoothed: a step's climb is a few millimetres.
@@ -190,6 +215,10 @@ impl Default for RideSession {
             drinks: 0,
             started: false,
             track_was: None,
+            dance: 0.0,
+            dancing: false,
+            hard_for_s: 0.0,
+            eased_for_s: 0.0,
         }
     }
 }
@@ -291,6 +320,9 @@ pub struct Input {
     /// -1 (down, towards the inside) to 1 (up the banking): paddles
     /// pulled out, or Left and Right.
     pub steer: f32,
+    /// The rider's FTP, watts, where it is known: how hard is hard enough
+    /// to ride out of the saddle ([`RideSession::dance_on`]).
+    pub ftp_w: Option<f32>,
 }
 
 impl RideSession {
@@ -460,7 +492,44 @@ impl RideSession {
         self.animate(riding, dt);
         if riding {
             self.drink_on(dt);
+            self.dance_on(input.ftp_w, dt);
+        } else {
+            self.dance = 0.0;
+            self.dancing = false;
         }
+    }
+
+    /// Out of the saddle or on it, `dt` seconds later, for a rider whose
+    /// FTP is `ftp_w`: up off the saddle once the effort has been hard for
+    /// a second (well over the FTP at a low cadence and a low speed, up a
+    /// climb or setting off; or a sprint), back on it once eased off for
+    /// two, or as soon as the legs stop, the brakes go on or the bottle
+    /// comes out; from one to the other smoothly (`dance`).
+    pub fn dance_on(&mut self, ftp_w: Option<f32>, dt: f32) {
+        let weight = (self.rider.mass_kg - BIKE_KG).max(30.0);
+        let ftp = ftp_w.filter(|w| *w > 50.0).unwrap_or(FTP_W_PER_KG * weight);
+        let pedalling =
+            self.cadence_rpm >= 40.0 && self.brake < 0.05 && self.stand < 0.05 && self.drink == 0.0;
+        let climbing = self.power_smooth_w >= DANCE_FTP * ftp
+            && self.cadence_rpm <= DANCE_CADENCE_RPM
+            && self.motion.speed_mps < DANCE_BELOW_MPS;
+        let sprinting = self.power_smooth_w.max(self.power_w) >= SPRINT_FTP * ftp;
+        if pedalling && (climbing || sprinting) {
+            self.hard_for_s += dt;
+            self.eased_for_s = 0.0;
+        } else {
+            self.eased_for_s += dt;
+            self.hard_for_s = 0.0;
+        }
+        if !self.dancing && self.hard_for_s >= DANCE_AFTER_S {
+            self.dancing = true;
+        }
+        if self.dancing && (!pedalling || self.eased_for_s >= DANCE_SITS_S) {
+            self.dancing = false;
+        }
+        let wanted = if self.dancing { 1.0 } else { 0.0 };
+        let step = DANCE_RATE * dt;
+        self.dance += (wanted - self.dance).clamp(-step, step);
     }
 
     /// The rider drinks now and then, `dt` seconds later: once so much work
@@ -989,6 +1058,54 @@ mod tests {
             session.step(&still, Some(&route), true, 0.1);
         }
         assert!((session.motion.elapsed_s - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn hard_up_a_climb_or_in_a_sprint_the_rider_stands_on_the_pedals() {
+        let ride = |power: f32, cadence: f32, speed: f32, seconds: f32| {
+            let mut ride = RideSession::start(Rider::default(), Some(70.0), None, 0.0);
+            ride.power_w = power;
+            ride.power_smooth_w = power;
+            ride.cadence_rpm = cadence;
+            ride.stand = 0.0;
+            ride.motion.speed_mps = speed;
+            let mut most = 0.0f32;
+            for _ in 0..(seconds * 10.0) as usize {
+                ride.dance_on(Some(250.0), 0.1);
+                most = most.max(ride.dance);
+            }
+            (ride, most)
+        };
+        // Steady at the FTP: seated.
+        assert_eq!(ride(250.0, 85.0, 7.0, 10.0).1, 0.0);
+        // Hard up a climb, at a low cadence: up within two seconds.
+        let (climb, _) = ride(330.0, 70.0, 4.0, 2.0);
+        assert!(climb.dancing && climb.dance > 0.9, "{}", climb.dance);
+        // A moment over it is no reason to stand.
+        assert_eq!(ride(330.0, 70.0, 4.0, 0.5).1, 0.0);
+        // The same at speed, spinning: seated; a sprint: up.
+        assert_eq!(ride(330.0, 100.0, 12.0, 5.0).1, 0.0);
+        assert!(ride(520.0, 110.0, 13.0, 3.0).0.dancing);
+        // Eased off, seated again two seconds later, smoothly.
+        let (mut eased, _) = ride(330.0, 70.0, 4.0, 3.0);
+        eased.power_smooth_w = 200.0;
+        eased.power_w = 200.0;
+        let mut steps = 0;
+        while eased.dancing && steps < 40 {
+            eased.dance_on(Some(250.0), 0.1);
+            steps += 1;
+        }
+        assert!((19..=21).contains(&steps), "{steps}");
+        assert!(eased.dance < 1.0 && eased.dance > 0.0, "{}", eased.dance);
+        for _ in 0..5 {
+            eased.dance_on(Some(250.0), 0.1);
+        }
+        assert_eq!(eased.dance, 0.0);
+        // The legs stopped: down at once.
+        let (mut stopped, _) = ride(330.0, 70.0, 4.0, 3.0);
+        stopped.cadence_rpm = 0.0;
+        stopped.dance_on(Some(250.0), 0.1);
+        assert!(!stopped.dancing);
     }
 
     #[test]
