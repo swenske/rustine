@@ -418,16 +418,18 @@ none without an account on a server that keeps boards). The hidden
 `--stand` looks at it from the stand during a ride.
 
 `velodrome.rs` also hangs banners on the inside of the track's wall,
-as at a real velodrome, none over the finish line: Rustine's, and two
-other free projects of its author's, Janus and plextube (the owner's
-wish of 2026-11-29), in turn, each in its colours with its logo at
-both ends drawn as its SVG draws it (`logo`: the tube patch of
-`assets/icon/rustine.svg`, Janus's symbol for a dark ground, plextube's
-rounded square from red to orange and its play sign, read from the
-track as drawn, tested), and its name between, which the game shell
-writes (`name_at`). The wall is drawn in chords, up to 2 cm inside its
-curve: grounds, logos and names stand 2.5, 3.5 and 6 cm off the curve,
-the name flat.
+as at a real velodrome, along its two straights only, none over the
+finish line: Rustine's, and other free projects of its author's, Janus,
+plextube and gotochanger (the owner's wish of 2026-11-29), in turn,
+each in its colours with its logo at both ends drawn as its SVG draws
+it (`logo`: the tube patch of `assets/icon/rustine.svg`, Janus's symbol
+for a dark ground, plextube's rounded square from red to orange and its
+play sign, read from the track as drawn, tested, gotochanger's tape
+cartridge in blue lines), and its name between, which the game shell
+writes (`name_at`). Not in the bends: there the wall is drawn in chords
+up to 2.6 cm inside its curve, which cut through a banner, and a flat
+name would go into it (seen on 2026-11-29); on the straights it is as
+straight as drawn, grounds, logos and names 2.5, 3.5 and 6 cm off it.
 
 `presence.rs` is riding together: a thread holds the connection during
 a ride, a game says where its rider is ten times a second and when on

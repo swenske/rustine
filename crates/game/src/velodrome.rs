@@ -337,18 +337,25 @@ pub fn stand_mesh() -> FlatMesh {
 }
 
 /// Whose banners hang on the track's wall, as at a real velodrome: Rustine
-/// and two other free projects of its author's, Janus and plextube (their
-/// owner's wish of 2026-11-29), each in its colours, with its logo at
-/// both ends and its name between (a game shell writes it, `name_at`).
+/// and other free projects of its author's, Janus, plextube and
+/// gotochanger (their owner's wish of 2026-11-29), each in its colours,
+/// with its logo at both ends and its name between (a game shell writes
+/// it, `name_at`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Brand {
     Rustine,
     Janus,
     Plextube,
+    Gotochanger,
 }
 
 impl Brand {
-    const ALL: [Brand; 3] = [Brand::Rustine, Brand::Janus, Brand::Plextube];
+    const ALL: [Brand; 4] = [
+        Brand::Rustine,
+        Brand::Janus,
+        Brand::Plextube,
+        Brand::Gotochanger,
+    ];
 
     /// Its name as its own logo writes it.
     pub fn name(self) -> &'static str {
@@ -356,6 +363,7 @@ impl Brand {
             Brand::Rustine => "RUSTINE",
             Brand::Janus => "janus",
             Brand::Plextube => "plextube",
+            Brand::Gotochanger => "gotochanger",
         }
     }
 
@@ -365,6 +373,7 @@ impl Brand {
             Brand::Rustine => rgb(0xfbf5ea),
             Brand::Janus => rgb(0xf3efe6),
             Brand::Plextube => rgb(0x1b1b1f),
+            Brand::Gotochanger => rgb(0x4da3ff),
         }
     }
 
@@ -374,6 +383,7 @@ impl Brand {
             Brand::Rustine => (rgb(0xe76f51), rgb(0xe76f51)),
             Brand::Janus => (rgb(0x1d1c1a), rgb(0x1d1c1a)),
             Brand::Plextube => (rgb(0xffffff), rgb(0x1b1b1f)),
+            Brand::Gotochanger => (rgb(0x0b0f16), rgb(0x0b0f16)),
         }
     }
 }
@@ -388,7 +398,10 @@ pub struct Banner {
 }
 
 /// A banner's length along the track, and how far each starts from the
-/// last, metres; the finish line has none over it.
+/// last, metres; the finish line has none over it. They line the two
+/// straights only: in the bends the wall is drawn in chords up to
+/// 2.6 cm inside its curve, which cut through a banner, and a flat name
+/// would go into it.
 const BANNER_M: f32 = 4.8;
 const BANNER_EVERY_M: f32 = 6.0;
 const FINISH_CLEAR_M: f32 = 2.0;
@@ -406,25 +419,31 @@ const GROUND_OFF_M: f32 = 0.025;
 const LOGO_OFF_M: f32 = 0.035;
 const NAME_OFF_M: f32 = 0.06;
 
-/// The banners round the wall, the three brands in turn.
+/// The two straights: where along the track each starts.
+fn straights() -> [f32; 2] {
+    [0.0, straight_m() + PI * RADIUS_M]
+}
+
+/// The banners along the wall of the straights, as many as fit in the
+/// middle of each, the brands in turn.
 pub fn banners() -> Vec<Banner> {
     let finish = finish_line_m();
+    let length = straight_m();
+    let fit = (length / BANNER_EVERY_M).floor();
+    let margin = (length - fit * BANNER_EVERY_M + BANNER_EVERY_M - BANNER_M) / 2.0;
     let mut out = Vec::new();
-    let mut k = 0;
-    loop {
-        let from = k as f32 * BANNER_EVERY_M + (BANNER_EVERY_M - BANNER_M) / 2.0;
-        let to = from + BANNER_M;
-        if to > LAP_M {
-            break;
+    for start in straights() {
+        for k in 0..fit as u32 {
+            let from = start + margin + k as f32 * BANNER_EVERY_M;
+            let to = from + BANNER_M;
+            if to < finish - FINISH_CLEAR_M || from > finish + FINISH_CLEAR_M {
+                out.push(Banner {
+                    from,
+                    to,
+                    brand: Brand::ALL[out.len() % Brand::ALL.len()],
+                });
+            }
         }
-        if to < finish - FINISH_CLEAR_M || from > finish + FINISH_CLEAR_M {
-            out.push(Banner {
-                from,
-                to,
-                brand: Brand::ALL[out.len() % Brand::ALL.len()],
-            });
-        }
-        k += 1;
     }
     out
 }
@@ -490,6 +509,31 @@ impl Plate {
                 self.point(b) + up,
                 self.toward,
                 paint(centroid),
+            );
+        }
+    }
+
+    /// A line round a shape: between its outer corners and its inner
+    /// ones, as many, in turn.
+    fn outline(
+        &self,
+        m: &mut FlatMesh,
+        outer: &[(f32, f32)],
+        inner: &[(f32, f32)],
+        lift: f32,
+        color: [f32; 4],
+    ) {
+        let up = self.toward * (lift * self.unit);
+        let n = outer.len().min(inner.len());
+        for k in 0..n {
+            let next = (k + 1) % n;
+            m.quad_facing(
+                self.point(inner[k]) + up,
+                self.point(outer[k]) + up,
+                self.point(outer[next]) + up,
+                self.point(inner[next]) + up,
+                self.toward,
+                color,
             );
         }
     }
@@ -606,6 +650,33 @@ fn logo(m: &mut FlatMesh, brand: Brand, s: f32) {
             p.fill(m, &[(12.5, 9.5), (22.5, 16.0), (12.5, 22.5)], 1.0, |_| {
                 rgb(0xffffff)
             });
+        }
+        // gotochanger's (`internal/api/static/favicon.svg`): a tape
+        // cartridge in blue lines, its two reels and their hubs, on a dark
+        // rounded square.
+        Brand::Gotochanger => {
+            let p = plate(32.0, (16.0, 16.0));
+            let blue = rgb(0x4da3ff);
+            p.fill(m, &rounded(0.0, 0.0, 32.0, 32.0, 7.0), 0.0, |_| {
+                rgb(0x1c2430)
+            });
+            p.outline(
+                m,
+                &rounded(3.0, 8.0, 29.0, 26.0, 3.5),
+                &rounded(5.0, 10.0, 27.0, 24.0, 1.5),
+                1.0,
+                blue,
+            );
+            for x in [12.0, 20.0] {
+                p.ring(m, (x, 17.0), 2.6, 4.6, 1.0, blue);
+                p.fill(m, &circle((x, 17.0), 1.0), 1.0, |_| blue);
+            }
+            p.fill(
+                m,
+                &[(4.0, 21.0), (28.0, 21.0), (28.0, 23.0), (4.0, 23.0)],
+                1.0,
+                |_| blue,
+            );
         }
     }
 }
@@ -739,21 +810,35 @@ mod tests {
     }
 
     #[test]
-    fn the_banners_go_round_the_wall_in_turn_but_over_the_finish_line() {
+    fn the_banners_line_the_straights_in_turn_but_over_the_finish_line() {
         let all = banners();
-        assert!(all.len() >= 36, "{}", all.len());
+        assert!(all.len() >= 16, "{}", all.len());
         let finish = finish_line_m();
         for (k, banner) in all.iter().enumerate() {
-            assert!(banner.from >= 0.0 && banner.to <= LAP_M);
+            // Within a straight, where the wall is as straight as drawn.
+            assert!(
+                straights()
+                    .iter()
+                    .any(|s| banner.from >= *s && banner.to <= s + straight_m()),
+                "{banner:?}"
+            );
+            for s in [banner.from, banner.to] {
+                assert!(station(s).bank.to_degrees() - BANK_STRAIGHT_DEG < 1e-3);
+            }
             assert!(banner.to < finish - FINISH_CLEAR_M || banner.from > finish + FINISH_CLEAR_M);
-            assert_eq!(banner.brand, Brand::ALL[k % 3]);
+            assert_eq!(banner.brand, Brand::ALL[k % Brand::ALL.len()]);
             if let Some(next) = all.get(k + 1) {
                 assert!(next.from > banner.to);
             }
         }
         // Each brand as often, give or take one.
         let count = |brand| all.iter().filter(|b| b.brand == brand).count();
-        assert!(count(Brand::Rustine).abs_diff(count(Brand::Plextube)) <= 1);
+        for brand in Brand::ALL {
+            assert!(
+                count(Brand::Rustine).abs_diff(count(brand)) <= 1,
+                "{brand:?}"
+            );
+        }
     }
 
     #[test]

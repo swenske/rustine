@@ -1,4 +1,4 @@
 🚴 Au vélodrome, un grand écran face aux tribunes montre tes tours, ton meilleur tour et ta course filmée en direct.
 🏆 Les tours du vélodrome ont leur classement, au dixième de seconde, que le grand écran affiche aussi.
-🏡 Des bandeaux Rustine, Janus et plextube bordent la piste du vélodrome.
+🏡 Des bandeaux Rustine, Janus, plextube et gotochanger bordent les lignes droites du vélodrome.
 🛠️ Les administrateurs filtrent et replient les comptes, et peuvent bannir une adresse en donnant le motif.
