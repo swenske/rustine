@@ -5,7 +5,7 @@
 use axum::http::StatusCode;
 use rustine_net::activity::{NewActivity, Samples, Source};
 use rustine_net::api::{ErrorCode, ServerInfo, ServerStats, Session};
-use rustine_net::ride::route_room;
+use rustine_net::ride::{route_room, track_room};
 use rustine_net::routes::{Board, Rating};
 use rustine_net::social::{NoticeKind, Notices};
 use serde_json::json;
@@ -247,6 +247,71 @@ async fn rides_of_older_games_go_on_the_board_of_their_route_once_shared() {
     // Each ride found its place once.
     assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 0);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn the_velodrome_has_its_board_timed_from_the_line_to_the_tenth() {
+    let server = open_server();
+    let admin = server.admin().await;
+    let lea = server.player(&admin, "lea").await;
+    let tom = server.player(&admin, "tom").await;
+    let ana = server.player(&admin, "ana").await;
+    // A ride on the track: no route, set off `from_m` past the line.
+    let track = |id: u32, dm_per_s: u32, from_m: Option<u32>, source: Source| NewActivity {
+        title: "Vélodrome".to_string(),
+        route: None,
+        country: None,
+        route_length_m: None,
+        route_from_m: from_m,
+        ..lapping(id, db::now() - 86_400, dm_per_s, 120, source)
+    };
+    // Léa at 13.7 m/s, set off 20 m before the line as a game says it:
+    // laps of 18.25 s. Tom at 14 m/s (17.86 s), as a game before 0.89
+    // sent it, which says nothing of where it set off: the same 20 m.
+    server
+        .keep_lapping(&lea, track(1, 137, Some(230), Source::Trainer))
+        .await;
+    server
+        .keep_lapping(&tom, track(2, 140, None, Source::Trainer))
+        .await;
+    // Ana at the keys: no time.
+    server
+        .keep_lapping(&ana, track(3, 200, Some(230), Source::Keyboard))
+        .await;
+    let board = server.board_of(&lea, &track_room()).await;
+    // The same whole seconds, told apart by their tenths.
+    assert_eq!(names(&board.recent), [("tom", 18), ("lea", 18)]);
+    let tenths: Vec<_> = board.recent.iter().map(|t| t.time_ds).collect();
+    assert_eq!(tenths, [Some(179), Some(182)]);
+    assert_eq!(board.mine_ever.as_ref().map(|t| t.rank), Some(2));
+    // No route's board takes them.
+    assert!(server.board(&lea).await.ever.is_empty());
+
+    // A ride on the track kept before it had a board goes on it, timed
+    // from the line where the games of then set off.
+    server
+        .keep_lapping(&ana, track(4, 150, None, Source::Trainer))
+        .await;
+    server
+        .state
+        .db()
+        .execute(
+            "UPDATE activities SET room = NULL, best_s = NULL, best_ds = NULL WHERE client_id = ?1",
+            [format!("{:032x}", 4)],
+        )
+        .unwrap();
+    assert_eq!(server.board_of(&lea, &track_room()).await.ever.len(), 2);
+    assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 1);
+    let board = server.board_of(&lea, &track_room()).await;
+    assert_eq!(
+        board
+            .ever
+            .iter()
+            .map(|t| (t.rider.username.as_str(), t.time_ds))
+            .collect::<Vec<_>>(),
+        [("ana", Some(167)), ("tom", Some(179)), ("lea", Some(182))]
+    );
+    assert_eq!(crate::api::place_old_rides(&server.state).unwrap(), 0);
 }
 
 #[tokio::test]

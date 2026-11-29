@@ -231,6 +231,10 @@ pub struct Time {
     pub time_s: u32,
     /// When the ride it was in started, Unix seconds.
     pub at: i64,
+    /// The same lap in tenths of a second, where the server knows them
+    /// (rides kept since 0.89, and the velodrome's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_ds: Option<u32>,
 }
 
 /// What the riders of a route think of it.

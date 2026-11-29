@@ -60,6 +60,7 @@ pub fn on_every_climb(route: &Route, name: &str) -> Vec<Paint> {
         },
         time_s: 1,
         at: 0,
+        time_ds: None,
     };
     let board = Board {
         climbs: crate::poi::climb_spans(route)
@@ -96,6 +97,7 @@ mod tests {
             rider,
             time_s: 300,
             at: 0,
+            time_ds: None,
         };
         let length = route.length.floor() as u32;
         let board = Board {

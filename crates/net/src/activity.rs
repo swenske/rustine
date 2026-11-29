@@ -40,6 +40,10 @@ pub const MAX_TITLE_CHARS: usize = 120;
 /// A lap of the velodrome, metres: a ride without a route is ridden
 /// there, and its laps are counted from its distance.
 pub const TRACK_LAP_M: f32 = 250.0;
+/// Where along its lap a ride on the velodrome begins, metres past the
+/// finish line, when its game does not say ([`NewActivity::route_from_m`]):
+/// the games up to 0.88 set off 20 metres before the line.
+pub const TRACK_FROM_M: u32 = 230;
 /// A lap counts on a route's board only where the trainer followed at
 /// least this much of the road's grade all along it, percent.
 pub const MIN_GRADE_PCT: u8 = 50;
@@ -298,6 +302,14 @@ impl Samples {
             .map(|(_, from, to)| (to - from).round().max(1.0) as u32)
     }
 
+    /// The same lap in tenths of a second, as finely as the seconds
+    /// around its lines say it: what tells two laps of the velodrome
+    /// apart.
+    pub fn best_lap_ds_from(&self, length_m: u32, from_m: u32) -> Option<u32> {
+        self.best_lap(length_m, from_m)
+            .map(|(_, from, to)| ((to - from) * 10.0).round().max(10.0) as u32)
+    }
+
     /// How the fastest whole lap ([`Samples::best_lap_s`]) went: the
     /// decimetres ridden from its line at each second from its start, to
     /// the first second at or past its end, a lap or more. What a ghost
@@ -497,13 +509,16 @@ pub struct NewActivity {
     pub source: Source,
     /// The route's length, whole metres: with its name, which route it is
     /// ([`crate::ride::route_room`]), and how long a lap of it is. None on
-    /// the velodrome, and from games before 0.49.
+    /// the velodrome (whose laps are on the board of
+    /// [`crate::ride::track_room`]), and from games before 0.49.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_length_m: Option<u32>,
     /// Where along the route the ride began, whole metres from its line,
     /// when not on it (one begun beside another rider, once on its own):
     /// its laps and its climbs are timed from the line all the same
-    /// ([`Samples::best_lap_s_from`]). None, on the line.
+    /// ([`Samples::best_lap_s_from`]). None, on the line. On the
+    /// velodrome, how far past its finish line ([`TRACK_FROM_M`] when a
+    /// game says none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route_from_m: Option<u32>,
     pub samples: Samples,

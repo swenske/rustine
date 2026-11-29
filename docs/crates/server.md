@@ -210,7 +210,15 @@ member to see (`api/routes.rs`' `board`: each active rider's
 best over 90 days and since the beginning, and the stars riders gave
 it, shown only as their average; a route is its room there, the
 digest riding together names it by, shared or not, whole journeys in
-`api/boards_flows.rs`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
+`api/boards_flows.rs`). The velodrome's track has its board too
+(`rustine_net::ride::track_room`): a ride without a route is on it,
+its laps timed from the finish line (where a game says it set off
+past it, `route_from_m`, else `TRACK_FROM_M`, where the games up to
+0.88 set off), and the rides on the track kept before it had a board
+go on it as the old routes' do, those whose samples the server reads
+(`place_track_rides`). A best lap is kept to the tenth too
+(`best_ds`, `Samples::best_lap_ds_from`, `Time::time_ds`), which ranks
+the boards, a ride kept before by its seconds (`LAP_KEY`). `api/social.rs` is who follows whom (`rustine_net::social`, whole
 journeys in `api/social_flows.rs`): to follow is to ask, and nothing of
 a rider shows before they said yes; who says yes may follow back at
 once (`?follow_back=true`, `rustine_net::social::Accepting`, on a server

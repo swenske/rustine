@@ -250,7 +250,7 @@ pub fn measure(conn: &Connection, user: i64) -> Result<Vec<(Key, f64)>> {
                     "SELECT a.user_id FROM activities a \
                      JOIN users u ON u.id = a.user_id AND u.state = 'active' \
                      WHERE a.room = ?1 AND a.best_s IS NOT NULL \
-                     ORDER BY a.best_s, a.started_at LIMIT 1",
+                     ORDER BY COALESCE(a.best_ds, a.best_s * 10), a.started_at LIMIT 1",
                     [room],
                     |r| r.get(0),
                 )

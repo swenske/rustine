@@ -6,8 +6,9 @@
 //! ride.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
-use rustine_net::ride::route_room;
+use rustine_net::ride::{route_room, track_room};
 use rustine_net::routes::{Board, Rating, RatingChange};
 
 use super::feedback::Form;
@@ -42,6 +43,9 @@ impl Boards {
         })
     }
 }
+
+/// The velodrome's track's room, worked out once.
+static TRACK_ROOM: LazyLock<String> = LazyLock::new(track_room);
 
 /// The room of a route of the list: what its board is under.
 pub fn room_of(route: &Found) -> String {
@@ -83,6 +87,7 @@ pub fn preview(found: &[Found]) -> Boards {
         rider,
         time_s,
         at: 1_794_400_000 - days_ago * 86_400,
+        time_ds: None,
     };
     let recent = vec![
         time(1, rider("tom", "Tom", "FR"), 5_412, 3),
@@ -165,6 +170,33 @@ impl Menus {
             let answer = Client::new(&server).board(&token, &room);
             Reply::Board(room, answer)
         });
+    }
+
+    /// Every frame at the velodrome, its rider's or the menus': the
+    /// track's board, for its big screen, asked for once (again once a
+    /// ride reached the server).
+    pub fn want_track_board(&mut self, token: Option<&str>) {
+        if !self.takes_boards() {
+            return;
+        }
+        let Some(token) = token else {
+            return;
+        };
+        let room = TRACK_ROOM.clone();
+        if self.boards.of.contains_key(&room) {
+            return;
+        }
+        self.boards.of.insert(room.clone(), Known::Asking);
+        let (server, token) = (self.server.clone(), token.to_string());
+        self.run_quietly(move || {
+            let answer = Client::new(&server).board(&token, &room);
+            Reply::Board(room, answer)
+        });
+    }
+
+    /// The track's board, once the server gave it.
+    pub fn track_board(&self) -> Option<&Board> {
+        self.boards.of_room(&TRACK_ROOM)
     }
 
     /// What the server said of a board.
@@ -306,5 +338,18 @@ mod tests {
         assert_eq!(m.quiet.len(), 1, "once");
         m.boards.forget();
         assert_eq!(m.boards.of(&found[0]), None);
+    }
+
+    #[test]
+    fn the_track_board_is_asked_for_once_wherever_the_menus_are() {
+        let mut m = menus(true);
+        m.want_track_board(None);
+        assert!(m.boards.of.is_empty());
+        m.want_track_board(Some("token"));
+        m.want_track_board(Some("token"));
+        assert_eq!(m.quiet.len(), 1, "once");
+        assert_eq!(m.track_board(), None);
+        m.board_came(track_room(), Ok(Board::default()));
+        assert_eq!(m.track_board(), Some(&Board::default()));
     }
 }

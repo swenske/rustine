@@ -32,10 +32,11 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rustine_net::activity::{
     ActivityDetail, ActivitySummary, ForExport, MAX_CLIMBS, MAX_SAMPLES, MAX_SEALED_CHARS,
-    NewActivity, Resealed, Samples, SessionResult, Source, Souvenir, fit, lap_trace_fits, valid_id,
+    NewActivity, Resealed, Samples, SessionResult, Source, Souvenir, TRACK_FROM_M, TRACK_LAP_M,
+    fit, lap_trace_fits, valid_id,
 };
 use rustine_net::api::ErrorCode;
-use rustine_net::ride::route_room;
+use rustine_net::ride::{route_room, track_room};
 use rustine_net::routes::{LapTrace, Untraced};
 use serde::Deserialize;
 
@@ -126,19 +127,28 @@ fn expand(format: i64, data: &[u8]) -> anyhow::Result<Samples> {
 /// and length, and its fastest whole lap, on a trainer only (the keys,
 /// or power the game made up, make no time).
 fn lapped(ride: &NewActivity) -> db::Lapped {
-    let room = ride
-        .route
-        .as_deref()
-        .zip(ride.route_length_m)
-        .map(|(name, length)| route_room(name, length as f32));
+    // A ride without a route is on the velodrome: on its track's board,
+    // timed from its finish line.
+    let (room, length) = match &ride.route {
+        Some(name) => (
+            ride.route_length_m
+                .map(|length| route_room(name, length as f32)),
+            ride.route_length_m,
+        ),
+        None => (Some(track_room()), Some(TRACK_LAP_M as u32)),
+    };
     let length = room
         .as_ref()
         .filter(|_| ride.source == Source::Trainer)
-        .and(ride.route_length_m);
+        .and(length);
     // A ride begun along the route (beside another rider) is timed from
     // the line all the same.
-    let from = ride.route_from_m.unwrap_or(0);
+    let from = match &ride.route {
+        Some(_) => ride.route_from_m.unwrap_or(0),
+        None => ride.route_from_m.unwrap_or(TRACK_FROM_M),
+    };
     let best_s = length.and_then(|length| ride.samples.best_lap_s_from(length, from));
+    let best_ds = length.and_then(|length| ride.samples.best_lap_ds_from(length, from));
     // Its route's climbs, timed the same way.
     let climbs = length
         .map(|length| {
@@ -154,6 +164,7 @@ fn lapped(ride: &NewActivity) -> db::Lapped {
     db::Lapped {
         room,
         best_s,
+        best_ds,
         trace: traced(&ride.samples, length, from),
         climbs,
     }
@@ -177,24 +188,26 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
     let mut placed = 0;
     for ride in waiting {
         let length_m = ride.length_m.round().max(0.0) as u32;
-        let (best_s, trace) = if Source::from_text(&ride.source) == Source::Trainer {
+        let (best_s, best_ds, trace) = if Source::from_text(&ride.source) == Source::Trainer {
             let (format, data) = db::samples_of(&state.db(), ride.id)?;
             match expand(format, &data) {
                 Ok(samples) => (
                     samples.best_lap_s(length_m),
+                    samples.best_lap_ds_from(length_m, 0),
                     traced(&samples, Some(length_m), 0),
                 ),
                 Err(e) => {
                     tracing::warn!(id = ride.id, "a ride's samples do not read: {e:#}");
-                    (None, None)
+                    (None, None, None)
                 }
             }
         } else {
-            (None, None)
+            (None, None, None)
         };
         let lapped = db::Lapped {
             room: Some(route_room(&ride.route, length_m as f32)),
             best_s,
+            best_ds,
             trace,
             climbs: Vec::new(),
         };
@@ -204,6 +217,48 @@ pub fn place_old_rides(state: &AppState) -> anyhow::Result<usize> {
     }
     if placed > 0 {
         tracing::info!(placed, "rides of older games put on their route's board");
+    }
+    Ok(placed + place_track_rides(state)?)
+}
+
+/// Rides on the velodrome kept before its track had a board go on it,
+/// those whose samples the server reads (a sealed ride's it cannot):
+/// timed from the line where the games of then set off. Says how many
+/// found their place.
+fn place_track_rides(state: &AppState) -> anyhow::Result<usize> {
+    let waiting = db::unplaced_track_rides(&state.db())?;
+    let length = TRACK_LAP_M as u32;
+    let mut placed = 0;
+    for (id, source) in waiting {
+        let samples = if Source::from_text(&source) == Source::Trainer {
+            let (format, data) = db::samples_of(&state.db(), id)?;
+            expand(format, &data)
+                .inspect_err(|e| tracing::warn!(id, "a ride's samples do not read: {e:#}"))
+                .ok()
+        } else {
+            None
+        };
+        let lap = |s: &Samples| {
+            (
+                s.best_lap_s_from(length, TRACK_FROM_M),
+                s.best_lap_ds_from(length, TRACK_FROM_M),
+                traced(s, Some(length), TRACK_FROM_M),
+            )
+        };
+        let (best_s, best_ds, trace) = samples.as_ref().map(lap).unwrap_or_default();
+        let lapped = db::Lapped {
+            room: Some(track_room()),
+            best_s,
+            best_ds,
+            trace,
+            climbs: Vec::new(),
+        };
+        if db::place_ride(&state.db(), id, &lapped)? {
+            placed += 1;
+        }
+    }
+    if placed > 0 {
+        tracing::info!(placed, "rides on the velodrome put on its board");
     }
     Ok(placed)
 }

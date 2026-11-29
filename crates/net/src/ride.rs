@@ -37,6 +37,16 @@ pub fn route_room(name: &str, length_m: f32) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The room of the velodrome's track: its laps' best times are kept under
+/// it as a route's are (`rustine_net::routes::Board`), the rides without
+/// a route timed from its finish line. A name no route file holds.
+pub fn track_room() -> String {
+    route_room(
+        "Rustine \u{b7} piste du v\u{e9}lodrome",
+        crate::activity::TRACK_LAP_M,
+    )
+}
+
 /// Whether `room` is one a game may name: as [`route_room`] writes them.
 pub fn valid_room(room: &str) -> bool {
     room.len() == 64 && room.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))

@@ -711,11 +711,19 @@ impl Recorder {
             // once on its own) says where: its laps are timed from the
             // line.
             let began_m = session.began_m.round().max(0.0) as u32;
-            ride.head.route_from_m = ride
-                .head
-                .route_length_m
-                .filter(|length| began_m > 0 && began_m < *length)
-                .map(|_| began_m);
+            ride.head.route_from_m = match (&ride.head.route, ride.head.route_length_m) {
+                (Some(_), length) => length
+                    .filter(|length| began_m > 0 && began_m < *length)
+                    .map(|_| began_m),
+                // On the track, how far past the finish line it set off:
+                // its laps are timed from the line.
+                (None, _) => {
+                    let set_off = session.track_m() - (at_m - from_m);
+                    let past = (set_off - f64::from(crate::velodrome::finish_line_m()))
+                        .rem_euclid(f64::from(crate::velodrome::LAP_M));
+                    Some(past.round() as u32 % crate::velodrome::LAP_M as u32).filter(|m| *m > 0)
+                }
+            };
             let head = serde_json::to_string(&ride.head).unwrap_or_default();
             let _ = writeln!(file, "{head}");
             // What was seen before the rider set off.

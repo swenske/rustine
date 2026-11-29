@@ -709,6 +709,12 @@ const MIGRATIONS: &[&str] = &[
         at       INTEGER NOT NULL
     );
 ",
+    // A ride's best lap in tenths of a second too, which tells two laps
+    // of the velodrome apart; none for the rides kept before (the boards
+    // rank them by their seconds, `LAP_KEY`).
+    r"
+    ALTER TABLE activities ADD COLUMN best_ds INTEGER;
+",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1810,10 +1816,13 @@ pub fn leaders(conn: &Connection, room: &str, now: i64) -> Result<[Option<i64>; 
     let leader = |since: i64| -> Result<Option<i64>> {
         Ok(conn
             .query_row(
-                "SELECT a.user_id FROM activities a \
-                 JOIN users u ON u.id = a.user_id AND u.state = 'active' \
-                 WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
-                 GROUP BY a.user_id ORDER BY MIN(a.best_s), a.started_at, u.username LIMIT 1",
+                &format!(
+                    "SELECT a.user_id FROM activities a \
+                     JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+                     WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
+                     GROUP BY a.user_id ORDER BY MIN({LAP_KEY}), a.started_at, u.username \
+                     LIMIT 1"
+                ),
                 params![room, since],
                 |r| r.get(0),
             )
@@ -2249,6 +2258,8 @@ pub fn count_activities(conn: &Connection, user_id: i64) -> Result<i64> {
 pub struct Lapped {
     pub room: Option<String>,
     pub best_s: Option<u32>,
+    /// The same, in tenths of a second.
+    pub best_ds: Option<u32>,
     pub trace: Option<Vec<u8>>,
     /// The fastest up each of its route's climbs, seconds.
     pub climbs: Vec<(Climb, u32)>,
@@ -2300,9 +2311,9 @@ pub fn keep_activity(
         "INSERT INTO activities (user_id, client_id, started_at, utc_offset_s, title, route, \
          country, source, elapsed_s, moving_s, distance_m, climb_m, avg_power_w, max_power_w, \
          avg_heart_bpm, max_heart_bpm, avg_cadence_rpm, energy_kj, has_position, created_at, \
-         room, best_s, bests, souvenirs, pedal_turns) \
+         room, best_s, bests, souvenirs, pedal_turns, best_ds) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+         ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             user_id,
             ride.id.to_lowercase(),
@@ -2339,6 +2350,7 @@ pub fn keep_activity(
                 })
                 .transpose()?,
             totals.pedal_turns,
+            lapped.best_ds,
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -2416,6 +2428,19 @@ pub fn unplaced_rides(conn: &Connection) -> Result<Vec<Unplaced>> {
             source: r.get(3)?,
         })
     })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The rides on the velodrome (no route) on no board yet whose samples
+/// the server reads, and where their power came from: kept before the
+/// track had its board.
+pub fn unplaced_track_rides(conn: &Connection) -> Result<Vec<(i64, String)>> {
+    let mut query = conn.prepare(
+        "SELECT a.id, a.source FROM activities a \
+         JOIN activity_samples s ON s.activity_id = a.id AND s.format = ?1 \
+         WHERE a.route IS NULL AND a.room IS NULL ORDER BY a.id",
+    )?;
+    let rows = query.query_map([SAMPLES_ZLIB_JSON], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -2532,8 +2557,8 @@ pub fn samples_of(conn: &Connection, id: i64) -> Result<(i64, Vec<u8>)> {
 pub fn place_ride(conn: &Connection, id: i64, lapped: &Lapped) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
     let placed = tx.execute(
-        "UPDATE activities SET room = ?2, best_s = ?3 WHERE id = ?1 AND room IS NULL",
-        params![id, lapped.room, lapped.best_s],
+        "UPDATE activities SET room = ?2, best_s = ?3, best_ds = ?4 WHERE id = ?1 AND room IS NULL",
+        params![id, lapped.room, lapped.best_s, lapped.best_ds],
     )? > 0;
     if placed && let (Some(_), Some(trace)) = (lapped.best_s, &lapped.trace) {
         tx.execute(
@@ -2650,12 +2675,14 @@ pub fn ghost(
 ) -> Result<Option<GhostLap>> {
     Ok(conn
         .query_row(
-            "SELECT u.username, u.display_name, u.country, u.appearance, a.best_s, \
-             a.started_at, t.data \
-             FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
-             JOIN lap_traces t ON t.activity_id = a.id AND t.data IS NOT NULL \
-             WHERE a.room = ?1 AND u.username = ?2 AND a.best_s IS NOT NULL \
-             AND a.started_at >= ?3 ORDER BY a.best_s, a.started_at LIMIT 1",
+            &format!(
+                "SELECT u.username, u.display_name, u.country, u.appearance, a.best_s, \
+                 a.started_at, t.data \
+                 FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+                 JOIN lap_traces t ON t.activity_id = a.id AND t.data IS NOT NULL \
+                 WHERE a.room = ?1 AND u.username = ?2 AND a.best_s IS NOT NULL \
+                 AND a.started_at >= ?3 ORDER BY {LAP_KEY}, a.started_at LIMIT 1"
+            ),
             params![room, username, since],
             |r| {
                 Ok(GhostLap {
@@ -4715,27 +4742,39 @@ pub fn delete_route(conn: &Connection, id: i64) -> Result<bool> {
     Ok(conn.execute("DELETE FROM routes WHERE id = ?1", [id])? > 0)
 }
 
+/// What ranks a ride's best lap on a board: its tenths of a second, or
+/// for a ride kept before they were, its seconds made tenths.
+const LAP_KEY: &str = "COALESCE(a.best_ds, a.best_s * 10)";
+
 /// Each active rider's best time on a route since `since`, the fastest
 /// first, `limit` of them.
 fn best_times(conn: &Connection, room: &str, since: i64, limit: i64) -> Result<Vec<Time>> {
-    // The ride's start is the one of the row its rider's best was in.
-    let mut query = conn.prepare(
-        "SELECT u.username, u.display_name, u.country, MIN(a.best_s), a.started_at \
+    // The ride's seconds and start are the ones of the row its rider's
+    // best was in.
+    let mut query = conn.prepare(&format!(
+        "SELECT u.username, u.display_name, u.country, MIN({LAP_KEY}), a.best_s, a.best_ds, \
+         a.started_at \
          FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
          WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
-         GROUP BY a.user_id ORDER BY MIN(a.best_s), a.started_at, u.username LIMIT ?3",
-    )?;
+         GROUP BY a.user_id ORDER BY MIN({LAP_KEY}), a.started_at, u.username LIMIT ?3"
+    ))?;
     let rows = query.query_map(params![room, since, limit], |r| {
-        Ok((rider_from(r, 0)?, r.get::<_, u32>(3)?, r.get::<_, i64>(4)?))
+        Ok((
+            rider_from(r, 0)?,
+            r.get::<_, u32>(4)?,
+            r.get::<_, Option<u32>>(5)?,
+            r.get::<_, i64>(6)?,
+        ))
     })?;
     let mut times = Vec::new();
     for (k, row) in rows.enumerate() {
-        let (rider, time_s, at) = row?;
+        let (rider, time_s, time_ds, at) = row?;
         times.push(Time {
             rank: k as u32 + 1,
             rider,
             time_s,
             at,
+            time_ds,
         });
     }
     Ok(times)
@@ -4746,23 +4785,36 @@ fn best_times(conn: &Connection, room: &str, since: i64, limit: i64) -> Result<V
 fn own_time(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<Option<Time>> {
     let best = conn
         .query_row(
-            "SELECT u.username, u.display_name, u.country, MIN(a.best_s), a.started_at \
-             FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
-             WHERE a.room = ?1 AND a.user_id = ?2 AND a.best_s IS NOT NULL \
-             AND a.started_at >= ?3 GROUP BY a.user_id",
+            &format!(
+                "SELECT u.username, u.display_name, u.country, MIN({LAP_KEY}), a.best_s, \
+                 a.best_ds, a.started_at \
+                 FROM activities a JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+                 WHERE a.room = ?1 AND a.user_id = ?2 AND a.best_s IS NOT NULL \
+                 AND a.started_at >= ?3 GROUP BY a.user_id"
+            ),
             params![room, user_id, since],
-            |r| Ok((rider_from(r, 0)?, r.get::<_, u32>(3)?, r.get::<_, i64>(4)?)),
+            |r| {
+                Ok((
+                    rider_from(r, 0)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, u32>(4)?,
+                    r.get::<_, Option<u32>>(5)?,
+                    r.get::<_, i64>(6)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((rider, time_s, at)) = best else {
+    let Some((rider, key, time_s, time_ds, at)) = best else {
         return Ok(None);
     };
     let faster: u32 = conn.query_row(
-        "SELECT COUNT(*) FROM (SELECT MIN(a.best_s) AS best FROM activities a \
-         JOIN users u ON u.id = a.user_id AND u.state = 'active' \
-         WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
-         AND a.user_id <> ?3 GROUP BY a.user_id) WHERE best < ?4",
-        params![room, since, user_id, time_s],
+        &format!(
+            "SELECT COUNT(*) FROM (SELECT MIN({LAP_KEY}) AS best FROM activities a \
+             JOIN users u ON u.id = a.user_id AND u.state = 'active' \
+             WHERE a.room = ?1 AND a.best_s IS NOT NULL AND a.started_at >= ?2 \
+             AND a.user_id <> ?3 GROUP BY a.user_id) WHERE best < ?4"
+        ),
+        params![room, since, user_id, key],
         |r| r.get(0),
     )?;
     Ok(Some(Time {
@@ -4770,6 +4822,7 @@ fn own_time(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<O
         rider,
         time_s,
         at,
+        time_ds,
     }))
 }
 
@@ -4848,6 +4901,7 @@ fn climbers(conn: &Connection, room: &str, user_id: i64, since: i64) -> Result<V
             rider,
             time_s,
             at,
+            time_ds: None,
         };
         match boards.last_mut() {
             Some(board) if board.climb == climb => {
