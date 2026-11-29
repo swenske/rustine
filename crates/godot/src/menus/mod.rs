@@ -61,6 +61,8 @@ pub enum Field {
 #[derive(Debug, Clone)]
 pub enum Action {
     Typed(Field, String),
+    /// The eye beside a password: shown as typed, or hidden again.
+    RevealPassword,
     /// What is asked of the photo mode, on its panel.
     Photo(rustine_game::photo::Ask),
     /// A tab of the bar.

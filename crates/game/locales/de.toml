@@ -1,6 +1,8 @@
 # What the game says, in German. Same keys as the French catalogue.
 
 [common]
+show_password = "Passwort anzeigen"
+hide_password = "Passwort verbergen"
 username = "Benutzername"
 display_name_optional = "Anzeigename (optional)"
 password = "Passwort"

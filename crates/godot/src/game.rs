@@ -1155,6 +1155,8 @@ impl INode3D for RustineGame {
         // What a change of screen does, once.
         let screen = self.menus.screen;
         if self.screen_before != Some(screen) {
+            // The passwords shown by the eye are hidden again.
+            self.menus.hide_passwords();
             self.arrive(screen);
             self.screen_before = Some(screen);
         }
@@ -2887,6 +2889,7 @@ impl RustineGame {
                 }
             }
             Action::Typed(Field::RecoveryKey, text) => m.sealed.typed = text,
+            Action::RevealPassword => m.reveal_password(),
             Action::Typed(field, text) => {
                 let slot = match field {
                     Field::Server => &mut m.server,

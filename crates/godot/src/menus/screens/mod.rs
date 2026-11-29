@@ -497,6 +497,33 @@ fn input(
     );
 }
 
+/// A password's field, with the eye that shows what is typed (`shown`,
+/// `Menus::password_shown`).
+#[allow(clippy::too_many_arguments)]
+fn password(
+    body: &mut Gd<VBoxContainer>,
+    actions: &Actions,
+    field: Field,
+    label: &str,
+    value: &str,
+    shown: bool,
+    hint: &str,
+    submit: Option<Action>,
+) {
+    super::ui::password_field(
+        body,
+        label,
+        value,
+        shown,
+        hint,
+        &format!("{field:?}"),
+        actions,
+        move |text| Action::Typed(field, text),
+        submit,
+        Action::RevealPassword,
+    );
+}
+
 /// A button on two lines: a name, and under it, smaller, what there is to
 /// know about it.
 fn line(name: &str, detail: &str, actions: &Actions, action: Action) -> Gd<Button> {

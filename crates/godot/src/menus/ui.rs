@@ -479,6 +479,21 @@ pub fn field(
     submit: Option<Action>,
 ) -> Gd<LineEdit> {
     parent.add_child(&text(label, 14, SOFT));
+    let edit = line_edit(value, secret, hint, key, actions, typed, submit);
+    parent.add_child(&edit);
+    edit
+}
+
+/// The line typed in of a field.
+fn line_edit(
+    value: &str,
+    secret: bool,
+    hint: &str,
+    key: &str,
+    actions: &Actions,
+    typed: impl Fn(String) -> Action + 'static,
+    submit: Option<Action>,
+) -> Gd<LineEdit> {
     let mut edit = LineEdit::new_alloc();
     edit.set_text(value);
     edit.set_secret(secret);
@@ -494,9 +509,83 @@ pub fn field(
             .text_submitted()
             .connect(move |_: GString| enters.borrow_mut().push(submit.clone()));
     }
-    let edit = keyed(edit, key);
-    parent.add_child(&edit);
+    keyed(edit, key)
+}
+
+/// A password's field, with its label above and an eye beside it that
+/// queues `toggle`: what is typed shows as dots, or as it is (`shown`),
+/// to see what the keyboard gave. The eye takes the mouse only: Tab and
+/// Enter go from the field to the form's button as they always did.
+#[allow(clippy::too_many_arguments)]
+pub fn password_field(
+    parent: &mut Gd<VBoxContainer>,
+    label: &str,
+    value: &str,
+    shown: bool,
+    hint: &str,
+    key: &str,
+    actions: &Actions,
+    typed: impl Fn(String) -> Action + 'static,
+    submit: Option<Action>,
+    toggle: Action,
+) -> Gd<LineEdit> {
+    parent.add_child(&text(label, 14, SOFT));
+    let mut row = HBoxContainer::new_alloc();
+    row.add_theme_constant_override("separation", 8);
+    let edit = line_edit(value, !shown, hint, key, actions, typed, submit);
+    row.add_child(&edit);
+    let mut eye = Button::new_alloc();
+    eye.set_flat(true);
+    eye.set_focus_mode(FocusMode::NONE);
+    eye.set_custom_minimum_size(Vector2::new(46.0, 40.0));
+    let words = if shown {
+        t("common.hide_password")
+    } else {
+        t("common.show_password")
+    };
+    eye.set_tooltip_text(words);
+    eye.set_accessibility_name(words);
+    eye.add_child(&eye_drawn(!shown));
+    let actions = actions.clone();
+    eye.signals()
+        .pressed()
+        .connect(move || actions.borrow_mut().push(toggle.clone()));
+    row.add_child(&eye);
+    parent.add_child(&row);
     edit
+}
+
+/// An eye, open, or struck through where what it would show is hidden
+/// as dots: drawn in lines, in the middle of a button 46 × 40.
+fn eye_drawn(struck: bool) -> Gd<Control> {
+    use crate::hud_kit::{dot, line};
+    let mut area = Control::new_alloc();
+    area.set_mouse_filter(MouseFilter::IGNORE);
+    let (cx, cy, half, open) = (23.0, 20.0, 13.0, 7.5);
+    let lid = |sign: f32| -> Vec<Vector2> {
+        (0..=16)
+            .map(|k| {
+                let a = k as f32 / 16.0;
+                let x = cx - half + 2.0 * half * a;
+                Vector2::new(x, cy + sign * open * (std::f32::consts::PI * a).sin())
+            })
+            .collect()
+    };
+    let colour = rgb(SOFT);
+    area.add_child(&line(&lid(-1.0), 2.0, colour));
+    area.add_child(&line(&lid(1.0), 2.0, colour));
+    area.add_child(&dot(Vector2::new(cx, cy), 3.5, colour));
+    if struck {
+        area.add_child(&line(
+            &[
+                Vector2::new(cx - 11.0, cy + 10.0),
+                Vector2::new(cx + 11.0, cy - 10.0),
+            ],
+            2.0,
+            colour,
+        ));
+    }
+    area
 }
 
 /// A field of several lines to write in (`height` pixels high), with its

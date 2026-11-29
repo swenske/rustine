@@ -20,7 +20,7 @@ use super::super::ui::{
     text,
 };
 use super::super::{Action, Field};
-use super::{Context, error, heading, input, muted, notice, spinner, unencrypted};
+use super::{Context, error, heading, input, muted, notice, password, spinner, unencrypted};
 
 pub fn connect(context: &Context, actions: &Actions) -> Panel {
     let m = context.menus;
@@ -207,23 +207,23 @@ pub fn setup(context: &Context, actions: &Actions) -> Panel {
         t("setup.email_hint"),
         None,
     );
-    input(
+    password(
         b,
         actions,
         Field::Password,
         t("common.password"),
         &m.password,
-        true,
+        m.password_shown(),
         t("common.password_hint"),
         None,
     );
-    input(
+    password(
         b,
         actions,
         Field::PasswordAgain,
         t("common.password_confirm"),
         &m.password_again,
-        true,
+        m.password_shown(),
         "",
         None,
     );
@@ -270,13 +270,13 @@ pub fn login(context: &Context, actions: &Actions) -> Panel {
         "",
         None,
     );
-    input(
+    password(
         b,
         actions,
         Field::Password,
         t("common.password"),
         &m.password,
-        true,
+        m.password_shown(),
         "",
         Some(Action::Login),
     );
@@ -535,23 +535,23 @@ pub fn register(context: &Context, actions: &Actions) -> Panel {
         t("register.email_hint"),
         None,
     );
-    input(
+    password(
         b,
         actions,
         Field::Password,
         t("common.password"),
         &m.password,
-        true,
+        m.password_shown(),
         t("common.password_hint"),
         None,
     );
-    input(
+    password(
         b,
         actions,
         Field::PasswordAgain,
         t("common.password_confirm"),
         &m.password_again,
-        true,
+        m.password_shown(),
         "",
         None,
     );
@@ -776,13 +776,13 @@ pub fn shield(context: &Context, actions: &Actions) -> Panel {
     let mut panel = Panel::new(t("vault.shield_title"), "");
     let b = &mut panel.body;
     b.add_child(&text(t("vault.shield_text"), 18, TEXT));
-    input(
+    password(
         b,
         actions,
         Field::Password,
         t("common.password"),
         &m.password,
-        true,
+        m.password_shown(),
         "",
         Some(Action::Shield),
     );

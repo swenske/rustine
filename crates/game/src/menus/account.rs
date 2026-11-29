@@ -134,6 +134,7 @@ impl Menus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menus::Screen;
 
     #[test]
     fn the_form_speaks_only_of_what_was_typed() {
@@ -182,5 +183,29 @@ mod tests {
         let differ = m.forms_say();
         m.password_again = "un long mot de passe".into();
         assert_ne!(m.forms_say(), differ);
+    }
+
+    #[test]
+    fn the_eye_shows_the_passwords_of_its_screen_only() {
+        let mut m = Menus {
+            screen: Screen::Login,
+            ..Menus::default()
+        };
+        assert!(!m.password_shown());
+        let hidden = m.forms_say();
+        m.reveal_password();
+        assert!(m.password_shown());
+        // The page is built again, its field showing what is typed.
+        assert_ne!(m.forms_say(), hidden);
+        // Another screen does not show them; once it is up, they are
+        // hidden again, coming back too.
+        m.screen = Screen::Register;
+        assert!(!m.password_shown());
+        m.hide_passwords();
+        m.screen = Screen::Login;
+        assert!(!m.password_shown());
+        m.reveal_password();
+        m.reveal_password();
+        assert!(!m.password_shown());
     }
 }

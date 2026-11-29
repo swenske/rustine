@@ -259,6 +259,10 @@ pub struct Menus {
     pub display_name: String,
     pub password: String,
     pub password_again: String,
+    /// The screen whose passwords are shown as typed, by the eye beside
+    /// their field: on that one only, hidden again once another is up
+    /// (`hide_passwords`, as the game shell sees one come).
+    revealed: Option<Screen>,
     pub email: String,
     /// A word for the administrator, when asking for an account.
     pub message: String,
@@ -654,6 +658,25 @@ impl Menus {
         !self.password.is_empty()
     }
 
+    /// Whether the passwords of the screen up are shown as typed.
+    pub fn password_shown(&self) -> bool {
+        self.revealed == Some(self.screen)
+    }
+
+    /// Another screen is up: its passwords hidden, as they are at first.
+    pub fn hide_passwords(&mut self) {
+        self.revealed = None;
+    }
+
+    /// The eye beside a password: shown as typed, or hidden again.
+    pub fn reveal_password(&mut self) {
+        self.revealed = if self.password_shown() {
+            None
+        } else {
+            Some(self.screen)
+        };
+    }
+
     /// What the forms make of what is typed: whether each one's button
     /// can be pressed, and the problem it says. The game shell builds a
     /// page again when this changes, and not at each key, the fields
@@ -672,6 +695,7 @@ impl Menus {
                 self.resendable(),
                 self.unlock_ready(),
                 self.shield_ready(),
+                self.password_shown(),
             )
         )
     }
