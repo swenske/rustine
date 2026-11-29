@@ -1,3 +1,3 @@
 Inspecting a route now shows only its bar (1× to 5×, grade, distance, altitude), the map and the profile.
-In the website's guide, a screenshot clicked opens large on the page.
+An eye shows the password typed, “End” stops a ride with the mouse, and the website's guide opens its screenshots large.
 Fixed: the “Log in” button that stayed greyed, the camera in tunnels, the website's photos jumping as they changed.

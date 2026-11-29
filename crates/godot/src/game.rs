@@ -1429,6 +1429,15 @@ impl INode3D for RustineGame {
         } else {
             self.icon_menu.close();
         }
+        // "Terminer" clicked: whether the ride is to end, asked as Escape
+        // or the Ride's B ask it.
+        if self.hud.as_mut().is_some_and(|hud| hud.take_end_click())
+            && riding
+            && !self.menus.ending
+            && self.photo.is_none()
+        {
+            self.go_back();
+        }
         // The mouse on the icons' menu: its reminder opens it, an item is
         // taken as the pad's A would.
         if let Some(click) = self.hud.as_mut().and_then(|hud| hud.take_menu_click())
@@ -2004,6 +2013,8 @@ impl INode3D for RustineGame {
                     emote,
                     self.menus.me(),
                 );
+                // "Terminer", while the mouse's pointer shows.
+                view.pointer = !self.pointer_hidden && !self.menus.ending;
                 view.show(&hud, &more, &self.config.hud, &self.icon_menu, size, dt);
             }
         }

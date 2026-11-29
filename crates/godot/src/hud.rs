@@ -11,7 +11,8 @@
 //! sign), and over what stands at the bottom, a session's strip (its
 //! count of the last seconds large in the middle) and where the power
 //! comes from without a trainer. Looking a route over, its bar
-//! (`hud_inspect.rs`), the map and the profile only. The picture goes
+//! (`hud_inspect.rs`), the map and the profile only. While the mouse's
+//! pointer shows, "Terminer" in a free corner (`hud_end.rs`). The picture goes
 //! dark at the end of a road. Read from three metres away, on a bike. In
 //! the menus' look (`menus::ui`).
 
@@ -27,6 +28,7 @@ use rustine_game::icon_menu::Emote;
 use rustine_game::icon_menu::IconMenu;
 
 use crate::hud_devices::DevicesSign;
+use crate::hud_end::EndView;
 use crate::hud_figures::{FiguresView, ZonesView};
 use crate::hud_histogram::HistogramView;
 use crate::hud_inspect::InspectView;
@@ -284,6 +286,10 @@ pub struct HudView {
     session: SessionView,
     /// Looking a route over, its bar.
     inspect: InspectView,
+    /// "Terminer", while the mouse's pointer shows.
+    end: EndView,
+    /// The mouse's pointer shows: the ride can be ended with it.
+    pub pointer: bool,
     /// Where the words at the top start, and those at the bottom end, in
     /// pixels: what stands in the middle of the screen's top and bottom.
     pub middle: (f32, f32),
@@ -322,6 +328,7 @@ impl HudView {
         bottom.text.set_autowrap_mode(AutowrapMode::OFF);
         let session = SessionView::new(&mut root);
         let inspect = InspectView::new(&mut root);
+        let end = EndView::new(&mut root);
         Self {
             layer,
             dark,
@@ -332,6 +339,8 @@ impl HudView {
             bottom,
             session,
             inspect,
+            end,
+            pointer: false,
             middle: (0.0, 0.0),
             corner: 0.0,
         }
@@ -363,6 +372,9 @@ impl HudView {
             .show(hud.inspect.as_ref(), units, scale, &frames)
         {
             frames.push(bar);
+        }
+        if let Some(end) = self.end.show(self.pointer, units, scale, &frames) {
+            frames.push(end);
         }
         // The words in the middle: under what stands at the top there,
         // over what stands at the bottom.
@@ -460,6 +472,11 @@ impl HudView {
     /// last time.
     pub fn take_inspect_click(&mut self) -> Option<rustine_game::inspect::Ask> {
         self.inspect.take_click()
+    }
+
+    /// Whether "Terminer" was clicked, since the last time.
+    pub fn take_end_click(&mut self) -> bool {
+        self.end.take_click()
     }
 
     /// What the mouse clicked of the icons' menu, since the last time.

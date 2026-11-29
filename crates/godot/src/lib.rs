@@ -21,6 +21,7 @@ mod game;
 mod gpus;
 mod hud;
 mod hud_devices;
+mod hud_end;
 mod hud_figures;
 mod hud_histogram;
 mod hud_inspect;

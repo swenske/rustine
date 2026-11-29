@@ -1,3 +1,5 @@
 🎮 Die Streckenprüfung zeigt nur noch ihre Leiste: Abspielen, Tempo 1× bis 5×, Steigung, Distanz und Höhe, dazu Karte und Profil.
+🎮 Sobald sich die Maus bewegt, beendet eine Schaltfläche „Beenden“ die Fahrt.
+🔐 Ein Auge neben dem Passwort zeigt, was getippt wurde.
 🌐 Im Leitfaden der Website öffnet sich ein angeklicktes Bild groß auf der Seite.
 🔧 Behoben: Die Schaltfläche „Anmelden“ blieb ausgegraut (nur Enter ging); die Kamera fuhr über Tunnel hinweg; die Fotos der Website sprangen beim Wechsel.

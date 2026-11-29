@@ -1,3 +1,5 @@
 🎮 Inspecting a route now shows only its bar: play, paces 1× to 5×, grade, distance and altitude, with the map and the profile.
+🎮 As soon as the mouse moves, an “End” button lets you stop the ride.
+🔐 An eye beside the password shows what is typed.
 🌐 In the website's guide, a screenshot clicked opens large on the page.
 🔧 Fixed: the “Log in” button stayed greyed (only Enter worked); the camera went above tunnels; the website's photos jumped as they changed.

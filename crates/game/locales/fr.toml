@@ -457,6 +457,7 @@ country_none = "Je ne dis pas"
 country_note = "Les autres coureurs le voient à côté de ton nom."
 
 [hud]
+end = "Terminer"
 fps = "{fps} FPS"
 warm_up_lap = "Échauffement : tour {lap} sur {of}"
 inspect_title = "INSPECTION"

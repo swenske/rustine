@@ -457,7 +457,11 @@ moves (the left pad moves, A takes, B goes back, the shifters change
 tabs in the menus only), a press taken from every state the
 controllers send, as the shifters' are; where back goes from each
 screen is the model's (`Menus::back`), and in a ride it asks first
-whether the ride is to end (Escape the same). The game starts on the
+whether the ride is to end (Escape the same, and with the mouse
+« Terminer », shown in a free corner while its pointer is: crates/godot's
+`hud_end.rs`). A password's field has an eye beside it that shows what
+is typed, on its screen only (`Menus::password_shown`): what the
+keyboard gave, where the website takes a password the game does not. The game starts on the
 server gone to last, else the one it was built for
 (`RUSTINE_DEFAULT_SERVER`, @rustine): while it is reached, or where it
 could not be, the page says so and tries again (the directory's signed

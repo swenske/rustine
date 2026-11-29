@@ -1,3 +1,3 @@
 L'inspection d'un parcours ne montre plus que sa barre (1× à 5×, pente, distance, altitude), la carte et le profil.
-Dans le guide du site, une capture cliquée s'ouvre en grand sur la page.
+Un œil montre le mot de passe tapé, « Terminer » arrête une sortie à la souris, et le guide du site ouvre ses captures en grand.
 Corrigé : le bouton « Se connecter » qui restait grisé, la caméra dans les tunnels, les photos du site qui se recalaient.

@@ -1,3 +1,3 @@
 Die Streckenprüfung zeigt nur noch ihre Leiste (1× bis 5×, Steigung, Distanz, Höhe), die Karte und das Profil.
-Im Leitfaden der Website öffnet sich ein angeklicktes Bild groß auf der Seite.
+Ein Auge zeigt das getippte Passwort, „Beenden“ beendet eine Fahrt mit der Maus, und der Leitfaden der Website öffnet seine Bilder groß.
 Behoben: die ausgegraute Schaltfläche „Anmelden“, die Kamera in Tunneln, springende Fotos der Website beim Wechsel.

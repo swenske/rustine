@@ -456,6 +456,7 @@ country_none = "Keine Angabe"
 country_note = "Andere Fahrer sehen es neben deinem Namen."
 
 [hud]
+end = "Beenden"
 fps = "{fps} FPS"
 warm_up_lap = "Aufwärmen: Runde {lap} von {of}"
 inspect_title = "PRÜFUNG"
