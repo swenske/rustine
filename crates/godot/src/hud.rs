@@ -11,7 +11,7 @@
 //! sign), and over what stands at the bottom, a session's strip (its
 //! count of the last seconds large in the middle) and where the power
 //! comes from without a trainer. Looking a route over, its bar
-//! (`hud_inspect.rs`), the map and the profile only. While the mouse's
+//! (`hud_inspect.rs`), the map, the profile and the icons' menu only. While the mouse's
 //! pointer shows, "Terminer" in a free corner (`hud_end.rs`). The picture goes
 //! dark at the end of a road. Read from three metres away, on a bike. In
 //! the menus' look (`menus::ui`).
@@ -120,14 +120,17 @@ impl Elements {
             let mut on = place.on;
             if inspecting {
                 // Looking a route over: its bar for the ride's figures
-                // (`InspectView`), the map, and the whole route's profile
-                // to click along; nothing else, so as to see the route.
+                // (`InspectView`), the map, the whole route's profile to
+                // click along, and the icons' menu's reminder (the
+                // cameras); nothing else, so as to see the route.
                 match element {
                     Element::Profile => {
                         look = Look::A;
                         on = true;
                     }
                     Element::Map => on = true,
+                    // Its reminder: the cameras, as in a ride.
+                    Element::Menu => {}
                     _ => on = false,
                 }
             }

@@ -1384,17 +1384,9 @@ impl INode3D for RustineGame {
                 for ask in std::mem::take(&mut self.inspect_asks) {
                     at = look.ask(ask, at, length, closed);
                 }
-                // 1×: as a ride goes there.
-                let (grade, surface) = route
-                    .as_ref()
-                    .map_or((0.0, rustine_world::Surface::Paved), |route| {
-                        (route.along(at).grade, route.surface(at))
-                    });
-                let ridden =
-                    rustine_game::overview::pace_mps(self.config.weight_kg, grade, surface);
-                at = look.advance(at, length, closed, ridden, dt);
+                at = look.advance(at, length, closed, dt);
                 self.session
-                    .place(route.as_deref(), at, look.speed_mps(ridden), dt);
+                    .place(route.as_deref(), at, look.speed_mps(), dt);
             }
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);

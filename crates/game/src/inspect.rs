@@ -1,16 +1,17 @@
 //! Looking a route over rather than riding it: the rider is set along the
 //! road, played forward at a chosen pace or paused, moved by hand a few
-//! metres or to any place of its profile. Its pace is a ride's (1×: as a
-//! rider rides the road there, at the power a route's time is told at,
-//! `overview::pace_mps`), or two, three or five times as fast. Round a
+//! metres or to any place of its profile. Its pace, whatever the slope:
+//! 1× ([`ONE_X_KMH`]), or two, three or five times as fast. Round a
 //! loop, it counts the laps as a ride does: one more each time the line
 //! is crossed going on, one less going back. Nothing of it is kept, nobody
 //! is met, and the trainer is left alone (`trainer::wish`, as in a demo).
 
 use crate::tr;
 
-/// The paces it can play at: so many times a ride's.
+/// The paces it can play at: so many times [`ONE_X_KMH`].
 pub const PACES: [u8; 4] = [1, 2, 3, 5];
+/// The pace of 1×, whatever the slope, km/h.
+pub const ONE_X_KMH: f32 = 30.0;
 /// How far a step by hand goes, metres, and with Shift.
 pub const STEP_M: f64 = 10.0;
 pub const LONG_STEP_M: f64 = 100.0;
@@ -72,10 +73,10 @@ impl Inspection {
         self.pace
     }
 
-    /// How fast it goes where a ride goes at `ridden_mps`.
-    pub fn speed_mps(&self, ridden_mps: f32) -> f32 {
+    /// How fast it goes, m/s.
+    pub fn speed_mps(&self) -> f32 {
         if self.playing {
-            ridden_mps * f32::from(PACES[self.pace])
+            ONE_X_KMH / 3.6 * f32::from(PACES[self.pace])
         } else {
             0.0
         }
@@ -98,18 +99,13 @@ impl Inspection {
         at
     }
 
-    /// Where the rider is `dt` seconds later, from `at` metres where a
-    /// ride goes at `ridden_mps`: playing, at its pace; at the end of a
-    /// road that has ends, it stops there.
-    pub fn advance(&mut self, at: f64, length: f64, closed: bool, ridden_mps: f32, dt: f32) -> f64 {
+    /// Where the rider is `dt` seconds later, from `at` metres: playing,
+    /// at its pace; at the end of a road that has ends, it stops there.
+    pub fn advance(&mut self, at: f64, length: f64, closed: bool, dt: f32) -> f64 {
         if !self.playing {
             return at;
         }
-        let next = self.going(
-            at + f64::from(self.speed_mps(ridden_mps) * dt),
-            length,
-            closed,
-        );
+        let next = self.going(at + f64::from(self.speed_mps() * dt), length, closed);
         if !closed && next >= length - 0.5 {
             self.playing = false;
         }
@@ -130,26 +126,26 @@ mod tests {
     fn it_plays_at_its_pace_and_stops_at_the_end_of_a_road() {
         let mut look = Inspection::default();
         // Paused at first: nothing moves.
-        assert_eq!(look.advance(100.0, 1000.0, false, 9.0, 1.0), 100.0);
+        assert_eq!(look.advance(100.0, 1000.0, false, 1.0), 100.0);
         look.ask(Ask::Toggle, 100.0, 1000.0, false);
-        // 1×: as a ride goes.
-        let at = look.advance(100.0, 1000.0, false, 9.0, 1.0);
-        assert!((at - 109.0).abs() < 0.01, "{at}");
+        // 1×: 30 km/h, 8.33 m a second, whatever the slope.
+        let at = look.advance(100.0, 1000.0, false, 1.0);
+        assert!((at - 108.333).abs() < 0.01, "{at}");
         look.ask(Ask::Faster, at, 1000.0, false);
-        assert_eq!(look.speed_mps(9.0), 18.0);
+        assert!((look.speed_mps() - 60.0 / 3.6).abs() < 1e-4);
         // A pace taken from the bar plays.
         look.ask(Ask::Toggle, at, 1000.0, false);
         look.ask(Ask::Pace(3), at, 1000.0, false);
         assert!(look.playing);
-        assert_eq!(look.speed_mps(9.0), 45.0);
+        assert!((look.speed_mps() - 150.0 / 3.6).abs() < 1e-4);
         assert_eq!(pace_words(look.pace()), "5×");
         // The end of a road with ends: there, and paused.
-        assert!(look.advance(990.0, 1000.0, false, 9.0, 10.0) < 1000.0);
+        assert!(look.advance(990.0, 1000.0, false, 10.0) < 1000.0);
         assert!(!look.playing);
         // Round a loop.
         look.ask(Ask::Pace(0), 0.0, 1000.0, true);
-        let round = look.advance(990.0, 1000.0, true, 9.0, 2.0);
-        assert!((round - 8.0).abs() < 0.01, "{round}");
+        let round = look.advance(990.0, 1000.0, true, 2.0);
+        assert!((round - 6.667).abs() < 0.01, "{round}");
     }
 
     #[test]
@@ -176,9 +172,9 @@ mod tests {
         let mut look = Inspection::default();
         look.ask(Ask::Toggle, 0.0, 1000.0, true);
         // Over the line in two seconds, twice.
-        let at = look.advance(990.0, 1000.0, true, 8.33, 2.0);
+        let at = look.advance(990.0, 1000.0, true, 2.0);
         assert_eq!(look.laps(), 1);
-        let at = look.advance(at + 990.0, 1000.0, true, 8.33, 2.0);
+        let at = look.advance(at + 990.0, 1000.0, true, 2.0);
         assert_eq!(look.laps(), 2);
         // Back over the line by hand, then on again.
         let at = look.ask(Ask::By(-LONG_STEP_M), at, 1000.0, true);
