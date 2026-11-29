@@ -9,10 +9,16 @@ true in the commit that changes the code, as `CLAUDE.md` itself.
 (glam, no engine): the world a route or the track is built into
 (`geometry::FlatMesh`, one colour per face, and the builders: no art
 assets), what lives in it and the traffic, the hour and the weather,
-the ride (`RideSession::step`), the rider (`rider.rs`: its meshes and
+the ride (`RideSession::step`; on the track, the slope under the wheels
+is what they climbed on its boards since the last step, up its banking
+or as a bend raises the line ridden, `ride::track_grade`, which the
+trainer follows as a road's), the rider (`rider.rs`: its meshes and
 how its parts move, from its own `Rig`; there can be several; now and
 then, every 100 kJ or so of work and when the riding is easy, it
-bends down to the bottle in its cage on the down tube and drinks,
+bends down to the bottle in its cage on the down tube and drinks, the
+head turned to the right and the elbow raised, the bottle's bottom high
+over the helmet so that it is seen from behind (`--drink`: as soon as
+the ride lets it),
 `RideSession::drink_on` and
 `posed`'s `drink`, the bottle in the colour the locker gives it; its
 bike's drive on the right, a chainring with its teeth and the chain to

@@ -2609,6 +2609,10 @@ impl RustineGame {
             route.as_deref(),
             at_km,
         );
+        // `--drink`: a drink as soon as the ride lets the rider take one.
+        if self.args.drink {
+            self.session.worked_j = rustine_game::ride::DRINK_EVERY_J * 1.2;
+        }
         if self.ride_weather.is_none() {
             self.decide_ride();
         }

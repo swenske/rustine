@@ -157,6 +157,11 @@ pub struct Args {
     /// cars): against a run with them, what they cost a frame.
     #[arg(long, hide = true)]
     pub still_life: bool,
+    /// The rider drinks from the bottle as soon as the ride lets them (at
+    /// an easy pace), rather than once some work is done: how a drink
+    /// looks, captured.
+    #[arg(long, hide = true)]
+    pub drink: bool,
     /// The window's picture is kept as the light is up to the screen
     /// (the HUD and the menus mixed over the world as light mixes), and
     /// the screen is asked for its high dynamic range, whatever the

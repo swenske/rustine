@@ -152,7 +152,8 @@ pub fn posed(stance: Stance, crank_angle: f32, stand: f32, drink: f32) -> Posed 
             + Quat::from_rotation_x(-BEND * sip.bend) * (j.shoulders - j.pelvis)
             + right * 0.03 * sip.bend;
         j.head.0 += shoulders - j.shoulders;
-        j.head.1 *= Quat::from_rotation_x(sip.head_up - 0.25 * sip.bend);
+        j.head.1 *= Quat::from_rotation_y(-sip.head_turn)
+            * Quat::from_rotation_x(sip.head_up - 0.25 * sip.bend);
         j.shoulders = shoulders;
         if let Some(axis) = sip.bottle {
             bottle = (
@@ -251,11 +252,14 @@ const REACH: (f32, f32) = (0.3, 0.32);
 const SEATED_ARM: Vec2 = Vec2::new(0.26, 0.26);
 const IN_HAND: f32 = 0.035;
 const HELD: f32 = 0.04;
+/// How far the head turns to the right as the rider drinks, radians: the
+/// bottle and the arm raised are seen from behind.
+const HEAD_TURN: f32 = 0.5;
 
 /// A moment of a drink: where the right hand is, which way its elbow
 /// bends and how far it has left the hood (0 on it, 1 away), how far the
 /// rider bends down, the bottle's axis (to its cap) when it is in the
-/// hand, how far the head is tipped up.
+/// hand, how far the head is tipped up and turned to the right.
 struct Sip {
     hand: Vec3,
     elbow: Vec3,
@@ -263,43 +267,52 @@ struct Sip {
     bend: f32,
     bottle: Option<Vec3>,
     head_up: f32,
+    head_turn: f32,
 }
 
 /// `t` of the way through a drink (0 to 1), the bottle in its cage at
 /// first: the rider bends down, the right hand takes it, brings it up to
-/// the mouth as the rider sits up, tips it up, puts it back and comes
-/// back to the hood.
+/// the mouth as the rider sits up, the head turned to the right, tips it
+/// up high, the elbow raised out to the side, puts it back and comes back
+/// to the hood.
 fn sip(t: f32) -> Sip {
     let (cage, cage_axis) = cage();
     let grip = cage + Vec3::X * IN_HAND + cage_axis * HELD;
     // Coming down in front of the knee, not through it.
     let before_knee = Vec3::new(0.1, 0.72, -0.45);
     // The mouth, at the front of the head; the bottle before the chin,
-    // then tipped up to it.
-    let mouth = SHOULDERS + NECK + Vec3::new(0.0, -0.06, -0.11);
+    // then, the head turned, tipped up high to the mouth.
+    let head = SHOULDERS + NECK;
+    let mouth = head + Vec3::new(0.0, -0.06, -0.11);
+    let turned = Quat::from_rotation_y(-HEAD_TURN);
+    let turned_mouth = head + turned * Vec3::new(0.0, -0.06, -0.11);
     let upright = Vec3::new(0.0, 1.0, 0.3).normalize();
-    let centre = mouth + Vec3::new(0.02, 0.05, -0.1);
-    let tipped = (mouth - centre).normalize();
+    // Its bottom high, over the helmet on its right: seen from behind.
+    let centre = turned_mouth + turned * Vec3::new(0.03, 0.12, -0.05);
+    let tipped = (turned_mouth - centre).normalize();
     let chin = mouth + Vec3::new(0.02, -0.07, -0.12) + Vec3::X * IN_HAND + upright * HELD;
     let lips = centre + Vec3::X * IN_HAND + tipped * HELD;
     let out = Vec3::new(1.0, 0.25, 0.35);
     let down = Vec3::new(1.0, 0.3, 0.6);
     let up = Vec3::new(0.6, -1.0, 0.0);
+    // The elbow raised out to the side as the bottle is tipped up.
+    let raised = Vec3::new(1.0, 0.45, 0.2);
+    let h = HEAD_TURN;
     // (when, the hand, its elbow, the bottle's axis, bent down, the head
-    // tipped up)
+    // tipped up, the head turned)
     let keys = [
-        (0.0, HOOD, out, cage_axis, 0.0, 0.0),
-        (0.07, before_knee, down, cage_axis, 0.6, 0.0),
-        (0.13, grip, down, cage_axis, 1.0, 0.0),
-        (0.19, grip, down, cage_axis, 1.0, 0.0),
-        (0.33, chin, up, upright, 0.0, 0.0),
-        (0.41, lips, up, tipped, 0.0, 0.3),
-        (0.65, lips, up, tipped, 0.0, 0.3),
-        (0.73, chin, up, upright, 0.0, 0.0),
-        (0.85, grip, down, cage_axis, 1.0, 0.0),
-        (0.9, grip, down, cage_axis, 1.0, 0.0),
-        (0.95, before_knee, down, cage_axis, 0.6, 0.0),
-        (1.0, HOOD, out, cage_axis, 0.0, 0.0),
+        (0.0, HOOD, out, cage_axis, 0.0, 0.0, 0.0),
+        (0.07, before_knee, down, cage_axis, 0.6, 0.0, 0.0),
+        (0.13, grip, down, cage_axis, 1.0, 0.0, 0.0),
+        (0.19, grip, down, cage_axis, 1.0, 0.0, 0.0),
+        (0.33, chin, up, upright, 0.0, 0.0, 0.4 * h),
+        (0.41, lips, raised, tipped, 0.0, 0.45, h),
+        (0.65, lips, raised, tipped, 0.0, 0.45, h),
+        (0.73, chin, up, upright, 0.0, 0.0, 0.4 * h),
+        (0.85, grip, down, cage_axis, 1.0, 0.0, 0.0),
+        (0.9, grip, down, cage_axis, 1.0, 0.0, 0.0),
+        (0.95, before_knee, down, cage_axis, 0.6, 0.0, 0.0),
+        (1.0, HOOD, out, cage_axis, 0.0, 0.0, 0.0),
     ];
     let k = keys
         .iter()
@@ -317,6 +330,7 @@ fn sip(t: f32) -> Sip {
             .contains(&t)
             .then(|| a.3.lerp(b.3, f).normalize_or(Vec3::Y)),
         head_up: a.5 + (b.5 - a.5) * f,
+        head_turn: a.6 + (b.6 - a.6) * f,
     }
 }
 
@@ -1005,6 +1019,24 @@ mod tests {
         }
         // Its cap comes to the mouth, at the front of the head.
         assert!(nearest < 0.2, "{nearest}");
+        // Drinking, the head turns to the right, and the right elbow is
+        // raised out to the side, higher than at the hood.
+        let drinking = posed(Stance::Seated, 0.4, 0.0, 0.5);
+        let ahead = |q: Quat| q * Vec3::NEG_Z;
+        assert!(ahead(drinking.head.1).x > 0.3, "{}", ahead(drinking.head.1));
+        assert!(ahead(still.head.1).x.abs() < 1e-3);
+        let elbow = |p: &Posed| p.arms[2].0 + p.arms[2].1 * Vec3::Y * p.arms[2].2.y;
+        assert!(
+            elbow(&drinking).y > elbow(&still).y + 0.15,
+            "{} {}",
+            elbow(&drinking),
+            elbow(&still)
+        );
+        assert!(
+            elbow(&drinking).x > SHOULDER_SIDE + 0.1,
+            "{}",
+            elbow(&drinking)
+        );
         // Done, all is as before.
         assert_eq!(posed(Stance::Seated, 0.4, 0.0, 1.0), still);
     }

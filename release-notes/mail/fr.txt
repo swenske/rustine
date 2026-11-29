@@ -1,5 +1,4 @@
-🎮 L'inspection d'un parcours ne montre plus que sa barre : lecture, vitesses 1× à 5×, pente, distance et altitude, avec la carte et le profil.
-🎮 Dès qu'on bouge la souris, un bouton « Terminer » permet d'arrêter la sortie.
-🔐 Un œil à côté du mot de passe montre ce qui est tapé.
-🌐 Dans le guide du site, une capture cliquée s'ouvre en grand sur la page.
-🔧 Corrigé : le bouton « Se connecter » restait grisé (seule Entrée marchait) ; la caméra passait au-dessus des tunnels ; les photos du site se recalaient en changeant.
+🚴 Au vélodrome, les virages relevés se sentent : plus dur en montant, plus facile en descendant.
+🎯 En séance, passer à l'étape suivante demande deux appuis, pour ne plus en sauter une par erreur.
+🎯 En ERG, la bande de la séance rappelle que les vitesses rendent la séance plus dure ou plus facile.
+🚴 Quand le cycliste boit, il lève le coude et tourne la tête : on voit enfin son bidon.

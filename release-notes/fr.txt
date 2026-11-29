@@ -1,3 +1,3 @@
-L'inspection d'un parcours ne montre plus que sa barre (1× à 5×, pente, distance, altitude), la carte et le profil.
-Un œil montre le mot de passe tapé, « Terminer » arrête une sortie à la souris, et le guide du site ouvre ses captures en grand.
-Corrigé : le bouton « Se connecter » qui restait grisé, la caméra dans les tunnels, les photos du site qui se recalaient.
+Au vélodrome, les virages relevés se sentent : plus dur en montant, plus facile en descendant.
+En séance, l'étape suivante demande deux appuis, et la bande dit comment régler l'intensité ERG.
+Le cycliste qui boit lève le coude et tourne la tête : on voit son bidon.

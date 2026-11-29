@@ -1,3 +1,3 @@
-Die Streckenprüfung zeigt nur noch ihre Leiste (1× bis 5×, Steigung, Distanz, Höhe), die Karte und das Profil.
-Ein Auge zeigt das getippte Passwort, „Beenden“ beendet eine Fahrt mit der Maus, und der Leitfaden der Website öffnet seine Bilder groß.
-Behoben: die ausgegraute Schaltfläche „Anmelden“, die Kamera in Tunneln, springende Fotos der Website beim Wechsel.
+Im Velodrom spürt man die Steilkurven: bergauf härter, bergab leichter.
+In einer Einheit braucht der nächste Abschnitt zwei Drücke, und die Leiste sagt, wie man die ERG-Intensität einstellt.
+Wer trinkt, hebt den Ellbogen und dreht den Kopf: die Flasche ist zu sehen.
