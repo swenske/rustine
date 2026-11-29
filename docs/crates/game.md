@@ -324,7 +324,11 @@ each other one row above the other. `--demo --route F --pacers 25,30
 `inspect.rs` looks a route (or the velodrome's track, a loop of its
 lap) over rather than riding it ("Inspecter le parcours" under
 "Rouler"): the rider set along the road (`RideSession::place`), played
-at a chosen pace or paused, moved ten
+at a ride's pace (1×: as a rider rides the road there, at the power a
+route's time is told at, `overview::pace_mps`), twice, three or five
+times as fast, or paused, the HUD only its bar (`hud::InspectBar`:
+play or pause and the paces, each a click away, the slope or the laps,
+the distance, the height), the map and the profile, moved ten
 or a hundred metres by the arrows or to any place by a click on the
 HUD's profile, the distance in metres, round a loop its laps (one
 more over its line going on, one less going back); nothing kept,

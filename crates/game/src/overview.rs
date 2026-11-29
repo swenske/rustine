@@ -179,12 +179,6 @@ impl Overviews {
 /// to the next at the speed that power holds on that grade and that
 /// surface. Seconds.
 pub fn estimate_s(overview: &Overview, weight_kg: Option<f32>) -> f32 {
-    let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG);
-    let power = ESTIMATE_W_PER_KG * weight;
-    let base = Rider {
-        mass_kg: weight + BIKE_KG,
-        ..Rider::default()
-    };
     overview
         .points
         .windows(2)
@@ -194,16 +188,24 @@ pub fn estimate_s(overview: &Overview, weight_kg: Option<f32>) -> f32 {
             if run <= 0.0 {
                 return 0.0;
             }
-            let rider = Rider {
-                crr: surface.rolling(),
-                ..base
-            };
-            let speed = rider
-                .steady_speed_mps(power, (h1 - h0) / run, DOWNHILL_MPS)
-                .max(CRAWL_MPS);
-            run / speed
+            run / pace_mps(weight_kg, (h1 - h0) / run, surface)
         })
         .sum()
+}
+
+/// How fast a rider of `weight_kg` (none: the weight assumed) rides a
+/// road of `grade` and `surface` at the power a route's time is told at:
+/// a descent at most at 54 km/h, a wall at least at a walker's pace. m/s.
+pub fn pace_mps(weight_kg: Option<f32>, grade: f32, surface: rustine_world::Surface) -> f32 {
+    let weight = weight_kg.unwrap_or(DEFAULT_WEIGHT_KG);
+    let rider = Rider {
+        mass_kg: weight + BIKE_KG,
+        crr: surface.rolling(),
+        ..Rider::default()
+    };
+    rider
+        .steady_speed_mps(ESTIMATE_W_PER_KG * weight, grade, DOWNHILL_MPS)
+        .max(CRAWL_MPS)
 }
 
 /// The profile of a route that is nobody's, for the screens shown

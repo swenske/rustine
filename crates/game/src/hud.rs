@@ -13,7 +13,7 @@ use crate::company::Company;
 use crate::config::DEFAULT_WEIGHT_KG;
 use crate::devices::Devices;
 use crate::i18n::{number, t};
-use crate::inspect::Inspection;
+use crate::inspect::{Inspection, PACES, pace_words};
 use crate::map::Plan;
 use crate::presence::{Course, Link, Other, Presence};
 use crate::ride::{PowerSource, RideSession};
@@ -163,6 +163,19 @@ pub struct Map {
     pub others: Vec<(f32, f32)>,
 }
 
+/// Looking a route over, all the HUD shows of the ride but the map and
+/// the profile: whether it plays, its paces and the one taken, and the
+/// road's slope (on the track, the laps), where the rider is along it in
+/// metres, and its height.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InspectBar {
+    pub playing: bool,
+    /// The paces' words, "1×" to "5×", and the one taken.
+    pub paces: Vec<String>,
+    pub pace: usize,
+    pub figures: Vec<Figure>,
+}
+
 /// The band at the top of the picture: the power in the middle, large,
 /// and what goes with it on either side and under it.
 #[derive(Debug, Clone, PartialEq)]
@@ -197,9 +210,9 @@ pub struct Hud {
     /// The session ridden: its steps, where the rider is in it, what it
     /// asks (`session.rs`; the game's to say).
     pub session: Option<crate::session::Strip>,
-    /// Where the route is looked over from, and how it plays
-    /// ([`Hud::inspecting`]).
-    pub inspect: Option<String>,
+    /// Looking the route over: its bar, which stands for the ride's
+    /// figures ([`Hud::inspecting`]).
+    pub inspect: Option<InspectBar>,
     pub others: Others,
     /// How the bike's devices stand: how many are connected, what is
     /// missing of what the rider rides with. None where the game looks
@@ -371,8 +384,8 @@ impl Hud {
         );
     }
 
-    /// Looking the route over rather than riding it: the distance in
-    /// metres, where the rider is and how it plays, and the keys for it.
+    /// Looking the route over rather than riding it: its bar, with the
+    /// distance in metres, and the keys for it.
     pub fn inspecting(&mut self, inspection: &Inspection, road_m: f64) {
         let name = t("hud.distance");
         if let Some(distance) = self.band.line.iter_mut().find(|f| f.name == name) {
@@ -384,7 +397,24 @@ impl Hud {
         if let Some(figure) = self.band.east.iter_mut().find(|f| f.name == laps) {
             figure.value = inspection.laps().to_string();
         }
-        self.inspect = Some(inspection.words(road_m));
+        let wanted = [t("hud.grade"), laps, name, t("hud.altitude")];
+        let figures = wanted
+            .iter()
+            .filter_map(|name| {
+                self.band
+                    .east
+                    .iter()
+                    .chain(&self.band.line)
+                    .find(|f| f.name == *name)
+                    .cloned()
+            })
+            .collect();
+        self.inspect = Some(InspectBar {
+            playing: inspection.playing,
+            paces: (0..PACES.len()).map(pace_words).collect(),
+            pace: inspection.pace(),
+            figures,
+        });
         self.bottom = Some(t("hud.hint_inspect").to_string());
     }
 }
@@ -936,7 +966,14 @@ mod tests {
             (distance.value.as_str(), distance.unit.as_str()),
             ("433", "m")
         );
-        assert_eq!(hud.inspect.as_deref(), Some("Inspection · ⏸ 433 m"));
+        // Its bar: paused, at 1×, the slope, the metres and the height.
+        let bar = hud.inspect.as_ref().expect("a bar");
+        assert!(!bar.playing);
+        assert_eq!(bar.paces, ["1×", "2×", "3×", "5×"]);
+        assert_eq!(bar.pace, 0);
+        let names: Vec<&str> = bar.figures.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["PENTE", "DISTANCE", "ALTITUDE"]);
+        assert_eq!(bar.figures[1].value, "433");
         // Whose data the route is made of: all of them.
         let source = hud
             .profile

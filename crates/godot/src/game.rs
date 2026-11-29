@@ -1362,6 +1362,7 @@ impl INode3D for RustineGame {
                 if let Some(hud) = &mut self.hud {
                     self.inspect_asks
                         .extend(hud.take_seek().map(|share| Ask::To(f64::from(share))));
+                    self.inspect_asks.extend(hud.take_inspect_click());
                 }
                 // The track is a loop of its lap.
                 let (length, closed) = route
@@ -1373,9 +1374,17 @@ impl INode3D for RustineGame {
                 for ask in std::mem::take(&mut self.inspect_asks) {
                     at = look.ask(ask, at, length, closed);
                 }
-                at = look.advance(at, length, closed, dt);
+                // 1×: as a ride goes there.
+                let (grade, surface) = route
+                    .as_ref()
+                    .map_or((0.0, rustine_world::Surface::Paved), |route| {
+                        (route.along(at).grade, route.surface(at))
+                    });
+                let ridden =
+                    rustine_game::overview::pace_mps(self.config.weight_kg, grade, surface);
+                at = look.advance(at, length, closed, ridden, dt);
                 self.session
-                    .place(route.as_deref(), at, look.speed_mps(), dt);
+                    .place(route.as_deref(), at, look.speed_mps(ridden), dt);
             }
         } else {
             self.session.step(&input, route.as_deref(), riding, dt);

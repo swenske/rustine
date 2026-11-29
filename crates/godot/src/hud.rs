@@ -6,11 +6,12 @@
 //! icons' menu, the sign of the devices), drawn at their own size and
 //! scaled with the window; the
 //! menu itself when open, the camera taken and the sign sent; and in the
-//! middle, under what stands at the top, the brakes, a warm-up's laps or
-//! where a route is looked over from, the place just entered (a road
+//! middle, under what stands at the top, the brakes, a warm-up's laps,
+//! the place just entered (a road
 //! sign), and over what stands at the bottom, a session's strip (its
 //! count of the last seconds large in the middle) and where the power
-//! comes from without a trainer. The picture goes
+//! comes from without a trainer. Looking a route over, its bar
+//! (`hud_inspect.rs`), the map and the profile only. The picture goes
 //! dark at the end of a road. Read from three metres away, on a bike. In
 //! the menus' look (`menus::ui`).
 
@@ -28,6 +29,7 @@ use rustine_game::icon_menu::IconMenu;
 use crate::hud_devices::DevicesSign;
 use crate::hud_figures::{FiguresView, ZonesView};
 use crate::hud_histogram::HistogramView;
+use crate::hud_inspect::InspectView;
 use crate::hud_kit::{label, panel, quiet};
 use crate::hud_map::{MapView, ProfileView};
 use crate::hud_menu::{MenuView, RING_CENTRE};
@@ -114,10 +116,18 @@ impl Elements {
             let place = layout.place(element);
             let mut look = layout.look(element);
             let mut on = place.on;
-            if element == Element::Profile && inspecting {
-                // The whole route's profile, to click along.
-                look = Look::A;
-                on = true;
+            if inspecting {
+                // Looking a route over: its bar for the ride's figures
+                // (`InspectView`), the map, and the whole route's profile
+                // to click along; nothing else, so as to see the route.
+                match element {
+                    Element::Profile => {
+                        look = Look::A;
+                        on = true;
+                    }
+                    Element::Map => on = true,
+                    _ => on = false,
+                }
             }
             let frame = if look == layout.look(element) {
                 laid.frame(element)
@@ -272,6 +282,8 @@ pub struct HudView {
     bottom: Words,
     /// A session's strip, and its count.
     session: SessionView,
+    /// Looking a route over, its bar.
+    inspect: InspectView,
     /// Where the words at the top start, and those at the bottom end, in
     /// pixels: what stands in the middle of the screen's top and bottom.
     pub middle: (f32, f32),
@@ -309,6 +321,7 @@ impl HudView {
         let mut bottom = Words::new(&mut root, 14, 0xe6dfd2);
         bottom.text.set_autowrap_mode(AutowrapMode::OFF);
         let session = SessionView::new(&mut root);
+        let inspect = InspectView::new(&mut root);
         Self {
             layer,
             dark,
@@ -318,6 +331,7 @@ impl HudView {
             place,
             bottom,
             session,
+            inspect,
             middle: (0.0, 0.0),
             corner: 0.0,
         }
@@ -341,9 +355,15 @@ impl HudView {
         let (w, h) = screen_of(size.x, size.y);
         let units = Vector2::new(w, h);
         let scale = size.y / h;
-        let frames = self
+        let mut frames = self
             .elements
             .show(hud, more, layout, menu, units, scale, dt);
+        if let Some(bar) = self
+            .inspect
+            .show(hud.inspect.as_ref(), units, scale, &frames)
+        {
+            frames.push(bar);
+        }
         // The words in the middle: under what stands at the top there,
         // over what stands at the bottom.
         let (left, right) = (units.x / 2.0 - 200.0, units.x / 2.0 + 200.0);
@@ -365,7 +385,6 @@ impl HudView {
             .warm_up
             .as_deref()
             .or(hud.join.as_deref())
-            .or(hud.inspect.as_deref())
             .or(hud.test.as_deref());
         let h = self.line.show(line, size.x, y);
         if h > 0.0 {
@@ -435,6 +454,12 @@ impl HudView {
     /// Where a click on the profile asked to go, since the last time.
     pub fn take_seek(&mut self) -> Option<f32> {
         self.elements.take_seek()
+    }
+
+    /// What a click on the bar of a route looked over asked, since the
+    /// last time.
+    pub fn take_inspect_click(&mut self) -> Option<rustine_game::inspect::Ask> {
+        self.inspect.take_click()
     }
 
     /// What the mouse clicked of the icons' menu, since the last time.

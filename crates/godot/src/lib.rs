@@ -23,6 +23,7 @@ mod hud;
 mod hud_devices;
 mod hud_figures;
 mod hud_histogram;
+mod hud_inspect;
 mod hud_kit;
 mod hud_map;
 mod hud_menu;

@@ -51,7 +51,10 @@ the rider), the camera taken said and a sign sent rising,
 `ui::zone_colour`; in the middle, under what stands at the top and
 over what stands at the bottom, the brakes, a warm-up's laps, who is
 joined and for how long still, the place just entered and, without a
-trainer, where the power comes from), and
+trainer, where the power comes from; looking a route over, only its
+bar, `hud_inspect.rs`, at the top in the middle, or at the bottom where
+something stands there, its buttons taking the mouse, the map and the
+profile), and
 the menus (`menus/`, built in code from
 `rustine_game::menus`, again whenever what they show changes, the
 focus coming back to the control of the same key, `ui::FOCUS`): an
