@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.86.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.86.0...v0.86.1) (2026-11-29)
+
+### Bug Fixes
+
+* [@rustine](https://gitlab.sw-servers.net/rustine) said official on the login screen without going through the list ([bd9a1c9](https://gitlab.sw-servers.net/swenske/rustine/commit/bd9a1c92e923c5b40764949e527da197269cd891))
+
 ## [0.86.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.85.0...v0.86.0) (2026-11-29)
 
 ### Features
