@@ -331,7 +331,14 @@ pub struct Session {
     erg: Option<Erg>,
     /// The ramp test's.
     ramp: Option<Ramp>,
+    /// When the player first asked to go on to the next step, the
+    /// game's seconds: a second press within [`SKIP_CONFIRM_S`] does it.
+    skip_asked: Option<f64>,
 }
+
+/// How long a first press on to the next step waits for the second,
+/// seconds: one press by mistake on the Ride's pad left steps out.
+pub const SKIP_CONFIRM_S: f64 = 3.0;
 
 impl Session {
     /// The catalogue's session `key`, at `ftp_w`; none for a key that is
@@ -356,6 +363,7 @@ impl Session {
             cue: None,
             erg: None,
             ramp: (entry.key == catalogue::RAMP_TEST).then(Ramp::new),
+            skip_asked: None,
         })
     }
 
@@ -381,6 +389,7 @@ impl Session {
             cue: None,
             erg: None,
             ramp: None,
+            skip_asked: None,
         })
     }
 
@@ -578,6 +587,36 @@ impl Session {
         }
     }
 
+    /// The player asks to go on to the next step, `now_s` on the game's
+    /// clock: a first press is told on the strip and waits; the second,
+    /// within [`SKIP_CONFIRM_S`], goes on. Whether it went on.
+    pub fn ask_skip(&mut self, now_s: f64) -> bool {
+        if self.runner.is_over() {
+            return false;
+        }
+        match self.skip_asked {
+            Some(at) if now_s - at <= SKIP_CONFIRM_S => {
+                self.skip_asked = None;
+                self.skip();
+                true
+            }
+            _ => {
+                self.skip_asked = Some(now_s);
+                false
+            }
+        }
+    }
+
+    /// A first press left without its second, `now_s`: forgotten.
+    pub fn forget_skip(&mut self, now_s: f64) {
+        if self
+            .skip_asked
+            .is_some_and(|at| now_s - at > SKIP_CONFIRM_S)
+        {
+            self.skip_asked = None;
+        }
+    }
+
     /// On to the next step now.
     pub fn skip(&mut self) {
         if self.runner.is_over() {
@@ -654,6 +693,9 @@ impl Session {
         }
         if now.paused {
             strip.note = Some(t("session.paused").to_string());
+        }
+        if self.skip_asked.is_some() {
+            strip.note = Some(t("session.skip_again").to_string());
         }
         if let Some(outcome) = self.ramp_outcome() {
             strip.note = Some(tr!("session.ramp_over", watts = outcome.mean_w));
@@ -839,11 +881,17 @@ mod tests {
         assert_eq!(session.hold(Some(90.0), true, 4.0), Some(Hold::Power(125)));
         assert_eq!(session.erg_changed(), Some(true));
         assert_eq!(session.erg_changed(), None);
-        assert_eq!(session.strip(125.0, 90.0).erg.unwrap().0, "ERG");
+        assert_eq!(
+            session.strip(125.0, 90.0).erg.unwrap().0,
+            "ERG · vitesses + / − : intensité"
+        );
         // The shifters: a percent a press, 20 at most.
         session.bias(3);
         assert_eq!(session.hold(Some(90.0), true, 5.0), Some(Hold::Power(128)));
-        assert_eq!(session.strip(128.0, 90.0).erg.unwrap().0, "ERG +3 %");
+        assert_eq!(
+            session.strip(128.0, 90.0).erg.unwrap().0,
+            "ERG +3 % · vitesses + / − : intensité"
+        );
         session.bias(-100);
         assert_eq!(session.bias_pct(), -BIAS_MAX_PCT);
         session.bias(BIAS_MAX_PCT);
@@ -949,5 +997,26 @@ mod tests {
         assert_eq!(zone_of(1051), 5);
         assert_eq!(clock(65), "1:05");
         assert_eq!(clock(3725), "1:02:05");
+    }
+
+    #[test]
+    fn going_on_to_the_next_step_takes_a_second_press() {
+        let mut session = Session::of(catalogue::RAMP_TEST, 250).expect("the ramp test");
+        let first = session.runner.now().step;
+        // One press: asked again, nothing left out.
+        assert!(!session.ask_skip(10.0));
+        assert_eq!(session.runner.now().step, first);
+        assert_eq!(
+            session.strip(0.0, 0.0).note.as_deref(),
+            Some(t("session.skip_again"))
+        );
+        // Too late: forgotten, and a press asks again.
+        session.forget_skip(14.0);
+        assert_eq!(session.strip(0.0, 0.0).note, None);
+        assert!(!session.ask_skip(20.0));
+        // A second within the seconds: on to the next step.
+        assert!(session.ask_skip(21.5));
+        assert_eq!(session.runner.now().step, first + 1);
+        assert_eq!(session.strip(0.0, 0.0).note, None);
     }
 }

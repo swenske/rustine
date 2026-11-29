@@ -1488,8 +1488,15 @@ impl INode3D for RustineGame {
             // steps left early go to both between the same seconds.
             if let Some(workout) = &mut self.workout {
                 workout.step(&self.session);
-                let asked = std::mem::take(&mut self.skips_asked) + workout.take_skips();
-                for _ in 0..asked {
+                // The player's presses (N, right on the Ride's pad) go on
+                // at the second; the ramp test's leaves its steps at once.
+                workout.forget_skip(self.seconds);
+                for _ in 0..std::mem::take(&mut self.skips_asked) {
+                    if workout.ask_skip(self.seconds) {
+                        self.recorder.skip();
+                    }
+                }
+                for _ in 0..workout.take_skips() {
                     workout.skip();
                     self.recorder.skip();
                 }

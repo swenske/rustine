@@ -150,7 +150,9 @@ when one is asked, what is left and what comes next, the last three
 seconds before a change large in the middle), three beeps before a
 step changes and a higher one as the next starts (`sound.rs`'s
 `Heard::cue`, how loud on the Sound page), N or right on the Ride's pad
-(the icons' menu closed) on to the next step; once over, its summary (`Screen::SessionDone`:
+(the icons' menu closed), twice within three seconds, on to the next
+step (`Session::ask_skip`: the first press is said on the strip, one
+by mistake left steps out); once over, its summary (`Screen::SessionDone`:
 its score and stars, what was held, the power against what was asked,
 a line for each part, the time in each zone, how much of it the
 trainer held the power; under it, where the ride was kept, what it
@@ -162,7 +164,7 @@ holds a power, `Devices::holds_power`), holds the power each step asks
 step at once, taken up from the road over three seconds; a free step,
 one all out and the end on the road, and so while the legs slow down),
 the Ride's shifters setting it a percent harder or easier a press
-(`Session::bias`, 20 at most) while it holds it; the journal says
+(`Session::bias`, 20 at most) while it holds it, as the strip says; the journal says
 where it took the power and let it go (`erg,1`, `erg,0`,
 `WorkoutRun::erg`), and none of the road's grade is followed then
 (`trainer::followed_pct`: no lap on a board). The ramp test ends its
