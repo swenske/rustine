@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.89.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.89.0...v0.89.1) (2026-11-29)
+
+### Bug Fixes
+
+* the velodrome's board takes the rides kept sealed before it ([671877c](https://gitlab.sw-servers.net/swenske/rustine/commit/671877c633237cc1a429711bf505230bfbab6877))
+
 ## [0.89.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.88.0...v0.89.0) (2026-11-29)
 
 ### Features
