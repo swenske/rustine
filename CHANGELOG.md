@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.89.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.88.0...v0.89.0) (2026-11-29)
+
+### Features
+
+* a big screen and sponsors' banners at the velodrome ([e7e72a2](https://gitlab.sw-servers.net/swenske/rustine/commit/e7e72a28be8a9eaafa81d3795bf3d028f70e0a0e))
+* administrators filter, fold and ban accounts by their address ([3d24829](https://gitlab.sw-servers.net/swenske/rustine/commit/3d248295e6a006fb6dbbbe9ccec41ce228727d06))
+* gotochanger's banner at the velodrome, the banners on its straights ([5d1d01d](https://gitlab.sw-servers.net/swenske/rustine/commit/5d1d01dc3caf4449e652d4fd94e797417bd4e50b))
+* the velodrome's laps have their board, to the tenth ([6f5b526](https://gitlab.sw-servers.net/swenske/rustine/commit/6f5b526b25a25f3b3c2f24fad59a04b93d79decc))
+
 ## [0.88.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.87.0...v0.88.0) (2026-11-29)
 
 ### Features
