@@ -83,10 +83,50 @@ pub fn words(laps: u32) -> String {
 /// What the banner over the panel says.
 pub const BANNER: &str = "RUSTINE";
 
-/// The lights of a letter, seven rows of five, from the top; a letter
-/// not known is left dark.
-fn glyph(c: char) -> [&'static str; 7] {
+/// The lights of a letter, seven rows of five, from the top: capitals,
+/// figures and a few marks; a letter not known is left dark (`plain`
+/// makes accented letters capitals it knows).
+pub(crate) fn glyph(c: char) -> [&'static str; 7] {
     match c {
+        '.' => [
+            ".....", ".....", ".....", ".....", ".....", ".##..", ".##..",
+        ],
+        ',' => [
+            ".....", ".....", ".....", ".....", ".##..", "..#..", ".#...",
+        ],
+        ':' => [
+            ".....", ".##..", ".##..", ".....", ".##..", ".##..", ".....",
+        ],
+        '-' => [
+            ".....", ".....", ".....", "#####", ".....", ".....", ".....",
+        ],
+        '\'' => [
+            "..#..", "..#..", ".#...", ".....", ".....", ".....", ".....",
+        ],
+        '/' => [
+            ".....", "....#", "...#.", "..#..", ".#...", "#....", ".....",
+        ],
+        '(' => [
+            "...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#.",
+        ],
+        ')' => [
+            ".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#...",
+        ],
+        '!' => [
+            "..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#..",
+        ],
+        '?' => [
+            ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#..",
+        ],
+        '+' => [
+            ".....", "..#..", "..#..", "#####", "..#..", "..#..", ".....",
+        ],
+        '%' => [
+            "##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##",
+        ],
+        '\u{b7}' => [
+            ".....", ".....", ".....", "..#..", ".....", ".....", ".....",
+        ],
         '0' => [
             ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###.",
         ],
@@ -203,7 +243,7 @@ fn glyph(c: char) -> [&'static str; 7] {
 /// lit to write `text`, in capitals, in its middle: (column, row from the
 /// top) of each.
 pub fn lit(text: &str) -> (usize, Vec<(usize, usize)>) {
-    let letters: Vec<char> = text.to_uppercase().chars().collect();
+    let letters: Vec<char> = plain(text).chars().collect();
     let wide = (letters.len() * 6).saturating_sub(1);
     let columns = COLUMNS.max(wide + 2);
     let first = (columns - wide) / 2;
@@ -218,6 +258,40 @@ pub fn lit(text: &str) -> (usize, Vec<(usize, usize)>) {
         }
     }
     (columns, on)
+}
+
+/// `text` in the capitals the lights write: accented letters as their
+/// own without the accent, ligatures as their two letters.
+pub fn plain(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.to_uppercase().chars() {
+        let bare = match c {
+            'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'Ā' | 'Ă' | 'Ą' => "A",
+            'Ç' | 'Ć' | 'Č' => "C",
+            'Ď' | 'Đ' => "D",
+            'È' | 'É' | 'Ê' | 'Ë' | 'Ē' | 'Ė' | 'Ę' | 'Ě' => "E",
+            'Ğ' => "G",
+            'Ì' | 'Í' | 'Î' | 'Ï' | 'Ī' | 'İ' => "I",
+            'Ł' | 'Ľ' => "L",
+            'Ñ' | 'Ń' | 'Ň' => "N",
+            'Ò' | 'Ó' | 'Ô' | 'Õ' | 'Ö' | 'Ø' | 'Ō' | 'Ő' => "O",
+            'Ř' => "R",
+            'Ś' | 'Š' | 'Ş' => "S",
+            'Ť' | 'Ţ' => "T",
+            'Ù' | 'Ú' | 'Û' | 'Ü' | 'Ū' | 'Ů' | 'Ű' => "U",
+            'Ý' | 'Ÿ' => "Y",
+            'Ź' | 'Ż' | 'Ž' => "Z",
+            'Æ' => "AE",
+            'Œ' => "OE",
+            'ß' | 'ẞ' => "SS",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(bare);
+    }
+    out
 }
 
 impl LapBoard {

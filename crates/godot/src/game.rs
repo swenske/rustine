@@ -80,6 +80,7 @@ use rustine_net::telemetry::System;
 use rustine_world::{ROAD_HALF_WIDTH, Route};
 use tracing::{debug, info, warn};
 
+use crate::big_screen::ScreenView;
 use crate::company::Companions;
 use crate::convert::{quaternion, vector};
 use crate::course::{Course, Placing};
@@ -174,8 +175,10 @@ pub struct RustineGame {
     /// The velodrome, its land and who walks around it: there always,
     /// hidden during a ride on a route.
     velodrome: Option<(Drawn, Life)>,
-    /// The velodrome's scoreboard, which says the lap.
+    /// The velodrome's scoreboard, which says the lap, and its big
+    /// screen.
     scoreboard: Option<BoardView>,
+    big_screen: Option<ScreenView>,
     /// Shooting stars on a clear night (`rustine_game::meteors`).
     meteors: Meteors,
     /// What the world is lit with.
@@ -380,6 +383,7 @@ impl INode3D for RustineGame {
             course: None,
             velodrome: None,
             scoreboard: None,
+            big_screen: None,
             meteors: Meteors::new(0),
             materials: None,
             riders: None,
@@ -1707,6 +1711,12 @@ impl INode3D for RustineGame {
             let target = pose.position + pose.forward * 14.0;
             let wanted = pose.position - pose.forward * 4.0 + Vec3::Y * 42.0;
             (target, wanted)
+        } else if riding && !on_road && self.args.stand {
+            // From the stand's top rows, at the big screen across the
+            // track.
+            let (foot, _) = rustine_game::big_screen::placed();
+            let screen = foot + Vec3::Y * 6.4;
+            (screen, Vec3::new(screen.x * 0.5 + 4.0, 7.5, -36.0))
         } else if on_road && self.args.high {
             // From high above and behind: the country the road crosses.
             let target = pose.position + pose.forward * 260.0;
@@ -2010,6 +2020,44 @@ impl INode3D for RustineGame {
                 dim,
             ),
             _ => {}
+        }
+        // The velodrome's big screen, while it is there to be seen: the
+        // ride's laps, the track's times, and the rider filmed.
+        if let Some(screen) = self.big_screen.as_mut().filter(|_| self.course.is_none()) {
+            use rustine_game::big_screen::{self as big, Has, Page, Shown};
+            self.menus.want_track_board(self.config.token.as_deref());
+            let on_track = riding && self.inspection.is_none();
+            let laps = &self.session.laps;
+            let board = self.menus.track_board();
+            let has = Has {
+                riding: on_track,
+                laps: laps.count(),
+                live: !(self.args.low || self.config.low_graphics),
+                ..Has::default()
+            }
+            .times(board);
+            let page = big::page(self.seconds, has, laps.running());
+            let frame = big::frame(
+                page,
+                &Shown {
+                    laps,
+                    board,
+                    me: self.menus.user.as_ref().map(|user| user.username.as_str()),
+                    hour: self.clock.hour,
+                },
+            );
+            let live = match page {
+                Page::Live(view) => rustine_game::camera::place(
+                    view,
+                    &pose,
+                    None,
+                    self.seconds as f32,
+                    environment::height,
+                )
+                .map(|(target, eye)| (eye, target)),
+                _ => None,
+            };
+            screen.show(frame, live, dim);
         }
         // What is known of the route once, for the HUD's map and profile.
         if let Some(route) = route.as_deref() {
@@ -2399,13 +2447,14 @@ impl RustineGame {
         )
     }
 
-    /// The velodrome, in a season, with its scoreboard.
+    /// The velodrome, in a season, with its scoreboard and its big screen.
     fn velodrome_drawn(&mut self, materials: &Materials, look: Look) -> Drawn {
-        Self::with_scoreboard(&mut self.scoreboard, materials, look)
+        Self::with_scoreboard(&mut self.scoreboard, &mut self.big_screen, materials, look)
     }
 
     fn with_scoreboard(
         scoreboard: &mut Option<BoardView>,
+        big_screen: &mut Option<ScreenView>,
         materials: &Materials,
         look: Look,
     ) -> Drawn {
@@ -2413,6 +2462,9 @@ impl RustineGame {
         let board = BoardView::new(&LapBoard::velodrome(), &materials.lit);
         drawn.root.add_child(&board.root);
         *scoreboard = Some(board);
+        let screen = ScreenView::new(&materials.lit);
+        drawn.root.add_child(&screen.root);
+        *big_screen = Some(screen);
         drawn
     }
 
@@ -2429,7 +2481,8 @@ impl RustineGame {
         };
         if let Some((drawn, _)) = &mut self.velodrome {
             let shown = drawn.root.is_visible();
-            let mut again = Self::with_scoreboard(&mut self.scoreboard, &materials, look);
+            let mut again =
+                Self::with_scoreboard(&mut self.scoreboard, &mut self.big_screen, &materials, look);
             again.root.set_visible(shown);
             let old = std::mem::replace(drawn, again);
             let mut root = old.root;

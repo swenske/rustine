@@ -93,7 +93,22 @@ painted (an aircraft, the rain)
 and what glows; the riders' own (the rider's, those riding together,
 the pacers: `mesh::riders`), whose silhouette shows in a light coral through
 a tree or a house that hides one (Godot's stencil, X-ray), but in the
-photo mode. Where the weather hides the land sooner than a fine day's
+photo mode. The velodrome's big screen (`big_screen.rs`,
+`rustine_game::big_screen`'s) is a quad whose shader,
+`shaders/led.gdshader`, draws each pixel of its picture as a round
+light lit from within, as bright as stained glass (`BRIGHT` by the
+painted colours' dimming), melting the lights into their mean where
+they are smaller than a pixel or two, so that they do not shimmer far
+off; the picture is made again only when the page changes (an
+`ImageTexture` with its mipmaps, the flags brought down to eight by six
+pixels, `flags::flag_image`). Its live page is a viewport of the same
+world as small as the lights, its camera put where the page says,
+drawn every other frame while that page shows and never otherwise; the
+lights are on a layer of their own (20) that camera leaves out, or it
+would film itself. Nothing of it is worked out while a route is
+ridden. The names on the velodrome's banners are `Label3D`s in the
+world's light, bold (an outline of their own colour), `world.rs`'
+`banner_name`. Where the weather hides the land sooner than a fine day's
 haze (fog, rain, snow: `weather::Conditions::hiding_beyond`), the
 squares of the world further than the haze's end are not drawn
 (`world.rs`' `seen_within`, Godot's visibility ranges). What has no

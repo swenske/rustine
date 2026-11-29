@@ -3,7 +3,8 @@
 
 use glam::Vec3;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
-use godot::classes::{MeshInstance3D, Node3D, StandardMaterial3D};
+use godot::classes::label_3d::DrawFlags;
+use godot::classes::{Label3D, MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::obj::{Gd, NewAlloc};
 use rustine_game::night::Nightscape;
 use rustine_game::route::World;
@@ -71,10 +72,15 @@ impl Drawn {
             velodrome::stand_mesh(),
             environment::ground_mesh_in(look),
             life::velodrome_still(),
+            velodrome::banners_mesh(),
         ] {
             let mut node = instance(&mesh, &materials.lit);
             node.set_layer_mask_value(SHELTERS, true);
             root.add_child(&node);
+        }
+        // The banners' names on the wall, in the light of the world.
+        for banner in velodrome::banners() {
+            root.add_child(&banner_name(&banner));
         }
         // Its trees sway in the wind.
         let mut trees = instance(&environment::trees_mesh_in(look), &materials.sways());
@@ -100,6 +106,31 @@ impl Drawn {
             swaying: vec![trees],
         }
     }
+}
+
+/// A banner's name, as its brand writes it, flat on the wall.
+fn banner_name(banner: &velodrome::Banner) -> Gd<Label3D> {
+    /// How many pixels high a letter is drawn, before it is sized in
+    /// metres.
+    const FONT_PX: i32 = 64;
+    let (at, toward, letter_m) = velodrome::name_at(banner);
+    let mut name = Label3D::new_alloc();
+    name.set_position(crate::convert::vector(at));
+    name.set_rotation(godot::builtin::Vector3::new(
+        0.0,
+        toward.x.atan2(toward.z),
+        0.0,
+    ));
+    name.set_font_size(FONT_PX);
+    // Drawn bold: its outline in its own colour.
+    name.set_outline_size(10);
+    name.set_outline_modulate(crate::convert::srgb(banner.brand.ink()));
+    name.set_pixel_size(letter_m / FONT_PX as f32);
+    name.set_draw_flag(DrawFlags::DOUBLE_SIDED, false);
+    name.set_draw_flag(DrawFlags::SHADED, true);
+    name.set_modulate(crate::convert::srgb(banner.brand.ink()));
+    name.set_text(banner.brand.name());
+    name
 }
 
 /// A route's world on its way to the screen, a square of ground at a

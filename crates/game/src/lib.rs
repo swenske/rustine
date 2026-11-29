@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod args;
+pub mod big_screen;
 pub mod bridge;
 pub mod camera;
 pub mod camping;

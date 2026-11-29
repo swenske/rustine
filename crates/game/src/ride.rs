@@ -133,6 +133,9 @@ pub struct RideSession {
     pub dancing: bool,
     pub hard_for_s: f32,
     pub eased_for_s: f32,
+    /// On the track, its laps, timed on the ride's clock: what the
+    /// velodrome's big screen says.
+    pub laps: crate::big_screen::Laps,
 }
 
 /// Riding out of the saddle: as hard as this share of the FTP, at a
@@ -219,6 +222,7 @@ impl Default for RideSession {
             dancing: false,
             hard_for_s: 0.0,
             eased_for_s: 0.0,
+            laps: crate::big_screen::Laps::default(),
         }
     }
 }
@@ -261,6 +265,7 @@ impl RideSession {
             // The track counts from its finish line by itself.
             None => 0.0,
         };
+        self.laps = crate::big_screen::Laps::default();
         // A loop's laps are counted from where the ride is now.
         if route.is_some_and(|route| route.closed && route.length > 0.0) {
             self.pass_from_m += self.road_m() - self.began_m;
@@ -486,6 +491,10 @@ impl RideSession {
                     self.grade = track_grade(self.grade, was, (s, high), dt);
                 }
                 self.track_was = Some((s, high));
+                self.laps.step(
+                    s - f64::from(velodrome::finish_line_m()),
+                    self.motion.elapsed_s,
+                );
             }
         }
         self.lean_on(route.filter(|_| riding), dt);

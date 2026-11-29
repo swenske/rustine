@@ -149,6 +149,10 @@ pub struct Args {
     /// other ways meet it.
     #[arg(long, hide = true)]
     pub above: bool,
+    /// On the velodrome, look at the ride from the stand, at the big
+    /// screen across the track: to see what it shows.
+    #[arg(long, hide = true)]
+    pub stand: bool,
     /// The world alone, without the HUD: pictures of the game, for the
     /// website.
     #[arg(long, hide = true)]

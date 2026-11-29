@@ -390,7 +390,44 @@ where cars park); under a banner in Rustine's colours, a panel of
 orange lights writes them in capitals (`lit`, a font of five by seven
 of its own), glowing by night as by day; at the velodrome, the same
 panel and banner on two legs at the edge of the infield after the
-finish line. A road with ends has none.
+finish line. A road with ends has none. Its letters (`glyph`) have a
+few marks besides, and `plain` writes accented letters as theirs
+without the accent.
+
+`big_screen.rs` is the velodrome's big screen, as a stadium's:
+opposite the stand, behind the back straight's wall and short of the
+walkers' promenade, its lights over the wall as the stand sees them, a
+picture of 144 by 72 lights in colour written in the lap counter's
+letters (`Frame`, the riders' flags laid in by the game shell). In a
+ride on the track it shows in turn (`page`, on the game's clock) the lap
+going on and the last three, the ride's best lap, the track's best
+times over 90 days and since the beginning (the second only where it
+is not the first again), the riders' names and flags, the player's own
+in green and under the first three where it is not among them, and
+what a camera of its own sees of the rider (drone, side, front,
+`camera::place`'s, four seconds each; not in the light mode); for five
+seconds after a lap, the laps whatever else. In the menus and looking
+the track over, the track's name and the hour, and the times. The
+ride's laps are its session's (`RideSession::laps`, `Laps`: each line
+found between the two frames round it on the ride's clock, counted
+again when the clock starts again, `begin_again`), to the tenth in the
+language's way (`lap_text`); the times are the server's board of the
+track (`rustine_net::ride::track_room`, asked for by
+`Menus::want_track_board` once, again once a ride reached the server;
+none without an account on a server that keeps boards). The hidden
+`--stand` looks at it from the stand during a ride.
+
+`velodrome.rs` also hangs banners on the inside of the track's wall,
+as at a real velodrome, none over the finish line: Rustine's, and two
+other free projects of its author's, Janus and plextube (the owner's
+wish of 2026-11-29), in turn, each in its colours with its logo at
+both ends drawn as its SVG draws it (`logo`: the tube patch of
+`assets/icon/rustine.svg`, Janus's symbol for a dark ground, plextube's
+rounded square from red to orange and its play sign, read from the
+track as drawn, tested), and its name between, which the game shell
+writes (`name_at`). The wall is drawn in chords, up to 2 cm inside its
+curve: grounds, logos and names stand 2.5, 3.5 and 6 cm off the curve,
+the name flat.
 
 `presence.rs` is riding together: a thread holds the connection during
 a ride, a game says where its rider is ten times a second and when on

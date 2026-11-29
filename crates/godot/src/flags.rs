@@ -7,7 +7,8 @@
 
 use std::cell::RefCell;
 
-use godot::builtin::{PackedByteArray, Rect2, Vector2};
+use godot::builtin::{PackedByteArray, Rect2, Rect2i, Vector2, Vector2i};
+use godot::classes::image::{Format, Interpolation};
 use godot::classes::{AtlasTexture, Image, ImageTexture};
 use godot::global::Error;
 use godot::obj::{Gd, NewGd};
@@ -48,17 +49,41 @@ fn texture() -> Option<Gd<ImageTexture>> {
 /// `rustine_game::listenbourg::FLAG`); none for a code the list does not
 /// know.
 pub fn flag(code: &str) -> Option<Gd<AtlasTexture>> {
-    let k = if code == listenbourg::FLAG {
-        CODES.len()
-    } else {
-        CODES.binary_search(&code).ok()?
-    };
+    let k = place(code)?;
     let mut flag = AtlasTexture::new_gd();
     flag.set_atlas(&texture()?);
     flag.set_region(Rect2::new(
         Vector2::new((k % ROW) as f32 * WIDTH, (k / ROW) as f32 * HEIGHT),
         Vector2::new(WIDTH, HEIGHT),
     ));
+    Some(flag)
+}
+
+/// Where the flag of `code` is in the picture.
+fn place(code: &str) -> Option<usize> {
+    if code == listenbourg::FLAG {
+        Some(CODES.len())
+    } else {
+        CODES.binary_search(&code).ok()
+    }
+}
+
+/// The flag of `code` brought down to `wide` by `high` pixels, in RGB:
+/// for a screen of lights, a pixel a light.
+pub fn flag_image(code: &str, wide: i32, high: i32) -> Option<Gd<Image>> {
+    let k = place(code)?;
+    let atlas = texture()?.get_image()?;
+    let mut flag = atlas.get_region(Rect2i::new(
+        Vector2i::new(
+            (k % ROW) as i32 * WIDTH as i32,
+            (k / ROW) as i32 * HEIGHT as i32,
+        ),
+        Vector2i::new(WIDTH as i32, HEIGHT as i32),
+    ))?;
+    flag.resize_ex(wide, high)
+        .interpolation(Interpolation::LANCZOS)
+        .done();
+    flag.convert(Format::RGB8);
     Some(flag)
 }
 
