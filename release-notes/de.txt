@@ -1,3 +1,1 @@
-Der erste D500 von Van Rysel und ältere Tacx funktionieren, ohne etwas anzukreuzen: Leistung, Trittfrequenz und Steigung der Straße.
-Wer eine Anfrage annimmt, folgt gleich zurück. Der Server @rustine ist schon ausgewählt.
-Die Bremsen gehören zu den virtuellen Gängen: Ohne sie ist ihr Kästchen ausgegraut.
+Das Spiel bleibt auf @rustine, bis du einen anderen Server wählst, und versucht es erneut, wenn er nicht antwortet.

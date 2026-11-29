@@ -1,3 +1,1 @@
-Van Rysel's first D500 and older Tacx trainers work without ticking anything: power, cadence and the grade of the road.
-Accepting someone who asks to follow you follows them back at once. The @rustine server is chosen beforehand.
-The brakes go with the virtual gears: their box is greyed without them.
+The game stays on @rustine until you choose another server, and tries again if it does not answer.

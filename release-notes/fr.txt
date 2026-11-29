@@ -1,3 +1,1 @@
-Le premier D500 de Van Rysel et les anciens Tacx marchent sans rien cocher : puissance, cadence et pente de la route.
-En acceptant quelqu'un qui demande à te suivre, tu le suis en retour du même coup. Le serveur @rustine est choisi d'avance.
-Les freins vont avec les vitesses virtuelles : leur case se grise sans elles.
+Le jeu reste sur @rustine tant que tu n'as pas choisi un autre serveur, et réessaie s'il ne répond pas.

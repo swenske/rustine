@@ -2927,6 +2927,7 @@ impl RustineGame {
                 m.other_server = other;
                 m.error = None;
             }
+            Action::ChooseServer => m.choose_server(),
             Action::TryWithoutAccount => m.try_without_account(&self.found),
             Action::Show(screen) => {
                 match screen {

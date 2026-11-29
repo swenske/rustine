@@ -450,8 +450,12 @@ moves (the left pad moves, A takes, B goes back, the shifters change
 tabs in the menus only), a press taken from every state the
 controllers send, as the shifters' are; where back goes from each
 screen is the model's (`Menus::back`), and in a ride it asks first
-whether the ride is to end (Escape the same). The choice of a server
-lists the directory's instances (`RUSTINE_DIRECTORY_URL`), one of them
+whether the ride is to end (Escape the same). The game starts on the
+server gone to last, else the one it was built for
+(`RUSTINE_DEFAULT_SERVER`, @rustine): while it is reached, or where it
+could not be, the page says so and tries again, and that server is the
+one used until the player asks for another (`Menus::starting`, « Changer
+de serveur »). The choice of a server lists the directory's instances (`RUSTINE_DIRECTORY_URL`), one of them
 chosen at first (`identity::chosen`: the server gone to last, or the
 one the game was built for, else the directory's own, else the first),
 drawn as the page's main button and given the first move's focus.

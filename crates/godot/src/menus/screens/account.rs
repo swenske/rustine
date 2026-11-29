@@ -24,6 +24,9 @@ use super::{Context, error, heading, input, muted, notice, spinner, unencrypted}
 
 pub fn connect(context: &Context, actions: &Actions) -> Panel {
     let m = context.menus;
+    if m.starting {
+        return starting(context, actions);
+    }
     let busy = m.busy();
     let listed = !m.directory.is_empty() && !m.other_server;
     let subtitle = if listed {
@@ -102,6 +105,49 @@ pub fn connect(context: &Context, actions: &Actions) -> Panel {
             Action::OtherServer(false),
         ));
     }
+    quit(&mut r, actions);
+    b.add_child(&r);
+    panel
+}
+
+/// The server the game starts with, being reached, or which could not
+/// be: tried again, unless the player asks for the choice of a server.
+fn starting(context: &Context, actions: &Actions) -> Panel {
+    let m = context.menus;
+    let busy = m.busy();
+    let mut panel = Panel::new(
+        t("connect.starting_title"),
+        &tr!("connect.starting", name = m.server_name()),
+    );
+    let b = &mut panel.body;
+    notice(b, context, actions);
+    if context.crashed {
+        b.add_child(&text(t("connect.crashed"), 18, SOFT));
+    }
+    if busy {
+        spinner(b, t("connect.connecting"));
+    } else {
+        error(b, &m.error);
+        b.add_child(&primary(
+            t("connect.retry"),
+            true,
+            actions,
+            Action::CheckServer,
+        ));
+    }
+    let mut r = row();
+    r.add_child(&button(
+        t("connect.try_without_account"),
+        true,
+        actions,
+        Action::TryWithoutAccount,
+    ));
+    r.add_child(&link(
+        t("common.change_server"),
+        18,
+        actions,
+        Action::ChooseServer,
+    ));
     quit(&mut r, actions);
     b.add_child(&r);
     panel

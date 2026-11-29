@@ -290,6 +290,11 @@ pub struct Menus {
     pub other_server: bool,
     /// The handle of the instance picked in the list, until it answers.
     pub picked: Option<String>,
+    /// The server the game starts with (the one gone to last, else the
+    /// one it was built for: @rustine) is being reached, or could not be:
+    /// it is the one used until the player asks for another, the choice
+    /// of a server waiting for their word ([`Menus::choose_server`]).
+    pub starting: bool,
     /// The screen "try without an account" was asked on, to go back to
     /// from the choice of a road; none in demo mode, and none for who
     /// comes to that choice from the menu.
@@ -389,8 +394,16 @@ impl Menus {
             .unwrap_or_default();
         self.username = config.username.clone().unwrap_or_default();
         if !self.server.trim().is_empty() {
+            self.starting = true;
             self.check_server();
         }
+    }
+
+    /// The player asks for the choice of a server, rather than the one
+    /// the game starts with.
+    pub fn choose_server(&mut self) {
+        self.starting = false;
+        self.error = None;
     }
 
     /// Asks the server typed or picked who it is.
@@ -411,9 +424,12 @@ impl Menus {
         });
     }
 
-    /// Asks the directory for the instances to choose from, once.
+    /// Asks the directory for the instances to choose from, once: when
+    /// they are to be chosen from, not while the game is on the server it
+    /// starts with (whose error asking would clear).
     pub fn ask_directory(&mut self) {
-        if let Some(directory) = DIRECTORY.filter(|_| !self.directory_asked && !self.busy()) {
+        let wanted = !self.directory_asked && !self.busy() && !self.starting;
+        if let Some(directory) = DIRECTORY.filter(|_| wanted) {
             self.directory_asked = true;
             self.run(move || Reply::Directory(identity::read_directory(directory)));
         }
@@ -968,9 +984,11 @@ impl Menus {
                     // for.
                     updater.require(needed);
                 } else if goes_on {
+                    self.starting = false;
                     self.proceed(config);
                 } else {
                     // Nothing of the player's goes to it before they say.
+                    self.starting = false;
                     self.screen = Screen::Identity;
                 }
             }
@@ -1235,7 +1253,9 @@ impl Menus {
                     }
                     self.screen = Screen::Login;
                 } else {
+                    // The server the game is on, to try again.
                     self.error = Some(e.message());
+                    self.starting = true;
                     self.screen = Screen::Connect;
                 }
             }

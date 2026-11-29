@@ -71,6 +71,8 @@ pub enum Action {
     Pick(usize),
     /// Types an address rather than choose from the list, or back to it.
     OtherServer(bool),
+    /// The choice of a server, rather than the one the game starts with.
+    ChooseServer,
     TryWithoutAccount,
     Show(Screen),
     Login,

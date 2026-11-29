@@ -238,6 +238,34 @@ mod tests {
     }
 
     #[test]
+    fn the_server_the_game_starts_with_is_used_until_another_is_asked_for() {
+        let (mut m, mut config) = (Menus::default(), Config::default());
+        const URL: &str = "https://starting.example.org";
+        config.server = Some(URL.into());
+        m.start(&mut config, None);
+        assert!(m.starting && m.busy());
+        // It does not answer: tried again, the choice of a server still
+        // waiting for the player.
+        m.answer(
+            Reply::Server(URL.into(), Err(ApiError::Network("timed out".into()))),
+            &mut config,
+            &Recorder::default(),
+            &mut Updater::default(),
+        );
+        assert!(m.starting && m.error.is_some());
+        assert_eq!(m.screen, Screen::Connect);
+        // It answers: on to logging in there.
+        let signer = Signer::from_seed(&[4; 32]).unwrap();
+        answered(&mut m, &mut config, URL, reached(URL, &signer));
+        assert!(!m.starting);
+        assert_eq!(m.screen, Screen::Login);
+        // Or the player asks for another, at any time.
+        m.starting = true;
+        m.choose_server();
+        assert!(!m.starting && m.error.is_none());
+    }
+
+    #[test]
     fn the_server_gone_to_last_is_chosen_else_the_directory_s_own() {
         let instance = |handle: &str, url: &str| Instance {
             handle: handle.into(),

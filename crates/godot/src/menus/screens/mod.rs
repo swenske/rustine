@@ -316,6 +316,8 @@ impl Context<'_> {
         }
         // The bar says who waits for the player's word.
         s += &format!("|{}", m.people.badge());
+        // The server the game starts with, or the choice of one.
+        s += &format!("|{}", m.starting);
         if m.screen == Screen::Activity
             && let Some(shown) = &m.rides.shown
         {
