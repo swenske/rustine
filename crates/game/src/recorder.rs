@@ -166,10 +166,10 @@ const ERG: &str = "erg,";
 const TITLE: &str = "title,";
 
 /// What a ride on `name` is called once over, `laps` ridden: the name,
-/// and its laps when there are more than one (a warm-up's, however many
-/// it rode); the name shortened if the whole would be too long a title.
-pub fn titled(name: &str, warm_up: bool, laps: u32) -> String {
-    if laps < if warm_up { 1 } else { 2 } {
+/// and its laps from `from` of them; the name shortened if the whole would
+/// be too long a title.
+pub fn titled(name: &str, from: u32, laps: u32) -> String {
+    if laps < from.max(1) {
         return name.to_string();
     }
     let title = trn!("ride_title.laps", laps, name = name);
@@ -180,6 +180,21 @@ pub fn titled(name: &str, warm_up: bool, laps: u32) -> String {
     let kept = name.chars().count().saturating_sub(over + 1);
     let name: String = name.chars().take(kept).chain(['…']).collect();
     trn!("ride_title.laps", laps, name = name)
+}
+
+/// What a ride is called once over, `laps` ridden: on the velodrome (no
+/// route), its laps from the first, whatever was ridden there (a warm-up,
+/// a session, a ride of its own); on a road, a loop's from the second, and
+/// a session's ride says the session, not the laps.
+fn finished_title(head: &Head, warm_up: bool, laps: u32) -> String {
+    let track = head.route.is_none();
+    let laps = if head.workout.is_some() && !track {
+        0
+    } else {
+        laps
+    };
+    let from = if warm_up || track { 1 } else { 2 };
+    titled(&head.title, from, laps)
 }
 
 #[derive(Default)]
@@ -786,9 +801,7 @@ impl Recorder {
         let ride = self.ride.take()?;
         let mut kept = None;
         if let Some(mut file) = ride.journal {
-            // A session's ride says the session, not the laps.
-            let laps = if ride.head.workout.is_some() { 0 } else { laps };
-            let title = titled(&ride.head.title, ride.warm_up, laps);
+            let title = finished_title(&ride.head, ride.warm_up, laps);
             if title != ride.head.title {
                 let _ = writeln!(file, "{TITLE}{}", title.replace(['\n', '\r'], " "));
             }
@@ -1044,26 +1057,67 @@ mod tests {
     #[test]
     fn a_title_says_the_laps_when_more_than_one() {
         // Tests read French.
-        assert_eq!(titled("Tour du lac", false, 0), "Tour du lac");
-        assert_eq!(titled("Tour du lac", false, 1), "Tour du lac");
-        assert_eq!(titled("Tour du lac", false, 3), "Tour du lac (3 tours)");
+        assert_eq!(titled("Tour du lac", 2, 0), "Tour du lac");
+        assert_eq!(titled("Tour du lac", 2, 1), "Tour du lac");
+        assert_eq!(titled("Tour du lac", 2, 3), "Tour du lac (3 tours)");
         // A warm-up's, however many.
         let warm_up = t("ride_title.warm_up");
         assert_eq!(warm_up, "Échauffement au Vélodrome de Lurenberg");
-        assert_eq!(titled(warm_up, true, 0), warm_up);
+        assert_eq!(titled(warm_up, 1, 0), warm_up);
         assert_eq!(
-            titled(warm_up, true, 1),
+            titled(warm_up, 1, 1),
             "Échauffement au Vélodrome de Lurenberg (1 tour)"
         );
         assert_eq!(
-            titled(warm_up, true, 4),
+            titled(warm_up, 1, 4),
             "Échauffement au Vélodrome de Lurenberg (4 tours)"
         );
         // A name so long the laps would not fit: shortened, not the laps.
         let long = "é".repeat(MAX_TITLE_CHARS - 3);
-        let title = titled(&long, false, 12);
+        let title = titled(&long, 2, 12);
         assert_eq!(title.chars().count(), MAX_TITLE_CHARS);
         assert!(title.ends_with("… (12 tours)"), "{title}");
+    }
+
+    #[test]
+    fn on_the_velodrome_a_title_says_its_laps_whatever_was_ridden() {
+        let track = |title: &str| Head {
+            title: title.to_string(),
+            route: None,
+            route_length_m: None,
+            climbs: Vec::new(),
+            ..head("lea")
+        };
+        // A ride of its own, from the first lap.
+        assert_eq!(
+            finished_title(&track("Vélodrome de Lurenberg"), false, 1),
+            "Vélodrome de Lurenberg (1 tour)"
+        );
+        // A session there too.
+        let entry = rustine_workout::catalogue::find("seiler_4x8").unwrap();
+        let session = Head {
+            workout: Some(WorkoutRun {
+                key: entry.key.to_string(),
+                version: entry.version,
+                ftp_w: 250,
+                workout: entry.workout(),
+                skips: Vec::new(),
+                erg: Vec::new(),
+            }),
+            ..track("4 × 8 min · Vélodrome de Lurenberg")
+        };
+        assert_eq!(
+            finished_title(&session, false, 37),
+            "4 × 8 min · Vélodrome de Lurenberg (37 tours)"
+        );
+        // On a road, a session says the session; a loop, from two laps.
+        let road = Head {
+            workout: session.workout.clone(),
+            ..head("lea")
+        };
+        assert_eq!(finished_title(&road, false, 3), "Le tour");
+        assert_eq!(finished_title(&head("lea"), false, 1), "Le tour");
+        assert_eq!(finished_title(&head("lea"), false, 2), "Le tour (2 tours)");
     }
 
     #[test]
