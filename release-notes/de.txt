@@ -1,3 +1,3 @@
-Im Velodrom spürt man die Steilkurven: bergauf härter, bergab leichter.
-In einer Einheit braucht der nächste Abschnitt zwei Drücke, und die Leiste sagt, wie man die ERG-Intensität einstellt.
+Im Velodrom spürt man die Steilkurven, und der Name der Fahrt nennt immer ihre Runden; die Datei für Garmin trägt den Namen der Fahrt.
+In einer Einheit braucht der nächste Abschnitt zwei Drücke, und die Leiste sagt, wie man ERG einstellt; die Streckenprüfung fährt gleichmäßig und wechselt die Kamera.
 Der Fahrer trinkt mit erhobenem Ellbogen, geht im Wiegetritt, wenn er richtig drückt, und nachts haben die anderen Radfahrer Licht.

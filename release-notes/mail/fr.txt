@@ -4,3 +4,6 @@
 🚴 Quand le cycliste boit, il lève le coude et tourne la tête : on voit enfin son bidon.
 🚴 Quand tu forces vraiment, en montée ou au sprint, ton cycliste se met en danseuse.
 🌙 La nuit, les autres cyclistes aussi ont leurs lumières allumées.
+🚴 Au vélodrome, le nom de la sortie dit toujours ses tours, séances et échauffements compris.
+📊 Le fichier pour Garmin Connect porte maintenant le nom de la sortie.
+🗺️ L'inspection d'un parcours va à vitesse constante (1× à 5×) et permet de changer de caméra.

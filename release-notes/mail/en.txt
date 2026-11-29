@@ -4,3 +4,6 @@
 🚴 When the rider drinks, they raise the elbow and turn the head: the bottle finally shows.
 🚴 When you really push, up a climb or in a sprint, your rider stands on the pedals.
 🌙 At night, the other riders have their lights on too.
+🚴 At the velodrome, the ride's name always says its laps, sessions and warm-ups included.
+📊 The file for Garmin Connect now carries the ride's name.
+🗺️ Inspecting a route goes at a steady pace (1× to 5×) and lets you change camera.

@@ -757,6 +757,8 @@ fn fit_by(detail: &ActivityDetail, position: bool, maker: fit::Maker) -> Vec<u8>
         utc_offset_s: detail.summary.utc_offset_s.unwrap_or(0),
         // Two rides never start at the same second on the same account.
         serial: (detail.summary.started_at as u32) ^ (detail.summary.id as u32).rotate_left(16),
+        // What the ride is called: Garmin Connect's title for it.
+        name: Some(detail.summary.title.as_str()),
         records: &records,
     })
 }

@@ -4,3 +4,6 @@
 🚴 Beim Trinken hebt der Fahrer den Ellbogen und dreht den Kopf: endlich sieht man die Flasche.
 🚴 Wenn du richtig drückst, bergauf oder im Sprint, geht dein Fahrer in den Wiegetritt.
 🌙 Nachts haben auch die anderen Radfahrer ihr Licht an.
+🚴 Im Velodrom nennt der Name der Fahrt immer ihre Runden, Einheiten und Aufwärmen eingeschlossen.
+📊 Die Datei für Garmin Connect trägt jetzt den Namen der Fahrt.
+🗺️ Die Streckenprüfung fährt gleichmäßig (1× bis 5×) und lässt die Kamera wechseln.

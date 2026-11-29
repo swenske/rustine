@@ -7,9 +7,10 @@
 //! number, its size and its type; everything is little-endian here. A
 //! value a field cannot give is that type's "invalid" value (all ones).
 //!
-//! The file holds, in this order: who made it (`file_id`, see [`Maker`]), a timer start,
-//! one `record` per second, a timer stop, one `lap`, one `session` and one
-//! `activity`. A column nobody filled (heart rate without a strap,
+//! The file holds, in this order: who made it (`file_id`, see [`Maker`]),
+//! the ride's name as a workout's (`workout`, where it has one), a timer
+//! start, one `record` per second, a timer stop, one `lap`, one `session`
+//! (its activity profile's name the ride's too) and one `activity`. A column nobody filled (heart rate without a strap,
 //! positions on the velodrome when they are left out) is not defined at
 //! all rather than written as invalid.
 
@@ -24,6 +25,7 @@ const LAP: u16 = 19;
 const RECORD: u16 = 20;
 const EVENT: u16 = 21;
 const ACTIVITY: u16 = 34;
+const WORKOUT: u16 = 26;
 
 // The types of fields, as the format numbers them.
 const ENUM: u8 = 0x00;
@@ -32,6 +34,10 @@ const UINT16: u8 = 0x84;
 const SINT32: u8 = 0x85;
 const UINT32: u8 = 0x86;
 const UINT32Z: u8 = 0x8c;
+const STRING: u8 = 0x07;
+
+/// How long a name the file says, bytes, its end included.
+const NAME_BYTES: usize = 64;
 
 /// Every message ends with when it was written.
 const TIMESTAMP: u8 = 253;
@@ -90,6 +96,11 @@ pub struct Activity<'a> {
     pub utc_offset_s: i32,
     /// A number of its own, so that two rides are two files.
     pub serial: u32,
+    /// What the ride is called. The format has no title of an activity:
+    /// it goes as the name of the workout ridden, which Garmin Connect
+    /// names an activity it takes in after, and as the session's activity
+    /// profile's.
+    pub name: Option<&'a str>,
     pub records: &'a [Record],
 }
 
@@ -117,9 +128,23 @@ enum Value {
     U32(u32),
     U32z(u32),
     I32(i32),
+    /// Words in UTF-8, ended by a zero byte: so many bytes of these.
+    Text([u8; NAME_BYTES], u8),
 }
 
 impl Value {
+    /// `words` as the format writes them: UTF-8, cut short at a
+    /// character's end to fit [`NAME_BYTES`] with the zero that ends them.
+    fn text(words: &str) -> Self {
+        let mut end = words.len().min(NAME_BYTES - 1);
+        while !words.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut bytes = [0u8; NAME_BYTES];
+        bytes[..end].copy_from_slice(&words.as_bytes()[..end]);
+        Self::Text(bytes, end as u8 + 1)
+    }
+
     fn kind(self) -> (u8, u8) {
         match self {
             Self::Enum(_) => (1, ENUM),
@@ -128,6 +153,7 @@ impl Value {
             Self::U32(_) => (4, UINT32),
             Self::U32z(_) => (4, UINT32Z),
             Self::I32(_) => (4, SINT32),
+            Self::Text(_, size) => (size, STRING),
         }
     }
 
@@ -137,6 +163,7 @@ impl Value {
             Self::U16(v) => out.extend_from_slice(&v.to_le_bytes()),
             Self::U32(v) | Self::U32z(v) => out.extend_from_slice(&v.to_le_bytes()),
             Self::I32(v) => out.extend_from_slice(&v.to_le_bytes()),
+            Self::Text(bytes, size) => out.extend_from_slice(&bytes[..usize::from(size)]),
         }
     }
 }
@@ -219,6 +246,21 @@ pub fn encode(activity: &Activity) -> Vec<u8> {
             (4, start),
         ],
     );
+    // The ride's name, as a workout's: cycling (2), virtual (58), no
+    // steps of its own.
+    let name = activity.name.map(str::trim).filter(|name| !name.is_empty());
+    if let Some(name) = name {
+        w.message(
+            6,
+            WORKOUT,
+            &[
+                (4, Value::Enum(2)),
+                (6, Value::U16(0)),
+                (8, Value::text(name)),
+                (11, Value::Enum(58)),
+            ],
+        );
+    }
     // The timer starts (event 0 = timer, type 0 = start).
     let timer =
         |at: Value, kind: u8| [(TIMESTAMP, at), (0, Value::Enum(0)), (1, Value::Enum(kind))];
@@ -328,34 +370,35 @@ pub fn encode(activity: &Activity) -> Vec<u8> {
             (254, Value::U16(0)),
         ],
     );
-    // The session (event 8), stopped; its first lap is lap 0, of one.
-    w.message(
-        4,
-        SESSION,
-        &[
-            (TIMESTAMP, end),
-            (0, Value::Enum(8)),
-            (1, Value::Enum(1)),
-            (2, start),
-            (5, Value::Enum(2)),
-            (6, Value::Enum(58)),
-            (7, total_ms),
-            (8, total_ms),
-            (9, distance),
-            (11, Value::U16(calories)),
-            (14, Value::U16(avg_speed)),
-            (15, Value::U16(max_speed)),
-            (16, Value::U8(avg_heart)),
-            (17, Value::U8(max_heart)),
-            (18, Value::U8(avg_cadence)),
-            (20, Value::U16(avg_power)),
-            (21, Value::U16(max_power)),
-            (22, Value::U16(ascent)),
-            (25, Value::U16(0)),
-            (26, Value::U16(1)),
-            (254, Value::U16(0)),
-        ],
-    );
+    // The session (event 8), stopped; its first lap is lap 0, of one; its
+    // activity profile's name the ride's.
+    let mut session = vec![
+        (TIMESTAMP, end),
+        (0, Value::Enum(8)),
+        (1, Value::Enum(1)),
+        (2, start),
+        (5, Value::Enum(2)),
+        (6, Value::Enum(58)),
+        (7, total_ms),
+        (8, total_ms),
+        (9, distance),
+        (11, Value::U16(calories)),
+        (14, Value::U16(avg_speed)),
+        (15, Value::U16(max_speed)),
+        (16, Value::U8(avg_heart)),
+        (17, Value::U8(max_heart)),
+        (18, Value::U8(avg_cadence)),
+        (20, Value::U16(avg_power)),
+        (21, Value::U16(max_power)),
+        (22, Value::U16(ascent)),
+        (25, Value::U16(0)),
+        (26, Value::U16(1)),
+        (254, Value::U16(0)),
+    ];
+    if let Some(name) = name {
+        session.push((110, Value::text(name)));
+    }
+    w.message(4, SESSION, &session);
     // The activity: one session, recorded by hand (type 0), ended (event
     // 26, type 1), and the rider's own time.
     let local = (activity.started_at - EPOCH + i64::from(activity.utc_offset_s)).max(0) as u32;
@@ -480,6 +523,7 @@ mod tests {
             started_at,
             utc_offset_s: 3600,
             serial: 0xfeed,
+            name: None,
             records: &records,
         };
         let file = encode(&activity);
@@ -561,6 +605,7 @@ mod tests {
             started_at: 1_794_400_000,
             utc_offset_s: 0,
             serial: 1,
+            name: None,
             records: &records,
         });
         let messages = read(&file);
@@ -578,6 +623,7 @@ mod tests {
             started_at: 1_794_400_000,
             utc_offset_s: 0,
             serial: 0,
+            name: None,
             records: &[],
         });
         assert_eq!(read(&empty).len(), 6);
@@ -591,6 +637,7 @@ mod tests {
             started_at: 1_794_400_000,
             utc_offset_s: 3600,
             serial: 7,
+            name: None,
             records: &records,
         };
         let garmin = encode(&Activity {
@@ -605,5 +652,56 @@ mod tests {
         );
         // The same ride otherwise.
         assert_eq!(&messages[1..], &read(&encode(&ours))[1..]);
+    }
+
+    #[test]
+    fn the_ride_s_name_goes_as_its_workout_s_and_its_profile_s() {
+        let records = ride();
+        let named = |name: &str| {
+            read(&encode(&Activity {
+                maker: Maker::GarminEdge830,
+                started_at: 1_794_400_000,
+                utc_offset_s: 0,
+                serial: 3,
+                name: Some(name),
+                records: &records,
+            }))
+        };
+        let text = |message: &Message, field: u8| {
+            let bytes = &message.1[&field];
+            assert_eq!(bytes.last(), Some(&0), "ended by a zero");
+            String::from_utf8(bytes[..bytes.len() - 1].to_vec()).unwrap()
+        };
+        let messages = named("Col du Lurenberg (3 tours)");
+        // Right after who made it, a workout of that name: cycling,
+        // virtual, no steps.
+        let workout = &messages[1];
+        assert_eq!(workout.0, WORKOUT);
+        assert_eq!(text(workout, 8), "Col du Lurenberg (3 tours)");
+        assert_eq!((number(workout, 4), number(workout, 11)), (2, 58));
+        let session = messages.iter().find(|m| m.0 == SESSION).unwrap();
+        assert_eq!(text(session, 110), "Col du Lurenberg (3 tours)");
+        // A long name is cut at a character's end, its zero kept.
+        let long = "Échauffement au Vélodrome de Lurenberg — Côte de l'Été (12 tours)";
+        let cut = text(&named(long)[1], 8);
+        assert!(cut.len() < NAME_BYTES && long.starts_with(&cut), "{cut}");
+        // No name, no workout: the file as it was.
+        let none = read(&encode(&Activity {
+            maker: Maker::GarminEdge830,
+            started_at: 1_794_400_000,
+            utc_offset_s: 0,
+            serial: 3,
+            name: None,
+            records: &records,
+        }));
+        assert!(none.iter().all(|m| m.0 != WORKOUT));
+        assert!(
+            !none
+                .iter()
+                .find(|m| m.0 == SESSION)
+                .unwrap()
+                .1
+                .contains_key(&110)
+        );
     }
 }
