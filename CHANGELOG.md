@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.87.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.86.1...v0.87.0) (2026-11-29)
+
+### Features
+
+* a ride ends with the mouse ([763467f](https://gitlab.sw-servers.net/swenske/rustine/commit/763467f751081e81694086ed8639890991cc13ff))
+* an eye beside a password shows what is typed ([55f0db9](https://gitlab.sw-servers.net/swenske/rustine/commit/55f0db9abc2f31522c43bcd32c7f524f7a661e22))
+* inspecting a route shows only its bar, the map and the profile ([ca1eee4](https://gitlab.sw-servers.net/swenske/rustine/commit/ca1eee4023c1c441875a4ac08a5395795727db38))
+* the guide's screenshots open large on the page ([cd42ece](https://gitlab.sw-servers.net/swenske/rustine/commit/cd42eceeb85cd9fbfda53961ccd8b132a43654e6))
+* the logs say why somebody cannot connect ([5afa2cf](https://gitlab.sw-servers.net/swenske/rustine/commit/5afa2cfe113d711d04599eb603df6807a09d0c4d))
+
+### Bug Fixes
+
+* the "Log in" button no longer stays greyed while one types ([b6b4abc](https://gitlab.sw-servers.net/swenske/rustine/commit/b6b4abc52cc12164c96238c992135c8ef0d7ff4b))
+* the camera stays in a tunnel's bore ([86449fd](https://gitlab.sw-servers.net/swenske/rustine/commit/86449fdee62c7d5729c24c0fe68d2c84004613d0))
+* the home page's pictures no longer jump as they change ([dc952ab](https://gitlab.sw-servers.net/swenske/rustine/commit/dc952ab50c864dee0a61955d8f5537a864158698))
+
 ## [0.86.1](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.86.0...v0.86.1) (2026-11-29)
 
 ### Bug Fixes
