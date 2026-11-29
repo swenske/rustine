@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.88.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.87.0...v0.88.0) (2026-11-29)
+
+### Features
+
+* a rider drinking raises the elbow and turns the head ([b7bcf75](https://gitlab.sw-servers.net/swenske/rustine/commit/b7bcf7554784f48ebaea62f57ae70df1e1bb1a43))
+* at night the other riders have their lights on ([9d0c4c2](https://gitlab.sw-servers.net/swenske/rustine/commit/9d0c4c2b9201e905ebdc0fc33f68b19eb9ed3cb0))
+* the file for Garmin Connect carries the ride's name ([1260641](https://gitlab.sw-servers.net/swenske/rustine/commit/1260641b9dceb5b0343eabfde32232ee641d328f))
+* the rider stands on the pedals when pushing hard ([1dd871b](https://gitlab.sw-servers.net/swenske/rustine/commit/1dd871b1432aae761ad72c9077aa3b932e3762a0))
+* the velodrome's banked turns are felt ([2a51ce3](https://gitlab.sw-servers.net/swenske/rustine/commit/2a51ce3ccf49d91178ff62b41f5fe7770cd7af4d))
+
+### Bug Fixes
+
+* a ride on the velodrome always says its laps in its name ([f5771be](https://gitlab.sw-servers.net/swenske/rustine/commit/f5771be1d96a2e838c44debdf476a89514a621af))
+* a session's next step takes two presses, and its strip says how to set ERG ([351a616](https://gitlab.sw-servers.net/swenske/rustine/commit/351a616a66890cff8d45f34d8ef6d39a6c84e22f))
+* inspecting a route goes at a steady pace and changes camera ([9b79f68](https://gitlab.sw-servers.net/swenske/rustine/commit/9b79f6824b296e4f90c50df34a03312f84bc9e93))
+
 ## [0.87.0](https://gitlab.sw-servers.net/swenske/rustine/compare/v0.86.1...v0.87.0) (2026-11-29)
 
 ### Features
