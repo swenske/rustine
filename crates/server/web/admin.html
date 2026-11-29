@@ -71,7 +71,29 @@
         <section class="pane" id="accounts">
           <h2>{{admin.accounts}}</h2>
           <p class="meta" id="strava-capacity" hidden></p>
+          <div class="filters" role="group" aria-label="{{admin.filters}}">
+            <input type="search" id="account-search" placeholder="{{admin.search}}" aria-label="{{admin.search}}" autocomplete="off" spellcheck="false">
+            <p class="chips" id="account-states" role="group" aria-label="{{admin.filter_state}}">
+              <button class="chip" type="button" data-state="" aria-pressed="true">{{admin.filter_all}}</button>
+              <button class="chip" type="button" data-state="active" aria-pressed="false">{{admin.filter_active}}</button>
+              <button class="chip" type="button" data-state="disabled" aria-pressed="false">{{admin.filter_disabled}}</button>
+              <button class="chip" type="button" data-state="banned" aria-pressed="false">{{admin.filter_banned}}</button>
+              <button class="chip" type="button" data-state="rejected" aria-pressed="false">{{admin.filter_rejected}}</button>
+              <button class="chip" type="button" data-state="unverified" aria-pressed="false">{{admin.filter_unverified}}</button>
+            </p>
+            <p class="chips" id="account-has" role="group" aria-label="{{admin.filter_has}}">
+              <button class="chip" type="button" data-has="strava" aria-pressed="false">Strava</button>
+              <button class="chip" type="button" data-has="mfa" aria-pressed="false">{{admin.filter_mfa}}</button>
+              <button class="chip" type="button" data-has="admin" aria-pressed="false">{{admin.filter_admin}}</button>
+            </p>
+          </div>
+          <p class="meta"><span id="account-count"></span> · <button class="link" id="fold-accounts" type="button"></button></p>
+          <p class="note" id="no-accounts" hidden>{{admin.no_accounts}}</p>
           <ul class="people rows" id="account-list"></ul>
+          <h3>{{admin.bans}}</h3>
+          <p class="meta">{{admin.bans_intro}}</p>
+          <p class="note" id="no-bans" hidden>{{admin.no_bans}}</p>
+          <ul class="people rows" id="ban-list"></ul>
         </section>
 
         <section class="pane" id="feedback">
@@ -183,6 +205,23 @@
       </div>
     </div>
     <noscript><p class="note">{{common.needs_javascript}}</p></noscript>
+    <dialog class="ask" id="ban-dialog" aria-labelledby="ban-title">
+      <form id="ban-form">
+        <h2 id="ban-title"></h2>
+        <p class="meta">{{admin.ban_intro}}</p>
+        <label>{{admin.ban_reason}}
+          <textarea name="reason" rows="3" maxlength="500" required></textarea>
+        </label>
+        <label><span id="ban-retype"></span>
+          <input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <p class="error" hidden></p>
+        <p class="actions">
+          <button class="button danger" type="submit" disabled>{{admin.ban_confirm}}</button>
+          <button class="button quiet" type="button" id="ban-cancel">{{admin.ban_cancel}}</button>
+        </p>
+      </form>
+    </dialog>
   </main>
 {{>footer}}
 </body>

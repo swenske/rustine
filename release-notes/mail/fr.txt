@@ -1,9 +1,4 @@
-🚴 Au vélodrome, les virages relevés se sentent : plus dur en montant, plus facile en descendant.
-🎯 En séance, passer à l'étape suivante demande deux appuis, pour ne plus en sauter une par erreur.
-🎯 En ERG, la bande de la séance rappelle que les vitesses rendent la séance plus dure ou plus facile.
-🚴 Quand le cycliste boit, il lève le coude et tourne la tête : on voit enfin son bidon.
-🚴 Quand tu forces vraiment, en montée ou au sprint, ton cycliste se met en danseuse.
-🌙 La nuit, les autres cyclistes aussi ont leurs lumières allumées.
-🚴 Au vélodrome, le nom de la sortie dit toujours ses tours, séances et échauffements compris.
-📊 Le fichier pour Garmin Connect porte maintenant le nom de la sortie.
-🗺️ L'inspection d'un parcours va à vitesse constante (1× à 5×) et permet de changer de caméra.
+🚴 Au vélodrome, un grand écran face aux tribunes montre tes tours, ton meilleur tour et ta course filmée en direct.
+🏆 Les tours du vélodrome ont leur classement, au dixième de seconde, que le grand écran affiche aussi.
+🏡 Des bandeaux Rustine, Janus et plextube bordent la piste du vélodrome.
+🛠️ Les administrateurs filtrent et replient les comptes, et peuvent bannir une adresse en donnant le motif.

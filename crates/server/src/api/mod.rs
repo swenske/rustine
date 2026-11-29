@@ -8,6 +8,8 @@ mod achievements_flows;
 mod activities;
 mod admin;
 #[cfg(test)]
+mod bans_flows;
+#[cfg(test)]
 mod boards_flows;
 mod connections;
 mod feedback;
@@ -289,6 +291,9 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users/{id}/disable", post(admin::disable))
         .route("/admin/users/{id}/enable", post(admin::enable))
         .route("/admin/users/{id}/strava", delete(admin::unlink_strava))
+        .route("/admin/users/{id}/ban", post(admin::ban))
+        .route("/admin/bans", get(admin::bans))
+        .route("/admin/bans/{id}", delete(admin::lift_ban))
         .route("/admin/strava", get(admin::strava_capacity))
         .fallback(not_found)
 }

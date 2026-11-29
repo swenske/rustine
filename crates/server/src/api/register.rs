@@ -112,8 +112,12 @@ pub async fn register(
                 "too many accounts are waiting for approval, try again later",
             ));
         }
-        if db::user_by_email(&conn, &address)?.is_some() {
-            None
+        // A banned address first: its account, if it is still there, is
+        // switched off for good.
+        if db::is_banned(&conn, &address)? {
+            Err(Unmade::Banned)
+        } else if db::user_by_email(&conn, &address)?.is_some() {
+            Err(Unmade::Taken)
         } else {
             let user = db::create_user(
                 &conn,
@@ -147,18 +151,22 @@ pub async fn register(
                 &address,
                 VERIFY_SECONDS,
             )?;
-            Some((user, token))
+            Ok((user, token))
         }
     };
     let texts = state.texts().speaking(lang);
     let mail = match &created {
-        Some((user, token)) => {
+        Ok((user, token)) => {
             tracing::info!(username = %user.username, %ip, "account asked for");
             texts.verify(&address, &user.display_name, token)
         }
-        None => {
+        Err(Unmade::Taken) => {
             tracing::info!(%ip, "account asked for with an address that has one");
             texts.already_registered(&address)
+        }
+        Err(Unmade::Banned) => {
+            tracing::info!(%ip, "account asked for with a banned address");
+            texts.banned_address(&address)
         }
     };
     state.mailer().send(mail, db::now());
@@ -168,6 +176,14 @@ pub async fn register(
             state: AccountState::Unverified,
         }),
     ))
+}
+
+/// Why no account was made for an address: what its owner is told.
+enum Unmade {
+    /// It has one.
+    Taken,
+    /// An administrator banned it.
+    Banned,
 }
 
 /// The link of a verification mail was opened, and its button pressed.
@@ -202,8 +218,9 @@ pub async fn verify(
         } else {
             // A new address for an existing account, unless someone else
             // took it meanwhile.
-            let taken =
-                db::user_by_email(&conn, &address)?.is_some_and(|other| other.id != user.id);
+            let taken = db::user_by_email(&conn, &address)?
+                .is_some_and(|other| other.id != user.id)
+                || db::is_banned(&conn, &address)?;
             if taken {
                 return Err(ApiError::invalid_token());
             }
@@ -249,8 +266,11 @@ pub async fn resend(
         let current = user.email.clone().unwrap_or_default();
         let address = corrected.unwrap_or_else(|| current.clone());
         let taken = db::user_by_email(&conn, &address)?.is_some_and(|other| other.id != user.id);
-        if taken {
-            // Someone else's address: they are told, the account keeps its own.
+        if db::is_banned(&conn, &address)? {
+            // A banned address: its owner is told, the account keeps its own.
+            texts.banned_address(&address)
+        } else if taken {
+            // Someone else's address: the same.
             texts.already_registered(&address)
         } else {
             if address != current {

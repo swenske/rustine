@@ -388,6 +388,26 @@ log_out = "log out"
 requests = "Requests waiting"
 no_requests = "No request waiting."
 accounts = "Accounts"
+filters = "Choose the accounts shown"
+search = "Search a name or an address"
+filter_state = "Where the account stands"
+filter_all = "All"
+filter_active = "Active"
+filter_disabled = "Disabled"
+filter_banned = "Banned"
+filter_rejected = "Refused"
+filter_unverified = "Address to verify"
+filter_has = "What the account has"
+filter_mfa = "Two-step verification"
+filter_admin = "Administrators"
+no_accounts = "No account matches."
+bans = "Banned addresses"
+bans_intro = "A banned address serves no account on this server any more: neither to ask for one, nor as an account's new address. The ban stays after the account is deleted, until it is lifted."
+no_bans = "No banned address."
+ban_intro = "The account is disabled, its sessions closed, and its address will no longer serve an account on this server. Its owner is mailed the reason."
+ban_reason = "Reason (sent to the account's owner)"
+ban_confirm = "Ban"
+ban_cancel = "Cancel"
 directory = "Directory"
 routes = "Shared routes"
 routes_intro = "The routes offered to every member: their game downloads them and keeps them up to date. A file named like a route already there replaces it."
@@ -493,7 +513,7 @@ account_password = "Your password no longer reaches the server: the game, or the
 account_message = "The word you wrote for the administrator when asking for your account, if any."
 account_look = "Your rider's colours, the country and region you give, the link to your Strava page and your profile picture if you give them (the game makes it a square picture, without what the photo says of itself, such as where it was taken), which the other members see on your card, and the language the server writes to you in. An administrator may take a picture away."
 account_fitness = "If you give them, the year you were born, your sex, your FTP and your maximum heart rate, with their history (when and how you gave them). From each of your rides the server also works out its best efforts: its best power over a few durations, from 5 seconds to an hour, and the highest heart rate held. It uses them to offer you your FTP and your maximum heart rate, and keeps those you declined so as not to offer them again at once. If you follow a training plan: which, since when, your days, the hour of its reminder by mail if you want one, your time zone (to send it at your hour), and what you did of it; and the plans you finished. All of this is shown to you alone."
-account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled or enabled again, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
+account_journal = "Your account's security journal: what important happened to it (password changed or reset, reset link made by whoever runs the server, address changed, many wrong passwords tried, account disabled, enabled again or banned, picture taken away, Strava linked or unlinked), when, who did it (the administrator's name when it was one) and from which IP address. You see it on My account; each event is erased after a year. Some are also mailed to you, at once."
 account_mfa = "If you turn on two-step verification: the secret of your authenticator app, encrypted with a key only the server holds (out of the database and its copies); the security keys and passkeys you add (their public key, nothing secret, their name, when they were used); a fingerprint of your recovery codes, and when each was used; the trusted computers and browsers, with their name (the system and the browser, or the name the game gives them), when they were added and used, and a fingerprint of their token, erased after 30 days (browser) or 90 days (game) or when you take them back."
 account_vault = "Your encrypted data: your weight, encrypted by the game with a key drawn at random on your computer, which the server keeps wrapped twice, by a key drawn from your password and by your recovery key, without being able to open it nor read what it encrypts. The server can, however, estimate your weight from the power, speed and grade of your rides, which it reads. The weight older versions of the game sent with their settings is erased."
 connections = "Your connections"
@@ -522,6 +542,7 @@ telemetry_who = "Only the administrators see them. The server keeps the last sta
 how_long = "How long"
 how_long_unverified = "A request for an account whose address is never confirmed is erased after 7 days."
 how_long_account = "Your account is kept for as long as you do not delete it."
+how_long_banned = "If an administrator bans your account, your e-mail address is kept with the reason, the account's name, the administrator's and the date, for as long as the ban is not lifted, even once the account is deleted: it can no longer serve an account on this server."
 how_long_backups = "The daily backup copies of the database are kept 14 days: a deleted account or ride, or a ride encrypted since, is gone from them within that time. The copy made before each update of the server that changes the database is kept 30 days."
 erase = "Erasing"
 erase_text = '''On <a href="{base}/compte">My account</a>, “Delete my account” erases your account, its connections, its rides and what you reported at once. You can also change your address and your password there.'''
@@ -581,6 +602,8 @@ already_decided = "This proposal was already dealt with: reload the page."
 update_required = "This needs a newer version of the game."
 wrong_code = "That code is not the right one, or it was already used."
 mfa_required = "This server requires two-step verification: turn it on first on My account."
+invalid_ban = "Type the account's user name exactly, and give a reason."
+address_banned = "This account's address is banned: lift the ban first."
 
 [js.directory]
 listing_bad = "That is not the line rustine-server identity prints."
@@ -659,6 +682,7 @@ recovery_key_renewed = "New recovery key"
 vault_deleted = "Encrypted data erased"
 api_key_created = "API key made"
 api_key_revoked = "API key taken back"
+banned = "Account banned by an administrator"
 
 [js.account.by]
 owner = "by you"
@@ -878,8 +902,21 @@ confirm_revoke_strava = "Revoke {name}'s link with Strava? Their rides will no l
 seen = "last signed in on {date}"
 never_seen = "not signed in since the server notes it"
 game = "game {version}"
-feedback_fold = "Fold all"
-feedback_unfold = "Unfold all"
+fold_all = "Fold all"
+unfold_all = "Unfold all"
+tag_unverified = "Address to verify"
+tag_rejected = "Refused"
+tag_disabled = "Disabled"
+tag_banned = "Banned"
+tag_gone = "account deleted"
+ban = "Ban"
+lift_ban = "Lift the ban"
+confirm_lift_ban = "Lift the ban of {email}? The address may serve an account again; a disabled account stays so until you enable it."
+ban_title = "Ban {name}"
+ban_retype = "To confirm, type their user name: {username}"
+banned_on = "banned on {date} by {name}, reason:"
+accounts_all = { one = "{n} account", other = "{n} accounts" }
+accounts_shown = { one = "{n} account shown of {count}", other = "{n} accounts shown of {count}" }
 home_choose = "Choose a picture first."
 home_unreadable = "This picture does not read: try a PNG, a JPEG or a WebP."
 home_small = "A picture of {width} × {height} pixels: it will be enlarged to fill the frame, and look blurred. The game's photo mode, “website” size, makes the right one."
@@ -936,13 +973,6 @@ spring = "spring"
 summer = "summer"
 autumn = "autumn"
 winter = "winter"
-
-[js.admin.state]
-unverified = "address to confirm"
-pending = "waiting"
-active = "active"
-rejected = "declined"
-disabled = "disabled"
 
 [js.admin.listing]
 pending = "proposed"
@@ -1103,6 +1133,24 @@ body = """
 Hello {name},
 
 Your request for an account on “{instance}” was not accepted by its administrators."""
+
+[mail.banned]
+subject = "{instance}: your account is closed"
+body = """
+Hello {name},
+
+The administrators of “{instance}” closed your account, and this address can no longer serve an account on this server. Their reason:
+
+{reason}"""
+
+[mail.banned_address]
+subject = "{instance}: this address cannot be used"
+body = """
+Hello,
+
+Someone, maybe you, just asked for an account on “{instance}” with this address, or gave it to an account. Its administrators banned it: no account can have it on this server, and nothing was changed.
+
+If it was not you, there is nothing to do."""
 
 [mail.reset]
 subject = "{instance}: choose a new password"

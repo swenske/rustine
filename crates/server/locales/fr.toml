@@ -394,6 +394,26 @@ log_out = "se déconnecter"
 requests = "Demandes en attente"
 no_requests = "Aucune demande en attente."
 accounts = "Comptes"
+filters = "Choisir les comptes montrés"
+search = "Chercher un nom ou une adresse"
+filter_state = "Où en est le compte"
+filter_all = "Tous"
+filter_active = "Actifs"
+filter_disabled = "Désactivés"
+filter_banned = "Bannis"
+filter_rejected = "Refusés"
+filter_unverified = "Adresse à vérifier"
+filter_has = "Ce que le compte a"
+filter_mfa = "Double authentification"
+filter_admin = "Administrateurs"
+no_accounts = "Aucun compte ne correspond."
+bans = "Adresses bannies"
+bans_intro = "Une adresse bannie ne sert plus à aucun compte sur ce serveur : ni pour en demander un, ni comme nouvelle adresse d'un compte. Le bannissement reste après la suppression du compte, jusqu'à ce qu'il soit levé."
+no_bans = "Aucune adresse bannie."
+ban_intro = "Le compte est désactivé, ses connexions fermées, et son adresse ne pourra plus servir à un compte sur ce serveur. Son propriétaire reçoit le motif par mail."
+ban_reason = "Motif (envoyé au propriétaire du compte)"
+ban_confirm = "Bannir"
+ban_cancel = "Annuler"
 directory = "Annuaire"
 routes = "Parcours partagés"
 routes_intro = "Les parcours proposés à tous les membres : leur jeu les télécharge et les tient à jour. Un fichier du même nom qu'un parcours déjà là le remplace."
@@ -499,7 +519,7 @@ account_password = "Ton mot de passe ne parvient plus au serveur : le jeu, ou le
 account_message = "Le mot que tu as écrit pour l'administrateur en demandant ton compte, s'il y en a un."
 account_look = "Les couleurs de ton coureur, le pays et la région que tu indiques, le lien vers ta page Strava et ta photo de profil si tu en donnes (le jeu en fait une image carrée, sans ce que la photo dit d'elle-même, comme l'endroit où elle a été prise), que les autres membres voient sur ta fiche, et la langue dans laquelle le serveur t'écrit. Un administrateur peut retirer une photo."
 account_fitness = "Si tu les indiques, ton année de naissance, ton sexe, ta FTP et ta fréquence cardiaque maximale, avec leur historique (quand et comment tu les as donnés). Le serveur tire aussi de chacune de tes sorties ses meilleurs efforts : sa meilleure puissance sur quelques durées, de 5 secondes à une heure, et la plus haute fréquence cardiaque tenue. Il s'en sert pour te proposer ta FTP et ta fréquence cardiaque maximale, et garde celles que tu as refusées pour ne pas te les reproposer aussitôt. Si tu suis un programme d'entraînement : lequel, depuis quand, tes jours, l'heure de son rappel par mail si tu en veux un, ton décalage horaire (pour te l'envoyer à ton heure), et ce que tu en as fait ; et les programmes que tu as finis. Tout cela n'est montré qu'à toi."
-account_journal = "Le journal de sécurité de ton compte : ce qui lui est arrivé d'important (mot de passe changé ou réinitialisé, lien de réinitialisation créé par l'exploitant du serveur, adresse changée, beaucoup de mots de passe faux essayés, compte désactivé ou réactivé, photo retirée, Strava relié ou délié), quand, qui l'a fait (le nom de l'administrateur quand c'en est un) et depuis quelle adresse IP. Tu le vois sur Mon compte ; chaque événement est effacé au bout d'un an. Certains te sont aussi écrits par mail, aussitôt."
+account_journal = "Le journal de sécurité de ton compte : ce qui lui est arrivé d'important (mot de passe changé ou réinitialisé, lien de réinitialisation créé par l'exploitant du serveur, adresse changée, beaucoup de mots de passe faux essayés, compte désactivé, réactivé ou banni, photo retirée, Strava relié ou délié), quand, qui l'a fait (le nom de l'administrateur quand c'en est un) et depuis quelle adresse IP. Tu le vois sur Mon compte ; chaque événement est effacé au bout d'un an. Certains te sont aussi écrits par mail, aussitôt."
 account_mfa = "Si tu actives la vérification en deux étapes : le secret de ton application d'authentification, chiffré avec une clé que seul le serveur détient (hors de la base et de ses copies) ; les clés de sécurité et passkeys que tu ajoutes (leur clé publique, rien de secret, leur nom, quand elles ont servi) ; une empreinte de tes codes de récupération, et quand chacun a servi ; les ordinateurs et navigateurs de confiance, avec leur nom (le système et le navigateur, ou le nom que leur donne le jeu), quand ils ont été ajoutés et utilisés, et une empreinte de leur jeton, effacés au bout de 30 jours (navigateur) ou 90 jours (jeu) ou quand tu les retires."
 account_vault = "Tes données chiffrées : ton poids, chiffré par le jeu avec une clé tirée au hasard sur ton ordinateur, que le serveur garde deux fois enveloppée, par une clé tirée de ton mot de passe et par ta clé de récupération, sans pouvoir l'ouvrir ni lire ce qu'elle chiffre. Le serveur peut toutefois estimer ton poids d'après la puissance, la vitesse et la pente de tes sorties, qu'il lit. Le poids que d'anciennes versions du jeu envoyaient avec leurs réglages est effacé."
 connections = "Tes connexions"
@@ -528,6 +548,7 @@ telemetry_who = "Seuls les administrateurs les voient. Le serveur garde le derni
 how_long = "Combien de temps"
 how_long_unverified = "Une demande de compte dont l'adresse n'est jamais confirmée s'efface au bout de 7 jours."
 how_long_account = "Ton compte est gardé tant que tu ne le supprimes pas."
+how_long_banned = "Si un administrateur bannit ton compte, ton adresse e-mail est gardée avec le motif, le nom du compte, celui de l'administrateur et la date, tant que le bannissement n'est pas levé, même une fois le compte supprimé : elle ne peut plus servir à un compte sur ce serveur."
 how_long_backups = "Les copies de sauvegarde quotidiennes de la base sont gardées 14 jours : un compte ou une sortie supprimés, ou une sortie chiffrée depuis, y disparaissent dans ce délai. La copie faite avant chaque mise à jour du serveur qui change la base est gardée 30 jours."
 erase = "Effacer"
 erase_text = '''Sur <a href="{base}/compte">Mon compte</a>, « Supprimer mon compte » efface ton compte, ses connexions, ses sorties et ce que tu as signalé tout de suite. Tu peux aussi y changer ton adresse et ton mot de passe.'''
@@ -587,6 +608,8 @@ already_decided = "Cette proposition a déjà été traitée : recharge la page.
 update_required = "Il faut une version plus récente du jeu pour cela."
 wrong_code = "Ce code n'est pas le bon, ou il a déjà servi."
 mfa_required = "Ce serveur exige la vérification en deux étapes : active-la d'abord sur Mon compte."
+invalid_ban = "Recopie exactement le nom d'utilisateur du compte, et donne un motif."
+address_banned = "L'adresse de ce compte est bannie : lève d'abord le bannissement."
 
 [js.directory]
 listing_bad = "Ce n'est pas la ligne que rustine-server identity affiche."
@@ -665,6 +688,7 @@ recovery_key_renewed = "Nouvelle clé de récupération"
 vault_deleted = "Données chiffrées effacées"
 api_key_created = "Clé d'API créée"
 api_key_revoked = "Clé d'API retirée"
+banned = "Compte banni par un administrateur"
 
 [js.account.by]
 owner = "par toi"
@@ -884,8 +908,21 @@ confirm_revoke_strava = "Révoquer le lien de {name} avec Strava ? Ses sorties n
 seen = "dernière connexion le {date}"
 never_seen = "jamais connecté depuis que le serveur le note"
 game = "jeu {version}"
-feedback_fold = "Tout replier"
-feedback_unfold = "Tout déplier"
+fold_all = "Tout replier"
+unfold_all = "Tout déplier"
+tag_unverified = "Adresse à vérifier"
+tag_rejected = "Refusé"
+tag_disabled = "Désactivé"
+tag_banned = "Banni"
+tag_gone = "compte supprimé"
+ban = "Bannir"
+lift_ban = "Lever le bannissement"
+confirm_lift_ban = "Lever le bannissement de {email} ? L'adresse pourra de nouveau servir à un compte ; un compte désactivé le reste jusqu'à ce que tu le réactives."
+ban_title = "Bannir {name}"
+ban_retype = "Pour confirmer, recopie son nom d'utilisateur : {username}"
+banned_on = "banni le {date} par {name}, motif :"
+accounts_all = { one = "{n} compte", other = "{n} comptes" }
+accounts_shown = { one = "{n} compte montré sur {count}", other = "{n} comptes montrés sur {count}" }
 home_choose = "Choisis d'abord une image."
 home_unreadable = "Cette image ne se lit pas : essaie un PNG, un JPEG ou un WebP."
 home_small = "Image de {width} × {height} pixels : elle sera agrandie pour remplir le cadre, et paraîtra floue. Le mode photo du jeu, taille « site web », donne la bonne."
@@ -942,13 +979,6 @@ spring = "printemps"
 summer = "été"
 autumn = "automne"
 winter = "hiver"
-
-[js.admin.state]
-unverified = "adresse à confirmer"
-pending = "en attente"
-active = "actif"
-rejected = "refusé"
-disabled = "désactivé"
 
 [js.admin.listing]
 pending = "proposé"
@@ -1109,6 +1139,24 @@ body = """
 Bonjour {name},
 
 Ta demande de compte sur « {instance} » n'a pas été retenue par ses administrateurs."""
+
+[mail.banned]
+subject = "{instance} : ton compte est fermé"
+body = """
+Bonjour {name},
+
+Les administrateurs de « {instance} » ont fermé ton compte, et cette adresse ne peut plus servir à un compte sur ce serveur. Leur motif :
+
+{reason}"""
+
+[mail.banned_address]
+subject = "{instance} : cette adresse ne peut pas servir"
+body = """
+Bonjour,
+
+Quelqu'un, peut-être toi, vient de demander un compte sur « {instance} » avec cette adresse, ou de la donner à un compte. Ses administrateurs l'ont bannie : aucun compte ne peut l'avoir sur ce serveur, et rien n'a été changé.
+
+Si ce n'était pas toi, tu n'as rien à faire."""
 
 [mail.reset]
 subject = "{instance} : choisir un nouveau mot de passe"

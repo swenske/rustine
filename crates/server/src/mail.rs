@@ -561,6 +561,22 @@ impl Texts<'_> {
         self.mail(to, "rejected", &[value("name", &name)])
     }
 
+    /// To the owner of an account whose address an administrator banned:
+    /// the reason they gave.
+    pub fn banned(&self, to: &str, name: &str, reason: &str) -> Mail {
+        self.mail(
+            to,
+            "banned",
+            &[value("name", &name), value("reason", &reason)],
+        )
+    }
+
+    /// To the owner of a banned address someone asked an account with, or
+    /// gave an account: it serves no account here.
+    pub fn banned_address(&self, to: &str) -> Mail {
+        self.mail(to, "banned_address", &[])
+    }
+
     pub fn reset(&self, to: &str, name: &str, token: &str) -> Mail {
         let link = format!("{}#token={token}", self.page("/reset"));
         self.mail(to, "reset", &[value("name", &name), value("link", &link)])
@@ -1069,6 +1085,8 @@ mod tests {
                 texts.waiting(to, "lea", to, None),
                 texts.approved(to, "Léa", "lea"),
                 texts.rejected(to, "Léa"),
+                texts.banned(to, "Léa", "Des insultes dans les retours."),
+                texts.banned_address(to),
                 texts.reset(to, "Léa", "T"),
                 texts.new_address(to, "Léa", "T"),
                 texts.instance_proposed(to, "copains", "https://velo.example.net", "lea"),

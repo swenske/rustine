@@ -98,7 +98,27 @@ linked with Strava "Strava" (`AdminUser::strava`), whose link an
 administrator takes back ("Revoke Strava",
 `DELETE /admin/users/{id}/strava`: its tokens given back to Strava,
 noted in its journal), and above them how many are linked of how many
-the application takes (`GET /admin/strava`, `StravaCapacity`).
+the application takes (`GET /admin/strava`, `StravaCapacity`). The
+accounts (but those asked for, which wait above them) are labelled
+where they cannot log in ("Disabled", "Refused", "Address to verify" in
+grey, "Banned" in red), each folded down to its line (its picture, its
+names, its labels, its address) until unfolded, what an administrator
+folded or unfolded kept while the list is drawn again (`admin.js`'
+`foldable`, as the reports), chosen by state (one at a time), by what
+they have (Strava, a second factor, an administrator's: all those
+pressed) and by a word of their names or address. An administrator
+bans an account's address (`POST /admin/users/{id}/ban`, `BanRequest`:
+its user name typed again, which a dialog asks before its button bans,
+and a reason): the account is switched off whatever it was, its
+sessions and the links mailed to it end, its owner is mailed the reason
+(`mail.banned`) and its journal says it (`EventKind::Banned`); the
+address goes into `bans` (with the account's name then, the reason, who
+and when), where it stays when the account is deleted, until an
+administrator lifts it (`GET /admin/bans`, `DELETE /admin/bans/{id}`,
+the pane's list of banned addresses). Meanwhile no account is made with
+it and none takes it, answered as for an address that has an account,
+the owner told by `mail.banned_address`; the account is switched on
+again only once its ban is lifted (`ErrorCode::AddressBanned`).
 
 `home.rs` is the home page's pictures (`rustine_net::home`): the game's
 own two until an administrator gives others on the admin page, which

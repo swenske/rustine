@@ -1,9 +1,4 @@
-🚴 Im Velodrom spürt man die Steilkurven: bergauf härter, bergab leichter.
-🎯 In einer Einheit braucht der nächste Abschnitt zwei Drücke, damit keiner aus Versehen übersprungen wird.
-🎯 Im ERG erinnert die Leiste der Einheit daran, dass die Gänge sie härter oder leichter machen.
-🚴 Beim Trinken hebt der Fahrer den Ellbogen und dreht den Kopf: endlich sieht man die Flasche.
-🚴 Wenn du richtig drückst, bergauf oder im Sprint, geht dein Fahrer in den Wiegetritt.
-🌙 Nachts haben auch die anderen Radfahrer ihr Licht an.
-🚴 Im Velodrom nennt der Name der Fahrt immer ihre Runden, Einheiten und Aufwärmen eingeschlossen.
-📊 Die Datei für Garmin Connect trägt jetzt den Namen der Fahrt.
-🗺️ Die Streckenprüfung fährt gleichmäßig (1× bis 5×) und lässt die Kamera wechseln.
+🚴 Auf der Radrennbahn zeigt eine große Anzeigetafel gegenüber der Tribüne deine Runden, deine beste Runde und deine Fahrt live.
+🏆 Die Runden der Radrennbahn haben ihre Rangliste, auf die Zehntelsekunde, die auch die Anzeigetafel zeigt.
+🏡 Banner von Rustine, Janus und plextube säumen die Bahn.
+🛠️ Administratoren filtern und falten die Konten und können eine Adresse mit Begründung sperren.

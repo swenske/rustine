@@ -22,6 +22,9 @@
 //! | POST   | `/admin/users/{id}/{approve,reject,disable,enable}` | – | [`AdminUser`] |
 //! | DELETE | `/admin/users/{id}`  | –                    | 204                    |
 //! | DELETE | `/admin/users/{id}/strava` | –              | 204                    |
+//! | POST   | `/admin/users/{id}/ban` | [`BanRequest`]    | [`AdminUser`]          |
+//! | GET    | `/admin/bans`        | –                    | `[`[`Ban`]`]`          |
+//! | DELETE | `/admin/bans/{id}`   | –                    | 204                    |
 //! | GET    | `/admin/strava`      | –                    | [`StravaCapacity`]     |
 //!
 //! A player's rides are in [`crate::activity`] (`/activities…`), what
@@ -363,6 +366,39 @@ pub struct AdminUser {
     /// Whether it is linked with Strava.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strava: bool,
+    /// Its address banned by an administrator, and why: the account is
+    /// switched off until the ban is lifted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban: Option<Ban>,
+}
+
+/// An address an administrator banned: no account has it again on this
+/// server (none is made with it, none takes it) until the ban is lifted.
+/// It outlives the account it was the address of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ban {
+    pub id: i64,
+    pub email: String,
+    /// The account's user name when it was banned.
+    pub username: String,
+    /// What the administrator gave as the reason.
+    pub reason: String,
+    /// The administrator who banned it.
+    pub by: String,
+    /// Unix time.
+    pub at: i64,
+    /// The account, while it is still there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<i64>,
+}
+
+/// An administrator bans an account's address: its user name typed again,
+/// as a check that it is the one meant, and the reason
+/// ([`crate::rules::MESSAGE_MAX_CHARS`] at most).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BanRequest {
+    pub username: String,
+    pub reason: String,
 }
 
 /// How many accounts are linked with this server's application at
@@ -670,6 +706,11 @@ pub enum ErrorCode {
     /// size it shows them at, for one of its places, no more than it
     /// holds (`crate::home`).
     InvalidPicture,
+    /// Not a ban an administrator can make: the account's user name not
+    /// typed as it is, or no reason given ([`BanRequest`]).
+    InvalidBan,
+    /// The account's address is banned: the ban is to be lifted first.
+    AddressBanned,
     /// A code this build does not know: the server is newer.
     #[serde(other)]
     Unknown,

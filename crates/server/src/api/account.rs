@@ -303,7 +303,9 @@ pub async fn change_email(
         let conn = state.db();
         let taken =
             db::user_by_email(&conn, &address)?.is_some_and(|other| other.id != auth.user.id);
-        if taken {
+        if db::is_banned(&conn, &address)? {
+            texts.banned_address(&address)
+        } else if taken {
             texts.already_registered(&address)
         } else {
             let token = auth::new_token()?;

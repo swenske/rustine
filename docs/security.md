@@ -32,7 +32,11 @@ the server they chose, beyond telling them what happens to their account.
   the link's fragment, which browsers never send to a server, and are
   used by a POST, once, for a short while.
 - A stranger never learns whether an address has an account: the same
-  answer either way, and a mail to the address's owner.
+  answer either way, and a mail to the address's owner. Nor whether it
+  is banned: an administrator may ban an account's address (its user
+  name typed again, and a reason, which is mailed to its owner), and
+  asking for an account with it, or giving it to an account, answers
+  as ever, with a mail to the address that it serves no account here.
 
 ## API keys
 
@@ -280,6 +284,7 @@ a year. It notes:
 | e-mail address replaced | the owner | yes, to the address it replaces |
 | twenty wrong passwords in an hour | the server | yes, once a day at most |
 | account disabled, enabled again, picture taken away | an administrator, named | no |
+| address banned, account disabled | an administrator, named | yes, with the reason they gave |
 | Strava linked or unlinked | the owner | no |
 | two-step verification on, off; new recovery codes | the owner | yes |
 | a recovery code used | the owner | yes |

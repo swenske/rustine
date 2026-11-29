@@ -81,6 +81,9 @@ pub enum EventKind {
     ApiKeyCreated,
     /// One was taken back.
     ApiKeyRevoked,
+    /// An administrator banned the account's address, and switched the
+    /// account off.
+    Banned,
     /// Something a newer server knows of.
     #[serde(other)]
     Unknown,
@@ -88,7 +91,7 @@ pub enum EventKind {
 
 impl EventKind {
     /// Every kind this version knows, `Unknown` aside.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::PasswordChanged,
         Self::PasswordReset,
         Self::ResetLinkMade,
@@ -119,6 +122,7 @@ impl EventKind {
         Self::VaultDeleted,
         Self::ApiKeyCreated,
         Self::ApiKeyRevoked,
+        Self::Banned,
     ];
 
     /// Its name, as stored and sent.
@@ -154,6 +158,7 @@ impl EventKind {
             Self::VaultDeleted => "vault_deleted",
             Self::ApiKeyCreated => "api_key_created",
             Self::ApiKeyRevoked => "api_key_revoked",
+            Self::Banned => "banned",
             Self::Unknown => "unknown",
         }
     }

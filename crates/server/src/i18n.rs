@@ -343,7 +343,6 @@ mod tests {
         // by their start.
         let by_start = [
             "js.refusal.",
-            "js.admin.state.",
             "js.admin.listing.",
             "js.admin.report.",
             "js.admin.status.",

@@ -547,39 +547,41 @@ form.pane,
   opacity: 0.6;
 }
 
-/* A report folds down to its first line (admin.js): who, what, where it
-   stands, when, and, folded, its first words as far as the line goes. */
-.people.rows li > details.report {
+/* A report or an account folds down to its first line (admin.js,
+   `foldable`): a report's who, what, where it stands, when, and, folded,
+   its first words as far as the line goes; an account's picture, names,
+   labels and, folded, its address. */
+.people.rows li > details.fold {
   flex: 1 1 100%;
   min-width: 0;
   margin: 0;
 }
 
-.people details.report > summary {
+.people details.fold > summary {
   overflow: hidden;
   color: var(--ink);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.people details.report[open] > summary {
+.people details.fold[open] > summary {
   margin-bottom: 4px;
   white-space: normal;
 }
 
-.people details.report > summary .excerpt {
+.people details.fold > summary .excerpt {
   margin-left: 10px;
   color: var(--muted);
   font-size: 14px;
 }
 
 /* Unfolded, its lines say both again, whole. */
-.people details.report[open] > summary .excerpt,
-.people details.report[open] > summary .meta {
+.people details.fold[open] > summary .excerpt,
+.people details.fold[open] > summary .meta {
   display: none;
 }
 
-.people details.report .actions {
+.people details.fold .actions {
   justify-content: flex-start;
   margin-top: 8px;
 }
@@ -608,6 +610,92 @@ form.pane,
 .tag.strava {
   background: rgb(252 76 2 / 14%);
   color: #c63c00;
+}
+
+/* An account that cannot log in: in grey, and banned in red. */
+.tag.off {
+  background: rgb(141 134 122 / 18%);
+  color: #5f5a52;
+}
+
+.tag.banned {
+  background: rgb(192 57 43 / 14%);
+  color: #a5281b;
+}
+
+/* What chooses the accounts shown (admin.js): what is searched for, then
+   a row of labels to press, one state of the first row, as many of the
+   second as wanted. */
+.filters {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.filters input[type="search"] {
+  max-width: 340px;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 15px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.chip {
+  padding: 2px 11px;
+  background: #fffdf8;
+  border: 1px solid #e3d9c6;
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.chip:hover {
+  border-color: var(--ink);
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* A question asked over the page darkened: banning an address. */
+dialog.ask {
+  width: min(520px, 94vw);
+  padding: 22px 26px;
+  background: var(--paper);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 35%);
+  color: var(--ink);
+}
+
+dialog.ask::backdrop {
+  background: rgb(20 22 34 / 60%);
+}
+
+dialog.ask h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+
+dialog.ask .actions {
+  margin: 14px 0 0;
+}
+
+.button.danger {
+  background: #c0392b;
+}
+
+.button.danger:hover,
+.button.danger:focus-visible {
+  background: var(--ink);
 }
 
 .people details {

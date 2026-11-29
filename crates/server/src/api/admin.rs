@@ -1,10 +1,11 @@
 //! What administrators do: approve or refuse the accounts asked for,
-//! switch accounts off and on, remove them.
+//! switch accounts off and on, ban their addresses, remove them.
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use rustine_net::api::{AccountState, AdminUser, ErrorCode, StravaCapacity};
+use rustine_net::api::{AccountState, AdminUser, Ban, BanRequest, ErrorCode, StravaCapacity};
+use rustine_net::rules;
 use rustine_net::security::EventKind;
 use serde::Deserialize;
 
@@ -124,6 +125,14 @@ pub async fn enable(
     Admin(admin): Admin,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<AdminUser>> {
+    // A banned address has no account that logs in.
+    if db::admin_user(&state.db(), id)?.is_some_and(|user| user.ban.is_some()) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            ErrorCode::AddressBanned,
+            "the account's address is banned: lift the ban first",
+        ));
+    }
     let user = change(
         &state,
         id,
@@ -132,6 +141,85 @@ pub async fn enable(
     )?;
     journal(&state, id, EventKind::Enabled, &admin)?;
     Ok(Json(user))
+}
+
+/// Bans an account's address, for an administrator who typed its user name
+/// again and said why: the account is switched off whatever it was (its
+/// sessions and its links end), its address is made no account with nor
+/// taken again until the ban is lifted, and its owner is told why.
+pub async fn ban(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+    Json(req): Json<BanRequest>,
+) -> ApiResult<Json<AdminUser>> {
+    not_self_nor_last_admin(&state, admin.id, id)?;
+    let reason = super::written(&req.reason, rules::MESSAGE_MAX_CHARS);
+    let (user, ban, lang) = {
+        let conn = state.db();
+        let user = db::admin_user(&conn, id)?.ok_or_else(ApiError::not_found)?;
+        let Some(reason) =
+            reason.filter(|_| req.username.trim().eq_ignore_ascii_case(&user.username))
+        else {
+            return Err(ApiError::bad_request(
+                ErrorCode::InvalidBan,
+                "a ban needs the account's user name typed again and a reason",
+            ));
+        };
+        let Some(address) = user.email.clone() else {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                ErrorCode::WrongState,
+                "an account without an address cannot be banned",
+            ));
+        };
+        let ban = db::ban(
+            &conn,
+            id,
+            &user.username,
+            &address,
+            &reason,
+            &admin.username,
+        )?
+        .ok_or_else(wrong_state)?;
+        if user.state != AccountState::Disabled {
+            db::set_state(&conn, id, AccountState::Disabled)?;
+        }
+        db::delete_sessions(&conn, id, None)?;
+        db::delete_tokens(&conn, id)?;
+        (user, ban, db::lang_of(&conn, id)?)
+    };
+    state.room().remove_user(id);
+    journal(&state, id, EventKind::Banned, &admin)?;
+    tracing::info!(username = %user.username, by = %admin.username, "account banned");
+    let mail = state
+        .texts()
+        .speaking(lang)
+        .banned(&ban.email, &user.display_name, &ban.reason);
+    state.mailer().send(mail, db::now());
+    Ok(Json(AdminUser {
+        state: AccountState::Disabled,
+        ban: Some(ban),
+        ..user
+    }))
+}
+
+/// The addresses banned, the latest first.
+pub async fn bans(State(state): State<AppState>, Admin(_): Admin) -> ApiResult<Json<Vec<Ban>>> {
+    Ok(Json(db::bans(&state.db())?))
+}
+
+/// Lifts a ban: the address may have an account again. Its account, if it
+/// is still there, stays switched off until an administrator switches it
+/// on.
+pub async fn lift_ban(
+    State(state): State<AppState>,
+    Admin(admin): Admin,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let ban = db::lift_ban(&state.db(), id)?.ok_or_else(ApiError::not_found)?;
+    tracing::info!(username = %ban.username, by = %admin.username, "ban lifted");
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Takes a member's picture away, for an administrator.

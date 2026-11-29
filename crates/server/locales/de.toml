@@ -388,6 +388,26 @@ log_out = "abmelden"
 requests = "Wartende Anfragen"
 no_requests = "Keine wartende Anfrage."
 accounts = "Konten"
+filters = "Die gezeigten Konten wählen"
+search = "Einen Namen oder eine Adresse suchen"
+filter_state = "Wo das Konto steht"
+filter_all = "Alle"
+filter_active = "Aktiv"
+filter_disabled = "Deaktiviert"
+filter_banned = "Gesperrt"
+filter_rejected = "Abgelehnt"
+filter_unverified = "Adresse zu bestätigen"
+filter_has = "Was das Konto hat"
+filter_mfa = "Zwei-Schritt-Verifizierung"
+filter_admin = "Administratoren"
+no_accounts = "Kein Konto passt."
+bans = "Gesperrte Adressen"
+bans_intro = "Eine gesperrte Adresse dient auf diesem Server keinem Konto mehr: weder, um eines anzufragen, noch als neue Adresse eines Kontos. Die Sperre bleibt nach dem Löschen des Kontos bestehen, bis sie aufgehoben wird."
+no_bans = "Keine gesperrte Adresse."
+ban_intro = "Das Konto wird deaktiviert, seine Sitzungen beendet, und seine Adresse kann auf diesem Server keinem Konto mehr dienen. Sein Inhaber bekommt den Grund per E-Mail."
+ban_reason = "Grund (wird dem Inhaber des Kontos geschickt)"
+ban_confirm = "Sperren"
+ban_cancel = "Abbrechen"
 directory = "Verzeichnis"
 routes = "Geteilte Strecken"
 routes_intro = "Die Strecken, die allen Mitgliedern angeboten werden: Ihr Spiel lädt sie herunter und hält sie aktuell. Eine Datei mit dem Namen einer vorhandenen Strecke ersetzt diese."
@@ -493,7 +513,7 @@ account_password = "Dein Passwort erreicht den Server nicht mehr: Das Spiel, ode
 account_message = "Das Wort, das du dem Administrator bei deiner Kontoanfrage geschrieben hast, falls vorhanden."
 account_look = "Die Farben deines Fahrers, das Land und die Region, die du angibst, der Link zu deiner Strava-Seite und dein Profilbild, wenn du sie angibst (das Spiel macht daraus ein quadratisches Bild, ohne das, was das Foto über sich selbst sagt, etwa wo es aufgenommen wurde), die die anderen Mitglieder auf deiner Karte sehen, und die Sprache, in der der Server dir schreibt. Ein Administrator kann ein Bild entfernen."
 account_fitness = "Wenn du sie angibst, dein Geburtsjahr, dein Geschlecht, deine FTP und deine maximale Herzfrequenz, mit ihrem Verlauf (wann und wie du sie angegeben hast). Aus jeder deiner Fahrten ermittelt der Server außerdem ihre besten Leistungen: die beste Leistung über einige Dauern, von 5 Sekunden bis zu einer Stunde, und die höchste gehaltene Herzfrequenz. Damit schlägt er dir deine FTP und deine maximale Herzfrequenz vor, und er merkt sich die, die du abgelehnt hast, um sie dir nicht gleich wieder vorzuschlagen. Wenn du einem Trainingsplan folgst: welchem, seit wann, deine Tage, die Uhrzeit seiner Erinnerung per Mail, wenn du eine willst, deine Zeitzone (um sie dir zu deiner Uhrzeit zu schicken), und was du davon gemacht hast; und die Pläne, die du beendet hast. All das wird nur dir gezeigt."
-account_journal = "Das Sicherheitsprotokoll deines Kontos: was ihm Wichtiges geschehen ist (Passwort geändert oder zurückgesetzt, Link zum Zurücksetzen vom Betreiber des Servers erstellt, Adresse geändert, viele falsche Passwörter ausprobiert, Konto deaktiviert oder wieder aktiviert, Bild entfernt, Strava verbunden oder getrennt), wann, wer es getan hat (der Name des Administrators, wenn es einer war) und von welcher IP-Adresse. Du siehst es unter „Mein Konto“; jedes Ereignis wird nach einem Jahr gelöscht. Manches wird dir auch sofort per E-Mail geschrieben."
+account_journal = "Das Sicherheitsprotokoll deines Kontos: was ihm Wichtiges geschehen ist (Passwort geändert oder zurückgesetzt, Link zum Zurücksetzen vom Betreiber des Servers erstellt, Adresse geändert, viele falsche Passwörter ausprobiert, Konto deaktiviert, wieder aktiviert oder gesperrt, Bild entfernt, Strava verbunden oder getrennt), wann, wer es getan hat (der Name des Administrators, wenn es einer war) und von welcher IP-Adresse. Du siehst es unter „Mein Konto“; jedes Ereignis wird nach einem Jahr gelöscht. Manches wird dir auch sofort per E-Mail geschrieben."
 account_mfa = "Wenn du die Zwei-Schritt-Verifizierung aktivierst: das Geheimnis deiner Authenticator-App, verschlüsselt mit einem Schlüssel, den nur der Server hat (außerhalb der Datenbank und ihrer Kopien); die Sicherheitsschlüssel und Passkeys, die du hinzufügst (ihr öffentlicher Schlüssel, nichts Geheimes, ihr Name, wann sie benutzt wurden); ein Fingerabdruck deiner Wiederherstellungscodes und wann jeder benutzt wurde; die vertrauenswürdigen Computer und Browser, mit ihrem Namen (das System und der Browser, oder der Name, den das Spiel ihnen gibt), wann sie hinzugefügt und benutzt wurden, und ein Fingerabdruck ihres Tokens, gelöscht nach 30 Tagen (Browser) oder 90 Tagen (Spiel) oder wenn du sie entfernst."
 account_vault = "Deine verschlüsselten Daten: dein Gewicht, vom Spiel mit einem auf deinem Computer zufällig gezogenen Schlüssel verschlüsselt, den der Server zweifach verpackt aufbewahrt, mit einem aus deinem Passwort abgeleiteten Schlüssel und mit deinem Wiederherstellungsschlüssel, ohne ihn öffnen oder lesen zu können, was er verschlüsselt. Der Server kann dein Gewicht allerdings aus Leistung, Geschwindigkeit und Steigung deiner Fahrten schätzen, die er liest. Das Gewicht, das ältere Versionen des Spiels mit ihren Einstellungen schickten, wird gelöscht."
 connections = "Deine Verbindungen"
@@ -522,6 +542,7 @@ telemetry_who = "Nur die Administratoren sehen sie. Der Server behält den letzt
 how_long = "Wie lange"
 how_long_unverified = "Eine Kontoanfrage, deren Adresse nie bestätigt wird, wird nach 7 Tagen gelöscht."
 how_long_account = "Dein Konto bleibt bestehen, solange du es nicht löschst."
+how_long_banned = "Sperrt ein Administrator dein Konto, wird deine E-Mail-Adresse mit dem Grund, dem Namen des Kontos, dem des Administrators und dem Datum aufbewahrt, solange die Sperre nicht aufgehoben ist, auch nachdem das Konto gelöscht wurde: Sie kann auf diesem Server keinem Konto mehr dienen."
 how_long_backups = "Die täglichen Sicherungskopien der Datenbank werden 14 Tage aufbewahrt: Ein gelöschtes Konto, eine gelöschte oder seitdem verschlüsselte Fahrt verschwindet daraus innerhalb dieser Frist. Die Kopie, die vor jedem Update des Servers angelegt wird, das die Datenbank ändert, wird 30 Tage aufbewahrt."
 erase = "Löschen"
 erase_text = '''Unter <a href="{base}/compte">Mein Konto</a> löscht „Mein Konto löschen“ dein Konto, seine Anmeldungen, seine Fahrten und was du gemeldet hast sofort. Dort kannst du auch deine Adresse und dein Passwort ändern.'''
@@ -581,6 +602,8 @@ already_decided = "Dieser Vorschlag wurde schon bearbeitet: Lade die Seite neu."
 update_required = "Dafür braucht es eine neuere Version des Spiels."
 wrong_code = "Dieser Code stimmt nicht, oder er wurde schon benutzt."
 mfa_required = "Dieser Server verlangt die Zwei-Schritt-Verifizierung: Aktiviere sie zuerst unter „Mein Konto“."
+invalid_ban = "Tippe den Benutzernamen des Kontos genau ab und gib einen Grund an."
+address_banned = "Die Adresse dieses Kontos ist gesperrt: Hebe zuerst die Sperre auf."
 
 [js.directory]
 listing_bad = "Das ist nicht die Zeile, die rustine-server identity anzeigt."
@@ -659,6 +682,7 @@ recovery_key_renewed = "Neuer Wiederherstellungsschlüssel"
 vault_deleted = "Verschlüsselte Daten gelöscht"
 api_key_created = "API-Schlüssel erstellt"
 api_key_revoked = "API-Schlüssel entfernt"
+banned = "Konto von einem Administrator gesperrt"
 
 [js.account.by]
 owner = "durch dich"
@@ -878,8 +902,21 @@ confirm_revoke_strava = "Die Verbindung von {name} mit Strava widerrufen? Die Fa
 seen = "zuletzt angemeldet am {date}"
 never_seen = "nicht angemeldet, seit der Server es notiert"
 game = "Spiel {version}"
-feedback_fold = "Alle einklappen"
-feedback_unfold = "Alle ausklappen"
+fold_all = "Alle einklappen"
+unfold_all = "Alle ausklappen"
+tag_unverified = "Adresse zu bestätigen"
+tag_rejected = "Abgelehnt"
+tag_disabled = "Deaktiviert"
+tag_banned = "Gesperrt"
+tag_gone = "Konto gelöscht"
+ban = "Sperren"
+lift_ban = "Sperre aufheben"
+confirm_lift_ban = "Die Sperre von {email} aufheben? Die Adresse kann wieder einem Konto dienen; ein deaktiviertes Konto bleibt es, bis du es wieder aktivierst."
+ban_title = "{name} sperren"
+ban_retype = "Zur Bestätigung den Benutzernamen abtippen: {username}"
+banned_on = "gesperrt am {date} von {name}, Grund:"
+accounts_all = { one = "{n} Konto", other = "{n} Konten" }
+accounts_shown = { one = "{n} Konto von {count} gezeigt", other = "{n} Konten von {count} gezeigt" }
 home_choose = "Wähle zuerst ein Bild."
 home_unreadable = "Dieses Bild lässt sich nicht lesen: Versuche ein PNG, ein JPEG oder ein WebP."
 home_small = "Ein Bild von {width} × {height} Pixeln: Es wird vergrößert, um den Rahmen zu füllen, und wirkt unscharf. Der Fotomodus des Spiels, Größe „Website“, liefert das richtige."
@@ -936,13 +973,6 @@ spring = "Frühling"
 summer = "Sommer"
 autumn = "Herbst"
 winter = "Winter"
-
-[js.admin.state]
-unverified = "Adresse zu bestätigen"
-pending = "wartet"
-active = "aktiv"
-rejected = "abgelehnt"
-disabled = "deaktiviert"
 
 [js.admin.listing]
 pending = "vorgeschlagen"
@@ -1103,6 +1133,24 @@ body = """
 Hallo {name},
 
 deine Kontoanfrage auf „{instance}“ wurde von den Administratoren nicht angenommen."""
+
+[mail.banned]
+subject = "{instance}: Dein Konto ist geschlossen"
+body = """
+Hallo {name},
+
+die Administratoren von „{instance}“ haben dein Konto geschlossen, und diese Adresse kann auf diesem Server keinem Konto mehr dienen. Ihr Grund:
+
+{reason}"""
+
+[mail.banned_address]
+subject = "{instance}: Diese Adresse ist hier gesperrt"
+body = """
+Hallo,
+
+jemand, vielleicht du, hat gerade auf „{instance}“ ein Konto mit dieser Adresse angefragt oder sie einem Konto gegeben. Die Administratoren haben sie gesperrt: Auf diesem Server kann kein Konto sie haben, und nichts wurde geändert.
+
+Wenn du es nicht warst, musst du nichts tun."""
 
 [mail.reset]
 subject = "{instance}: Neues Passwort wählen"

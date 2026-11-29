@@ -1,5 +1,6 @@
 // The administrators' page: the accounts asked for, to approve or refuse,
-// and the others, to switch off, on, or remove; what the players told
+// and the others, chosen and folded, to switch off, on, ban, or remove,
+// and the addresses banned; what the players told
 // the administrators; the routes shared with the members, to add, replace
 // or remove; the home page's pictures, framed here (crop.js).
 //
@@ -159,29 +160,45 @@ function answerForm(report) {
   return form;
 }
 
-// The reports an administrator folded or unfolded by hand, by their
-// number: they stay so while the list is shown anew.
-const folded = new Map();
-
-// The button that unfolds every report, or folds them all once they are
-// all unfolded.
-const foldAll = document.getElementById("fold-reports");
-
-function foldAllSays() {
-  const folds = [...document.querySelectorAll("#reports details.report")];
-  foldAll.hidden = folds.length === 0;
-  foldAll.textContent = t(folds.every((fold) => fold.open) ? "admin.feedback_fold" : "admin.feedback_unfold");
+// A list whose lines fold down to their first (`details.fold`, its id in
+// `data-id`): what an administrator folded or unfolded by hand stays so
+// while the list is shown anew, and a button unfolds them all, or folds
+// them all once they are all unfolded.
+function foldable(list, button) {
+  const folded = new Map();
+  const says = () => {
+    const folds = [...list.querySelectorAll("details.fold")];
+    button.hidden = folds.length === 0;
+    button.textContent = t(folds.every((fold) => fold.open) ? "admin.fold_all" : "admin.unfold_all");
+  };
+  button.addEventListener("click", () => {
+    const folds = [...list.querySelectorAll("details.fold")];
+    const open = !folds.every((fold) => fold.open);
+    for (const fold of folds) {
+      fold.open = open;
+      folded.set(Number(fold.dataset.id), open);
+    }
+    says();
+  });
+  return {
+    // A line, open or folded as it was, or as `open` says at first.
+    fold(id, open) {
+      const fold = element("details", "fold");
+      fold.dataset.id = id;
+      fold.open = folded.has(id) ? folded.get(id) : open;
+      fold.addEventListener("toggle", says);
+      return fold;
+    },
+    // Its first line: a click on it is what the administrator chose.
+    summary(fold, line) {
+      line.addEventListener("click", () => folded.set(Number(fold.dataset.id), !fold.open));
+      fold.append(line);
+    },
+    says,
+  };
 }
 
-foldAll.addEventListener("click", () => {
-  const folds = [...document.querySelectorAll("#reports details.report")];
-  const open = !folds.every((fold) => fold.open);
-  for (const fold of folds) {
-    fold.open = open;
-    folded.set(Number(fold.dataset.id), open);
-  }
-  foldAllSays();
-});
+const reportFolds = foldable(document.getElementById("reports"), document.getElementById("fold-reports"));
 
 // What the players told the administrators: the problems their games met,
 // their comments, and what they saw wrong on a route, the latest first;
@@ -196,9 +213,7 @@ async function feedback() {
   if (answer.status !== 200) return;
   for (const report of answer.body) {
     const row = element("li", report.done ? "done" : null);
-    const item = element("details", "report");
-    item.dataset.id = report.id;
-    item.open = folded.has(report.id) ? folded.get(report.id) : !report.done;
+    const item = reportFolds.fold(report.id, !report.done);
     const title = element("summary", "who");
     title.append(
       element("strong", null, report.from.display_name),
@@ -207,10 +222,7 @@ async function feedback() {
       element("span", "meta", ` · ${when(report.created_at)}`),
     );
     if (report.text) title.append(element("span", "excerpt", report.text));
-    // A click folds or unfolds it: what the administrator chose is kept.
-    title.addEventListener("click", () => folded.set(report.id, !item.open));
-    item.addEventListener("toggle", foldAllSays);
-    item.append(title);
+    reportFolds.summary(item, title);
     const facts = [moment(report.created_at), t("admin.report_version", { version: report.version })];
     if (report.system) facts.push(report.system);
     if (report.route) facts.push(t("admin.report_route", { name: report.route }));
@@ -249,7 +261,7 @@ async function feedback() {
     row.append(item);
     list.append(row);
   }
-  foldAllSays();
+  reportFolds.says();
   document.getElementById("no-feedback").hidden = list.children.length > 0;
   counted("feedback", answer.body.filter((report) => !report.done).length, true);
 }
@@ -829,28 +841,241 @@ document.getElementById("key-form").addEventListener("submit", async (event) => 
   await keys();
 });
 
-function person(user) {
-  const item = element("li");
-  const title = element("p", "who");
-  title.append(element("strong", null, user.display_name), ` (${user.username})`);
-  if (user.is_admin) title.append(" ", element("span", "tag admin", t("admin.administrator")));
-  // Linked with Strava, which counts the athletes of this server's
-  // application: a label in its colour.
-  if (user.strava) title.append(" ", element("span", "tag strava", "Strava"));
-  // A second factor: a small label.
-  if (user.mfa) {
-    const label = element("span", "tag", t("admin.mfa_on"));
-    label.title = t("admin.mfa_title");
+// The labels beside an account's name: where it stands when it cannot log
+// in (banned in red, the other states in grey), an administrator's, one
+// linked with Strava (which counts the athletes of this server's
+// application, in Strava's colour), a second factor.
+const STATE_TAGS = {
+  unverified: "admin.tag_unverified",
+  rejected: "admin.tag_rejected",
+  disabled: "admin.tag_disabled",
+};
+
+function tags(title, user) {
+  const tag = (className, text, hint) => {
+    const label = element("span", className, text);
+    if (hint) label.title = hint;
     title.append(" ", label);
-  }
-  item.append(title);
-  // Their names, which only they and the administrators read.
+  };
+  if (user.ban) tag("tag banned", t("admin.tag_banned"));
+  else if (STATE_TAGS[user.state]) tag("tag off", t(STATE_TAGS[user.state]));
+  if (user.is_admin) tag("tag admin", t("admin.administrator"));
+  if (user.strava) tag("tag strava", "Strava");
+  if (user.mfa) tag("tag", t("admin.mfa_on"), t("admin.mfa_title"));
+}
+
+// What is known of an account: their names, which only they and the
+// administrators read, their address, when they asked, what they wrote.
+function about(item, user) {
   const names = [user.first_name, user.last_name].filter(Boolean).join(" ");
   if (names) item.append(element("p", "meta", names));
   const details = [user.email || t("admin.no_email"), t("admin.asked_on", { date: when(user.created_at) })];
   item.append(element("p", "meta facts", details.join(" · ")));
   if (user.message) item.append(element("p", "message", user.message));
+}
+
+// An account asked for, on its line.
+function person(user) {
+  const item = element("li");
+  const title = element("p", "who");
+  title.append(element("strong", null, user.display_name), ` (${user.username})`);
+  tags(title, user);
+  item.append(title);
+  about(item, user);
   return item;
+}
+
+// The accounts (but those asked for), as the server last gave them, and
+// those of them shown: of the state chosen (all of them at first), with
+// what is ticked, and whose names or address hold what is searched for.
+let accounts = [];
+const filter = { state: "", has: new Set(), search: "" };
+
+const IN_STATE = {
+  "": () => true,
+  active: (user) => user.state === "active",
+  disabled: (user) => user.state === "disabled" && !user.ban,
+  banned: (user) => Boolean(user.ban),
+  rejected: (user) => user.state === "rejected",
+  unverified: (user) => user.state === "unverified",
+};
+
+const HAS = {
+  strava: (user) => user.strava,
+  mfa: (user) => user.mfa,
+  admin: (user) => user.is_admin,
+};
+
+function shown(user) {
+  if (!(IN_STATE[filter.state] || IN_STATE[""])(user)) return false;
+  for (const has of filter.has) if (!HAS[has](user)) return false;
+  if (!filter.search) return true;
+  return [user.display_name, user.username, user.email, user.first_name, user.last_name]
+    .some((text) => text && text.toLowerCase().includes(filter.search));
+}
+
+for (const chip of document.querySelectorAll("#account-states .chip")) {
+  chip.addEventListener("click", () => {
+    filter.state = chip.dataset.state;
+    for (const other of document.querySelectorAll("#account-states .chip")) {
+      other.setAttribute("aria-pressed", String(other === chip));
+    }
+    drawAccounts();
+  });
+}
+
+for (const chip of document.querySelectorAll("#account-has .chip")) {
+  chip.addEventListener("click", () => {
+    const on = !filter.has.has(chip.dataset.has);
+    if (on) filter.has.add(chip.dataset.has);
+    else filter.has.delete(chip.dataset.has);
+    chip.setAttribute("aria-pressed", String(on));
+    drawAccounts();
+  });
+}
+
+document.getElementById("account-search").addEventListener("input", (event) => {
+  filter.search = event.target.value.trim().toLowerCase();
+  drawAccounts();
+});
+
+const accountFolds = foldable(document.getElementById("account-list"), document.getElementById("fold-accounts"));
+
+// The accounts shown, each folded down to its line (its picture, its
+// names, its labels, its address) at first.
+function drawAccounts() {
+  const list = document.getElementById("account-list");
+  list.replaceChildren();
+  const me = document.getElementById("who").textContent;
+  const showing = accounts.filter(shown);
+  for (const user of showing) list.append(account(user, me));
+  accountFolds.says();
+  document.getElementById("account-count").textContent =
+    showing.length === accounts.length
+      ? t("admin.accounts_all", { n: accounts.length })
+      : t("admin.accounts_shown", { n: showing.length, count: accounts.length });
+  document.getElementById("no-accounts").hidden = showing.length > 0 || accounts.length === 0;
+}
+
+function account(user, me) {
+  const row = element("li");
+  const item = accountFolds.fold(user.id, false);
+  const title = element("summary", "who");
+  // A picture members should not see.
+  if (user.avatar) {
+    const picture = element("img", "avatar");
+    picture.alt = "";
+    picture.width = 40;
+    picture.height = 40;
+    picture.src = `/api/v1/riders/${encodeURIComponent(user.username)}/avatar?v=${user.avatar}`;
+    title.append(picture);
+  }
+  title.append(element("strong", null, user.display_name), ` (${user.username})`);
+  tags(title, user);
+  if (user.email) title.append(element("span", "excerpt", user.email));
+  accountFolds.summary(item, title);
+  about(item, user);
+  item.append(lastSeen(user));
+  if (user.ban) {
+    item.append(element("p", "meta", t("admin.banned_on", { date: when(user.ban.at), name: user.ban.by })));
+    item.append(element("p", "message", user.ban.reason));
+  }
+  const actions = [];
+  if (user.state === "active") {
+    actions.push(action(t("admin.disable"), "button quiet", user, "POST", "/disable", t("admin.confirm_disable", { name: user.username })));
+  }
+  if ((user.state === "disabled" || user.state === "rejected") && !user.ban) {
+    actions.push(action(t("admin.enable"), "button quiet", user, "POST", "/enable"));
+  }
+  if (user.ban) {
+    actions.push(button(t("admin.lift_ban"), "button quiet", user.username,
+      () => api("DELETE", `/admin/bans/${user.ban.id}`), t("admin.confirm_lift_ban", { email: user.ban.email })));
+  } else if (user.email && user.username !== me) {
+    const ban = element("button", "button quiet", t("admin.ban"));
+    ban.type = "button";
+    ban.addEventListener("click", () => askBan(user));
+    actions.push(ban);
+  }
+  if (user.avatar) {
+    actions.push(action(t("admin.remove_avatar"), "button quiet", user, "DELETE", "/avatar", t("admin.confirm_remove_avatar", { name: user.username })));
+  }
+  // Its link with Strava, which takes a place of the application's.
+  if (user.strava) {
+    actions.push(action(t("admin.revoke_strava"), "button quiet", user, "DELETE", "/strava", t("admin.confirm_revoke_strava", { name: user.username })));
+  }
+  actions.push(action(t("admin.delete"), "button quiet", user, "DELETE", "", t("admin.confirm_delete", { name: user.username })));
+  item.append(buttons(...actions));
+  row.append(item);
+  return row;
+}
+
+// Banning an account's address: its user name typed again, and why. The
+// button bans once both are there.
+const banDialog = document.getElementById("ban-dialog");
+const banForm = document.getElementById("ban-form");
+const banButton = banForm.querySelector("button[type=submit]");
+let banning = null;
+
+function banReady() {
+  const typed = banForm.elements.username.value.trim().toLowerCase();
+  const reason = banForm.elements.reason.value.trim();
+  banButton.disabled = !(banning && typed === banning.username && reason);
+}
+
+function askBan(user) {
+  banning = user;
+  banForm.reset();
+  banForm.querySelector(".error").hidden = true;
+  document.getElementById("ban-title").textContent = t("admin.ban_title", { name: user.display_name });
+  document.getElementById("ban-retype").textContent = t("admin.ban_retype", { username: user.username });
+  banReady();
+  banDialog.showModal();
+  banForm.elements.reason.focus();
+}
+
+banForm.addEventListener("input", banReady);
+document.getElementById("ban-cancel").addEventListener("click", () => banDialog.close());
+
+banForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!banning) return;
+  banButton.disabled = true;
+  const error = banForm.querySelector(".error");
+  error.hidden = true;
+  const answer = await api("POST", `/admin/users/${banning.id}/ban`, {
+    username: banForm.elements.username.value.trim(),
+    reason: banForm.elements.reason.value,
+  });
+  if (answer.status !== 200) {
+    error.textContent = refusal(answer);
+    error.hidden = false;
+    banReady();
+    return;
+  }
+  banDialog.close();
+  await lists();
+});
+
+// The addresses banned, those whose account is gone too: the latest
+// first, each with why, and what lifts it.
+async function bans() {
+  const list = document.getElementById("ban-list");
+  list.replaceChildren();
+  const answer = await api("GET", "/admin/bans");
+  if (answer.status !== 200) return;
+  for (const ban of answer.body) {
+    const item = element("li");
+    const title = element("p", "who");
+    title.append(element("strong", null, ban.email), ` (${ban.username})`);
+    if (!ban.user_id) title.append(" ", element("span", "tag off", t("admin.tag_gone")));
+    item.append(title);
+    item.append(element("p", "meta", t("admin.banned_on", { date: when(ban.at), name: ban.by })));
+    item.append(element("p", "message", ban.reason));
+    item.append(buttons(button(t("admin.lift_ban"), "button quiet", ban.email,
+      () => api("DELETE", `/admin/bans/${ban.id}`), t("admin.confirm_lift_ban", { email: ban.email }))));
+    list.append(lined(item));
+  }
+  document.getElementById("no-bans").hidden = answer.body.length > 0;
 }
 
 // When an account was last used, by its game or on this site, and the
@@ -893,40 +1118,10 @@ async function lists() {
   document.getElementById("no-requests").hidden = requests.children.length > 0;
   counted("requests", requests.children.length, true);
 
-  const accounts = document.getElementById("account-list");
-  accounts.replaceChildren();
-  for (const user of users.filter((u) => u.state !== "pending")) {
-    const item = person(user);
-    item.querySelector(".facts").append(` · ${named("admin.state.", user.state)}`);
-    item.append(lastSeen(user));
-    const row = [];
-    if (user.state === "active") {
-      row.push(action(t("admin.disable"), "button quiet", user, "POST", "/disable", t("admin.confirm_disable", { name: user.username })));
-    }
-    if (user.state === "disabled" || user.state === "rejected") {
-      row.push(action(t("admin.enable"), "button quiet", user, "POST", "/enable"));
-    }
-    // A picture members should not see.
-    if (user.avatar) {
-      const picture = element("img", "avatar");
-      picture.alt = "";
-      picture.width = 40;
-      picture.height = 40;
-      picture.src = `/api/v1/riders/${encodeURIComponent(user.username)}/avatar?v=${user.avatar}`;
-      item.querySelector(".who").prepend(picture);
-      row.push(action(t("admin.remove_avatar"), "button quiet", user, "DELETE", "/avatar", t("admin.confirm_remove_avatar", { name: user.username })));
-    }
-    // Its link with Strava, which takes a place of the application's.
-    if (user.strava) {
-      row.push(action(t("admin.revoke_strava"), "button quiet", user, "DELETE", "/strava", t("admin.confirm_revoke_strava", { name: user.username })));
-    }
-    row.push(
-      action(t("admin.delete"), "button quiet", user, "DELETE", "", t("admin.confirm_delete", { name: user.username })),
-    );
-    item.append(buttons(...row));
-    accounts.append(lined(item));
-  }
-  counted("accounts", accounts.children.length, false);
+  accounts = users.filter((u) => u.state !== "pending");
+  drawAccounts();
+  counted("accounts", accounts.length, false);
+  await bans();
   await stravaCapacity();
   await feedback();
   await telemetry();

@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
 use rustine_i18n::Lang;
 use rustine_net::activity::{ActivitySummary, Climb, NewActivity, Source, Totals};
-use rustine_net::api::{AccountState, AdminUser, ServerStats, UserInfo};
+use rustine_net::api::{AccountState, AdminUser, Ban, ServerStats, UserInfo};
 use rustine_net::appearance::Appearance;
 use rustine_net::connections::{Export, ExportError, ExportState, StravaLink};
 use rustine_net::directory::{Instance, Listing, ListingState};
@@ -714,6 +714,22 @@ const MIGRATIONS: &[&str] = &[
     // rank them by their seconds, `LAP_KEY`).
     r"
     ALTER TABLE activities ADD COLUMN best_ds INTEGER;
+",
+    // The addresses administrators banned (`rustine_net::api::Ban`): no
+    // account is made with one, none takes one, until the ban is lifted.
+    // A ban outlives its account (`user_id` then goes); `email_key` is
+    // the address as `users.email_key` holds it.
+    r"
+    CREATE TABLE bans (
+        id         INTEGER PRIMARY KEY,
+        email      TEXT NOT NULL,
+        email_key  TEXT NOT NULL UNIQUE,
+        user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        username   TEXT NOT NULL,
+        reason     TEXT NOT NULL,
+        by_name    TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
 ",
 ];
 
@@ -3264,6 +3280,7 @@ fn admin_user_from(row: &Row<'_>) -> rusqlite::Result<AdminUser> {
         seen_at: row.get(12)?,
         game: row.get(13)?,
         strava: row.get(14)?,
+        ban: None,
     })
 }
 
@@ -3292,18 +3309,125 @@ pub fn list_users(conn: &Connection, state: Option<AccountState>) -> Result<Vec<
          ORDER BY created_at DESC, id DESC"
     ))?;
     let rows = query.query_map([state.map(state_str)], admin_user_from)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut users: Vec<AdminUser> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut bans: std::collections::HashMap<String, Ban> = bans(conn)?
+        .into_iter()
+        .map(|ban| (rustine_net::rules::email_key(&ban.email), ban))
+        .collect();
+    for user in &mut users {
+        user.ban = user
+            .email
+            .as_deref()
+            .and_then(|email| bans.remove(&rustine_net::rules::email_key(email)));
+    }
+    Ok(users)
 }
 
 /// One account as administrators see it.
 pub fn admin_user(conn: &Connection, id: i64) -> Result<Option<AdminUser>> {
-    Ok(conn
+    let Some(mut user) = conn
         .query_row(
             &format!("SELECT {ADMIN_COLUMNS} FROM users WHERE id = ?1"),
             [id],
             admin_user_from,
         )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    user.ban = match &user.email {
+        Some(email) => ban_of(conn, email)?,
+        None => None,
+    };
+    Ok(Some(user))
+}
+
+const BAN_COLUMNS: &str = "id, email, username, reason, by_name, created_at, user_id";
+
+fn ban_from(row: &Row<'_>) -> rusqlite::Result<Ban> {
+    Ok(Ban {
+        id: row.get(0)?,
+        email: row.get(1)?,
+        username: row.get(2)?,
+        reason: row.get(3)?,
+        by: row.get(4)?,
+        at: row.get(5)?,
+        user_id: row.get(6)?,
+    })
+}
+
+/// The ban of an address, whatever its case, if it is banned.
+pub fn ban_of(conn: &Connection, email: &str) -> Result<Option<Ban>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {BAN_COLUMNS} FROM bans WHERE email_key = ?1"),
+            [rustine_net::rules::email_key(email)],
+            ban_from,
+        )
         .optional()?)
+}
+
+/// Whether an address is banned, whatever its case.
+pub fn is_banned(conn: &Connection, email: &str) -> Result<bool> {
+    Ok(ban_of(conn, email)?.is_some())
+}
+
+/// The addresses banned, the latest first.
+pub fn bans(conn: &Connection) -> Result<Vec<Ban>> {
+    let mut query = conn.prepare(&format!(
+        "SELECT {BAN_COLUMNS} FROM bans ORDER BY created_at DESC, id DESC"
+    ))?;
+    let rows = query.query_map([], ban_from)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Bans the address `email` of the account `user_id` (named `username`),
+/// for `reason`, by the administrator `by`; none when it was banned
+/// already.
+pub fn ban(
+    conn: &Connection,
+    user_id: i64,
+    username: &str,
+    email: &str,
+    reason: &str,
+    by: &str,
+) -> Result<Option<Ban>> {
+    let added = conn.execute(
+        "INSERT OR IGNORE INTO bans (email, email_key, user_id, username, reason, by_name, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            email,
+            rustine_net::rules::email_key(email),
+            user_id,
+            username,
+            reason,
+            by,
+            now()
+        ],
+    )?;
+    if added == 0 {
+        return Ok(None);
+    }
+    ban_of(conn, email)
+}
+
+/// Lifts a ban: the one lifted, if there was one.
+pub fn lift_ban(conn: &Connection, id: i64) -> Result<Option<Ban>> {
+    let ban = conn
+        .query_row(
+            &format!("SELECT {BAN_COLUMNS} FROM bans WHERE id = ?1"),
+            [id],
+            ban_from,
+        )
+        .optional()?;
+    conn.execute("DELETE FROM bans WHERE id = ?1", [id])?;
+    Ok(ban)
+}
+
+/// Forgets the links mailed to an account: none of them works any more.
+pub fn delete_tokens(conn: &Connection, user_id: i64) -> Result<()> {
+    conn.execute("DELETE FROM email_tokens WHERE user_id = ?1", [user_id])?;
+    Ok(())
 }
 
 /// How many accounts wait for something: a verified address or an
